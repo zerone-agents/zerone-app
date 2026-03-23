@@ -147,6 +147,15 @@ export function AppearanceSection() {
     () => false
   );
 
+  const handleSetTheme = (mode: string) => {
+    setTheme(mode);
+    try {
+      if (typeof window !== 'undefined' && window.electronAPI?.theme) {
+        window.electronAPI.theme.set({ mode });
+      }
+    } catch { /* ignore */ }
+  };
+
   if (!mounted) return null;
 
   return (
@@ -163,7 +172,7 @@ export function AppearanceSection() {
         label={t("settings.themeMode")}
         description={t("settings.themeModeDesc")}
       >
-        <ThemeModePills value={theme || "system"} onChange={setTheme} />
+        <ThemeModePills value={theme || "system"} onChange={handleSetTheme} />
       </FieldRow>
 
       {theme === "system" && resolvedTheme && (

@@ -36,7 +36,30 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        {/* Anti-FOUC: set data-theme-family from localStorage, validate against known IDs */}
+        <script dangerouslySetInnerHTML={{ __html: `(function(){
+          try {
+            var mode = null;
+            try {
+              if (window.electronAPI && window.electronAPI.theme) {
+                var data = window.electronAPI.theme.get();
+                if (data && data.mode) {
+                  mode = data.mode;
+                  localStorage.setItem('theme', mode);
+                }
+              }
+            } catch(e) {}
+            if (!mode) {
+              mode = localStorage.getItem('theme') || 'system';
+            }
+            if (mode === 'light') {
+              document.documentElement.classList.add('light');
+              document.documentElement.classList.remove('dark');
+            } else if (mode === 'dark') {
+              document.documentElement.classList.add('dark');
+              document.documentElement.classList.remove('light');
+            }
+          } catch(e) {}
+        })();` }} />
         <script dangerouslySetInnerHTML={{ __html: `(function(){try{var v=${JSON.stringify(validIds)};var f=localStorage.getItem('codepilot_theme_family')||'default';if(v.indexOf(f)<0)f='default';document.documentElement.setAttribute('data-theme-family',f)}catch(e){}})();` }} />
         <style id="theme-family-vars" dangerouslySetInnerHTML={{ __html: themeFamilyCSS }} />
       </head>

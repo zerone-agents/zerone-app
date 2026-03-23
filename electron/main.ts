@@ -991,6 +991,33 @@ app.whenReady().then(async () => {
     app.quit();
   });
 
+  // --- Theme IPC handlers ---
+  const themeFilePath = path.join(app.getPath('userData'), 'theme.json');
+
+  const getThemeData = (): { mode: string } => {
+    try {
+      if (fs.existsSync(themeFilePath)) {
+        const data = fs.readFileSync(themeFilePath, 'utf-8');
+        return JSON.parse(data);
+      }
+    } catch { /* ignore */ }
+    return { mode: 'system' };
+  };
+
+  ipcMain.on('theme:get-sync', (event) => {
+    event.returnValue = getThemeData();
+  });
+
+  ipcMain.handle('theme:get', () => {
+    return getThemeData();
+  });
+
+  ipcMain.on('theme:set', (_event, data: { mode: string }) => {
+    try {
+      fs.writeFileSync(themeFilePath, JSON.stringify(data), 'utf-8');
+    } catch { /* ignore */ }
+  });
+
   // Native folder picker dialog
   ipcMain.handle('dialog:open-folder', async (_event, options?: { defaultPath?: string; title?: string }) => {
     if (!mainWindow) return { canceled: true, filePaths: [] };

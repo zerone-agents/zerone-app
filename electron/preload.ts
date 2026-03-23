@@ -52,4 +52,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return () => { ipcRenderer.removeListener('terminal:exit', listener); };
     },
   },
+  theme: {
+    get: () => ipcRenderer.sendSync('theme:get-sync'),
+    set: (data: { mode: string }) => ipcRenderer.send('theme:set', data),
+  },
 });

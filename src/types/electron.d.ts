@@ -59,6 +59,11 @@ interface ElectronTerminalAPI {
   onExit: (callback: (data: { id: string; code: number }) => void) => () => void;
 }
 
+interface ElectronThemeAPI {
+  get: () => { mode: string };
+  set: (data: { mode: string }) => void;
+}
+
 interface ElectronAPI {
   versions: {
     electron: string;
@@ -81,6 +86,7 @@ interface ElectronAPI {
     isActive: () => Promise<boolean>;
   };
   terminal?: ElectronTerminalAPI;
+  theme?: ElectronThemeAPI;
 }
 
 declare global {
