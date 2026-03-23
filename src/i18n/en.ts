@@ -1130,6 +1130,16 @@ const en = {
   'widget.error': 'Widget render error',
   'widget.showCode': 'Show code',
   'widget.hideCode': 'Hide code',
+
+  // ── Auth ────────────────────────────────────────────────────
+  'auth.logout': 'Logout',
+  'auth.loginRequired': 'Login required',
+  'auth.connectionFailed': 'Connection failed',
+  'auth.networkError': 'Network error',
+  'auth.retry': 'Retry',
+  'auth.cancel': 'Cancel',
+  'auth.loggingIn': 'Logging in...',
+  'auth.welcome': 'Welcome, {username}',
 } as const;
 
 export type TranslationKey = keyof typeof en;

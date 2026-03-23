@@ -5,6 +5,7 @@ import fs from 'fs';
 import net from 'net';
 import os from 'os';
 import { TerminalManager } from './terminal-manager';
+import { ensureAuthenticated, handleLogout } from './auth-startup';
 
 /**
  * Return a copy of process.env without __NEXT_PRIVATE_* variables.
@@ -983,6 +984,13 @@ app.whenReady().then(async () => {
     return isBridgeActive();
   });
 
+  // Auth IPC handlers
+  ipcMain.handle('auth:logout', async () => {
+    await handleLogout();
+    app.relaunch();
+    app.quit();
+  });
+
   // Native folder picker dialog
   ipcMain.handle('dialog:open-folder', async (_event, options?: { defaultPath?: string; title?: string }) => {
     if (!mainWindow) return { canceled: true, filePaths: [] };
@@ -1025,6 +1033,19 @@ app.whenReady().then(async () => {
   });
 
   // --- End terminal IPC handlers ---
+
+  // --- Authentication check (all modes) ---
+  console.log('[main] Performing authentication check...');
+  const authResult = await ensureAuthenticated();
+  
+  if (!authResult.success) {
+    console.error('[main] Authentication failed, exiting');
+    app.quit();
+    return;
+  }
+  
+  console.log('[main] Authentication successful, proceeding with startup');
+  // --- End authentication check ---
 
   try {
     let port: number;

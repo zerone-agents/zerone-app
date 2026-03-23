@@ -1,4 +1,45 @@
 // ==========================================
+// User / Auth Types
+// ==========================================
+
+export interface User {
+  id: string;
+  username: string;
+  email: string | null;
+  display_name: string | null;
+  tenant_id: string | null;
+  org_id: string | null;
+  roles: string[];
+  permissions: string[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AuthResponse {
+  success: boolean;
+  data: {
+    access_token: string;
+    refresh_token: string;
+    id_token: string;
+    token_type: 'Bearer';
+    expires_in: number;
+    service_endpoint: string;
+    user: UserInfo;
+  } | null;
+}
+
+export interface UserInfo {
+  id: string;
+  username: string;
+  email: string;
+  display_name: string;
+  tenant_id: string;
+  org_id: string;
+  roles: string[];
+  permissions: string[];
+}
+
+// ==========================================
 // Database Models
 // ==========================================
 

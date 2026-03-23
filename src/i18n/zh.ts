@@ -1127,6 +1127,16 @@ const zh: Record<TranslationKey, string> = {
   'widget.error': '组件渲染错误',
   'widget.showCode': '显示代码',
   'widget.hideCode': '隐藏代码',
+
+  // ── Auth ────────────────────────────────────────────────────
+  'auth.logout': '退出登录',
+  'auth.loginRequired': '请先登录',
+  'auth.connectionFailed': '连接失败',
+  'auth.networkError': '网络错误',
+  'auth.retry': '重试',
+  'auth.cancel': '取消',
+  'auth.loggingIn': '登录中...',
+  'auth.welcome': '欢迎, {username}',
 };
 
 export default zh;
