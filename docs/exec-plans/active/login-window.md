@@ -37,21 +37,21 @@
 Base URL: http://192.168.100.100:8080 (占位符，可配置)
 Tenant:   {TENANT_ID} (占位符，可配置)
 
-GET  /api/v1/auth/login?redirect_uri={uri}&tenant={tenant}
+GET  /auth/login?redirect_uri={uri}&tenant={tenant}
      → 重定向到 Casdoor 登录页
 
-GET  /api/v1/auth/callback?code=xxx&state=xxx
+GET  /auth/callback?code=xxx&state=xxx
      → 返回 AuthResponse (JSON)
 
-POST /api/v1/auth/refresh
+POST /auth/refresh
      → Body: { refresh_token, client_id }
      → 返回 AuthResponse
 
-GET  /api/v1/auth/userinfo
+GET  /auth/userinfo
      → Headers: Authorization: Bearer {access_token}
      → 返回 UserInfo
 
-POST /api/v1/auth/logout
+POST /auth/logout
      → Headers: Authorization: Bearer {access_token}
      → Body: { refresh_token }
 ```
@@ -94,8 +94,8 @@ interface UserInfo {
 ├─────────────────────────────────────────────────────────────┤
 │                                                             │
 │  1. 加载后端登录入口                                         │
-│     GET {BACKEND}/api/v1/auth/login                         │
-│         ?redirect_uri=/api/v1/auth/callback                 │
+│     GET {BACKEND}/auth/login                         │
+│         ?redirect_uri=/auth/callback                 │
 │         &tenant={TENANT}                                    │
 │                                                             │
 │  2. 后端 302 重定向到 Casdoor                                │
@@ -104,7 +104,7 @@ interface UserInfo {
 │  3. 用户在 Casdoor 完成认证                                  │
 │                                                             │
 │  4. Casdoor 重定向回后端                                     │
-│     → {BACKEND}/api/v1/auth/callback?code=xxx&state=xxx     │
+│     → {BACKEND}/auth/callback?code=xxx&state=xxx     │
 │                                                             │
 │  5. 后端返回 AuthResponse (JSON)                            │
 │                                                             │
@@ -126,7 +126,7 @@ app.whenReady()
     ├─► 检查本地 Token (safeStorage)
     │       └─ 无 Token → 创建登录窗口
     │
-    ├─► 验证 Token: GET /api/v1/auth/userinfo
+    ├─► 验证 Token: GET /auth/userinfo
     │       ├─ 成功 → 启动 Server → 创建主窗口
     │       └─ 失败 → 尝试刷新 Token
     │               ├─ 刷新成功 → 启动 Server → 创建主窗口
@@ -197,7 +197,7 @@ dbg.attach('1.3');
 await dbg.sendCommand('Network.enable');
 dbg.on('message', async (_event, method, params) => {
   if (method === 'Network.responseReceived' && 
-      params.response.url.includes('/api/v1/auth/callback')) {
+      params.response.url.includes('/auth/callback')) {
     const body = await dbg.sendCommand('Network.getResponseBody', {
       requestId: params.requestId,
     });

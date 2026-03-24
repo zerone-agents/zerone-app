@@ -32,6 +32,7 @@ let electronStore: {
   get: (key: string) => string | undefined;
   set: (key: string, value: string) => void;
   delete: (key: string) => void;
+  path?: string;
 } | null = null;
 
 function getStore() {
@@ -39,7 +40,10 @@ function getStore() {
     const Store = require('electron-store').default;
     electronStore = new Store({ name: 'auth' });
   }
-  return electronStore!;
+  const store = electronStore!;
+  console.log('[auth] electron-store path:', store.path);
+  console.log('[auth] safeStorage available:', safeStorage.isEncryptionAvailable());
+  return store;
 }
 
 function encrypt(value: string): string | null {
@@ -85,10 +89,14 @@ export function saveTokens(authResponse: AuthResponse['data']): void {
   }
 
   const store = getStore();
+  console.log('[auth] saveTokens: writing to store...');
   store.set(STORE_KEY_ACCESS_TOKEN, accessToken);
   store.set(STORE_KEY_REFRESH_TOKEN, refreshToken);
   store.set(STORE_KEY_TOKEN_EXPIRES_AT, String(expiresAt));
   store.set(STORE_KEY_USER_ID, authResponse.user.id);
+  console.log('[auth] saveTokens: store set complete, verifying...');
+  console.log('[auth] saveTokens: accessToken in store:', !!store.get(STORE_KEY_ACCESS_TOKEN));
+  console.log('[auth] saveTokens: store path:', (store as any).path);
 
   memoryCache = {
     accessToken: authResponse.access_token,
@@ -102,6 +110,7 @@ export function saveTokens(authResponse: AuthResponse['data']): void {
 
 export function loadTokens(): StoredTokens | null {
   if (memoryCache) {
+    console.log('[auth] loadTokens: returning from memoryCache');
     return {
       accessToken: memoryCache.accessToken,
       refreshToken: memoryCache.refreshToken,
@@ -114,7 +123,14 @@ export function loadTokens(): StoredTokens | null {
   const encryptedRefreshToken = store.get(STORE_KEY_REFRESH_TOKEN);
   const expiresAtStr = store.get(STORE_KEY_TOKEN_EXPIRES_AT);
 
+  console.log('[auth] loadTokens: store keys found:', {
+    hasAccessToken: !!encryptedAccessToken,
+    hasRefreshToken: !!encryptedRefreshToken,
+    hasExpiresAt: !!expiresAtStr,
+  });
+
   if (!encryptedAccessToken || !encryptedRefreshToken || !expiresAtStr) {
+    console.log('[auth] loadTokens: missing required keys in store');
     return null;
   }
 
@@ -269,8 +285,8 @@ export async function checkNetworkConnectivity(): Promise<boolean> {
     const timeoutId = setTimeout(() => controller.abort(), config.networkTimeoutMs);
     
     // Use userinfo endpoint with OPTIONS to check connectivity without auth
-    const response = await fetch(`${getBackendUrl()}/api/v1/auth/userinfo`, {
-      method: 'HEAD',
+    const response = await fetch(`${getBackendUrl()}/auth/userinfo`, {
+      method: 'GET',
       signal: controller.signal,
     });
     

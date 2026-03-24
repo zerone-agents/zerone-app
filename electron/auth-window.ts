@@ -6,13 +6,69 @@
 import { BrowserWindow } from 'electron';
 import path from 'path';
 import { getAuthConfig, getBackendUrl, getTenant } from './config';
-import type { AuthResponse } from '../src/types';
+import type { AuthResponse, UserInfo } from '../src/types';
+
+interface BackendAuthResponse {
+  success: boolean;
+  data: {
+    accessToken: string;
+    refreshToken: string;
+    token: string;
+    tokenType: string;
+    expiresIn: number;
+    org_id: string;
+    tenant_id: string;
+    user: {
+      id: string;
+      name: string;
+      email: string;
+    };
+  } | null;
+}
+
+function transformAuthResponse(backend: BackendAuthResponse): AuthResponse {
+  if (!backend.success || !backend.data) {
+    return { success: false, data: null };
+  }
+  
+  const d = backend.data;
+  return {
+    success: true,
+    data: {
+      access_token: d.accessToken,
+      refresh_token: d.refreshToken,
+      id_token: d.token,
+      token_type: 'Bearer',
+      expires_in: d.expiresIn,
+      service_endpoint: '',
+      user: {
+        id: d.user.id,
+        username: d.user.name,
+        email: d.user.email,
+        display_name: d.user.name,
+        tenant_id: d.tenant_id,
+        org_id: d.org_id,
+        roles: [],
+        permissions: [],
+      },
+    },
+  };
+}
 
 let authWindow: BrowserWindow | null = null;
 let authResolve: ((result: AuthResponse | null) => void) | null = null;
 let authTimeout: NodeJS.Timeout | null = null;
 
 const CALLBACK_PATH = '/auth/callback';
+
+function isCallbackUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.pathname === CALLBACK_PATH;
+  } catch {
+    return url.includes(CALLBACK_PATH);
+  }
+}
 
 function clearAuthTimeout(): void {
   if (authTimeout) {
@@ -35,88 +91,6 @@ function closeAuthWindow(): void {
   }
 }
 
-async function interceptWithCDP(win: BrowserWindow): Promise<AuthResponse | null> {
-  const dbg = win.webContents.debugger;
-
-  try {
-    dbg.attach('1.3');
-    await dbg.sendCommand('Network.enable');
-    console.log('[auth-window] CDP attached and Network enabled');
-  } catch (err) {
-    console.error('[auth-window] CDP attach failed:', err);
-    return null;
-  }
-
-  return new Promise((resolve) => {
-    let resolved = false;
-    let timeoutId: NodeJS.Timeout | null = null;
-
-    const cleanup = () => {
-      if (timeoutId) {
-        clearTimeout(timeoutId);
-        timeoutId = null;
-      }
-      try {
-        if (dbg.isAttached()) {
-          dbg.detach();
-        }
-      } catch {
-        // Ignore
-      }
-    };
-
-    dbg.on('message', async (_event: string, method: string, params: unknown) => {
-      if (resolved) return;
-
-      if (method === 'Network.responseReceived') {
-        const p = params as { response?: { url?: string }; requestId?: string };
-        const url = p.response?.url || '';
-
-        if (url.includes(CALLBACK_PATH)) {
-          console.log('[auth-window] CDP detected callback response:', url);
-          resolved = true;
-
-          try {
-            const requestId = p.requestId;
-            if (!requestId) {
-              console.warn('[auth-window] No requestId in response');
-              cleanup();
-              resolve(null);
-              return;
-            }
-
-            const body = await dbg.sendCommand('Network.getResponseBody', { requestId });
-            const response = JSON.parse(body.body as string) as AuthResponse;
-
-            console.log('[auth-window] CDP captured auth response, success:', response.success);
-            cleanup();
-            resolve(response);
-          } catch (err) {
-            console.error('[auth-window] CDP failed to get response body:', err);
-            cleanup();
-            resolve(null);
-          }
-        }
-      }
-    });
-
-    win.on('closed', () => {
-      resolved = true;
-      cleanup();
-      resolve(null);
-    });
-
-    timeoutId = setTimeout(() => {
-      if (!resolved) {
-        console.log('[auth-window] CDP interception timeout');
-        resolved = true;
-        cleanup();
-        resolve(null);
-      }
-    }, 120000);
-  });
-}
-
 async function extractFromPageText(win: BrowserWindow): Promise<AuthResponse | null> {
   try {
     const text = await win.webContents.executeJavaScript(
@@ -136,25 +110,14 @@ async function extractFromPageText(win: BrowserWindow): Promise<AuthResponse | n
       return null;
     }
 
-    const response = JSON.parse(trimmed) as AuthResponse;
+    const backendResponse = JSON.parse(trimmed) as BackendAuthResponse;
+    const response = transformAuthResponse(backendResponse);
     console.log('[auth-window] Page text extracted auth response, success:', response.success);
     return response;
   } catch (err) {
     console.error('[auth-window] Page text extraction failed:', err);
     return null;
   }
-}
-
-async function captureAuthResponse(win: BrowserWindow): Promise<AuthResponse | null> {
-  // Try CDP first
-  const cdpResult = await interceptWithCDP(win);
-  if (cdpResult) {
-    return cdpResult;
-  }
-
-  // Fallback to page text extraction
-  console.log('[auth-window] CDP failed or unavailable, falling back to page text extraction');
-  return extractFromPageText(win);
 }
 
 export function createAuthWindow(): BrowserWindow {
@@ -195,67 +158,98 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
     const backendUrl = getBackendUrl();
     const tenant = getTenant();
     
-    // Use full URL for redirect_uri so backend can redirect back correctly
     const callbackUrl = `${backendUrl}/auth/callback`;
     const loginUrl = `${backendUrl}/auth/login?redirect_uri=${encodeURIComponent(callbackUrl)}&tenant=${encodeURIComponent(tenant)}`;
     console.log('[auth-window] Loading login URL:', loginUrl);
 
-    let callbackDetected = false;
+    let resolved = false;
+    let cdpReady = false;
 
-    // Method 1: Intercept via CDP (started in captureAuthResponse)
-    // Method 2: Listen for navigation to callback URL
-    win.webContents.on('did-navigate', async (_event: Electron.Event, url: string) => {
-      if (callbackDetected) return;
+    const doResolve = (result: AuthResponse | null) => {
+      if (resolved) return;
+      resolved = true;
+      clearAuthTimeout();
+      if (result) {
+        console.log('[auth-window] Auth successful, saving tokens');
+      }
+      closeAuthWindow();
+      resolve(result);
+    };
 
-      if (url.includes(CALLBACK_PATH)) {
-        callbackDetected = true;
-        console.log('[auth-window] Navigated to callback URL:', url);
-        clearAuthTimeout();
+    // Attach CDP immediately before any navigation
+    const dbg = win.webContents.debugger;
+    try {
+      dbg.attach('1.3');
+      dbg.sendCommand('Network.enable').then(() => {
+        cdpReady = true;
+        console.log('[auth-window] CDP attached and Network enabled');
+      }).catch((err) => {
+        console.error('[auth-window] CDP Network.enable failed:', err);
+      });
+    } catch (err) {
+      console.error('[auth-window] CDP attach failed:', err);
+    }
 
-        // Hide window immediately to prevent flash of callback page
-        win.hide();
+    // Listen for Network.responseReceived via CDP
+    dbg.on('message', async (_event: any, method: string, params: unknown) => {
+      if (resolved || !cdpReady) return;
 
-        const authResponse = await captureAuthResponse(win);
+      if (method === 'Network.responseReceived') {
+        const p = params as { response?: { url?: string }; requestId?: string };
+        const url = p.response?.url || '';
 
-        if (authResponse) {
-          closeAuthWindow();
-          resolve(authResponse);
-        } else {
-          // Wait for page load and try text extraction
-          win.webContents.once('did-finish-load', async () => {
-            const fallbackResponse = await extractFromPageText(win);
-            closeAuthWindow();
-            resolve(fallbackResponse);
-          });
+        if (isCallbackUrl(url)) {
+          console.log('[auth-window] CDP detected callback response:', url);
+
+          try {
+            const requestId = p.requestId;
+            if (!requestId) {
+              console.warn('[auth-window] No requestId in response');
+              return;
+            }
+
+            // Wait a bit for response body to be available
+            await new Promise(r => setTimeout(r, 100));
+            
+            const body = await dbg.sendCommand('Network.getResponseBody', { requestId });
+            console.log('[auth-window] CDP raw response body:', body.body?.substring(0, 100));
+            const backendResponse = JSON.parse(body.body as string) as BackendAuthResponse;
+            const response = transformAuthResponse(backendResponse);
+
+            console.log('[auth-window] CDP captured auth response, success:', response.success);
+            console.log('[auth-window] CDP response data keys:', response.data ? Object.keys(response.data) : 'null');
+            doResolve(response);
+          } catch (err) {
+            console.error('[auth-window] CDP failed to get response body:', err);
+          }
         }
       }
     });
 
-    // Method 3: Check URL on page load finish
+    // Fallback: Listen for navigation to callback URL
     win.webContents.on('did-finish-load', async () => {
-      if (callbackDetected) return;
+      if (resolved) return;
 
       const url = win.webContents.getURL();
-      if (url.includes(CALLBACK_PATH)) {
-        callbackDetected = true;
+      if (isCallbackUrl(url)) {
         console.log('[auth-window] Page loaded at callback URL:', url);
-        clearAuthTimeout();
-
-        // Hide window immediately to prevent flash of callback page
+        
+        // Hide window immediately
         win.hide();
 
+        // Wait a bit for page content
+        await new Promise(r => setTimeout(r, 200));
+        
         const authResponse = await extractFromPageText(win);
-        closeAuthWindow();
-        resolve(authResponse);
+        doResolve(authResponse);
       }
     });
 
     // Set overall timeout
     authTimeout = setTimeout(() => {
       console.log('[auth-window] OAuth login timeout');
-      closeAuthWindow();
-      resolve(null);
-    }, 180000); // 3 minutes
+      doResolve(null);
+    }, 180000);
 
     // Load the login URL
     win.loadURL(loginUrl);

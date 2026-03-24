@@ -36,5 +36,5 @@ export function getTenant(): string {
 }
 
 export function getLoginWindowUrl(): string {
-  return `${AUTH_CONFIG.backendUrl}/api/v1/auth/login?redirect_uri=${encodeURIComponent('/api/v1/auth/callback')}&tenant=${encodeURIComponent(AUTH_CONFIG.tenant)}`;
+  return `${AUTH_CONFIG.backendUrl}/auth/login?redirect_uri=${encodeURIComponent('/auth/callback')}&tenant=${encodeURIComponent(AUTH_CONFIG.tenant)}`;
 }

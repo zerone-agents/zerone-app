@@ -16,7 +16,7 @@
     }
   ],
   "paths": {
-    "/api/v1/auth/login": {
+    "/auth/login": {
       "get": {
         "summary": "登录重定向",
         "description": "重定向到Casdoor登录页",
@@ -45,7 +45,7 @@
         }
       }
     },
-    "/api/v1/auth/callback": {
+    "/auth/callback": {
       "get": {
         "summary": "认证回调",
         "description": "处理Casdoor授权码回调",
@@ -82,7 +82,7 @@
         }
       }
     },
-    "/api/v1/auth/refresh": {
+    "/auth/refresh": {
       "post": {
         "summary": "刷新令牌",
         "description": "使用刷新令牌获取新的访问令牌",
@@ -110,7 +110,7 @@
         }
       }
     },
-    "/api/v1/auth/logout": {
+    "/auth/logout": {
       "post": {
         "summary": "登出",
         "description": "注销当前会话",
@@ -135,7 +135,7 @@
         }
       }
     },
-    "/api/v1/auth/userinfo": {
+    "/auth/userinfo": {
       "get": {
         "summary": "获取用户信息",
         "description": "获取当前登录用户的信息",
