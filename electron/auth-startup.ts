@@ -34,7 +34,7 @@ export async function ensureAuthenticated(): Promise<AuthStartupResult> {
   if (tokens && !auth.isTokenExpired()) {
     console.log('[auth] Found tokens, validating...');
     const validationResult = await auth.validateToken();
-    
+    console.log('[auth] validating result', validationResult)
     if (validationResult.valid && validationResult.user) {
       console.log('[auth] Token validated, user:', validationResult.user.username);
       return { success: true, user: validationResult.user };
