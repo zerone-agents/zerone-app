@@ -170,6 +170,9 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
       resolved = true;
       clearAuthTimeout();
       if (result) {
+        // Hide window immediately to prevent flash of callback page
+        win.hide();
+
         console.log('[auth-window] Auth successful, saving tokens');
       }
       closeAuthWindow();
@@ -240,6 +243,9 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
         // Wait a bit for page content
         await new Promise(r => setTimeout(r, 200));
         
+        // Hide window immediately to prevent flash of callback page
+        win.hide();
+
         const authResponse = await extractFromPageText(win);
         doResolve(authResponse);
       }
