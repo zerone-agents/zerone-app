@@ -51,7 +51,7 @@ useSSEStream.ts / page.tsx 解析
 ```
 chat/page.tsx 初始化
   ↓
-useState(() => localStorage.getItem('codepilot:last-provider-id'))
+useState(() => localStorage.getItem('yione:last-provider-id'))
   ↓ (不再硬编码 'sonnet' / '')
 provider-changed 事件 → 同步 localStorage
   ↓

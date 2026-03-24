@@ -1,4 +1,4 @@
-# 上下文共享与存储迁移设计（CodePilot）
+# 上下文共享与存储迁移设计（YiOne）
 
 更新时间：2026-02-26
 
@@ -13,8 +13,8 @@
 
 参考实现（本机路径）：
 
-- `/Users/op7418/Documents/code/资料/craft-agents-oss`
-- `/Users/op7418/Documents/code/资料/opencode`
+- `/Users/yione/Documents/code/资料/craft-agents-oss`
+- `/Users/yione/Documents/code/资料/opencode`
 
 ## 2. 现状问题摘要
 
@@ -206,6 +206,6 @@ CREATE TABLE IF NOT EXISTS session_runtime_state (
 - 风险：旧消息格式兼容处理不完善导致渲染异常
 - 风险：迁移中断导致部分字段未回填
 - 回滚策略：
-  - 所有迁移前备份 `codepilot.db`
+  - 所有迁移前备份 `yione.db`
   - 每个 phase 单独开关（feature flag）
   - 先双写（old content + message_parts），稳定后再切读路径

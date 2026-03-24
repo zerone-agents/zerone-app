@@ -2,7 +2,7 @@
 
 ## 核心思路
 
-让用户通过 Telegram（后续可扩展 Discord/飞书等）远程操控 CodePilot 中的 Claude 会话。复用现有 `streamClaude()` 管线，在服务端消费 SSE 流，而非通过浏览器。
+让用户通过 Telegram（后续可扩展 Discord/飞书等）远程操控 YiOne 中的 Claude 会话。复用现有 `streamClaude()` 管线，在服务端消费 SSE 流，而非通过浏览器。
 
 ## 目录结构
 
@@ -155,7 +155,7 @@ Telegram 消息 → TelegramAdapter.pollLoop()
     → 命令? → handleCommand() 处理 /new /bind /cwd /mode /stop 等
     → 普通消息/图片? → ChannelRouter.resolve() 获取 ChannelBinding
       → ConversationEngine.processMessage(binding, text, ..., files?, onPartialText?)
-        → 有图片时：写入 .codepilot-uploads/ + <!--files:JSON-->text 格式存 DB（桌面 UI 可渲染）
+        → 有图片时：写入 .yione-uploads/ + <!--files:JSON-->text 格式存 DB（桌面 UI 可渲染）
         → streamClaude({ prompt, files }) → Claude vision API
         → consumeStream() 服务端消费
           → permission_request → 立即回调 → PermissionBroker 转发到 IM
@@ -173,7 +173,7 @@ Telegram 消息 → TelegramAdapter.pollLoop()
 
 | 表 | 用途 |
 |---|------|
-| channel_bindings | IM 地址 → CodePilot session 映射 |
+| channel_bindings | IM 地址 → YiOne session 映射 |
 | channel_offsets | 轮询 offset 持久化（key 为 bot user ID，通过 getMe API 获取） |
 | channel_dedupe | 出站消息幂等去重 |
 | channel_outbound_refs | 平台消息 ID 映射 |
@@ -213,7 +213,7 @@ PermissionBroker 在处理 IM 内联按钮回调时，验证 callbackData 中的
 复用已有 `streamClaude({ files })` vision 管道，不引入 sharp 等 native 依赖。`telegram-media.ts` 负责图片下载：`selectOptimalPhoto()` 从 Telegram 的 photo[] 多尺寸数组中选最小且长边 ≥ 1568px（Claude vision 最优值）的版本；`downloadFileById()` 含 3 次重试 + 指数退避 + 双重大小校验。统一返回 `MediaDownloadResult { attachment, rejected, rejectedMessage }`，拒绝时直接发 Telegram 通知，禁止静默丢弃。相册消息通过 500ms 防抖合并（`media_group_id` → `mediaGroupBuffers` Map）。`InboundMessage.attachments` 透传到 `conversation-engine` 和 `streamClaude`。
 
 **10. 图片消息 DB 格式统一**
-Bridge 和桌面端使用相同的消息存储格式：图片写入 `.codepilot-uploads/`，消息 content 以 `<!--files:[{id,name,type,size,filePath}]-->text` 格式保存。桌面 UI 的 `MessageItem.parseMessageFiles()` 解析后通过 `FileAttachmentDisplay` + `/api/uploads?path=` 渲染缩略图。`conversation-engine.ts` 中 `getSession()` 提前到文件持久化之前调用，确保 workingDirectory 可用。
+Bridge 和桌面端使用相同的消息存储格式：图片写入 `.yione-uploads/`，消息 content 以 `<!--files:[{id,name,type,size,filePath}]-->text` 格式保存。桌面 UI 的 `MessageItem.parseMessageFiles()` 解析后通过 `FileAttachmentDisplay` + `/api/uploads?path=` 渲染缩略图。`conversation-engine.ts` 中 `getSession()` 提前到文件持久化之前调用，确保 workingDirectory 可用。
 
 **11. Telegram 出站 Markdown 渲染**
 Claude 的回复是 Markdown 格式，Telegram 仅支持有限 HTML 标签（b/i/s/code/pre+code/blockquote/a）。采用三层架构将 Markdown 转换为 Telegram HTML：
@@ -257,7 +257,7 @@ Claude 的回复是 Markdown 格式，Telegram 仅支持有限 HTML 标签（b/i
 当前飞书 bridge 按「单操作者桌面应用」模型设计。虽然有 dmPolicy/groupPolicy/allowFrom 等多入口访问控制，但所有飞书聊天绑定共享同一操作者身份。`/cwd` 项目选择器展示同一 Feishu 渠道下所有活跃项目目录，作为「最近项目快捷切换」使用，不做 chat-level 隔离。如果未来需要多用户/多租户隔离，`/cwd` picker 应按 userId 或 chatId 进一步收窄数据源。
 
 **19. Telegram 通知模式互斥**
-`telegram-bot.ts` 的通知功能（UI 会话通知）与 bridge 模式互斥。通过 `globalThis.__codepilot_bridge_mode_active` 标志协调（存 globalThis 防 HMR 重置）。Bridge 启动时设 `true`，4 个 notify 函数检查此标志后提前返回。
+`telegram-bot.ts` 的通知功能（UI 会话通知）与 bridge 模式互斥。通过 `globalThis.__yione_bridge_mode_active` 标志协调（存 globalThis 防 HMR 重置）。Bridge 启动时设 `true`，4 个 notify 函数检查此标志后提前返回。
 
 ## 设置项（settings 表）
 
@@ -388,7 +388,7 @@ Claude 的回复是 Markdown 格式，Telegram 仅支持有限 HTML 标签（b/i
 
 6. **MCP 残留剥离**
    - 移除 `.mcp.json` 中 feishu MCP 入口
-   - 移除 `@codepilot/feishu-mcp` workspace 依赖
+   - 移除 `@yione/feishu-mcp` workspace 依赖
    - 原 feishu-adapter.ts 改为薄代理（~15 行）
 
 7. **设置 UI 简化** (`FeishuBridgeSection.tsx`)

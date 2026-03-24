@@ -1,5 +1,5 @@
 {
-  "name": "codepilot",
+  "name": "yione",
   "version": "0.38.5",
   "private": true,
   "license": "BUSL-1.1",
@@ -8,7 +8,7 @@
     "packages/*"
   ],
   "author": {
-    "name": "op7418",
+    "name": "yione",
     "email": "7418@openclaw.ai"
   },
   "description": "A native desktop GUI client for Claude Code",

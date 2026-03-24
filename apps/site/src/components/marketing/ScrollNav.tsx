@@ -18,7 +18,7 @@ export function ScrollNav({ locale }: { locale: string }) {
   }, []);
 
   useEffect(() => {
-    fetch('https://api.github.com/repos/op7418/CodePilot', { next: { revalidate: 3600 } } as RequestInit)
+    fetch('https://api.github.com/repos/yione/YiOne', { next: { revalidate: 3600 } } as RequestInit)
       .then((r) => r.json())
       .then((d) => {
         if (d.stargazers_count != null) {
@@ -48,13 +48,13 @@ export function ScrollNav({ locale }: { locale: string }) {
         >
           <Image
             src="/logo.png"
-            alt="CodePilot"
+            alt="YiOne"
             width={28}
             height={28}
             className="h-7 w-7"
           />
           <span className="text-[15px] font-bold text-foreground">
-            CodePilot
+            YiOne
           </span>
         </Link>
 
@@ -77,7 +77,7 @@ export function ScrollNav({ locale }: { locale: string }) {
 
           {/* GitHub + stars */}
           <a
-            href="https://github.com/op7418/CodePilot"
+            href="https://github.com/yione/YiOne"
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"

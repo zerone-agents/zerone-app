@@ -4,17 +4,17 @@
  * to avoid drift across layout, marketing content, and documentation.
  */
 export const siteConfig = {
-  name: 'CodePilot',
+  name: 'YiOne',
   description: 'Desktop workspace for Claude Code — conversations, providers, MCP, and project context in one place.',
-  url: 'https://www.codepilot.sh',
+  url: 'https://www.yione.sh',
 
   // Canonical repository
   repo: {
-    owner: 'op7418',
-    name: 'CodePilot',
-    url: 'https://github.com/op7418/CodePilot',
-    releases: 'https://github.com/op7418/CodePilot/releases',
-    issues: 'https://github.com/op7418/CodePilot/issues',
+    owner: 'yione',
+    name: 'YiOne',
+    url: 'https://github.com/yione/YiOne',
+    releases: 'https://github.com/yione/YiOne/releases',
+    issues: 'https://github.com/yione/YiOne/issues',
   },
 
   // External links

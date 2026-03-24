@@ -52,7 +52,7 @@ next-env.d.ts
 /test-results/
 
 # user uploads (runtime data)
-.codepilot-uploads/
+.yione-uploads/
 
 # monorepo: site app build artifacts
 apps/site/.next/

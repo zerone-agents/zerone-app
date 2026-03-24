@@ -129,9 +129,9 @@ jobs:
 
       - name: Verify code signature
         run: |
-          APPS=$(find release -name "CodePilot.app" -maxdepth 3)
+          APPS=$(find release -name "YiOne.app" -maxdepth 3)
           if [ -z "$APPS" ]; then
-            echo "::error::No CodePilot.app found after build"
+            echo "::error::No YiOne.app found after build"
             exit 1
           fi
 
@@ -399,11 +399,11 @@ jobs:
           ## Downloads
 
           **Windows**
-          - **CodePilot Setup ${{ steps.meta.outputs.version }}.exe** — Windows installer (x64 + arm64)
+          - **YiOne Setup ${{ steps.meta.outputs.version }}.exe** — Windows installer (x64 + arm64)
 
           **macOS**
-          - **CodePilot-${{ steps.meta.outputs.version }}-arm64.dmg** — macOS Apple Silicon (M1/M2/M3/M4)
-          - **CodePilot-${{ steps.meta.outputs.version }}-x64.dmg** — macOS Intel
+          - **YiOne-${{ steps.meta.outputs.version }}-arm64.dmg** — macOS Apple Silicon (M1/M2/M3/M4)
+          - **YiOne-${{ steps.meta.outputs.version }}-x64.dmg** — macOS Intel
 
           **Linux**
           - **AppImage / deb / rpm** — x64 and arm64
@@ -414,7 +414,7 @@ jobs:
 
           **macOS**:
           1. Download the DMG for your chip architecture
-          2. Open the DMG, drag CodePilot into Applications
+          2. Open the DMG, drag YiOne into Applications
           3. If you see a security prompt on first launch, go to **System Settings > Privacy & Security** and click "Open Anyway"
           4. Configure your Anthropic API Key in Settings
 
@@ -456,7 +456,7 @@ jobs:
           FILES+=("artifacts/SHA256SUMS.txt")
 
           gh release create "${GITHUB_REF_NAME}" \
-            --title "CodePilot v${VERSION}" \
+            --title "YiOne v${VERSION}" \
             --notes-file release-notes.md \
             --latest \
             "${FILES[@]}"

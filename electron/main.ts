@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu } from 'electron';
+import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu, nativeTheme } from 'electron';
 import path from 'path';
 import { execFileSync, spawn, ChildProcess } from 'child_process';
 import fs from 'fs';
@@ -177,11 +177,11 @@ function createTray(): void {
   const iconPath = getIconPath();
   const trayIcon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
   tray = new Tray(trayIcon);
-  tray.setToolTip('CodePilot — Bridge Active');
+  tray.setToolTip('YiOne — Bridge Active');
 
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: 'Open CodePilot',
+      label: 'Open YiOne',
       click: () => {
         if (BrowserWindow.getAllWindows().length === 0) {
           createWindow(`http://127.0.0.1:${serverPort || 3000}`);
@@ -268,7 +268,7 @@ function checkNativeModuleABI(): void {
     if (msg.includes('NODE_MODULE_VERSION')) {
       console.error(`[ABI check] ABI mismatch detected: ${msg}`);
       dialog.showErrorBox(
-        'CodePilot - Native Module ABI Mismatch',
+        'YiOne - Native Module ABI Mismatch',
         `The bundled better-sqlite3 native module was compiled for a different Node.js version.\n\n` +
         `${msg}\n\n` +
         `This usually means the build process did not correctly recompile native modules for Electron.\n` +
@@ -427,7 +427,7 @@ function startServer(port: number): Electron.UtilityProcess {
     ...userShellEnv,
     PORT: String(port),
     HOSTNAME: '127.0.0.1',
-    CLAUDE_GUI_DATA_DIR: path.join(home, '.codepilot'),
+    CLAUDE_GUI_DATA_DIR: path.join(home, '.yione'),
     HOME: home,
     USERPROFILE: home,
     PATH: constructedPath,
@@ -439,7 +439,7 @@ function startServer(port: number): Electron.UtilityProcess {
     env,
     cwd: standaloneDir,
     stdio: 'pipe',
-    serviceName: 'codepilot-server',
+    serviceName: 'yione-server',
   });
 
   child.stdout?.on('data', (data: Buffer) => {
@@ -477,8 +477,28 @@ function getIconPath(): string {
   return path.join(process.resourcesPath, 'icon.icns');
 }
 
-/** Inline loading HTML shown while the server starts up */
-const LOADING_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!DOCTYPE html>
+const themeFilePath = path.join(app.getPath('userData'), 'theme.json');
+
+function getThemeMode(): 'light' | 'dark' {
+  try {
+    if (fs.existsSync(themeFilePath)) {
+      const data = JSON.parse(fs.readFileSync(themeFilePath, 'utf-8'));
+      const mode = data.mode;
+      if (mode === 'light') return 'light';
+      if (mode === 'dark') return 'dark';
+    }
+  } catch { /* ignore */ }
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+}
+
+function getLoadingHtml(): string {
+  const isDark = getThemeMode() === 'dark';
+  const bg = isDark ? 'oklch(0.147 0.004 49.25)' : 'oklch(1 0 0)';
+  const fg = isDark ? 'oklch(0.709 0.01 56.259)' : 'oklch(0.553 0.013 58.071)';
+  const spinnerBg = isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.1)';
+  const spinnerFg = isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.4)';
+
+  return `data:text/html;charset=utf-8,${encodeURIComponent(`<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
@@ -487,14 +507,14 @@ const LOADING_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!DOCTY
   body {
     height: 100vh; display: flex; align-items: center; justify-content: center;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: #0a0a0a; color: #a0a0a0;
+    background: ${bg}; color: ${fg};
     -webkit-app-region: drag;
   }
   .container { text-align: center; }
   .spinner {
     width: 28px; height: 28px; margin: 0 auto 14px;
-    border: 2.5px solid rgba(255,255,255,0.1);
-    border-top-color: rgba(255,255,255,0.5);
+    border: 2.5px solid ${spinnerBg};
+    border-top-color: ${spinnerFg};
     border-radius: 50%;
     animation: spin 0.8s linear infinite;
   }
@@ -505,10 +525,11 @@ const LOADING_HTML = `data:text/html;charset=utf-8,${encodeURIComponent(`<!DOCTY
 <body>
 <div class="container">
   <div class="spinner"></div>
-  <p>Starting CodePilot...</p>
+  <p>Starting YiOne...</p>
 </div>
 </body>
 </html>`)}`;
+}
 
 function createWindow(url?: string) {
   const windowOptions: Electron.BrowserWindowConstructorOptions = {
@@ -537,7 +558,7 @@ function createWindow(url?: string) {
 
   mainWindow = new BrowserWindow(windowOptions);
 
-  mainWindow.loadURL(url || LOADING_HTML);
+  mainWindow.loadURL(url || getLoadingHtml());
 
   if (isDev) {
     mainWindow.webContents.openDevTools();
@@ -992,8 +1013,6 @@ app.whenReady().then(async () => {
   });
 
   // --- Theme IPC handlers ---
-  const themeFilePath = path.join(app.getPath('userData'), 'theme.json');
-
   const getThemeData = (): { mode: string } => {
     try {
       if (fs.existsSync(themeFilePath)) {
@@ -1120,7 +1139,7 @@ app.whenReady().then(async () => {
   } catch (err) {
     console.error('Failed to start:', err);
     dialog.showErrorBox(
-      'CodePilot - Failed to Start',
+      'YiOne - Failed to Start',
       `The internal server could not start.\n\n${err instanceof Error ? err.message : String(err)}\n\nPlease try restarting the application.`
     );
     app.quit();

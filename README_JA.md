@@ -1,15 +1,15 @@
-<img src="docs/icon-readme.png" width="32" height="32" alt="CodePilot" style="vertical-align: middle; margin-right: 8px;" /> CodePilot
+<img src="docs/icon-readme.png" width="32" height="32" alt="YiOne" style="vertical-align: middle; margin-right: 8px;" /> YiOne
 ===
 
 **Claude Code の統合デスクトップクライアント** -- マルチプロバイダー対応、MCP 拡張、カスタムスキル、クロスプラットフォーム Bridge、プロジェクトを理解するアシスタントワークスペース。
 
-[![GitHub release](https://img.shields.io/github/v/release/op7418/CodePilot)](https://github.com/op7418/CodePilot/releases)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/op7418/CodePilot/releases)
+[![GitHub release](https://img.shields.io/github/v/release/yione/YiOne)](https://github.com/yione/YiOne/releases)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/yione/YiOne/releases)
 [![License](https://img.shields.io/badge/license-BSL--1.1-orange)](LICENSE)
 
 [English](./README.md) | [中文文档](./README_CN.md)
 
-![CodePilot](docs/screenshot.png)
+![YiOne](docs/screenshot.png)
 
 ---
 
@@ -17,13 +17,13 @@
 
 ---
 
-## CodePilot を選ぶ理由
+## YiOne を選ぶ理由
 
 **マルチプロバイダー、ひとつのインターフェース。** Anthropic、OpenRouter、Bedrock、Vertex、または任意のカスタムエンドポイントに接続。会話の途中でプロバイダーやモデルを切り替えても、コンテキストは維持されます。
 
 **MCP + Skills で拡張。** MCP サーバー（stdio / sse / http）を追加し、ランタイム状態を監視。再利用可能なプロンプトベースのスキルを定義し、スラッシュコマンドとして呼び出せます。skills.sh からコミュニティスキルを閲覧・インストール可能。
 
-**どこからでも制御。** Bridge で CodePilot を Telegram、Feishu、Discord、QQ に接続。スマートフォンからメッセージを送り、デスクトップで返答を受け取れます。
+**どこからでも制御。** Bridge で YiOne を Telegram、Feishu、Discord、QQ に接続。スマートフォンからメッセージを送り、デスクトップで返答を受け取れます。
 
 **プロジェクトを理解するアシスタント。** ワークスペースディレクトリにペルソナファイル（soul.md、user.md）、ルール（claude.md）、永続メモリ（memory.md）を配置。Claude はこれらを使い、プロジェクトの慣例に適応します。Onboarding フローやデイリーチェックインにも対応。
 
@@ -37,8 +37,8 @@
 
 1. Claude Code CLI をインストール: `npm install -g @anthropic-ai/claude-code`
 2. 認証: `claude login`
-3. [Releases](https://github.com/op7418/CodePilot/releases) ページからプラットフォームに合ったインストーラーをダウンロード
-4. CodePilot を起動
+3. [Releases](https://github.com/yione/YiOne/releases) ページからプラットフォームに合ったインストーラーをダウンロード
+4. YiOne を起動
 
 ### パス B: ソースからビルド（開発者向け）
 
@@ -49,8 +49,8 @@
 | npm | 9+ (Node 18 に付属) |
 
 ```bash
-git clone https://github.com/op7418/CodePilot.git
-cd CodePilot
+git clone https://github.com/yione/YiOne.git
+cd YiOne
 npm install
 npm run dev              # ブラウザモード http://localhost:3000
 # -- または --
@@ -64,7 +64,7 @@ npm run electron:dev     # フルデスクトップアプリ
 1. **Claude を認証** -- ターミナルで `claude login` を実行。
 2. **プロバイダーを設定** -- Anthropic のみ使用する場合（CLI 認証または `ANTHROPIC_API_KEY`）、プロバイダー設定は不要。OpenRouter、Bedrock、Vertex、カスタムエンドポイントを使用する場合は、先に **設定 > Providers** で認証情報を追加。
 3. **会話を作成** -- 作業ディレクトリ、モード（Code / Plan / Ask）、モデルを選択。
-4. **Assistant Workspace を設定**（任意）-- **設定 > Assistant** でワークスペースディレクトリを選択し、Onboarding を有効化。CodePilot がワークスペースルートに `soul.md`、`user.md`、`claude.md`、`memory.md` を作成（状態は `.assistant/` サブディレクトリに保存）。
+4. **Assistant Workspace を設定**（任意）-- **設定 > Assistant** でワークスペースディレクトリを選択し、Onboarding を有効化。YiOne がワークスペースルートに `soul.md`、`user.md`、`claude.md`、`memory.md` を作成（状態は `.assistant/` サブディレクトリに保存）。
 5. **MCP サーバーを追加**（任意）-- サイドバーの **MCP** ページで MCP サーバーを追加・管理。カスタムスキルは **Skills** ページで管理。
 
 ---
@@ -116,20 +116,20 @@ npm run electron:dev     # フルデスクトップアプリ
 | Windows | .exe (NSIS) | x64 + arm64 |
 | Linux | .AppImage / .deb / .rpm | x64 + arm64 |
 
-[Releases](https://github.com/op7418/CodePilot/releases) ページからダウンロードしてください。
+[Releases](https://github.com/yione/YiOne/releases) ページからダウンロードしてください。
 
 macOS ビルドは Developer ID 証明書で署名済みですが、公証（notarize）は行われていないため、Gatekeeper が初回起動時に警告を表示する場合があります。Windows と Linux ビルドは未署名です。
 
 <details>
 <summary>macOS: Gatekeeper の初回起動時警告</summary>
 
-**オプション 1** -- Finder で `CodePilot.app` を右クリック > 開く > 確認。
+**オプション 1** -- Finder で `YiOne.app` を右クリック > 開く > 確認。
 
 **オプション 2** -- システム設定 > プライバシーとセキュリティ > セキュリティまでスクロール >「このまま開く」をクリック。
 
 **オプション 3** -- ターミナルで実行:
 ```bash
-xattr -cr /Applications/CodePilot.app
+xattr -cr /Applications/YiOne.app
 ```
 </details>
 
@@ -145,20 +145,20 @@ xattr -cr /Applications/CodePilot.app
 
 ## ドキュメント
 
-📖 **完全ドキュメント:** [English](https://www.codepilot.sh/docs) | [中文](https://www.codepilot.sh/zh/docs)
+📖 **完全ドキュメント:** [English](https://www.yione.sh/docs) | [中文](https://www.yione.sh/zh/docs)
 
 **はじめに:**
 - [クイックスタート](#クイックスタート) -- ダウンロードまたはソースからビルド
 - [初回起動](#初回起動) -- 認証、プロバイダー設定、ワークスペースセットアップ
-- [インストールガイド](https://www.codepilot.sh/docs/installation) -- 詳細なセットアップ手順
+- [インストールガイド](https://www.yione.sh/docs/installation) -- 詳細なセットアップ手順
 
 **ユーザーガイド:**
-- [Providers](https://www.codepilot.sh/docs/providers) -- Anthropic、OpenRouter、Bedrock、Vertex、カスタムエンドポイントの設定
-- [MCP サーバー](https://www.codepilot.sh/docs/mcp) -- Model Context Protocol サーバーの追加と管理
-- [Skills](https://www.codepilot.sh/docs/skills) -- カスタムスキル、プロジェクトスキル、skills.sh マーケットプレイス
-- [Bridge](https://www.codepilot.sh/docs/bridge) -- Telegram、Feishu、Discord、QQ によるリモート制御
-- [Assistant Workspace](https://www.codepilot.sh/docs/assistant-workspace) -- ペルソナファイル、Onboarding、メモリ、デイリーチェックイン
-- [FAQ](https://www.codepilot.sh/docs/faq) -- よくある質問と解決方法
+- [Providers](https://www.yione.sh/docs/providers) -- Anthropic、OpenRouter、Bedrock、Vertex、カスタムエンドポイントの設定
+- [MCP サーバー](https://www.yione.sh/docs/mcp) -- Model Context Protocol サーバーの追加と管理
+- [Skills](https://www.yione.sh/docs/skills) -- カスタムスキル、プロジェクトスキル、skills.sh マーケットプレイス
+- [Bridge](https://www.yione.sh/docs/bridge) -- Telegram、Feishu、Discord、QQ によるリモート制御
+- [Assistant Workspace](https://www.yione.sh/docs/assistant-workspace) -- ペルソナファイル、Onboarding、メモリ、デイリーチェックイン
+- [FAQ](https://www.yione.sh/docs/faq) -- よくある質問と解決方法
 
 **開発者ドキュメント:**
 - [ARCHITECTURE.md](./ARCHITECTURE.md) -- アーキテクチャ、テックスタック、ディレクトリ構成、データフロー
@@ -176,7 +176,7 @@ Claude Code CLI をグローバルにインストール:
 ```bash
 npm install -g @anthropic-ai/claude-code
 ```
-`claude login` で認証を完了し、`claude --version` が動作することを確認してから CodePilot を起動してください。
+`claude login` で認証を完了し、`claude --version` が動作することを確認してから YiOne を起動してください。
 </details>
 
 <details>
@@ -194,7 +194,7 @@ API キーが有効でエンドポイントに到達可能であることを確�
 <details>
 <summary>ワークスペースファイルの場所</summary>
 
-ワークスペース設定後、CodePilot は**ワークスペースルートディレクトリ**に 4 つの Markdown ファイルを作成: `soul.md`（パーソナリティ）、`user.md`（ユーザープロファイル）、`claude.md`（ルール）、`memory.md`（長期メモ）。状態管理（Onboarding 進捗、チェックイン日付）は `.assistant/` サブディレクトリに保存。デイリーメモリは `memory/daily/` に保存。
+ワークスペース設定後、YiOne は**ワークスペースルートディレクトリ**に 4 つの Markdown ファイルを作成: `soul.md`（パーソナリティ）、`user.md`（ユーザープロファイル）、`claude.md`（ルール）、`memory.md`（長期メモ）。状態管理（Onboarding 進捗、チェックイン日付）は `.assistant/` サブディレクトリに保存。デイリーメモリは `memory/daily/` に保存。
 </details>
 
 <details>
@@ -207,8 +207,8 @@ API キーが有効でエンドポイントに到達可能であることを確�
 
 ## コミュニティ
 
-- [GitHub Issues](https://github.com/op7418/CodePilot/issues) -- バグ報告と機能リクエスト
-- [GitHub Discussions](https://github.com/op7418/CodePilot/discussions) -- 質問と一般的なディスカッション
+- [GitHub Issues](https://github.com/yione/YiOne/issues) -- バグ報告と機能リクエスト
+- [GitHub Discussions](https://github.com/yione/YiOne/discussions) -- 質問と一般的なディスカッション
 
 ---
 
@@ -238,7 +238,7 @@ npm run electron:pack:linux    # Linux AppImage, deb, rpm
 
 **メモ:**
 - Electron は `127.0.0.1` 上で Next.js スタンドアロンサーバーをフォークし、ランダムなフリーポートで接続
-- チャットデータは `~/.codepilot/codepilot.db`（開発モード: `./data/`）に保存
+- チャットデータは `~/.yione/yione.db`（開発モード: `./data/`）に保存
 - SQLite は WAL モードを使用し、同時読み込みが高速
 </details>
 
