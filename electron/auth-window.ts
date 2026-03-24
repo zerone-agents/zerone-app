@@ -57,7 +57,7 @@ function transformAuthResponse(backend: BackendAuthResponse): AuthResponse {
 
 let authWindow: BrowserWindow | null = null;
 let authResolve: ((result: AuthResponse | null) => void) | null = null;
-let authTimeout: NodeJS.Timeout | null = null;
+
 
 const CALLBACK_PATH = '/auth/callback';
 
@@ -67,13 +67,6 @@ function isCallbackUrl(url: string): boolean {
     return parsed.pathname === CALLBACK_PATH;
   } catch {
     return url.includes(CALLBACK_PATH);
-  }
-}
-
-function clearAuthTimeout(): void {
-  if (authTimeout) {
-    clearTimeout(authTimeout);
-    authTimeout = null;
   }
 }
 
@@ -125,9 +118,10 @@ export function createAuthWindow(): BrowserWindow {
   authWindow = new BrowserWindow({
     width: config.loginWindowWidth,
     height: config.loginWindowHeight,
+    frame: true,
     resizable: false,
-    frame: false,
-    titleBarStyle: 'hidden',
+    minimizable: false,
+    maximizable: false,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -139,7 +133,6 @@ export function createAuthWindow(): BrowserWindow {
 
   authWindow.on('closed', () => {
     authWindow = null;
-    clearAuthTimeout();
     if (authResolve) {
       authResolve(null);
       authResolve = null;
@@ -167,7 +160,6 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
     const doResolve = (result: AuthResponse | null) => {
       if (resolved) return;
       resolved = true;
-      clearAuthTimeout();
       if (result) {
         win.hide();
       }
@@ -229,12 +221,6 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
         doResolve(authResponse);
       }
     });
-
-    // Set overall timeout
-    authTimeout = setTimeout(() => {
-      console.log('[auth-window] OAuth login timeout');
-      doResolve(null);
-    }, 180000);
 
     // Load the login URL
     win.loadURL(loginUrl);

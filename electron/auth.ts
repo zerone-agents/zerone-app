@@ -174,7 +174,6 @@ export function shouldRefreshToken(): boolean {
 
 export async function validateToken(): Promise<{ valid: boolean; user?: UserInfo }> {
   const tokens = loadTokens();
-  console.log("[auth] validate token, loading tokens: ", tokens)
   if (!tokens) {
     return { valid: false };
   }
@@ -189,14 +188,12 @@ export async function validateToken(): Promise<{ valid: boolean; user?: UserInfo
         'Authorization': `Bearer ${tokens.accessToken}`,
       },
     });
-    console.log("[auth] validate token, getting response: ", response)
 
     if (!response.ok) {
       return { valid: false };
     }
 
     const user: UserInfo = await response.json();
-    console.log("[auth] validate token, loading tokens at 4")
     return { valid: true, user };
   } catch (err) {
     console.error('[auth] Token validation failed:', err);

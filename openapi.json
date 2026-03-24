@@ -7,11 +7,11 @@
   },
   "servers": [
     {
-      "url": "http://192.168.100.100:8080",
+      "url": "https://yioneapi.aichanye.cn",
       "description": "后端服务"
     },
     {
-      "url": "http://192.168.100.100:8000",
+      "url": "https://casdoor.aichanye.cn",
       "description": "Casdoor认证服务"
     }
   ],
