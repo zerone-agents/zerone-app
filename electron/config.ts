@@ -20,7 +20,7 @@ const AUTH_CONFIG: AuthConfig = {
   refreshThresholdMs: 5 * 60 * 1000,
   networkTimeoutMs: 10000,
   loginWindowWidth: 480,
-  loginWindowHeight: 640,
+  loginWindowHeight: 768,
 };
 
 export function getAuthConfig(): AuthConfig {

@@ -19,7 +19,7 @@ import fs from 'fs';
 import { getLocalDateString } from '@/lib/utils';
 
 // Set a temp data dir before importing db module
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codepilot-workspace-test-'));
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-workspace-test-'));
 process.env.CLAUDE_GUI_DATA_DIR = tmpDir;
 
 /* eslint-disable @typescript-eslint/no-require-imports */

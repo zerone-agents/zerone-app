@@ -1,37 +1,37 @@
 ---
 title: Provider Configuration
-description: Configure LLM providers to power CodePilot.
+description: Configure LLM providers to power YiOne.
 ---
 
 # Provider Configuration
 
-CodePilot supports multiple LLM providers. You can configure several providers simultaneously and use different models in different conversations.
+YiOne supports multiple LLM providers. You can configure several providers simultaneously and use different models in different conversations.
 
 ## Authentication Overview
 
-CodePilot has two ways to obtain API credentials:
+YiOne has two ways to obtain API credentials:
 
 ### 1. CLI Environment Authentication (Auto-Detected)
 
-If you have the `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` environment variable set in your shell, CodePilot **automatically detects** it on startup and uses it as a built-in provider. The Setup Center also checks for these credentials and marks the provider step as complete if found.
+If you have the `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` environment variable set in your shell, YiOne **automatically detects** it on startup and uses it as a built-in provider. The Setup Center also checks for these credentials and marks the provider step as complete if found.
 
 ```bash
 export ANTHROPIC_API_KEY="sk-ant-..."
 ```
 
-> **Note:** Configurations changed via `claude config set` or Claude Code's `/config` command are **not recognized by CodePilot**. CodePilot only reads shell environment variables and does not share Claude Code CLI's internal configuration. If you switched accounts/keys in the CLI via `cc switch` or similar methods, you need to manually reconfigure the corresponding key in CodePilot's **Settings > Providers**.
+> **Note:** Configurations changed via `claude config set` or Claude Code's `/config` command are **not recognized by YiOne**. YiOne only reads shell environment variables and does not share Claude Code CLI's internal configuration. If you switched accounts/keys in the CLI via `cc switch` or similar methods, you need to manually reconfigure the corresponding key in YiOne's **Settings > Providers**.
 
-> After modifying environment variables, you need to **restart CodePilot** for changes to take effect.
+> After modifying environment variables, you need to **restart YiOne** for changes to take effect.
 
 ### 2. Manually Adding Providers
 
-Manually add API keys in **Settings > Providers**. These credentials are stored in CodePilot's local database, independent of the CLI environment.
+Manually add API keys in **Settings > Providers**. These credentials are stored in YiOne's local database, independent of the CLI environment.
 
 This is ideal for scenarios where you need multiple providers or non-Anthropic services.
 
 ### Priority
 
-When sending a message, CodePilot determines which provider to use in the following order:
+When sending a message, YiOne determines which provider to use in the following order:
 
 1. **Conversation-specific** — The provider manually selected in the conversation header
 2. **Global default** — The provider marked as "Default" in the provider list
@@ -58,7 +58,7 @@ Connect to third-party endpoints compatible with the Anthropic API format.
 
 ### Chinese Providers
 
-CodePilot includes built-in configuration presets for major Chinese providers. After selecting one, the Base URL and default model are auto-filled:
+YiOne includes built-in configuration presets for major Chinese providers. After selecting one, the Base URL and default model are auto-filled:
 
 | Provider | Description | Auth Method |
 |----------|-------------|-------------|
@@ -71,7 +71,7 @@ CodePilot includes built-in configuration presets for major Chinese providers. A
 | **火山引擎 Ark** | ByteDance Volcengine | Auth Token |
 | **阿里云百炼 Coding Plan** | Alibaba Cloud Tongyi series | API Key |
 
-> **Auth Token type**: Kimi Coding Plan and 火山引擎 Ark use `ANTHROPIC_AUTH_TOKEN` rather than `ANTHROPIC_API_KEY` for authentication. When adding them in CodePilot, the system automatically handles the authentication method — you just need to enter the key provided by the respective platform.
+> **Auth Token type**: Kimi Coding Plan and 火山引擎 Ark use `ANTHROPIC_AUTH_TOKEN` rather than `ANTHROPIC_API_KEY` for authentication. When adding them in YiOne, the system automatically handles the authentication method — you just need to enter the key provided by the respective platform.
 
 ### OpenRouter
 
@@ -85,7 +85,7 @@ Access multiple model providers (Anthropic, OpenAI, Google, Meta, etc.) through 
 Use Claude through AWS infrastructure.
 
 - **Auth**: Environment variables — requires `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`
-- **Note**: After adding in CodePilot, the system reads your AWS environment variables for authentication. No need to enter keys in the UI.
+- **Note**: After adding in YiOne, the system reads your AWS environment variables for authentication. No need to enter keys in the UI.
 
 ### Google Vertex
 
@@ -135,10 +135,10 @@ Unified proxy supporting 100+ LLM providers.
 
 ## FAQ
 
-### Environment variables are set but CodePilot doesn't detect them
+### Environment variables are set but YiOne doesn't detect them
 
-- Confirm the environment variables are available in the shell environment when CodePilot starts
-- If set via `.zshrc` / `.bashrc`, make sure you **restarted CodePilot** (not just refreshed) after the change
+- Confirm the environment variables are available in the shell environment when YiOne starts
+- If set via `.zshrc` / `.bashrc`, make sure you **restarted YiOne** (not just refreshed) after the change
 - Apps launched via macOS Launchpad may not inherit terminal environment variables — try launching from the terminal or manually adding the provider
 
 ### API key is valid but requests fail

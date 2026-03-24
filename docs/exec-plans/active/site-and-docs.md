@@ -119,7 +119,7 @@ fumadocs-mdx      — MDX 构建时加载器、defineDocs、defineConfig
 - **Framework:** Next.js
 - **Production branch:** main
 - **Preview:** 开启，每个 PR 自动预览
-- **域名：** codepilot.xxx/ → 官网，codepilot.xxx/docs → 文档
+- **域名：** yione.xxx/ → 官网，yione.xxx/docs → 文档
 
 Vercel 只部署 apps/site，桌面应用继续走 GitHub Actions + GitHub Releases。
 

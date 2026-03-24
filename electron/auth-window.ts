@@ -212,6 +212,9 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
         console.log('[auth-window] Navigated to callback URL:', url);
         clearAuthTimeout();
 
+        // Hide window immediately to prevent flash of callback page
+        win.hide();
+
         const authResponse = await captureAuthResponse(win);
 
         if (authResponse) {
@@ -237,6 +240,9 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
         callbackDetected = true;
         console.log('[auth-window] Page loaded at callback URL:', url);
         clearAuthTimeout();
+
+        // Hide window immediately to prevent flash of callback page
+        win.hide();
 
         const authResponse = await extractFromPageText(win);
         closeAuthWindow();

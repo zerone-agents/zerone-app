@@ -116,7 +116,7 @@ export async function POST(request: NextRequest) {
     if (!autoTrigger) {
       if (files && files.length > 0) {
         const workDir = session.working_directory;
-        const uploadDir = path.join(workDir, '.codepilot-uploads');
+        const uploadDir = path.join(workDir, '.yione-uploads');
         if (!fs.existsSync(uploadDir)) {
           fs.mkdirSync(uploadDir, { recursive: true });
         }

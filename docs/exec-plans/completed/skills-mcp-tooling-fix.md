@@ -10,7 +10,7 @@
 
 ### 1. Skills 系统：Agent Skills 与 Slash Commands 混淆
 
-**根因：** `CommandBadge.isSkill: boolean` 只区分"内置 vs 非内置"，无法区分 agent_skill / slash_command / sdk_command / codepilot_command 四种执行语义。
+**根因：** `CommandBadge.isSkill: boolean` 只区分"内置 vs 非内置"，无法区分 agent_skill / slash_command / sdk_command / yione_command 四种执行语义。
 
 **症状：**
 - Agent Skill 的 SKILL.md 被展开为用户消息发送，绕过 SDK 原生加载
@@ -49,7 +49,7 @@
 分流逻辑：
 - `agent_skill`: 发送 `Use the {name} skill. User context: {text}`，displayOverride 显示 `/name`
 - `slash_command` / `sdk_command`: 发送 `/{command} {text}` 原样给 SDK
-- `codepilot_command`: 展开 COMMAND_PROMPTS，displayOverride 显示 `/command`
+- `yione_command`: 展开 COMMAND_PROMPTS，displayOverride 显示 `/command`
 
 ### Phase 3: displayOverride 持久化链路
 

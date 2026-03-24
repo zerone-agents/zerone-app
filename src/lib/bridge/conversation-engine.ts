@@ -137,7 +137,7 @@ export async function processMessage(
   onPartialText?: OnPartialText,
   onToolEvent?: OnToolEvent,
 ): Promise<ConversationResult> {
-  const sessionId = binding.codepilotSessionId;
+  const sessionId = binding.yioneSessionId;
 
   // Acquire session lock
   const lockId = crypto.randomBytes(8).toString('hex');
@@ -173,7 +173,7 @@ export async function processMessage(
       const workDir = binding.workingDirectory || session?.working_directory || '';
       if (workDir) {
         try {
-          const uploadDir = path.join(workDir, '.codepilot-uploads');
+          const uploadDir = path.join(workDir, '.yione-uploads');
           if (!fs.existsSync(uploadDir)) {
             fs.mkdirSync(uploadDir, { recursive: true });
           }
