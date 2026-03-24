@@ -112,7 +112,6 @@ async function extractFromPageText(win: BrowserWindow): Promise<AuthResponse | n
 
     const backendResponse = JSON.parse(trimmed) as BackendAuthResponse;
     const response = transformAuthResponse(backendResponse);
-    console.log('[auth-window] Page text extracted auth response, success:', response.success);
     return response;
   } catch (err) {
     console.error('[auth-window] Page text extraction failed:', err);
@@ -160,7 +159,7 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
     
     const callbackUrl = `${backendUrl}/auth/callback`;
     const loginUrl = `${backendUrl}/auth/login?redirect_uri=${encodeURIComponent(callbackUrl)}&tenant=${encodeURIComponent(tenant)}`;
-    console.log('[auth-window] Loading login URL:', loginUrl);
+    console.log('[auth-window] Loading login URL');
 
     let resolved = false;
     let cdpReady = false;
@@ -170,10 +169,7 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
       resolved = true;
       clearAuthTimeout();
       if (result) {
-        // Hide window immediately to prevent flash of callback page
         win.hide();
-
-        console.log('[auth-window] Auth successful, saving tokens');
       }
       closeAuthWindow();
       resolve(result);
@@ -185,7 +181,6 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
       dbg.attach('1.3');
       dbg.sendCommand('Network.enable').then(() => {
         cdpReady = true;
-        console.log('[auth-window] CDP attached and Network enabled');
       }).catch((err) => {
         console.error('[auth-window] CDP Network.enable failed:', err);
       });
@@ -193,7 +188,6 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
       console.error('[auth-window] CDP attach failed:', err);
     }
 
-    // Listen for Network.responseReceived via CDP
     dbg.on('message', async (_event: any, method: string, params: unknown) => {
       if (resolved || !cdpReady) return;
 
@@ -202,8 +196,6 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
         const url = p.response?.url || '';
 
         if (isCallbackUrl(url)) {
-          console.log('[auth-window] CDP detected callback response:', url);
-
           try {
             const requestId = p.requestId;
             if (!requestId) {
@@ -211,16 +203,12 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
               return;
             }
 
-            // Wait a bit for response body to be available
             await new Promise(r => setTimeout(r, 100));
             
             const body = await dbg.sendCommand('Network.getResponseBody', { requestId });
-            console.log('[auth-window] CDP raw response body:', body.body?.substring(0, 100));
             const backendResponse = JSON.parse(body.body as string) as BackendAuthResponse;
             const response = transformAuthResponse(backendResponse);
 
-            console.log('[auth-window] CDP captured auth response, success:', response.success);
-            console.log('[auth-window] CDP response data keys:', response.data ? Object.keys(response.data) : 'null');
             doResolve(response);
           } catch (err) {
             console.error('[auth-window] CDP failed to get response body:', err);
@@ -235,17 +223,8 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
 
       const url = win.webContents.getURL();
       if (isCallbackUrl(url)) {
-        console.log('[auth-window] Page loaded at callback URL:', url);
-        
-        // Hide window immediately
         win.hide();
-
-        // Wait a bit for page content
         await new Promise(r => setTimeout(r, 200));
-        
-        // Hide window immediately to prevent flash of callback page
-        win.hide();
-
         const authResponse = await extractFromPageText(win);
         doResolve(authResponse);
       }

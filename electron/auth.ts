@@ -40,10 +40,7 @@ function getStore() {
     const Store = require('electron-store').default;
     electronStore = new Store({ name: 'auth' });
   }
-  const store = electronStore!;
-  console.log('[auth] electron-store path:', store.path);
-  console.log('[auth] safeStorage available:', safeStorage.isEncryptionAvailable());
-  return store;
+  return electronStore!;
 }
 
 function encrypt(value: string): string | null {
@@ -89,14 +86,10 @@ export function saveTokens(authResponse: AuthResponse['data']): void {
   }
 
   const store = getStore();
-  console.log('[auth] saveTokens: writing to store...');
   store.set(STORE_KEY_ACCESS_TOKEN, accessToken);
   store.set(STORE_KEY_REFRESH_TOKEN, refreshToken);
   store.set(STORE_KEY_TOKEN_EXPIRES_AT, String(expiresAt));
   store.set(STORE_KEY_USER_ID, authResponse.user.id);
-  console.log('[auth] saveTokens: store set complete, verifying...');
-  console.log('[auth] saveTokens: accessToken in store:', !!store.get(STORE_KEY_ACCESS_TOKEN));
-  console.log('[auth] saveTokens: store path:', (store as any).path);
 
   memoryCache = {
     accessToken: authResponse.access_token,
@@ -110,7 +103,6 @@ export function saveTokens(authResponse: AuthResponse['data']): void {
 
 export function loadTokens(): StoredTokens | null {
   if (memoryCache) {
-    console.log('[auth] loadTokens: returning from memoryCache');
     return {
       accessToken: memoryCache.accessToken,
       refreshToken: memoryCache.refreshToken,
@@ -123,14 +115,7 @@ export function loadTokens(): StoredTokens | null {
   const encryptedRefreshToken = store.get(STORE_KEY_REFRESH_TOKEN);
   const expiresAtStr = store.get(STORE_KEY_TOKEN_EXPIRES_AT);
 
-  console.log('[auth] loadTokens: store keys found:', {
-    hasAccessToken: !!encryptedAccessToken,
-    hasRefreshToken: !!encryptedRefreshToken,
-    hasExpiresAt: !!expiresAtStr,
-  });
-
   if (!encryptedAccessToken || !encryptedRefreshToken || !expiresAtStr) {
-    console.log('[auth] loadTokens: missing required keys in store');
     return null;
   }
 
@@ -189,6 +174,7 @@ export function shouldRefreshToken(): boolean {
 
 export async function validateToken(): Promise<{ valid: boolean; user?: UserInfo }> {
   const tokens = loadTokens();
+  console.log("[auth] validate token, loading tokens: ", tokens)
   if (!tokens) {
     return { valid: false };
   }
@@ -203,12 +189,14 @@ export async function validateToken(): Promise<{ valid: boolean; user?: UserInfo
         'Authorization': `Bearer ${tokens.accessToken}`,
       },
     });
+    console.log("[auth] validate token, getting response: ", response)
 
     if (!response.ok) {
       return { valid: false };
     }
 
     const user: UserInfo = await response.json();
+    console.log("[auth] validate token, loading tokens at 4")
     return { valid: true, user };
   } catch (err) {
     console.error('[auth] Token validation failed:', err);
