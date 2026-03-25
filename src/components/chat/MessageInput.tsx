@@ -59,6 +59,8 @@ interface MessageInputProps {
   initialDraft?: string;
   /** Callback to clear draft after successful send */
   onDraftClear?: () => void;
+  /** Callback to save draft when input changes */
+  onDraftSave?: (text: string) => void;
 }
 
 export function MessageInput({
@@ -80,6 +82,7 @@ export function MessageInput({
   prefill,
   initialDraft,
   onDraftClear,
+  onDraftSave,
 }: MessageInputProps) {
   const { t, locale } = useTranslation();
   const imageGen = useImageGen();
@@ -107,6 +110,13 @@ export function MessageInput({
       draftAppliedRef.current = true;
     }
   }, [initialDraft, prefill]);
+
+  // Save draft when input changes (debounced in parent hook)
+  useEffect(() => {
+    if (onDraftSave && draftAppliedRef.current) {
+      onDraftSave(inputValue);
+    }
+  }, [inputValue, onDraftSave]);
 
   // --- Extracted hooks ---
   const popover = usePopoverState(modelName);

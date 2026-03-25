@@ -39,7 +39,7 @@ interface ChatViewProps {
 export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile }: ChatViewProps) {
   const { setStreamingSessionId, workingDirectory, setPendingApprovalSessionId } = usePanel();
   const { t } = useTranslation();
-  const { draft, clearDraft } = useDraft({ sessionId });
+  const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
   const router = useRouter();
   const searchParams = useSearchParams();
   const prefill = searchParams.get('prefill') || undefined;
@@ -441,6 +441,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         prefill={prefill}
         initialDraft={draft}
         onDraftClear={clearDraft}
+        onDraftSave={updateDraft}
       />
       <ChatComposerActionBar
         left={<ImageGenToggle />}
