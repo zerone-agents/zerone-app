@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslation } from "@/hooks/useTranslation";
+import ReactMarkdown from "react-markdown";
 
 export interface SkillPreviewItem {
   name: string;
@@ -16,8 +16,6 @@ interface SkillPreviewProps {
 }
 
 export function SkillPreview({ skill }: SkillPreviewProps) {
-  const { t } = useTranslation();
-
   // Strip YAML front matter from rendered content
   const renderedContent = skill.content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
 
@@ -41,10 +39,8 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto p-4">
-        <pre className="whitespace-pre-wrap text-sm leading-relaxed font-mono text-foreground">
-          {renderedContent}
-        </pre>
+      <div className="flex-1 overflow-y-auto p-4 prose prose-sm dark:prose-invert max-w-none">
+        <ReactMarkdown>{renderedContent}</ReactMarkdown>
       </div>
     </div>
   );
