@@ -96,7 +96,7 @@ export interface FilePreview {
 // Skill / Command Types
 // ==========================================
 
-export type SkillKind = 'agent_skill' | 'slash_command';
+export type SkillKind = 'agent_skill' | 'slash_command' | 'sdk_command' | 'yione_command';
 
 // ==========================================
 // Popover / Command Input Types
