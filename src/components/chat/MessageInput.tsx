@@ -55,6 +55,10 @@ interface MessageInputProps {
   sdkInitMeta?: { tools?: unknown; slash_commands?: unknown; skills?: unknown } | null;
   /** Initial message pre-fill value (from URL param) */
   prefill?: string;
+  /** Draft content restored from previous session */
+  initialDraft?: string;
+  /** Callback to clear draft after successful send */
+  onDraftClear?: () => void;
 }
 
 export function MessageInput({
@@ -74,6 +78,8 @@ export function MessageInput({
   onEffortChange,
   sdkInitMeta,
   prefill,
+  initialDraft,
+  onDraftClear,
 }: MessageInputProps) {
   const { t, locale } = useTranslation();
   const imageGen = useImageGen();
@@ -92,6 +98,15 @@ export function MessageInput({
       setTimeout(() => textareaRef.current?.focus(), 100);
     }
   }, [prefill]);
+
+  // Apply draft after prefill (draft takes lower priority)
+  const draftAppliedRef = useRef(false);
+  useEffect(() => {
+    if (!prefill && initialDraft && !draftAppliedRef.current) {
+      setInputValue(initialDraft);
+      draftAppliedRef.current = true;
+    }
+  }, [initialDraft, prefill]);
 
   // --- Extracted hooks ---
   const popover = usePopoverState(modelName);
@@ -213,6 +228,7 @@ export function MessageInput({
       }
 
       setInputValue('');
+      onDraftClear?.();
       if (onSend) {
         onSend(content, files.length > 0 ? files : undefined, IMAGE_AGENT_SYSTEM_PROMPT);
       }
@@ -225,6 +241,7 @@ export function MessageInput({
       const { prompt, displayLabel } = dispatchBadge(badge, content);
       setBadge(null);
       setInputValue('');
+      onDraftClear?.();
       onSend(prompt, files.length > 0 ? files : undefined, undefined, displayLabel);
       return;
     }
@@ -240,6 +257,7 @@ export function MessageInput({
       if (slashResult.action === 'immediate_command') {
         if (onCommand) {
           setInputValue('');
+          onDraftClear?.();
           onCommand(slashResult.commandValue!);
           return;
         }
@@ -256,7 +274,8 @@ export function MessageInput({
 
     onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, cliAppend);
     setInputValue('');
-  }, [inputValue, onSend, onCommand, disabled, isStreaming, popover, badge, cliBadge, imageGen, setBadge, setCliBadge]);
+    onDraftClear?.();
+  }, [inputValue, onSend, onCommand, disabled, isStreaming, popover, badge, cliBadge, imageGen, setBadge, setCliBadge, onDraftClear]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
