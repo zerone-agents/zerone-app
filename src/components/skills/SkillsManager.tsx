@@ -38,6 +38,17 @@ export function SkillsManager() {
     fetchSkills();
   }, [fetchSkills]);
 
+  // Re-fetch skills when the page becomes visible again (e.g. user returns from chat)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        fetchSkills();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, [fetchSkills]);
+
   const filtered = skills.filter(
     (s) =>
       s.name.toLowerCase().includes(search.toLowerCase()) ||
