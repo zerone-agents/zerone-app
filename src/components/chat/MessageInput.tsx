@@ -112,6 +112,17 @@ export function MessageInput({
     }
   }, [initialDraft, prefill]);
 
+  // Focus input when session changes (new chat or switch session)
+  useEffect(() => {
+    if (sessionId && !prefill) {
+      // Small delay to ensure draft is applied first
+      const timer = setTimeout(() => {
+        textareaRef.current?.focus();
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, [sessionId, prefill]);
+
   // Save draft on every input change (debounced inside useDraft)
   useEffect(() => {
     onDraftSave?.(inputValue);
