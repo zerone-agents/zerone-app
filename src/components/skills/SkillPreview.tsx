@@ -1,6 +1,7 @@
 "use client";
 
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 export interface SkillPreviewItem {
   name: string;
@@ -40,7 +41,7 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-4 prose prose-sm dark:prose-invert max-w-none">
-        <ReactMarkdown>{renderedContent}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={[remarkGfm]}>{renderedContent}</ReactMarkdown>
       </div>
     </div>
   );
