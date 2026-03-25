@@ -215,6 +215,10 @@ const zh: Record<TranslationKey, string> = {
   'skills.other': '其他',
   'skills.install': '安装',
   'skills.update': '更新',
+  'skills.installSkill': '安装技能',
+  'skills.updateSkill': '更新技能',
+  'skills.installSkillDesc': '从 Zerone 技能市场安装 "{name}"？',
+  'skills.updateSkillDesc': '从 Zerone 技能市场更新 "{name}"？',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': '添加服务器',

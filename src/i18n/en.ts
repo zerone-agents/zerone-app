@@ -218,6 +218,10 @@ const en = {
   'skills.other': 'Other',
   'skills.install': 'Install',
   'skills.update': 'Update',
+  'skills.installSkill': 'Install Skill',
+  'skills.updateSkill': 'Update Skill',
+  'skills.installSkillDesc': 'Install "{name}" from Zerone Skill Market?',
+  'skills.updateSkillDesc': 'Update "{name}" from Zerone Skill Market?',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': 'Add Server',
