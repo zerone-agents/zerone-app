@@ -1,7 +1,10 @@
 "use client";
 
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Streamdown } from "streamdown";
+import { cjk } from "@streamdown/cjk";
+import { code } from "@streamdown/code";
+
+const streamdownPlugins = { cjk, code };
 
 export interface SkillPreviewItem {
   name: string;
@@ -40,8 +43,13 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
       </div>
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto p-4 prose prose-sm dark:prose-invert max-w-none">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{renderedContent}</ReactMarkdown>
+      <div className="flex-1 overflow-y-auto px-6 py-4 overflow-x-hidden break-words">
+        <Streamdown
+          className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-6 [&_ol]:pl-6"
+          plugins={streamdownPlugins}
+        >
+          {renderedContent}
+        </Streamdown>
       </div>
     </div>
   );
