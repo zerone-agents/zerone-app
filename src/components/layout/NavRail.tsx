@@ -25,8 +25,6 @@ import type { TranslationKey } from "@/i18n";
 interface NavRailProps {
   chatListOpen: boolean;
   onToggleChatList: () => void;
-  hasUpdate?: boolean;
-  readyToInstall?: boolean;
   skipPermissionsActive?: boolean;
 }
 
@@ -39,7 +37,7 @@ const navItems = [
   { href: "/bridge", label: "Bridge", icon: WifiHigh },
 ] as const;
 
-export function NavRail({ onToggleChatList, hasUpdate, readyToInstall, skipPermissionsActive }: NavRailProps) {
+export function NavRail({ onToggleChatList, skipPermissionsActive }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -145,12 +143,6 @@ export function NavRail({ onToggleChatList, hasUpdate, readyToInstall, skipPermi
                   <span className="sr-only">{t('nav.settings')}</span>
                 </Link>
               </Button>
-              {hasUpdate && (
-                <span className={cn(
-                  "absolute top-0.5 right-0.5 h-2 w-2 rounded-full",
-                  readyToInstall ? "bg-status-success animate-pulse" : "bg-primary"
-                )} />
-              )}
             </div>
           </TooltipTrigger>
           <TooltipContent side="right">{t('nav.settings')}</TooltipContent>
