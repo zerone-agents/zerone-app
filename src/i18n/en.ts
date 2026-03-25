@@ -216,6 +216,8 @@ const en = {
   'skills.searchPlaceholder': 'Filter skills...',
   'skills.searchMarketplace': 'Search marketplace...',
   'skills.other': 'Other',
+  'skills.install': 'Install',
+  'skills.update': 'Update',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': 'Add Server',

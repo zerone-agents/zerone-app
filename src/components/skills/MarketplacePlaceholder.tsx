@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { Input } from "@/components/ui/input";
-import { MagnifyingGlass, Storefront, SpinnerGap, Check } from "@/components/ui/icon";
+import { Button } from "@/components/ui/button";
+import { MagnifyingGlass, Storefront, SpinnerGap, Check, DownloadSimple, ArrowsClockwise } from "@/components/ui/icon";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTranslation } from "@/hooks/useTranslation";
 import { cn } from "@/lib/utils";
@@ -23,7 +24,12 @@ interface MarketplaceSkill {
   total_ratings: number;
 }
 
-export function MarketplacePlaceholder() {
+interface MarketplaceViewProps {
+  installedSkillNames?: string[];
+  onInstalled?: () => void;
+}
+
+export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }: MarketplaceViewProps) {
   const { locale, t } = useTranslation();
   const [skills, setSkills] = useState<MarketplaceSkill[]>([]);
   const [selected, setSelected] = useState<MarketplaceSkill | null>(null);
@@ -31,6 +37,7 @@ export function MarketplacePlaceholder() {
   const [readmeLoading, setReadmeLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [installing, setInstalling] = useState<string | null>(null);
 
   const fetchSkills = useCallback(async () => {
     try {
@@ -68,6 +75,24 @@ export function MarketplacePlaceholder() {
     return () => { cancelled = true; };
   }, [selected, locale]);
 
+  const handleInstall = async (skillName: string) => {
+    setInstalling(skillName);
+    try {
+      const res = await fetch("/api/skills/marketplace/install", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: skillName }),
+      });
+      if (res.ok) {
+        onInstalled?.();
+      }
+    } catch {
+      // ignore
+    } finally {
+      setInstalling(null);
+    }
+  };
+
   const filtered = skills
     .filter((s) => s.frameworks.includes("claude"))
     .filter(
@@ -84,6 +109,8 @@ export function MarketplacePlaceholder() {
     if (!categories.has(cat)) categories.set(cat, []);
     categories.get(cat)!.push(skill);
   }
+
+  const isSelectedInstalled = selected ? installedSkillNames.includes(selected.name) : false;
 
   return (
     <div className="flex gap-4 flex-1 min-h-0">
@@ -131,9 +158,11 @@ export function MarketplacePlaceholder() {
                               {skill.description}
                             </p>
                           </div>
-                          {skill.status === "已验证" && (
+                          {installedSkillNames.includes(skill.name) ? (
                             <Check size={14} className="shrink-0 text-green-500" />
-                          )}
+                          ) : skill.status === "已验证" ? (
+                            <Check size={14} className="shrink-0 text-green-500" />
+                          ) : null}
                         </div>
                       </TooltipTrigger>
                       <TooltipContent side="right" className="max-w-sm">
@@ -180,6 +209,31 @@ export function MarketplacePlaceholder() {
                     </span>
                   ))}
                 </div>
+              )}
+              {installing === selected.name ? (
+                <SpinnerGap size={14} className="ml-2 animate-spin text-muted-foreground" />
+              ) : (
+                <Button
+                  size="sm"
+                  variant={isSelectedInstalled ? "outline" : "default"}
+                  className={cn(
+                    "ml-2 h-7 text-xs gap-1",
+                    isSelectedInstalled && "text-blue-500 border-blue-500/30 hover:bg-blue-500/10"
+                  )}
+                  onClick={() => handleInstall(selected.name)}
+                >
+                  {isSelectedInstalled ? (
+                    <>
+                      <ArrowsClockwise size={12} />
+                      {t('skills.update')}
+                    </>
+                  ) : (
+                    <>
+                      <DownloadSimple size={12} />
+                      {t('skills.install')}
+                    </>
+                  )}
+                </Button>
               )}
             </div>
             <div className="flex-1 overflow-y-auto px-6 py-4 overflow-x-hidden break-words">

@@ -121,7 +121,10 @@ export function SkillsManager() {
 
       {/* Main content */}
       {viewTab === "marketplace" ? (
-        <MarketplacePlaceholder />
+        <MarketplacePlaceholder
+          installedSkillNames={skills.map((s) => s.name)}
+          onInstalled={fetchSkills}
+        />
       ) : (
         <div className="flex gap-4 flex-1 min-h-0">
           {/* Left: skill list */}

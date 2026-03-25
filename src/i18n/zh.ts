@@ -213,6 +213,8 @@ const zh: Record<TranslationKey, string> = {
   'skills.searchPlaceholder': '过滤技能...',
   'skills.searchMarketplace': '搜索技能市场...',
   'skills.other': '其他',
+  'skills.install': '安装',
+  'skills.update': '更新',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': '添加服务器',
