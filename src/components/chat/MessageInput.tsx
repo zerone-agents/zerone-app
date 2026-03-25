@@ -102,20 +102,19 @@ export function MessageInput({
     }
   }, [prefill]);
 
-  // Apply draft after prefill (draft takes lower priority)
+  // Apply draft once when it first becomes available (lower priority than prefill)
   const draftAppliedRef = useRef(false);
   useEffect(() => {
-    if (!prefill && initialDraft && !draftAppliedRef.current) {
-      setInputValue(initialDraft);
+    if (prefill) return;
+    if (initialDraft && !draftAppliedRef.current) {
       draftAppliedRef.current = true;
+      setInputValue(initialDraft);
     }
   }, [initialDraft, prefill]);
 
-  // Save draft when input changes (debounced in parent hook)
+  // Save draft on every input change (debounced inside useDraft)
   useEffect(() => {
-    if (onDraftSave && draftAppliedRef.current) {
-      onDraftSave(inputValue);
-    }
+    onDraftSave?.(inputValue);
   }, [inputValue, onDraftSave]);
 
   // --- Extracted hooks ---

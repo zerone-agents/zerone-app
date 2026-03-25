@@ -44,7 +44,8 @@ export function useDraft({ sessionId, debounceMs = 300 }: UseDraftOptions = {}) 
     if (saveTimeoutRef.current) {
       clearTimeout(saveTimeoutRef.current);
     }
-    if (text === lastSavedRef.current) return;
+    // Use a sentinel that won't match any real text value
+    if (lastSavedRef.current !== null && text === lastSavedRef.current) return;
     saveTimeoutRef.current = setTimeout(() => {
       saveDraft(text);
     }, debounceMs);
