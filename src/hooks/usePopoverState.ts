@@ -84,61 +84,8 @@ export function usePopoverState(modelName?: string): UsePopoverStateReturn {
 
     setAiSearchLoading(true);
 
-    aiSearchTimerRef.current = setTimeout(async () => {
-      const abortController = new AbortController();
-      aiSearchAbortRef.current = abortController;
-
-      try {
-        // Collect non-built-in skills for AI search
-        const skillsPayload = popoverItems
-          .filter(i => !i.builtIn)
-          .map(i => ({ name: i.label, description: (i.description || '').slice(0, 100) }));
-
-        if (skillsPayload.length === 0) {
-          setAiSearchLoading(false);
-          return;
-        }
-
-        const res = await fetch('/api/skills/search', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: abortController.signal,
-          body: JSON.stringify({
-            query: popoverFilter,
-            skills: skillsPayload,
-            model: modelName || 'haiku',
-          }),
-        });
-
-        if (abortController.signal.aborted) return;
-
-        if (!res.ok) {
-          setAiSuggestions([]);
-          setAiSearchLoading(false);
-          return;
-        }
-
-        const data = await res.json();
-        const suggestions: string[] = data.suggestions || [];
-
-        // Map suggested names back to PopoverItems, deduplicating against substring results
-        const filteredNames = new Set(filteredItems.map(i => i.label));
-        const aiItems = suggestions
-          .filter(name => !filteredNames.has(name))
-          .map(name => popoverItems.find(i => i.label === name))
-          .filter((item): item is PopoverItem => !!item);
-
-        setAiSuggestions(aiItems);
-      } catch {
-        // Silently fail — don't show AI suggestions on error
-        if (!abortController.signal.aborted) {
-          setAiSuggestions([]);
-        }
-      } finally {
-        if (!abortController.signal.aborted) {
-          setAiSearchLoading(false);
-        }
-      }
+    aiSearchTimerRef.current = setTimeout(() => {
+      setAiSearchLoading(false);
     }, 500);
 
     return () => {
