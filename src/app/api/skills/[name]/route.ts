@@ -82,6 +82,10 @@ function parseSkillFrontMatter(content: string): { name?: string; description?: 
 
 // --- Skill file finder ---
 
+function isDirOrSymlinkToDir(p: string, entry: fs.Dirent): boolean {
+  return entry.isDirectory() || (entry.isSymbolicLink() && fs.existsSync(p) && fs.statSync(p).isDirectory());
+}
+
 function findSkillFile(
   name: string,
   scope: "global" | "all",
@@ -118,8 +122,10 @@ function findSkillFile(
       try {
         const entries = fs.readdirSync(projectSkillsDir, { withFileTypes: true });
         for (const entry of entries) {
-          if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-          const level2Path = path.join(projectSkillsDir, entry.name, "skills", name, "SKILL.md");
+          if (entry.name.startsWith(".")) continue;
+          const entryPath = path.join(projectSkillsDir, entry.name);
+          if (!isDirOrSymlinkToDir(entryPath, entry)) continue;
+          const level2Path = path.join(entryPath, "skills", name, "SKILL.md");
           const found = readSkillFile(level2Path, name, "project", "agent_skill");
           if (found) return found;
         }
@@ -138,18 +144,22 @@ function findSkillFile(
       try {
         const entries = fs.readdirSync(projectSkillsDir, { withFileTypes: true });
         for (const entry of entries) {
-          if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-          const level1Path = path.join(projectSkillsDir, entry.name, "SKILL.md");
+          if (entry.name.startsWith(".")) continue;
+          const entryPath = path.join(projectSkillsDir, entry.name);
+          if (!isDirOrSymlinkToDir(entryPath, entry)) continue;
+          const level1Path = path.join(entryPath, "SKILL.md");
           const found = readSkillFile(level1Path, entry.name, "project", "agent_skill");
           if (found && found.name === name) return found;
 
           // Also check level 2
-          const subSkillsDir = path.join(projectSkillsDir, entry.name, "skills");
+          const subSkillsDir = path.join(entryPath, "skills");
           if (fs.existsSync(subSkillsDir)) {
             try {
               const subEntries = fs.readdirSync(subSkillsDir, { withFileTypes: true });
               for (const subEntry of subEntries) {
-                if (!subEntry.isDirectory() || subEntry.name.startsWith(".")) continue;
+                if (subEntry.name.startsWith(".")) continue;
+                const subEntryPath = path.join(subSkillsDir, subEntry.name);
+                if (!isDirOrSymlinkToDir(subEntryPath, subEntry)) continue;
                 const level2Path = path.join(subSkillsDir, subEntry.name, "SKILL.md");
                 const found2 = readSkillFile(level2Path, subEntry.name, "project", "agent_skill");
                 if (found2 && found2.name === name) return found2;
@@ -180,8 +190,10 @@ function findSkillFile(
     try {
       const entries = fs.readdirSync(globalSkillsDir, { withFileTypes: true });
       for (const entry of entries) {
-        if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-        const level2Path = path.join(globalSkillsDir, entry.name, "skills", name, "SKILL.md");
+        if (entry.name.startsWith(".")) continue;
+        const entryPath = path.join(globalSkillsDir, entry.name);
+        if (!isDirOrSymlinkToDir(entryPath, entry)) continue;
+        const level2Path = path.join(entryPath, "skills", name, "SKILL.md");
         const found = readSkillFile(level2Path, name, "global", "agent_skill");
         if (found) return found;
       }
@@ -200,18 +212,22 @@ function findSkillFile(
     try {
       const entries = fs.readdirSync(globalSkillsDir, { withFileTypes: true });
       for (const entry of entries) {
-        if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-        const level1Path = path.join(globalSkillsDir, entry.name, "SKILL.md");
+        if (entry.name.startsWith(".")) continue;
+        const entryPath = path.join(globalSkillsDir, entry.name);
+        if (!isDirOrSymlinkToDir(entryPath, entry)) continue;
+        const level1Path = path.join(entryPath, "SKILL.md");
         const found = readSkillFile(level1Path, entry.name, "global", "agent_skill");
         if (found && found.name === name) return found;
 
         // Also check level 2
-        const subSkillsDir = path.join(globalSkillsDir, entry.name, "skills");
+        const subSkillsDir = path.join(entryPath, "skills");
         if (fs.existsSync(subSkillsDir)) {
           try {
             const subEntries = fs.readdirSync(subSkillsDir, { withFileTypes: true });
             for (const subEntry of subEntries) {
-              if (!subEntry.isDirectory() || subEntry.name.startsWith(".")) continue;
+              if (subEntry.name.startsWith(".")) continue;
+              const subEntryPath = path.join(subSkillsDir, subEntry.name);
+              if (!isDirOrSymlinkToDir(subEntryPath, subEntry)) continue;
               const level2Path = path.join(subSkillsDir, subEntry.name, "SKILL.md");
               const found2 = readSkillFile(level2Path, subEntry.name, "global", "agent_skill");
               if (found2 && found2.name === name) return found2;

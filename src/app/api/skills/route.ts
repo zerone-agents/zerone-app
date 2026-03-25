@@ -95,13 +95,19 @@ function scanSkillsDir(
   const skills: SkillFile[] = [];
   if (!fs.existsSync(dir)) return skills;
 
+  function isDirOrSymlinkToDir(p: string, entry: fs.Dirent): boolean {
+    return entry.isDirectory() || (entry.isSymbolicLink() && fs.existsSync(p) && fs.statSync(p).isDirectory());
+  }
+
   try {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
     for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
+      if (entry.name.startsWith(".")) continue;
+      const fullPath = path.join(dir, entry.name);
+      if (!isDirOrSymlinkToDir(fullPath, entry)) continue;
 
       // Level 1: {dir}/{entry.name}/SKILL.md
-      const level1Path = path.join(dir, entry.name, "SKILL.md");
+      const level1Path = path.join(fullPath, "SKILL.md");
       if (fs.existsSync(level1Path)) {
         const content = fs.readFileSync(level1Path, "utf-8");
         const meta = parseSkillFrontMatter(content);
@@ -112,13 +118,15 @@ function scanSkillsDir(
 
       // Level 2 (if depth=2): {dir}/{entry.name}/skills/*/SKILL.md
       if (depth === 2) {
-        const subSkillsDir = path.join(dir, entry.name, "skills");
+        const subSkillsDir = path.join(fullPath, "skills");
         if (fs.existsSync(subSkillsDir)) {
           try {
             const subEntries = fs.readdirSync(subSkillsDir, { withFileTypes: true });
             for (const subEntry of subEntries) {
-              if (!subEntry.isDirectory() || subEntry.name.startsWith(".")) continue;
-              const level2Path = path.join(subSkillsDir, subEntry.name, "SKILL.md");
+              if (subEntry.name.startsWith(".")) continue;
+              const subFullPath = path.join(subSkillsDir, subEntry.name);
+              if (!isDirOrSymlinkToDir(subFullPath, subEntry)) continue;
+              const level2Path = path.join(subFullPath, "SKILL.md");
               if (fs.existsSync(level2Path)) {
                 const content = fs.readFileSync(level2Path, "utf-8");
                 const meta = parseSkillFrontMatter(content);
