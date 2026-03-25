@@ -2,124 +2,35 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import crypto from "crypto";
-import type { SkillKind } from "@/types";
 
 interface SkillFile {
   name: string;
   description: string;
   content: string;
-  source: "global" | "project" | "plugin" | "installed" | "sdk";
-  kind: SkillKind;
-  installedSource?: "agents" | "claude";
+  source: "global" | "project";
+  kind: "agent_skill" | "slash_command";
   filePath: string;
 }
 
-type InstalledSource = "agents" | "claude";
-type InstalledSkill = SkillFile & { installedSource: InstalledSource; contentHash: string };
+// --- Path helpers ---
+
+function getGlobalSkillsDir(): string {
+  return path.join(os.homedir(), ".claude", "skills");
+}
 
 function getGlobalCommandsDir(): string {
   return path.join(os.homedir(), ".claude", "commands");
-}
-
-function getProjectCommandsDir(cwd?: string): string {
-  return path.join(cwd || process.cwd(), ".claude", "commands");
 }
 
 function getProjectSkillsDir(cwd?: string): string {
   return path.join(cwd || process.cwd(), ".claude", "skills");
 }
 
-function getPluginCommandsDirs(): string[] {
-  const dirs: string[] = [];
-  const pluginsRoot = path.join(os.homedir(), ".claude", "plugins");
-
-  // Scan marketplaces: ~/.claude/plugins/marketplaces/{mkt}/plugins/*/commands
-  const marketplacesDir = path.join(pluginsRoot, "marketplaces");
-  if (fs.existsSync(marketplacesDir)) {
-    try {
-      const marketplaces = fs.readdirSync(marketplacesDir);
-      for (const marketplace of marketplaces) {
-        const pluginsDir = path.join(marketplacesDir, marketplace, "plugins");
-        if (!fs.existsSync(pluginsDir)) continue;
-        const plugins = fs.readdirSync(pluginsDir);
-        for (const plugin of plugins) {
-          const commandsDir = path.join(pluginsDir, plugin, "commands");
-          if (fs.existsSync(commandsDir)) {
-            dirs.push(commandsDir);
-          }
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  // Scan external plugins: ~/.claude/plugins/external_plugins/*/commands
-  const externalDir = path.join(pluginsRoot, "external_plugins");
-  if (fs.existsSync(externalDir)) {
-    try {
-      const externals = fs.readdirSync(externalDir);
-      for (const plugin of externals) {
-        const commandsDir = path.join(externalDir, plugin, "commands");
-        if (fs.existsSync(commandsDir)) {
-          dirs.push(commandsDir);
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  return dirs;
+function getProjectCommandsDir(cwd?: string): string {
+  return path.join(cwd || process.cwd(), ".claude", "commands");
 }
 
-function getInstalledSkillsDir(): string {
-  return path.join(os.homedir(), ".agents", "skills");
-}
-
-function getClaudeSkillsDir(): string {
-  return path.join(os.homedir(), ".claude", "skills");
-}
-
-/**
- * Scan project-level skills from .claude/skills/{name}/SKILL.md.
- * Each subdirectory may contain a SKILL.md with optional YAML front matter.
- */
-function scanProjectSkills(dir: string): SkillFile[] {
-  const skills: SkillFile[] = [];
-  if (!fs.existsSync(dir)) return skills;
-
-  try {
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      const skillMdPath = path.join(dir, entry.name, "SKILL.md");
-      if (!fs.existsSync(skillMdPath)) continue;
-
-      const content = fs.readFileSync(skillMdPath, "utf-8");
-      const meta = parseSkillFrontMatter(content);
-      const name = meta.name || entry.name;
-      const description = meta.description || `Skill: /${name}`;
-
-      skills.push({
-        name,
-        description,
-        content,
-        source: "project",
-        kind: "agent_skill",
-        filePath: skillMdPath,
-      });
-    }
-  } catch {
-    // ignore read errors
-  }
-  return skills;
-}
-
-function computeContentHash(content: string): string {
-  return crypto.createHash("sha1").update(content, "utf8").digest("hex");
-}
+// --- Front matter parser ---
 
 /**
  * Parse YAML front matter from SKILL.md content.
@@ -169,89 +80,17 @@ function parseSkillFrontMatter(content: string): { name?: string; description?: 
   return result;
 }
 
+// --- Scanners ---
+
 /**
- * Scan a directory for installed skills.
- * Each skill is a subdirectory containing a SKILL.md with YAML front matter.
- * Used for both ~/.agents/skills/ and ~/.claude/skills/.
+ * Scan a skills directory for SKILL.md files at two levels:
+ *   Level 1: {dir}/{name}/SKILL.md
+ *   Level 2: {dir}/{name}/skills/{sub}/SKILL.md  (nested sub-skills)
  */
-function scanInstalledSkills(
+function scanSkillsDir(
   dir: string,
-  installedSource: InstalledSource
-): InstalledSkill[] {
-  const skills: InstalledSkill[] = [];
-  if (!fs.existsSync(dir)) return skills;
-
-  try {
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
-      const skillMdPath = path.join(dir, entry.name, "SKILL.md");
-      if (!fs.existsSync(skillMdPath)) continue;
-
-      const content = fs.readFileSync(skillMdPath, "utf-8");
-      const meta = parseSkillFrontMatter(content);
-      const name = meta.name || entry.name;
-      const description = meta.description || `Installed skill: /${name}`;
-      const contentHash = computeContentHash(content);
-
-      skills.push({
-        name,
-        description,
-        content,
-        source: "installed",
-        kind: "agent_skill",
-        installedSource,
-        contentHash,
-        filePath: skillMdPath,
-      });
-    }
-  } catch {
-    // ignore read errors
-  }
-  return skills;
-}
-
-function resolveInstalledSkills(
-  agentsSkills: InstalledSkill[],
-  claudeSkills: InstalledSkill[],
-  preferredSource: InstalledSource
-): SkillFile[] {
-  const all = [...agentsSkills, ...claudeSkills];
-  const byName = new Map<string, InstalledSkill[]>();
-  for (const skill of all) {
-    const existing = byName.get(skill.name);
-    if (existing) {
-      existing.push(skill);
-    } else {
-      byName.set(skill.name, [skill]);
-    }
-  }
-
-  const resolved: InstalledSkill[] = [];
-  for (const group of byName.values()) {
-    if (group.length === 1) {
-      resolved.push(group[0]);
-      continue;
-    }
-
-    const uniqueHashes = new Set(group.map((s) => s.contentHash));
-    if (uniqueHashes.size === 1) {
-      const preferred =
-        group.find((s) => s.installedSource === preferredSource) || group[0];
-      resolved.push(preferred);
-      continue;
-    }
-
-    resolved.push(...group);
-  }
-
-  return resolved.map(({ contentHash: _contentHash, ...rest }) => rest);
-}
-
-function scanDirectory(
-  dir: string,
-  source: "global" | "project" | "plugin",
-  prefix = ""
+  depth: 1 | 2 = 2,
+  source: "global" | "project"
 ): SkillFile[] {
   const skills: SkillFile[] = [];
   if (!fs.existsSync(dir)) return skills;
@@ -259,27 +98,40 @@ function scanDirectory(
   try {
     const entries = fs.readdirSync(dir, { withFileTypes: true });
     for (const entry of entries) {
-      if (entry.name.startsWith(".")) continue;
+      if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
 
-      const fullPath = path.join(dir, entry.name);
-
-      if (entry.isDirectory()) {
-        // Recurse into subdirectories (e.g. ~/.claude/commands/review/pr.md)
-        const subPrefix = prefix ? `${prefix}:${entry.name}` : entry.name;
-        skills.push(...scanDirectory(fullPath, source, subPrefix));
-        continue;
+      // Level 1: {dir}/{entry.name}/SKILL.md
+      const level1Path = path.join(dir, entry.name, "SKILL.md");
+      if (fs.existsSync(level1Path)) {
+        const content = fs.readFileSync(level1Path, "utf-8");
+        const meta = parseSkillFrontMatter(content);
+        const name = meta.name || entry.name;
+        const description = meta.description || `Skill: /${name}`;
+        skills.push({ name, description, content, source, kind: "agent_skill", filePath: level1Path });
       }
 
-      if (!entry.name.endsWith(".md")) continue;
-      const baseName = entry.name.replace(/\.md$/, "");
-      const name = prefix ? `${prefix}:${baseName}` : baseName;
-      const filePath = fullPath;
-      const content = fs.readFileSync(filePath, "utf-8");
-      const firstLine = content.split("\n")[0]?.trim() || "";
-      const description = firstLine.startsWith("#")
-        ? firstLine.replace(/^#+\s*/, "")
-        : firstLine || `Skill: /${name}`;
-      skills.push({ name, description, content, source, kind: "slash_command", filePath });
+      // Level 2 (if depth=2): {dir}/{entry.name}/skills/*/SKILL.md
+      if (depth === 2) {
+        const subSkillsDir = path.join(dir, entry.name, "skills");
+        if (fs.existsSync(subSkillsDir)) {
+          try {
+            const subEntries = fs.readdirSync(subSkillsDir, { withFileTypes: true });
+            for (const subEntry of subEntries) {
+              if (!subEntry.isDirectory() || subEntry.name.startsWith(".")) continue;
+              const level2Path = path.join(subSkillsDir, subEntry.name, "SKILL.md");
+              if (fs.existsSync(level2Path)) {
+                const content = fs.readFileSync(level2Path, "utf-8");
+                const meta = parseSkillFrontMatter(content);
+                const name = meta.name || subEntry.name;
+                const description = meta.description || `Skill: /${name}`;
+                skills.push({ name, description, content, source, kind: "agent_skill", filePath: level2Path });
+              }
+            }
+          } catch {
+            // ignore read errors
+          }
+        }
+      }
     }
   } catch {
     // ignore read errors
@@ -287,203 +139,99 @@ function scanDirectory(
   return skills;
 }
 
+/**
+ * Flat scan of *.md files in a commands directory (NO recursion into subdirectories).
+ * Extracts name from filename (strip .md), description from first line.
+ */
+function scanCommandsDir(dir: string, source: "global" | "project"): SkillFile[] {
+  const skills: SkillFile[] = [];
+  if (!fs.existsSync(dir)) return skills;
+
+  try {
+    const entries = fs.readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isFile() || entry.name.startsWith(".")) continue;
+      if (!entry.name.endsWith(".md")) continue;
+
+      const baseName = entry.name.replace(/\.md$/, "");
+      const filePath = path.join(dir, entry.name);
+      const content = fs.readFileSync(filePath, "utf-8");
+      const firstLine = content.split("\n")[0]?.trim() || "";
+      const description = firstLine.startsWith("#")
+        ? firstLine.replace(/^#+\s*/, "")
+        : firstLine || `Skill: /${baseName}`;
+
+      skills.push({ name: baseName, description, content, source, kind: "slash_command", filePath });
+    }
+  } catch {
+    // ignore read errors
+  }
+  return skills;
+}
+
+// --- GET handler ---
+
 export async function GET(request: NextRequest) {
   try {
-    // Accept optional cwd query param for project-level skills
+    const scope = request.nextUrl.searchParams.get("scope") || "global";
     const cwd = request.nextUrl.searchParams.get("cwd") || undefined;
 
-    // Resolve provider ID from session for correct capability cache lookup.
-    // Falls back to 'env' when no session is specified.
-    const sessionId = request.nextUrl.searchParams.get("sessionId");
-    let providerId = 'env';
-    if (sessionId) {
-      try {
-        const { getSession } = await import('@/lib/db');
-        const session = getSession(sessionId);
-        providerId = session?.provider_id || 'env';
-      } catch {
-        // DB not available, fall back to 'env'
-      }
+    if (scope !== "global" && scope !== "all") {
+      return NextResponse.json(
+        { error: "Invalid scope; expected 'global' or 'all'" },
+        { status: 400 }
+      );
     }
-    const globalDir = getGlobalCommandsDir();
-    const projectDir = getProjectCommandsDir(cwd);
 
-    console.log(`[skills] Scanning global: ${globalDir} (exists: ${fs.existsSync(globalDir)})`);
-    console.log(`[skills] Scanning project: ${projectDir} (exists: ${fs.existsSync(projectDir)})`);
-    console.log(`[skills] HOME=${process.env.HOME}, homedir=${os.homedir()}`);
+    if (scope === "all" && !cwd) {
+      return NextResponse.json(
+        { error: "cwd is required when scope=all" },
+        { status: 400 }
+      );
+    }
 
-    const globalSkills = scanDirectory(globalDir, "global");
-    const projectSkills = scanDirectory(projectDir, "project");
+    // Always scan global
+    const globalSkills = scanSkillsDir(getGlobalSkillsDir(), 2, "global");
+    const globalCommands = scanCommandsDir(getGlobalCommandsDir(), "global");
 
-    // Scan project-level skills (.claude/skills/*/SKILL.md)
-    const projectSkillsDir = getProjectSkillsDir(cwd);
-    console.log(`[skills] Scanning project skills: ${projectSkillsDir} (exists: ${fs.existsSync(projectSkillsDir)})`);
-    const projectLevelSkills = scanProjectSkills(projectSkillsDir);
-    console.log(`[skills] Found ${projectLevelSkills.length} project-level skills`);
-
-    // Deduplicate: project commands take priority over project skills with the same name
-    const projectCommandNames = new Set(projectSkills.map((s) => s.name));
-    const dedupedProjectSkills = projectLevelSkills.filter(
-      (s) => !projectCommandNames.has(s.name)
+    // Dedup global: skills take priority over commands with same name
+    const globalCommandNames = new Set(globalCommands.map((s) => s.name));
+    const dedupedGlobalSkills = globalSkills.filter(
+      (s) => !globalCommandNames.has(s.name)
     );
-
-    const agentsSkillsDir = getInstalledSkillsDir();
-    const claudeSkillsDir = getClaudeSkillsDir();
-    console.log(`[skills] Scanning installed: ${agentsSkillsDir} (exists: ${fs.existsSync(agentsSkillsDir)})`);
-    console.log(`[skills] Scanning installed: ${claudeSkillsDir} (exists: ${fs.existsSync(claudeSkillsDir)})`);
-    const agentsSkills = scanInstalledSkills(agentsSkillsDir, "agents");
-    const claudeSkills = scanInstalledSkills(claudeSkillsDir, "claude");
-    const preferredInstalledSource: InstalledSource =
-      agentsSkills.length === claudeSkills.length
-        ? "claude"
-        : agentsSkills.length > claudeSkills.length
-          ? "agents"
-          : "claude";
-    console.log(
-      `[skills] Installed counts: agents=${agentsSkills.length}, claude=${claudeSkills.length}, preferred=${preferredInstalledSource}`
+    // Remove command entries that already exist as skills
+    const globalSkillNames = new Set(globalSkills.map((s) => s.name));
+    const dedupedGlobalCommands = globalCommands.filter(
+      (s) => !globalSkillNames.has(s.name)
     );
-    const installedSkills = resolveInstalledSkills(
-      agentsSkills,
-      claudeSkills,
-      preferredInstalledSource
-    );
+    let all: SkillFile[] = [...dedupedGlobalSkills, ...dedupedGlobalCommands];
 
-    // Scan installed plugin skills
-    const pluginSkills: SkillFile[] = [];
-    for (const dir of getPluginCommandsDirs()) {
-      pluginSkills.push(...scanDirectory(dir, "plugin"));
+    if (scope === "all" && cwd) {
+      const projectSkills = scanSkillsDir(getProjectSkillsDir(cwd), 2, "project");
+      const projectCommands = scanCommandsDir(getProjectCommandsDir(cwd), "project");
+
+      // Dedup project: skills take priority over commands with same name
+      const projectSkillNames = new Set(projectSkills.map((s) => s.name));
+      const dedupedProjectCommands = projectCommands.filter(
+        (s) => !projectSkillNames.has(s.name)
+      );
+
+      const projectItems = [...projectSkills, ...dedupedProjectCommands];
+
+      // Dedup: project items take priority on name collision with global
+      const projectNames = new Set(projectItems.map((s) => s.name));
+      const dedupedGlobal = all.filter((s) => !projectNames.has(s.name));
+
+      all = [...projectItems, ...dedupedGlobal];
     }
 
-    // Cross-reference plugin skills with loaded plugins from SDK init meta.
-    // Uses provider-scoped cache so custom providers see their own plugin set.
-    let loadedPluginPaths: Set<string> | null = null;
-    try {
-      const { getCachedPlugins } = await import('@/lib/agent-sdk-capabilities');
-      const loaded = getCachedPlugins(providerId);
-      loadedPluginPaths = new Set(loaded.map(p => p.path));
-    } catch {
-      // SDK capabilities not available
-    }
-
-    // Annotate plugin skills with loaded status
-    const annotatedPluginSkills = pluginSkills.map(skill => ({
-      ...skill,
-      loaded: loadedPluginPaths ? loadedPluginPaths.has(
-        // The skill filePath is inside commands/ — check if any loaded plugin path is a parent
-        (() => {
-          // Walk up from skill filePath to find plugin root
-          let dir = path.dirname(skill.filePath);
-          while (dir && dir !== path.dirname(dir)) {
-            if (loadedPluginPaths!.has(dir)) return dir;
-            dir = path.dirname(dir);
-          }
-          return '';
-        })()
-      ) : false,
-    }));
-
-    const all: Array<SkillFile & { loaded?: boolean }> = [
-      ...globalSkills, ...projectSkills, ...dedupedProjectSkills, ...installedSkills, ...annotatedPluginSkills,
-    ];
-    console.log(`[skills] Found: global=${globalSkills.length}, project=${projectSkills.length}, projectSkills=${dedupedProjectSkills.length}, installed=${installedSkills.length}, plugin=${pluginSkills.length}`);
-
-    // Merge SDK slash commands if available
-    try {
-      const { getCachedCommands } = await import('@/lib/agent-sdk-capabilities');
-      const sdkCommands = getCachedCommands(providerId);
-      if (sdkCommands.length > 0) {
-        const existingNames = new Set(all.map(s => s.name));
-        for (const cmd of sdkCommands) {
-          if (!existingNames.has(cmd.name)) {
-            all.push({
-              name: cmd.name,
-              description: cmd.description || `SDK command: /${cmd.name}`,
-              content: '', // SDK commands don't have local content
-              source: 'sdk',
-              kind: 'sdk_command',
-              filePath: '',
-            });
-          }
-        }
-        console.log(`[skills] Added ${sdkCommands.length} SDK commands (${sdkCommands.filter(c => !existingNames.has(c.name)).length} unique)`);
-      }
-    } catch {
-      // SDK capabilities not available, skip
-    }
+    // Sort by name
+    all.sort((a, b) => a.name.localeCompare(b.name));
 
     return NextResponse.json({ skills: all });
   } catch (error) {
-    console.error('[skills] Error:', error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to load skills" },
-      { status: 500 }
-    );
-  }
-}
-
-export async function POST(request: Request) {
-  try {
-    const body = await request.json();
-    const { name, content, scope, cwd } = body as {
-      name: string;
-      content: string;
-      scope: "global" | "project";
-      cwd?: string;
-    };
-
-    if (!name || typeof name !== "string") {
-      return NextResponse.json(
-        { error: "Skill name is required" },
-        { status: 400 }
-      );
-    }
-
-    // Sanitize name: only allow alphanumeric, hyphens, underscores
-    const safeName = name.replace(/[^a-zA-Z0-9_-]/g, "-");
-    if (!safeName) {
-      return NextResponse.json(
-        { error: "Invalid skill name" },
-        { status: 400 }
-      );
-    }
-
-    const dir =
-      scope === "project" ? getProjectCommandsDir(cwd) : getGlobalCommandsDir();
-
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-
-    const filePath = path.join(dir, `${safeName}.md`);
-    if (fs.existsSync(filePath)) {
-      return NextResponse.json(
-        { error: "A skill with this name already exists" },
-        { status: 409 }
-      );
-    }
-
-    fs.writeFileSync(filePath, content || "", "utf-8");
-
-    const firstLine = (content || "").split("\n")[0]?.trim() || "";
-    const description = firstLine.startsWith("#")
-      ? firstLine.replace(/^#+\s*/, "")
-      : firstLine || `Skill: /${safeName}`;
-
-    return NextResponse.json(
-      {
-        skill: {
-          name: safeName,
-          description,
-          content: content || "",
-          source: scope || "global",
-          filePath,
-        },
-      },
-      { status: 201 }
-    );
-  } catch (error) {
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to create skill" },
       { status: 500 }
     );
   }
