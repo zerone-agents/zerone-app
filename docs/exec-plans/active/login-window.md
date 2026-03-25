@@ -34,7 +34,7 @@
 ## 后端 API 集成
 
 ```
-Base URL: http://192.168.100.100:8080 (占位符，可配置)
+Base URL: https://yioneapi.aichanye.cn
 Tenant:   {TENANT_ID} (占位符，可配置)
 
 GET  /auth/login?redirect_uri={uri}&tenant={tenant}

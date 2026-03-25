@@ -119,7 +119,7 @@ async function isBridgeActive(): Promise<boolean> {
     return await new Promise<boolean>((resolve) => {
       const req = http.get(`http://127.0.0.1:${serverPort}/api/bridge`, (res: { statusCode?: number; on: (event: string, cb: (data?: Buffer) => void) => void }) => {
         let body = '';
-        res.on('data', (chunk: Buffer) => { body += chunk.toString(); });
+        res.on('data', (data?: Buffer) => { if (data) body += data.toString(); });
         res.on('end', () => {
           try {
             const data = JSON.parse(body);
@@ -612,23 +612,23 @@ app.whenReady().then(async () => {
     const home = os.homedir();
     const candidatePaths = process.platform === 'win32'
       ? [
-          path.join(home, '.local', 'bin', 'claude.exe'),
-          path.join(home, '.local', 'bin', 'claude.cmd'),
-          path.join(home, '.claude', 'bin', 'claude.exe'),
-          path.join(home, '.claude', 'bin', 'claude.cmd'),
-          path.join(home, '.bun', 'bin', 'claude.exe'),
-          path.join(home, '.bun', 'bin', 'claude.cmd'),
-          path.join(process.env.APPDATA || '', 'npm', 'claude.cmd'),
-          path.join(process.env.LOCALAPPDATA || '', 'npm', 'claude.cmd'),
-        ].filter(p => p && !p.startsWith(path.sep))
+        path.join(home, '.local', 'bin', 'claude.exe'),
+        path.join(home, '.local', 'bin', 'claude.cmd'),
+        path.join(home, '.claude', 'bin', 'claude.exe'),
+        path.join(home, '.claude', 'bin', 'claude.cmd'),
+        path.join(home, '.bun', 'bin', 'claude.exe'),
+        path.join(home, '.bun', 'bin', 'claude.cmd'),
+        path.join(process.env.APPDATA || '', 'npm', 'claude.cmd'),
+        path.join(process.env.LOCALAPPDATA || '', 'npm', 'claude.cmd'),
+      ].filter(p => p && !p.startsWith(path.sep))
       : [
-          path.join(home, '.local', 'bin', 'claude'),
-          path.join(home, '.claude', 'bin', 'claude'),
-          path.join(home, '.bun', 'bin', 'claude'),
-          '/opt/homebrew/bin/claude',
-          '/usr/local/bin/claude',
-          path.join(home, '.npm-global', 'bin', 'claude'),
-        ];
+        path.join(home, '.local', 'bin', 'claude'),
+        path.join(home, '.claude', 'bin', 'claude'),
+        path.join(home, '.bun', 'bin', 'claude'),
+        '/opt/homebrew/bin/claude',
+        '/usr/local/bin/claude',
+        path.join(home, '.npm-global', 'bin', 'claude'),
+      ];
 
     function classifyPath(p: string): 'native' | 'homebrew' | 'npm' | 'bun' | 'unknown' {
       const n = p.replace(/\\/g, '/');
@@ -1083,13 +1083,13 @@ app.whenReady().then(async () => {
   // --- Authentication check (all modes) ---
   console.log('[main] Performing authentication check...');
   const authResult = await ensureAuthenticated();
-  
+
   if (!authResult.success) {
     console.error('[main] Authentication failed, exiting');
     app.quit();
     return;
   }
-  
+
   console.log('[main] Authentication successful, proceeding with startup');
   // --- End authentication check ---
 
@@ -1130,8 +1130,8 @@ app.whenReady().then(async () => {
           'Content-Type': 'application/json',
           'Content-Length': Buffer.byteLength(autoStartData),
         },
-      }, () => {});
-      autoStartReq.on('error', () => {});
+      }, () => { });
+      autoStartReq.on('error', () => { });
       autoStartReq.write(autoStartData);
       autoStartReq.end();
     }

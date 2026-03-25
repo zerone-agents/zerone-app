@@ -303,17 +303,23 @@ export async function switchToFilesTab(page: Page) {
 }
 
 // ---------------------------------------------------------------------------
-// Skills Editor helpers (V2)
+// Skills viewer helpers (read-only)
 // ---------------------------------------------------------------------------
 
-/** The skills search input in the settings skills editor. */
-export function skillsSearchInput(page: Page): Locator {
-  return page.locator('input[placeholder*="Search"]').first();
+/** Navigate to the skills page. */
+export async function goToSkills(page: Page) {
+  await page.goto('/skills');
+  await waitForPageReady(page);
 }
 
-/** All skill list items in the skills editor. */
+/** The skills search/filter input. */
+export function skillsSearchInput(page: Page): Locator {
+  return page.locator('input[placeholder*="Filter"]').first();
+}
+
+/** All skill list items in the skills viewer. */
 export function skillListItems(page: Page): Locator {
-  return page.locator('[class*="cursor-pointer"]:has(.truncate)');
+  return page.locator('div.cursor-pointer.rounded-md:has(span.truncate)');
 }
 
 /** Click a skill by name in the skills list. */
@@ -322,39 +328,9 @@ export async function selectSkill(page: Page, name: string) {
   await page.waitForTimeout(200);
 }
 
-/** The primary "New Skill" button in the skills editor header (next to heading). */
-export function createSkillButton(page: Page): Locator {
-  return page.getByRole('button', { name: 'New Skill' }).first();
-}
-
-/** The skill editor textarea/content area. */
-export function skillEditorContent(page: Page): Locator {
-  return page.locator('textarea.font-mono, [contenteditable="true"]').first();
-}
-
-/** The skill save button. */
-export function skillSaveButton(page: Page): Locator {
-  return page.locator('button:has-text("Save")');
-}
-
-/** The skill preview toggle. */
-export function skillPreviewToggle(page: Page): Locator {
-  return page.locator('button:has-text("Preview")');
-}
-
-/** The skill edit toggle (switch back from preview). */
-export function skillEditToggle(page: Page): Locator {
-  return page.locator('button:has-text("Edit")');
-}
-
-/** Skill source badge (global or project). */
-export function skillSourceBadge(page: Page, source: 'global' | 'project'): Locator {
-  return page.locator(`[class*="badge"]:has-text("${source}")`);
-}
-
-/** The skill delete button (trash icon, appears on hover). */
-export function skillDeleteButton(page: Page): Locator {
-  return page.locator('button:has(svg.lucide-trash-2)');
+/** The skill preview content area (read-only pre block). */
+export function skillPreviewContent(page: Page): Locator {
+  return page.locator('.font-mono pre');
 }
 
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, Suspense } from "react";
 import { X } from "@/components/ui/icon";
 import type { Message, MessagesResponse, ChatSession } from "@/types";
 import { ChatView } from "@/components/chat/ChatView";
@@ -177,14 +177,16 @@ export function SplitColumn({ sessionId, isActive, onClose, onFocus }: SplitColu
       </div>
       {/* ChatView */}
       <div className="flex-1 min-h-0 overflow-hidden">
-        <ChatView
-          key={sessionId}
-          sessionId={sessionId}
-          initialMessages={messages}
-          initialHasMore={hasMore}
-          modelName={sessionModel}
-          providerId={sessionProviderId}
-        />
+        <Suspense fallback={null}>
+          <ChatView
+            key={sessionId}
+            sessionId={sessionId}
+            initialMessages={messages}
+            initialHasMore={hasMore}
+            modelName={sessionModel}
+            providerId={sessionProviderId}
+          />
+        </Suspense>
       </div>
     </div>
   );

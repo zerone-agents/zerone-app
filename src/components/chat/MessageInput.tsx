@@ -53,6 +53,8 @@ interface MessageInputProps {
   onEffortChange?: (effort: string | undefined) => void;
   /** SDK init metadata — when available, used to validate command/skill availability */
   sdkInitMeta?: { tools?: unknown; slash_commands?: unknown; skills?: unknown } | null;
+  /** Initial message pre-fill value (from URL param) */
+  prefill?: string;
 }
 
 export function MessageInput({
@@ -71,6 +73,7 @@ export function MessageInput({
   effort: effortProp,
   onEffortChange,
   sdkInitMeta,
+  prefill,
 }: MessageInputProps) {
   const { t, locale } = useTranslation();
   const imageGen = useImageGen();
@@ -78,6 +81,17 @@ export function MessageInput({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const cliSearchRef = useRef<HTMLInputElement>(null);
   const [inputValue, setInputValue] = useState('');
+
+  // Apply prefill from URL param once on mount
+  useEffect(() => {
+    if (prefill) {
+      setInputValue(prefill);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('prefill');
+      window.history.replaceState({}, '', url.toString());
+      setTimeout(() => textareaRef.current?.focus(), 100);
+    }
+  }, [prefill]);
 
   // --- Extracted hooks ---
   const popover = usePopoverState(modelName);

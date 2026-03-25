@@ -55,12 +55,12 @@ export async function POST(
           );
         };
 
-        child.stdout?.on('data', (chunk: Buffer) => {
-          send('output', chunk.toString());
+        child.stdout?.on('data', (data?: Buffer) => {
+          if (data) send('output', data.toString());
         });
 
-        child.stderr?.on('data', (chunk: Buffer) => {
-          send('output', chunk.toString());
+        child.stderr?.on('data', (data?: Buffer) => {
+          if (data) send('output', data.toString());
         });
 
         child.on('close', (code) => {

@@ -1,6 +1,8 @@
 # CLAUDE.md
 
-YiOne — Claude Code 的桌面 GUI 客户端，基于 Electron + Next.js。
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+YiOne — Claude Code 的桌面 GUI 客户端，基于 Electron 40 + Next.js 16 (App Router, Turbopack) + better-sqlite3。
 
 > 架构细节见 [ARCHITECTURE.md](./ARCHITECTURE.md)，本文件只包含规则和流程。
 
@@ -42,10 +44,16 @@ YiOne — Claude Code 的桌面 GUI 客户端，基于 Electron + Next.js。
 
 ## 自检命令
 
-**自检命令（pre-commit hook 会自动执行前三项）：**
+**自检命令（pre-commit hook 会自动执行 typecheck + lint + 单元测试）：**
 - `npm run test` — typecheck + 单元测试（~4s，无需 dev server）
 - `npm run test:smoke` — 冒烟测试（~15s，需要 dev server）
 - `npm run test:e2e` — 完整 E2E（~60s+，需要 dev server）
+- `npm run test:unit` — 仅运行单元测试（`src/__tests__/unit/*.test.ts`）
+- `npm run typecheck` — 仅类型检查
+- `npm run lint` — ESLint 检查
+- `npm run lint:colors` — 颜色硬编码检查（禁止在非 ui/ai-elements 目录使用 raw Tailwind 颜色值，需加 `lint-allow-raw-color` 注释豁免）
+
+**运行单个单元测试：** `npx tsx --test src/__tests__/unit/<文件名>.test.ts`
 
 修改代码后，commit 前至少确保 `npm run test` 通过。
 涉及 UI 改动时额外运行 `npm run test:smoke`。
@@ -67,6 +75,8 @@ YiOne — Claude Code 的桌面 GUI 客户端，基于 Electron + Next.js。
 **Release Notes 格式：** 标题 `YiOne v{版本号}`，正文包含：更新内容、Downloads、Installation、Requirements、Changelog。
 
 **构建：** macOS 产出 DMG（arm64 + x64），Windows 产出 NSIS 安装包。`scripts/after-pack.js` 重编译 better-sqlite3 为 Electron ABI。构建前清理 `rm -rf release/ .next/`。
+
+**数据目录：** 生产模式 `~/.yione/`，开发模式 `./data/`。SQLite 使用 WAL 模式。
 
 ## 执行计划
 

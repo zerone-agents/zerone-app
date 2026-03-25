@@ -3,131 +3,51 @@
 import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { usePanel } from "@/hooks/usePanel";
-
-import { Plus, MagnifyingGlass, Lightning, SpinnerGap } from "@/components/ui/icon";
-import { SkillListItem } from "./SkillListItem";
-import { SkillEditor } from "./SkillEditor";
-import { CreateSkillDialog } from "./CreateSkillDialog";
-import { MarketplaceBrowser } from "./MarketplaceBrowser";
+import { MagnifyingGlass, Lightning, SpinnerGap, ArrowSquareOut, Storefront } from "@/components/ui/icon";
+import { SkillListItem, type SkillItem } from "./SkillListItem";
+import { SkillPreview, type SkillPreviewItem } from "./SkillPreview";
+import { MarketplacePlaceholder } from "./MarketplacePlaceholder";
 import { useTranslation } from "@/hooks/useTranslation";
 import { cn } from "@/lib/utils";
-import type { SkillItem } from "./SkillListItem";
 
 type ViewTab = "local" | "marketplace";
 
 export function SkillsManager() {
-  const { workingDirectory } = usePanel();
   const { t } = useTranslation();
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [selected, setSelected] = useState<SkillItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [showCreate, setShowCreate] = useState(false);
   const [viewTab, setViewTab] = useState<ViewTab>("local");
 
   const fetchSkills = useCallback(async () => {
     try {
-      const cwdParam = workingDirectory ? `?cwd=${encodeURIComponent(workingDirectory)}` : '';
-      const res = await fetch(`/api/skills${cwdParam}`);
+      const res = await fetch("/api/skills?scope=global");
       if (res.ok) {
         const data = await res.json();
-        setSkills((data.skills || []).filter((s: SkillItem) => s.source !== "project"));
+        setSkills(data.skills || []);
       }
     } catch {
       // ignore
     } finally {
       setLoading(false);
     }
-  }, [workingDirectory]);
+  }, []);
 
   useEffect(() => {
     fetchSkills();
   }, [fetchSkills]);
 
-  const handleCreate = useCallback(
-    async (name: string, scope: "global" | "project", content: string) => {
-      const res = await fetch("/api/skills", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, content, scope, cwd: workingDirectory || undefined }),
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Failed to create skill");
+  // Re-fetch skills when the page becomes visible again (e.g. user returns from chat)
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        fetchSkills();
       }
-      const data = await res.json();
-      setSkills((prev) => [...prev, data.skill]);
-      setSelected(data.skill);
-    },
-    [workingDirectory]
-  );
-
-  const buildSkillUrl = useCallback((skill: SkillItem) => {
-    const params = new URLSearchParams();
-    if (skill.source === "installed" && skill.installedSource) {
-      params.set("source", skill.installedSource);
-    }
-    if (workingDirectory) {
-      params.set("cwd", workingDirectory);
-    }
-    const qs = params.toString();
-    return `/api/skills/${encodeURIComponent(skill.name)}${qs ? `?${qs}` : ""}`;
-  }, [workingDirectory]);
-
-  const handleSave = useCallback(
-    async (skill: SkillItem, content: string) => {
-      const res = await fetch(buildSkillUrl(skill), {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content }),
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Failed to save skill");
-      }
-      const data = await res.json();
-      // Update in list
-      setSkills((prev) =>
-        prev.map((s) =>
-          s.name === skill.name &&
-          s.source === data.skill.source &&
-          s.installedSource === data.skill.installedSource
-            ? data.skill
-            : s
-        )
-      );
-      // Update selected
-      setSelected(data.skill);
-    },
-    [buildSkillUrl]
-  );
-
-  const handleDelete = useCallback(
-    async (skill: SkillItem) => {
-      const res = await fetch(buildSkillUrl(skill), { method: "DELETE" });
-      if (res.ok) {
-        setSkills((prev) =>
-          prev.filter(
-            (s) =>
-              !(
-                s.name === skill.name &&
-                s.source === skill.source &&
-                s.installedSource === skill.installedSource
-              )
-          )
-        );
-        if (
-          selected?.name === skill.name &&
-          selected?.source === skill.source &&
-          selected?.installedSource === skill.installedSource
-        ) {
-          setSelected(null);
-        }
-      }
-    },
-    [buildSkillUrl, selected]
-  );
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, [fetchSkills]);
 
   const filtered = skills.filter(
     (s) =>
@@ -135,9 +55,8 @@ export function SkillsManager() {
       s.description.toLowerCase().includes(search.toLowerCase())
   );
 
-  const globalSkills = filtered.filter((s) => s.source === "global");
-  const installedSkills = filtered.filter((s) => s.source === "installed");
-  const pluginSkills = filtered.filter((s) => s.source === "plugin");
+  const installedSkills = filtered.filter((s) => s.kind === "agent_skill");
+  const commands = filtered.filter((s) => s.kind === "slash_command");
 
   if (loading) {
     return (
@@ -185,155 +104,112 @@ export function SkillsManager() {
           </Button>
         </div>
         <div className="flex-1" />
-        {viewTab === "local" && (
-          <Button size="sm" onClick={() => setShowCreate(true)} className="gap-1">
-            <Plus size={14} />
-            {t('skills.newSkill')}
-          </Button>
-        )}
+        <div className="flex items-center gap-3">
+          <a
+            href="https://www.zerone.market/zh"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sm text-blue-500 hover:text-blue-400 font-semibold flex items-center gap-1.5 transition-colors"
+          >
+            <Storefront size={14} />
+            <span>Skill Market</span>
+            <ArrowSquareOut size={10} />
+          </a>
+          <a
+            href="https://github.com/Zerone-Agent/agent-use-skills"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-sm text-muted-foreground hover:text-foreground font-semibold flex items-center gap-1.5 transition-colors"
+          >
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" className="shrink-0">
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
+            </svg>
+            <span>Agent-Use Skills</span>
+            <ArrowSquareOut size={10} />
+          </a>
+        </div>
       </div>
 
       {/* Main content */}
       {viewTab === "marketplace" ? (
-        <MarketplaceBrowser onInstalled={fetchSkills} />
+        <MarketplacePlaceholder
+          installedSkillNames={skills.map((s) => s.name)}
+          onInstalled={fetchSkills}
+        />
       ) : (
-      <div className="flex gap-4 flex-1 min-h-0">
-        {/* Left: skill list */}
-        <div className="w-64 shrink-0 flex flex-col border border-border rounded-lg overflow-hidden">
-          <div className="p-2 border-b border-border">
-            <div className="relative">
-              <MagnifyingGlass size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder={t('skills.searchSkills')}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-7 h-8 text-sm"
-              />
-            </div>
-          </div>
-          <div className="flex-1 overflow-y-auto min-h-0">
-            <div className="p-1">
-              {globalSkills.length > 0 && (
-                <div className="mb-1">
-                  <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
-                    Global
-                  </span>
-                  {globalSkills.map((skill) => (
-                    <SkillListItem
-                      key={`${skill.source}:${skill.installedSource ?? "default"}:${skill.name}`}
-                      skill={skill}
-                      selected={
-                        selected?.name === skill.name &&
-                        selected?.source === skill.source &&
-                        selected?.installedSource === skill.installedSource
-                      }
-                      onSelect={() => setSelected(skill)}
-                      onDelete={handleDelete}
-                    />
-                  ))}
-                </div>
-              )}
-              {installedSkills.length > 0 && (
-                <div className="mb-1">
-                  <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
-                    Installed
-                  </span>
-                  {installedSkills.map((skill) => (
-                    <SkillListItem
-                      key={`${skill.source}:${skill.installedSource ?? "default"}:${skill.name}`}
-                      skill={skill}
-                      selected={
-                        selected?.name === skill.name &&
-                        selected?.source === skill.source &&
-                        selected?.installedSource === skill.installedSource
-                      }
-                      onSelect={() => setSelected(skill)}
-                      onDelete={handleDelete}
-                    />
-                  ))}
-                </div>
-              )}
-              {pluginSkills.length > 0 && (
-                <div className="mb-1">
-                  <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
-                    Plugins
-                  </span>
-                  {pluginSkills.map((skill) => (
-                    <SkillListItem
-                      key={skill.filePath || `${skill.source}:${skill.installedSource ?? "default"}:${skill.name}`}
-                      skill={skill}
-                      selected={
-                        selected?.name === skill.name &&
-                        selected?.source === skill.source &&
-                        selected?.installedSource === skill.installedSource
-                      }
-                      onSelect={() => setSelected(skill)}
-                      onDelete={handleDelete}
-                    />
-                  ))}
-                </div>
-              )}
-              {filtered.length === 0 && (
-                <div className="flex flex-col items-center gap-2 py-8 text-muted-foreground">
-                  <Lightning size={32} className="opacity-40" />
-                  <p className="text-xs">
-                    {search ? t('skills.noSkillsFound') : t('skills.noSkillsFound')}
-                  </p>
-                  {!search && (
-                    <Button
-                      variant="outline"
-                      size="xs"
-                      onClick={() => setShowCreate(true)}
-                      className="gap-1"
-                    >
-                      <Plus size={12} />
-                      Create one
-                    </Button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Right: editor */}
-        <div className="flex-1 min-w-0 border border-border rounded-lg overflow-hidden">
-          {selected ? (
-            <SkillEditor
-              key={`${selected.source}:${selected.name}`}
-              skill={selected}
-              onSave={handleSave}
-              onDelete={handleDelete}
-            />
-          ) : (
-            <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
-              <Lightning size={48} className="opacity-30" />
-              <div className="text-center">
-                <p className="text-sm font-medium">{t('skills.noSelected')}</p>
-                <p className="text-xs">
-                  {t('skills.selectOrCreate')}
-                </p>
+        <div className="flex gap-4 flex-1 min-h-0">
+          {/* Left: skill list */}
+          <div className="w-64 shrink-0 flex flex-col border border-border rounded-lg overflow-hidden">
+            <div className="p-2 border-b border-border">
+              <div className="relative">
+                <MagnifyingGlass size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder={t('skills.searchPlaceholder')}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="pl-7 h-8 text-sm"
+                />
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setShowCreate(true)}
-                className="gap-1"
-              >
-                <Plus size={14} />
-                {t('skills.newSkill')}
-              </Button>
             </div>
-          )}
-        </div>
-      </div>
-      )}
+            <div className="flex-1 overflow-y-auto min-h-0">
+              <div className="p-1">
+                {installedSkills.length > 0 && (
+                  <div className="mb-1">
+                    <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
+                      {t('skills.installedCount', { count: installedSkills.length })}
+                    </span>
+                    {installedSkills.map((skill) => (
+                      <SkillListItem
+                        key={skill.filePath}
+                        skill={skill}
+                        selected={selected?.filePath === skill.filePath}
+                        onSelect={() => setSelected(skill)}
+                      />
+                    ))}
+                  </div>
+                )}
+                {commands.length > 0 && (
+                  <div className="mb-1">
+                    <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
+                      {t('skills.commandsCount', { count: commands.length })}
+                    </span>
+                    {commands.map((skill) => (
+                      <SkillListItem
+                        key={skill.filePath}
+                        skill={skill}
+                        selected={selected?.filePath === skill.filePath}
+                        onSelect={() => setSelected(skill)}
+                      />
+                    ))}
+                  </div>
+                )}
+                {filtered.length === 0 && (
+                  <div className="flex flex-col items-center gap-2 py-8 text-muted-foreground">
+                    <Lightning size={32} className="opacity-40" />
+                    <p className="text-xs">
+                      {t('skills.noSkillsFound')}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
 
-      <CreateSkillDialog
-        open={showCreate}
-        onOpenChange={setShowCreate}
-        onCreate={handleCreate}
-      />
+          {/* Right: read-only preview */}
+          <div className="flex-1 min-w-0 border border-border rounded-lg overflow-hidden">
+            {selected ? (
+              <SkillPreview skill={selected as SkillPreviewItem} />
+            ) : (
+              <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
+                <Lightning size={48} className="opacity-30" />
+                <div className="text-center">
+                  <p className="text-sm font-medium">{t('skills.noSkillSelected')}</p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
