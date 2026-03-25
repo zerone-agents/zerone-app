@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { Streamdown } from "streamdown";
 import { cjk } from "@streamdown/cjk";
 import { code } from "@streamdown/code";
+import { InstallSkillDialog } from "./InstallSkillDialog";
 
 const streamdownPlugins = { cjk, code };
 
@@ -37,7 +38,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
   const [readmeLoading, setReadmeLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [installing, setInstalling] = useState<string | null>(null);
+  const [dialogSkill, setDialogSkill] = useState<string | null>(null);
 
   const fetchSkills = useCallback(async () => {
     try {
@@ -75,21 +76,31 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
     return () => { cancelled = true; };
   }, [selected, locale]);
 
-  const handleInstall = async (skillName: string) => {
-    setInstalling(skillName);
+  const isDialogOpen = dialogSkill !== null;
+  const isDialogUpdate = dialogSkill ? installedSkillNames.includes(dialogSkill) : false;
+
+  const handleInstallConfirm = async () => {
+    if (!dialogSkill) return;
+    const prompt = `使用 skill-market 安装 ${dialogSkill}`;
+
     try {
-      const res = await fetch("/api/skills/marketplace/install", {
+      const model = localStorage.getItem("yione:last-model") || "";
+      const providerId = localStorage.getItem("yione:last-provider-id") || "";
+      const workingDir = localStorage.getItem("yione:last-working-directory") || process.env.HOME || "/";
+
+      const res = await fetch("/api/chat/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: skillName }),
+        body: JSON.stringify({ working_directory: workingDir, model, provider_id: providerId }),
       });
       if (res.ok) {
-        onInstalled?.();
+        const data = await res.json();
+        const prefill = encodeURIComponent(prompt);
+        window.dispatchEvent(new CustomEvent("session-created"));
+        window.location.href = `/chat/${data.session.id}?prefill=${prefill}`;
       }
     } catch {
       // ignore
-    } finally {
-      setInstalling(null);
     }
   };
 
@@ -210,31 +221,27 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
                   ))}
                 </div>
               )}
-              {installing === selected.name ? (
-                <SpinnerGap size={14} className="ml-2 animate-spin text-muted-foreground" />
-              ) : (
-                <Button
-                  size="sm"
-                  variant={isSelectedInstalled ? "outline" : "default"}
-                  className={cn(
-                    "ml-2 h-7 text-xs gap-1",
-                    isSelectedInstalled && "text-blue-500 border-blue-500/30 hover:bg-blue-500/10"
-                  )}
-                  onClick={() => handleInstall(selected.name)}
-                >
-                  {isSelectedInstalled ? (
-                    <>
-                      <ArrowsClockwise size={12} />
-                      {t('skills.update')}
-                    </>
-                  ) : (
-                    <>
-                      <DownloadSimple size={12} />
-                      {t('skills.install')}
-                    </>
-                  )}
-                </Button>
-              )}
+              <Button
+                size="sm"
+                variant={isSelectedInstalled ? "outline" : "default"}
+                className={cn(
+                  "ml-2 h-7 text-xs gap-1",
+                  isSelectedInstalled && "text-blue-500 border-blue-500/30 hover:bg-blue-500/10"
+                )}
+                onClick={() => setDialogSkill(selected.name)}
+              >
+                {isSelectedInstalled ? (
+                  <>
+                    <ArrowsClockwise size={12} />
+                    {t('skills.update')}
+                  </>
+                ) : (
+                  <>
+                    <DownloadSimple size={12} />
+                    {t('skills.install')}
+                  </>
+                )}
+              </Button>
             </div>
             <div className="flex-1 overflow-y-auto px-6 py-4 overflow-x-hidden break-words">
               {readmeLoading ? (
@@ -263,6 +270,14 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
           </div>
         )}
       </div>
+
+      <InstallSkillDialog
+        open={isDialogOpen}
+        onOpenChange={(open) => { if (!open) setDialogSkill(null); }}
+        skillName={dialogSkill || ""}
+        isUpdate={isDialogUpdate}
+        onConfirm={handleInstallConfirm}
+      />
     </div>
   );
 }
