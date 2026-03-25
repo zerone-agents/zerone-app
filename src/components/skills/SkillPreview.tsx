@@ -23,11 +23,20 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
   // Strip YAML front matter from rendered content
   const renderedContent = skill.content.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
 
+  // Extract first heading as title (e.g. "# Slidev - Presentation Slides")
+  const titleMatch = renderedContent.match(/^#\s+(.+)/);
+  const title = titleMatch ? titleMatch[1].trim() : null;
+
+  // Remove the first heading from rendered content to avoid duplication
+  const bodyContent = titleMatch
+    ? renderedContent.replace(/^#\s+.+\n?/, "")
+    : renderedContent;
+
   return (
     <div className="flex flex-col h-full">
       {/* Header */}
       <div className="flex items-center gap-3 p-4 border-b border-border">
-        <h4 className="text-base font-semibold">/{skill.name}</h4>
+        <h4 className="text-base font-semibold">{title || `/${skill.name}`}</h4>
         <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-muted text-muted-foreground">
           {skill.source === "global" ? "Global" : "Project"}
         </span>
@@ -48,7 +57,7 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
           className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-6 [&_ol]:pl-6"
           plugins={streamdownPlugins}
         >
-          {renderedContent}
+          {bodyContent}
         </Streamdown>
       </div>
     </div>
