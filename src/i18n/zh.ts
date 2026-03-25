@@ -211,6 +211,8 @@ const zh: Record<TranslationKey, string> = {
   'skills.noSkillSelected': '选择一个技能或命令以预览',
   'skills.filePath': '文件路径',
   'skills.searchPlaceholder': '过滤技能...',
+  'skills.searchMarketplace': '搜索技能市场...',
+  'skills.other': '其他',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': '添加服务器',

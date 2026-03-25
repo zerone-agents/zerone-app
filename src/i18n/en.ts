@@ -214,6 +214,8 @@ const en = {
   'skills.noSkillSelected': 'Select a skill or command to preview',
   'skills.filePath': 'File path',
   'skills.searchPlaceholder': 'Filter skills...',
+  'skills.searchMarketplace': 'Search marketplace...',
+  'skills.other': 'Other',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': 'Add Server',
