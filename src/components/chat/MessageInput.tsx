@@ -89,6 +89,7 @@ export function MessageInput({
       const url = new URL(window.location.href);
       url.searchParams.delete('prefill');
       window.history.replaceState({}, '', url.toString());
+      setTimeout(() => textareaRef.current?.focus(), 100);
     }
   }, [prefill]);
 

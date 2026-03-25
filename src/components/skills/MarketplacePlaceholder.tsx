@@ -81,7 +81,11 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
 
   const handleInstallConfirm = async () => {
     if (!dialogSkill) return;
-    const prompt = `使用 skill-market 安装 ${dialogSkill}`;
+    const prompt = !isDialogUpdate && dialogSkill === "skill-market"
+      ? t("skills.installSkillMarketPrompt")
+      : isDialogUpdate
+        ? t("skills.updatePrompt", { name: dialogSkill })
+        : t("skills.installPrompt", { name: dialogSkill });
 
     try {
       const model = localStorage.getItem("yione:last-model") || "";
@@ -104,8 +108,11 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
     }
   };
 
+  const hasSkillMarket = installedSkillNames.includes("skill-market");
+
   const filtered = skills
     .filter((s) => s.frameworks.includes("claude"))
+    .filter((s) => hasSkillMarket || s.name === "skill-market")
     .filter(
       (s) =>
         s.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -253,6 +260,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
                 <Streamdown
                   className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-6 [&_ol]:pl-6"
                   plugins={streamdownPlugins}
+                  components={{ p: ({ children }: { children?: React.ReactNode }) => <div className="mb-4 leading-relaxed">{children}</div> }}
                 >
                   {readme}
                 </Streamdown>

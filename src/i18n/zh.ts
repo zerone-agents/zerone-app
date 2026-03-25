@@ -219,6 +219,9 @@ const zh: Record<TranslationKey, string> = {
   'skills.updateSkill': '更新技能',
   'skills.installSkillDesc': '从 Zerone 技能市场安装 "{name}"？',
   'skills.updateSkillDesc': '从 Zerone 技能市场更新 "{name}"？',
+  'skills.installPrompt': '使用 skill-market 安装 {name}',
+  'skills.updatePrompt': '使用 skill-market 更新 {name}',
+  'skills.installSkillMarketPrompt': '访问 https://api.zerone.market/api/skills/skill-market/install?framework=claude&lang=zh，并根据教程安装',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': '添加服务器',

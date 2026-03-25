@@ -27,7 +27,11 @@ export function InstallSkillDialog({
   onConfirm,
 }: InstallSkillDialogProps) {
   const { t } = useTranslation();
-  const prompt = `使用 skill-market 安装 ${skillName}`;
+  const prompt = !isUpdate && skillName === "skill-market"
+    ? t("skills.installSkillMarketPrompt")
+    : isUpdate
+      ? t("skills.updatePrompt", { name: skillName })
+      : t("skills.installPrompt", { name: skillName });
 
   const handleConfirm = () => {
     onConfirm();
