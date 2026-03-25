@@ -96,7 +96,7 @@ export interface FilePreview {
 // Skill / Command Types
 // ==========================================
 
-export type SkillKind = 'agent_skill' | 'slash_command' | 'sdk_command' | 'yione_command';
+export type SkillKind = 'agent_skill' | 'slash_command';
 
 // ==========================================
 // Popover / Command Input Types
@@ -381,54 +381,6 @@ export interface UpdateTaskRequest {
   description?: string;
 }
 
-// --- Skill API ---
-
-export interface SkillDefinition {
-  name: string;
-  description: string;
-  prompt: string;
-  enabled: boolean;
-}
-
-// --- Marketplace (Skills.sh) ---
-
-export interface MarketplaceSkill {
-  id: string;
-  skillId: string;      // e.g. "git-commit"
-  name: string;
-  installs: number;
-  source: string;       // e.g. "owner/repo"
-  isInstalled?: boolean;
-  installedAt?: string;
-}
-
-export interface SkillLockFile {
-  version: number;
-  skills: Record<string, SkillLockEntry>;
-}
-
-export interface SkillLockEntry {
-  source: string;
-  sourceType: string;
-  sourceUrl: string;
-  skillPath?: string;
-  skillFolderHash: string;
-  installedAt: string;
-  updatedAt: string;
-}
-
-export interface CreateSkillRequest {
-  name: string;
-  description: string;
-  prompt: string;
-}
-
-export interface UpdateSkillRequest {
-  description?: string;
-  prompt?: string;
-  enabled?: boolean;
-}
-
 // ==========================================
 // API Response Types
 // ==========================================
@@ -485,16 +437,6 @@ export interface TasksResponse {
 
 export interface TaskResponse {
   task: TaskItem;
-}
-
-// --- Skill API Responses ---
-
-export interface SkillsResponse {
-  skills: SkillDefinition[];
-}
-
-export interface SkillResponse {
-  skill: SkillDefinition;
 }
 
 // ==========================================
