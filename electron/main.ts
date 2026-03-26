@@ -477,15 +477,14 @@ function getIconPath(): string {
   return path.join(process.resourcesPath, 'icon.icns');
 }
 
-const themeFilePath = path.join(app.getPath('userData'), 'theme.json');
+const themeCachePath = path.join(app.getPath('userData'), 'theme-cache.json');
 
 function getThemeMode(): 'light' | 'dark' {
   try {
-    if (fs.existsSync(themeFilePath)) {
-      const data = JSON.parse(fs.readFileSync(themeFilePath, 'utf-8'));
-      const mode = data.mode;
-      if (mode === 'light') return 'light';
-      if (mode === 'dark') return 'dark';
+    if (fs.existsSync(themeCachePath)) {
+      const data = JSON.parse(fs.readFileSync(themeCachePath, 'utf-8'));
+      if (data.mode === 'light') return 'light';
+      if (data.mode === 'dark') return 'dark';
     }
   } catch { /* ignore */ }
   return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
@@ -537,6 +536,7 @@ function createWindow(url?: string) {
     height: 860,
     minWidth: 800,
     minHeight: 600,
+    backgroundColor: getThemeMode() === 'dark' ? '#1a1a1a' : '#ffffff',
     icon: getIconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -1018,14 +1018,14 @@ app.whenReady().then(async () => {
   });
 
   // --- Theme IPC handlers ---
-  const getThemeData = (): { mode: string } => {
+  const getThemeData = (): { mode: string; themeFamily: string } => {
     try {
-      if (fs.existsSync(themeFilePath)) {
-        const data = fs.readFileSync(themeFilePath, 'utf-8');
-        return JSON.parse(data);
+      if (fs.existsSync(themeCachePath)) {
+        const data = JSON.parse(fs.readFileSync(themeCachePath, 'utf-8'));
+        return { mode: data.mode || 'system', themeFamily: data.themeFamily || 'default' };
       }
     } catch { /* ignore */ }
-    return { mode: 'system' };
+    return { mode: 'system', themeFamily: 'default' };
   };
 
   ipcMain.on('theme:get-sync', (event) => {
@@ -1036,9 +1036,15 @@ app.whenReady().then(async () => {
     return getThemeData();
   });
 
-  ipcMain.on('theme:set', (_event, data: { mode: string }) => {
+  ipcMain.on('theme:set', (_event, data: { mode?: string; themeFamily?: string }) => {
     try {
-      fs.writeFileSync(themeFilePath, JSON.stringify(data), 'utf-8');
+      let cache: Record<string, string> = {};
+      if (fs.existsSync(themeCachePath)) {
+        cache = JSON.parse(fs.readFileSync(themeCachePath, 'utf-8'));
+      }
+      if (data.mode) cache.mode = data.mode;
+      if (data.themeFamily) cache.themeFamily = data.themeFamily;
+      fs.writeFileSync(themeCachePath, JSON.stringify(cache), 'utf-8');
     } catch { /* ignore */ }
   });
 

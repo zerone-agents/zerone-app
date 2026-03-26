@@ -2,7 +2,7 @@
  * Theme Family system types.
  *
  * A "theme family" controls the color palette independently of light/dark mode.
- * Mode is handled by next-themes; family is a second layer via CSS variables.
+ * Mode is handled by ThemeProvider (SQLite); family is a second layer via CSS variables.
  */
 
 /** All CSS variable keys matching globals.css :root block (camelCase). */

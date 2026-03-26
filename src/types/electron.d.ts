@@ -60,8 +60,8 @@ interface ElectronTerminalAPI {
 }
 
 interface ElectronThemeAPI {
-  get: () => { mode: string };
-  set: (data: { mode: string }) => void;
+  get: () => { mode: string; themeFamily: string };
+  set: (data: { mode?: string; themeFamily?: string }) => void;
 }
 
 interface ElectronAPI {

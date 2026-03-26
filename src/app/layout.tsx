@@ -31,7 +31,7 @@ export default function RootLayout({
   const families = getAllThemeFamilies();
   const familiesMeta = getThemeFamilyMetas();
   const themeFamilyCSS = renderThemeFamilyCSS(families);
-  const validIds = families.map((f) => f.id);
+  const validIds = JSON.stringify(families.map((f) => f.id));
 
   return (
     <html lang="en" suppressHydrationWarning>
@@ -42,25 +42,19 @@ export default function RootLayout({
             try {
               if (window.electronAPI && window.electronAPI.theme) {
                 var data = window.electronAPI.theme.get();
-                if (data && data.mode) {
-                  mode = data.mode;
-                  localStorage.setItem('theme', mode);
-                }
+                if (data && data.mode) mode = data.mode;
               }
             } catch(e) {}
-            if (!mode) {
-              mode = localStorage.getItem('theme') || 'system';
+            if (!mode) mode = 'system';
+            var resolved = mode;
+            if (mode === 'system') {
+              resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
             }
-            if (mode === 'light') {
-              document.documentElement.classList.add('light');
-              document.documentElement.classList.remove('dark');
-            } else if (mode === 'dark') {
-              document.documentElement.classList.add('dark');
-              document.documentElement.classList.remove('light');
-            }
+            document.documentElement.classList.add(resolved);
+            document.documentElement.classList.remove(resolved === 'dark' ? 'light' : 'dark');
           } catch(e) {}
         })();` }} />
-        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var v=${JSON.stringify(validIds)};var f=localStorage.getItem('yione_theme_family')||'default';if(v.indexOf(f)<0)f='default';document.documentElement.setAttribute('data-theme-family',f)}catch(e){}})();` }} />
+        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var v=${validIds};var f=null;try{if(window.electronAPI&&window.electronAPI.theme){var d=window.electronAPI.theme.get();if(d&&d.themeFamily)f=d.themeFamily}}catch(e){}if(!f)f='default';if(v.indexOf(f)<0)f='default';document.documentElement.setAttribute('data-theme-family',f)}catch(e){}})();` }} />
         <style id="theme-family-vars" dangerouslySetInnerHTML={{ __html: themeFamilyCSS }} />
       </head>
       <body
