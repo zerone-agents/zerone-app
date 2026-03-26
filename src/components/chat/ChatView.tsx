@@ -18,6 +18,7 @@ import { setLastGeneratedImages, loadLastGenerated } from '@/lib/image-ref-store
 import { useChatCommands } from '@/hooks/useChatCommands';
 import { useAssistantTrigger } from '@/hooks/useAssistantTrigger';
 import { useStreamSubscription } from '@/hooks/useStreamSubscription';
+import { useDraft } from '@/hooks/useDraft';
 import {
   startStream,
   stopStream,
@@ -38,6 +39,7 @@ interface ChatViewProps {
 export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile }: ChatViewProps) {
   const { setStreamingSessionId, workingDirectory, setPendingApprovalSessionId } = usePanel();
   const { t } = useTranslation();
+  const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
   const router = useRouter();
   const searchParams = useSearchParams();
   const prefill = searchParams.get('prefill') || undefined;
@@ -437,6 +439,9 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onEffortChange={setSelectedEffort}
         sdkInitMeta={initMetaRef.current}
         prefill={prefill}
+        initialDraft={draft}
+        onDraftClear={clearDraft}
+        onDraftSave={updateDraft}
       />
       <ChatComposerActionBar
         left={<ImageGenToggle />}

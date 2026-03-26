@@ -1093,3 +1093,9 @@ export interface WeixinContextTokenRecord {
   contextToken: string;
   updatedAt: string;
 }
+
+export interface InputDraft {
+  session_id: string;
+  draft_text: string;
+  updated_at: string;
+}

@@ -6,13 +6,9 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { NavRail } from "./NavRail";
 import { ChatListPanel } from "./ChatListPanel";
 import { ResizeHandle } from "./ResizeHandle";
-import { UpdateDialog } from "./UpdateDialog";
-import { UpdateBanner } from "./UpdateBanner";
 import { UnifiedTopBar } from "./UnifiedTopBar";
 import { PanelZone } from "./PanelZone";
 import { PanelContext, type PreviewViewMode } from "@/hooks/usePanel";
-import { UpdateContext } from "@/hooks/useUpdate";
-import { useUpdateChecker } from "@/hooks/useUpdateChecker";
 import { ImageGenContext, useImageGenState } from "@/hooks/useImageGen";
 import { BatchImageGenContext, useBatchImageGenState } from "@/hooks/useBatchImageGen";
 import { SplitContext, type SplitSession } from "@/hooks/useSplit";
@@ -368,9 +364,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // --- Update checker (native Electron + browser fallback) ---
-  const updateContextValue = useUpdateChecker();
-
   const panelContextValue = useMemo(
     () => ({
       fileTreeOpen,
@@ -409,56 +402,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const batchImageGenValue = useBatchImageGenState();
 
   return (
-    <UpdateContext.Provider value={updateContextValue}>
-      <PanelContext.Provider value={panelContextValue}>
-        <SplitContext.Provider value={splitContextValue}>
-        <ImageGenContext.Provider value={imageGenValue}>
-        <BatchImageGenContext.Provider value={batchImageGenValue}>
-        <TooltipProvider delayDuration={300}>
-          <div className="flex h-screen overflow-hidden">
-            <NavRail
-              chatListOpen={chatListOpen}
-              onToggleChatList={() => setChatListOpen(!chatListOpen)}
-              hasUpdate={updateContextValue.updateInfo?.updateAvailable ?? false}
-              readyToInstall={updateContextValue.updateInfo?.readyToInstall ?? false}
-              skipPermissionsActive={skipPermissionsActive}
-            />
-            <ErrorBoundary>
-              <ChatListPanel open={chatListOpen} width={chatListWidth} />
-            </ErrorBoundary>
-            {chatListOpen && (
-              <ResizeHandle side="left" onResize={handleChatListResize} onResizeEnd={handleChatListResizeEnd} />
-            )}
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-              <UnifiedTopBar />
-              <UpdateBanner />
-              <div className="flex flex-1 min-h-0 overflow-hidden">
-                <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-                  <main className="relative flex-1 overflow-hidden">
-                    {isSplitActive ? (
-                      <SplitChatContainer />
-                    ) : (
-                      <ErrorBoundary>{children}</ErrorBoundary>
-                    )}
-                  </main>
-                </div>
-                {isChatDetailRoute && <PanelZone />}
+    <PanelContext.Provider value={panelContextValue}>
+      <SplitContext.Provider value={splitContextValue}>
+      <ImageGenContext.Provider value={imageGenValue}>
+      <BatchImageGenContext.Provider value={batchImageGenValue}>
+      <TooltipProvider delayDuration={300}>
+        <div className="flex h-screen overflow-hidden">
+          <NavRail
+            chatListOpen={chatListOpen}
+            onToggleChatList={() => setChatListOpen(!chatListOpen)}
+            skipPermissionsActive={skipPermissionsActive}
+          />
+          <ErrorBoundary>
+            <ChatListPanel open={chatListOpen} width={chatListWidth} />
+          </ErrorBoundary>
+          {chatListOpen && (
+            <ResizeHandle side="left" onResize={handleChatListResize} onResizeEnd={handleChatListResizeEnd} />
+          )}
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <UnifiedTopBar />
+            <div className="flex flex-1 min-h-0 overflow-hidden">
+              <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                <main className="relative flex-1 overflow-hidden">
+                  {isSplitActive ? (
+                    <SplitChatContainer />
+                  ) : (
+                    <ErrorBoundary>{children}</ErrorBoundary>
+                  )}
+                </main>
               </div>
+              {isChatDetailRoute && <PanelZone />}
             </div>
           </div>
-          <UpdateDialog />
-          <Toaster />
-          {setupOpen && (
-            <SetupCenter
-              onClose={() => setSetupOpen(false)}
-              initialCard={setupInitialCard}
-            />
-          )}
-        </TooltipProvider>
-        </BatchImageGenContext.Provider>
-        </ImageGenContext.Provider>
-        </SplitContext.Provider>
-      </PanelContext.Provider>
-    </UpdateContext.Provider>
+        </div>
+        <Toaster />
+        {setupOpen && (
+          <SetupCenter
+            onClose={() => setSetupOpen(false)}
+            initialCard={setupInitialCard}
+          />
+        )}
+      </TooltipProvider>
+      </BatchImageGenContext.Provider>
+      </ImageGenContext.Provider>
+      </SplitContext.Provider>
+    </PanelContext.Provider>
   );
 }

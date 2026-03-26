@@ -4,6 +4,33 @@ YiOne — Codex 的桌面 GUI 客户端，基于 Electron + Next.js。
 
 > 架构细节见 [ARCHITECTURE.md](./ARCHITECTURE.md)，本文件只包含规则和流程。
 
+## Build/Lint/Test 命令
+
+```bash
+npm run dev          # 启动开发服务器 (http://localhost:3000)
+npm run build        # 生产构建
+npm run lint         # ESLint 检查
+npm run typecheck    # TypeScript 类型检查
+
+# 测试命令
+npm run test                    # typecheck + 单元测试 (~4s)
+npm run test:unit               # 仅单元测试
+npm run test:smoke              # 冒烟测试 (~15s, 需要 dev server)
+npm run test:e2e                # 完整 E2E (~60s+, 需要 dev server)
+npm run test:visual             # 视觉回归测试
+
+# 运行单个单元测试
+npx tsx --test src/__tests__/unit/provider-resolver.test.ts
+
+# 运行单个 E2E 测试
+npx playwright test --grep "test name pattern"
+npx playwright test src/__tests__/e2e/example.spec.ts
+
+# Electron 相关
+npm run electron:dev            # 启动 Electron 开发模式
+npm run electron:pack           # 打包 Electron 应用
+```
+
 ## 开发规则
 
 **提交前必须详尽测试：**
@@ -40,6 +67,65 @@ YiOne — Codex 的桌面 GUI 客户端，基于 Electron + Next.js。
 - body 中按文件或功能分组，说明改了什么、为什么改、影响范围
 - 修复 bug 需说明根因；架构决策需简要说明理由
 
+## 代码风格
+
+**Import 顺序：**
+```typescript
+// 1. React 和框架
+import { useRef, useEffect } from 'react';
+// 2. 第三方库
+import { useStickToBottomContext } from 'use-stick-to-bottom';
+// 3. 内部组件（按路径深度排序）
+import { Button } from '@/components/ui/button';
+import { Conversation } from '@/components/ai-elements/conversation';
+// 4. 内部 lib/hooks
+import { useTranslation } from '@/hooks/useTranslation';
+import { cn } from '@/lib/utils';
+// 5. 类型（从 @/types 导入）
+import type { Message } from '@/types';
+```
+
+**命名约定：**
+- 组件：PascalCase (`MessageList.tsx`)
+- 文件：组件用 PascalCase，lib/hooks 用 kebab-case (`provider-resolver.ts`)
+- Hook：camelCase + `use` 前缀 (`useTranslation`)
+- 类型接口：PascalCase (`ChatSession`, `FileTreeNode`)
+- 常量：UPPER_SNAKE_CASE (`VENDOR_PRESETS`) 或 camelCase（内部常量）
+- 函数：camelCase (`getLocalDateString`, `parseDBDate`)
+
+**TypeScript 规范：**
+- 严格模式 (`"strict": true`)
+- 使用 `type` 导入类型：`import type { Message } from '@/types'`
+- 避免显式 `any`；必要时用 `unknown` + 类型守卫
+- 组件 props 必须定义类型接口
+- 函数返回类型可省略（TS 自动推断）
+
+**样式规范：**
+- 使用 Tailwind CSS + `cn()` 工具函数合并类名
+- 业务组件禁止使用 Lucide 图标，使用 `@phosphor-icons/react`
+- 业务组件禁止使用原生 HTML 控件（button/input/select/textarea），使用 `@/components/ui/*`
+- 组件文件不超过 500 行（`ui/` 和 `ai-elements/` 豁免）
+
+**错误处理：**
+- API 路由必须有 try-catch 并返回适当的错误响应
+- 组件中的异步操作使用 try-catch，避免静默失败
+- 错误分类见 `src/lib/error-classifier.ts`（16 类结构化错误）
+
+**文件组织：**
+- `src/types/index.ts` — 所有业务类型定义
+- `src/lib/` — 核心业务逻辑（无 React 依赖）
+- `src/hooks/` — React Hooks
+- `src/components/ui/` — Radix 基础组件
+- `src/components/patterns/` — 纯展示组件（零副作用）
+
+## 改动自查
+
+完成代码修改后，在提交前确认：
+1. 改动是否涉及 i18n — 是否需要同步 `src/i18n/en.ts` 和 `zh.ts`
+2. 改动是否涉及数据库 — 是否需要在 `src/lib/db.ts` 更新 schema 迁移
+3. 改动是否涉及类型 — 是否需要更新 `src/types/index.ts`
+4. 改动是否涉及已有文档 — 是否需要更新 `docs/handover/` 中的交接文档
+
 ## 自检命令
 
 **自检命令（pre-commit hook 会自动执行前三项）：**
@@ -49,14 +135,6 @@ YiOne — Codex 的桌面 GUI 客户端，基于 Electron + Next.js。
 
 修改代码后，commit 前至少确保 `npm run test` 通过。
 涉及 UI 改动时额外运行 `npm run test:smoke`。
-
-## 改动自查
-
-完成代码修改后，在提交前确认：
-1. 改动是否涉及 i18n — 是否需要同步 `src/i18n/en.ts` 和 `zh.ts`
-2. 改动是否涉及数据库 — 是否需要在 `src/lib/db.ts` 更新 schema 迁移
-3. 改动是否涉及类型 — 是否需要更新 `src/types/index.ts`
-4. 改动是否涉及已有文档 — 是否需要更新 `docs/handover/` 中的交接文档
 
 ## 发版
 

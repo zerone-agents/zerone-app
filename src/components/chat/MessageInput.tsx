@@ -55,6 +55,12 @@ interface MessageInputProps {
   sdkInitMeta?: { tools?: unknown; slash_commands?: unknown; skills?: unknown } | null;
   /** Initial message pre-fill value (from URL param) */
   prefill?: string;
+  /** Draft content restored from previous session */
+  initialDraft?: string;
+  /** Callback to clear draft after successful send */
+  onDraftClear?: () => void;
+  /** Callback to save draft when input changes */
+  onDraftSave?: (text: string) => void;
 }
 
 export function MessageInput({
@@ -74,6 +80,9 @@ export function MessageInput({
   onEffortChange,
   sdkInitMeta,
   prefill,
+  initialDraft,
+  onDraftClear,
+  onDraftSave,
 }: MessageInputProps) {
   const { t, locale } = useTranslation();
   const imageGen = useImageGen();
@@ -92,6 +101,32 @@ export function MessageInput({
       setTimeout(() => textareaRef.current?.focus(), 100);
     }
   }, [prefill]);
+
+  // Apply draft once when it first becomes available (lower priority than prefill)
+  const draftAppliedRef = useRef(false);
+  useEffect(() => {
+    if (prefill) return;
+    if (initialDraft && !draftAppliedRef.current) {
+      draftAppliedRef.current = true;
+      setInputValue(initialDraft);
+    }
+  }, [initialDraft, prefill]);
+
+  // Focus input when session changes (new chat or switch session)
+  useEffect(() => {
+    if (sessionId && !prefill) {
+      // Small delay to ensure draft is applied first
+      const timer = setTimeout(() => {
+        textareaRef.current?.focus();
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, [sessionId, prefill]);
+
+  // Save draft on every input change (debounced inside useDraft)
+  useEffect(() => {
+    onDraftSave?.(inputValue);
+  }, [inputValue, onDraftSave]);
 
   // --- Extracted hooks ---
   const popover = usePopoverState(modelName);
@@ -213,6 +248,7 @@ export function MessageInput({
       }
 
       setInputValue('');
+      onDraftClear?.();
       if (onSend) {
         onSend(content, files.length > 0 ? files : undefined, IMAGE_AGENT_SYSTEM_PROMPT);
       }
@@ -225,6 +261,7 @@ export function MessageInput({
       const { prompt, displayLabel } = dispatchBadge(badge, content);
       setBadge(null);
       setInputValue('');
+      onDraftClear?.();
       onSend(prompt, files.length > 0 ? files : undefined, undefined, displayLabel);
       return;
     }
@@ -240,6 +277,7 @@ export function MessageInput({
       if (slashResult.action === 'immediate_command') {
         if (onCommand) {
           setInputValue('');
+          onDraftClear?.();
           onCommand(slashResult.commandValue!);
           return;
         }
@@ -256,7 +294,8 @@ export function MessageInput({
 
     onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, cliAppend);
     setInputValue('');
-  }, [inputValue, onSend, onCommand, disabled, isStreaming, popover, badge, cliBadge, imageGen, setBadge, setCliBadge]);
+    onDraftClear?.();
+  }, [inputValue, onSend, onCommand, disabled, isStreaming, popover, badge, cliBadge, imageGen, setBadge, setCliBadge, onDraftClear]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
