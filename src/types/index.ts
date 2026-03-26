@@ -87,9 +87,14 @@ export interface FileTreeNode {
 
 export interface FilePreview {
   path: string;
-  content: string;
-  language: string;
-  line_count: number;
+  type: 'text' | 'image' | 'pdf' | 'unsupported';
+  // Text content
+  content?: string;
+  language?: string;
+  line_count?: number;
+  // Image/PDF content
+  mimeType?: string;
+  data?: string; // base64
 }
 
 // ==========================================

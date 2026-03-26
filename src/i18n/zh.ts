@@ -179,14 +179,14 @@ const zh: Record<TranslationKey, string> = {
   // ── File tree ───────────────────────────────────────────────
   'fileTree.filterFiles': '筛选文件...',
   'fileTree.refresh': '刷新',
+  'fileTree.openFolder': '打开文件夹',
   'fileTree.noFiles': '未找到文件',
   'fileTree.selectFolder': '选择项目文件夹以查看文件',
 
-  // ── File preview ────────────────────────────────────────────
-  'filePreview.backToTree': '返回文件树',
-  'filePreview.lines': '{count} 行',
-  'filePreview.copyPath': '复制路径',
-  'filePreview.failedToLoad': '加载文件失败',
+  // ── Preview panel ──────────────────────────────────────────────
+  'preview.unsupported': '此文件类型不支持预览',
+  'preview.openInDefault': '在默认程序打开',
+  'preview.openFolder': '打开所在文件夹',
 
   // ── Doc preview ─────────────────────────────────────────────
   'docPreview.htmlPreview': 'HTML 预览',

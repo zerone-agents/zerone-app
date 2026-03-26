@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { ArrowsClockwise, MagnifyingGlass, FileCode, Code, File } from "@/components/ui/icon";
+import { ArrowsClockwise, MagnifyingGlass, FileCode, Code, File, FolderOpen } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -172,6 +172,19 @@ export function FileTree({ workingDirectory, onFileSelect, onFileAdd }: FileTree
     };
   }, []);
 
+  const handleOpenFolder = () => {
+    if (!workingDirectory) return;
+    if (window.electronAPI?.shell?.openPath) {
+      window.electronAPI.shell.openPath(workingDirectory);
+    } else {
+      fetch("/api/files/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: workingDirectory }),
+      }).catch(() => {});
+    }
+  };
+
   // Auto-refresh when AI finishes streaming
   useEffect(() => {
     const handler = () => fetchTree();
@@ -204,6 +217,16 @@ export function FileTree({ workingDirectory, onFileSelect, onFileAdd }: FileTree
         >
           <ArrowsClockwise size={12} className={cn(loading && "animate-spin")} />
           <span className="sr-only">{t('fileTree.refresh')}</span>
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={handleOpenFolder}
+          disabled={!workingDirectory}
+          className="h-7 w-7 shrink-0"
+        >
+          <FolderOpen size={12} />
+          <span className="sr-only">{t('fileTree.openFolder')}</span>
         </Button>
       </div>
 
