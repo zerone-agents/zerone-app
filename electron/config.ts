@@ -9,8 +9,6 @@ export interface AuthConfig {
   tokenExpiresIn: number;
   refreshThresholdMs: number;
   networkTimeoutMs: number;
-  loginWindowWidth: number;
-  loginWindowHeight: number;
 }
 
 const AUTH_CONFIG: AuthConfig = {
@@ -19,8 +17,6 @@ const AUTH_CONFIG: AuthConfig = {
   tokenExpiresIn: 3600,
   refreshThresholdMs: 5 * 60 * 1000,
   networkTimeoutMs: 10000,
-  loginWindowWidth: 480,
-  loginWindowHeight: 768,
 };
 
 export function getAuthConfig(): AuthConfig {

@@ -5,8 +5,18 @@
 
 import { BrowserWindow, shell } from 'electron';
 import path from 'path';
-import { getAuthConfig, getBackendUrl, getTenant } from './config';
+import { getBackendUrl, getTenant } from './config';
 import type { AuthResponse, UserInfo } from '../src/types';
+
+const LOGIN_WINDOW = {
+  MIN_WIDTH: 320,
+  MIN_HEIGHT: 400,
+  MAX_WIDTH: 1024,
+  MAX_HEIGHT: 1024,
+  INITIAL_WIDTH: 480,
+  INITIAL_HEIGHT: 768,
+  PADDING: 20,
+};
 
 interface BackendAuthResponse {
   success: boolean;
@@ -113,11 +123,11 @@ async function extractFromPageText(win: BrowserWindow): Promise<AuthResponse | n
 }
 
 export function createAuthWindow(): BrowserWindow {
-  const config = getAuthConfig();
-
   authWindow = new BrowserWindow({
-    width: config.loginWindowWidth,
-    height: config.loginWindowHeight,
+    width: LOGIN_WINDOW.INITIAL_WIDTH,
+    height: LOGIN_WINDOW.INITIAL_HEIGHT,
+    minWidth: LOGIN_WINDOW.MIN_WIDTH,
+    minHeight: LOGIN_WINDOW.MIN_HEIGHT,
     frame: true,
     resizable: false,
     minimizable: false,
@@ -223,6 +233,26 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
           } catch (err) {
             console.error('[auth-window] CDP failed to get response body:', err);
           }
+        }
+      }
+    });
+
+    // Auto-resize window to fit content (login page only, not callback)
+    win.webContents.on('did-finish-load', async () => {
+      const url = win.webContents.getURL();
+      if (!isCallbackUrl(url) && !resolved) {
+        try {
+          const [contentWidth, contentHeight] = await win.webContents.executeJavaScript(
+            `[document.documentElement.scrollWidth, document.documentElement.scrollHeight]`
+          );
+          
+          const newWidth = Math.min(LOGIN_WINDOW.MAX_WIDTH, Math.max(LOGIN_WINDOW.MIN_WIDTH, contentWidth + LOGIN_WINDOW.PADDING * 2));
+          const newHeight = Math.min(LOGIN_WINDOW.MAX_HEIGHT, Math.max(LOGIN_WINDOW.MIN_HEIGHT, contentHeight + LOGIN_WINDOW.PADDING * 2));
+          
+          win.setSize(newWidth, newHeight);
+          win.center();
+        } catch (err) {
+          console.error('[auth-window] Failed to auto-resize:', err);
         }
       }
     });
