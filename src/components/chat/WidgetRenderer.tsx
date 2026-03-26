@@ -4,6 +4,7 @@ import { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import { resolveThemeVars, getWidgetIframeStyleBlock } from '@/lib/widget-css-bridge';
 import { sanitizeForStreaming, sanitizeForIframe, buildReceiverSrcdoc } from '@/lib/widget-sanitizer';
+import { openExternal } from '@/lib/shell';
 import { WidgetErrorBoundary } from './WidgetErrorBoundary';
 
 interface WidgetRendererProps {
@@ -113,7 +114,7 @@ function WidgetRendererInner({ widgetCode, isStreaming, title, showOverlay }: Wi
         case 'widget:link': {
           const href = String(e.data.href || '');
           if (href && !/^\s*(javascript|data)\s*:/i.test(href)) {
-            window.open(href, '_blank', 'noopener,noreferrer');
+            openExternal(href);
           }
           break;
         }

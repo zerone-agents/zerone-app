@@ -7,7 +7,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { openExternal } from "@/lib/shell";
 import { Book, CaretDown } from "@phosphor-icons/react";
 
 export type SourcesProps = ComponentProps<"div">;
@@ -58,14 +60,17 @@ export const SourcesContent = ({
   />
 );
 
-export type SourceProps = ComponentProps<"a">;
+export type SourceProps = ComponentProps<typeof Button> & {
+  href?: string;
+  title?: string;
+};
 
 export const Source = ({ href, title, children, ...props }: SourceProps) => (
-  <a
-    className="flex items-center gap-2"
-    href={href}
-    rel="noreferrer"
-    target="_blank"
+  <Button
+    variant="link"
+    size="sm"
+    className={cn("flex items-center gap-2 h-auto p-0 cursor-pointer")}
+    onClick={() => href && openExternal(href)}
     {...props}
   >
     {children ?? (
@@ -74,5 +79,5 @@ export const Source = ({ href, title, children, ...props }: SourceProps) => (
         <span className="block font-medium">{title}</span>
       </>
     )}
-  </a>
+  </Button>
 );

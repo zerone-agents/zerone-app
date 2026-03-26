@@ -11,6 +11,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Copy, ArrowSquareOut, Plus, CaretDown } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
+import { openExternal } from "@/lib/shell";
 import type { CliToolDefinition, CliToolPlatform } from "@/types";
 
 interface CliToolDetailDialogProps {
@@ -121,37 +122,37 @@ export function CliToolDetailDialog({
           {(tool.homepage || tool.repoUrl || tool.officialDocsUrl) && (
             <section className="flex flex-wrap gap-2 pt-2 border-t">
               {tool.homepage && (
-                <a
-                  href={tool.homepage}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() => openExternal(tool.homepage!)}
+                  className="h-auto p-0 text-primary cursor-pointer"
                 >
                   <ArrowSquareOut size={12} />
                   {t('cliTools.homepage')}
-                </a>
+                </Button>
               )}
               {tool.repoUrl && (
-                <a
-                  href={tool.repoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() => openExternal(tool.repoUrl!)}
+                  className="h-auto p-0 text-primary cursor-pointer"
                 >
                   <ArrowSquareOut size={12} />
                   GitHub
-                </a>
+                </Button>
               )}
               {tool.officialDocsUrl && (
-                <a
-                  href={tool.officialDocsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                <Button
+                  variant="link"
+                  size="sm"
+                  onClick={() => openExternal(tool.officialDocsUrl!)}
+                  className="h-auto p-0 text-primary cursor-pointer"
                 >
                   <ArrowSquareOut size={12} />
                   {t('cliTools.docs')}
-                </a>
+                </Button>
               )}
             </section>
           )}

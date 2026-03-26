@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   shell: {
     openPath: (folderPath: string) => ipcRenderer.invoke('shell:open-path', folderPath),
+    openExternal: (url: string) => ipcRenderer.invoke('shell:open-external', url),
   },
   dialog: {
     openFolder: (options?: { defaultPath?: string; title?: string }) =>
