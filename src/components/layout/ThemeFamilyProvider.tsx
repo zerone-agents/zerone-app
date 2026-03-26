@@ -1,13 +1,10 @@
 "use client";
 
-import { useState, useCallback, useEffect, type ReactNode } from 'react';
+import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { ThemeFamilyContext } from '@/lib/theme/context';
 import type { ThemeFamilyMeta } from '@/lib/theme/types';
 
-const STORAGE_KEY = 'yione_theme_family';
-
 function getInitialFamily(): string {
-  // Read from DOM attribute (set by anti-FOUC script before hydration)
   if (typeof document !== 'undefined') {
     return document.documentElement.dataset.themeFamily || 'default';
   }
@@ -21,35 +18,46 @@ interface ThemeFamilyProviderProps {
 
 export function ThemeFamilyProvider({ families, children }: ThemeFamilyProviderProps) {
   const [rawFamily, setFamilyState] = useState(getInitialFamily);
+  const mountedRef = useRef(false);
 
-  // Derive validated family: if stored ID no longer exists in loaded themes, use 'default'.
   const isValid = families.length === 0 || families.some((f) => f.id === rawFamily);
   const family = isValid ? rawFamily : 'default';
 
-  // When the derived family differs from raw (i.e. fallback occurred),
-  // sync DOM attribute and localStorage. This effect does NOT call setState,
-  // avoiding the cascading-render lint error.
   useEffect(() => {
     if (family !== rawFamily) {
       document.documentElement.setAttribute('data-theme-family', family);
-      try {
-        localStorage.setItem(STORAGE_KEY, family);
-      } catch {
-        // localStorage may be unavailable
-      }
     }
   }, [family, rawFamily]);
 
+  useEffect(() => {
+    mountedRef.current = true;
+    fetch('/api/settings/app')
+      .then((res) => res.json())
+      .then((data) => {
+        const stored: string | undefined = data.settings?.theme_family;
+        if (stored && families.some((f) => f.id === stored)) {
+          setFamilyState(stored);
+          document.documentElement.setAttribute('data-theme-family', stored);
+        }
+      })
+      .catch(() => {});
+  }, [families]);
+
   const setFamily = useCallback((id: string) => {
     setFamilyState(id);
-    // Sync to DOM immediately for instant visual update
     document.documentElement.setAttribute('data-theme-family', id);
-    // Persist to localStorage (sole source of truth for theme family)
+
+    fetch('/api/settings/app', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ settings: { theme_family: id } }),
+    }).catch(() => {});
+
     try {
-      localStorage.setItem(STORAGE_KEY, id);
-    } catch {
-      // localStorage may be unavailable
-    }
+      if (typeof window !== 'undefined' && window.electronAPI?.theme) {
+        window.electronAPI.theme.set({ themeFamily: id });
+      }
+    } catch { /* ignore */ }
   }, []);
 
   return (

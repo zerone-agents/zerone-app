@@ -1,4 +1,4 @@
-import { useTheme } from 'next-themes';
+import { useTheme } from '@/components/layout/ThemeProvider';
 import { useThemeFamily } from '@/lib/theme/context';
 
 export function useAppTheme() {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/components/layout/ThemeProvider";
 import { codeToHtml, type BundledTheme } from "shiki";
 import { useThemeFamily } from "@/lib/theme/context";
 import {
@@ -148,12 +148,7 @@ export function AppearanceSection() {
   );
 
   const handleSetTheme = (mode: string) => {
-    setTheme(mode);
-    try {
-      if (typeof window !== 'undefined' && window.electronAPI?.theme) {
-        window.electronAPI.theme.set({ mode });
-      }
-    } catch { /* ignore */ }
+    setTheme(mode as "light" | "dark" | "system");
   };
 
   if (!mounted) return null;

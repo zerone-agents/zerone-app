@@ -55,6 +55,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   theme: {
     get: () => ipcRenderer.sendSync('theme:get-sync'),
-    set: (data: { mode: string }) => ipcRenderer.send('theme:set', data),
+    set: (data: { mode?: string; themeFamily?: string }) => ipcRenderer.send('theme:set', data),
   },
 });
