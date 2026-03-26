@@ -131,12 +131,12 @@
 
 ## Phase 5：品牌一致性
 
-**目标：** 应用自身的 UI 文案使用 "YiOne" 而非 "Claude"（Claude Code 连接部分除外）。
+**目标：** 应用自身的 UI 文案使用 "Yi-One" 而非 "Claude"（Claude Code 连接部分除外）。
 
 ### 已实现
 
-- `src/i18n/en.ts`：`Claude Chat` → `YiOne Chat`，`conversation with Claude` → `conversation with YiOne`
-- `src/i18n/zh.ts`：`Claude 对话` → `YiOne 对话`，`与 Claude 对话` → `与 YiOne 对话`
+- `src/i18n/en.ts`：`Claude Chat` → `Yi-One Chat`，`conversation with Claude` → `conversation with Yi-One`
+- `src/i18n/zh.ts`：`Claude 对话` → `Yi-One 对话`，`与 Claude 对话` → `与 Yi-One 对话`
 
 ### 保留 "Claude" 的场景（正确用法）
 

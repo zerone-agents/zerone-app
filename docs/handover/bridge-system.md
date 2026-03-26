@@ -2,7 +2,7 @@
 
 ## 核心思路
 
-让用户通过 Telegram（后续可扩展 Discord/飞书等）远程操控 YiOne 中的 Claude 会话。复用现有 `streamClaude()` 管线，在服务端消费 SSE 流，而非通过浏览器。
+让用户通过 Telegram（后续可扩展 Discord/飞书等）远程操控 Yi-One 中的 Claude 会话。复用现有 `streamClaude()` 管线，在服务端消费 SSE 流，而非通过浏览器。
 
 ## 目录结构
 
@@ -173,7 +173,7 @@ Telegram 消息 → TelegramAdapter.pollLoop()
 
 | 表 | 用途 |
 |---|------|
-| channel_bindings | IM 地址 → YiOne session 映射 |
+| channel_bindings | IM 地址 → Yi-One session 映射 |
 | channel_offsets | 轮询 offset 持久化（key 为 bot user ID，通过 getMe API 获取） |
 | channel_dedupe | 出站消息幂等去重 |
 | channel_outbound_refs | 平台消息 ID 映射 |

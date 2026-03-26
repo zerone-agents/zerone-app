@@ -1,5 +1,5 @@
 /**
- * Channel Router — resolves IM addresses to YiOne sessions.
+ * Channel Router — resolves IM addresses to Yi-One sessions.
  *
  * When a message arrives from an IM channel, the router finds or creates
  * the corresponding ChannelBinding (and underlying chat_session).
@@ -85,7 +85,7 @@ export function resolve(address: ChannelAddress): ChannelBinding {
 }
 
 /**
- * Create a new binding with a fresh YiOne session.
+ * Create a new binding with a fresh Yi-One session.
  */
 export function createBinding(
   address: ChannelAddress,
@@ -124,7 +124,7 @@ export function createBinding(
 }
 
 /**
- * Bind an IM chat to an existing YiOne session.
+ * Bind an IM chat to an existing Yi-One session.
  */
 export function bindToSession(
   address: ChannelAddress,

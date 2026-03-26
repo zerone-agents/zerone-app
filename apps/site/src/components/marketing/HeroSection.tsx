@@ -25,7 +25,7 @@ export function HeroSection({
         <div className="mx-auto max-w-[800px] px-6 pt-8 text-center md:pt-10 lg:pt-12">
           <Image
             src="/logo.png"
-            alt="YiOne"
+            alt="Yi-One"
             width={80}
             height={80}
             className="mx-auto h-24 w-24 md:h-28 md:w-28"

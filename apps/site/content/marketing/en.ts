@@ -60,7 +60,7 @@ export interface MarketingContent {
 
 export const en: MarketingContent = {
   hero: {
-    title: 'YiOne',
+    title: 'Yi-One',
     tagline: 'Your desktop AI Agent for',
     cta: 'Download',
     secondaryCta: 'Documentation',
@@ -140,15 +140,15 @@ export const en: MarketingContent = {
       },
     ],
     githubCta: 'Star on GitHub',
-    githubUrl: 'https://github.com/yione/YiOne',
+    githubUrl: 'https://github.com/yione/Yi-One',
   },
   faq: {
     title: 'Frequently asked questions.',
     titleLight: 'Everything you need to know before getting started.',
     items: [
       {
-        q: 'Is YiOne really free?',
-        a: 'Yes. YiOne is completely free and open source. You only pay for the API usage from your chosen provider.',
+        q: 'Is Yi-One really free?',
+        a: 'Yes. Yi-One is completely free and open source. You only pay for the API usage from your chosen provider.',
       },
       {
         q: 'Which AI providers are supported?',
@@ -156,11 +156,11 @@ export const en: MarketingContent = {
       },
       {
         q: 'Do I need a Claude Code subscription?',
-        a: 'No. YiOne works with your own API key directly — no Claude Code subscription required.',
+        a: 'No. Yi-One works with your own API key directly — no Claude Code subscription required.',
       },
       {
-        q: 'Is my data sent to YiOne servers?',
-        a: 'No. All API calls go directly from your machine to the provider. YiOne never sees your code or conversations.',
+        q: 'Is my data sent to Yi-One servers?',
+        a: 'No. All API calls go directly from your machine to the provider. Yi-One never sees your code or conversations.',
       },
       {
         q: 'Can I use it on Windows and Linux?',
@@ -200,7 +200,7 @@ export const en: MarketingContent = {
       },
       {
         step: '2',
-        title: 'Download YiOne',
+        title: 'Download Yi-One',
         description: 'Configure your preferred provider.',
       },
       {
@@ -221,15 +221,15 @@ export const en: MarketingContent = {
     ],
   },
   cta: {
-    title: 'Ready to try YiOne?',
+    title: 'Ready to try Yi-One?',
     description: 'Download and start working with Claude Code in a desktop workspace.',
     primary: 'Download',
     secondary: 'Read the docs',
   },
   footer: {
-    copyright: '\u00a9 2026 YiOne',
+    copyright: '\u00a9 2026 Yi-One',
     links: [
-      { text: 'GitHub', url: 'https://github.com/yione/YiOne' },
+      { text: 'GitHub', url: 'https://github.com/yione/Yi-One' },
       { text: 'Docs', url: '/docs' },
       { text: 'Download', url: '/download' },
     ],

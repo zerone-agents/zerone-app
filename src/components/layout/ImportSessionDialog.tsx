@@ -156,7 +156,7 @@ export function ImportSessionDialog({
           </DialogTitle>
           <DialogDescription>
             Browse and import conversations from Claude Code CLI. Imported
-            sessions can be resumed in YiOne.
+            sessions can be resumed in Yi-One.
           </DialogDescription>
         </DialogHeader>
 

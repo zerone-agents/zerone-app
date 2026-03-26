@@ -4,8 +4,8 @@ import type { Metadata } from 'next';
 import { siteConfig } from '@/lib/site.config';
 
 const title = {
-  default: 'YiOne — Desktop Workspace for Claude Code',
-  template: '%s | YiOne',
+  default: 'Yi-One — Desktop Workspace for Claude Code',
+  template: '%s | Yi-One',
 };
 
 const description = siteConfig.description;
@@ -24,8 +24,8 @@ export const metadata: Metadata = {
     'code assistant',
     'AI agent',
   ],
-  authors: [{ name: 'YiOne' }],
-  creator: 'YiOne',
+  authors: [{ name: 'Yi-One' }],
+  creator: 'yione',
   openGraph: {
     type: 'website',
     locale: 'en_US',
@@ -38,7 +38,7 @@ export const metadata: Metadata = {
         url: '/og-image.png',
         width: 1200,
         height: 630,
-        alt: 'YiOne — Desktop Workspace for Claude Code',
+        alt: 'Yi-One — Desktop Workspace for Claude Code',
       },
     ],
   },

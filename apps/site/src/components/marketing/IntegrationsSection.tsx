@@ -4,7 +4,7 @@ import type { MarketingContent } from '../../../content/marketing/en';
 
 async function getStarCount(): Promise<string> {
   try {
-    const res = await fetch('https://api.github.com/repos/yione/YiOne', {
+    const res = await fetch('https://api.github.com/repos/yione/Yi-One', {
       next: { revalidate: 3600 },
     });
     if (!res.ok) return '3.4k';

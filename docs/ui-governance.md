@@ -1,4 +1,4 @@
-# UI Governance — YiOne Design System
+# UI Governance — Yi-One Design System
 
 ## 四层架构
 
