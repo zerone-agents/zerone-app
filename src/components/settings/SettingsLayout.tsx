@@ -23,7 +23,7 @@ interface SidebarItem {
 const sidebarItems: SidebarItem[] = [
   { id: "general", label: "General", icon: Gear },
   { id: "providers", label: "Providers", icon: Plug },
-  { id: "cli", label: "Claude CLI", icon: Code },
+  // { id: "cli", label: "Claude CLI", icon: Code },
   { id: "usage", label: "Usage", icon: ChartBar },
   { id: "assistant", label: "Assistant", icon: UserCircle },
 ];

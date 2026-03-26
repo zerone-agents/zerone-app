@@ -2,7 +2,7 @@ import type { MarketingContent } from './en';
 
 export const zh: MarketingContent = {
   hero: {
-    title: 'YiOne',
+    title: 'Yi-One',
     tagline: '你的桌面 AI Agent，专注',
     cta: '下载',
     secondaryCta: '查看文档',
@@ -82,15 +82,15 @@ export const zh: MarketingContent = {
       },
     ],
     githubCta: '在 GitHub 上 Star',
-    githubUrl: 'https://github.com/yione/YiOne',
+    githubUrl: 'https://github.com/yione/Yi-One',
   },
   faq: {
     title: '常见问题。',
     titleLight: '开始使用前你可能想了解的一切。',
     items: [
       {
-        q: 'YiOne 真的免费吗？',
-        a: '是的。YiOne 完全免费且开源，你只需为所选 Provider 的 API 用量付费。',
+        q: 'Yi-One 真的免费吗？',
+        a: '是的。Yi-One 完全免费且开源，你只需为所选 Provider 的 API 用量付费。',
       },
       {
         q: '支持哪些 AI Provider？',
@@ -98,11 +98,11 @@ export const zh: MarketingContent = {
       },
       {
         q: '需要 Claude Code 订阅吗？',
-        a: '不需要。YiOne 直接使用你自己的 API Key，无需 Claude Code 订阅。',
+        a: '不需要。Yi-One 直接使用你自己的 API Key，无需 Claude Code 订阅。',
       },
       {
-        q: '我的数据会发送到 YiOne 服务器吗？',
-        a: '不会。所有 API 调用从你的电脑直接发送到 Provider，YiOne 不会接触你的代码或对话。',
+        q: '我的数据会发送到 Yi-One 服务器吗？',
+        a: '不会。所有 API 调用从你的电脑直接发送到 Provider，Yi-One 不会接触你的代码或对话。',
       },
       {
         q: '支持 Windows 和 Linux 吗？',
@@ -142,7 +142,7 @@ export const zh: MarketingContent = {
       },
       {
         step: '2',
-        title: '下载 YiOne',
+        title: '下载 Yi-One',
         description: '配置你偏好的 Provider。',
       },
       {
@@ -163,15 +163,15 @@ export const zh: MarketingContent = {
     ],
   },
   cta: {
-    title: '准备好试试 YiOne 了吗？',
+    title: '准备好试试 Yi-One 了吗？',
     description: '下载并开始在桌面工作区中使用 Claude Code。',
     primary: '下载',
     secondary: '阅读文档',
   },
   footer: {
-    copyright: '\u00a9 2026 YiOne',
+    copyright: '\u00a9 2026 Yi-One',
     links: [
-      { text: 'GitHub', url: 'https://github.com/yione/YiOne' },
+      { text: 'GitHub', url: 'https://github.com/yione/Yi-One' },
       { text: '文档', url: '/zh/docs' },
       { text: '下载', url: '/zh/download' },
     ],

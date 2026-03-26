@@ -405,7 +405,7 @@ export function ProviderDoctorDialog({ open, onOpenChange }: ProviderDoctorDialo
                 <Button
                   variant="link"
                   size="sm"
-                  onClick={() => openExternal("https://github.com/yione/YiOne/issues")}
+                  onClick={() => openExternal("https://github.com/yione/Yi-One/issues")}
                   className="h-auto p-0 text-foreground underline cursor-pointer"
                 >
                   GitHub Issues
@@ -431,7 +431,7 @@ export function ProviderDoctorDialog({ open, onOpenChange }: ProviderDoctorDialo
                 <Button
                   variant="link"
                   size="sm"
-                  onClick={() => openExternal("https://github.com/yione/YiOne/issues")}
+                  onClick={() => openExternal("https://github.com/yione/Yi-One/issues")}
                   className="h-auto p-0 text-foreground underline cursor-pointer"
                 >
                   open a GitHub Issue

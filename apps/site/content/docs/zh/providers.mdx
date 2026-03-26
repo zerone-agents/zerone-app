@@ -1,37 +1,37 @@
 ---
 title: 服务商配置
-description: 配置 LLM 服务商以驱动 YiOne。
+description: 配置 LLM 服务商以驱动 Yi-One。
 ---
 
 # 服务商配置
 
-YiOne 支持多种 LLM 服务商。你可以同时配置多个服务商，在不同对话中使用不同的模型。
+Yi-One 支持多种 LLM 服务商。你可以同时配置多个服务商，在不同对话中使用不同的模型。
 
 ## 认证方式概览
 
-YiOne 有两种获取 API 凭据的途径：
+Yi-One 有两种获取 API 凭据的途径：
 
 ### 1. CLI 环境认证（自动检测）
 
-如果你在 shell 环境中设置了 `ANTHROPIC_API_KEY` 或 `ANTHROPIC_AUTH_TOKEN` 环境变量，YiOne 启动时会**自动检测**并作为内置服务商使用。设置中心也会检查这些凭据，如果检测到会自动将服务商步骤标记为已完成。
+如果你在 shell 环境中设置了 `ANTHROPIC_API_KEY` 或 `ANTHROPIC_AUTH_TOKEN` 环境变量，Yi-One 启动时会**自动检测**并作为内置服务商使用。设置中心也会检查这些凭据，如果检测到会自动将服务商步骤标记为已完成。
 
 ```bash
 export ANTHROPIC_API_KEY="sk-ant-..."
 ```
 
-> **注意：** 通过 `claude config set` 或 Claude Code 的 `/config` 命令切换的配置**不会被 YiOne 识别**。YiOne 只读取 shell 环境变量，不共享 Claude Code CLI 的内部配置。如果你在 CLI 中通过 `cc switch` 或类似方式切换了账号/密钥，需要在 YiOne 的 **设置 > 服务商** 中重新手动配置对应的密钥。
+> **注意：** 通过 `claude config set` 或 Claude Code 的 `/config` 命令切换的配置**不会被 Yi-One 识别**。Yi-One 只读取 shell 环境变量，不共享 Claude Code CLI 的内部配置。如果你在 CLI 中通过 `cc switch` 或类似方式切换了账号/密钥，需要在 Yi-One 的 **设置 > 服务商** 中重新手动配置对应的密钥。
 
-> 修改环境变量后需要**重启 YiOne** 才能生效。
+> 修改环境变量后需要**重启 Yi-One** 才能生效。
 
 ### 2. 手动添加服务商
 
-在 **设置 > 服务商** 中手动添加 API 密钥。这些凭据存储在 YiOne 本地数据库中，与 CLI 环境相互独立。
+在 **设置 > 服务商** 中手动添加 API 密钥。这些凭据存储在 Yi-One 本地数据库中，与 CLI 环境相互独立。
 
 适合需要使用多个服务商、或使用非 Anthropic 服务的场景。
 
 ### 优先级
 
-当发送消息时，YiOne 按以下顺序确定使用哪个服务商：
+当发送消息时，Yi-One 按以下顺序确定使用哪个服务商：
 
 1. **对话指定** — 对话头部手动选择的服务商
 2. **全局默认** — 在服务商列表中标记为"默认"的服务商
@@ -58,7 +58,7 @@ export ANTHROPIC_API_KEY="sk-ant-..."
 
 ### 国内服务商
 
-YiOne 内置了国内主流服务商的配置预设，选择后自动填充基础 URL 和默认模型：
+Yi-One 内置了国内主流服务商的配置预设，选择后自动填充基础 URL 和默认模型：
 
 | 服务商 | 说明 | 认证方式 |
 |--------|------|----------|
@@ -71,7 +71,7 @@ YiOne 内置了国内主流服务商的配置预设，选择后自动填充基�
 | **火山引擎 Ark** | 字节跳动火山引擎 | Auth Token |
 | **阿里云百炼 Coding Plan** | 阿里云通义系列 | API 密钥 |
 
-> **Auth Token 类型**：Kimi Coding Plan 和火山引擎 Ark 使用 `ANTHROPIC_AUTH_TOKEN` 而非 `ANTHROPIC_API_KEY` 进行认证。在 YiOne 中添加时，系统会自动处理认证方式，你只需填写对应平台提供的密钥。
+> **Auth Token 类型**：Kimi Coding Plan 和火山引擎 Ark 使用 `ANTHROPIC_AUTH_TOKEN` 而非 `ANTHROPIC_API_KEY` 进行认证。在 Yi-One 中添加时，系统会自动处理认证方式，你只需填写对应平台提供的密钥。
 
 ### OpenRouter
 
@@ -85,7 +85,7 @@ YiOne 内置了国内主流服务商的配置预设，选择后自动填充基�
 通过 AWS 基础设施使用 Claude。
 
 - **认证**：环境变量方式，需要 `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`、`AWS_REGION`
-- **说明**：在 YiOne 中添加后，系统会读取你的 AWS 环境变量进行认证。不需要在界面中填写密钥。
+- **说明**：在 Yi-One 中添加后，系统会读取你的 AWS 环境变量进行认证。不需要在界面中填写密钥。
 
 ### Google Vertex
 
@@ -135,10 +135,10 @@ Gemini 图片生成 API，供设计 Agent 使用。
 
 ## 常见问题
 
-### 已设置环境变量但 YiOne 没有检测到
+### 已设置环境变量但 Yi-One 没有检测到
 
-- 确认环境变量在 YiOne 启动时的 shell 环境中可用
-- 如果通过 `.zshrc` / `.bashrc` 设置，确保修改后**重启了 YiOne**（不是刷新）
+- 确认环境变量在 Yi-One 启动时的 shell 环境中可用
+- 如果通过 `.zshrc` / `.bashrc` 设置，确保修改后**重启了 Yi-One**（不是刷新）
 - macOS 通过 Launchpad 启动的应用可能不继承终端环境变量，建议从终端启动或使用手动添加服务商
 
 ### API 密钥有效但请求失败

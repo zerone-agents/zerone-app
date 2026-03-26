@@ -422,7 +422,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
 
         // Build env for the Claude Code subprocess.
         // Start with process.env (includes user shell env from Electron's loadUserShellEnv).
-        // Then overlay any API config the user set in YiOne settings (optional).
+        // Then overlay any API config the user set in Yi-One settings (optional).
         const sdkEnv: Record<string, string> = { ...process.env as Record<string, string> };
 
         // Ensure HOME/USERPROFILE are set so Claude Code can find ~/.claude/commands/
@@ -432,7 +432,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         sdkEnv.PATH = getExpandedPath();
 
         // Remove CLAUDECODE env var to prevent "nested session" detection.
-        // When YiOne is launched from within a Claude Code CLI session
+        // When Yi-One is launched from within a Claude Code CLI session
         // (e.g. during development), the child process inherits this variable
         // and the SDK refuses to start.
         delete sdkEnv.CLAUDECODE;
@@ -471,7 +471,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           env: sanitizeEnv(sdkEnv),
           // Load settings so the SDK behaves like the CLI (tool permissions,
           // CLAUDE.md, etc.). When an active provider is configured in
-          // YiOne, skip 'user' settings because ~/.claude/settings.json
+          // Yi-One, skip 'user' settings because ~/.claude/settings.json
           // may contain env overrides (ANTHROPIC_BASE_URL, ANTHROPIC_MODEL,
           // etc.) that would conflict with the provider's configuration.
           settingSources: resolved.settingSources as Options['settingSources'],
@@ -514,7 +514,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           };
         }
 
-        // MCP servers: only pass explicitly provided config (e.g. from YiOne UI).
+        // MCP servers: only pass explicitly provided config (e.g. from Yi-One UI).
         // User-level MCP config from ~/.claude.json and ~/.claude/settings.json
         // is now automatically loaded by the SDK via settingSources: ['user', 'project', 'local'].
         if (mcpServers && Object.keys(mcpServers).length > 0) {
@@ -577,7 +577,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         }
 
         // Plugins: loaded by the SDK itself via enabledPlugins in ~/.claude/settings.json.
-        // YiOne does NOT explicitly inject plugins — the SDK reads settingSources
+        // Yi-One does NOT explicitly inject plugins — the SDK reads settingSources
         // ['user', 'project', 'local'] and resolves enabledPlugins on its own,
         // ensuring parity with Claude CLI.
 

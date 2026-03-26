@@ -1,5 +1,5 @@
 /**
- * Authentication startup logic for YiOne.
+ * Authentication startup logic for Yi-One.
  * Handles network check, token validation, and login window.
  */
 
@@ -21,7 +21,7 @@ export async function ensureAuthenticated(): Promise<AuthStartupResult> {
   if (!hasNetwork) {
     console.error('[auth] Network connectivity failed');
     dialog.showErrorBox(
-      'YiOne - Connection Failed',
+      'Yi-One - Connection Failed',
       `Unable to connect to authentication server at ${getBackendUrl()}.\n\nPlease check your network connection and try again.`
     );
     return { success: false };
@@ -55,7 +55,7 @@ export async function ensureAuthenticated(): Promise<AuthStartupResult> {
   if (!authResponse || !authResponse.success || !authResponse.data) {
     console.error('[auth] Login failed or cancelled');
     dialog.showErrorBox(
-      'YiOne - Login Required',
+      'Yi-One - Login Required',
       'Authentication is required to use this application.'
     );
     return { success: false };

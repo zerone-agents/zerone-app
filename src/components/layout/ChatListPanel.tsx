@@ -27,6 +27,7 @@ import { SessionListItem, SplitGroupSection } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
 import { useAssistantWorkspace } from "@/hooks/useAssistantWorkspace";
+import { resolveDefaultModel } from "@/lib/resolve-default-model";
 import {
   formatRelativeTime,
   groupSessionsByProject,
@@ -62,16 +63,9 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
   const [creatingChat, setCreatingChat] = useState(false);
   const { workspacePath } = useAssistantWorkspace();
 
-  /** Read current model + provider_id from localStorage for new session creation */
-  const getCurrentModelAndProvider = useCallback(() => {
-    const model = typeof window !== 'undefined' ? localStorage.getItem('yione:last-model') || '' : '';
-    const provider_id = typeof window !== 'undefined' ? localStorage.getItem('yione:last-provider-id') || '' : '';
-    return { model, provider_id };
-  }, []);
-
   const handleFolderSelect = useCallback(async (path: string) => {
     try {
-      const { model, provider_id } = getCurrentModelAndProvider();
+      const { model, provider_id } = await resolveDefaultModel();
       const res = await fetch("/api/chat/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -85,7 +79,7 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
     } catch {
       // Silently fail
     }
-  }, [router, getCurrentModelAndProvider]);
+  }, [router]);
 
   const openFolderPicker = useCallback(async (defaultPath?: string) => {
     if (isElectron) {
@@ -155,7 +149,7 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
         }
       }
 
-      const { model, provider_id } = getCurrentModelAndProvider();
+      const { model, provider_id } = await resolveDefaultModel();
       const res = await fetch("/api/chat/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -175,7 +169,7 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
     } finally {
       setCreatingChat(false);
     }
-  }, [router, workingDirectory, openFolderPicker, getCurrentModelAndProvider, t]);
+  }, [router, workingDirectory, openFolderPicker, t]);
 
   const toggleProject = useCallback((wd: string) => {
     setCollapsedProjects((prev) => {
@@ -278,7 +272,7 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
   ) => {
     e.stopPropagation();
     try {
-      const { model, provider_id } = getCurrentModelAndProvider();
+      const { model, provider_id } = await resolveDefaultModel();
       const res = await fetch("/api/chat/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

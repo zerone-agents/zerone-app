@@ -1,23 +1,23 @@
 ---
 title: FAQ
-description: Frequently asked questions about YiOne.
+description: Frequently asked questions about Yi-One.
 ---
 
 # FAQ
 
 ## General
 
-### What is YiOne?
+### What is Yi-One?
 
-YiOne is a desktop workspace for Claude Code. It provides a graphical interface on top of the Claude Code CLI, integrating multi-provider management, MCP plugins, skills, message bridging, and the assistant workspace. Built with Electron + Next.js.
+Yi-One is a desktop workspace for Claude Code. It provides a graphical interface on top of the Claude Code CLI, integrating multi-provider management, MCP plugins, skills, message bridging, and the assistant workspace. Built with Electron + Next.js.
 
-### What is the relationship between YiOne and Claude Code CLI?
+### What is the relationship between Yi-One and Claude Code CLI?
 
-YiOne is a graphical frontend for the Claude Code CLI. It calls Claude Code CLI capabilities through the Claude Agent SDK while adding GUI-exclusive features on top (multi-provider switching, bridging, gallery, etc.). You need to install the Claude Code CLI before using YiOne.
+Yi-One is a graphical frontend for the Claude Code CLI. It calls Claude Code CLI capabilities through the Claude Agent SDK while adding GUI-exclusive features on top (multi-provider switching, bridging, gallery, etc.). You need to install the Claude Code CLI before using Yi-One.
 
-### Is YiOne free?
+### Is Yi-One free?
 
-YiOne is open source and free to use. You need your own API key from a supported provider (Anthropic, OpenRouter, or others). API usage fees are charged by the provider.
+Yi-One is open source and free to use. You need your own API key from a supported provider (Anthropic, OpenRouter, or others). API usage fees are charged by the provider.
 
 ### What operating systems are supported?
 
@@ -28,14 +28,14 @@ YiOne is open source and free to use. You need your own API key from a supported
 
 ### "Node.js not found" on first launch
 
-YiOne requires Node.js 18+. The first-launch setup wizard will detect this and offer automatic installation. You can also install manually from [nodejs.org](https://nodejs.org).
+Yi-One requires Node.js 18+. The first-launch setup wizard will detect this and offer automatic installation. You can also install manually from [nodejs.org](https://nodejs.org).
 
 ### Claude Code CLI not detected
 
 If the Setup Center shows "Claude Code not found":
 
 1. Open a terminal and run `claude --version` to confirm it's installed
-2. If installed but not detected, the binary may not be in YiOne's PATH. Try launching YiOne from the terminal (`open /Applications/YiOne.app` on macOS) so it inherits your shell environment
+2. If installed but not detected, the binary may not be in Yi-One's PATH. Try launching Yi-One from the terminal (`open /Applications/Yi-One.app` on macOS) so it inherits your shell environment
 3. If not installed, follow the Setup Center's instructions or run `curl -fsSL https://claude.ai/install.sh | bash`
 
 ### Multiple Claude Code installations (conflicts)
@@ -76,7 +76,7 @@ Yes. Any local service that provides an OpenAI-compatible API (Ollama, LM Studio
 
 ### macOS says "cannot verify the developer"
 
-Go to **System Settings > Privacy & Security**, find the YiOne prompt, and click "Open Anyway".
+Go to **System Settings > Privacy & Security**, find the Yi-One prompt, and click "Open Anyway".
 
 ## Usage
 
@@ -88,7 +88,7 @@ Go to **System Settings > Privacy & Security**, find the YiOne prompt, and click
 
 ### How do I chat with Claude from my phone?
 
-Use the [Message Bridge](/docs/bridge) feature to connect YiOne to Telegram, Discord, Feishu, or QQ. Keep the desktop app running and you can chat with Claude from your phone.
+Use the [Message Bridge](/docs/bridge) feature to connect Yi-One to Telegram, Discord, Feishu, or QQ. Keep the desktop app running and you can chat with Claude from your phone.
 
 ### What should I do if Claude isn't responding?
 
@@ -96,7 +96,7 @@ Use the [Message Bridge](/docs/bridge) feature to connect YiOne to Telegram, Dis
 2. Check your internet connection
 3. Try switching to a different provider
 4. Check the MCP page for any server errors
-5. Restart YiOne
+5. Restart Yi-One
 
 ### How do I import CLI conversation history?
 
@@ -106,8 +106,8 @@ Use the import feature on the chat page to search for and import historical sess
 
 ### How do I report a bug?
 
-Open an issue on [GitHub Issues](https://github.com/yione/YiOne/issues). Please include:
+Open an issue on [GitHub Issues](https://github.com/yione/Yi-One/issues). Please include:
 
-- Your OS and YiOne version
+- Your OS and Yi-One version
 - Steps to reproduce
 - Relevant error logs

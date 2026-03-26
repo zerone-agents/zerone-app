@@ -24,13 +24,13 @@ export function getDb(): Database.Database {
       const home = os.homedir();
       const oldPaths = [
         // Old Electron userData paths (app.getPath('userData'))
-        path.join(home, 'Library', 'Application Support', 'YiOne', 'yione.db'),
+        path.join(home, 'Library', 'Application Support', 'Yi-One', 'yione.db'),
         path.join(home, 'Library', 'Application Support', 'yione', 'yione.db'),
         path.join(home, 'Library', 'Application Support', 'Claude GUI', 'yione.db'),
         // Old dev-mode fallback
         path.join(process.cwd(), 'data', 'yione.db'),
         // Legacy name
-        path.join(home, 'Library', 'Application Support', 'YiOne', 'claude-gui.db'),
+        path.join(home, 'Library', 'Application Support', 'Yi-One', 'claude-gui.db'),
         path.join(home, 'Library', 'Application Support', 'yione', 'claude-gui.db'),
       ];
       for (const oldPath of oldPaths) {

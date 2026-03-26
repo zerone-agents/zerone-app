@@ -18,8 +18,8 @@ export async function generateMetadata({
   const isZh = lang === 'zh';
   return {
     title: isZh
-      ? 'YiOne — Claude Code 的桌面工作空间'
-      : 'YiOne — Desktop Workspace for Claude Code',
+      ? 'Yi-One — Claude Code 的桌面工作空间'
+      : 'Yi-One — Desktop Workspace for Claude Code',
     description: isZh
       ? '将对话、Provider、MCP、Skills 和项目上下文整合到一个桌面界面中。'
       : siteConfig.description,

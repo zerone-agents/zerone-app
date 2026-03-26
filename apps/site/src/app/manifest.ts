@@ -2,8 +2,8 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'YiOne',
-    short_name: 'YiOne',
+    name: 'Yi-One',
+    short_name: 'Yi-One',
     description: 'Desktop workspace for Claude Code',
     start_url: '/',
     display: 'browser',

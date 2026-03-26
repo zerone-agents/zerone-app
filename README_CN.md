@@ -1,15 +1,15 @@
-<img src="docs/icon-readme.png" width="32" height="32" alt="YiOne" style="vertical-align: middle; margin-right: 8px;" /> YiOne
+<img src="docs/icon-readme.png" width="32" height="32" alt="Yi-One" style="vertical-align: middle; margin-right: 8px;" /> Yi-One
 ===
 
 **Claude Code 的统一桌面客户端** -- 多 Provider 支持、MCP 扩展、自定义技能、跨平台 Bridge，以及理解你项目的助手工作区。
 
-[![GitHub release](https://img.shields.io/github/v/release/yione/YiOne)](https://github.com/yione/YiOne/releases)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/yione/YiOne/releases)
+[![GitHub release](https://img.shields.io/github/v/release/yione/Yi-One)](https://github.com/yione/Yi-One/releases)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/yione/Yi-One/releases)
 [![License](https://img.shields.io/badge/license-BSL--1.1-orange)](LICENSE)
 
 [English](./README.md) | [日本語](./README_JA.md)
 
-![YiOne](docs/screenshot.png)
+![Yi-One](docs/screenshot.png)
 
 ---
 
@@ -17,13 +17,13 @@
 
 ---
 
-## 为什么选择 YiOne
+## 为什么选择 Yi-One
 
 **多 Provider，统一界面。** 连接 Anthropic、OpenRouter、Bedrock、Vertex 或任何自定义端点。对话中随时切换 Provider 和模型，不丢失上下文。
 
 **MCP + Skills 扩展体系。** 添加 MCP 服务器（stdio / sse / http），支持运行时状态监控。定义可复用的提示词技能 -- 全局或项目级 -- 作为斜杠命令调用。从 skills.sh 浏览和安装社区技能。
 
-**随时随地控制。** Bridge 连接 YiOne 到 Telegram、飞书、Discord 和 QQ。在手机上发消息，在桌面上收回复。
+**随时随地控制。** Bridge 连接 Yi-One 到 Telegram、飞书、Discord 和 QQ。在手机上发消息，在桌面上收回复。
 
 **了解你项目的助手。** 设置一个工作区目录，放入人设文件（soul.md、user.md）、规则（claude.md）和持久记忆（memory.md）。Claude 利用这些文件随时间适应你的项目惯例，支持 Onboarding 流程和每日签到。
 
@@ -37,8 +37,8 @@
 
 1. 安装 Claude Code CLI：`npm install -g @anthropic-ai/claude-code`
 2. 认证：`claude login`
-3. 从 [Releases](https://github.com/yione/YiOne/releases) 页面下载对应平台的安装包
-4. 启动 YiOne
+3. 从 [Releases](https://github.com/yione/Yi-One/releases) 页面下载对应平台的安装包
+4. 启动 Yi-One
 
 ### 路径 B：源码构建（开发者）
 
@@ -49,8 +49,8 @@
 | npm | 9+（Node 18 自带） |
 
 ```bash
-git clone https://github.com/yione/YiOne.git
-cd YiOne
+git clone https://github.com/yione/Yi-One.git
+cd Yi-One
 npm install
 npm run dev              # 浏览器模式，访问 http://localhost:3000
 # -- 或者 --
@@ -64,7 +64,7 @@ npm run electron:dev     # 完整桌面应用
 1. **认证 Claude** -- 如果还没有，先在终端运行 `claude login`。
 2. **配置 Provider** -- 如果只使用 Anthropic（通过 CLI 认证或 `ANTHROPIC_API_KEY`），Provider 配置可跳过。使用 OpenRouter、Bedrock、Vertex 或自定义端点时，需要先在 **设置 > Providers** 中添加凭证。
 3. **创建对话** -- 选择工作目录、交互模式（Code / Plan / Ask）和模型。
-4. **设置 Assistant Workspace**（可选）-- 前往 **设置 > Assistant**，选择工作区目录并开启 Onboarding。YiOne 会在工作区根目录创建 `soul.md`、`user.md`、`claude.md` 和 `memory.md`（状态跟踪保存在 `.assistant/` 子目录中）。
+4. **设置 Assistant Workspace**（可选）-- 前往 **设置 > Assistant**，选择工作区目录并开启 Onboarding。Yi-One 会在工作区根目录创建 `soul.md`、`user.md`、`claude.md` 和 `memory.md`（状态跟踪保存在 `.assistant/` 子目录中）。
 5. **添加 MCP 服务器**（可选）-- 在侧边栏的 **MCP** 页面添加和管理 MCP 服务器。自定义技能在单独的 **Skills** 页面管理。
 
 ---
@@ -116,20 +116,20 @@ npm run electron:dev     # 完整桌面应用
 | Windows | .exe (NSIS) | x64 + arm64 |
 | Linux | .AppImage / .deb / .rpm | x64 + arm64 |
 
-从 [Releases](https://github.com/yione/YiOne/releases) 页面下载。
+从 [Releases](https://github.com/yione/Yi-One/releases) 页面下载。
 
 macOS 构建已使用 Developer ID 证书签名，但未进行公证（notarize），因此 Gatekeeper 在首次启动时仍可能弹出提示。Windows 和 Linux 构建未签名。
 
 <details>
 <summary>macOS：Gatekeeper 首次启动提示</summary>
 
-**方案一** -- 在访达中右键 `YiOne.app` > 打开 > 确认。
+**方案一** -- 在访达中右键 `Yi-One.app` > 打开 > 确认。
 
 **方案二** -- 系统设置 > 隐私与安全性 > 滚动到安全性 > 点击「仍要打开」。
 
 **方案三** -- 在终端运行：
 ```bash
-xattr -cr /Applications/YiOne.app
+xattr -cr /Applications/Yi-One.app
 ```
 </details>
 
@@ -176,7 +176,7 @@ xattr -cr /Applications/YiOne.app
 ```bash
 npm install -g @anthropic-ai/claude-code
 ```
-然后运行 `claude login` 完成认证。确保 `claude --version` 能正常运行后再启动 YiOne。
+然后运行 `claude login` 完成认证。确保 `claude --version` 能正常运行后再启动 Yi-One。
 </details>
 
 <details>
@@ -188,19 +188,19 @@ npm install -g @anthropic-ai/claude-code
 <details>
 <summary><code>npm run dev</code> 和 <code>npm run electron:dev</code> 的区别</summary>
 
-`npm run dev` 只启动 Next.js 开发服务器，在浏览器中访问 `http://localhost:3000` 使用 YiOne。`npm run electron:dev` 同时启动 Next.js 和 Electron 外壳，提供完整的桌面应用体验，包含原生窗口控件。
+`npm run dev` 只启动 Next.js 开发服务器，在浏览器中访问 `http://localhost:3000` 使用 Yi-One。`npm run electron:dev` 同时启动 Next.js 和 Electron 外壳，提供完整的桌面应用体验，包含原生窗口控件。
 </details>
 
 <details>
 <summary>Workspace 文件到底在哪</summary>
 
-设置工作区后，YiOne 在**工作区根目录**创建四个 Markdown 文件：`soul.md`（人设）、`user.md`（用户档案）、`claude.md`（规则）、`memory.md`（长期笔记）。状态跟踪（Onboarding 进度、签到日期）保存在 `.assistant/` 子目录中。每日记忆保存在 `memory/daily/` 中。
+设置工作区后，Yi-One 在**工作区根目录**创建四个 Markdown 文件：`soul.md`（人设）、`user.md`（用户档案）、`claude.md`（规则）、`memory.md`（长期笔记）。状态跟踪（Onboarding 进度、签到日期）保存在 `.assistant/` 子目录中。每日记忆保存在 `memory/daily/` 中。
 </details>
 
 <details>
 <summary>Bridge 需要额外的平台配置</summary>
 
-每个 Bridge 通道（Telegram、飞书、Discord、QQ）都需要各自的 Bot Token 或应用凭证。在侧边栏的 **Bridge** 页面配置通道。你需要先在目标平台创建 Bot 并获取 Token，然后提供给 YiOne。
+每个 Bridge 通道（Telegram、飞书、Discord、QQ）都需要各自的 Bot Token 或应用凭证。在侧边栏的 **Bridge** 页面配置通道。你需要先在目标平台创建 Bot 并获取 Token，然后提供给 Yi-One。
 </details>
 
 ---
@@ -211,8 +211,8 @@ npm install -g @anthropic-ai/claude-code
 
 扫描二维码加入微信用户群，交流使用心得、反馈问题和获取最新动态。
 
-- [GitHub Issues](https://github.com/yione/YiOne/issues) -- Bug 反馈和功能建议
-- [GitHub Discussions](https://github.com/yione/YiOne/discussions) -- 提问和讨论
+- [GitHub Issues](https://github.com/yione/Yi-One/issues) -- Bug 反馈和功能建议
+- [GitHub Discussions](https://github.com/yione/Yi-One/discussions) -- 提问和讨论
 
 ---
 

@@ -19,7 +19,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "YiOne",
+  title: "Yi-One",
   description: "A desktop GUI for Claude Code",
 };
 

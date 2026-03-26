@@ -858,7 +858,7 @@ async function handleCommand(
   switch (command) {
     case '/start':
       response = [
-        '<b>YiOne Bridge</b>',
+        '<b>Yi-One Bridge</b>',
         '',
         'Send any message to interact with Claude.',
         'Type /help for available commands.',
@@ -1150,7 +1150,7 @@ async function handleCommand(
           const plugin = adapter.getPlugin();
           const config = (plugin as any).getConfig?.();
           if (!config) {
-            response = '❌ Feishu plugin not configured.\n\nPlease set App ID and App Secret in YiOne settings, or use /feishu auth.';
+            response = '❌ Feishu plugin not configured.\n\nPlease set App ID and App Secret in Yi-One settings, or use /feishu auth.';
             break;
           }
           const validationError = plugin.validateConfig();
@@ -1180,10 +1180,10 @@ async function handleCommand(
           const plugin = adapter.getPlugin();
           const config = (plugin as any).getConfig?.();
           if (!config) {
-            response = '❌ App credentials not configured.\n\nPlease configure App ID and App Secret in YiOne Settings → Bridge → Feishu.';
+            response = '❌ App credentials not configured.\n\nPlease configure App ID and App Secret in Yi-One Settings → Bridge → Feishu.';
             break;
           }
-          // Note: YiOne currently uses app-level bot tokens (no user OAuth)
+          // Note: Yi-One currently uses app-level bot tokens (no user OAuth)
           // This is a simplified version compared to OpenClaw's full OAuth Device Flow
           response = [
             '🔐 Feishu Auth Status',
@@ -1192,7 +1192,7 @@ async function handleCommand(
             `DM Policy: ${config.dmPolicy}`,
             `Allow From: ${(config.allowFrom || []).join(', ') || '(all)'}`,
             '',
-            'ℹ️ YiOne uses app-level bot tokens.',
+            'ℹ️ Yi-One uses app-level bot tokens.',
             'User-level OAuth (user_access_token) is not yet supported.',
             'Some features requiring user identity (cross-chat search, sending as user) are unavailable.',
           ].join('\n');
@@ -1238,7 +1238,7 @@ async function handleCommand(
 
           // Known limitations
           lines.push('');
-          lines.push('Known Limitations (YiOne vs OpenClaw):');
+          lines.push('Known Limitations (Yi-One vs OpenClaw):');
           lines.push('   • No user_access_token / OAuth Device Flow');
           lines.push('   • No cross-chat search (search.message.create requires UAT)');
           lines.push('   • No "send as user" capability');
@@ -1266,7 +1266,7 @@ async function handleCommand(
 
     case '/help':
       response = [
-        '<b>YiOne Bridge Commands</b>',
+        '<b>Yi-One Bridge Commands</b>',
         '',
         '<b>Session:</b>',
         '/new [path] - Create new session (optional: specify CWD)',

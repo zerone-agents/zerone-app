@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-YiOne — Claude Code 的桌面 GUI 客户端，基于 Electron 40 + Next.js 16 (App Router, Turbopack) + better-sqlite3。
+Yi-One — Claude Code 的桌面 GUI 客户端，基于 Electron 40 + Next.js 16 (App Router, Turbopack) + better-sqlite3。
 
 > 架构细节见 [ARCHITECTURE.md](./ARCHITECTURE.md)，本文件只包含规则和流程。
 
@@ -72,7 +72,7 @@ YiOne — Claude Code 的桌面 GUI 客户端，基于 Electron 40 + Next.js 16 
 
 **发版纪律：** 禁止自动发版。`git push` + `git tag` 必须等用户明确指示后才执行。commit 可以正常进行。
 
-**Release Notes 格式：** 标题 `YiOne v{版本号}`，正文包含：更新内容、Downloads、Installation、Requirements、Changelog。
+**Release Notes 格式：** 标题 `Yi-One v{版本号}`，正文包含：更新内容、Downloads、Installation、Requirements、Changelog。
 
 **构建：** macOS 产出 DMG（arm64 + x64），Windows 产出 NSIS 安装包。`scripts/after-pack.js` 重编译 better-sqlite3 为 Electron ABI。构建前清理 `rm -rf release/ .next/`。
 

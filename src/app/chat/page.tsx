@@ -15,6 +15,7 @@ import { FolderPicker } from '@/components/chat/FolderPicker';
 import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
+import { resolveDefaultModel } from '@/lib/resolve-default-model';
 
 interface ToolUseInfo {
   id: string;
@@ -99,74 +100,13 @@ export default function NewChatPage() {
   useEffect(() => {
     let cancelled = false;
 
-    // Fetch models and global default in parallel
-    const modelsP = fetch('/api/providers/models').then(r => r.ok ? r.json() : null);
-    const globalP = fetch('/api/providers/options?providerId=__global__').then(r => r.ok ? r.json() : null);
-
-    Promise.all([modelsP, globalP]).then(([modelsData, globalData]) => {
-      if (cancelled || !modelsData?.groups || modelsData.groups.length === 0) {
-        // No provider data — fall back to localStorage best-effort
-        const savedModel = localStorage.getItem('yione:last-model') || 'sonnet';
-        const savedProvider = localStorage.getItem('yione:last-provider-id') || '';
-        setCurrentModel(savedModel);
-        setCurrentProviderId(savedProvider);
-        setModelReady(true);
-        return;
-      }
-      const groups = modelsData.groups as Array<{ provider_id: string; models: Array<{ value: string }> }>;
-      const globalDefaultModel = globalData?.options?.default_model || '';
-      const globalDefaultProvider = globalData?.options?.default_model_provider || '';
-
-      // Apply global default for new conversations
-      // Case 1: both provider and model are set and valid
-      if (globalDefaultModel && globalDefaultProvider) {
-        const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
-        const modelValid = targetGroup?.models.some(m => m.value === globalDefaultModel);
-        if (modelValid) {
-          setCurrentModel(globalDefaultModel);
-          setCurrentProviderId(globalDefaultProvider);
-          setModelReady(true);
-          return;
-        }
-      }
-      // Case 2: provider is set but model was cleared (e.g. after doctor repair / provider delete)
-      // → use that provider's first available model
-      if (globalDefaultProvider && !globalDefaultModel) {
-        const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
-        if (targetGroup?.models?.length) {
-          setCurrentModel(targetGroup.models[0].value);
-          setCurrentProviderId(globalDefaultProvider);
-          setModelReady(true);
-          return;
-        }
-      }
-
-      // No global default — use localStorage, validate against provider's list
-      const savedProvider = localStorage.getItem('yione:last-provider-id') || '';
-      const savedModel = localStorage.getItem('yione:last-model') || '';
-      const validProvider = groups.find(g => g.provider_id === savedProvider);
-      const resolvedGroup = validProvider || groups[0];
-      const resolvedPid = resolvedGroup?.provider_id || '';
-
-      if (validProvider) {
-        setCurrentProviderId(savedProvider);
-      } else {
-        setCurrentProviderId(resolvedPid);
-      }
-
-      if (resolvedGroup?.models && resolvedGroup.models.length > 0) {
-        const validModel = savedModel && resolvedGroup.models.some(m => m.value === savedModel);
-        if (validModel) {
-          setCurrentModel(savedModel);
-        } else {
-          setCurrentModel(resolvedGroup.models[0].value);
-        }
-      } else {
-        setCurrentModel(savedModel || 'sonnet');
-      }
+    resolveDefaultModel().then(({ model, provider_id }) => {
+      if (cancelled) return;
+      setCurrentModel(model);
+      setCurrentProviderId(provider_id);
       setModelReady(true);
     }).catch(() => {
-      // Fetch failed — fall back to localStorage best-effort
+      if (cancelled) return;
       const savedModel = localStorage.getItem('yione:last-model') || 'sonnet';
       const savedProvider = localStorage.getItem('yione:last-provider-id') || '';
       setCurrentModel(savedModel);
@@ -253,79 +193,13 @@ export default function NewChatPage() {
           }
         })
         .catch(() => {});
-      // Sync provider/model, applying global default model for new conversations.
-      const savedProviderId = localStorage.getItem('yione:last-provider-id');
 
-      // Fetch models + global default in parallel
-      const modelsP = fetch('/api/providers/models').then(r => r.ok ? r.json() : null);
-      const globalP = fetch('/api/providers/options?providerId=__global__').then(r => r.ok ? r.json() : null);
-
-      Promise.all([modelsP, globalP]).then(([modelsData, globalData]) => {
-        if (!modelsData?.groups || modelsData.groups.length === 0) {
-          setModelReady(true);
-          return;
-        }
-        const groups = modelsData.groups as Array<{ provider_id: string; models: Array<{ value: string }> }>;
-        const globalDefaultModel = globalData?.options?.default_model || '';
-        const globalDefaultProvider = globalData?.options?.default_model_provider || '';
-
-        // Validate and apply provider
-        if (savedProviderId !== null) {
-          const validProvider = groups.find(g => g.provider_id === savedProviderId);
-          if (validProvider) {
-            setCurrentProviderId(savedProviderId);
-          } else {
-            setCurrentProviderId('');
-            localStorage.removeItem('yione:last-provider-id');
-          }
-        }
-
-        // Apply global default for new conversations
-        // Case 1: both provider and model are set and valid
-        if (globalDefaultModel && globalDefaultProvider) {
-          const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
-          const modelValid = targetGroup?.models.some(m => m.value === globalDefaultModel);
-          if (modelValid) {
-            setCurrentModel(globalDefaultModel);
-            setCurrentProviderId(globalDefaultProvider);
-            setModelReady(true);
-            return;
-          }
-        }
-        // Case 2: provider is set but model was cleared (e.g. after doctor repair / provider delete)
-        // → use that provider's first available model
-        if (globalDefaultProvider && !globalDefaultModel) {
-          const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
-          if (targetGroup?.models?.length) {
-            setCurrentModel(targetGroup.models[0].value);
-            setCurrentProviderId(globalDefaultProvider);
-            setModelReady(true);
-            return;
-          }
-        }
-
-        // No global default — validate current model
-        const resolvedPid = savedProviderId && groups.find(g => g.provider_id === savedProviderId)
-          ? savedProviderId
-          : groups[0]?.provider_id || '';
-        const resolvedGroup = groups.find(g => g.provider_id === resolvedPid) || groups[0];
-        setCurrentProviderId(resolvedPid);
-        if (resolvedGroup?.models?.length > 0) {
-          const savedModel = localStorage.getItem('yione:last-model');
-          const validModel = savedModel && resolvedGroup.models.some(
-            (m: { value: string }) => m.value === savedModel
-          );
-          if (validModel) {
-            setCurrentModel(savedModel);
-          } else {
-            const fallback = resolvedGroup.models[0].value;
-            setCurrentModel(fallback);
-            localStorage.setItem('yione:last-model', fallback);
-          }
-        }
+      resolveDefaultModel().then(({ model, provider_id }) => {
+        setCurrentModel(model);
+        setCurrentProviderId(provider_id);
         setModelReady(true);
       }).catch(() => {
-        // On fetch failure, still apply localStorage values as-is (best effort)
+        const savedProviderId = localStorage.getItem('yione:last-provider-id');
         if (savedProviderId !== null) setCurrentProviderId(savedProviderId);
         const savedModel = localStorage.getItem('yione:last-model');
         if (savedModel) setCurrentModel(savedModel);

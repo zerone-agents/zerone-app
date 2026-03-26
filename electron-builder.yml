@@ -1,10 +1,10 @@
 appId: com.yione.app
-productName: YiOne
+productName: Yi-One
 npmRebuild: false
 publish:
   provider: github
   owner: yione
-  repo: YiOne
+  repo: Yi-One
 directories:
   output: release
 files:
@@ -80,7 +80,7 @@ linux:
   artifactName: "${productName}-${version}-${arch}.${ext}"
   desktop:
     entry:
-      Name: YiOne
+      Name: Yi-One
       Comment: A native desktop GUI for Claude Code
       Categories: Development;IDE;
       StartupWMClass: yione

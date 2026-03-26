@@ -1,4 +1,4 @@
-# YiOne 产品介绍
+# Yi-One 产品介绍
 
 办公场景的通用 Agent，企业级类 OpenClaw 的办公助手。
 
@@ -6,7 +6,7 @@
 
 ## 产品定位
 
-YiOne 是企业办公场景的 AI Agent 助手，为团队提供统一、安全、可扩展的智能办公能力。通过多模型支持、MCP 扩展体系和跨平台集成，让 AI 真正融入日常工作流。
+Yi-One 是企业办公场景的 AI Agent 助手，为团队提供统一、安全、可扩展的智能办公能力。通过多模型支持、MCP 扩展体系和跨平台集成，让 AI 真正融入日常工作流。
 
 **核心价值：**
 - **通用 Agent**：代码编写、文档处理、数据分析、流程自动化 —— 一个助手覆盖多种办公场景
@@ -94,7 +94,7 @@ YiOne 是企业办公场景的 AI Agent 助手，为团队提供统一、安全�
 
 ## 技术架构
 
-YiOne 基于 Electron + Next.js 构建，采用 Claude Agent SDK 与 AI 模型交互：
+Yi-One 基于 Electron + Next.js 构建，采用 Claude Agent SDK 与 AI 模型交互：
 
 ```
 前端（Next.js App Router）
@@ -119,9 +119,9 @@ AI Provider（Anthropic/OpenRouter/...）
 
 ## 与 OpenClaw 的关系
 
-YiOne 定位为"企业级类 OpenClaw 的办公助手"：
+Yi-One 定位为"企业级类 OpenClaw 的办公助手"：
 
-| 维度 | OpenClaw | YiOne |
+| 维度 | OpenClaw | Yi-One |
 |------|----------|-------|
 | 定位 | 企业办公 Agent 平台 | 企业办公 Agent 客户端 |
 | 部署 | Web/SaaS | 桌面应用 |
@@ -129,7 +129,7 @@ YiOne 定位为"企业级类 OpenClaw 的办公助手"：
 | 扩展 | 插件体系 | MCP + Skills |
 | 目标 | 企业团队 | 团队 + 个人 |
 
-YiOne 可以作为 OpenClaw 的桌面客户端接入，也可以独立使用。
+Yi-One 可以作为 OpenClaw 的桌面客户端接入，也可以独立使用。
 
 ---
 
@@ -139,8 +139,8 @@ YiOne 可以作为 OpenClaw 的桌面客户端接入，也可以独立使用。
 
 1. 安装依赖：`npm install -g @anthropic-ai/claude-code`
 2. 认证：`claude login`
-3. 下载：从 [Releases](https://github.com/yione/YiOne/releases) 获取安装包
-4. 启动 YiOne
+3. 下载：从 [Releases](https://github.com/yione/Yi-One/releases) 获取安装包
+4. 启动 Yi-One
 
 ### 首次配置
 
@@ -170,4 +170,4 @@ Business Source License 1.1 (BSL-1.1)：
 
 ---
 
-**YiOne — 让 AI 成为你的通用办公助手。**
+**Yi-One — 让 AI 成为你的通用办公助手。**
