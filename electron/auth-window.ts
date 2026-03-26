@@ -5,7 +5,7 @@
 
 import { BrowserWindow, shell } from 'electron';
 import path from 'path';
-import { getBackendUrl, getTenant } from './config';
+import { getBackendUrl, getTenant, getAuthConfig } from './config';
 import type { AuthResponse, UserInfo } from '../src/types';
 
 const LOGIN_WINDOW = {
@@ -94,30 +94,51 @@ function closeAuthWindow(): void {
   }
 }
 
-async function extractFromPageText(win: BrowserWindow): Promise<AuthResponse | null> {
+async function extractAuthResult(win: BrowserWindow): Promise<AuthResponse | null> {
   try {
-    const text = await win.webContents.executeJavaScript(
+    const result = await win.webContents.executeJavaScript(
       `(function() {
-        const body = document.body;
-        if (!body) return null;
-        return body.innerText || body.textContent || null;
+        if (window.__AUTH_RESULT__) return window.__AUTH_RESULT__;
+        return null;
       })()`
     );
 
-    if (!text || typeof text !== 'string') {
+    console.log('[auth-window] extractAuthResult:', result);
+
+    if (!result) {
+      console.error('[auth-window] No __AUTH_RESULT__ found');
       return null;
     }
 
-    const trimmed = text.trim();
-    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
-      return null;
+    if (!result.success || !result.data) {
+      console.error('[auth-window] Auth failed:', result.error);
+      return { success: false, data: null };
     }
 
-    const backendResponse = JSON.parse(trimmed) as BackendAuthResponse;
-    const response = transformAuthResponse(backendResponse);
-    return response;
+    const d = result.data;
+    return {
+      success: true,
+      data: {
+        access_token: d.accessToken,
+        refresh_token: d.refreshToken,
+        id_token: d.token,
+        token_type: 'Bearer',
+        expires_in: d.expiresIn,
+        service_endpoint: '',
+        user: {
+          id: d.user.id,
+          username: d.user.name,
+          email: d.user.email,
+          display_name: d.user.name,
+          tenant_id: d.tenant_id,
+          org_id: d.org_id,
+          roles: [],
+          permissions: [],
+        },
+      },
+    };
   } catch (err) {
-    console.error('[auth-window] Page text extraction failed:', err);
+    console.error('[auth-window] Failed to extract auth result:', err);
     return null;
   }
 }
@@ -144,18 +165,49 @@ export function createAuthWindow(): BrowserWindow {
   // Open external links in system default browser
   authWindow.webContents.on('will-navigate', (event, url) => {
     const backendUrl = getBackendUrl();
-    if (!url.startsWith(backendUrl) && !url.startsWith('about:')) {
-      event.preventDefault();
-      shell.openExternal(url);
+    const config = getAuthConfig();
+    
+    console.log('[will-navigate] URL:', url);
+    console.log('[will-navigate] backendUrl:', backendUrl);
+    
+    try {
+      const backendHostname = new URL(backendUrl).hostname;
+      const urlHostname = new URL(url).hostname;
+      
+      const allowedDomains = [backendHostname, ...config.oauthDomains];
+      console.log('[will-navigate] allowedDomains:', allowedDomains);
+      console.log('[will-navigate] urlHostname:', urlHostname);
+      
+      const isAllowed = allowedDomains.some(domain =>
+        urlHostname === domain || urlHostname.endsWith('.' + domain)
+      );
+      console.log('[will-navigate] isAllowed:', isAllowed);
+      
+      if (!isAllowed && !url.startsWith('about:')) {
+        console.log('[will-navigate] BLOCKED - opening in system browser');
+        event.preventDefault();
+        shell.openExternal(url);
+      } else {
+        console.log('[will-navigate] ALLOWED - navigating in Electron');
+      }
+    } catch (err) {
+      console.error('[will-navigate] URL parse error:', err);
     }
   });
 
   authWindow.webContents.setWindowOpenHandler(({ url }) => {
     const backendUrl = getBackendUrl();
+    
+    console.log('[setWindowOpenHandler] URL:', url);
+    console.log('[setWindowOpenHandler] backendUrl:', backendUrl);
+    console.log('[setWindowOpenHandler] startsWith backendUrl:', url.startsWith(backendUrl));
+    
     if (!url.startsWith(backendUrl)) {
+      console.log('[setWindowOpenHandler] BLOCKED - opening in system browser');
       shell.openExternal(url);
       return { action: 'deny' };
     }
+    console.log('[setWindowOpenHandler] ALLOWED - opening in Electron');
     return { action: 'allow' };
   });
 
@@ -183,7 +235,6 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
     console.log('[auth-window] Loading login URL');
 
     let resolved = false;
-    let cdpReady = false;
 
     const doResolve = (result: AuthResponse | null) => {
       if (resolved) return;
@@ -194,48 +245,6 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
       closeAuthWindow();
       resolve(result);
     };
-
-    // Attach CDP immediately before any navigation
-    const dbg = win.webContents.debugger;
-    try {
-      dbg.attach('1.3');
-      dbg.sendCommand('Network.enable').then(() => {
-        cdpReady = true;
-      }).catch((err) => {
-        console.error('[auth-window] CDP Network.enable failed:', err);
-      });
-    } catch (err) {
-      console.error('[auth-window] CDP attach failed:', err);
-    }
-
-    dbg.on('message', async (_event: any, method: string, params: unknown) => {
-      if (resolved || !cdpReady) return;
-
-      if (method === 'Network.responseReceived') {
-        const p = params as { response?: { url?: string }; requestId?: string };
-        const url = p.response?.url || '';
-
-        if (isCallbackUrl(url)) {
-          try {
-            const requestId = p.requestId;
-            if (!requestId) {
-              console.warn('[auth-window] No requestId in response');
-              return;
-            }
-
-            await new Promise(r => setTimeout(r, 100));
-            
-            const body = await dbg.sendCommand('Network.getResponseBody', { requestId });
-            const backendResponse = JSON.parse(body.body as string) as BackendAuthResponse;
-            const response = transformAuthResponse(backendResponse);
-
-            doResolve(response);
-          } catch (err) {
-            console.error('[auth-window] CDP failed to get response body:', err);
-          }
-        }
-      }
-    });
 
     // Auto-resize window to fit content (login page only, not callback)
     win.webContents.on('did-finish-load', async () => {
@@ -257,15 +266,16 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
       }
     });
 
-    // Fallback: Listen for navigation to callback URL
+    // Listen for navigation to callback URL
     win.webContents.on('did-finish-load', async () => {
       if (resolved) return;
 
       const url = win.webContents.getURL();
       if (isCallbackUrl(url)) {
+        console.log('[auth-window] Callback URL detected, extracting auth result...');
         win.hide();
-        await new Promise(r => setTimeout(r, 200));
-        const authResponse = await extractFromPageText(win);
+        const authResponse = await extractAuthResult(win);
+        console.log('[auth-window] Auth response:', authResponse ? 'success' : 'failed');
         doResolve(authResponse);
       }
     });
