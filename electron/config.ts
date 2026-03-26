@@ -9,8 +9,7 @@ export interface AuthConfig {
   tokenExpiresIn: number;
   refreshThresholdMs: number;
   networkTimeoutMs: number;
-  loginWindowWidth: number;
-  loginWindowHeight: number;
+  oauthDomains: string[];
 }
 
 const AUTH_CONFIG: AuthConfig = {
@@ -19,8 +18,9 @@ const AUTH_CONFIG: AuthConfig = {
   tokenExpiresIn: 3600,
   refreshThresholdMs: 5 * 60 * 1000,
   networkTimeoutMs: 10000,
-  loginWindowWidth: 480,
-  loginWindowHeight: 768,
+  oauthDomains: process.env.AUTH_OAUTH_DOMAINS
+    ? process.env.AUTH_OAUTH_DOMAINS.split(',').map(d => d.trim())
+    : ['casdoor.aichanye.cn', 'github.com'],
 };
 
 export function getAuthConfig(): AuthConfig {
