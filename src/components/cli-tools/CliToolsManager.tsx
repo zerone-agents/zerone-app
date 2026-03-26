@@ -12,6 +12,7 @@ import { CliToolBatchDescribeDialog } from "./CliToolBatchDescribeDialog";
 import { SpinnerGap, Sparkle, ArrowSquareOut, Warning } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { EXTRA_WELL_KNOWN_BINS } from "@/lib/cli-tools-catalog";
+import { openExternal } from "@/lib/shell";
 
 type AutoDescCache = Record<string, { zh: string; en: string }>;
 
@@ -209,14 +210,14 @@ export function CliToolsManager() {
       {/* Docs link */}
       <div className="flex items-center gap-1.5 text-xs text-muted-foreground pt-2">
         <ArrowSquareOut size={12} />
-        <a
-          href={locale === 'zh' ? 'https://www.yione.sh/zh/docs' : 'https://www.yione.sh/docs'}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="hover:text-foreground hover:underline transition-colors"
+        <Button
+          variant="link"
+          size="sm"
+          onClick={() => openExternal(locale === 'zh' ? 'https://www.yione.sh/zh/docs' : 'https://www.yione.sh/docs')}
+          className="h-auto p-0 text-muted-foreground hover:text-foreground cursor-pointer"
         >
           {t('cliTools.viewDocs')}
-        </a>
+        </Button>
       </div>
 
       {/* Detail dialog */}

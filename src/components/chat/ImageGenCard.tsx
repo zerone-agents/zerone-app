@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ImageLightbox } from './ImageLightbox';
 import { useTranslation } from '@/hooks/useTranslation';
+import { openExternal } from '@/lib/shell';
 import type { TranslationKey } from '@/i18n';
 
 interface ImageGenImage {
@@ -73,7 +74,7 @@ export function ImageGenCard({
       URL.revokeObjectURL(blobUrl);
     } catch {
       // Fallback: open in new tab
-      window.open(url, '_blank');
+      openExternal(url);
     }
   }, []);
 

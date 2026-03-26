@@ -73,6 +73,7 @@ interface ElectronAPI {
   };
   shell: {
     openPath: (path: string) => Promise<string>;
+    openExternal: (url: string) => Promise<void>;
   };
   dialog: {
     openFolder: (options?: {

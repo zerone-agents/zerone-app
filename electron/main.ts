@@ -1000,6 +1000,11 @@ app.whenReady().then(async () => {
     return shell.openPath(folderPath);
   });
 
+  // Open URL in system default browser
+  ipcMain.handle('shell:open-external', async (_event: Electron.IpcMainInvokeEvent, url: string) => {
+    return shell.openExternal(url);
+  });
+
   // Bridge status IPC
   ipcMain.handle('bridge:is-active', async () => {
     return isBridgeActive();

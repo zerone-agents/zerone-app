@@ -3,7 +3,7 @@
  * Creates and manages the OAuth login window with response interception.
  */
 
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, shell } from 'electron';
 import path from 'path';
 import { getAuthConfig, getBackendUrl, getTenant } from './config';
 import type { AuthResponse, UserInfo } from '../src/types';
@@ -130,6 +130,24 @@ export function createAuthWindow(): BrowserWindow {
   });
 
   authWindow.setMenuBarVisibility(false);
+
+  // Open external links in system default browser
+  authWindow.webContents.on('will-navigate', (event, url) => {
+    const backendUrl = getBackendUrl();
+    if (!url.startsWith(backendUrl) && !url.startsWith('about:')) {
+      event.preventDefault();
+      shell.openExternal(url);
+    }
+  });
+
+  authWindow.webContents.setWindowOpenHandler(({ url }) => {
+    const backendUrl = getBackendUrl();
+    if (!url.startsWith(backendUrl)) {
+      shell.openExternal(url);
+      return { action: 'deny' };
+    }
+    return { action: 'allow' };
+  });
 
   authWindow.on('closed', () => {
     authWindow = null;

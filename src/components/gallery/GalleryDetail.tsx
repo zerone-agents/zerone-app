@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { useTranslation } from '@/hooks/useTranslation';
+import { openExternal } from '@/lib/shell';
 import type { TranslationKey } from '@/i18n';
 import type { GalleryItem } from './GalleryGrid';
 
@@ -97,7 +98,7 @@ export function GalleryDetail({
       document.body.removeChild(link);
       URL.revokeObjectURL(blobUrl);
     } catch {
-      window.open(url, '_blank');
+      openExternal(url);
     }
   }, [item, currentImageIndex]);
 
