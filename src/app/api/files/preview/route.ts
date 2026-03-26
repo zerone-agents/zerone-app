@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
 import os from 'os';
-import { readFilePreview, isPathSafe, isRootPath } from '@/lib/files';
+import { readFilePreview, isPathSafe, isRootPath, isImageFile, readImageFile, isPdfFile, readPdfFile, isUnsupportedFile, getUnsupportedPreview } from '@/lib/files';
 import type { FilePreviewResponse, ErrorResponse } from '@/types';
 
 export async function GET(request: NextRequest) {
@@ -49,6 +49,39 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    // Handle image files separately
+    if (isImageFile(resolvedPath)) {
+      const { mimeType, data } = await readImageFile(resolvedPath);
+      return NextResponse.json<FilePreviewResponse>({
+        preview: {
+          path: resolvedPath,
+          type: 'image',
+          mimeType,
+          data,
+        },
+      });
+    }
+
+    // Handle PDF files
+    if (isPdfFile(resolvedPath)) {
+      const { mimeType, data } = await readPdfFile(resolvedPath);
+      return NextResponse.json<FilePreviewResponse>({
+        preview: {
+          path: resolvedPath,
+          type: 'pdf',
+          mimeType,
+          data,
+        },
+      });
+    }
+
+    // Handle unsupported file types
+    if (isUnsupportedFile(resolvedPath)) {
+      return NextResponse.json<FilePreviewResponse>({
+        preview: getUnsupportedPreview(resolvedPath),
+      });
+    }
+
     const preview = await readFilePreview(resolvedPath, Math.min(maxLines, 1000));
     return NextResponse.json<FilePreviewResponse>({ preview });
   } catch (error) {

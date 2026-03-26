@@ -63,6 +63,29 @@ const LANGUAGE_MAP: Record<string, string> = {
   zig: 'zig',
 };
 
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico']);
+const PDF_EXTENSIONS = new Set(['pdf']);
+
+const NON_PREVIEWABLE_EXTENSIONS = new Set([
+  'mp4', 'mov', 'avi', 'mkv', 'webm', 'flv', 'wmv',
+  'mp3', 'wav', 'ogg', 'flac', 'aac', 'wma',
+  'zip', 'tar', 'gz', 'rar', '7z', 'bz2',
+  'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'key',
+  'exe', 'dll', 'so', 'dylib', 'bin', 'dmg', 'iso',
+  'woff', 'woff2', 'ttf', 'otf', 'eot',
+]);
+
+const IMAGE_MIME_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  svg: 'image/svg+xml',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
+};
+
 export function getFileLanguage(ext: string): string {
   const normalized = ext.replace(/^\./, '').toLowerCase();
   return LANGUAGE_MAP[normalized] || 'plaintext';
@@ -155,6 +178,75 @@ async function scanDirectoryRecursive(dir: string, depth: number): Promise<FileT
   return nodes;
 }
 
+export function isImageFile(filePath: string): boolean {
+  const ext = path.extname(filePath).replace(/^\./, '').toLowerCase();
+  return IMAGE_EXTENSIONS.has(ext);
+}
+
+export function isPdfFile(filePath: string): boolean {
+  const ext = path.extname(filePath).replace(/^\./, '').toLowerCase();
+  return PDF_EXTENSIONS.has(ext);
+}
+
+export function isUnsupportedFile(filePath: string): boolean {
+  const ext = path.extname(filePath).replace(/^\./, '').toLowerCase();
+  return NON_PREVIEWABLE_EXTENSIONS.has(ext);
+}
+
+export function getImageMimeType(filePath: string): string {
+  const ext = path.extname(filePath).replace(/^\./, '').toLowerCase();
+  return IMAGE_MIME_TYPES[ext] || 'application/octet-stream';
+}
+
+export async function readImageFile(filePath: string): Promise<{ mimeType: string; data: string }> {
+  const resolvedPath = path.resolve(filePath);
+
+  try {
+    await fs.access(resolvedPath);
+  } catch {
+    throw new Error(`File not found: ${filePath}`);
+  }
+
+  const stat = await fs.stat(resolvedPath);
+  if (!stat.isFile()) {
+    throw new Error(`Not a file: ${filePath}`);
+  }
+
+  const buffer = await fs.readFile(resolvedPath);
+  const mimeType = getImageMimeType(resolvedPath);
+  const data = buffer.toString('base64');
+
+  return { mimeType, data };
+}
+
+export async function readPdfFile(filePath: string): Promise<{ mimeType: string; data: string }> {
+  const resolvedPath = path.resolve(filePath);
+
+  try {
+    await fs.access(resolvedPath);
+  } catch {
+    throw new Error(`File not found: ${filePath}`);
+  }
+
+  const stat = await fs.stat(resolvedPath);
+  if (!stat.isFile()) {
+    throw new Error(`Not a file: ${filePath}`);
+  }
+
+  const buffer = await fs.readFile(resolvedPath);
+  const data = buffer.toString('base64');
+
+  return { mimeType: 'application/pdf', data };
+}
+
+export function getUnsupportedPreview(filePath: string): FilePreview {
+  const resolvedPath = path.resolve(filePath);
+  return {
+    path: resolvedPath,
+    type: 'unsupported',
+  };
+}
+
 export async function readFilePreview(filePath: string, maxLines: number = 200): Promise<FilePreview> {
   const resolvedPath = path.resolve(filePath);
 
@@ -179,6 +271,7 @@ export async function readFilePreview(filePath: string, maxLines: number = 200):
 
   return {
     path: resolvedPath,
+    type: 'text',
     content: truncated,
     language,
     line_count: lines.length,

@@ -182,14 +182,14 @@ const en = {
   // ── File tree ───────────────────────────────────────────────
   'fileTree.filterFiles': 'Filter files...',
   'fileTree.refresh': 'Refresh',
+  'fileTree.openFolder': 'Open folder',
   'fileTree.noFiles': 'No files found',
   'fileTree.selectFolder': 'Select a project folder to view files',
 
-  // ── File preview ────────────────────────────────────────────
-  'filePreview.backToTree': 'Back to file tree',
-  'filePreview.lines': '{count} lines',
-  'filePreview.copyPath': 'Copy path',
-  'filePreview.failedToLoad': 'Failed to load file',
+  // ── Preview panel ──────────────────────────────────────────────
+  'preview.unsupported': 'This file type cannot be previewed',
+  'preview.openInDefault': 'Open in default app',
+  'preview.openFolder': 'Open containing folder',
 
   // ── Doc preview ─────────────────────────────────────────────
   'docPreview.htmlPreview': 'HTML Preview',

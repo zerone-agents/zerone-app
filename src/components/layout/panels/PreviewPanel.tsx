@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useTheme } from "next-themes";
-import { X, Copy, Check, SpinnerGap } from "@/components/ui/icon";
+import { X, Copy, Check, SpinnerGap, ArrowSquareOut, FolderOpen } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Light as SyntaxHighlighter } from "react-syntax-highlighter";
 import { useThemeFamily } from "@/lib/theme/context";
@@ -107,6 +107,18 @@ export function PreviewPanel() {
     setPreviewOpen(false);
   };
 
+  const handleOpenInDefault = () => {
+    if (window.electronAPI?.shell?.openPath) {
+      window.electronAPI.shell.openPath(filePath);
+    } else {
+      fetch("/api/files/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: filePath }),
+      }).catch(() => {});
+    }
+  };
+
   const fileName = filePath.split("/").pop() || filePath;
 
   const breadcrumb = useMemo(() => {
@@ -131,6 +143,10 @@ export function PreviewPanel() {
         {canRender && (
           <ViewModeToggle value={previewViewMode} onChange={setPreviewViewMode} />
         )}
+
+        <Button variant="ghost" size="icon-sm" onClick={handleOpenInDefault}>
+          <ArrowSquareOut size={14} />
+        </Button>
 
         <Button variant="ghost" size="icon-sm" onClick={handleCopyContent}>
           {copied ? (
@@ -170,8 +186,14 @@ export function PreviewPanel() {
             <p className="text-sm text-destructive">{error}</p>
           </div>
         ) : preview ? (
-          previewViewMode === "rendered" && canRender ? (
-            <RenderedView content={preview.content} filePath={filePath} />
+          preview.type === 'unsupported' ? (
+            <UnsupportedView preview={preview} />
+          ) : preview.type === 'image' ? (
+            <ImageView preview={preview} />
+          ) : preview.type === 'pdf' ? (
+            <PdfView preview={preview} />
+          ) : previewViewMode === "rendered" && canRender ? (
+            <RenderedView content={preview.content!} filePath={filePath} />
           ) : (
             <SourceView preview={preview} isDark={isDark} />
           )
@@ -233,7 +255,7 @@ function SourceView({ preview, isDark }: { preview: FilePreviewType; isDark: boo
   return (
     <div className="text-xs">
       <SyntaxHighlighter
-        language={preview.language}
+        language={preview.language || 'plaintext'}
         style={hljsStyle}
         showLineNumbers
         customStyle={{
@@ -252,7 +274,7 @@ function SourceView({ preview, isDark }: { preview: FilePreviewType; isDark: boo
           userSelect: "none",
         }}
       >
-        {preview.content}
+        {preview.content || ''}
       </SyntaxHighlighter>
     </div>
   );
@@ -287,6 +309,88 @@ function RenderedView({
       >
         {content}
       </Streamdown>
+    </div>
+  );
+}
+
+/** Image view for image files */
+function ImageView({ preview }: { preview: FilePreviewType }) {
+  if (preview.type !== 'image' || !preview.data || !preview.mimeType) {
+    return null;
+  }
+  const src = `data:${preview.mimeType};base64,${preview.data}`;
+  return (
+    <div className="flex h-full items-center justify-center p-4">
+      <img
+        src={src}
+        alt={preview.path.split('/').pop() || 'image'}
+        className="max-h-full max-w-full object-contain"
+      />
+    </div>
+  );
+}
+
+/** PDF view using object/embed */
+function PdfView({ preview }: { preview: FilePreviewType }) {
+  if (preview.type !== 'pdf' || !preview.data) {
+    return null;
+  }
+  const src = `data:application/pdf;base64,${preview.data}`;
+  return (
+    <div className="h-full w-full">
+      <object
+        data={src}
+        type="application/pdf"
+        className="h-full w-full"
+      >
+        <embed src={src} type="application/pdf" className="h-full w-full" />
+      </object>
+    </div>
+  );
+}
+
+/** Unsupported file type view */
+function UnsupportedView({ preview }: { preview: FilePreviewType }) {
+  const { t } = useTranslation();
+
+  const handleOpenInDefault = () => {
+    if (window.electronAPI?.shell?.openPath) {
+      window.electronAPI.shell.openPath(preview.path);
+    } else {
+      fetch("/api/files/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: preview.path }),
+      }).catch(() => {});
+    }
+  };
+
+  const handleOpenFolder = () => {
+    const folderPath = preview.path.substring(0, preview.path.lastIndexOf('/'));
+    if (window.electronAPI?.shell?.openPath) {
+      window.electronAPI.shell.openPath(folderPath || preview.path);
+    } else {
+      fetch("/api/files/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: folderPath || preview.path }),
+      }).catch(() => {});
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
+      <p className="text-sm text-muted-foreground">{t('preview.unsupported')}</p>
+      <div className="flex gap-2">
+        <Button variant="outline" size="sm" onClick={handleOpenInDefault}>
+          <ArrowSquareOut size={14} className="mr-1.5" />
+          {t('preview.openInDefault')}
+        </Button>
+        <Button variant="outline" size="sm" onClick={handleOpenFolder}>
+          <FolderOpen size={14} className="mr-1.5" />
+          {t('preview.openFolder')}
+        </Button>
+      </div>
     </div>
   );
 }
