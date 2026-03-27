@@ -64,8 +64,9 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   // Fetch provider-specific options (with abort to prevent stale responses on fast switch)
   useEffect(() => {
-    const pid = currentProviderId || 'env';
+    const pid = currentProviderId;
     const controller = new AbortController();
+    if (!pid) return () => controller.abort();
     fetch(`/api/providers/options?providerId=${encodeURIComponent(pid)}`, { signal: controller.signal })
       .then(r => r.ok ? r.json() : null)
       .then(data => {

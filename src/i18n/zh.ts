@@ -166,9 +166,9 @@ const zh: Record<TranslationKey, string> = {
   'provider.disconnecting': '断开中...',
   'provider.disconnectProvider': '断开提供商',
   'provider.disconnectConfirm': '确定要断开"{name}"吗？此操作无法撤销。',
-  'provider.ccSwitchHint': '通过类似 cc switch 等工具添加的 Claude Code 配置可能无法被 Yi-One 读取，建议在此处重新添加。',
   'provider.addProviderSection': '添加提供商',
   'provider.addProviderDesc': '选择要连接的提供商。大多数预设只需填写 API 密钥。',
+  'provider.localProviders': '本地提供商',
 
   // ── Right panel / Files ─────────────────────────────────────
   'panel.files': '文件',
@@ -1092,7 +1092,7 @@ const zh: Record<TranslationKey, string> = {
   'setup.title': '欢迎使用 Yi-One',
   'setup.subtitle': '让我们快速完成几个设置步骤。',
   'setup.skipAndEnter': '跳过并进入',
-  'setup.progress': '{completed}/3 已完成',
+  'setup.progress': '{completed}/2 已完成',
   'setup.openSetupCenter': '首次设置引导',
   'setup.openSetupCenterDesc': '检查或重新配置 Claude Code 连接、API 提供商和默认项目目录',
   'setup.open': '打开',
@@ -1121,8 +1121,6 @@ const zh: Record<TranslationKey, string> = {
   // Setup: Provider card
   'setup.provider.title': 'API 服务商',
   'setup.provider.description': '配置 Yi-One 连接 AI 模型的方式。',
-  'setup.provider.envDetected': '检测到环境变量 — 使用 Claude Code 环境变量作为服务商。',
-  'setup.provider.useEnv': '使用 Claude Code 环境',
   'setup.provider.noProvider': '未配置服务商。选择一个预设开始。',
   'setup.provider.configured': '服务商已配置',
   'setup.provider.skip': '跳过',

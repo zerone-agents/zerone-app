@@ -169,9 +169,9 @@ const en = {
   'provider.disconnecting': 'Disconnecting...',
   'provider.disconnectProvider': 'Disconnect Provider',
   'provider.disconnectConfirm': 'Are you sure you want to disconnect "{name}"? This action cannot be undone.',
-  'provider.ccSwitchHint': 'Claude Code configurations added via tools like cc switch may not be readable by Yi-One. We recommend re-adding your provider here.',
   'provider.addProviderSection': 'Add Provider',
   'provider.addProviderDesc': 'Select a provider to connect. Most presets only require an API key.',
+  'provider.localProviders': 'Local Providers',
 
   // ── Right panel / Files ─────────────────────────────────────
   'panel.files': 'Files',
@@ -1095,7 +1095,7 @@ const en = {
   'setup.title': 'Welcome to Yi-One',
   'setup.subtitle': 'Let\'s get you set up in a few quick steps.',
   'setup.skipAndEnter': 'Skip and Enter',
-  'setup.progress': '{completed}/3 completed',
+  'setup.progress': '{completed}/2 completed',
   'setup.openSetupCenter': 'Initial Setup Guide',
   'setup.openSetupCenterDesc': 'Check or reconfigure Claude Code connection, API provider, and default project directory',
   'setup.open': 'Open',
@@ -1124,8 +1124,6 @@ const en = {
   // Setup: Provider card
   'setup.provider.title': 'API Provider',
   'setup.provider.description': 'Configure how Yi-One connects to AI models.',
-  'setup.provider.envDetected': 'Environment variables detected — use Claude Code env as your provider.',
-  'setup.provider.useEnv': 'Use Claude Code Env',
   'setup.provider.noProvider': 'No provider configured. Select a preset to get started.',
   'setup.provider.configured': 'Provider configured',
   'setup.provider.skip': 'Skip',

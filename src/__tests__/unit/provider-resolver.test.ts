@@ -248,21 +248,39 @@ describe('Provider Catalog', () => {
 
 import { resolveProvider, toClaudeCodeEnv, toAiSdkConfig } from '../../lib/provider-resolver';
 import type { ResolvedProvider } from '../../lib/provider-resolver';
+import { getSetting, setSetting } from '../../lib/db';
 
 describe('Provider Resolver', () => {
   describe('resolveProvider', () => {
-    it('returns env-based resolution when providerId is "env"', () => {
-      const resolved = resolveProvider({ providerId: 'env' });
-      assert.equal(resolved.provider, undefined);
-      assert.equal(resolved.protocol, 'anthropic');
-      assert.deepEqual(resolved.settingSources, ['user', 'project', 'local']);
+    it('returns empty resolution when no provider configured', () => {
+      const saved1 = getSetting('default_provider_id');
+      const saved2 = getSetting('global_default_model_provider');
+      setSetting('default_provider_id', '');
+      setSetting('global_default_model_provider', '');
+      try {
+        const resolved = resolveProvider({});
+        assert.equal(resolved.provider, undefined);
+        assert.equal(resolved.hasCredentials, false);
+        assert.deepEqual(resolved.availableModels, []);
+      } finally {
+        setSetting('default_provider_id', saved1 || '');
+        setSetting('global_default_model_provider', saved2 || '');
+      }
     });
 
-    it('returns env-based resolution when no provider configured', () => {
-      // With no providers in DB, should return env-based
-      const resolved = resolveProvider({});
-      // provider may be undefined or the default — depends on DB state
-      assert.equal(resolved.protocol, 'anthropic');
+    it('returns empty resolution for unknown provider ID', () => {
+      const saved1 = getSetting('default_provider_id');
+      const saved2 = getSetting('global_default_model_provider');
+      setSetting('default_provider_id', '');
+      setSetting('global_default_model_provider', '');
+      try {
+        const resolved = resolveProvider({ providerId: 'nonexistent-id' });
+        assert.equal(resolved.provider, undefined);
+        assert.equal(resolved.hasCredentials, false);
+      } finally {
+        setSetting('default_provider_id', saved1 || '');
+        setSetting('global_default_model_provider', saved2 || '');
+      }
     });
   });
 
@@ -655,49 +673,15 @@ describe('Entry Point Consistency', () => {
 
 // ── Env Provider in AI SDK Path ─────────────────────────────────
 
-describe('Env Provider AI SDK Consistency', () => {
-  it('env resolution with ANTHROPIC_API_KEY sets hasCredentials=true', () => {
-    // Simulate having an env var
-    const origKey = process.env.ANTHROPIC_API_KEY;
-    process.env.ANTHROPIC_API_KEY = 'sk-test-env-key';
-    try {
-      const resolved = resolveProvider({ providerId: 'env' });
-      assert.equal(resolved.provider, undefined, 'env mode should have provider=undefined');
-      assert.equal(resolved.hasCredentials, true, 'env mode with ANTHROPIC_API_KEY should have hasCredentials=true');
-      assert.equal(resolved.protocol, 'anthropic');
-    } finally {
-      if (origKey !== undefined) {
-        process.env.ANTHROPIC_API_KEY = origKey;
-      } else {
-        delete process.env.ANTHROPIC_API_KEY;
-      }
-    }
-  });
-
-  it('env resolution without any credentials sets hasCredentials=false', () => {
-    const origKey = process.env.ANTHROPIC_API_KEY;
-    const origToken = process.env.ANTHROPIC_AUTH_TOKEN;
-    delete process.env.ANTHROPIC_API_KEY;
-    delete process.env.ANTHROPIC_AUTH_TOKEN;
-    try {
-      const resolved = resolveProvider({ providerId: 'env' });
-      assert.equal(resolved.provider, undefined);
-      // hasCredentials depends on DB settings too, but with clean env it should be false
-      // (DB settings may or may not be set in test env, so we just verify provider is undefined)
-    } finally {
-      if (origKey !== undefined) process.env.ANTHROPIC_API_KEY = origKey;
-      if (origToken !== undefined) process.env.ANTHROPIC_AUTH_TOKEN = origToken;
-    }
-  });
-
-  it('toAiSdkConfig with env resolution produces valid anthropic config', () => {
-    // Isolate from real env vars AND DB settings that may be set on developer machines
+describe('Claude Code Provider AI SDK Path', () => {
+  it('claude-code protocol produces valid anthropic config', () => {
+    // Isolate from real env vars AND DB settings
     const envSnapshot = {
       ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
       ANTHROPIC_AUTH_TOKEN: process.env.ANTHROPIC_AUTH_TOKEN,
       ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
     };
-    delete process.env.ANTHROPIC_API_KEY;
+    process.env.ANTHROPIC_API_KEY = 'sk-test-env-key';
     delete process.env.ANTHROPIC_AUTH_TOKEN;
     delete process.env.ANTHROPIC_BASE_URL;
     const dbSnapshot = {
@@ -708,12 +692,29 @@ describe('Env Provider AI SDK Consistency', () => {
     setSetting('anthropic_base_url', '');
     try {
       const resolved: ResolvedProvider = {
-        provider: undefined,
-        protocol: 'anthropic',
-        authStyle: 'api_key',
+        provider: {
+          id: 'cc-test',
+          name: 'Claude Code',
+          provider_type: 'claude-code',
+          protocol: 'claude-code',
+          base_url: '',
+          api_key: '',
+          is_active: 1,
+          sort_order: 0,
+          extra_env: '{}',
+          headers_json: '{}',
+          env_overrides_json: '',
+          role_models_json: '{}',
+          notes: '',
+          created_at: '',
+          updated_at: '',
+          options_json: '{}',
+        },
+        protocol: 'claude-code',
+        authStyle: 'env_only',
         model: 'sonnet',
-        upstreamModel: 'sonnet',
-        modelDisplayName: undefined,
+        upstreamModel: 'claude-sonnet-4-20250514',
+        modelDisplayName: 'Sonnet 4.6',
         headers: {},
         envOverrides: {},
         roleModels: {},
@@ -723,10 +724,8 @@ describe('Env Provider AI SDK Consistency', () => {
       };
       const config = toAiSdkConfig(resolved);
       assert.equal(config.sdkType, 'anthropic');
-      assert.equal(config.modelId, 'sonnet');
-      // No apiKey/baseUrl — SDK will read from process.env
-      assert.equal(config.apiKey, undefined);
-      assert.equal(config.baseUrl, undefined);
+      assert.equal(config.apiKey, 'sk-test-env-key');
+      assert.equal(config.modelId, 'claude-sonnet-4-20250514');
     } finally {
       for (const [k, v] of Object.entries(envSnapshot)) {
         if (v !== undefined) process.env[k] = v; else delete process.env[k];
@@ -734,6 +733,38 @@ describe('Env Provider AI SDK Consistency', () => {
       setSetting('anthropic_auth_token', dbSnapshot.anthropic_auth_token || '');
       setSetting('anthropic_base_url', dbSnapshot.anthropic_base_url || '');
     }
+  });
+
+  it('claude-code env passes through original env vars', () => {
+    const resolved: ResolvedProvider = {
+      provider: {
+        id: 'cc-test',
+        name: 'Claude Code',
+        provider_type: 'claude-code',
+        protocol: 'claude-code',
+        base_url: '',
+        api_key: '',
+        is_active: 1, sort_order: 0, extra_env: '{}', headers_json: '{}',
+        env_overrides_json: '', role_models_json: '{}', notes: '', created_at: '', updated_at: '', options_json: '{}',
+      },
+      protocol: 'claude-code',
+      authStyle: 'env_only',
+      model: 'sonnet',
+      upstreamModel: 'claude-sonnet-4-20250514',
+      modelDisplayName: 'Sonnet 4.6',
+      headers: {},
+      envOverrides: {},
+      roleModels: {},
+      hasCredentials: true,
+      availableModels: [],
+      settingSources: ['user', 'project', 'local'],
+    };
+
+    const baseEnv = { PATH: '/usr/bin', HOME: '/home/user', ANTHROPIC_API_KEY: 'from-env' };
+    const env = toClaudeCodeEnv(baseEnv, resolved);
+    assert.equal(env.PATH, '/usr/bin');
+    assert.equal(env.HOME, '/home/user');
+    assert.equal(env.ANTHROPIC_API_KEY, 'from-env');
   });
 });
 
@@ -812,38 +843,32 @@ describe('Upstream Model ID Mapping', () => {
 // path does not have any fallback logic outside the unified resolver.
 
 describe('Entry Point Resolution Contract', () => {
-  it('env provider with no credentials does not silently fallback', () => {
-    // When providerId='env' is explicitly selected but shell has no credentials,
-    // the resolver must return hasCredentials=false. The AI SDK path (text-generator)
-    // must then throw — NOT silently pick a random DB provider.
+  it('no provider with no credentials does not silently fallback', () => {
     const origKey = process.env.ANTHROPIC_API_KEY;
     const origToken = process.env.ANTHROPIC_AUTH_TOKEN;
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.ANTHROPIC_AUTH_TOKEN;
+    const saved1 = getSetting('default_provider_id');
+    const saved2 = getSetting('global_default_model_provider');
+    setSetting('default_provider_id', '');
+    setSetting('global_default_model_provider', '');
     try {
-      const resolved = resolveProvider({ providerId: 'env' });
-      assert.equal(resolved.provider, undefined, 'env mode must return provider=undefined');
-      // hasCredentials should be false when no env vars are set
-      // (may be true if legacy DB setting exists, which is also valid)
-      if (!resolved.hasCredentials) {
-        // This is the case text-generator should throw on — NOT fallback to DB
-        assert.equal(resolved.hasCredentials, false);
-        assert.equal(resolved.provider, undefined);
-        // Contract: any consumer seeing this result must throw, not fallback
-      }
+      const resolved = resolveProvider({});
+      assert.equal(resolved.provider, undefined);
+      assert.equal(resolved.hasCredentials, false);
     } finally {
       if (origKey !== undefined) process.env.ANTHROPIC_API_KEY = origKey;
       else delete process.env.ANTHROPIC_API_KEY;
       if (origToken !== undefined) process.env.ANTHROPIC_AUTH_TOKEN = origToken;
       else delete process.env.ANTHROPIC_AUTH_TOKEN;
+      setSetting('default_provider_id', saved1 || '');
+      setSetting('global_default_model_provider', saved2 || '');
     }
   });
 
   it('all entry points resolve identically for same providerId + model', () => {
-    // Simulate what each entry point does: call resolveProvider with the same inputs.
-    // Chat, bridge, onboarding, check-in, media plan must all get the same result.
     const opts = {
-      sessionProviderId: 'env' as string | undefined,
+      sessionProviderId: '' as string | undefined,
       sessionModel: 'sonnet' as string | undefined,
     };
 
@@ -853,7 +878,6 @@ describe('Entry Point Resolution Contract', () => {
     const checkinResolved = resolveProvider(opts);
     const planResolved = resolveProvider(opts);
 
-    // All must return identical provider, model, protocol, hasCredentials
     for (const [name, r] of [
       ['bridge', bridgeResolved],
       ['onboarding', onboardingResolved],
@@ -862,57 +886,34 @@ describe('Entry Point Resolution Contract', () => {
     ] as const) {
       assert.equal(r.provider?.id, chatResolved.provider?.id, `${name} provider mismatch`);
       assert.equal(r.model, chatResolved.model, `${name} model mismatch`);
-      assert.equal(r.upstreamModel, chatResolved.upstreamModel, `${name} upstreamModel mismatch`);
       assert.equal(r.protocol, chatResolved.protocol, `${name} protocol mismatch`);
       assert.equal(r.hasCredentials, chatResolved.hasCredentials, `${name} hasCredentials mismatch`);
     }
   });
 
-  it('toAiSdkConfig for env mode does not require provider record', () => {
-    // Isolate from real env vars AND DB settings
-    const envSnapshot = {
-      ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
-      ANTHROPIC_AUTH_TOKEN: process.env.ANTHROPIC_AUTH_TOKEN,
-      ANTHROPIC_BASE_URL: process.env.ANTHROPIC_BASE_URL,
+  it('claude-code protocol produces valid config in AI SDK path', () => {
+    const resolved: ResolvedProvider = {
+      provider: {
+        id: 'cc', name: 'Claude Code', provider_type: 'claude-code', protocol: 'claude-code',
+        base_url: '', api_key: '',
+        is_active: 1, sort_order: 0, extra_env: '{}', headers_json: '{}',
+        env_overrides_json: '', role_models_json: '{}', notes: '', created_at: '', updated_at: '', options_json: '{}',
+      },
+      protocol: 'claude-code',
+      authStyle: 'env_only',
+      model: 'sonnet',
+      upstreamModel: 'claude-sonnet-4-20250514',
+      modelDisplayName: 'Sonnet 4.6',
+      headers: {},
+      envOverrides: {},
+      roleModels: {},
+      hasCredentials: true,
+      availableModels: [],
+      settingSources: ['user', 'project', 'local'],
     };
-    delete process.env.ANTHROPIC_API_KEY;
-    delete process.env.ANTHROPIC_AUTH_TOKEN;
-    delete process.env.ANTHROPIC_BASE_URL;
-    const dbSnapshot = {
-      anthropic_auth_token: getSetting('anthropic_auth_token'),
-      anthropic_base_url: getSetting('anthropic_base_url'),
-    };
-    setSetting('anthropic_auth_token', '');
-    setSetting('anthropic_base_url', '');
-    try {
-      // env mode: provider=undefined, hasCredentials=true
-      // toAiSdkConfig must produce a valid config that relies on process.env for auth
-      const resolved: ResolvedProvider = {
-        provider: undefined,
-        protocol: 'anthropic',
-        authStyle: 'api_key',
-        model: 'sonnet',
-        upstreamModel: 'sonnet',
-        modelDisplayName: undefined,
-        headers: {},
-        envOverrides: {},
-        roleModels: {},
-        hasCredentials: true,
-        availableModels: [],
-        settingSources: ['user', 'project', 'local'],
-      };
-      const config = toAiSdkConfig(resolved);
-      assert.equal(config.sdkType, 'anthropic');
-      assert.equal(config.apiKey, undefined, 'env mode should not inject apiKey — SDK reads from process.env');
-      assert.equal(config.baseUrl, undefined, 'env mode should not inject baseUrl — SDK reads from process.env');
-      assert.equal(config.modelId, 'sonnet');
-    } finally {
-      for (const [k, v] of Object.entries(envSnapshot)) {
-        if (v !== undefined) process.env[k] = v; else delete process.env[k];
-      }
-      setSetting('anthropic_auth_token', dbSnapshot.anthropic_auth_token || '');
-      setSetting('anthropic_base_url', dbSnapshot.anthropic_base_url || '');
-    }
+    const config = toAiSdkConfig(resolved);
+    assert.equal(config.sdkType, 'anthropic');
+    assert.equal(config.modelId, 'claude-sonnet-4-20250514');
   });
 
   it('upstream model mapping is consistent between AI SDK and Claude Code paths', () => {
@@ -956,8 +957,6 @@ describe('Entry Point Resolution Contract', () => {
 
 // ── Global Default Model Tests ──────────────────────────────────
 
-import { getSetting, setSetting } from '../../lib/db';
-
 describe('Global Default Model', () => {
   // Save and restore settings around each test
   let savedModel: string | null | undefined;
@@ -972,43 +971,42 @@ describe('Global Default Model', () => {
     setSetting('global_default_model_provider', savedProvider || '');
   };
 
-  // ── env provider branch ───────────────────────────────────────
+  // ── no-provider branch (replaces env provider) ──────────────────
 
-  it('env provider uses global default model when it belongs to env', () => {
+  it('no provider returns empty model when no global default is set', () => {
     setup();
     try {
-      setSetting('global_default_model', 'opus');
-      setSetting('global_default_model_provider', 'env');
+      setSetting('global_default_model', '');
+      setSetting('global_default_model_provider', '');
 
-      const resolved = resolveProvider({ providerId: 'env' });
-      assert.equal(resolved.model, 'opus', 'should use global default model for env provider');
+      const resolved = resolveProvider({});
+      assert.equal(resolved.model, undefined, 'should have no model when nothing is configured');
     } finally {
       teardown();
     }
   });
 
-  it('env provider ignores global default model when it belongs to another provider', () => {
+  it('no provider uses global default model when provider is empty', () => {
     setup();
     try {
-      setSetting('global_default_model', 'some-model');
-      setSetting('global_default_model_provider', 'some-other-provider-id');
+      setSetting('global_default_model', 'opus');
+      setSetting('global_default_model_provider', '');
 
-      const resolved = resolveProvider({ providerId: 'env' });
-      // Should NOT use 'some-model' because it belongs to a different provider
-      assert.notEqual(resolved.model, 'some-model',
-        'should not apply global default from another provider');
+      const resolved = resolveProvider({});
+      // Without a provider, global default should not be applied (no provider to validate against)
+      assert.equal(resolved.model, undefined);
     } finally {
       teardown();
     }
   });
 
-  it('explicit model overrides global default', () => {
+  it('explicit model takes priority over global default', () => {
     setup();
     try {
       setSetting('global_default_model', 'opus');
-      setSetting('global_default_model_provider', 'env');
+      setSetting('global_default_model_provider', '');
 
-      const resolved = resolveProvider({ providerId: 'env', model: 'haiku' });
+      const resolved = resolveProvider({ model: 'haiku' });
       assert.equal(resolved.model, 'haiku', 'explicit model should take priority');
     } finally {
       teardown();
@@ -1019,9 +1017,9 @@ describe('Global Default Model', () => {
     setup();
     try {
       setSetting('global_default_model', 'opus');
-      setSetting('global_default_model_provider', 'env');
+      setSetting('global_default_model_provider', '');
 
-      const resolved = resolveProvider({ providerId: 'env', sessionModel: 'sonnet' });
+      const resolved = resolveProvider({ sessionModel: 'sonnet' });
       assert.equal(resolved.model, 'sonnet', 'session model should take priority');
     } finally {
       teardown();

@@ -11,8 +11,8 @@ export const DEFAULT_MODEL_OPTIONS = [
 export interface UseProviderModelsReturn {
   providerGroups: ProviderModelGroup[];
   currentProviderIdValue: string;
-  modelOptions: typeof DEFAULT_MODEL_OPTIONS;
-  currentModelOption: (typeof DEFAULT_MODEL_OPTIONS)[number];
+  modelOptions: (typeof DEFAULT_MODEL_OPTIONS)[number][];
+  currentModelOption: (typeof DEFAULT_MODEL_OPTIONS)[number] | undefined;
   /** Global default model (model value) */
   globalDefaultModel: string | undefined;
   /** Global default model's provider ID */
@@ -35,22 +35,12 @@ export function useProviderModels(
         if (data.groups && data.groups.length > 0) {
           setProviderGroups(data.groups);
         } else {
-          setProviderGroups([{
-            provider_id: 'env',
-            provider_name: 'Anthropic',
-            provider_type: 'anthropic',
-            models: DEFAULT_MODEL_OPTIONS,
-          }]);
+          setProviderGroups([]);
         }
         setDefaultProviderId(data.default_provider_id || '');
       })
       .catch(() => {
-        setProviderGroups([{
-          provider_id: 'env',
-          provider_name: 'Anthropic',
-          provider_type: 'anthropic',
-          models: DEFAULT_MODEL_OPTIONS,
-        }]);
+        setProviderGroups([]);
         setDefaultProviderId('');
       });
 
@@ -78,9 +68,9 @@ export function useProviderModels(
   const currentGroup = providerGroups.find(g => g.provider_id === currentProviderIdValue) || providerGroups[0];
   const modelOptions = (currentGroup?.models && currentGroup.models.length > 0)
     ? currentGroup.models
-    : DEFAULT_MODEL_OPTIONS;
+    : [];
 
-  const currentModelValue = modelName || 'sonnet';
+  const currentModelValue = modelName || '';
   const currentModelOption = useMemo(
     () => modelOptions.find((m) => m.value === currentModelValue) || modelOptions[0],
     [modelOptions, currentModelValue],

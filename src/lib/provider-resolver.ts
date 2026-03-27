@@ -29,7 +29,7 @@ import {
 // ── Resolution result ───────────────────────────────────────────
 
 export interface ResolvedProvider {
-  /** The DB provider record (undefined = use env vars) */
+  /** The DB provider record */
   provider: ApiProvider | undefined;
   /** Wire protocol */
   protocol: Protocol;
@@ -77,33 +77,22 @@ export interface ResolveOptions {
  * 1. Explicit providerId in request
  * 2. Session's provider_id
  * 3. Global default_provider_id
- * 4. Environment variables (resolvedProvider = undefined)
- *
- * Special value 'env' = use environment variables (skip DB lookup).
  */
 export function resolveProvider(opts: ResolveOptions = {}): ResolvedProvider {
   const effectiveProviderId = opts.providerId || opts.sessionProviderId || '';
 
   let provider: ApiProvider | undefined;
 
-  if (effectiveProviderId && effectiveProviderId !== 'env') {
-    // Explicit provider — look it up
+  if (effectiveProviderId) {
     provider = getProvider(effectiveProviderId);
     if (!provider) {
-      // Requested provider not found, fall back to default
       const defaultId = getDefaultProviderId();
       if (defaultId) provider = getProvider(defaultId);
     }
-  } else if (!effectiveProviderId) {
-    // No provider specified — use global default
+  } else {
     const defaultId = getDefaultProviderId();
     if (defaultId) provider = getProvider(defaultId);
-    // Note: stale default (provider deleted but setting remains) is NOT
-    // auto-healed here — resolver is a read path that may run during
-    // diagnostics. Auto-heal happens in: DELETE /api/providers/[id],
-    // POST /api/doctor/repair, and startup migration in chat/page.tsx.
   }
-  // effectiveProviderId === 'env' → provider stays undefined
 
   return buildResolution(provider, opts);
 }
@@ -111,9 +100,6 @@ export function resolveProvider(opts: ResolveOptions = {}): ResolvedProvider {
 /**
  * Resolve provider for the Claude Code SDK subprocess (used by claude-client.ts).
  * Uses the same resolution chain but also checks getActiveProvider() for backwards compat.
- *
- * Important: if resolveProvider() intentionally returned provider=undefined (e.g. user
- * selected 'env'), we respect that and do NOT fall back to getActiveProvider().
  */
 export function resolveForClaudeCode(
   explicitProvider?: ApiProvider,
@@ -123,13 +109,9 @@ export function resolveForClaudeCode(
     return buildResolution(explicitProvider, opts);
   }
   const resolved = resolveProvider(opts);
-  // Only fall back to getActiveProvider() when NO provider resolution was attempted
-  // (i.e. no explicit ID, no session ID, no global default). If the resolver ran and
-  // returned provider=undefined (env mode), respect that decision.
   if (!resolved.provider && !opts.providerId && !opts.sessionProviderId) {
     const defaultId = getDefaultProviderId();
     if (!defaultId) {
-      // No default configured either — last resort backwards compat
       const active = getActiveProvider();
       if (active) return buildResolution(active, opts);
     }
@@ -170,6 +152,11 @@ export function toClaudeCodeEnv(
     'ANTHROPIC_PROJECT_ID',
     'GEMINI_API_KEY',
   ]);
+
+  if (resolved.protocol === 'claude-code') {
+    // Claude Code provider uses env vars directly — no cleanup or injection needed
+    return env;
+  }
 
   if (resolved.provider && resolved.hasCredentials) {
     // Clear all ANTHROPIC_* variables AND managed env vars to prevent cross-provider leaks
@@ -243,12 +230,6 @@ export function toClaudeCodeEnv(
         }
       }
     }
-  } else if (!resolved.provider) {
-    // No provider — check legacy DB settings, then fall back to existing env
-    const appToken = getSetting('anthropic_auth_token');
-    const appBaseUrl = getSetting('anthropic_base_url');
-    if (appToken) env.ANTHROPIC_AUTH_TOKEN = appToken;
-    if (appBaseUrl) env.ANTHROPIC_BASE_URL = appBaseUrl;
   }
 
   return env;
@@ -312,21 +293,12 @@ export function toAiSdkConfig(
   // and they are mutually exclusive. We must pick the right one based on authStyle.
   const resolveAnthropicAuth = (): { apiKey: string | undefined; authToken: string | undefined } => {
     if (provider) {
-      // Configured provider — use authStyle to decide
       if (resolved.authStyle === 'auth_token') {
         return { apiKey: undefined, authToken: provider.api_key || undefined };
       }
       return { apiKey: provider.api_key || undefined, authToken: undefined };
     }
-    // Env mode — check env vars and legacy DB settings.
-    // ANTHROPIC_AUTH_TOKEN takes precedence (it's the Claude Code SDK auth path).
-    const envAuthToken = process.env.ANTHROPIC_AUTH_TOKEN || getSetting('anthropic_auth_token');
-    if (envAuthToken) {
-      // If we also have an API key, prefer auth_token (matches Claude Code SDK behavior)
-      return { apiKey: undefined, authToken: envAuthToken };
-    }
-    const envApiKey = process.env.ANTHROPIC_API_KEY;
-    return { apiKey: envApiKey || undefined, authToken: undefined };
+    return { apiKey: undefined, authToken: undefined };
   };
 
   // @ai-sdk/anthropic builds request URLs as `${baseURL}/messages`.
@@ -342,6 +314,15 @@ export function toAiSdkConfig(
   };
 
   switch (protocol) {
+    case 'claude-code': {
+      const envAuthToken = process.env.ANTHROPIC_AUTH_TOKEN || getSetting('anthropic_auth_token');
+      if (envAuthToken) {
+        return { sdkType: 'anthropic', apiKey: undefined, authToken: envAuthToken, baseUrl: undefined, modelId, headers, processEnvInjections };
+      }
+      const envApiKey = process.env.ANTHROPIC_API_KEY;
+      return { sdkType: 'anthropic', apiKey: envApiKey || undefined, authToken: undefined, baseUrl: undefined, modelId, headers, processEnvInjections };
+    }
+
     case 'anthropic': {
       const auth = resolveAnthropicAuth();
       const rawBaseUrl = provider?.base_url || process.env.ANTHROPIC_BASE_URL || getSetting('anthropic_base_url') || undefined;
@@ -456,43 +437,19 @@ function buildResolution(
   opts: ResolveOptions,
 ): ResolvedProvider {
   if (!provider) {
-    // Environment-based provider (no DB record) — credentials come from shell env or legacy DB settings
-    const envHasCredentials = !!(
-      process.env.ANTHROPIC_API_KEY ||
-      process.env.ANTHROPIC_AUTH_TOKEN ||
-      getSetting('anthropic_auth_token')
-    );
-    // Read user-configured global default model — only use it if it's an env-provider model
-    const globalDefaultModel = getSetting('global_default_model') || undefined;
-    const globalDefaultProvider = getSetting('global_default_model_provider') || undefined;
-    // Only apply global default when it belongs to the env provider (or no provider is specified)
-    const applicableGlobalDefault = (globalDefaultModel && (!globalDefaultProvider || globalDefaultProvider === 'env'))
-      ? globalDefaultModel : undefined;
-    const model = opts.model || opts.sessionModel || applicableGlobalDefault || getSetting('default_model') || undefined;
-
-    // Env mode uses short aliases (sonnet/opus/haiku) in the UI.
-    // Map them to full Anthropic model IDs so toAiSdkConfig can resolve correctly.
-    const envModels: CatalogModel[] = [
-      { modelId: 'sonnet', upstreamModelId: 'claude-sonnet-4-20250514', displayName: 'Sonnet 4.6' },
-      { modelId: 'opus', upstreamModelId: 'claude-opus-4-20250514', displayName: 'Opus 4.6' },
-      { modelId: 'haiku', upstreamModelId: 'claude-haiku-4-5-20251001', displayName: 'Haiku 4.5' },
-    ];
-
-    // Resolve upstream model from the alias table
-    const catalogEntry = model ? envModels.find(m => m.modelId === model) : undefined;
-
+    const requestedModel = opts.model || opts.sessionModel || undefined;
     return {
       provider: undefined,
       protocol: 'anthropic',
       authStyle: 'api_key',
-      model,
-      upstreamModel: catalogEntry?.upstreamModelId || model,
-      modelDisplayName: catalogEntry?.displayName,
+      model: requestedModel,
+      upstreamModel: requestedModel,
+      modelDisplayName: undefined,
       headers: {},
       envOverrides: {},
       roleModels: {},
-      hasCredentials: envHasCredentials,
-      availableModels: envModels,
+      hasCredentials: false,
+      availableModels: [],
       settingSources: ['user', 'project', 'local'],
     };
   }
@@ -534,9 +491,6 @@ function buildResolution(
       availableModels = [...dbCatalog, ...availableModels.filter(m => !dbIds.has(m.modelId))];
     }
   } catch { /* provider_models table may not exist in old DBs */ }
-
-  // Read per-provider options
-  const providerOpts = getProviderOptions(provider.id);
 
   // Read global default model — only use it if it belongs to THIS provider
   const globalDefaultModel = getSetting('global_default_model') || undefined;
@@ -583,7 +537,14 @@ function buildResolution(
   }
 
   // Has credentials?
-  const hasCredentials = !!(provider.api_key) || authStyle === 'env_only';
+  let hasCredentials = !!(provider.api_key) || authStyle === 'env_only';
+  if (protocol === 'claude-code') {
+    hasCredentials = !!(
+      process.env.ANTHROPIC_API_KEY ||
+      process.env.ANTHROPIC_AUTH_TOKEN ||
+      getSetting('anthropic_auth_token')
+    );
+  }
 
   // Settings sources — always include 'user' so SDK can load skills from
   // ~/.claude/skills/. Env override conflicts are handled by envOverrides.

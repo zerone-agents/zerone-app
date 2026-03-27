@@ -69,7 +69,7 @@ export async function processCheckin(
       sessionProviderId: session?.provider_id || undefined,
       sessionModel: session?.model || undefined,
     });
-    const providerId = resolved.provider?.id || 'env';
+    const providerId = resolved.provider?.id || '';
     const model = resolved.upstreamModel || resolved.model || getSetting('default_model') || 'claude-sonnet-4-20250514';
 
     const dailyMemoryPrompt = `You maintain daily memory entries for an AI assistant. Given the user's daily check-in answers, generate a daily memory entry for ${today}.

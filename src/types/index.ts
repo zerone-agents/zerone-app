@@ -234,7 +234,7 @@ export interface ApiProvider {
 }
 
 export interface ProviderModelGroup {
-  provider_id: string;       // provider DB id, or 'env' for environment variables
+  provider_id: string;
   provider_name: string;
   provider_type: string;
   /** True if this provider only supports Claude Code SDK wire protocol, not standard Messages API */
@@ -948,7 +948,7 @@ export interface ClaudeStreamOptions {
   imageAgentMode?: boolean;
   toolTimeoutSeconds?: number;
   provider?: ApiProvider;
-  /** Explicit provider ID (e.g. 'env') — passed to resolveForClaudeCode */
+  /** Explicit provider ID — passed to resolveForClaudeCode */
   providerId?: string;
   /** Session's stored provider ID — passed to resolveForClaudeCode */
   sessionProviderId?: string;

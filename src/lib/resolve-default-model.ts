@@ -10,7 +10,7 @@ interface ModelGroup {
 
 export async function resolveDefaultModel(): Promise<ResolvedModel> {
   const fallback: ResolvedModel = {
-    model: localStorage.getItem('yione:last-model') || 'sonnet',
+    model: localStorage.getItem('yione:last-model') || '',
     provider_id: localStorage.getItem('yione:last-provider-id') || '',
   };
 

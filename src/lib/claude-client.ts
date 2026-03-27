@@ -839,7 +839,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
 
         // Defer capability capture until first assistant response to avoid
         // competing with first-token latency. Skip entirely if cache is fresh.
-        const capProviderId = resolved.provider?.api_key ? resolved.provider.id || 'custom' : 'env';
+        const capProviderId = resolved.provider?.id || '';
         let capturePending = !isCacheFresh(capProviderId);
 
         let tokenUsage: TokenUsage | null = null;

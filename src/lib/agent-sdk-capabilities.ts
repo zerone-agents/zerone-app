@@ -68,7 +68,7 @@ function getOrCreateCache(providerId: string): ProviderCapabilityCache {
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 /** Check if the capability cache for a provider is still fresh (within TTL). */
-export function isCacheFresh(providerId: string = 'env'): boolean {
+export function isCacheFresh(providerId: string = ''): boolean {
   const cache = getCacheMap().get(providerId);
   return !!cache && cache.capturedAt > 0 && (Date.now() - cache.capturedAt) < CACHE_TTL_MS;
 }
@@ -102,7 +102,7 @@ function isRealQuery(conversation: unknown): conversation is Query {
 export async function captureCapabilities(
   sessionId: string,
   conversation: unknown,
-  providerId: string = 'env',
+  providerId: string = '',
 ): Promise<void> {
   if (!isRealQuery(conversation)) {
     console.log('[capabilities] Skipping capture — not a real Query instance');
@@ -145,23 +145,23 @@ export async function captureCapabilities(
 // Read cached data (scoped by provider)
 // ==========================================
 
-export function getCachedModels(providerId: string = 'env'): ModelInfo[] {
+export function getCachedModels(providerId: string = ''): ModelInfo[] {
   return getOrCreateCache(providerId).models;
 }
 
-export function getCachedCommands(providerId: string = 'env'): SlashCommand[] {
+export function getCachedCommands(providerId: string = ''): SlashCommand[] {
   return getOrCreateCache(providerId).commands;
 }
 
-export function getCachedAccountInfo(providerId: string = 'env'): AccountInfo | null {
+export function getCachedAccountInfo(providerId: string = ''): AccountInfo | null {
   return getOrCreateCache(providerId).account;
 }
 
-export function getCachedMcpStatus(providerId: string = 'env'): McpServerStatus[] {
+export function getCachedMcpStatus(providerId: string = ''): McpServerStatus[] {
   return getOrCreateCache(providerId).mcpStatus;
 }
 
-export function getCachedPlugins(providerId: string = 'env'): Array<{ name: string; path: string }> {
+export function getCachedPlugins(providerId: string = ''): Array<{ name: string; path: string }> {
   return getOrCreateCache(providerId).loadedPlugins;
 }
 
@@ -170,7 +170,7 @@ export function setCachedPlugins(providerId: string, plugins: Array<{ name: stri
   cache.loadedPlugins = plugins;
 }
 
-export function getCapabilityCacheAge(providerId: string = 'env'): number {
+export function getCapabilityCacheAge(providerId: string = ''): number {
   const { capturedAt } = getOrCreateCache(providerId);
   return capturedAt === 0 ? Infinity : Date.now() - capturedAt;
 }
@@ -183,7 +183,7 @@ export function getCapabilityCacheAge(providerId: string = 'env'): number {
  * Refresh MCP server status from an active Query instance.
  * Falls back to cached data if the session has no active conversation.
  */
-export async function refreshMcpStatus(sessionId: string, providerId: string = 'env'): Promise<McpServerStatus[]> {
+export async function refreshMcpStatus(sessionId: string, providerId: string = ''): Promise<McpServerStatus[]> {
   const conversation = getConversation(sessionId);
   if (!isRealQuery(conversation)) {
     return getOrCreateCache(providerId).mcpStatus;

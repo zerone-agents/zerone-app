@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getProvider, updateProvider, deleteProvider, getDefaultProviderId, setDefaultProviderId, getAllProviders } from '@/lib/db';
+import { getProvider, updateProvider, deleteProvider, getDefaultProviderId, setDefaultProviderId, getAllProviders, getSetting, setSetting } from '@/lib/db';
 import type { ProviderResponse, ErrorResponse, UpdateProviderRequest, ApiProvider } from '@/types';
 
 interface RouteContext {
@@ -93,6 +93,21 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
       } else {
         setDefaultProviderId('');
       }
+    }
+
+    // Also clear global_default_model / global_default_model_provider
+    // if they reference the deleted provider.
+    const globalProvider = getSetting('global_default_model_provider');
+    if (globalProvider === id) {
+      setSetting('global_default_model', '');
+      setSetting('global_default_model_provider', '');
+    }
+
+    // Clean up legacy settings so migrateDb() won't re-create a "Default" provider
+    // when api_providers becomes empty.
+    if (getAllProviders().length === 0) {
+      setSetting('anthropic_auth_token', '');
+      setSetting('anthropic_base_url', '');
     }
 
     return NextResponse.json({ success: true });

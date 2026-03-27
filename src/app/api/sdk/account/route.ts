@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
   try {
-    const providerId = request.nextUrl.searchParams.get('providerId') || 'env';
+    const providerId = request.nextUrl.searchParams.get('providerId') || '';
     const account = getCachedAccountInfo(providerId);
     const cacheAge = getCapabilityCacheAge(providerId);
     const cachedAt = cacheAge === Infinity ? 0 : Date.now() - cacheAge;

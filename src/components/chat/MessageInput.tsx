@@ -379,7 +379,7 @@ export function MessageInput({
     onEffortChange?.(v);
   }, [onEffortChange]);
 
-  const currentModelValue = modelName || 'sonnet';
+  const currentModelValue = modelName || '';
   const chatStatus: ChatStatus = isStreaming ? 'streaming' : 'ready';
 
   return (

@@ -68,7 +68,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [chatListOpenRaw, setChatListOpenRaw] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
-  const [setupInitialCard, setSetupInitialCard] = useState<'claude' | 'provider' | 'project' | undefined>();
 
   // Check if setup is needed
   useEffect(() => {
@@ -84,9 +83,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Listen for open-setup-center events
   useEffect(() => {
-    const handler = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      setSetupInitialCard(detail?.initialCard);
+    const handler = () => {
       setSetupOpen(true);
     };
     window.addEventListener('open-setup-center', handler);
@@ -439,7 +436,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {setupOpen && (
           <SetupCenter
             onClose={() => setSetupOpen(false)}
-            initialCard={setupInitialCard}
           />
         )}
       </TooltipProvider>

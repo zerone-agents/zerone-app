@@ -60,8 +60,8 @@ export async function POST(request: NextRequest) {
       sessionProviderId: session?.provider_id || undefined,
       sessionModel: session?.model || undefined,
     });
-    // Preserve 'env' semantics (see onboarding route for rationale)
-    const providerId = resolved.provider?.id || 'env';
+    // Use resolved provider ID
+    const providerId = resolved.provider?.id || '';
     const modelId = resolved.upstreamModel || resolved.model || session?.model || 'claude-sonnet-4-20250514';
 
     // Read document content

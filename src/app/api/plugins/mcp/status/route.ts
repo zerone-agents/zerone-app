@@ -13,10 +13,12 @@ export async function GET(request: NextRequest) {
 
     if (!providerId && sessionId) {
       const session = getSession(sessionId);
-      providerId = session?.provider_id || 'env';
+      providerId = session?.provider_id || '';
     }
 
-    providerId = providerId || 'env';
+    if (!providerId) {
+      return NextResponse.json({ servers: [], cached_at: null });
+    }
 
     let servers;
     if (sessionId) {

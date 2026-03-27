@@ -130,7 +130,6 @@ export function CliToolBatchDescribeDialog({
 
       try {
         // Always pass providerId so the server uses exactly what the user selected.
-        // 'env' is a valid providerId that resolveProvider understands.
         const body: Record<string, string> = {
           providerId: selectedProviderId,
         };

@@ -63,11 +63,25 @@ export interface QuickPreset {
   extra_env: string;
   // Which fields user must fill
   fields: ("name" | "api_key" | "base_url" | "extra_env" | "model_names" | "model_mapping")[];
-  // Category: 'chat' (default) or 'media'
-  category?: "chat" | "media";
+  // Category: 'chat' (default), 'media', or 'local'
+  category?: "chat" | "media" | "local";
 }
 
 export const QUICK_PRESETS: QuickPreset[] = [
+  // ── Claude Code (local SDK) ──
+  {
+    key: "claude-code",
+    name: "Claude Code",
+    description: "Use Claude Code SDK with environment credentials",
+    descriptionZh: "通过 Claude Code SDK，使用环境变量中的凭证",
+    icon: <Anthropic size={18} />,
+    provider_type: "claude-code",
+    protocol: "claude-code",
+    base_url: "",
+    extra_env: "{}",
+    fields: [],
+    category: "local",
+  },
   // ── Custom endpoints ──
   {
     key: "custom-openai",
@@ -306,6 +320,10 @@ export function getGeminiImageModel(provider: ApiProvider): string {
 // ---------------------------------------------------------------------------
 
 export function findMatchingPreset(provider: ApiProvider): QuickPreset | undefined {
+  // claude-code type → exact match
+  if (provider.provider_type === "claude-code" || provider.protocol === "claude-code") {
+    return QUICK_PRESETS.find(p => p.key === "claude-code");
+  }
   // Exact base_url match (most specific)
   if (provider.base_url) {
     const match = QUICK_PRESETS.find(p => p.base_url && p.base_url === provider.base_url);
