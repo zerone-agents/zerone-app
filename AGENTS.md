@@ -10,6 +10,7 @@ Yi-One — Codex 的桌面 GUI 客户端，基于 Electron + Next.js。
 npm run dev          # 启动开发服务器 (http://localhost:3000)
 npm run build        # 生产构建
 npm run lint         # ESLint 检查
+npm run lint:colors  # 检查业务组件中的裸状态色（green/red/yellow/blue-{400-700}）
 npm run typecheck    # TypeScript 类型检查
 
 # 测试命令
@@ -19,7 +20,7 @@ npm run test:smoke              # 冒烟测试 (~15s, 需要 dev server)
 npm run test:e2e                # 完整 E2E (~60s+, 需要 dev server)
 npm run test:visual             # 视觉回归测试
 
-# 运行单个单元测试
+# 运行单个单元测试（使用 node:test）
 npx tsx --test src/__tests__/unit/provider-resolver.test.ts
 
 # 运行单个 E2E 测试
@@ -43,24 +44,18 @@ npm run electron:pack           # 打包 Electron 应用
 - 修改组件、样式、布局后，必须通过 chrome-devtools MCP 实际验证效果
 - 验证流程：`npm run dev` 启动应用 → 用 CDP 打开 `http://localhost:3000` 对应页面 → 截图确认渲染正确 → 检查 console 无报错
 - 涉及交互的改动（按钮、表单、导航）需通过 CDP 模拟点击/输入并截图验证
-- 修改响应式布局时，用 CDP 的 device emulation 分别验证桌面和移动端视口
 
 **新增功能前必须详尽调研：**
 - 新增功能前必须充分调研相关技术方案、API 兼容性、社区最佳实践
 - 涉及 Electron API 需确认目标版本支持情况
 - 涉及第三方库需确认与现有依赖的兼容性
 - 涉及 Codex SDK 需确认 SDK 实际支持的功能和调用方式
-- 对不确定的技术点先做 POC 验证，不要直接在主代码中试错
 
 **Worktree 隔离规则：**
 - 如果任务设置了 Worktree，所有代码改动只能在该 Worktree 内进行
 - 严格禁止跨 Worktree 提交（不得在主目录提交 Worktree 的改动，反之亦然）
 - 严格禁止 `git push`，除非用户主动提出
-- 启动测试服务（`npm run dev` 等）只从当前 Worktree 启动，不得在其他目录启动
-- 合并回主分支必须由用户主动发起，不得自动合并
-- **端口隔离**：Worktree 启动 dev server 时使用非默认端口（如 `PORT=3001`），避免与主目录冲突
-- **禁止跨目录编辑**：属于 Worktree 任务范围的文件，只在该 Worktree 内编辑，不得在主目录修改
-- **合并前检查 untracked 文件**：合并回主分支前先 `git status` 确认无调试残留、临时文件等
+- **端口隔离**：Worktree 启动 dev server 时使用非默认端口（如 `PORT=3001`）
 
 **Commit 信息规范：**
 - 标题行使用 conventional commits 格式（feat/fix/refactor/chore 等）
@@ -71,17 +66,19 @@ npm run electron:pack           # 打包 Electron 应用
 
 **Import 顺序：**
 ```typescript
-// 1. React 和框架
+// 1. 'use client' 指令（如需要）
+'use client';
+// 2. React 和框架
 import { useRef, useEffect } from 'react';
-// 2. 第三方库
+// 3. 第三方库
 import { useStickToBottomContext } from 'use-stick-to-bottom';
-// 3. 内部组件（按路径深度排序）
+// 4. 内部组件（按路径深度排序）
 import { Button } from '@/components/ui/button';
 import { Conversation } from '@/components/ai-elements/conversation';
-// 4. 内部 lib/hooks
+// 5. 内部 lib/hooks
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
-// 5. 类型（从 @/types 导入）
+// 6. 类型（从 @/types 导入）
 import type { Message } from '@/types';
 ```
 
@@ -102,9 +99,19 @@ import type { Message } from '@/types';
 
 **样式规范：**
 - 使用 Tailwind CSS + `cn()` 工具函数合并类名
-- 业务组件禁止使用 Lucide 图标，使用 `@phosphor-icons/react`
-- 业务组件禁止使用原生 HTML 控件（button/input/select/textarea），使用 `@/components/ui/*`
+- 使用语义化状态色 token：`--status-success/warning/error/info-*`，避免裸色
+- 业务组件禁止使用 Lucide 图标，使用 `@/components/ui/icon` 入口
+- 业务组件禁止使用原生 HTML 控件，使用 `@/components/ui/*`
 - 组件文件不超过 500 行（`ui/` 和 `ai-elements/` 豁免）
+- 需要裸色时添加 `// lint-allow-raw-color` 注释
+
+**组件分层：**
+```
+src/components/ui/          → 纯 primitives（Button, Input, Select…）
+src/components/patterns/    → 复用展示模式（零副作用，禁止导入 @/hooks/* 和 @/lib/*）
+src/components/{feature}/   → 组合 hooks + patterns + 业务状态
+src/app/                    → 页面装配
+```
 
 **错误处理：**
 - API 路由必须有 try-catch 并返回适当的错误响应
@@ -117,6 +124,11 @@ import type { Message } from '@/types';
 - `src/hooks/` — React Hooks
 - `src/components/ui/` — Radix 基础组件
 - `src/components/patterns/` — 纯展示组件（零副作用）
+
+**单元测试：**
+- 使用 `node:test` + `node:assert/strict`（不使用 Jest）
+- 测试文件放 `src/__tests__/unit/*.test.ts`
+- 导入路径使用相对路径：`import { foo } from '../../lib/foo'`
 
 ## 改动自查
 
@@ -138,27 +150,17 @@ import type { Message } from '@/types';
 
 ## 发版
 
-**发版流程：** 更新 package.json version → `npm install` 同步 lock → 提交推送 → `git tag v{版本号} && git push origin v{版本号}` → CI 自动构建发布。不要手动创建 GitHub Release。
+**发版流程：** 更新 package.json version → `npm install` 同步 lock → 提交推送 → `git tag v{版本号} && git push origin v{版本号}` → CI 自动构建发布。
 
-**发版纪律：** 禁止自动发版。`git push` + `git tag` 必须等用户明确指示后才执行。commit 可以正常进行。
+**发版纪律：** 禁止自动发版。`git push` + `git tag` 必须等用户明确指示后才执行。
 
-**Release Notes 格式：** 标题 `Yi-One v{版本号}`，正文包含：更新内容、Downloads、Installation、Requirements、Changelog。
-
-**构建：** macOS 产出 DMG（arm64 + x64），Windows 产出 NSIS 安装包。`scripts/after-pack.js` 重编译 better-sqlite3 为 Electron ABI。构建前清理 `rm -rf release/ .next/`。
-
-## 执行计划
-
-**中大型功能（跨 3+ 模块、涉及 schema 变更、需分阶段交付）必须先写执行计划再开工。**
-- 活跃计划放 `docs/exec-plans/active/`，完成后移至 `completed/`
-- 纯调研/可行性分析放 `docs/research/`
-- 发现技术债务时记录到 `docs/exec-plans/tech-debt-tracker.md`
-- 模板和规范见 `docs/exec-plans/README.md`
+**构建：** macOS 产出 DMG（arm64 + x64），Windows 产出 NSIS 安装包。构建前清理 `rm -rf release/ .next/`。
 
 ## 文档
 
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — 项目架构、目录结构、数据流、新功能触及点
-- `docs/exec-plans/` — 执行计划（进度状态 + 决策日志 + 技术债务）
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — 项目架构、目录结构、数据流
 - `docs/handover/` — 交接文档（架构、数据流、设计决策）
-- `docs/research/` — 调研文档（技术方案、可行性分析）
+- `docs/exec-plans/` — 执行计划（`active/` 进行中、`completed/` 已完成）
+- `docs/research/` — 调研文档
 
 **检索前先读对应目录的 README.md；增删文件后更新索引。**
