@@ -7,6 +7,11 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
   Folder,
@@ -20,6 +25,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -172,7 +178,7 @@ export const FileTreeFolder = ({
                   <Folder size={16} className="text-muted-foreground" />
                 )}
               </FileTreeIcon>
-              <FileTreeName>{name}</FileTreeName>
+              <FileTreeName title={name}>{name}</FileTreeName>
             </div>
           </CollapsibleTrigger>
           <CollapsibleContent>
@@ -253,7 +259,7 @@ export const FileTreeFile = ({
             <FileTreeIcon>
               {icon ?? <File size={16} className="text-muted-foreground" />}
             </FileTreeIcon>
-            <FileTreeName>{name}</FileTreeName>
+            <FileTreeName title={name}>{name}</FileTreeName>
             {onAdd && (
               <button
                 type="button"
@@ -283,17 +289,56 @@ export const FileTreeIcon = ({
   </span>
 );
 
-export type FileTreeNameProps = HTMLAttributes<HTMLSpanElement>;
+export type FileTreeNameProps = HTMLAttributes<HTMLSpanElement> & {
+  title?: string;
+};
 
 export const FileTreeName = ({
   className,
   children,
+  title: titleProp,
   ...props
-}: FileTreeNameProps) => (
-  <span className={cn("truncate", className)} {...props}>
-    {children}
-  </span>
-);
+}: FileTreeNameProps) => {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [isTruncated, setIsTruncated] = useState(false);
+
+  const handleMouseEnter = () => {
+    if (ref.current) {
+      setIsTruncated(ref.current.scrollWidth > ref.current.clientWidth);
+    }
+  };
+
+  const handleMouseLeave = () => {
+    setIsTruncated(false);
+  };
+
+  const title = titleProp ?? (typeof children === "string" ? children : undefined);
+
+  const content = (
+    <span
+      ref={ref}
+      className={cn("truncate", className)}
+      onMouseEnter={handleMouseEnter}
+      onMouseLeave={handleMouseLeave}
+      {...props}
+    >
+      {children}
+    </span>
+  );
+
+  if (isTruncated && title) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>{content}</TooltipTrigger>
+        <TooltipContent side="bottom" className="max-w-xs">
+          {title}
+        </TooltipContent>
+      </Tooltip>
+    );
+  }
+
+  return content;
+};
 
 export type FileTreeActionsProps = HTMLAttributes<HTMLDivElement>;
 
