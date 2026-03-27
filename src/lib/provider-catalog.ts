@@ -15,6 +15,7 @@
  * This determines which SDK client to instantiate and which env vars to set.
  */
 export type Protocol =
+  | 'claude-code'         // Claude Code SDK subprocess (credentials from env vars)
   | 'anthropic'           // Native Anthropic API (official + third-party compatible)
   | 'openai-compatible'   // OpenAI-compatible REST API
   | 'openrouter'          // OpenRouter (OpenAI-compatible with extra headers)
@@ -97,8 +98,8 @@ export interface VendorPreset {
   defaultRoleModels?: RoleModels;
   /** Which fields the quick-connect form shows */
   fields: ('name' | 'api_key' | 'base_url' | 'env_overrides' | 'model_names')[];
-  /** Category: chat (default) or media */
-  category?: 'chat' | 'media';
+  /** Category: chat (default), media, or local */
+  category?: 'chat' | 'media' | 'local';
   /** Icon key for UI */
   iconKey: string;
   /**
@@ -122,6 +123,23 @@ const ANTHROPIC_DEFAULT_MODELS: CatalogModel[] = [
 // ── Vendor presets ──────────────────────────────────────────────
 
 export const VENDOR_PRESETS: VendorPreset[] = [
+  // ── Claude Code (local SDK) ──
+  {
+    key: 'claude-code',
+    name: 'Claude Code',
+    description: 'Use Claude Code SDK subprocess with environment credentials',
+    descriptionZh: '通过 Claude Code SDK 子进程，使用环境变量中的凭证',
+    protocol: 'claude-code',
+    authStyle: 'env_only',
+    baseUrl: '',
+    defaultEnvOverrides: {},
+    defaultModels: ANTHROPIC_DEFAULT_MODELS,
+    fields: [],
+    category: 'local',
+    iconKey: 'anthropic',
+    sdkProxyOnly: true,
+  },
+
   // ── Official Anthropic ──
   {
     key: 'anthropic-official',

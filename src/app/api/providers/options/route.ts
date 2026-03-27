@@ -7,7 +7,7 @@ import type { ProviderOptions } from '@/types';
  * Returns per-provider options (thinking_mode, context_1m).
  */
 export async function GET(request: NextRequest) {
-  const providerId = request.nextUrl.searchParams.get('providerId') || 'env';
+  const providerId = request.nextUrl.searchParams.get('providerId') || '';
   const options = getProviderOptions(providerId);
   return NextResponse.json({ options });
 }
@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
-    const { providerId = 'env', options } = body as { providerId?: string; options: ProviderOptions };
+    const { providerId = '', options } = body as { providerId?: string; options: ProviderOptions };
 
     if (!options || typeof options !== 'object') {
       return NextResponse.json({ error: 'Invalid options' }, { status: 400 });

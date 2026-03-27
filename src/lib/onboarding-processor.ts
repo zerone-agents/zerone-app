@@ -73,7 +73,7 @@ export async function processOnboarding(
       sessionProviderId: session?.provider_id || undefined,
       sessionModel: session?.model || undefined,
     });
-    const providerId = resolved.provider?.id || 'env';
+    const providerId = resolved.provider?.id || '';
     const model = resolved.upstreamModel || resolved.model || getSetting('default_model') || 'claude-sonnet-4-20250514';
 
     const soulPrompt = `Based on the following user onboarding answers, generate a concise "soul.md" file that defines an AI assistant's personality, communication style, and behavioral rules. Write in second person ("You are..."). Keep it under 2000 characters. Use markdown headers and bullet points.\n\n${qaText}`;

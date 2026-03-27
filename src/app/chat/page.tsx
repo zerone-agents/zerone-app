@@ -80,8 +80,12 @@ export default function NewChatPage() {
 
   // Fetch provider-specific options (with abort to prevent stale responses on fast switch)
   useEffect(() => {
-    const pid = currentProviderId || 'env';
+    const pid = currentProviderId;
     const controller = new AbortController();
+    if (!pid) {
+      setModelReady(true);
+      return () => controller.abort();
+    }
     fetch(`/api/providers/options?providerId=${encodeURIComponent(pid)}`, { signal: controller.signal })
       .then(r => r.ok ? r.json() : null)
       .then(data => {

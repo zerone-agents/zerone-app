@@ -628,7 +628,7 @@ function migrateDb(db: Database.Database): void {
   if (providerCount.count === 0) {
     const tokenRow = db.prepare("SELECT value FROM settings WHERE key = 'anthropic_auth_token'").get() as { value: string } | undefined;
     const baseUrlRow = db.prepare("SELECT value FROM settings WHERE key = 'anthropic_base_url'").get() as { value: string } | undefined;
-    if (tokenRow || baseUrlRow) {
+    if (tokenRow?.value || baseUrlRow?.value) {
       const id = crypto.randomBytes(16).toString('hex');
       const now = new Date().toISOString().replace('T', ' ').split('.')[0];
       db.prepare(
@@ -1213,7 +1213,8 @@ export function deleteProvider(id: string): boolean {
 // ── Provider Options ────────────────────────────────────────────
 
 /**
- * Get options for a provider. For 'env' provider, reads from settings table.
+ * Get options for a provider.
+ * For __global__, reads global default model settings.
  * For DB providers, reads from options_json column.
  */
 export function getProviderOptions(providerId: string): import('@/types').ProviderOptions {
@@ -1225,14 +1226,6 @@ export function getProviderOptions(providerId: string): import('@/types').Provid
       ...(defaultModelProvider ? { default_model_provider: defaultModelProvider } : {}),
     };
   }
-  if (providerId === 'env') {
-    const thinkingMode = getSetting('thinking_mode') || 'adaptive';
-    const context1m = getSetting('context_1m') === 'true';
-    return {
-      thinking_mode: thinkingMode as 'adaptive' | 'enabled' | 'disabled',
-      context_1m: context1m,
-    };
-  }
   const provider = getProvider(providerId);
   if (!provider) return {};
   try {
@@ -1241,22 +1234,17 @@ export function getProviderOptions(providerId: string): import('@/types').Provid
 }
 
 /**
- * Set options for a provider. For 'env' provider, writes to settings table.
+ * Set options for a provider.
+ * For __global__, writes global default model settings.
  * For DB providers, writes to options_json column.
  */
 export function setProviderOptions(providerId: string, options: import('@/types').ProviderOptions): void {
   if (providerId === '__global__') {
     if (options.default_model !== undefined) setSetting('global_default_model', options.default_model);
     if (options.default_model_provider !== undefined) setSetting('global_default_model_provider', options.default_model_provider);
-    // Sync legacy default_provider_id so backend consumers (doctor, repair, etc.) stay consistent
     if ((options as Record<string, unknown>).legacy_default_provider_id !== undefined) {
       setSetting('default_provider_id', (options as Record<string, unknown>).legacy_default_provider_id as string);
     }
-    return;
-  }
-  if (providerId === 'env') {
-    if (options.thinking_mode !== undefined) setSetting('thinking_mode', options.thinking_mode);
-    if (options.context_1m !== undefined) setSetting('context_1m', options.context_1m ? 'true' : '');
     return;
   }
   const db = getDb();

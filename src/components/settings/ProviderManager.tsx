@@ -29,7 +29,6 @@ import {
 import type { ApiProvider, ProviderModelGroup } from "@/types";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
-import Anthropic from "@lobehub/icons/es/Anthropic";
 import { ProviderOptionsSection } from "./ProviderOptionsSection";
 import {
   Select,
@@ -339,29 +338,6 @@ export function ProviderManager() {
         <div className="rounded-lg border border-border/50 p-4 space-y-2">
           <h3 className="text-sm font-medium mb-1">{t('provider.connectedProviders')}</h3>
 
-          {/* Claude Code default config */}
-          <div className="border-b border-border/30 pb-2">
-            <div className="flex items-center gap-3 py-2.5 px-1">
-              <div className="shrink-0 w-[22px] flex justify-center">
-                <Anthropic size={18} />
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium">Claude Code</span>
-                  {Object.keys(envDetected).length > 0 && (
-                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-status-success-foreground border-status-success-border">
-                      ENV
-                    </Badge>
-                  )}
-                </div>
-              </div>
-            </div>
-            <p className="text-[11px] text-muted-foreground ml-[34px] leading-relaxed">
-              {t('provider.ccSwitchHint')}
-            </p>
-            <ProviderOptionsSection providerId="env" showThinkingOptions />
-          </div>
-
           {/* Connected provider list */}
           {sorted.length > 0 ? (
             sorted.map((provider) => (
@@ -376,10 +352,17 @@ export function ProviderManager() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium truncate">{provider.name}</span>
+                      {provider.protocol === 'claude-code' && Object.keys(envDetected).length > 0 && (
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-status-success-foreground border-status-success-border">
+                          ENV
+                        </Badge>
+                      )}
                       <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
                         {provider.api_key
                           ? (provider.extra_env?.includes("ANTHROPIC_AUTH_TOKEN") ? "Auth Token" : "API Key")
-                          : t('provider.configured')}
+                          : provider.protocol === 'claude-code'
+                            ? (Object.keys(envDetected).length > 0 ? 'ENV' : t('provider.configured'))
+                            : t('provider.configured')}
                       </Badge>
                     </div>
                   </div>
@@ -402,8 +385,8 @@ export function ProviderManager() {
                     </Button>
                   </div>
                 </div>
-                {/* Provider options — thinking/1M for Anthropic-official only */}
-                {provider.provider_type !== 'gemini-image' && provider.base_url === 'https://api.anthropic.com' && (
+                {/* Provider options — thinking/1M for Anthropic-official and Claude Code */}
+                {provider.provider_type !== 'gemini-image' && (provider.base_url === 'https://api.anthropic.com' || provider.protocol === 'claude-code') && (
                   <ProviderOptionsSection
                     providerId={provider.id}
                     showThinkingOptions
@@ -436,11 +419,9 @@ export function ProviderManager() {
               </div>
             ))
           ) : (
-            Object.keys(envDetected).length === 0 && (
-              <p className="text-xs text-muted-foreground py-4 text-center">
-                {t('provider.noConnected')}
-              </p>
-            )
+            <p className="text-xs text-muted-foreground py-4 text-center">
+              {t('provider.noConnected')}
+            </p>
           )}
         </div>
       )}
@@ -453,12 +434,41 @@ export function ProviderManager() {
             {t('provider.addProviderDesc')}
           </p>
 
+          {/* Local Providers */}
+          <div className="mb-1">
+            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+              {t('provider.localProviders')}
+            </h4>
+            {QUICK_PRESETS.filter((p) => p.category === "local").map((preset) => (
+              <div
+                key={preset.key}
+                className="flex items-center gap-3 py-2.5 px-1 border-b border-border/30 last:border-b-0"
+              >
+                <div className="shrink-0 w-[22px] flex justify-center">{preset.icon}</div>
+                <div className="flex-1 min-w-0">
+                  <span className="text-sm font-medium">{preset.name}</span>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {isZh ? preset.descriptionZh : preset.description}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  className="shrink-0 gap-1"
+                  onClick={() => handleOpenPresetDialog(preset)}
+                >
+                  + {t('provider.connect')}
+                </Button>
+              </div>
+            ))}
+          </div>
+
           {/* Chat Providers */}
           <div className="mb-1">
             <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
               {t('provider.chatProviders')}
             </h4>
-            {QUICK_PRESETS.filter((p) => p.category !== "media").map((preset) => (
+            {QUICK_PRESETS.filter((p) => p.category !== "media" && p.category !== "local").map((preset) => (
               <div
                 key={preset.key}
                 className="flex items-center gap-3 py-2.5 px-1 border-b border-border/30 last:border-b-0"

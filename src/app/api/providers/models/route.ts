@@ -1,16 +1,9 @@
 import { NextResponse } from 'next/server';
-import { getAllProviders, getDefaultProviderId, setDefaultProviderId, getProvider, getModelsForProvider, getSetting } from '@/lib/db';
+import { getAllProviders, getDefaultProviderId, setDefaultProviderId, getProvider, getModelsForProvider, getSetting, setSetting } from '@/lib/db';
 import { getContextWindow } from '@/lib/model-context';
 import { getDefaultModelsForProvider, inferProtocolFromLegacy, findPresetForLegacy } from '@/lib/provider-catalog';
 import type { Protocol } from '@/lib/provider-catalog';
 import type { ErrorResponse, ProviderModelGroup } from '@/types';
-
-// Default Claude model options (for the built-in 'env' provider)
-const DEFAULT_MODELS = [
-  { value: 'sonnet', label: 'Sonnet 4.6' },
-  { value: 'opus', label: 'Opus 4.6' },
-  { value: 'haiku', label: 'Haiku 4.5' },
-];
 
 interface ModelEntry {
   value: string;
@@ -44,59 +37,52 @@ export async function GET() {
     const providers = getAllProviders();
     const groups: ProviderModelGroup[] = [];
 
-    // Always show the built-in Claude Code provider group.
-    // Mark it as sdkProxyOnly if no direct API credentials exist — in that case
-    // the env provider only works through the Claude Code SDK subprocess, not the
-    // Vercel AI SDK text generation path used by features like AI Describe.
-    const envHasDirectCredentials = !!(
-      process.env.ANTHROPIC_API_KEY ||
-      process.env.ANTHROPIC_AUTH_TOKEN ||
-      getSetting('anthropic_auth_token')
-    );
-    groups.push({
-      provider_id: 'env',
-      provider_name: 'Claude Code',
-      provider_type: 'anthropic',
-      ...(!envHasDirectCredentials ? { sdkProxyOnly: true } : {}),
-      models: DEFAULT_MODELS.map(m => {
-        const cw = getContextWindow(m.value);
-        return cw != null ? { ...m, contextWindow: cw } : m;
-      }),
-    });
-
-    // If SDK has discovered models, use them for the env group
-    try {
-      const { getCachedModels } = await import('@/lib/agent-sdk-capabilities');
-      const sdkModels = getCachedModels('env');
-      if (sdkModels.length > 0) {
-        groups[0].models = sdkModels.map(m => {
-          const cw = getContextWindow(m.value);
-          return {
-            value: m.value,
-            label: m.displayName,
-            description: m.description,
-            supportsEffort: m.supportsEffort,
-            supportedEffortLevels: m.supportedEffortLevels,
-            supportsAdaptiveThinking: m.supportsAdaptiveThinking,
-            ...(cw != null ? { contextWindow: cw } : {}),
-          };
-        });
-      }
-    } catch {
-      // SDK capabilities not available, keep defaults
-    }
-
     // Build a group for each configured provider
     for (const provider of providers) {
-      // Determine protocol — use new field if present, otherwise infer from legacy
       const protocol: Protocol = (provider.protocol as Protocol) ||
         inferProtocolFromLegacy(provider.provider_type, provider.base_url);
 
-      // Skip media-only providers in chat model selector
       if (MEDIA_PROTOCOLS.has(protocol) || MEDIA_PROVIDER_TYPES.has(provider.provider_type)) continue;
 
-      // Get models: DB provider_models first, then catalog defaults, then env fallback
       let rawModels: ModelEntry[];
+
+      // claude-code providers use built-in alias models (sonnet/opus/haiku)
+      if (protocol === 'claude-code') {
+        rawModels = [
+          { value: 'sonnet', label: 'Sonnet 4.6' },
+          { value: 'opus', label: 'Opus 4.6' },
+          { value: 'haiku', label: 'Haiku 4.5' },
+        ];
+        // If SDK has discovered models, prefer them
+        try {
+          const { getCachedModels } = await import('@/lib/agent-sdk-capabilities');
+          const sdkModels = getCachedModels(provider.id);
+          if (sdkModels.length > 0) {
+            rawModels = sdkModels.map(m => ({
+              value: m.value,
+              label: m.displayName,
+              description: m.description,
+              supportsEffort: m.supportsEffort,
+              supportedEffortLevels: m.supportedEffortLevels,
+              supportsAdaptiveThinking: m.supportsAdaptiveThinking,
+            }));
+          }
+        } catch { /* SDK capabilities not available */ }
+
+        groups.push({
+          provider_id: provider.id,
+          provider_name: provider.name,
+          provider_type: provider.provider_type,
+          sdkProxyOnly: true,
+          models: deduplicateModels(rawModels).map(m => {
+            const cw = getContextWindow(m.value);
+            return { ...m, ...(cw != null ? { contextWindow: cw } : {}) };
+          }),
+        });
+        continue;
+      }
+
+      // Get models: DB provider_models first, then catalog defaults
 
       // 1) Check DB provider_models table
       let dbModels: { value: string; label: string; upstreamModelId?: string; capabilities?: Record<string, unknown> }[] = [];
@@ -194,9 +180,16 @@ export async function GET() {
     let defaultProviderId = getDefaultProviderId();
     if (defaultProviderId && !getProvider(defaultProviderId)) {
       // Stale default (provider was deleted). Fix it now.
-      const firstValid = groups.find(g => g.provider_id !== 'env');
+      const firstValid = groups[0];
       defaultProviderId = firstValid?.provider_id || '';
       setDefaultProviderId(defaultProviderId);
+      // Also clear global_default_model / global_default_model_provider so
+      // the model selector doesn't keep referencing the deleted provider.
+      const globalProvider = getSetting('global_default_model_provider');
+      if (globalProvider && !getProvider(globalProvider)) {
+        setSetting('global_default_model', '');
+        setSetting('global_default_model_provider', '');
+      }
     }
     defaultProviderId = defaultProviderId || groups[0]?.provider_id || '';
 

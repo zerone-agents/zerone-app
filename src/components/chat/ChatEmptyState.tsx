@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { FolderOpen } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -20,6 +21,7 @@ export function ChatEmptyState({
   onSelectProject,
 }: ChatEmptyStateProps) {
   const { t } = useTranslation();
+  const router = useRouter();
 
   if (hasDirectory && hasProvider) {
     return (
@@ -72,7 +74,7 @@ export function ChatEmptyState({
             <Button
               size="sm"
               variant="outline"
-              onClick={() => window.dispatchEvent(new CustomEvent('open-setup-center', { detail: { initialCard: 'provider' } }))}
+              onClick={() => router.push('/settings#providers')}
             >
               {t('chat.empty.openSetup')}
             </Button>
