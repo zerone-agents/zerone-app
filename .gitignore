@@ -62,3 +62,6 @@ apps/site/node_modules/
 
 # claude code session data
 .claude/
+
+# git worktrees
+.worktrees/
