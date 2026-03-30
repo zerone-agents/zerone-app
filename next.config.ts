@@ -10,6 +10,7 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
   },
+  allowedDevOrigins: ['127.0.0.1'],
 };
 
 export default nextConfig;
