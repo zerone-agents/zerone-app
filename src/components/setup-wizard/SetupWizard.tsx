@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { SpinnerGap } from '@/components/ui/icon';
 import { DependencyCheck } from './DependencyCheck';
@@ -31,21 +31,24 @@ export function SetupWizard({ onComplete, onSkip }: SetupWizardProps) {
   const [installingName, setInstallingName] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
-
-  const checkDependencies = useCallback(async () => {
-    setChecking(true);
-    try {
-      const results = await dependencyManager.checkAll();
-      setStatuses(results);
-    } catch (e) {
-      setError(`检测失败: ${e}`);
-    }
-    setChecking(false);
-  }, []);
+  const checkedRef = useRef(false);
 
   useEffect(() => {
-    checkDependencies();
-  }, [checkDependencies]);
+    if (checkedRef.current) return;
+    checkedRef.current = true;
+
+    async function doCheck() {
+      setChecking(true);
+      try {
+        const results = await dependencyManager.checkAll();
+        setStatuses(results);
+      } catch (e) {
+        setError(`检测失败: ${e}`);
+      }
+      setChecking(false);
+    }
+    doCheck();
+  }, []);
 
   const handleInstall = async () => {
     setInstalling(true);
@@ -58,10 +61,10 @@ export function SetupWizard({ onComplete, onSkip }: SetupWizardProps) {
         setLogs(prev => [...prev, { name, message }]);
       });
 
-      await checkDependencies();
+      const results = await dependencyManager.checkAll();
+      setStatuses(results);
 
-      const newStatuses = await dependencyManager.checkAll();
-      if (!dependencyManager.hasMissing(newStatuses)) {
+      if (!dependencyManager.hasMissing(results)) {
         onComplete?.();
       }
     } catch (e) {
