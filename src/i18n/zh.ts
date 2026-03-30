@@ -1169,6 +1169,8 @@ const zh: Record<TranslationKey, string> = {
   'auth.loginRequired': '请先登录',
   'auth.connectionFailed': '连接失败',
   'auth.networkError': '网络错误',
+  'auth.connectionFailedTitle': '连接失败',
+  'auth.connectionFailedDesc': '无法连接到服务器，请检查网络连接后重试。',
   'auth.retry': '重试',
   'auth.cancel': '取消',
   'auth.loggingIn': '登录中...',

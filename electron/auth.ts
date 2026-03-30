@@ -19,6 +19,7 @@ interface TokenData {
   refreshToken: string;
   expiresAt: number;
   userId: string;
+  userInfo?: UserInfo;
 }
 
 interface StoredTokens {
@@ -96,6 +97,7 @@ export function saveTokens(authResponse: AuthResponse['data']): void {
     refreshToken: authResponse.refresh_token,
     expiresAt,
     userId: authResponse.user.id,
+    userInfo: authResponse.user,
   };
 
   console.log('[auth] Tokens saved, expires at:', new Date(expiresAt).toISOString());
@@ -194,6 +196,9 @@ export async function validateToken(): Promise<{ valid: boolean; user?: UserInfo
     }
 
     const user: UserInfo = await response.json();
+    if (memoryCache) {
+      memoryCache.userInfo = user;
+    }
     return { valid: true, user };
   } catch (err) {
     console.error('[auth] Token validation failed:', err);
@@ -287,4 +292,22 @@ export function getCurrentUserId(): string | null {
   const tokens = loadTokens();
   if (!tokens) return null;
   return memoryCache?.userId || getStore().get(STORE_KEY_USER_ID) || null;
+}
+
+export function setCachedUserInfo(user: UserInfo): void {
+  if (memoryCache) {
+    memoryCache.userInfo = user;
+  } else {
+    memoryCache = {
+      accessToken: '',
+      refreshToken: '',
+      expiresAt: 0,
+      userId: user.id,
+      userInfo: user,
+    };
+  }
+}
+
+export function getUserInfo(): UserInfo | null {
+  return memoryCache?.userInfo ?? null;
 }

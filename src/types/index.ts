@@ -35,6 +35,7 @@ export interface UserInfo {
   display_name: string;
   tenant_id: string;
   org_id: string;
+  avatar?: string;
   roles: string[];
   permissions: string[];
 }

@@ -32,6 +32,7 @@ interface BackendAuthResponse {
       id: string;
       name: string;
       email: string;
+      avatar?: string;
     };
   } | null;
 }
@@ -58,6 +59,7 @@ function transformAuthResponse(backend: BackendAuthResponse): AuthResponse {
         display_name: d.user.name,
         tenant_id: d.tenant_id,
         org_id: d.org_id,
+        avatar: d.user.avatar,
         roles: [],
         permissions: [],
       },
@@ -132,6 +134,7 @@ async function extractAuthResult(win: BrowserWindow): Promise<AuthResponse | nul
           display_name: d.user.name,
           tenant_id: d.tenant_id,
           org_id: d.org_id,
+          avatar: d.user.avatar,
           roles: [],
           permissions: [],
         },

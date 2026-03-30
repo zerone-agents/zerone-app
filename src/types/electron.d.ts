@@ -86,6 +86,10 @@ interface ElectronAPI {
   bridge?: {
     isActive: () => Promise<boolean>;
   };
+  auth?: {
+    logout: () => Promise<void>;
+    getUserInfo: () => Promise<import('./index').UserInfo | null>;
+  };
   terminal?: ElectronTerminalAPI;
   theme?: ElectronThemeAPI;
 }

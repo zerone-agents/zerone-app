@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   auth: {
     logout: () => ipcRenderer.invoke('auth:logout'),
+    getUserInfo: () => ipcRenderer.invoke('auth:get-user-info'),
   },
   terminal: {
     create: (opts: { id: string; cwd: string; cols: number; rows: number }) =>

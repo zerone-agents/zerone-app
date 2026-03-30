@@ -1017,6 +1017,11 @@ app.whenReady().then(async () => {
     app.quit();
   });
 
+  ipcMain.handle('auth:get-user-info', async () => {
+    const { getUserInfo } = await import('./auth');
+    return getUserInfo();
+  });
+
   // --- Theme IPC handlers ---
   const getThemeData = (): { mode: string; themeFamily: string } => {
     try {
