@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { SpinnerGap } from '@/components/ui/icon';
-import { dependencyManager } from '@/lib/dependency-manager';
 
 interface DependencyGuardProps {
   children: React.ReactNode;
@@ -20,9 +19,12 @@ export function DependencyGuard({ children }: DependencyGuardProps) {
 
     async function checkDependencies() {
       try {
-        const statuses = await dependencyManager.checkAll();
-        if (dependencyManager.hasMissing(statuses) && pathname !== '/setup') {
-          router.push('/setup');
+        const res = await fetch('/api/setup/dependencies');
+        if (res.ok) {
+          const data = await res.json();
+          if (data.hasMissing && pathname !== '/setup') {
+            router.push('/setup');
+          }
         }
       } catch {
         // If check fails, allow app to continue

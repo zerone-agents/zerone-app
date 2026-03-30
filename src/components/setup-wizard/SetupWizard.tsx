@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { SpinnerGap } from '@/components/ui/icon';
 import { DependencyCheck } from './DependencyCheck';
 import { InstallProgress } from './InstallProgress';
-import { dependencyManager } from '@/lib/dependency-manager';
 import type { DependencyStatus } from '@/lib/installers/types';
 
 interface LogEntry {
@@ -31,23 +30,30 @@ export function SetupWizard({ onComplete, onSkip }: SetupWizardProps) {
   const [installingName, setInstallingName] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [hasMissing, setHasMissing] = useState(false);
   const checkedRef = useRef(false);
+
+  const checkDependencies = async () => {
+    setChecking(true);
+    try {
+      const res = await fetch('/api/setup/dependencies');
+      if (res.ok) {
+        const data = await res.json();
+        setStatuses(data.statuses);
+        setHasMissing(data.hasMissing);
+      } else {
+        setError('检测失败');
+      }
+    } catch (e) {
+      setError(`检测失败: ${e}`);
+    }
+    setChecking(false);
+  };
 
   useEffect(() => {
     if (checkedRef.current) return;
     checkedRef.current = true;
-
-    async function doCheck() {
-      setChecking(true);
-      try {
-        const results = await dependencyManager.checkAll();
-        setStatuses(results);
-      } catch (e) {
-        setError(`检测失败: ${e}`);
-      }
-      setChecking(false);
-    }
-    doCheck();
+    checkDependencies();
   }, []);
 
   const handleInstall = async () => {
@@ -56,16 +62,38 @@ export function SetupWizard({ onComplete, onSkip }: SetupWizardProps) {
     setLogs([]);
 
     try {
-      await dependencyManager.installMissing((name, message) => {
-        setInstallingName(name);
-        setLogs(prev => [...prev, { name, message }]);
-      });
-
-      const results = await dependencyManager.checkAll();
-      setStatuses(results);
-
-      if (!dependencyManager.hasMissing(results)) {
-        onComplete?.();
+      const res = await fetch('/api/setup/dependencies/install', { method: 'POST' });
+      if (res.ok) {
+        const reader = res.body?.getReader();
+        if (reader) {
+          const decoder = new TextDecoder();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const text = decoder.decode(value);
+            const lines = text.split('\n').filter(Boolean);
+            for (const line of lines) {
+              try {
+                const data = JSON.parse(line);
+                if (data.name) {
+                  setInstallingName(data.name);
+                  setLogs(prev => [...prev, { name: data.name, message: data.message }]);
+                }
+                if (data.done) {
+                  await checkDependencies();
+                  if (!data.hasMissing) {
+                    onComplete?.();
+                  }
+                }
+              } catch {
+                // Skip non-JSON lines
+              }
+            }
+          }
+        }
+      } else {
+        const data = await res.json();
+        setError(data.error || '安装失败');
       }
     } catch (e) {
       setError(`安装失败: ${e}`);
@@ -74,8 +102,6 @@ export function SetupWizard({ onComplete, onSkip }: SetupWizardProps) {
     setInstalling(false);
     setInstallingName(null);
   };
-
-  const hasMissing = dependencyManager.hasMissing(statuses);
 
   return (
     <div className="flex flex-col gap-4 p-6 max-w-md mx-auto">
