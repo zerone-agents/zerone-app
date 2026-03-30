@@ -1022,6 +1022,20 @@ app.whenReady().then(async () => {
     return getUserInfo();
   });
 
+  ipcMain.handle('auth:fetch-avatar', async (_event, url: string) => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const buffer = await res.arrayBuffer();
+      const contentType = res.headers.get('content-type') || 'image/jpeg';
+      const base64 = Buffer.from(buffer).toString('base64');
+      return `data:${contentType};base64,${base64}`;
+    } catch (err) {
+      console.error('[main] auth:fetch-avatar failed:', err);
+      return null;
+    }
+  });
+
   // --- Theme IPC handlers ---
   const getThemeData = (): { mode: string; themeFamily: string } => {
     try {

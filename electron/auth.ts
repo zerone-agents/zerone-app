@@ -195,7 +195,22 @@ export async function validateToken(): Promise<{ valid: boolean; user?: UserInfo
       return { valid: false };
     }
 
-    const user: UserInfo = await response.json();
+    const body = await response.json();
+    if (!body.success || !body.data) {
+      return { valid: false };
+    }
+    const d = body.data;
+    const user: UserInfo = {
+      id: d.user_id || d.id || '',
+      username: d.username || d.name || d.email || '',
+      email: d.email || '',
+      display_name: d.display_name || d.name || d.username || '',
+      tenant_id: d.tenant_id || '',
+      org_id: d.org_id || '',
+      avatar: d.avatar || undefined,
+      roles: d.roles || [],
+      permissions: d.permissions || [],
+    };
     if (memoryCache) {
       memoryCache.userInfo = user;
     }

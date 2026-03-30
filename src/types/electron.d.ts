@@ -89,6 +89,7 @@ interface ElectronAPI {
   auth?: {
     logout: () => Promise<void>;
     getUserInfo: () => Promise<import('./index').UserInfo | null>;
+    fetchAvatar: (url: string) => Promise<string | null>;
   };
   terminal?: ElectronTerminalAPI;
   theme?: ElectronThemeAPI;
