@@ -89,7 +89,16 @@ const en = {
   'settings.generativeUIDesc': 'Enable interactive visualizations (charts, diagrams, mockups) in chat responses. Disabling saves tokens but removes visual generation capability.',
   'settings.language': 'Language',
   'settings.languageDesc': 'Choose the display language for the interface',
+  'settings.closeBehavior': 'Close Behavior',
+  'settings.closeBehaviorDesc': 'Choose what happens when you close the application window',
+  'settings.closeQuit': 'Quit',
+  'settings.closeMinimizeToTray': 'Minimize to Tray',
   'settings.usage': 'Usage',
+
+  // ── System Tray ──────────────────────────────────────────────
+  'tray.showWindow': 'Show Main Window',
+  'tray.quit': 'Quit',
+  'tray.tooltip': 'Yi-One',
 
   // ── Settings: Appearance ──────────────────────────────────────
   'settings.appearance': 'Appearance',

@@ -6,6 +6,11 @@ import net from 'net';
 import os from 'os';
 import { TerminalManager } from './terminal-manager';
 import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
+import { t } from './i18n';
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId('com.yione.app');
+}
 
 /**
  * Return a copy of process.env without __NEXT_PRIVATE_* variables.
@@ -35,6 +40,8 @@ let serverExitCode: number | null = null;
 let userShellEnv: Record<string, string> = {};
 let isQuitting = false;
 let tray: Tray | null = null;
+let closeBehavior: 'quit' | 'minimize-to-tray' = 'quit';
+let forceQuit = false;
 
 // --- Install orchestrator ---
 interface InstallStep {
@@ -168,37 +175,48 @@ async function stopBridge(): Promise<void> {
 }
 
 /**
- * Create a system tray icon for background bridge mode.
- * Called when all windows are closed but the bridge is still active.
+ * Read close behavior from theme-cache.json (same storage as theme settings).
+ * Returns 'quit' by default.
  */
-function createTray(): void {
-  if (tray) return;
+function getCloseBehavior(): 'quit' | 'minimize-to-tray' {
+  try {
+    if (fs.existsSync(themeCachePath)) {
+      const data = JSON.parse(fs.readFileSync(themeCachePath, 'utf-8'));
+      if (data.closeBehavior === 'minimize-to-tray') return 'minimize-to-tray';
+    }
+  } catch { /* ignore */ }
+  return 'quit' as const;
+}
+
+/**
+ * Create or update the system tray icon.
+ * Handles both "minimize-to-tray" and "bridge background" modes.
+ */
+function ensureTray(): void {
+  if (tray) {
+    return;
+  }
 
   const iconPath = getIconPath();
   const trayIcon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
   tray = new Tray(trayIcon);
-  tray.setToolTip('Yi-One — Bridge Active');
+  tray.setToolTip(t('tray.tooltip'));
 
   const contextMenu = Menu.buildFromTemplate([
     {
-      label: 'Open Yi-One',
+      label: t('tray.showWindow'),
       click: () => {
-        if (BrowserWindow.getAllWindows().length === 0) {
-          createWindow(`http://127.0.0.1:${serverPort || 3000}`);
-        } else {
-          mainWindow?.focus();
-        }
+        showOrRestoreWindow();
       },
     },
     { type: 'separator' },
     {
-      label: 'Bridge Status: Active',
-      enabled: false,
-    },
-    { type: 'separator' },
-    {
-      label: 'Stop Bridge & Quit',
+      label: t('tray.quit'),
       click: async () => {
+        forceQuit = true;
+        if (mainWindow) {
+          mainWindow.show();
+        }
         await stopBridge();
         destroyTray();
         await killServer();
@@ -206,16 +224,18 @@ function createTray(): void {
       },
     },
   ]);
-
   tray.setContextMenu(contextMenu);
 
-  // Double-click on tray icon opens the window (macOS/Windows)
-  tray.on('double-click', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow(`http://127.0.0.1:${serverPort || 3000}`);
+  tray.on('click', () => {
+    if (mainWindow && mainWindow.isVisible()) {
+      mainWindow.hide();
     } else {
-      mainWindow?.focus();
+      showOrRestoreWindow();
     }
+  });
+
+  tray.on('double-click', () => {
+    showOrRestoreWindow();
   });
 }
 
@@ -223,6 +243,18 @@ function destroyTray(): void {
   if (tray) {
     tray.destroy();
     tray = null;
+  }
+}
+
+/**
+ * Show the existing hidden window or create a new one.
+ */
+function showOrRestoreWindow(): void {
+  if (mainWindow) {
+    mainWindow.show();
+    mainWindow.focus();
+  } else {
+    createWindow(`http://127.0.0.1:${serverPort || 3000}`);
   }
 }
 
@@ -564,6 +596,14 @@ function createWindow(url?: string) {
     mainWindow.webContents.openDevTools();
   }
 
+  mainWindow.on('close', (e) => {
+    if (forceQuit || isQuitting) return;
+    if (closeBehavior === 'minimize-to-tray') {
+      e.preventDefault();
+      mainWindow?.hide();
+    }
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -575,6 +615,12 @@ app.whenReady().then(async () => {
 
   // Verify native module ABI compatibility before starting the server
   checkNativeModuleABI();
+
+  // Load close behavior from persisted settings
+  closeBehavior = getCloseBehavior();
+  if (closeBehavior === 'minimize-to-tray') {
+    ensureTray();
+  }
 
   // Clear cache on version upgrade
   const currentVersion = app.getVersion();
@@ -1074,6 +1120,32 @@ app.whenReady().then(async () => {
     } catch { /* ignore */ }
   });
 
+  // --- Close behavior IPC handlers ---
+  ipcMain.handle('window:get-close-behavior', () => {
+    return closeBehavior;
+  });
+
+  ipcMain.handle('window:set-close-behavior', async (_event, behavior: string) => {
+    if (behavior !== 'quit' && behavior !== 'minimize-to-tray') return;
+    closeBehavior = behavior;
+    try {
+      let cache: Record<string, string> = {};
+      if (fs.existsSync(themeCachePath)) {
+        cache = JSON.parse(fs.readFileSync(themeCachePath, 'utf-8'));
+      }
+      cache.closeBehavior = behavior;
+      fs.writeFileSync(themeCachePath, JSON.stringify(cache), 'utf-8');
+    } catch { /* ignore */ }
+    if (behavior === 'minimize-to-tray') {
+      ensureTray();
+    } else {
+      const bridgeActive = await isBridgeActive();
+      if (!bridgeActive) {
+        destroyTray();
+      }
+    }
+  });
+
   // Native folder picker dialog
   ipcMain.handle('dialog:open-folder', async (_event, options?: { defaultPath?: string; title?: string }) => {
     if (!mainWindow) return { canceled: true, filePaths: [] };
@@ -1184,11 +1256,10 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', async () => {
-  // If bridge is active, keep the server running and show a tray icon
   const bridgeActive = await isBridgeActive();
-  if (bridgeActive) {
-    console.log('Bridge is active — keeping server alive in background with tray icon');
-    createTray();
+
+  if (bridgeActive || closeBehavior === 'minimize-to-tray') {
+    ensureTray();
     return;
   }
 
@@ -1200,8 +1271,16 @@ app.on('window-all-closed', async () => {
 });
 
 app.on('activate', async () => {
-  // If tray is active (bridge background mode), destroy it when user re-opens
-  destroyTray();
+  // Only destroy tray if we're in bridge-only mode (no minimize-to-tray)
+  if (closeBehavior !== 'minimize-to-tray') {
+    destroyTray();
+  }
+
+  if (mainWindow) {
+    mainWindow.show();
+    mainWindow.focus();
+    return;
+  }
 
   if (BrowserWindow.getAllWindows().length === 0) {
     try {
@@ -1212,8 +1291,9 @@ app.on('activate', async () => {
         createWindow();
         await waitForServer(port);
         serverPort = port;
-        if (mainWindow) {
-          mainWindow.loadURL(`http://127.0.0.1:${port}`);
+        const win = BrowserWindow.getAllWindows()[0];
+        if (win) {
+          win.loadURL(`http://127.0.0.1:${port}`);
         }
       } else {
         createWindow(`http://127.0.0.1:${serverPort || 3000}`);
@@ -1226,6 +1306,8 @@ app.on('activate', async () => {
 });
 
 app.on('before-quit', async (e) => {
+  forceQuit = true;
+
   // Kill all terminal processes
   terminalManager.killAll();
 

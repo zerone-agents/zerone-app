@@ -60,4 +60,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     get: () => ipcRenderer.sendSync('theme:get-sync'),
     set: (data: { mode?: string; themeFamily?: string }) => ipcRenderer.send('theme:set', data),
   },
+  window: {
+    getCloseBehavior: () => ipcRenderer.invoke('window:get-close-behavior'),
+    setCloseBehavior: (behavior: string) => ipcRenderer.invoke('window:set-close-behavior', behavior),
+  },
 });
