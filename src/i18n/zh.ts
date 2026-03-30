@@ -1166,15 +1166,21 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Auth ────────────────────────────────────────────────────
   'auth.logout': '退出登录',
+  'auth.login': '登录',
   'auth.loginRequired': '请先登录',
   'auth.connectionFailed': '连接失败',
-  'auth.networkError': '网络错误',
+  'auth.networkError': '登录恢复失败：网络连接异常',
   'auth.connectionFailedTitle': '连接失败',
   'auth.connectionFailedDesc': '无法连接到服务器，请检查网络连接后重试。',
   'auth.retry': '重试',
   'auth.cancel': '取消',
   'auth.loggingIn': '登录中...',
   'auth.welcome': '欢迎, {username}',
+  'auth.tokenExpired': '登录已过期，请重新登录',
+  'auth.noToken': '未检测到登录信息，可随时登录',
+  'auth.loginCancelled': '登录已取消',
+  'auth.loginFailed': '登录失败，请稍后重试',
+  'auth.loginSuccess': '登录成功',
 };
 
 export default zh;

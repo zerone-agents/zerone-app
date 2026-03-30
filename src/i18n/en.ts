@@ -1169,15 +1169,21 @@ const en = {
 
   // ── Auth ────────────────────────────────────────────────────
   'auth.logout': 'Logout',
+  'auth.login': 'Login',
   'auth.loginRequired': 'Login required',
   'auth.connectionFailed': 'Connection failed',
-  'auth.networkError': 'Network error',
+  'auth.networkError': 'Login recovery failed: Network error',
   'auth.connectionFailedTitle': 'Connection failed',
   'auth.connectionFailedDesc': 'Unable to connect to the server. Please check your network connection and try again.',
   'auth.retry': 'Retry',
   'auth.cancel': 'Cancel',
   'auth.loggingIn': 'Logging in...',
   'auth.welcome': 'Welcome, {username}',
+  'auth.tokenExpired': 'Login expired, please log in again',
+  'auth.noToken': 'No login info found, you can log in anytime',
+  'auth.loginCancelled': 'Login cancelled',
+  'auth.loginFailed': 'Login failed, please try again later',
+  'auth.loginSuccess': 'Login successful',
 } as const;
 
 export type TranslationKey = keyof typeof en;

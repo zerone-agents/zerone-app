@@ -13,6 +13,7 @@ import {
   Terminal,
   UserCircle,
   SignOut,
+  ArrowSquareOut,
 } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,7 +52,7 @@ export function NavRail({ onToggleChatList, skipPermissionsActive }: NavRailProp
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
-  const { userInfo } = useUserInfo();
+  const { userInfo, refresh } = useUserInfo();
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
   const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -180,13 +181,27 @@ export function NavRail({ onToggleChatList, skipPermissionsActive }: NavRailProp
             </div>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="right" align="start" onMouseEnter={handleAvatarMouseEnter} onMouseLeave={handleAvatarMouseLeave}>
-            <DropdownMenuItem
-              onClick={() => window.electronAPI?.auth?.logout?.()}
-              className="text-status-error focus:text-status-error"
-            >
-              <SignOut size={14} weight="regular" />
-              {t('auth.logout')}
-            </DropdownMenuItem>
+            {userInfo ? (
+              <DropdownMenuItem
+                onClick={() => {
+                  window.electronAPI?.auth?.logout?.().then(() => refresh());
+                }}
+                className="text-status-error focus:text-status-error"
+              >
+                <SignOut size={14} weight="regular" />
+                {t('auth.logout')}
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem
+                onClick={async () => {
+                  await window.electronAPI?.auth?.login?.();
+                  refresh();
+                }}
+              >
+                <ArrowSquareOut size={14} weight="regular" />
+                {t('auth.login')}
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
         <Tooltip>
