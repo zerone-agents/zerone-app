@@ -64,6 +64,13 @@ interface ElectronThemeAPI {
   set: (data: { mode?: string; themeFamily?: string }) => void;
 }
 
+export type CloseBehavior = 'quit' | 'minimize-to-tray';
+
+interface ElectronWindowAPI {
+  getCloseBehavior: () => Promise<CloseBehavior>;
+  setCloseBehavior: (behavior: CloseBehavior) => Promise<void>;
+}
+
 interface ElectronAPI {
   versions: {
     electron: string;
@@ -94,6 +101,7 @@ interface ElectronAPI {
   };
   terminal?: ElectronTerminalAPI;
   theme?: ElectronThemeAPI;
+  window?: ElectronWindowAPI;
 }
 
 declare global {

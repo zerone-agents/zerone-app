@@ -86,7 +86,16 @@ const zh: Record<TranslationKey, string> = {
   'settings.generativeUIDesc': '启用聊天中的交互式可视化功能（图表、流程图、原型图等）。关闭后可节省 token，但将无法生成可视化内容。',
   'settings.language': '语言',
   'settings.languageDesc': '选择界面显示语言',
+  'settings.closeBehavior': '关闭行为',
+  'settings.closeBehaviorDesc': '关闭应用窗口时的操作',
+  'settings.closeQuit': '关闭程序',
+  'settings.closeMinimizeToTray': '最小化到系统托盘',
   'settings.usage': '用量统计',
+
+  // ── System Tray ──────────────────────────────────────────────
+  'tray.showWindow': '显示主界面',
+  'tray.quit': '退出',
+  'tray.tooltip': 'Yi-One',
 
   // ── Settings: Appearance ──────────────────────────────────────
   'settings.appearance': '外观',

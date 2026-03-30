@@ -29,8 +29,19 @@ export function GeneralSection() {
   const [skipPermSaving, setSkipPermSaving] = useState(false);
   const [generativeUI, setGenerativeUI] = useState(true);
   const [generativeUISaving, setGenerativeUISaving] = useState(false);
+  const [closeBehavior, setCloseBehavior] = useState<'quit' | 'minimize-to-tray'>('quit');
+  const [isElectron, setIsElectron] = useState(false);
   const { accountInfo } = useAccountInfo();
   const { t, locale, setLocale } = useTranslation();
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.electronAPI?.window) {
+      setIsElectron(true);
+      window.electronAPI.window.getCloseBehavior().then((behavior) => {
+        setCloseBehavior(behavior);
+      });
+    }
+  }, []);
 
   const fetchAppSettings = useCallback(async () => {
     try {
@@ -100,6 +111,12 @@ export function GeneralSection() {
     }
   };
 
+  const handleCloseBehaviorChange = async (value: string) => {
+    const behavior = value as 'quit' | 'minimize-to-tray';
+    setCloseBehavior(behavior);
+    await window.electronAPI?.window?.setCloseBehavior(behavior);
+  };
+
   return (
     <div className="max-w-3xl space-y-6">
       {/* General settings card */}
@@ -152,6 +169,25 @@ export function GeneralSection() {
             </SelectContent>
           </Select>
         </FieldRow>
+
+        {/* Close behavior picker */}
+        {isElectron && (
+          <FieldRow
+            label={t('settings.closeBehavior')}
+            description={t('settings.closeBehaviorDesc')}
+            separator
+          >
+            <Select value={closeBehavior} onValueChange={handleCloseBehaviorChange}>
+              <SelectTrigger className="w-[200px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="quit">{t('settings.closeQuit')}</SelectItem>
+                <SelectItem value="minimize-to-tray">{t('settings.closeMinimizeToTray')}</SelectItem>
+              </SelectContent>
+            </Select>
+          </FieldRow>
+        )}
 
         {/* Setup Center */}
         <FieldRow
