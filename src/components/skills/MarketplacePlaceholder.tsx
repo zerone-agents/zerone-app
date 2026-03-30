@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { MagnifyingGlass, Storefront, SpinnerGap, Check, DownloadSimple, ArrowsClockwise } from "@/components/ui/icon";
@@ -32,6 +33,7 @@ interface MarketplaceViewProps {
 
 export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }: MarketplaceViewProps) {
   const { locale, t } = useTranslation();
+  const router = useRouter();
   const [skills, setSkills] = useState<MarketplaceSkill[]>([]);
   const [selected, setSelected] = useState<MarketplaceSkill | null>(null);
   const [readme, setReadme] = useState<string | null>(null);
@@ -101,7 +103,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
         const data = await res.json();
         const prefill = encodeURIComponent(prompt);
         window.dispatchEvent(new CustomEvent("session-created"));
-        window.location.href = `/chat/${data.session.id}?prefill=${prefill}`;
+        router.push(`/chat/${data.session.id}?prefill=${prefill}`);
       }
     } catch {
       // ignore
