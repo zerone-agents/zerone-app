@@ -1172,6 +1172,8 @@ const en = {
   'auth.loginRequired': 'Login required',
   'auth.connectionFailed': 'Connection failed',
   'auth.networkError': 'Network error',
+  'auth.connectionFailedTitle': 'Connection failed',
+  'auth.connectionFailedDesc': 'Unable to connect to the server. Please check your network connection and try again.',
   'auth.retry': 'Retry',
   'auth.cancel': 'Cancel',
   'auth.loggingIn': 'Logging in...',

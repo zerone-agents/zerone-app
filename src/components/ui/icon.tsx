@@ -65,6 +65,7 @@ export {
   Plus,
   Question,
   SidebarSimple,
+  SignOut,
   SlidersHorizontal,
   SortDescending,
   Sparkle,

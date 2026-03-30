@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useRef, useCallback } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -10,6 +11,8 @@ import {
   Gear,
   WifiHigh,
   Terminal,
+  UserCircle,
+  SignOut,
 } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,8 +20,15 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/hooks/useTranslation";
+import { useUserInfo } from "@/hooks/useUserInfo";
 import type { TranslationKey } from "@/i18n";
 
 
@@ -41,6 +51,29 @@ export function NavRail({ onToggleChatList, skipPermissionsActive }: NavRailProp
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
+  const { userInfo } = useUserInfo();
+  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const handleAvatarMouseEnter = useCallback(() => {
+    if (hoverTimeoutRef.current) {
+      clearTimeout(hoverTimeoutRef.current);
+      hoverTimeoutRef.current = null;
+    }
+    setAvatarMenuOpen(true);
+  }, []);
+
+  const handleAvatarMouseLeave = useCallback(() => {
+    hoverTimeoutRef.current = setTimeout(() => {
+      setAvatarMenuOpen(false);
+    }, 150);
+  }, []);
+
+  const handleAvatarMenuOpenChange = useCallback((open: boolean) => {
+    if (!open) {
+      setAvatarMenuOpen(false);
+    }
+  }, []);
   const navLabelKeys: Record<string, TranslationKey> = {
     'Chats': 'nav.chats',
     'Skills': 'extensions.skills',
@@ -126,6 +159,36 @@ export function NavRail({ onToggleChatList, skipPermissionsActive }: NavRailProp
             <TooltipContent side="right">{t('nav.autoApproveOn')}</TooltipContent>
           </Tooltip>
         )}
+        <DropdownMenu open={avatarMenuOpen} onOpenChange={handleAvatarMenuOpenChange}>
+          <DropdownMenuTrigger asChild>
+            <div
+              className="cursor-pointer rounded-full transition-opacity hover:opacity-80 focus-visible:outline-none"
+              onMouseEnter={handleAvatarMouseEnter}
+              onMouseLeave={handleAvatarMouseLeave}
+            >
+              {userInfo?.avatar ? (
+                <img
+                  src={userInfo.avatar}
+                  alt={userInfo.display_name || userInfo.username}
+                  className="h-8 w-8 rounded-full object-cover ring-1 ring-sidebar-border"
+                />
+              ) : (
+                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-sidebar-accent text-sidebar-accent-foreground">
+                  <UserCircle size={20} weight="regular" />
+                </div>
+              )}
+            </div>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="right" align="start" onMouseEnter={handleAvatarMouseEnter} onMouseLeave={handleAvatarMouseLeave}>
+            <DropdownMenuItem
+              onClick={() => window.electronAPI?.auth?.logout?.()}
+              className="text-status-error focus:text-status-error"
+            >
+              <SignOut size={14} weight="regular" />
+              {t('auth.logout')}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Tooltip>
           <TooltipTrigger asChild>
             <div className="relative">
