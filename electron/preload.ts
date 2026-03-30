@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   auth: {
     logout: () => ipcRenderer.invoke('auth:logout'),
+    login: () => ipcRenderer.invoke('auth:login'),
     getUserInfo: () => ipcRenderer.invoke('auth:get-user-info'),
     fetchAvatar: (url: string) => ipcRenderer.invoke('auth:fetch-avatar', url),
   },

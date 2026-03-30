@@ -5,7 +5,7 @@ import fs from 'fs';
 import net from 'net';
 import os from 'os';
 import { TerminalManager } from './terminal-manager';
-import { ensureAuthenticated, handleLogout } from './auth-startup';
+import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
 
 /**
  * Return a copy of process.env without __NEXT_PRIVATE_* variables.
@@ -1013,8 +1013,15 @@ app.whenReady().then(async () => {
   // Auth IPC handlers
   ipcMain.handle('auth:logout', async () => {
     await handleLogout();
-    app.relaunch();
-    app.quit();
+  });
+
+  ipcMain.handle('auth:login', async () => {
+    const result = await startLogin();
+    if (result.success && result.user) {
+      const { getUserInfo } = await import('./auth');
+      return getUserInfo();
+    }
+    return null;
   });
 
   ipcMain.handle('auth:get-user-info', async () => {
@@ -1110,17 +1117,17 @@ app.whenReady().then(async () => {
 
   // --- End terminal IPC handlers ---
 
-  // --- Authentication check (all modes) ---
-  console.log('[main] Performing authentication check...');
-  const authResult = await ensureAuthenticated();
-
-  if (!authResult.success) {
-    console.error('[main] Authentication failed, exiting');
-    app.quit();
-    return;
-  }
-
-  console.log('[main] Authentication successful, proceeding with startup');
+  // --- Authentication check (optional, non-blocking) ---
+  console.log('[main] Checking authentication...');
+  trySilentAuth().then((authResult) => {
+    if (authResult.success) {
+      console.log('[main] Authentication restored, user:', authResult.user?.username);
+    } else {
+      console.log('[main] No authentication, reason:', authResult.reason);
+    }
+  }).catch((err) => {
+    console.error('[main] Silent auth failed:', err);
+  });
   // --- End authentication check ---
 
   try {
