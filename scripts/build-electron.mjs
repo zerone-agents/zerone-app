@@ -57,6 +57,25 @@ async function buildElectron() {
 
   // Fix standalone symlinks after next build
   resolveStandaloneSymlinks();
+
+  // Copy .next/static into standalone so the server can serve JS/CSS chunks
+  // Next.js standalone output does NOT include static files by default
+  const staticSrc = '.next/static';
+  const staticDest = '.next/standalone/.next/static';
+  if (fs.existsSync(staticSrc)) {
+    fs.cpSync(staticSrc, staticDest, { recursive: true });
+    console.log('Copied .next/static -> .next/standalone/.next/static');
+  } else {
+    console.warn('WARNING: .next/static not found, skipping copy');
+  }
+
+  // Copy public/ into standalone as well
+  const publicSrc = 'public';
+  const publicDest = '.next/standalone/public';
+  if (fs.existsSync(publicSrc)) {
+    fs.cpSync(publicSrc, publicDest, { recursive: true });
+    console.log('Copied public/ -> .next/standalone/public');
+  }
 }
 
 buildElectron().catch((err) => {

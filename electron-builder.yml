@@ -43,6 +43,9 @@ extraResources:
   - from: build/
     to: .
     filter: ["icon.*"]
+  - from: build/bundled-tools/
+    to: bundled-tools/
+    filter: ["**/*"]
 afterPack: scripts/after-pack.js
 afterSign: scripts/after-sign.js
 asarUnpack:

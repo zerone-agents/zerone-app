@@ -324,6 +324,47 @@ const zh: Record<TranslationKey, string> = {
   'install.gitStep1': '从 https://git-scm.com/downloads/win 下载 Git for Windows',
   'install.gitStep2': '使用默认设置运行安装程序',
   'install.gitStep3': '回到这里点击"重新检测"',
+  'install.git.macOSTutorial': '我们无法在 Mac 上自动安装 Git。请打开系统的“终端(Terminal)”应用，输入命令 `git` 并回车。系统会弹窗提示安装“命令行开发者工具”，请按提示完成。安装完毕后，请返回此处重新检测。',
+
+  // ── Node.js installer ───────────────────────────────────────
+  'install.node.checking': '正在运行 node --version 检查安装...',
+  'install.node.detected': '检测到版本: {version}',
+  'install.node.checkFailed': 'checkInstalled 失败: {err}',
+  'install.node.unsupportedVersion': '检测到不受支持的版本: v{version}。请卸载当前的 Node.js，重启应用后重试。',
+  'install.node.installing': '正在安装 Node.js...',
+  'install.node.installFailed': 'Node.js 安装失败: {err}',
+  'install.node.packageMissing': 'Node.js 安装包不存在: {path}',
+  'install.node.extracting': '解压 Node.js portable...',
+  'install.node.extractFailed': '解压失败: {err}',
+  'install.node.exeMissing': '解压后未找到 node.exe',
+  'install.node.unsupportedPlatform': '不支持的平台: {platform}',
+  'install.node.reloadingEnv': '正在重新加载 Shell 环境变量...',
+
+  // ── Git installer ────────────────────────────────────────────
+  'install.git.detectingPlatform': '检测平台: {platform} {arch}',
+  'install.git.packageMissing': 'Git 安装包不存在: {path}',
+  'install.git.extracting': '解压 Git 安装包...',
+  'install.git.extractFailed': '解压失败: {err}',
+  'install.git.complete': 'Git 安装完成',
+  'install.git.runningInstaller': '运行 Git for Windows 安装器...',
+  'install.git.installFailed': '安装失败: {err}',
+  'install.git.unsupportedPlatform': '不支持的平台: {platform}',
+
+  // ── Claude installer ─────────────────────────────────────────
+  'install.claude.installing': '通过 npm 淘宝镜像安装 Claude CLI...',
+  'install.claude.installFailed': '安装失败: {err}',
+
+  // ── Setup Wizard ─────────────────────────────────────────────
+  'setup.wizard.title': 'Yi-One 依赖检查',
+  'setup.wizard.description': '以下工具是 Yi-One 正常运行所必需的',
+  'setup.wizard.checkFailed': '检测失败',
+  'setup.wizard.installFailed': '安装失败',
+  'setup.wizard.installMissing': '安装缺少的工具',
+  'setup.wizard.installing': '安装中...',
+  'setup.wizard.installed': '已安装',
+  'setup.wizard.notInstalled': '未安装',
+  'setup.wizard.enterMain': '进入主界面',
+  'setup.wizard.nodeTooOld': '本机已安装的 Node.js 版本过低 ({version})，本产品需依赖 v20 及以上版本。请自行为系统卸载当前的 Node.js 后，重启本应用继续。',
 
   // ── Task list ───────────────────────────────────────────────
   'tasks.all': '全部',

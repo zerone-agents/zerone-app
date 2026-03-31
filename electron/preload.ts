@@ -27,6 +27,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       return () => { ipcRenderer.removeListener('install:progress', listener); };
     },
   },
+  env: {
+    reload: () => ipcRenderer.invoke('env:reload'),
+  },
   bridge: {
     isActive: () => ipcRenderer.invoke('bridge:is-active'),
   },

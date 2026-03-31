@@ -327,6 +327,47 @@ const en = {
   'install.gitStep1': 'Download Git for Windows from https://git-scm.com/downloads/win',
   'install.gitStep2': 'Run the installer with default settings',
   'install.gitStep3': 'Come back here and click "Recheck"',
+  'install.git.macOSTutorial': 'Automatic Git installation is not supported on macOS. Please open your macOS Terminal application, type the command `git`, and press Enter. This will trigger the Apple Command Line Tools installation. Once finished, return here and retry.',
+
+  // ── Node.js installer ───────────────────────────────────────
+  'install.node.checking': 'Running node --version to check installation...',
+  'install.node.detected': 'Detected version: {version}',
+  'install.node.checkFailed': 'checkInstalled failed: {err}',
+  'install.node.unsupportedVersion': 'Unsupported version detected: v{version}. Please uninstall your current Node.js, restart the app, and try again.',
+  'install.node.installing': 'Installing Node.js...',
+  'install.node.installFailed': 'Node.js installation failed: {err}',
+  'install.node.packageMissing': 'Node.js package not found: {path}',
+  'install.node.extracting': 'Extracting Node.js portable...',
+  'install.node.extractFailed': 'Extraction failed: {err}',
+  'install.node.exeMissing': 'node.exe not found after extraction',
+  'install.node.unsupportedPlatform': 'Unsupported platform: {platform}',
+  'install.node.reloadingEnv': 'Reloading shell environment variables...',
+
+  // ── Git installer ────────────────────────────────────────────
+  'install.git.detectingPlatform': 'Detecting platform: {platform} {arch}',
+  'install.git.packageMissing': 'Git package not found: {path}',
+  'install.git.extracting': 'Extracting Git package...',
+  'install.git.extractFailed': 'Extraction failed: {err}',
+  'install.git.complete': 'Git installation complete',
+  'install.git.runningInstaller': 'Running Git for Windows installer...',
+  'install.git.installFailed': 'Installation failed: {err}',
+  'install.git.unsupportedPlatform': 'Unsupported platform: {platform}',
+
+  // ── Claude installer ─────────────────────────────────────────
+  'install.claude.installing': 'Installing Claude CLI via npm mirror...',
+  'install.claude.installFailed': 'Installation failed: {err}',
+
+  // ── Setup Wizard ─────────────────────────────────────────────
+  'setup.wizard.title': 'Dependency Check',
+  'setup.wizard.description': 'The following tools are required for Yi-One to function properly.',
+  'setup.wizard.checkFailed': 'Check failed',
+  'setup.wizard.installFailed': 'Install failed',
+  'setup.wizard.installMissing': 'Install Missing Tools',
+  'setup.wizard.installing': 'Installing...',
+  'setup.wizard.installed': 'Installed',
+  'setup.wizard.notInstalled': 'Not Installed',
+  'setup.wizard.enterMain': 'Enter Main UI',
+  'setup.wizard.nodeTooOld': 'Your Node.js version is too old ({version}). We require v20 or above. Please manually uninstall the current Node.js from your system, then restart this application to continue.',
 
   // ── Task list ───────────────────────────────────────────────
   'tasks.all': 'All',
