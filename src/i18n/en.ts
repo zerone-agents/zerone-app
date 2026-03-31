@@ -1141,52 +1141,6 @@ const en = {
   'terminal.disconnected': 'Disconnected',
   'terminal.exited': 'Process exited',
 
-  // ── Setup Center ──────────────────────────────────────────────
-  'setup.title': 'Welcome to Yi-One',
-  'setup.subtitle': 'Let\'s get you set up in a few quick steps.',
-  'setup.skipAndEnter': 'Skip and Enter',
-  'setup.progress': '{completed}/2 completed',
-  'setup.openSetupCenter': 'Initial Setup Guide',
-  'setup.openSetupCenterDesc': 'Check or reconfigure Claude Code connection, API provider, and default project directory',
-  'setup.open': 'Open',
-
-  // Setup: Welcome card
-  'setup.welcome.title': 'Welcome',
-  'setup.welcome.description': 'Yi-One is a desktop GUI for Claude Code. It connects to the Claude Code CLI to provide a visual interface for AI-assisted coding.',
-
-  // Setup: Claude Code card
-  'setup.claude.title': 'Claude Code CLI',
-  'setup.claude.description': 'Yi-One requires the Claude Code CLI to function.',
-  'setup.claude.detected': 'Claude Code detected',
-  'setup.claude.notFound': 'Claude Code not found',
-  'setup.claude.conflict': 'Multiple installations detected — this may cause version conflicts',
-  'setup.claude.conflictUsing': 'Currently using',
-  'setup.claude.conflictOther': 'Also found',
-  'setup.claude.conflictRemoveHint': 'To remove, run:',
-  'setup.claude.conflictResolved': 'After cleanup, click Re-detect to verify.',
-  'setup.claude.missingGit': 'Git for Windows required',
-  'setup.claude.useRecommended': 'Use Recommended',
-  'setup.claude.install': 'Install',
-  'setup.claude.redetect': 'Re-detect',
-  'setup.claude.viewCleanup': 'View Cleanup',
-  'setup.claude.skip': 'Skip',
-
-  // Setup: Provider card
-  'setup.provider.title': 'API Provider',
-  'setup.provider.description': 'Configure how Yi-One connects to AI models.',
-  'setup.provider.noProvider': 'No provider configured. Select a preset to get started.',
-  'setup.provider.configured': 'Provider configured',
-  'setup.provider.skip': 'Skip',
-
-  // Setup: Project directory card
-  'setup.project.title': 'Project Directory',
-  'setup.project.description': 'Choose a default project directory to start working in.',
-  'setup.project.selectDirectory': 'Select Directory',
-  'setup.project.recentProjects': 'Recent Projects',
-  'setup.project.noRecent': 'No recent projects found.',
-  'setup.project.selected': 'Project directory set',
-  'setup.project.skip': 'Skip',
-
   // Chat empty state
   'chat.empty.noDirectory': 'Select a project directory to get started',
   'chat.empty.noProvider': 'Configure an API provider to start chatting',
