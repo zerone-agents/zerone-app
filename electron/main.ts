@@ -993,6 +993,11 @@ app.whenReady().then(async () => {
     return installState.logs;
   });
 
+  ipcMain.handle('env:reload', () => {
+    userShellEnv = loadUserShellEnv();
+    return { ok: true, vars: Object.keys(userShellEnv).length };
+  });
+
   // --- End install wizard IPC handlers ---
 
   // Open a folder in the system file manager (Finder / Explorer)

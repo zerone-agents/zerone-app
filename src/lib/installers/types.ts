@@ -14,5 +14,5 @@ export interface DependencyInstaller {
   name: string;
   displayName: string;
   checkInstalled(): Promise<DependencyStatus>;
-  install(onProgress?: (message: string) => void): Promise<InstallResult>;
+  install(onProgress?: (message: string) => void, locale?: string): Promise<InstallResult>;
 }

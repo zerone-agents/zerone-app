@@ -316,6 +316,15 @@ const zh: Record<TranslationKey, string> = {
   'install.gitStep2': '使用默认设置运行安装程序',
   'install.gitStep3': '回到这里点击"重新检测"',
 
+  // ── Node.js installer ───────────────────────────────────────
+  'install.node.installing': '正在安装 Node.js...',
+  'install.node.installFailed': 'Node.js 安装失败: {err}',
+  'install.node.packageMissing': 'Node.js 安装包不存在: {path}',
+  'install.node.extracting': '解压 Node.js portable...',
+  'install.node.extractFailed': '解压失败: {err}',
+  'install.node.exeMissing': '解压后未找到 node.exe',
+  'install.node.unsupportedPlatform': '不支持的平台: {platform}',
+
   // ── Task list ───────────────────────────────────────────────
   'tasks.all': '全部',
   'tasks.active': '进行中',

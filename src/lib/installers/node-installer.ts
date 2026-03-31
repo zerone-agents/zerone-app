@@ -3,6 +3,8 @@ import { promisify } from 'util';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { translate } from '@/i18n';
+import type { Locale } from '@/i18n';
 import type { DependencyInstaller, DependencyStatus, InstallResult } from './types';
 
 const execFileAsync = promisify(execFile);
@@ -22,22 +24,23 @@ export class NodeInstaller implements DependencyInstaller {
     }
   }
 
-  async install(onProgress?: (message: string) => void): Promise<InstallResult> {
+  async install(onProgress?: (message: string) => void, locale?: string): Promise<InstallResult> {
+    const l = (locale ?? 'zh') as Locale;
     const platform = process.platform;
 
     if (platform === 'darwin' || platform === 'linux') {
-      return this.installViaNvm(onProgress);
+      return this.installViaNvm(onProgress, l);
     }
 
     if (platform === 'win32') {
-      return this.installViaPortable(onProgress);
+      return this.installViaPortable(onProgress, l);
     }
 
-    return { success: false, error: `不支持的平台: ${platform}` };
+    return { success: false, error: translate(l, 'install.node.unsupportedPlatform', { platform }) };
   }
 
-  private async installViaNvm(onProgress?: (message: string) => void): Promise<InstallResult> {
-    onProgress?.('下载 nvm 安装脚本...');
+  private async installViaNvm(onProgress?: (message: string) => void, locale: Locale = 'zh'): Promise<InstallResult> {
+    onProgress?.(translate(locale, 'install.node.installing'));
 
     try {
       await execAsync(
@@ -45,23 +48,34 @@ export class NodeInstaller implements DependencyInstaller {
         { timeout: 180000 }
       );
 
+      // nvm 已写入 ~/.zshrc，需要让主进程重新加载 login shell env
+      // 以便新的 PATH 包含 nvm 注入的 node 路径
+      try {
+        const electronAPI = (globalThis as Record<string, unknown>).electronAPI as
+          | { env?: { reload?: () => Promise<unknown> } }
+          | undefined;
+        await electronAPI?.env?.reload?.();
+      } catch {
+        // 非 Electron 环境（单元测试等）忽略
+      }
+
       const status = await this.checkInstalled();
       return { success: status.installed, version: status.version ?? undefined };
     } catch (err) {
-      return { success: false, error: `nvm 安装失败: ${err}` };
+      return { success: false, error: translate(locale, 'install.node.installFailed', { err: String(err) }) };
     }
   }
 
-  private async installViaPortable(onProgress?: (message: string) => void): Promise<InstallResult> {
+  private async installViaPortable(onProgress?: (message: string) => void, locale: Locale = 'zh'): Promise<InstallResult> {
     const resourcesPath = process.resourcesPath || path.join(process.cwd(), 'build');
     const bundledToolsPath = path.join(resourcesPath, 'bundled-tools');
     const nodePackage = path.join(bundledToolsPath, 'node-windows-x64.zip');
 
     if (!fs.existsSync(nodePackage)) {
-      return { success: false, error: `Node.js 安装包不存在: ${nodePackage}` };
+      return { success: false, error: translate(locale, 'install.node.packageMissing', { path: nodePackage }) };
     }
 
-    onProgress?.('解压 Node.js portable...');
+    onProgress?.(translate(locale, 'install.node.extracting'));
     const targetDir = path.join(os.homedir(), '.local', 'node');
 
     try {
@@ -76,9 +90,9 @@ export class NodeInstaller implements DependencyInstaller {
         return { success: true, version };
       }
 
-      return { success: false, error: '解压后未找到 node.exe' };
+      return { success: false, error: translate(locale, 'install.node.exeMissing') };
     } catch (err) {
-      return { success: false, error: `解压失败: ${err}` };
+      return { success: false, error: translate(locale, 'install.node.extractFailed', { err: String(err) }) };
     }
   }
 }

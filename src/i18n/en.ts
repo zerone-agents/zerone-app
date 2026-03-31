@@ -319,6 +319,15 @@ const en = {
   'install.gitStep2': 'Run the installer with default settings',
   'install.gitStep3': 'Come back here and click "Recheck"',
 
+  // ── Node.js installer ───────────────────────────────────────
+  'install.node.installing': 'Installing Node.js...',
+  'install.node.installFailed': 'Node.js installation failed: {err}',
+  'install.node.packageMissing': 'Node.js package not found: {path}',
+  'install.node.extracting': 'Extracting Node.js portable...',
+  'install.node.extractFailed': 'Extraction failed: {err}',
+  'install.node.exeMissing': 'node.exe not found after extraction',
+  'install.node.unsupportedPlatform': 'Unsupported platform: {platform}',
+
   // ── Task list ───────────────────────────────────────────────
   'tasks.all': 'All',
   'tasks.active': 'Active',
