@@ -16,7 +16,6 @@ import { SplitChatContainer } from "./SplitChatContainer";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { getActiveSessionIds, getSnapshot } from "@/lib/stream-session-manager";
 import { useGitStatus } from "@/hooks/useGitStatus";
-import { SetupCenter } from '@/components/setup/SetupCenter';
 import { Toaster } from '@/components/ui/toast';
 
 const SPLIT_SESSIONS_KEY = "yione:split-sessions";
@@ -67,29 +66,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const [chatListOpenRaw, setChatListOpenRaw] = useState(false);
-  const [setupOpen, setSetupOpen] = useState(false);
-
-  // Check if setup is needed
-  useEffect(() => {
-    fetch('/api/setup')
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (data && !data.completed) {
-          setSetupOpen(true);
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  // Listen for open-setup-center events
-  useEffect(() => {
-    const handler = () => {
-      setSetupOpen(true);
-    };
-    window.addEventListener('open-setup-center', handler);
-    return () => window.removeEventListener('open-setup-center', handler);
-  }, []);
-
   // Sync with viewport after hydration to avoid SSR mismatch
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -433,11 +409,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
         <Toaster />
-        {setupOpen && (
-          <SetupCenter
-            onClose={() => setSetupOpen(false)}
-          />
-        )}
+
       </TooltipProvider>
       </BatchImageGenContext.Provider>
       </ImageGenContext.Provider>
