@@ -325,6 +325,20 @@ const zh: Record<TranslationKey, string> = {
   'install.node.exeMissing': '解压后未找到 node.exe',
   'install.node.unsupportedPlatform': '不支持的平台: {platform}',
 
+  // ── Git installer ────────────────────────────────────────────
+  'install.git.detectingPlatform': '检测平台: {platform} {arch}',
+  'install.git.packageMissing': 'Git 安装包不存在: {path}',
+  'install.git.extracting': '解压 Git 安装包...',
+  'install.git.extractFailed': '解压失败: {err}',
+  'install.git.complete': 'Git 安装完成',
+  'install.git.runningInstaller': '运行 Git for Windows 安装器...',
+  'install.git.installFailed': '安装失败: {err}',
+  'install.git.unsupportedPlatform': '不支持的平台: {platform}',
+
+  // ── Claude installer ─────────────────────────────────────────
+  'install.claude.installing': '通过 npm 淘宝镜像安装 Claude CLI...',
+  'install.claude.installFailed': '安装失败: {err}',
+
   // ── Task list ───────────────────────────────────────────────
   'tasks.all': '全部',
   'tasks.active': '进行中',

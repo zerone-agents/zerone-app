@@ -328,6 +328,20 @@ const en = {
   'install.node.exeMissing': 'node.exe not found after extraction',
   'install.node.unsupportedPlatform': 'Unsupported platform: {platform}',
 
+  // ── Git installer ────────────────────────────────────────────
+  'install.git.detectingPlatform': 'Detecting platform: {platform} {arch}',
+  'install.git.packageMissing': 'Git package not found: {path}',
+  'install.git.extracting': 'Extracting Git package...',
+  'install.git.extractFailed': 'Extraction failed: {err}',
+  'install.git.complete': 'Git installation complete',
+  'install.git.runningInstaller': 'Running Git for Windows installer...',
+  'install.git.installFailed': 'Installation failed: {err}',
+  'install.git.unsupportedPlatform': 'Unsupported platform: {platform}',
+
+  // ── Claude installer ─────────────────────────────────────────
+  'install.claude.installing': 'Installing Claude CLI via npm mirror...',
+  'install.claude.installFailed': 'Installation failed: {err}',
+
   // ── Task list ───────────────────────────────────────────────
   'tasks.all': 'All',
   'tasks.active': 'Active',

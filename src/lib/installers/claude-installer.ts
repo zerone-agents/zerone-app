@@ -1,5 +1,7 @@
 import { exec, execFile } from 'child_process';
 import { promisify } from 'util';
+import { translate } from '@/i18n';
+import type { Locale } from '@/i18n';
 import type { DependencyInstaller, DependencyStatus, InstallResult } from './types';
 
 const execAsync = promisify(exec);
@@ -19,8 +21,9 @@ export class ClaudeInstaller implements DependencyInstaller {
     }
   }
 
-  async install(onProgress?: (message: string) => void): Promise<InstallResult> {
-    onProgress?.('通过 npm 淘宝镜像安装 Claude CLI...');
+  async install(onProgress?: (message: string) => void, locale?: string): Promise<InstallResult> {
+    const l = (locale ?? 'zh') as Locale;
+    onProgress?.(translate(l, 'install.claude.installing'));
 
     try {
       await execAsync(
@@ -31,7 +34,7 @@ export class ClaudeInstaller implements DependencyInstaller {
       const status = await this.checkInstalled();
       return { success: status.installed, version: status.version ?? undefined };
     } catch (err) {
-      return { success: false, error: `安装失败: ${err}` };
+      return { success: false, error: translate(l, 'install.claude.installFailed', { err: String(err) }) };
     }
   }
 }
