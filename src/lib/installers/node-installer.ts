@@ -41,15 +41,9 @@ export class NodeInstaller implements DependencyInstaller {
 
     try {
       await execAsync(
-        'curl -o- https://gitee.com/mirrors/nvm/raw/v0.40.3/install.sh | bash',
-        { timeout: 60000 }
+        'curl -fsSL https://gitee.com/iamzhihuix/nvm-install-cn/raw/main/install.sh | zsh',
+        { timeout: 180000 }
       );
-
-      onProgress?.('安装 Node.js 22...');
-      const nvmPath = path.join(os.homedir(), '.nvm', 'nvm.sh');
-      await execAsync(`source "${nvmPath}" && nvm install 22`, {
-        timeout: 180000,
-      });
 
       const status = await this.checkInstalled();
       return { success: status.installed, version: status.version ?? undefined };

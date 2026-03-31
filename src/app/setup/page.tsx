@@ -10,13 +10,9 @@ export default function SetupPage() {
     router.push('/chat');
   };
 
-  const handleSkip = () => {
-    router.push('/chat');
-  };
-
   return (
     <div className="min-h-screen bg-background flex items-center justify-center">
-      <SetupWizard onComplete={handleComplete} onSkip={handleSkip} />
+      <SetupWizard onComplete={handleComplete} />
     </div>
   );
 }

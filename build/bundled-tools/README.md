@@ -6,7 +6,6 @@
 
 ### macOS
 - `git-macos-arm64.tar.gz` - Git for macOS ARM64
-- `git-macos-x64.tar.gz` - Git for macOS Intel
 
 ### Windows
 - `git-windows-x64.exe` - Git for Windows installer

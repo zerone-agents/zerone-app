@@ -14,7 +14,6 @@ interface LogEntry {
 
 interface SetupWizardProps {
   onComplete?: () => void;
-  onSkip?: () => void;
 }
 
 const DEPENDENCY_DISPLAY_NAMES: Record<string, string> = {
@@ -23,7 +22,7 @@ const DEPENDENCY_DISPLAY_NAMES: Record<string, string> = {
   claude: 'Claude CLI',
 };
 
-export function SetupWizard({ onComplete, onSkip }: SetupWizardProps) {
+export function SetupWizard({ onComplete }: SetupWizardProps) {
   const [statuses, setStatuses] = useState<DependencyStatus[]>([]);
   const [checking, setChecking] = useState(true);
   const [installing, setInstalling] = useState(false);
@@ -137,18 +136,11 @@ export function SetupWizard({ onComplete, onSkip }: SetupWizardProps) {
 
           <InstallProgress logs={logs} />
 
-          <div className="flex gap-2 mt-4">
-            {hasMissing && !installing && (
-              <Button onClick={handleInstall} className="flex-1">
-                安装缺少的工具
-              </Button>
-            )}
-            {!installing && (
-              <Button variant="outline" onClick={onSkip} className="flex-1">
-                跳过，稍后安装
-              </Button>
-            )}
-          </div>
+          {hasMissing && !installing && (
+            <Button onClick={handleInstall} className="flex-1">
+              安装缺少的工具
+            </Button>
+          )}
         </>
       )}
     </div>

@@ -12,11 +12,8 @@ export function DependencyGuard({ children }: DependencyGuardProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [checking, setChecking] = useState(true);
-  const [hasChecked, setHasChecked] = useState(false);
 
   useEffect(() => {
-    if (hasChecked) return;
-
     async function checkDependencies() {
       try {
         const res = await fetch('/api/setup/dependencies');
@@ -24,19 +21,18 @@ export function DependencyGuard({ children }: DependencyGuardProps) {
           const data = await res.json();
           if (data.hasMissing && pathname !== '/setup') {
             router.push('/setup');
+            return;
           }
         }
       } catch {
-        // If check fails, allow app to continue
       }
       setChecking(false);
-      setHasChecked(true);
     }
 
     checkDependencies();
-  }, [router, pathname, hasChecked]);
+  }, [router, pathname]);
 
-  if (checking && !hasChecked) {
+  if (checking) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <SpinnerGap className="size-8 animate-spin text-muted-foreground" />
