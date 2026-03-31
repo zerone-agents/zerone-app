@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { SpinnerGap } from '@/components/ui/icon';
+import { useTranslation } from '@/hooks/useTranslation';
 import { DependencyCheck } from './DependencyCheck';
 import { InstallProgress } from './InstallProgress';
 import type { DependencyStatus } from '@/lib/installers/types';
@@ -31,6 +32,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   const [error, setError] = useState<string | null>(null);
   const [hasMissing, setHasMissing] = useState(false);
   const checkedRef = useRef(false);
+  const { t } = useTranslation();
 
   const checkDependencies = async () => {
     setChecking(true);
@@ -41,10 +43,10 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
         setStatuses(data.statuses);
         setHasMissing(data.hasMissing);
       } else {
-        setError('检测失败');
+        setError(t('setup.wizard.checkFailed'));
       }
     } catch (e) {
-      setError(`检测失败: ${e}`);
+      setError(`${t('setup.wizard.checkFailed')}: ${e}`);
     }
     setChecking(false);
   };
@@ -63,6 +65,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     try {
       const res = await fetch('/api/setup/dependencies/install', { method: 'POST' });
       if (res.ok) {
+        let currentModule: string | null = null;
         const reader = res.body?.getReader();
         if (reader) {
           const decoder = new TextDecoder();
@@ -75,14 +78,15 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
               try {
                 const data = JSON.parse(line);
                 if (data.name) {
+                  if (currentModule && currentModule !== data.name) {
+                    await checkDependencies();
+                  }
+                  currentModule = data.name;
                   setInstallingName(data.name);
                   setLogs(prev => [...prev, { name: data.name, message: data.message }]);
                 }
                 if (data.done) {
                   await checkDependencies();
-                  if (!data.hasMissing) {
-                    onComplete?.();
-                  }
                 }
               } catch {
                 // Skip non-JSON lines
@@ -92,22 +96,26 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
         }
       } else {
         const data = await res.json();
-        setError(data.error || '安装失败');
+        setError(data.error || t('setup.wizard.installFailed'));
       }
     } catch (e) {
-      setError(`安装失败: ${e}`);
+      setError(`${t('setup.wizard.installFailed')}: ${e}`);
     }
 
     setInstalling(false);
     setInstallingName(null);
   };
 
+  const incompatibleNode = statuses.find(
+    s => s.name === 'node' && !s.installed && s.version && parseInt(s.version.split('.')[0], 10) < 20
+  );
+
   return (
-    <div className="flex flex-col gap-4 p-6 max-w-md mx-auto">
+    <div className="flex flex-col gap-4 p-6 max-w-2xl mx-auto w-full">
       <div className="text-center">
-        <h2 className="text-lg font-semibold">Yi-One 依赖检查</h2>
+        <h2 className="text-lg font-semibold">{t('setup.wizard.title')}</h2>
         <p className="text-sm text-muted-foreground mt-1">
-          以下工具是 Yi-One 正常运行所必需的
+          {t('setup.wizard.description')}
         </p>
       </div>
 
@@ -136,9 +144,21 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
           <InstallProgress logs={logs} />
 
-          {hasMissing && !installing && (
+          {incompatibleNode && !installing && (
+            <div className="bg-status-error-muted text-status-error-foreground rounded-lg p-3 text-sm font-medium text-center">
+              {t('setup.wizard.nodeTooOld', { version: incompatibleNode.version || 'unknown' })}
+            </div>
+          )}
+
+          {hasMissing && !installing && !incompatibleNode && (
             <Button onClick={handleInstall} className="flex-1">
-              安装缺少的工具
+              {t('setup.wizard.installMissing')}
+            </Button>
+          )}
+
+          {!hasMissing && !installing && !checking && (
+            <Button onClick={() => onComplete?.()} className="flex-1" variant="default">
+              {t('setup.wizard.enterMain')}
             </Button>
           )}
         </>

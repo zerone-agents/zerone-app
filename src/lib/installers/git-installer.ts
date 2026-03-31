@@ -1,4 +1,4 @@
-import { execFile } from 'child_process';
+import { exec, execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs';
 import path from 'path';
@@ -8,6 +8,7 @@ import type { Locale } from '@/i18n';
 import type { DependencyInstaller, DependencyStatus, InstallResult } from './types';
 
 const execFileAsync = promisify(execFile);
+const execAsync = promisify(exec);
 
 export class GitInstaller implements DependencyInstaller {
   name = 'git';
@@ -33,26 +34,10 @@ export class GitInstaller implements DependencyInstaller {
     onProgress?.(translate(l, 'install.git.detectingPlatform', { platform, arch }));
 
     if (platform === 'darwin') {
-      const gitPackage = arch === 'arm64'
-        ? 'git-macos-arm64.tar.gz'
-        : 'git-macos-x64.tar.gz';
-      const packagePath = path.join(bundledToolsPath, gitPackage);
-
-      if (!fs.existsSync(packagePath)) {
-        return { success: false, error: translate(l, 'install.git.packageMissing', { path: packagePath }) };
-      }
-
-      onProgress?.(translate(l, 'install.git.extracting'));
-      const targetDir = path.join(os.homedir(), '.local', 'git');
-
-      try {
-        await execFileAsync('tar', ['-xzf', packagePath, '-C', targetDir]);
-        onProgress?.(translate(l, 'install.git.complete'));
-        const status = await this.checkInstalled();
-        return { success: status.installed, version: status.version ?? undefined };
-      } catch (err) {
-        return { success: false, error: translate(l, 'install.git.extractFailed', { err: String(err) }) };
-      }
+      return {
+        success: false,
+        error: translate(l, 'install.git.macOSTutorial' as any)
+      };
     }
 
     if (platform === 'win32') {
@@ -63,7 +48,21 @@ export class GitInstaller implements DependencyInstaller {
 
       onProgress?.(translate(l, 'install.git.runningInstaller'));
       try {
-        await execFileAsync(installerPath, ['/VERYSILENT', '/NORESTART'], { timeout: 120000 });
+        const targetDir = path.join(os.homedir(), '.yione', 'git');
+        // Git Portable is a 7z self-extracting archive (SFX). The flags are -y (yes) and -o (output dir)
+        await execFileAsync(installerPath, ['-y', `-o${targetDir}`], { timeout: 300000 });
+
+        // Git portable 的核心执行文件在 cmd 目录下（包含较好的 Windows wrapper），或者 bin 目录下
+        const gitCmdPath = path.join(targetDir, 'cmd');
+        process.env.PATH = process.env.PATH + path.delimiter + gitCmdPath;
+
+        const psCommand = `$target='${gitCmdPath}'; $path=[Environment]::GetEnvironmentVariable('Path','User'); if ($path -notlike "*$target*") { [Environment]::SetEnvironmentVariable('Path', $path + ';' + $target, 'User') }`;
+        try {
+          await execAsync(`powershell -NoProfile -Command "${psCommand}"`);
+        } catch (e) {
+          onProgress?.(`[git] Failed to set User PATH: ${e}`);
+        }
+
         const status = await this.checkInstalled();
         return { success: status.installed, version: status.version ?? undefined };
       } catch (err) {

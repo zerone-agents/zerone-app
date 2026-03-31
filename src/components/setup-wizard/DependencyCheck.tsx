@@ -2,6 +2,7 @@
 
 import { Check, X, SpinnerGap } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
+import { useTranslation } from '@/hooks/useTranslation';
 import type { DependencyStatus } from '@/lib/installers/types';
 
 interface DependencyCheckProps {
@@ -11,6 +12,8 @@ interface DependencyCheckProps {
 }
 
 export function DependencyCheck({ status, displayName, isInstalling }: DependencyCheckProps) {
+  const { t } = useTranslation();
+
   return (
     <div className="flex items-center gap-3 py-2">
       <div className="flex-shrink-0">
@@ -39,7 +42,7 @@ export function DependencyCheck({ status, displayName, isInstalling }: Dependenc
             !status.installed && !isInstalling && 'bg-status-error-muted text-status-error-foreground'
           )}
         >
-          {isInstalling ? '安装中...' : status.installed ? '已安装' : '未安装'}
+          {isInstalling ? t('setup.wizard.installing') : status.installed ? t('setup.wizard.installed') : t('setup.wizard.notInstalled')}
         </span>
       </div>
     </div>
