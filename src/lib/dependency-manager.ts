@@ -21,16 +21,17 @@ export class DependencyManager {
     return results;
   }
 
-  async installMissing(onProgress?: (name: string, message: string) => void): Promise<InstallResult[]> {
+  async installMissing(onProgress?: (name: string, message: string) => void, locale?: string): Promise<InstallResult[]> {
     const statuses = await this.checkAll();
-    const missing = this.installers.filter(i => 
+    const missing = this.installers.filter(i =>
       !statuses.find(s => s.name === i.name && s.installed)
     );
 
     const results: InstallResult[] = [];
     for (const installer of missing) {
-      onProgress?.(installer.name, `开始安装 ${installer.displayName}...`);
-      const result = await installer.install((msg) => onProgress?.(installer.name, msg));
+      const msg = locale === 'en' ? `Starting installation for ${installer.displayName}...` : `开始安装 ${installer.displayName}...`;
+      onProgress?.(installer.name, msg);
+      const result = await installer.install((msg) => onProgress?.(installer.name, msg), locale);
       results.push(result);
     }
 

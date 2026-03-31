@@ -70,7 +70,7 @@ export class NodeInstaller implements DependencyInstaller {
     const platform = process.platform;
 
     if (platform === 'darwin' || platform === 'linux') {
-      return this.installViaNvm(onProgress, l);
+      return this.installViaNodejs(onProgress, l);
     }
 
     if (platform === 'win32') {
@@ -80,7 +80,7 @@ export class NodeInstaller implements DependencyInstaller {
     return { success: false, error: translate(l, 'install.node.unsupportedPlatform', { platform }) };
   }
 
-  private async installViaNvm(onProgress?: (message: string) => void, locale: Locale = 'zh'): Promise<InstallResult> {
+  private async installViaNodejs(onProgress?: (message: string) => void, locale: Locale = 'zh'): Promise<InstallResult> {
     onProgress?.(translate(locale, 'install.node.installing'));
 
     try {
@@ -146,7 +146,7 @@ export class NodeInstaller implements DependencyInstaller {
         process.env.PATH = process.env.PATH + path.delimiter + targetDir;
 
         // 永久写入 Windows 用户的环境变量
-        const psCommand = `$target='${targetDir}'; $path=[Environment]::GetEnvironmentVariable('Path','User'); if ($path -notlike "*$target*") { [Environment]::SetEnvironmentVariable('Path', $path + ';' + $target, 'User') }`;
+        const psCommand = `$target='${targetDir}'; $path=[Environment]::GetEnvironmentVariable('Path','User'); if ($path -notmatch [regex]::Escape($target)) { [Environment]::SetEnvironmentVariable('Path', $path + ';' + $target, 'User') }`;
         try {
           await execAsync(`powershell -NoProfile -Command "${psCommand}"`);
         } catch (e) {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Button } from '@/components/ui/button';
 import { SpinnerGap } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -32,9 +32,9 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
   const [error, setError] = useState<string | null>(null);
   const [hasMissing, setHasMissing] = useState(false);
   const checkedRef = useRef(false);
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
 
-  const checkDependencies = async () => {
+  const checkDependencies = useCallback(async () => {
     setChecking(true);
     try {
       const res = await fetch('/api/setup/dependencies');
@@ -49,13 +49,13 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
       setError(`${t('setup.wizard.checkFailed')}: ${e}`);
     }
     setChecking(false);
-  };
+  }, [t]);
 
   useEffect(() => {
     if (checkedRef.current) return;
     checkedRef.current = true;
-    checkDependencies();
-  }, []);
+    setTimeout(checkDependencies, 0);
+  }, [checkDependencies]);
 
   const handleInstall = async () => {
     setInstalling(true);
@@ -63,7 +63,13 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     setLogs([]);
 
     try {
-      const res = await fetch('/api/setup/dependencies/install', { method: 'POST' });
+      const res = await fetch('/api/setup/dependencies/install', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ locale }),
+      });
       if (res.ok) {
         let currentModule: string | null = null;
         const reader = res.body?.getReader();

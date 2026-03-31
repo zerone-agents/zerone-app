@@ -56,7 +56,7 @@ export class GitInstaller implements DependencyInstaller {
         const gitCmdPath = path.join(targetDir, 'cmd');
         process.env.PATH = process.env.PATH + path.delimiter + gitCmdPath;
 
-        const psCommand = `$target='${gitCmdPath}'; $path=[Environment]::GetEnvironmentVariable('Path','User'); if ($path -notlike "*$target*") { [Environment]::SetEnvironmentVariable('Path', $path + ';' + $target, 'User') }`;
+        const psCommand = `$target='${gitCmdPath}'; $path=[Environment]::GetEnvironmentVariable('Path','User'); if ($path -notmatch [regex]::Escape($target)) { [Environment]::SetEnvironmentVariable('Path', $path + ';' + $target, 'User') }`;
         try {
           await execAsync(`powershell -NoProfile -Command "${psCommand}"`);
         } catch (e) {

@@ -259,7 +259,7 @@ export class NodeInstaller implements DependencyInstaller {
     const platform = process.platform;
 
     if (platform === 'darwin' || platform === 'linux') {
-      return this.installViaNvm(onProgress);
+      return this.installViaNodejs(onProgress);
     }
 
     if (platform === 'win32') {
@@ -269,7 +269,7 @@ export class NodeInstaller implements DependencyInstaller {
     return { success: false, error: `不支持的平台: ${platform}` };
   }
 
-  private async installViaNvm(onProgress?: (message: string) => void): Promise<InstallResult> {
+  private async installViaNodejs(onProgress?: (message: string) => void): Promise<InstallResult> {
     onProgress?.('下载 nvm 安装脚本...');
 
     try {
