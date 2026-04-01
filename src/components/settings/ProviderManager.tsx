@@ -13,9 +13,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { SpinnerGap, PencilSimple, Stethoscope } from "@/components/ui/icon";
+import { SpinnerGap, PencilSimple } from "@/components/ui/icon";
 import { ProviderForm } from "./ProviderForm";
-import { ProviderDoctorDialog } from "./ProviderDoctorDialog";
 import type { ProviderFormData } from "./ProviderForm";
 import { PresetConnectDialog } from "./PresetConnectDialog";
 import {
@@ -64,9 +63,6 @@ export function ProviderManager() {
   // Delete confirmation state
   const [deleteTarget, setDeleteTarget] = useState<ApiProvider | null>(null);
   const [deleting, setDeleting] = useState(false);
-
-  // Doctor dialog state
-  const [doctorOpen, setDoctorOpen] = useState(false);
 
   // Global default model state
   const [providerGroups, setProviderGroups] = useState<ProviderModelGroup[]>([]);
@@ -259,32 +255,8 @@ export function ProviderManager() {
         </div>
       )}
 
-      {/* ─── Section 0: Troubleshooting + Default Model ─── */}
+      {/* ─── Section 0: Default Model ─── */}
       <div className="rounded-lg border border-border/50 p-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h3 className="text-sm font-medium">{isZh ? '连接诊断' : 'Connection Diagnostics'}</h3>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              {isZh
-                ? '检查 CLI、认证、模型兼容性和网络连接是否正常'
-                : 'Check CLI, auth, model compatibility, and network connectivity'}
-            </p>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            className="gap-1.5 shrink-0"
-            onClick={() => setDoctorOpen(true)}
-          >
-            <Stethoscope size={14} />
-            {isZh ? '运行诊断' : 'Run Diagnostics'}
-          </Button>
-        </div>
-
-        {/* Divider */}
-        <div className="border-t border-border/30 my-3" />
-
-        {/* Global default model */}
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-sm font-medium">{t('settings.defaultModel' as TranslationKey)}</h3>
@@ -544,9 +516,6 @@ export function ProviderManager() {
         onSave={presetEditProvider ? handleEditSave : handlePresetAdd}
         editProvider={presetEditProvider}
       />
-
-      {/* Provider Doctor dialog */}
-      <ProviderDoctorDialog open={doctorOpen} onOpenChange={setDoctorOpen} />
 
       {/* Disconnect confirmation */}
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>

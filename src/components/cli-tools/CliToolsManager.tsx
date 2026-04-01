@@ -213,7 +213,7 @@ export function CliToolsManager() {
         <Button
           variant="link"
           size="sm"
-          onClick={() => openExternal(locale === 'zh' ? 'https://www.yione.sh/zh/docs' : 'https://www.yione.sh/docs')}
+          onClick={() => openExternal('https://zcnndghl2ytk.feishu.cn/wiki/VSIBwOPCAiE3RzkE0edcfhoMnJ8')}
           className="h-auto p-0 text-muted-foreground hover:text-foreground cursor-pointer"
         >
           {t('cliTools.viewDocs')}

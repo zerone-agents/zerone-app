@@ -90,8 +90,8 @@ describe('Slash command popover trigger detection', () => {
 
 describe('Popover item filtering (using real BUILT_IN_COMMANDS)', () => {
   it('filters by label substring match (case-insensitive)', () => {
-    const result = filterItems(BUILT_IN_COMMANDS, 'doc');
-    assert.ok(result.some((i) => i.label === 'doctor'));
+    const result = filterItems(BUILT_IN_COMMANDS, 'comp');
+    assert.ok(result.some((i) => i.label === 'compact'));
     assert.ok(!result.some((i) => i.label === 'help'));
   });
 
@@ -183,9 +183,9 @@ describe('Popover item selection (Enter/Tab)', () => {
   });
 
   it('selecting yione_command sets badge with yione_command kind', () => {
-    const doctorItem = BUILT_IN_COMMANDS.find((c) => c.label === 'doctor')!;
-    assert.ok(doctorItem, 'doctor command must exist in BUILT_IN_COMMANDS');
-    const result = resolveItemSelection(doctorItem, 'skill', 0, '/', '');
+    const tsItem = BUILT_IN_COMMANDS.find((c) => c.label === 'terminal-setup')!;
+    assert.ok(tsItem, 'terminal-setup command must exist in BUILT_IN_COMMANDS');
+    const result = resolveItemSelection(tsItem, 'skill', 0, '/', '');
     assert.equal(result.action, 'set_badge');
     assert.ok(result.badge);
     assert.equal(result.badge.kind, 'yione_command');
@@ -305,20 +305,20 @@ describe('Badge dispatch by kind', () => {
 
   describe('yione_command', () => {
     const badge: CommandBadge = {
-      command: '/doctor',
-      label: 'doctor',
-      description: 'Diagnose project health',
+      command: '/terminal-setup',
+      label: 'terminal-setup',
+      description: 'Configure terminal settings',
       kind: 'yione_command',
     };
 
     it('expands via COMMAND_PROMPTS when no user content', () => {
       const result = dispatchBadge(badge, '');
-      assert.equal(result.prompt, COMMAND_PROMPTS['/doctor']);
+      assert.equal(result.prompt, COMMAND_PROMPTS['/terminal-setup']);
     });
 
     it('appends user context to expanded prompt', () => {
       const result = dispatchBadge(badge, 'focus on deps');
-      assert.ok(result.prompt.startsWith(COMMAND_PROMPTS['/doctor']));
+      assert.ok(result.prompt.startsWith(COMMAND_PROMPTS['/terminal-setup']));
       assert.ok(result.prompt.includes('User context: focus on deps'));
     });
 
@@ -534,8 +534,8 @@ describe('Direct slash command typed in input', () => {
     assert.equal(result.badge.kind, 'sdk_command');
   });
 
-  it('/doctor becomes a yione_command badge', () => {
-    const result = resolveDirectSlash('/doctor');
+  it('/terminal-setup becomes a yione_command badge', () => {
+    const result = resolveDirectSlash('/terminal-setup');
     assert.equal(result.action, 'set_badge');
     assert.ok(result.badge);
     assert.equal(result.badge.kind, 'yione_command');
@@ -620,22 +620,22 @@ describe('CLI badge behavior', () => {
 // --- Cross-cutting: full keyboard interaction scenarios ---------------
 
 describe('Full keyboard interaction scenarios', () => {
-  it('typing /doc -> ArrowDown -> Enter selects /doctor badge', () => {
-    const trigger = detectPopoverTrigger('/doc', 4);
+  it('typing /term -> ArrowDown -> Enter selects /terminal-setup badge', () => {
+    const trigger = detectPopoverTrigger('/term', 5);
     assert.ok(trigger);
     assert.equal(trigger.mode, 'skill');
-    assert.equal(trigger.filter, 'doc');
+    assert.equal(trigger.filter, 'term');
 
-    const filtered = filterItems(BUILT_IN_COMMANDS, 'doc');
+    const filtered = filterItems(BUILT_IN_COMMANDS, 'term');
     assert.ok(filtered.length > 0);
-    assert.ok(filtered.some((i) => i.label === 'doctor'));
+    assert.ok(filtered.some((i) => i.label === 'terminal-setup'));
 
-    const doctorIdx = filtered.findIndex((i) => i.label === 'doctor');
-    const item = filtered[doctorIdx];
-    const result = resolveItemSelection(item, 'skill', trigger.triggerPos, '/doc', 'doc');
+    const tsIdx = filtered.findIndex((i) => i.label === 'terminal-setup');
+    const item = filtered[tsIdx];
+    const result = resolveItemSelection(item, 'skill', trigger.triggerPos, '/term', 'term');
     assert.equal(result.action, 'set_badge');
     assert.ok(result.badge);
-    assert.equal(result.badge.command, '/doctor');
+    assert.equal(result.badge.command, '/terminal-setup');
     assert.equal(result.badge.kind, 'yione_command');
   });
 
