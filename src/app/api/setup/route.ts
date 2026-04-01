@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import path from 'path';
+import os from 'os';
+import fs from 'fs';
 import { getSetting, setSetting, getDb } from '@/lib/db';
 import { findClaudeBinary } from '@/lib/platform';
 
@@ -36,12 +39,18 @@ export async function GET() {
     // Project status
     let project: 'not-configured' | 'completed' | 'skipped' | 'needs-fix' = 'not-configured';
     const projectSkipped = getSetting('setup_project_skipped');
-    const defaultProject = getSetting('setup_default_project');
+    let defaultProject = getSetting('setup_default_project');
+    if (!defaultProject) {
+      const defaultWorkspace = path.join(os.homedir(), '.yione', 'workspace');
+      if (!fs.existsSync(defaultWorkspace)) {
+        fs.mkdirSync(defaultWorkspace, { recursive: true });
+      }
+      setSetting('setup_default_project', defaultWorkspace);
+      defaultProject = defaultWorkspace;
+    }
     if (projectSkipped === 'true') {
       project = 'skipped';
     } else if (defaultProject) {
-      // Validate path exists
-      const fs = await import('fs');
       try {
         const stat = fs.statSync(defaultProject);
         project = stat.isDirectory() ? 'completed' : 'needs-fix';
