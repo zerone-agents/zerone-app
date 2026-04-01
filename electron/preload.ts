@@ -67,4 +67,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getCloseBehavior: () => ipcRenderer.invoke('window:get-close-behavior'),
     setCloseBehavior: (behavior: string) => ipcRenderer.invoke('window:set-close-behavior', behavior),
   },
+  shortcut: {
+    get: () => ipcRenderer.invoke('shortcut:get'),
+    set: (accelerator: string) => ipcRenderer.invoke('shortcut:set', accelerator),
+    reset: () => ipcRenderer.invoke('shortcut:reset'),
+  }
 });

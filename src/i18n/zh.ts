@@ -90,6 +90,13 @@ const zh: Record<TranslationKey, string> = {
   'settings.closeBehaviorDesc': '关闭应用窗口时的操作',
   'settings.closeQuit': '关闭程序',
   'settings.closeMinimizeToTray': '最小化到系统托盘',
+  'settings.globalShortcut': '全局快捷键',
+  'settings.globalShortcutDesc': '使用键盘快捷键显示或隐藏应用窗口',
+  'settings.globalShortcutRecord': '录制快捷键',
+  'settings.globalShortcutRecording': '请按下新的快捷键…',
+  'settings.globalShortcutReset': '重置',
+  'settings.globalShortcutConflict': '快捷键已被其他应用占用，请选择其他组合。',
+  'settings.globalShortcutPlatformHint': '默认：{shortcut}',
   'settings.usage': '用量统计',
 
   // ── System Tray ──────────────────────────────────────────────

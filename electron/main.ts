@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu, nativeTheme } from 'electron';
+import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu, nativeTheme, globalShortcut } from 'electron';
 import path from 'path';
 import { execFileSync, spawn, ChildProcess } from 'child_process';
 import fs from 'fs';
@@ -42,6 +42,8 @@ let isQuitting = false;
 let tray: Tray | null = null;
 let closeBehavior: 'quit' | 'minimize-to-tray' = 'quit';
 let forceQuit = false;
+const DEFAULT_SHORTCUT = process.platform === 'darwin' ? 'Control+`' : 'Alt+`';
+let currentShortcut: string | null = null;
 
 // --- Install orchestrator ---
 interface InstallStep {
@@ -186,6 +188,60 @@ function getCloseBehavior(): 'quit' | 'minimize-to-tray' {
     }
   } catch { /* ignore */ }
   return 'quit' as const;
+}
+
+function getStoredShortcut(): string {
+  try {
+    if (fs.existsSync(themeCachePath)) {
+      const data = JSON.parse(fs.readFileSync(themeCachePath, 'utf-8'));
+      if (data.globalShortcut) return data.globalShortcut;
+    }
+  } catch { /* ignore */ }
+  return DEFAULT_SHORTCUT;
+}
+
+function persistShortcut(accelerator: string): void {
+  try {
+    let cache: Record<string, string> = {};
+    if (fs.existsSync(themeCachePath)) {
+      cache = JSON.parse(fs.readFileSync(themeCachePath, 'utf-8'));
+    }
+    cache.globalShortcut = accelerator;
+    fs.writeFileSync(themeCachePath, JSON.stringify(cache), 'utf-8');
+  } catch { /* ignore */ }
+}
+
+function registerGlobalShortcut(accelerator: string): boolean {
+  globalShortcut.unregisterAll();
+  const success = globalShortcut.register(accelerator, () => {
+    if (mainWindow) {
+      if (mainWindow.isVisible()) {
+        mainWindow.hide();
+      } else {
+        showOrRestoreWindow();
+      }
+    } else {
+      showOrRestoreWindow();
+    }
+  });
+  if (success) {
+    currentShortcut = accelerator;
+  } else {
+    if (currentShortcut) {
+      globalShortcut.register(currentShortcut, () => {
+        if (mainWindow) {
+          if (mainWindow.isVisible()) {
+            mainWindow.hide();
+          } else {
+            showOrRestoreWindow();
+          }
+        } else {
+          showOrRestoreWindow();
+        }
+      });
+    }
+  }
+  return success;
 }
 
 /**
@@ -1156,6 +1212,32 @@ app.whenReady().then(async () => {
     }
   });
 
+  // --- Global shortcut IPC handlers ---
+  ipcMain.handle('shortcut:get', () => {
+    return {
+      accelerator: currentShortcut || getStoredShortcut(),
+      isRegistered: currentShortcut ? globalShortcut.isRegistered(currentShortcut) : false,
+    };
+  });
+
+  ipcMain.handle('shortcut:set', (_event, accelerator: string) => {
+    const success = registerGlobalShortcut(accelerator);
+    if (success) {
+      persistShortcut(accelerator);
+      return { success: true };
+    }
+    return { success: false, error: 'conflict' };
+  });
+
+  ipcMain.handle('shortcut:reset', () => {
+    const success = registerGlobalShortcut(DEFAULT_SHORTCUT);
+    if (success) {
+      persistShortcut(DEFAULT_SHORTCUT);
+      return { success: true, accelerator: DEFAULT_SHORTCUT };
+    }
+    return { success: false, accelerator: DEFAULT_SHORTCUT };
+  });
+
   // Native folder picker dialog
   ipcMain.handle('dialog:open-folder', async (_event, options?: { defaultPath?: string; title?: string }) => {
     if (!mainWindow) return { canceled: true, filePaths: [] };
@@ -1198,6 +1280,10 @@ app.whenReady().then(async () => {
   });
 
   // --- End terminal IPC handlers ---
+
+  // --- Register global shortcut ---
+  const storedShortcut = getStoredShortcut();
+  registerGlobalShortcut(storedShortcut);
 
   // --- Authentication check (optional, non-blocking) ---
   console.log('[main] Checking authentication...');
@@ -1317,8 +1403,7 @@ app.on('activate', async () => {
 
 app.on('before-quit', async (e) => {
   forceQuit = true;
-
-  // Kill all terminal processes
+  globalShortcut.unregisterAll();
   terminalManager.killAll();
 
   // Kill any running install process (tree-kill on Windows)
