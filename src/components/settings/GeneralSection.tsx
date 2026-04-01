@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect } from "react";
 import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,6 +31,9 @@ export function GeneralSection() {
   const [generativeUISaving, setGenerativeUISaving] = useState(false);
   const [closeBehavior, setCloseBehavior] = useState<'quit' | 'minimize-to-tray'>('quit');
   const [isElectron, setIsElectron] = useState(false);
+  const [shortcutInfo, setShortcutInfo] = useState<{ accelerator: string; isRegistered: boolean } | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const [shortcutError, setShortcutError] = useState<string | null>(null);
   const { accountInfo } = useAccountInfo();
   const { t, locale, setLocale } = useTranslation();
 
@@ -38,6 +42,9 @@ export function GeneralSection() {
       setIsElectron(true);
       window.electronAPI.window.getCloseBehavior().then((behavior) => {
         setCloseBehavior(behavior);
+      });
+      window.electronAPI.shortcut?.get().then((info) => {
+        setShortcutInfo(info);
       });
     }
   }, []);
@@ -116,6 +123,88 @@ export function GeneralSection() {
     await window.electronAPI?.window?.setCloseBehavior(behavior);
   };
 
+  const formatAccelerator = (accel: string): string => {
+    const isMac = typeof window !== 'undefined' && window.electronAPI?.versions?.platform === 'darwin';
+    return accel
+      .replace('Control', isMac ? '\u2303' : 'Ctrl')
+      .replace('CommandOrControl', isMac ? '\u2318' : 'Ctrl')
+      .replace('Alt', isMac ? '\u2325' : 'Alt')
+      .replace('Shift', isMac ? '\u21E7' : 'Shift')
+      .replace('+', ' + ');
+  };
+
+  const cancelRecording = useCallback(() => {
+    setIsRecording(false);
+    setShortcutError(null);
+  }, []);
+
+  const startRecording = () => {
+    setIsRecording(true);
+    setShortcutError(null);
+  };
+
+  useEffect(() => {
+    if (!isRecording) return;
+
+    const handleKeyDown = async (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        cancelRecording();
+        return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+
+      const parts: string[] = [];
+      if (e.ctrlKey) parts.push('Control');
+      if (e.altKey) parts.push('Alt');
+      if (e.shiftKey) parts.push('Shift');
+      if (e.metaKey) parts.push('Super');
+
+      const codeToKey: Record<string, string> = {
+        Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+        Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/',
+        Space: 'Space',
+      };
+      let key: string;
+      if (e.code.startsWith('Key')) {
+        key = e.code.slice(3);
+      } else if (e.code.startsWith('Digit')) {
+        key = e.code.slice(5);
+      } else if (codeToKey[e.code]) {
+        key = codeToKey[e.code];
+      } else {
+        key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
+      }
+      parts.push(key);
+
+      if (parts.length < 2) return;
+
+      const accelerator = parts.join('+');
+      const result = await window.electronAPI?.shortcut?.set(accelerator);
+      if (result?.success) {
+        setShortcutInfo({ accelerator, isRegistered: true });
+        setIsRecording(false);
+        setShortcutError(null);
+      } else {
+        setShortcutError('conflict');
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => window.removeEventListener('keydown', handleKeyDown, true);
+  }, [isRecording, cancelRecording]);
+
+  const handleResetShortcut = async () => {
+    const result = await window.electronAPI?.shortcut?.reset();
+    if (result?.success) {
+      setShortcutInfo({ accelerator: result.accelerator, isRegistered: true });
+      setShortcutError(null);
+    }
+  };
+
   return (
     <div className="max-w-3xl space-y-6">
       {/* General settings card */}
@@ -171,6 +260,7 @@ export function GeneralSection() {
 
         {/* Close behavior picker */}
         {isElectron && (
+          <>
           <FieldRow
             label={t('settings.closeBehavior')}
             description={t('settings.closeBehaviorDesc')}
@@ -186,6 +276,43 @@ export function GeneralSection() {
               </SelectContent>
             </Select>
           </FieldRow>
+          <FieldRow
+            label={t('settings.globalShortcut')}
+            description={t('settings.globalShortcutDesc')}
+            separator
+          >
+            <div className="flex items-center gap-2">
+              {isRecording ? (
+                <span className="text-xs text-muted-foreground animate-pulse">
+                  {t('settings.globalShortcutRecording')}
+                </span>
+              ) : (
+                <kbd className="inline-flex items-center rounded border border-border bg-muted px-2 py-0.5 text-xs font-mono">
+                  {shortcutInfo ? formatAccelerator(shortcutInfo.accelerator) : '...'}
+                </kbd>
+              )}
+              {isRecording ? (
+                <Button variant="ghost" size="sm" onClick={cancelRecording}>
+                  {t('settings.cancel')}
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" onClick={startRecording}>
+                  {t('settings.globalShortcutRecord')}
+                </Button>
+              )}
+              {!isRecording && (
+                <Button variant="ghost" size="sm" onClick={handleResetShortcut}>
+                  {t('settings.globalShortcutReset')}
+                </Button>
+              )}
+            </div>
+          </FieldRow>
+          {shortcutError === 'conflict' && (
+            <StatusBanner variant="error">
+              {t('settings.globalShortcutConflict')}
+            </StatusBanner>
+          )}
+          </>
         )}
 
       </SettingsCard>

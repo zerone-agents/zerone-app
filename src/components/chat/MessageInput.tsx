@@ -112,16 +112,19 @@ export function MessageInput({
     }
   }, [initialDraft, prefill]);
 
-  // Focus input when session changes (new chat or switch session)
   useEffect(() => {
-    if (sessionId && !prefill) {
-      // Small delay to ensure draft is applied first
-      const timer = setTimeout(() => {
-        textareaRef.current?.focus();
-      }, 50);
-      return () => clearTimeout(timer);
-    }
-  }, [sessionId, prefill]);
+    const timer = setTimeout(() => {
+      textareaRef.current?.focus();
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.electronAPI?.shortcut?.onFocusInput) return;
+    return window.electronAPI.shortcut.onFocusInput(() => {
+      setTimeout(() => textareaRef.current?.focus(), 100);
+    });
+  }, []);
 
   // Save draft on every input change (debounced inside useDraft)
   useEffect(() => {

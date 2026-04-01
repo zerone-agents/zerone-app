@@ -100,23 +100,22 @@ export function NavRail({ onToggleChatList, skipPermissionsActive }: NavRailProp
             <Tooltip key={item.href}>
               <TooltipTrigger asChild>
                 {item.href === "/chat" ? (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className={cn(
-                      "h-9 w-9",
-                      isActive && "bg-sidebar-accent text-sidebar-accent-foreground"
-                    )}
-                    onClick={() => {
-                      if (!isChatRoute) {
-                        // Navigate to chat page first, then open chat list
-                        router.push("/chat");
-                        onToggleChatList();
-                      } else {
-                        onToggleChatList();
-                      }
-                    }}
-                  >
+<Button
+                  variant="ghost"
+                  size="icon"
+                  className={cn(
+                    "h-9 w-9 cursor-pointer",
+                    isActive && "bg-sidebar-accent text-sidebar-accent-foreground"
+                  )}
+                  onClick={() => {
+                    if (!isChatRoute) {
+                      router.push("/chat");
+                      onToggleChatList();
+                    } else {
+                      onToggleChatList();
+                    }
+                  }}
+                >
                     <item.icon size={16} weight={isActive ? "fill" : "regular"} />
                     <span className="sr-only">{t(navLabelKeys[item.label] ?? item.label as TranslationKey)}</span>
                   </Button>

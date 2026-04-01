@@ -71,6 +71,13 @@ interface ElectronWindowAPI {
   setCloseBehavior: (behavior: CloseBehavior) => Promise<void>;
 }
 
+interface ElectronShortcutAPI {
+  get: () => Promise<{ accelerator: string; isRegistered: boolean }>;
+  set: (accelerator: string) => Promise<{ success: boolean; error?: string }>;
+  reset: () => Promise<{ success: boolean; accelerator: string }>;
+  onFocusInput: (callback: () => void) => () => void;
+}
+
 interface ElectronAPI {
   versions: {
     electron: string;
@@ -102,6 +109,7 @@ interface ElectronAPI {
   terminal?: ElectronTerminalAPI;
   theme?: ElectronThemeAPI;
   window?: ElectronWindowAPI;
+  shortcut?: ElectronShortcutAPI;
 }
 
 declare global {

@@ -93,6 +93,13 @@ const en = {
   'settings.closeBehaviorDesc': 'Choose what happens when you close the application window',
   'settings.closeQuit': 'Quit',
   'settings.closeMinimizeToTray': 'Minimize to Tray',
+  'settings.globalShortcut': 'Global Shortcut',
+  'settings.globalShortcutDesc': 'Show or hide the application window with a keyboard shortcut',
+  'settings.globalShortcutRecord': 'Record Shortcut',
+  'settings.globalShortcutRecording': 'Press new shortcut…',
+  'settings.globalShortcutReset': 'Reset',
+  'settings.globalShortcutConflict': 'Shortcut is already in use by another application. Please choose a different combination.',
+  'settings.globalShortcutPlatformHint': 'Default: {shortcut}',
   'settings.usage': 'Usage',
 
   // ── System Tray ──────────────────────────────────────────────
