@@ -221,6 +221,9 @@ function toggleWindowVisibility(): void {
     mainWindow.hide();
   } else {
     showOrRestoreWindow();
+    setTimeout(() => {
+      mainWindow?.webContents.send('shortcut:focus-input');
+    }, 150);
   }
 }
 

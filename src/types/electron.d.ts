@@ -75,6 +75,7 @@ interface ElectronShortcutAPI {
   get: () => Promise<{ accelerator: string; isRegistered: boolean }>;
   set: (accelerator: string) => Promise<{ success: boolean; error?: string }>;
   reset: () => Promise<{ success: boolean; accelerator: string }>;
+  onFocusInput: (callback: () => void) => () => void;
 }
 
 interface ElectronAPI {

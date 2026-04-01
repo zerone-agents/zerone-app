@@ -71,5 +71,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     get: () => ipcRenderer.invoke('shortcut:get'),
     set: (accelerator: string) => ipcRenderer.invoke('shortcut:set', accelerator),
     reset: () => ipcRenderer.invoke('shortcut:reset'),
+    onFocusInput: (callback: () => void) => {
+      const listener = () => callback();
+      ipcRenderer.on('shortcut:focus-input', listener);
+      return () => { ipcRenderer.removeListener('shortcut:focus-input', listener); };
+    },
   }
 });

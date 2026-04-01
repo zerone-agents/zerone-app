@@ -123,6 +123,13 @@ export function MessageInput({
     }
   }, [sessionId, prefill]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.electronAPI?.shortcut?.onFocusInput) return;
+    return window.electronAPI.shortcut.onFocusInput(() => {
+      setTimeout(() => textareaRef.current?.focus(), 100);
+    });
+  }, []);
+
   // Save draft on every input change (debounced inside useDraft)
   useEffect(() => {
     onDraftSave?.(inputValue);
