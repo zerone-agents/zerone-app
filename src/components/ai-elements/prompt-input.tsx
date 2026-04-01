@@ -54,6 +54,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { normalizeAttachmentFilename } from "@/lib/file-utils";
 import { cn } from "@/lib/utils";
 import {
   ArrowElbowDownLeft,
@@ -82,6 +83,14 @@ const convertBlobUrlToDataUrl = async (url: string): Promise<string | null> => {
   try {
     const response = await fetch(url);
     const blob = await response.blob();
+    return convertFileToDataUrl(blob);
+  } catch {
+    return null;
+  }
+};
+
+const convertFileToDataUrl = async (file: Blob): Promise<string | null> => {
+  try {
     // FileReader uses callback-based API, wrapping in Promise is necessary
     // oxlint-disable-next-line eslint-plugin-promise(avoid-new)
     return new Promise((resolve) => {
@@ -90,7 +99,7 @@ const convertBlobUrlToDataUrl = async (url: string): Promise<string | null> => {
       reader.onloadend = () => resolve(reader.result as string);
       // oxlint-disable-next-line eslint-plugin-unicorn(prefer-add-event-listener)
       reader.onerror = () => resolve(null);
-      reader.readAsDataURL(blob);
+      reader.readAsDataURL(file);
     });
   } catch {
     return null;
@@ -177,9 +186,7 @@ export const PromptInputProvider = ({
   const clearInput = useCallback(() => setTextInput(""), []);
 
   // ----- attachments state (global when wrapped)
-  const [attachmentFiles, setAttachmentFiles] = useState<
-    (FileUIPart & { id: string })[]
-  >([]);
+  const [attachmentFiles, setAttachmentFiles] = useState<AttachmentItem[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // oxlint-disable-next-line eslint(no-empty-function)
   const openRef = useRef<() => void>(() => {});
@@ -193,9 +200,10 @@ export const PromptInputProvider = ({
     setAttachmentFiles((prev) => [
       ...prev,
       ...incoming.map((file) => ({
-        filename: file.name,
+        filename: normalizeAttachmentFilename(file.name, file.type),
         id: nanoid(),
         mediaType: file.type,
+        file,
         type: "file" as const,
         url: URL.createObjectURL(file),
       })),
@@ -363,6 +371,8 @@ export interface PromptInputMessage {
   files: FileUIPart[];
 }
 
+type AttachmentItem = FileUIPart & { id: string; file?: File };
+
 export type PromptInputProps = Omit<
   HTMLAttributes<HTMLFormElement>,
   "onSubmit" | "onError"
@@ -410,8 +420,10 @@ export const PromptInput = ({
   const formRef = useRef<HTMLFormElement | null>(null);
 
   // ----- Local attachments (only used when no provider)
-  const [items, setItems] = useState<(FileUIPart & { id: string })[]>([]);
-  const files = usingProvider ? controller.attachments.files : items;
+  const [items, setItems] = useState<AttachmentItem[]>([]);
+  const files: AttachmentItem[] = usingProvider
+    ? controller.attachments.files as AttachmentItem[]
+    : items;
 
   // ----- Local referenced sources (always local to PromptInput)
   const [referencedSources, setReferencedSources] = useState<
@@ -491,12 +503,13 @@ export const PromptInput = ({
             message: "Too many files. Some were not added.",
           });
         }
-        const next: (FileUIPart & { id: string })[] = [];
+        const next: (FileUIPart & { id: string; file?: File })[] = [];
         for (const file of capped) {
           next.push({
-            filename: file.name,
+            filename: normalizeAttachmentFilename(file.name, file.type),
             id: nanoid(),
             mediaType: file.type,
+            file,
             type: "file",
             url: URL.createObjectURL(file),
           });
@@ -744,9 +757,11 @@ export const PromptInput = ({
       try {
         // Convert blob URLs to data URLs asynchronously
         const convertedFiles: FileUIPart[] = await Promise.all(
-          files.map(async ({ id: _id, ...item }) => {
+          files.map(async ({ id: _id, file, ...item }) => {
             if (item.url?.startsWith("blob:")) {
-              const dataUrl = await convertBlobUrlToDataUrl(item.url);
+              const dataUrl = file
+                ? await convertFileToDataUrl(file)
+                : await convertBlobUrlToDataUrl(item.url);
               // If conversion failed, keep the original blob URL
               return {
                 ...item,
