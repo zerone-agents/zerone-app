@@ -273,7 +273,13 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       const displayUserContent = displayOverride || content;
       let displayContent = displayUserContent;
       if (files && files.length > 0) {
-        const fileMeta = files.map(f => ({ id: f.id, name: f.name, type: f.type, size: f.size }));
+        const fileMeta = files.map(f => ({
+          id: f.id,
+          name: f.name,
+          type: f.type,
+          size: f.size,
+          ...(f.type.startsWith('image/') ? { data: f.data } : {}),
+        }));
         displayContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayUserContent}`;
       }
 

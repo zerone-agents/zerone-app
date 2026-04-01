@@ -5,6 +5,7 @@ import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolv
 import { notifySessionStart, notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
 import { extractCompletion } from '@/lib/onboarding-completion';
 import type { SendMessageRequest, SSEEvent, TokenUsage, MessageContentBlock, FileAttachment, ClaudeStreamOptions } from '@/types';
+import { normalizeAttachmentFilename } from '@/lib/file-utils';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -121,11 +122,12 @@ export async function POST(request: NextRequest) {
           fs.mkdirSync(uploadDir, { recursive: true });
         }
         fileMeta = files.map((f) => {
-          const safeName = path.basename(f.name).replace(/[^a-zA-Z0-9._-]/g, '_');
+          const normalizedName = normalizeAttachmentFilename(f.name, f.type);
+          const safeName = path.basename(normalizedName).replace(/[^a-zA-Z0-9._-]/g, '_');
           const filePath = path.join(uploadDir, `${Date.now()}-${safeName}`);
           const buffer = Buffer.from(f.data, 'base64');
           fs.writeFileSync(filePath, buffer);
-          return { id: f.id, name: f.name, type: f.type, size: buffer.length, filePath };
+          return { id: f.id, name: normalizedName, type: f.type, size: buffer.length, filePath };
         });
         savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayOverride || content}`;
       }
@@ -186,7 +188,7 @@ export async function POST(request: NextRequest) {
           const meta = fileMeta?.find((m: { id: string }) => m.id === f.id);
           return {
             id: f.id || `file-${Date.now()}-${i}`,
-            name: f.name,
+            name: normalizeAttachmentFilename(f.name, f.type),
             type: f.type,
             size: f.size,
             data: (meta?.filePath && !f.type.startsWith('image/')) ? '' : f.data, // Keep base64 for images (needed for vision); clear for non-images (read from disk)
