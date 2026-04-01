@@ -590,6 +590,11 @@ function createWindow(url?: string) {
 
   mainWindow = new BrowserWindow(windowOptions);
 
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
   mainWindow.loadURL(url || getLoadingHtml());
 
   if (isDev) {
