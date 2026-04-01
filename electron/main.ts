@@ -211,34 +211,27 @@ function persistShortcut(accelerator: string): void {
   } catch { /* ignore */ }
 }
 
+function toggleWindowVisibility(): void {
+  if (!mainWindow) {
+    showOrRestoreWindow();
+    return;
+  }
+  const isFrontAndVisible = mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused();
+  if (isFrontAndVisible) {
+    mainWindow.hide();
+  } else {
+    showOrRestoreWindow();
+  }
+}
+
 function registerGlobalShortcut(accelerator: string): boolean {
   globalShortcut.unregisterAll();
-  const success = globalShortcut.register(accelerator, () => {
-    if (mainWindow) {
-      if (mainWindow.isVisible()) {
-        mainWindow.hide();
-      } else {
-        showOrRestoreWindow();
-      }
-    } else {
-      showOrRestoreWindow();
-    }
-  });
+  const success = globalShortcut.register(accelerator, toggleWindowVisibility);
   if (success) {
     currentShortcut = accelerator;
   } else {
     if (currentShortcut) {
-      globalShortcut.register(currentShortcut, () => {
-        if (mainWindow) {
-          if (mainWindow.isVisible()) {
-            mainWindow.hide();
-          } else {
-            showOrRestoreWindow();
-          }
-        } else {
-          showOrRestoreWindow();
-        }
-      });
+      globalShortcut.register(currentShortcut, toggleWindowVisibility);
     }
   }
   return success;
