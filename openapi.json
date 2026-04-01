@@ -7,11 +7,11 @@
   },
   "servers": [
     {
-      "url": "https://yioneapi.aichanye.cn",
+      "url": "https://oauth.yioneai.cn",
       "description": "后端服务"
     },
     {
-      "url": "https://casdoor.aichanye.cn",
+      "url": "https://casdoor.yioneai.cn",
       "description": "Casdoor认证服务"
     }
   ],
