@@ -155,16 +155,30 @@ export function GeneralSection() {
       e.preventDefault();
       e.stopPropagation();
 
+      if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return;
+
       const parts: string[] = [];
       if (e.ctrlKey) parts.push('Control');
       if (e.altKey) parts.push('Alt');
       if (e.shiftKey) parts.push('Shift');
       if (e.metaKey) parts.push('Super');
 
-      const key = e.key;
-      if (!['Control', 'Alt', 'Shift', 'Meta'].includes(key)) {
-        parts.push(key.length === 1 ? key.toUpperCase() : key);
+      const codeToKey: Record<string, string> = {
+        Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+        Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/',
+        Space: 'Space',
+      };
+      let key: string;
+      if (e.code.startsWith('Key')) {
+        key = e.code.slice(3);
+      } else if (e.code.startsWith('Digit')) {
+        key = e.code.slice(5);
+      } else if (codeToKey[e.code]) {
+        key = codeToKey[e.code];
+      } else {
+        key = e.key.length === 1 ? e.key.toUpperCase() : e.key;
       }
+      parts.push(key);
 
       if (parts.length < 2) return;
 
