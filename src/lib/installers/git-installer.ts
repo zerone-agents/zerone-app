@@ -6,6 +6,7 @@ import os from 'os';
 import { translate } from '@/i18n';
 import type { Locale } from '@/i18n';
 import type { DependencyInstaller, DependencyStatus, InstallResult } from './types';
+import { downloadFile, DOWNLOAD_URLS } from './download';
 
 const execFileAsync = promisify(execFile);
 const execAsync = promisify(exec);
@@ -28,8 +29,6 @@ export class GitInstaller implements DependencyInstaller {
     const l = (locale ?? 'zh') as Locale;
     const platform = process.platform;
     const arch = process.arch;
-    const resourcesPath = process.resourcesPath || path.join(process.cwd(), 'build');
-    const bundledToolsPath = path.join(resourcesPath, 'bundled-tools');
 
     onProgress?.(translate(l, 'install.git.detectingPlatform', { platform, arch }));
 
@@ -41,9 +40,18 @@ export class GitInstaller implements DependencyInstaller {
     }
 
     if (platform === 'win32') {
-      const installerPath = path.join(bundledToolsPath, 'git-windows-x64.exe');
+      const cacheDir = path.join(os.homedir(), '.yione', 'cache');
+      const installerPath = path.join(cacheDir, 'git-windows-x64.exe');
+
+      // Download if not cached
       if (!fs.existsSync(installerPath)) {
-        return { success: false, error: translate(l, 'install.git.packageMissing', { path: installerPath }) };
+        onProgress?.(translate(l, 'install.git.downloading'));
+        try {
+          await downloadFile(DOWNLOAD_URLS.gitWindows, installerPath, onProgress);
+          onProgress?.(translate(l, 'install.git.downloadComplete'));
+        } catch (err) {
+          return { success: false, error: translate(l, 'install.git.downloadFailed', { err: String(err) }) };
+        }
       }
 
       onProgress?.(translate(l, 'install.git.runningInstaller'));

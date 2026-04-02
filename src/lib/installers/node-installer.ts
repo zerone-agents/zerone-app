@@ -6,6 +6,7 @@ import os from 'os';
 import { translate } from '@/i18n';
 import type { Locale } from '@/i18n';
 import type { DependencyInstaller, DependencyStatus, InstallResult } from './types';
+import { downloadFile, DOWNLOAD_URLS } from './download';
 
 const execFileAsync = promisify(execFile);
 const execAsync = promisify(exec);
@@ -124,12 +125,18 @@ export class NodeInstaller implements DependencyInstaller {
   }
 
   private async installViaPortable(onProgress?: (message: string) => void, locale: Locale = 'zh'): Promise<InstallResult> {
-    const resourcesPath = process.resourcesPath || path.join(process.cwd(), 'build');
-    const bundledToolsPath = path.join(resourcesPath, 'bundled-tools');
-    const nodePackage = path.join(bundledToolsPath, 'node-windows-x64.zip');
+    const cacheDir = path.join(os.homedir(), '.yione', 'cache');
+    const nodePackage = path.join(cacheDir, 'node-windows-x64.zip');
 
+    // Download if not cached
     if (!fs.existsSync(nodePackage)) {
-      return { success: false, error: translate(locale, 'install.node.packageMissing', { path: nodePackage }) };
+      onProgress?.(translate(locale, 'install.node.downloading'));
+      try {
+        await downloadFile(DOWNLOAD_URLS.nodeWindows, nodePackage, onProgress);
+        onProgress?.(translate(locale, 'install.node.downloadComplete'));
+      } catch (err) {
+        return { success: false, error: translate(locale, 'install.node.downloadFailed', { err: String(err) }) };
+      }
     }
 
     onProgress?.(translate(locale, 'install.node.extracting'));
