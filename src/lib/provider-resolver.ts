@@ -23,7 +23,6 @@ import {
   getActiveProvider,
   getSetting,
   getModelsForProvider,
-  getProviderOptions,
 } from './db';
 
 // ── Resolution result ───────────────────────────────────────────

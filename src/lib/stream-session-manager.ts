@@ -11,15 +11,12 @@
  */
 
 import { consumeSSEStream } from '@/hooks/useSSEStream';
-import { transferPendingToMessage } from '@/lib/image-ref-store';
 import type {
   ToolUseInfo,
   ToolResultInfo,
   SessionStreamSnapshot,
   StreamEvent,
   StreamEventListener,
-  TokenUsage,
-  PermissionRequestEvent,
   FileAttachment,
 } from '@/types';
 

@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { pathToFileURL } from 'url';
 
 // We test the parser functions by creating temporary JSONL files
 // that mimic Claude Code's session storage format.
@@ -114,15 +115,18 @@ function makeAssistantEntry(opts: {
 
 // Since the project uses path aliases (@/), we import via a relative path
 // that tsx can resolve with the project's tsconfig.
-const parserPath = path.resolve(__dirname, '../../lib/claude-session-parser.ts');
+const parserPath = pathToFileURL(path.resolve(__dirname, '../../lib/claude-session-parser.ts')).href;
 
 describe('claude-session-parser', () => {
   // We'll dynamically import the parser module
   let parser: typeof import('../../lib/claude-session-parser');
+  const originalHome = process.env.HOME;
+  const originalUserprofile = process.env.USERPROFILE;
 
   before(async () => {
     // Set HOME to our test directory so the parser looks for sessions there
     process.env.HOME = TEST_DIR;
+    process.env.USERPROFILE = TEST_DIR;
 
     // Dynamic import - tsx handles the TypeScript + path alias resolution
     parser = await import(parserPath);
@@ -132,7 +136,10 @@ describe('claude-session-parser', () => {
     // Clean up test directory
     fs.rmSync(TEST_DIR, { recursive: true, force: true });
     // Restore HOME
-    process.env.HOME = os.homedir();
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+    if (originalUserprofile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = originalUserprofile;
   });
 
   describe('decodeProjectPath', () => {

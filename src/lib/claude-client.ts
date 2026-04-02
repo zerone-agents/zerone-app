@@ -177,19 +177,6 @@ function formatSSE(event: SSEEvent): string {
 }
 
 /**
- * Extract text content from an SDK assistant message
- */
-function extractTextFromMessage(msg: SDKAssistantMessage): string {
-  const parts: string[] = [];
-  for (const block of msg.message.content) {
-    if (block.type === 'text') {
-      parts.push(block.text);
-    }
-  }
-  return parts.join('');
-}
-
-/**
  * Extract token usage from an SDK result message
  */
 function extractTokenUsage(msg: SDKResultMessage): TokenUsage | null {
