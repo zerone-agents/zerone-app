@@ -1331,7 +1331,6 @@ export function getTokenUsageStats(days: number = 30, now?: Date): {
   summary: {
     total_input_tokens: number;
     total_output_tokens: number;
-    total_cost: number;
     total_sessions: number;
     cache_read_tokens: number;
     cache_creation_tokens: number;
@@ -1341,7 +1340,6 @@ export function getTokenUsageStats(days: number = 30, now?: Date): {
     model: string;
     input_tokens: number;
     output_tokens: number;
-    cost: number;
   }>;
 } {
   const db = getDb();
@@ -1354,7 +1352,6 @@ export function getTokenUsageStats(days: number = 30, now?: Date): {
     SELECT
       COALESCE(SUM(json_extract(m.token_usage, '$.input_tokens')), 0) AS total_input_tokens,
       COALESCE(SUM(json_extract(m.token_usage, '$.output_tokens')), 0) AS total_output_tokens,
-      COALESCE(SUM(json_extract(m.token_usage, '$.cost_usd')), 0) AS total_cost,
       COUNT(DISTINCT m.session_id) AS total_sessions,
       COALESCE(SUM(json_extract(m.token_usage, '$.cache_read_input_tokens')), 0) AS cache_read_tokens,
       COALESCE(SUM(json_extract(m.token_usage, '$.cache_creation_input_tokens')), 0) AS cache_creation_tokens
@@ -1365,7 +1362,6 @@ export function getTokenUsageStats(days: number = 30, now?: Date): {
   `).get(windowStartUTC) as {
     total_input_tokens: number;
     total_output_tokens: number;
-    total_cost: number;
     total_sessions: number;
     cache_read_tokens: number;
     cache_creation_tokens: number;
@@ -1384,8 +1380,7 @@ export function getTokenUsageStats(days: number = 30, now?: Date): {
         ELSE COALESCE(NULLIF(s.model, ''), 'unknown')
       END AS model,
       COALESCE(json_extract(m.token_usage, '$.input_tokens'), 0) AS input_tokens,
-      COALESCE(json_extract(m.token_usage, '$.output_tokens'), 0) AS output_tokens,
-      COALESCE(json_extract(m.token_usage, '$.cost_usd'), 0) AS cost
+      COALESCE(json_extract(m.token_usage, '$.output_tokens'), 0) AS output_tokens
     FROM messages m
     LEFT JOIN chat_sessions s ON m.session_id = s.id
     WHERE m.token_usage IS NOT NULL
@@ -1396,11 +1391,10 @@ export function getTokenUsageStats(days: number = 30, now?: Date): {
     model: string;
     input_tokens: number;
     output_tokens: number;
-    cost: number;
   }>;
 
   // Aggregate by (local_date, model)
-  const buckets = new Map<string, { input_tokens: number; output_tokens: number; cost: number }>();
+  const buckets = new Map<string, { input_tokens: number; output_tokens: number }>();
   for (const row of rawRows) {
     // Parse UTC timestamp → local date via Date methods (DST-aware per row)
     const utcTs = new Date(row.created_at.replace(' ', 'T') + 'Z');
@@ -1410,17 +1404,15 @@ export function getTokenUsageStats(days: number = 30, now?: Date): {
     if (existing) {
       existing.input_tokens += row.input_tokens;
       existing.output_tokens += row.output_tokens;
-      existing.cost += row.cost;
     } else {
       buckets.set(key, {
         input_tokens: row.input_tokens,
         output_tokens: row.output_tokens,
-        cost: row.cost,
       });
     }
   }
 
-  const daily: Array<{ date: string; model: string; input_tokens: number; output_tokens: number; cost: number }> = [];
+  const daily: Array<{ date: string; model: string; input_tokens: number; output_tokens: number }> = [];
   for (const [key, val] of buckets) {
     const [date, model] = key.split('\0');
     daily.push({ date, model, ...val });

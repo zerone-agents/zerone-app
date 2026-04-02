@@ -119,7 +119,6 @@ const en = {
 
   // ── Settings: Usage Stats ───────────────────────────────────
   'usage.totalTokens': 'Total Tokens',
-  'usage.totalCost': 'Total Cost',
   'usage.sessions': 'Sessions',
   'usage.cacheHitRate': 'Cache Hit Rate',
   'usage.input': 'In',

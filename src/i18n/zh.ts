@@ -116,7 +116,6 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Settings: Usage Stats ───────────────────────────────────
   'usage.totalTokens': '总 Token',
-  'usage.totalCost': '总费用',
   'usage.sessions': '会话数',
   'usage.cacheHitRate': '缓存命中率',
   'usage.input': '输入',
