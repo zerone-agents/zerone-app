@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import type { ManifestEntry, ChunkEntry, HotsetFile, AssistantWorkspaceConfig } from '@/types';
+import type { ManifestEntry, ChunkEntry, AssistantWorkspaceConfig } from '@/types';
 import { loadConfig, shouldIgnore } from '@/lib/workspace-config';
 import { loadTaxonomy, classifyPath } from '@/lib/workspace-taxonomy';
 
@@ -307,7 +307,6 @@ export function indexWorkspace(dir: string, options?: { force?: boolean }): { fi
   }
 
   const files = walkDir(dir, dir, config, 0);
-  const fileSet = new Set(files);
 
   // Load existing index for incremental update
   const existingManifest = force ? [] : loadManifest(dir);

@@ -6,6 +6,7 @@ import net from 'net';
 import os from 'os';
 import { TerminalManager } from './terminal-manager';
 import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
+import { closeDb } from '../src/lib/db';
 import { t } from './i18n';
 
 if (process.platform === 'win32') {
@@ -1105,12 +1106,22 @@ app.whenReady().then(async () => {
 
   // Open a folder in the system file manager (Finder / Explorer)
   ipcMain.handle('shell:open-path', async (_event: Electron.IpcMainInvokeEvent, folderPath: string) => {
-    return shell.openPath(folderPath);
+    try {
+      return await shell.openPath(folderPath);
+    } catch (err) {
+      console.error('[main] shell:open-path failed:', err);
+      return { error: String(err) };
+    }
   });
 
   // Open URL in system default browser
   ipcMain.handle('shell:open-external', async (_event: Electron.IpcMainInvokeEvent, url: string) => {
-    return shell.openExternal(url);
+    try {
+      return await shell.openExternal(url);
+    } catch (err) {
+      console.error('[main] shell:open-external failed:', err);
+      return { error: String(err) };
+    }
   });
 
   // Bridge status IPC
@@ -1120,21 +1131,35 @@ app.whenReady().then(async () => {
 
   // Auth IPC handlers
   ipcMain.handle('auth:logout', async () => {
-    await handleLogout();
+    try {
+      await handleLogout();
+    } catch (err) {
+      console.error('[main] auth:logout failed:', err);
+    }
   });
 
   ipcMain.handle('auth:login', async () => {
-    const result = await startLogin();
-    if (result.success && result.user) {
-      const { getUserInfo } = await import('./auth');
-      return getUserInfo();
+    try {
+      const result = await startLogin();
+      if (result.success && result.user) {
+        const { getUserInfo } = await import('./auth');
+        return getUserInfo();
+      }
+      return null;
+    } catch (err) {
+      console.error('[main] auth:login failed:', err);
+      return null;
     }
-    return null;
   });
 
   ipcMain.handle('auth:get-user-info', async () => {
-    const { getUserInfo } = await import('./auth');
-    return getUserInfo();
+    try {
+      const { getUserInfo } = await import('./auth');
+      return getUserInfo();
+    } catch (err) {
+      console.error('[main] auth:get-user-info failed:', err);
+      return null;
+    }
   });
 
   ipcMain.handle('auth:fetch-avatar', async (_event, url: string) => {
@@ -1416,6 +1441,7 @@ app.on('before-quit', async (e) => {
   }
 
   destroyTray();
+  closeDb();
 
   if (serverProcess && !isQuitting) {
     isQuitting = true;

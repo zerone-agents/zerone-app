@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { pathToFileURL } from 'url';
 
 const TEST_ROOT = path.join(os.tmpdir(), `yione-working-dir-${Date.now()}`);
 const VALID_DIR = path.join(TEST_ROOT, 'valid-project');
@@ -10,13 +11,16 @@ const HOME_DIR = path.join(TEST_ROOT, 'fake-home');
 
 describe('working-directory helpers', () => {
   const originalHome = process.env.HOME;
+  const originalUserprofile = process.env.USERPROFILE;
   let helpers: typeof import('../../lib/working-directory');
 
   before(async () => {
     fs.mkdirSync(VALID_DIR, { recursive: true });
     fs.mkdirSync(HOME_DIR, { recursive: true });
     process.env.HOME = HOME_DIR;
-    helpers = await import(path.resolve(__dirname, '../../lib/working-directory.ts'));
+    process.env.USERPROFILE = HOME_DIR;
+    const modulePath = path.resolve(__dirname, '../../lib/working-directory.ts');
+    helpers = await import(pathToFileURL(modulePath).href);
   });
 
   after(() => {
@@ -24,6 +28,11 @@ describe('working-directory helpers', () => {
       delete process.env.HOME;
     } else {
       process.env.HOME = originalHome;
+    }
+    if (originalUserprofile === undefined) {
+      delete process.env.USERPROFILE;
+    } else {
+      process.env.USERPROFILE = originalUserprofile;
     }
     fs.rmSync(TEST_ROOT, { recursive: true, force: true });
   });

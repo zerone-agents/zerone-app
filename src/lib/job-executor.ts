@@ -130,7 +130,7 @@ export async function startJob(jobId: string): Promise<void> {
 }
 
 async function executeQueue(runningJob: RunningJob): Promise<void> {
-  const { jobId, config, abortController } = runningJob;
+  const { jobId, config } = runningJob;
 
   while (runningJob.isRunning) {
     // Get items that need processing
