@@ -89,17 +89,28 @@ export function MessageInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const cliSearchRef = useRef<HTMLInputElement>(null);
-  const initialValue = prefill || initialDraft || '';
-  const [inputValue, setInputValue] = useState(initialValue);
+  const [inputValue, setInputValue] = useState('');
+  const draftAppliedRef = useRef(false);
 
   useEffect(() => {
     if (prefill) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- prefill is a one-time URL param, must apply on mount
+      setInputValue(prefill);
       const url = new URL(window.location.href);
       url.searchParams.delete('prefill');
       window.history.replaceState({}, '', url.toString());
       setTimeout(() => textareaRef.current?.focus(), 100);
     }
   }, [prefill]);
+
+  useEffect(() => {
+    if (prefill) return;
+    if (initialDraft && !draftAppliedRef.current) {
+      draftAppliedRef.current = true;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- draft loads async from API, must apply when available
+      setInputValue(initialDraft);
+    }
+  }, [initialDraft, prefill]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
