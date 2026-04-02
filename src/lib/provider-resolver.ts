@@ -336,28 +336,6 @@ export function toAiSdkConfig(
       };
     }
 
-    case 'openrouter':
-      return {
-        sdkType: 'openai',
-        apiKey: provider?.api_key || undefined,
-        authToken: undefined,
-        baseUrl: provider?.base_url || 'https://openrouter.ai/api/v1',
-        modelId,
-        headers,
-        processEnvInjections,
-      };
-
-    case 'openai-compatible':
-      return {
-        sdkType: 'openai',
-        apiKey: provider?.api_key || undefined,
-        authToken: undefined,
-        baseUrl: provider?.base_url || undefined,
-        modelId,
-        headers,
-        processEnvInjections,
-      };
-
     case 'bedrock':
       // If base_url is set, route through OpenAI-compatible proxy; otherwise use native SDK
       if (provider?.base_url) {

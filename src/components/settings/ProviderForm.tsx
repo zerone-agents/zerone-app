@@ -26,18 +26,14 @@ import { useTranslation } from "@/hooks/useTranslation";
 
 const PROVIDER_PRESETS: Record<string, { base_url: string; extra_env: string; protocol: string }> = {
   anthropic: { base_url: "https://api.anthropic.com", extra_env: "{}", protocol: "anthropic" },
-  openrouter: { base_url: "https://openrouter.ai/api", extra_env: '{"ANTHROPIC_API_KEY":""}', protocol: "openrouter" },
   bedrock: { base_url: "", extra_env: '{"CLAUDE_CODE_USE_BEDROCK":"1","AWS_REGION":"us-east-1","CLAUDE_CODE_SKIP_BEDROCK_AUTH":"1"}', protocol: "bedrock" },
   vertex: { base_url: "", extra_env: '{"CLAUDE_CODE_USE_VERTEX":"1","CLOUD_ML_REGION":"us-east5","CLAUDE_CODE_SKIP_VERTEX_AUTH":"1"}', protocol: "vertex" },
-  custom: { base_url: "", extra_env: "{}", protocol: "openai-compatible" },
 };
 
 const PROVIDER_TYPES = [
   { value: "anthropic", label: "Anthropic" },
-  { value: "openrouter", label: "OpenRouter" },
   { value: "bedrock", label: "AWS Bedrock" },
   { value: "vertex", label: "Google Vertex" },
-  { value: "custom", label: "Custom" },
 ];
 
 interface ProviderFormProps {

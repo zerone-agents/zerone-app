@@ -40,7 +40,6 @@ const en = {
   'messageInput.clearDesc': 'Clear conversation history',
   'messageInput.costDesc': 'Show token usage statistics',
   'messageInput.compactDesc': 'Compress conversation context',
-  'messageInput.doctorDesc': 'Diagnose project health',
   'messageInput.initDesc': 'Initialize CLAUDE.md for project',
   'messageInput.reviewDesc': 'Review code quality',
   'messageInput.terminalSetupDesc': 'Configure terminal settings',
@@ -120,7 +119,6 @@ const en = {
 
   // ── Settings: Usage Stats ───────────────────────────────────
   'usage.totalTokens': 'Total Tokens',
-  'usage.totalCost': 'Total Cost',
   'usage.sessions': 'Sessions',
   'usage.cacheHitRate': 'Cache Hit Rate',
   'usage.input': 'In',
@@ -532,20 +530,7 @@ const en = {
   'provider.mediaProviders': 'Media Providers',
   'provider.geminiImageDesc': 'Nano Banana Pro — AI image generation by Google Gemini',
   'provider.diagnose': 'Diagnose',
-  'provider.doctor.title': 'Provider Doctor',
-  'provider.doctor.running': 'Running diagnostics...',
-  'provider.doctor.rerun': 'Re-run',
-  'provider.doctor.exportLogs': 'Export Logs',
-  'provider.doctor.overall': 'Overall',
-  'provider.doctor.pass': 'PASS',
-  'provider.doctor.warn': 'WARN',
-  'provider.doctor.error': 'ERROR',
-  'provider.doctor.probe.cli': 'CLI Health',
-  'provider.doctor.probe.auth': 'Auth Source',
-  'provider.doctor.probe.provider': 'Provider/Model',
-  'provider.doctor.probe.features': 'Feature Compatibility',
-  'provider.doctor.probe.network': 'Network/Endpoint',
-  'provider.doctor.fix': 'Fix',
+
 
   // ── CLI dynamic field labels ──────────────────────────────
   'cli.loadingSettings': 'Loading settings...',
@@ -1064,7 +1049,7 @@ const en = {
   'cliTools.batchModel': 'Model',
   'cliTools.batchSkipExisting': 'Skip tools with existing descriptions ({count})',
   'cliTools.batchToolCount': 'Will process {count} / {total} tools',
-  'cliTools.batchNoProvider': 'No compatible providers available. Coding Plan proxies (Kimi, GLM, MiniMax, etc.) are not supported — please configure an Anthropic API or OpenRouter provider.',
+  'cliTools.batchNoProvider': 'No compatible providers available. Coding Plan proxies (Kimi, GLM, MiniMax, etc.) are not supported — please configure an Anthropic API provider.',
   'cliTools.batchStart': 'Start',
   'cliTools.batchSuccess': '{count} succeeded',
   'cliTools.batchFailed': '{count} failed',

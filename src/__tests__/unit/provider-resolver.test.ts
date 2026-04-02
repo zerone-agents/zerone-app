@@ -81,18 +81,6 @@ describe('Provider Catalog', () => {
       assert.equal(vertex.authStyle, 'env_only');
     });
 
-    it('OpenRouter preset uses openrouter protocol', () => {
-      const or = VENDOR_PRESETS.find(p => p.key === 'openrouter');
-      assert.ok(or, 'OpenRouter preset not found');
-      assert.equal(or.protocol, 'openrouter');
-    });
-
-    it('custom-openai preset uses openai-compatible protocol', () => {
-      const custom = VENDOR_PRESETS.find(p => p.key === 'custom-openai');
-      assert.ok(custom, 'custom-openai preset not found');
-      assert.equal(custom.protocol, 'openai-compatible');
-    });
-
     it('anthropic-thirdparty preset uses anthropic protocol and has env_overrides field', () => {
       const preset = VENDOR_PRESETS.find(p => p.key === 'anthropic-thirdparty');
       assert.ok(preset, 'anthropic-thirdparty preset not found');
@@ -104,10 +92,6 @@ describe('Provider Catalog', () => {
   describe('inferProtocolFromLegacy', () => {
     it('anthropic type → anthropic protocol', () => {
       assert.equal(inferProtocolFromLegacy('anthropic', 'https://api.anthropic.com'), 'anthropic');
-    });
-
-    it('openrouter type → openrouter protocol', () => {
-      assert.equal(inferProtocolFromLegacy('openrouter', 'https://openrouter.ai/api'), 'openrouter');
     });
 
     it('bedrock type → bedrock protocol', () => {
@@ -122,40 +106,6 @@ describe('Provider Catalog', () => {
       assert.equal(inferProtocolFromLegacy('gemini-image', 'https://generativelanguage.googleapis.com'), 'gemini-image');
     });
 
-    // Critical: Chinese vendors with custom type should infer anthropic
-    it('custom type + GLM base_url → anthropic protocol', () => {
-      assert.equal(inferProtocolFromLegacy('custom', 'https://open.bigmodel.cn/api/anthropic'), 'anthropic');
-      assert.equal(inferProtocolFromLegacy('custom', 'https://api.z.ai/api/anthropic'), 'anthropic');
-    });
-
-    it('custom type + Kimi base_url → anthropic protocol', () => {
-      assert.equal(inferProtocolFromLegacy('custom', 'https://api.kimi.com/coding/'), 'anthropic');
-    });
-
-    it('custom type + Moonshot base_url → anthropic protocol', () => {
-      assert.equal(inferProtocolFromLegacy('custom', 'https://api.moonshot.cn/anthropic'), 'anthropic');
-    });
-
-    it('custom type + MiniMax base_url → anthropic protocol', () => {
-      assert.equal(inferProtocolFromLegacy('custom', 'https://api.minimaxi.com/anthropic'), 'anthropic');
-      assert.equal(inferProtocolFromLegacy('custom', 'https://api.minimax.io/anthropic'), 'anthropic');
-    });
-
-    it('custom type + Volcengine base_url → anthropic protocol', () => {
-      assert.equal(inferProtocolFromLegacy('custom', 'https://ark.cn-beijing.volces.com/api/coding'), 'anthropic');
-    });
-
-    it('custom type + Bailian base_url → anthropic protocol', () => {
-      assert.equal(inferProtocolFromLegacy('custom', 'https://coding.dashscope.aliyuncs.com/apps/anthropic'), 'anthropic');
-    });
-
-    it('custom type + unknown URL → openai-compatible protocol', () => {
-      assert.equal(inferProtocolFromLegacy('custom', 'https://my-server.example.com/v1'), 'openai-compatible');
-    });
-
-    it('custom type + URL containing /anthropic → anthropic protocol', () => {
-      assert.equal(inferProtocolFromLegacy('custom', 'https://proxy.example.com/anthropic'), 'anthropic');
-    });
   });
 
   describe('inferAuthStyleFromLegacy', () => {
@@ -211,10 +161,6 @@ describe('Provider Catalog', () => {
       assert.ok(models.some(m => m.modelId === 'sonnet'));
     });
 
-    it('openai-compatible protocol with no matching url returns empty', () => {
-      const models = getDefaultModelsForProvider('openai-compatible', 'https://example.com/v1');
-      assert.equal(models.length, 0);
-    });
   });
 
   describe('findPresetForLegacy', () => {
@@ -222,18 +168,6 @@ describe('Provider Catalog', () => {
       const preset = findPresetForLegacy('', 'bedrock');
       assert.ok(preset);
       assert.equal(preset.key, 'bedrock');
-    });
-
-    it('finds GLM preset by base_url', () => {
-      const preset = findPresetForLegacy('https://open.bigmodel.cn/api/anthropic', 'custom');
-      assert.ok(preset);
-      assert.equal(preset.key, 'glm-cn');
-    });
-
-    it('finds Kimi preset by base_url', () => {
-      const preset = findPresetForLegacy('https://api.kimi.com/coding/', 'custom');
-      assert.ok(preset);
-      assert.equal(preset.key, 'kimi');
     });
 
     it('finds anthropic-official by base_url + type', () => {
@@ -501,33 +435,6 @@ describe('Provider Resolver', () => {
       assert.deepEqual(config.processEnvInjections, {});
     });
 
-    it('openrouter protocol → openai SDK with correct base URL', () => {
-      const resolved: ResolvedProvider = {
-        provider: {
-          id: 'test', name: 'OR', provider_type: 'openrouter', protocol: 'openrouter',
-          base_url: 'https://openrouter.ai/api', api_key: 'or-key', is_active: 1, sort_order: 0,
-          extra_env: '{}', headers_json: '{}', env_overrides_json: '', role_models_json: '{}',
-          notes: '', created_at: '', updated_at: '', options_json: '{}',
-        },
-        protocol: 'openrouter',
-        authStyle: 'api_key',
-        model: 'sonnet',
-        modelDisplayName: undefined,
-        upstreamModel: undefined,
-        headers: {},
-        envOverrides: {},
-        roleModels: {},
-        hasCredentials: true,
-        availableModels: [],
-        settingSources: ['project', 'local'],
-      };
-
-      const config = toAiSdkConfig(resolved);
-      assert.equal(config.sdkType, 'openai');
-      assert.equal(config.apiKey, 'or-key');
-      assert.equal(config.baseUrl, 'https://openrouter.ai/api');
-    });
-
     it('bedrock protocol → injects env overrides', () => {
       const resolved: ResolvedProvider = {
         provider: {
@@ -558,32 +465,6 @@ describe('Provider Resolver', () => {
         CLAUDE_CODE_USE_BEDROCK: '1',
         AWS_REGION: 'us-east-1',
       });
-    });
-
-    it('openai-compatible protocol → openai SDK', () => {
-      const resolved: ResolvedProvider = {
-        provider: {
-          id: 'test', name: 'Custom', provider_type: 'custom', protocol: 'openai-compatible',
-          base_url: 'https://my-server.com/v1', api_key: 'key', is_active: 1, sort_order: 0,
-          extra_env: '{}', headers_json: '{}', env_overrides_json: '', role_models_json: '{}',
-          notes: '', created_at: '', updated_at: '', options_json: '{}',
-        },
-        protocol: 'openai-compatible',
-        authStyle: 'api_key',
-        model: 'gpt-4',
-        modelDisplayName: undefined,
-        upstreamModel: undefined,
-        headers: {},
-        envOverrides: {},
-        roleModels: {},
-        hasCredentials: true,
-        availableModels: [],
-        settingSources: ['project', 'local'],
-      };
-
-      const config = toAiSdkConfig(resolved);
-      assert.equal(config.sdkType, 'openai');
-      assert.equal(config.baseUrl, 'https://my-server.com/v1');
     });
 
     it('model override takes precedence', () => {
@@ -643,31 +524,110 @@ describe('Provider Resolver', () => {
 // ── Entry Point Consistency Tests ───────────────────────────────
 
 describe('Entry Point Consistency', () => {
-  it('all Anthropic-compatible Chinese vendors infer correct protocol from legacy custom type', () => {
-    const vendors: Array<{ name: string; url: string }> = [
-      { name: 'GLM CN', url: 'https://open.bigmodel.cn/api/anthropic' },
-      { name: 'GLM Global', url: 'https://api.z.ai/api/anthropic' },
-      { name: 'Kimi', url: 'https://api.kimi.com/coding/' },
-      { name: 'Moonshot', url: 'https://api.moonshot.cn/anthropic' },
-      { name: 'MiniMax CN', url: 'https://api.minimaxi.com/anthropic' },
-      { name: 'MiniMax Global', url: 'https://api.minimax.io/anthropic' },
-      { name: 'Volcengine', url: 'https://ark.cn-beijing.volces.com/api/coding' },
-      { name: 'Bailian', url: 'https://coding.dashscope.aliyuncs.com/apps/anthropic' },
-    ];
-
-    for (const v of vendors) {
-      const protocol = inferProtocolFromLegacy('custom', v.url);
-      assert.equal(
-        protocol,
-        'anthropic',
-        `${v.name} (${v.url}) should infer anthropic, got ${protocol}`,
-      );
+  it('no provider with no credentials does not silently fallback', () => {
+    const origKey = process.env.ANTHROPIC_API_KEY;
+    const origToken = process.env.ANTHROPIC_AUTH_TOKEN;
+    delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_AUTH_TOKEN;
+    const saved1 = getSetting('default_provider_id');
+    const saved2 = getSetting('global_default_model_provider');
+    setSetting('default_provider_id', '');
+    setSetting('global_default_model_provider', '');
+    try {
+      const resolved = resolveProvider({});
+      assert.equal(resolved.provider, undefined);
+      assert.equal(resolved.hasCredentials, false);
+    } finally {
+      if (origKey !== undefined) process.env.ANTHROPIC_API_KEY = origKey;
+      else delete process.env.ANTHROPIC_API_KEY;
+      if (origToken !== undefined) process.env.ANTHROPIC_AUTH_TOKEN = origToken;
+      else delete process.env.ANTHROPIC_AUTH_TOKEN;
+      setSetting('default_provider_id', saved1 || '');
+      setSetting('global_default_model_provider', saved2 || '');
     }
   });
 
-  it('legacy custom type with non-anthropic URL infers openai-compatible', () => {
-    const protocol = inferProtocolFromLegacy('custom', 'https://my-ollama.local:11434/v1');
-    assert.equal(protocol, 'openai-compatible');
+  it('all entry points resolve identically for same providerId + model', () => {
+    const opts = {
+      sessionProviderId: '' as string | undefined,
+      sessionModel: 'sonnet' as string | undefined,
+    };
+
+    const chatResolved = resolveProvider(opts);
+    const bridgeResolved = resolveProvider(opts);
+    const onboardingResolved = resolveProvider(opts);
+    const checkinResolved = resolveProvider(opts);
+    const planResolved = resolveProvider(opts);
+
+    for (const [name, r] of [
+      ['bridge', bridgeResolved],
+      ['onboarding', onboardingResolved],
+      ['checkin', checkinResolved],
+      ['plan', planResolved],
+    ] as const) {
+      assert.equal(r.provider?.id, chatResolved.provider?.id, `${name} provider mismatch`);
+      assert.equal(r.model, chatResolved.model, `${name} model mismatch`);
+      assert.equal(r.protocol, chatResolved.protocol, `${name} protocol mismatch`);
+      assert.equal(r.hasCredentials, chatResolved.hasCredentials, `${name} hasCredentials mismatch`);
+    }
+  });
+
+  it('claude-code protocol produces valid config in AI SDK path', () => {
+    const resolved: ResolvedProvider = {
+      provider: {
+        id: 'cc', name: 'Claude Code', provider_type: 'claude-code', protocol: 'claude-code',
+        base_url: '', api_key: '',
+        is_active: 1, sort_order: 0, extra_env: '{}', headers_json: '{}',
+        env_overrides_json: '', role_models_json: '{}', notes: '', created_at: '', updated_at: '', options_json: '{}',
+      },
+      protocol: 'claude-code',
+      authStyle: 'env_only',
+      model: 'sonnet',
+      upstreamModel: 'claude-sonnet-4-20250514',
+      modelDisplayName: 'Sonnet 4.6',
+      headers: {},
+      envOverrides: {},
+      roleModels: {},
+      hasCredentials: true,
+      availableModels: [],
+      settingSources: ['user', 'project', 'local'],
+    };
+    const config = toAiSdkConfig(resolved);
+    assert.equal(config.sdkType, 'anthropic');
+    assert.equal(config.modelId, 'claude-sonnet-4-20250514');
+  });
+
+  it('upstream model mapping is consistent between AI SDK and Claude Code paths', () => {
+    const resolved: ResolvedProvider = {
+      provider: {
+        id: 'test', name: 'GLM', provider_type: 'anthropic', protocol: 'anthropic',
+        base_url: 'https://open.bigmodel.cn/api/anthropic', api_key: 'key',
+        is_active: 1, sort_order: 0, extra_env: '{}', headers_json: '{}',
+        env_overrides_json: '', role_models_json: '{"default":"glm-4.7"}',
+        notes: '', created_at: '', updated_at: '', options_json: '{}',
+      },
+      protocol: 'anthropic',
+      authStyle: 'api_key',
+      model: 'sonnet',
+      upstreamModel: 'glm-4.7',
+      modelDisplayName: 'GLM-4.7',
+      headers: {},
+      envOverrides: {},
+      roleModels: { default: 'glm-4.7' },
+      hasCredentials: true,
+      availableModels: [
+        { modelId: 'sonnet', upstreamModelId: 'glm-4.7', displayName: 'GLM-4.7' },
+      ],
+      settingSources: ['project', 'local'],
+    };
+
+    const aiConfig = toAiSdkConfig(resolved);
+    assert.equal(aiConfig.modelId, 'glm-4.7', 'AI SDK should use upstream model ID');
+
+    const ccEnv = toClaudeCodeEnv({}, resolved);
+    assert.equal(ccEnv.ANTHROPIC_MODEL, 'glm-4.7', 'Claude Code env should use upstream model ID');
+
+    assert.equal(aiConfig.modelId, ccEnv.ANTHROPIC_MODEL, 'AI SDK and Claude Code must use same upstream model');
   });
 });
 

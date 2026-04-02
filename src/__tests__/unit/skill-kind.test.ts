@@ -42,7 +42,6 @@ describe('SkillKind type values', () => {
 
 // Mirror of the COMMAND_PROMPTS from MessageInput.tsx (not exported, so we replicate)
 const COMMAND_PROMPTS: Record<string, string> = {
-  '/doctor': 'Run diagnostic checks on this project. Check system health, dependencies, configuration files, and report any issues.',
   '/terminal-setup': 'Help me configure my terminal for optimal use with Claude Code. Check current setup and suggest improvements.',
   '/memory': 'Show the current CLAUDE.md project memory file and help me review or edit it.',
 };
@@ -60,7 +59,6 @@ const BUILT_IN_COMMANDS: BuiltInCommandStub[] = [
   { label: 'clear', value: '/clear', immediate: true },
   { label: 'cost', value: '/cost', immediate: true },
   { label: 'compact', value: '/compact', kind: 'sdk_command' },
-  { label: 'doctor', value: '/doctor', kind: 'yione_command' },
   { label: 'init', value: '/init', kind: 'sdk_command' },
   { label: 'review', value: '/review', kind: 'sdk_command' },
   { label: 'terminal-setup', value: '/terminal-setup', kind: 'yione_command' },
@@ -247,21 +245,21 @@ describe('badge dispatch logic', () => {
 
   describe('yione_command kind', () => {
     const badge: CommandBadge = {
-      command: '/doctor',
-      label: 'doctor',
-      description: 'Diagnose project health',
+      command: '/terminal-setup',
+      label: 'terminal-setup',
+      description: 'Configure terminal settings',
       kind: 'yione_command',
     };
 
     it('should expand via COMMAND_PROMPTS when no user content', () => {
       const result = dispatchBadge(badge, '');
-      assert.equal(result.prompt, COMMAND_PROMPTS['/doctor']);
-      assert.ok(result.prompt.includes('diagnostic checks'));
+      assert.equal(result.prompt, COMMAND_PROMPTS['/terminal-setup']);
+      assert.ok(result.prompt.includes('terminal'));
     });
 
     it('should append user context to expanded prompt', () => {
       const result = dispatchBadge(badge, 'focus on deps');
-      assert.ok(result.prompt.startsWith(COMMAND_PROMPTS['/doctor']));
+      assert.ok(result.prompt.startsWith(COMMAND_PROMPTS['/terminal-setup']));
       assert.ok(result.prompt.includes('User context: focus on deps'));
     });
 
@@ -278,12 +276,12 @@ describe('badge dispatch logic', () => {
 
     it('should NOT send raw command for known yione commands', () => {
       const result = dispatchBadge(badge, '');
-      assert.ok(!result.prompt.startsWith('/doctor'), 'should expand, not send raw /doctor');
+      assert.ok(!result.prompt.startsWith('/terminal-setup'), 'should expand, not send raw /terminal-setup');
     });
 
     it('should show display label correctly', () => {
       const result = dispatchBadge(badge, '');
-      assert.equal(result.displayLabel, '/doctor');
+      assert.equal(result.displayLabel, '/terminal-setup');
     });
   });
 

@@ -19,7 +19,7 @@
 
 ## Yi-One を選ぶ理由
 
-**マルチプロバイダー、ひとつのインターフェース。** Anthropic、OpenRouter、Bedrock、Vertex、または任意のカスタムエンドポイントに接続。会話の途中でプロバイダーやモデルを切り替えても、コンテキストは維持されます。
+**マルチプロバイダー、ひとつのインターフェース。** Anthropic、Bedrock、Vertex、または任意のカスタムエンドポイントに接続。会話の途中でプロバイダーやモデルを切り替えても、コンテキストは維持されます。
 
 **MCP + Skills で拡張。** MCP サーバー（stdio / sse / http）を追加し、ランタイム状態を監視。再利用可能なプロンプトベースのスキルを定義し、スラッシュコマンドとして呼び出せます。skills.sh からコミュニティスキルを閲覧・インストール可能。
 
@@ -62,7 +62,7 @@ npm run electron:dev     # フルデスクトップアプリ
 ## 初回起動
 
 1. **Claude を認証** -- ターミナルで `claude login` を実行。
-2. **プロバイダーを設定** -- Anthropic のみ使用する場合（CLI 認証または `ANTHROPIC_API_KEY`）、プロバイダー設定は不要。OpenRouter、Bedrock、Vertex、カスタムエンドポイントを使用する場合は、先に **設定 > Providers** で認証情報を追加。
+2. **プロバイダーを設定** -- Anthropic のみ使用する場合（CLI 認証または `ANTHROPIC_API_KEY`）、プロバイダー設定は不要。Bedrock、Vertex、カスタムエンドポイントを使用する場合は、先に **設定 > Providers** で認証情報を追加。
 3. **会話を作成** -- 作業ディレクトリ、モード（Code / Plan / Ask）、モデルを選択。
 4. **Assistant Workspace を設定**（任意）-- **設定 > Assistant** でワークスペースディレクトリを選択し、Onboarding を有効化。Yi-One がワークスペースルートに `soul.md`、`user.md`、`claude.md`、`memory.md` を作成（状態は `.assistant/` サブディレクトリに保存）。
 5. **MCP サーバーを追加**（任意）-- サイドバーの **MCP** ページで MCP サーバーを追加・管理。カスタムスキルは **Skills** ページで管理。
@@ -88,7 +88,7 @@ npm run electron:dev     # フルデスクトップアプリ
 
 | 機能 | 詳細 |
 |---|---|
-| プロバイダー | Anthropic / OpenRouter / Bedrock / Vertex / カスタムエンドポイント |
+| プロバイダー | Anthropic / Bedrock / Vertex / カスタムエンドポイント |
 | MCP サーバー | stdio / sse / http、ランタイム状態監視 |
 | スキル | カスタム / プロジェクト / グローバルスキル、skills.sh マーケットプレイス |
 | Bridge | Telegram / Feishu / Discord / QQ リモート制御 |
@@ -153,7 +153,7 @@ xattr -cr /Applications/Yi-One.app
 - [インストールガイド](https://www.yione.sh/docs/installation) -- 詳細なセットアップ手順
 
 **ユーザーガイド:**
-- [Providers](https://www.yione.sh/docs/providers) -- Anthropic、OpenRouter、Bedrock、Vertex、カスタムエンドポイントの設定
+- [Providers](https://www.yione.sh/docs/providers) -- Anthropic、Bedrock、Vertex、カスタムエンドポイントの設定
 - [MCP サーバー](https://www.yione.sh/docs/mcp) -- Model Context Protocol サーバーの追加と管理
 - [Skills](https://www.yione.sh/docs/skills) -- カスタムスキル、プロジェクトスキル、skills.sh マーケットプレイス
 - [Bridge](https://www.yione.sh/docs/bridge) -- Telegram、Feishu、Discord、QQ によるリモート制御

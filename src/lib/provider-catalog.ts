@@ -2,7 +2,7 @@
  * Provider Catalog — vendor presets, protocol definitions, and default model catalogs.
  *
  * This is the single source of truth for:
- * - Which protocol a vendor uses (anthropic, openai-compatible, bedrock, vertex, etc.)
+ * - Which protocol a vendor uses (anthropic, bedrock, vertex, etc.)
  * - Default env overrides each vendor needs for Claude Code SDK
  * - Default model catalogs (role → upstream model id mapping)
  * - Auth key injection style (ANTHROPIC_API_KEY vs ANTHROPIC_AUTH_TOKEN)
@@ -17,8 +17,6 @@
 export type Protocol =
   | 'claude-code'         // Claude Code SDK subprocess (credentials from env vars)
   | 'anthropic'           // Native Anthropic API (official + third-party compatible)
-  | 'openai-compatible'   // OpenAI-compatible REST API
-  | 'openrouter'          // OpenRouter (OpenAI-compatible with extra headers)
   | 'bedrock'             // AWS Bedrock (env-based auth, CLAUDE_CODE_USE_BEDROCK)
   | 'vertex'              // Google Vertex AI (env-based auth, CLAUDE_CODE_USE_VERTEX)
   | 'google'              // Google Generative AI (Gemini text)
@@ -170,21 +168,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     iconKey: 'anthropic',
   },
 
-  // ── OpenRouter ──
-  {
-    key: 'openrouter',
-    name: 'OpenRouter',
-    description: 'Use OpenRouter to access multiple models',
-    descriptionZh: '通过 OpenRouter 访问多种模型',
-    protocol: 'openrouter',
-    authStyle: 'api_key',
-    baseUrl: 'https://openrouter.ai/api',
-    defaultEnvOverrides: { ANTHROPIC_API_KEY: '' },
-    defaultModels: ANTHROPIC_DEFAULT_MODELS,
-    fields: ['api_key'],
-    iconKey: 'openrouter',
-  },
-
   // ── Zhipu GLM (China) ──
   {
     key: 'glm-cn',
@@ -244,24 +227,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     ],
     fields: ['api_key'],
     iconKey: 'kimi',
-    sdkProxyOnly: true,
-  },
-
-  // ── Moonshot ──
-  {
-    key: 'moonshot',
-    name: 'Moonshot',
-    description: 'Moonshot AI API',
-    descriptionZh: '月之暗面 API',
-    protocol: 'anthropic',
-    authStyle: 'api_key',
-    baseUrl: 'https://api.moonshot.cn/anthropic',
-    defaultEnvOverrides: { ANTHROPIC_API_KEY: '' },
-    defaultModels: [
-      { modelId: 'sonnet', displayName: 'Kimi K2.5', role: 'default' },
-    ],
-    fields: ['api_key'],
-    iconKey: 'moonshot',
     sdkProxyOnly: true,
   },
 
@@ -425,21 +390,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     iconKey: 'google',
   },
 
-  // ── LiteLLM ──
-  {
-    key: 'litellm',
-    name: 'LiteLLM',
-    description: 'LiteLLM proxy — local or remote',
-    descriptionZh: 'LiteLLM 代理 — 本地或远程',
-    protocol: 'anthropic',
-    authStyle: 'api_key',
-    baseUrl: 'http://localhost:4000',
-    defaultEnvOverrides: {},
-    defaultModels: ANTHROPIC_DEFAULT_MODELS,
-    fields: ['api_key', 'base_url'],
-    iconKey: 'server',
-  },
-
   // ── Google Gemini (Image) ──
   {
     key: 'gemini-image',
@@ -458,21 +408,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     fields: ['api_key'],
     category: 'media',
     iconKey: 'google',
-  },
-
-  // ── Custom API (OpenAI-compatible) ──
-  {
-    key: 'custom-openai',
-    name: 'Custom API (OpenAI-compatible)',
-    description: 'OpenAI-compatible custom endpoint',
-    descriptionZh: '自定义 OpenAI 兼容 API 端点',
-    protocol: 'openai-compatible',
-    authStyle: 'api_key',
-    baseUrl: '',
-    defaultEnvOverrides: {},
-    defaultModels: [],
-    fields: ['name', 'api_key', 'base_url', 'env_overrides'],
-    iconKey: 'server',
   },
 
 ];
@@ -497,36 +432,11 @@ export function inferProtocolFromLegacy(
   providerType: string,
   baseUrl: string,
 ): Protocol {
-  // Direct type mappings
   if (providerType === 'anthropic') return 'anthropic';
-  if (providerType === 'openrouter') return 'openrouter';
   if (providerType === 'bedrock') return 'bedrock';
   if (providerType === 'vertex') return 'vertex';
   if (providerType === 'gemini-image') return 'gemini-image';
-
-  // For 'custom' type, check if the base_url matches a known Anthropic-compatible vendor
-  if (providerType === 'custom') {
-    const anthropicUrls = [
-      'bigmodel.cn', 'z.ai',            // GLM
-      'kimi.com', 'moonshot.cn', 'moonshot.ai',  // Kimi/Moonshot
-      'minimaxi.com', 'minimax.io',     // MiniMax
-      'volces.com', 'volcengine.com',   // Volcengine
-      'dashscope.aliyuncs.com',         // Bailian
-      'xiaomimimo.com',                 // Xiaomi MiMo
-    ];
-    const urlLower = baseUrl.toLowerCase();
-    if (anthropicUrls.some(u => urlLower.includes(u))) {
-      return 'anthropic';
-    }
-    // Check if URL contains 'anthropic' in the path
-    if (urlLower.includes('/anthropic')) {
-      return 'anthropic';
-    }
-    // Default custom → openai-compatible
-    return 'openai-compatible';
-  }
-
-  return 'openai-compatible';
+  return 'anthropic';
 }
 
 /**
@@ -577,7 +487,6 @@ export function findPresetForLegacy(baseUrl: string, providerType: string, proto
   // Type-based fallback
   if (providerType === 'bedrock') return VENDOR_PRESETS.find(p => p.key === 'bedrock');
   if (providerType === 'vertex') return VENDOR_PRESETS.find(p => p.key === 'vertex');
-  if (providerType === 'openrouter') return VENDOR_PRESETS.find(p => p.key === 'openrouter');
   if (providerType === 'gemini-image') return VENDOR_PRESETS.find(p => p.key === 'gemini-image');
   if (providerType === 'anthropic' && baseUrl === 'https://api.anthropic.com') {
     return VENDOR_PRESETS.find(p => p.key === 'anthropic-official');
@@ -620,7 +529,7 @@ export function getDefaultModelsForProvider(
   }
 
   // Protocol-based defaults (only when no preset matched)
-  if (protocol === 'anthropic' || protocol === 'openrouter' || protocol === 'bedrock' || protocol === 'vertex') {
+  if (protocol === 'anthropic' || protocol === 'bedrock' || protocol === 'vertex') {
     return ANTHROPIC_DEFAULT_MODELS;
   }
 

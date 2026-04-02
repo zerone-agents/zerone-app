@@ -23,7 +23,6 @@ interface UsageStatsResponse {
   summary: {
     total_input_tokens: number;
     total_output_tokens: number;
-    total_cost: number;
     total_sessions: number;
     cache_read_tokens: number;
     cache_creation_tokens: number;
@@ -33,7 +32,6 @@ interface UsageStatsResponse {
     model: string;
     input_tokens: number;
     output_tokens: number;
-    cost: number;
   }>;
 }
 
@@ -69,22 +67,6 @@ function formatTokens(n: number): string {
   if (n < 1_000_000) return (n / 1_000).toFixed(1) + "K";
   if (n < 1_000_000_000) return (n / 1_000_000).toFixed(2) + "M";
   return (n / 1_000_000_000).toFixed(2) + "B";
-}
-
-/**
- * Format a USD cost for display.
- *   0         → "$0.00"
- *   0.00015   → "$0.0002"
- *   0.0052    → "$0.0052"
- *   0.12      → "$0.12"
- *   1.5       → "$1.50"
- *   1234.5    → "$1,234.50"
- */
-function formatCost(n: number): string {
-  if (n === 0) return "$0.00";
-  if (n < 0.01) return "$" + n.toFixed(4);
-  if (n >= 1000) return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return "$" + n.toFixed(2);
 }
 
 /**
@@ -251,7 +233,7 @@ export function UsageStatsSection() {
       </div>
 
       {/* Data cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-3 gap-3">
         <StatCard
           label={t('usage.totalTokens')}
           value={loading ? "–" : formatTokens(totalTokens)}
@@ -260,10 +242,6 @@ export function UsageStatsSection() {
               ? `${t('usage.input')} ${formatTokens(summary.total_input_tokens)} · ${t('usage.output')} ${formatTokens(summary.total_output_tokens)}`
               : undefined
           }
-        />
-        <StatCard
-          label={t('usage.totalCost')}
-          value={loading ? "–" : formatCost(summary?.total_cost ?? 0)}
         />
         <StatCard
           label={t('usage.sessions')}

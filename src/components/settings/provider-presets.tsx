@@ -1,13 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { HardDrives, Gear } from "@/components/ui/icon";
+import { HardDrives } from "@/components/ui/icon";
 import type { ApiProvider } from "@/types";
 import Anthropic from "@lobehub/icons/es/Anthropic";
-import OpenRouter from "@lobehub/icons/es/OpenRouter";
 import Zhipu from "@lobehub/icons/es/Zhipu";
 import Kimi from "@lobehub/icons/es/Kimi";
-import Moonshot from "@lobehub/icons/es/Moonshot";
 import Minimax from "@lobehub/icons/es/Minimax";
 import Aws from "@lobehub/icons/es/Aws";
 import Bedrock from "@lobehub/icons/es/Bedrock";
@@ -25,11 +23,9 @@ export function getProviderIcon(name: string, baseUrl: string): ReactNode {
   const lower = name.toLowerCase();
   const url = baseUrl.toLowerCase();
 
-  if (lower.includes("openrouter")) return <OpenRouter size={18} />;
   if (url.includes("bigmodel.cn") || url.includes("z.ai") || lower.includes("glm") || lower.includes("zhipu") || lower.includes("chatglm"))
     return <Zhipu size={18} />;
   if (url.includes("kimi.com") || lower.includes("kimi")) return <Kimi size={18} />;
-  if (url.includes("moonshot") || lower.includes("moonshot")) return <Moonshot size={18} />;
   if (url.includes("minimax") || lower.includes("minimax")) return <Minimax size={18} />;
   if (url.includes("volces.com") || url.includes("volcengine") || lower.includes("volcengine") || lower.includes("火山") || lower.includes("doubao") || lower.includes("豆包"))
     return <Volcengine size={18} />;
@@ -82,19 +78,6 @@ export const QUICK_PRESETS: QuickPreset[] = [
     fields: [],
     category: "local",
   },
-  // ── Custom endpoints ──
-  {
-    key: "custom-openai",
-    name: "Custom API (OpenAI-compatible)",
-    description: "OpenAI-compatible custom endpoint",
-    descriptionZh: "自定义 OpenAI 兼容 API 端点",
-    icon: <Gear size={18} className="text-muted-foreground" />,
-    provider_type: "custom",
-    protocol: "openai-compatible",
-    base_url: "",
-    extra_env: "{}",
-    fields: ["name", "api_key", "base_url", "extra_env"],
-  },
   // ── Anthropic-compatible services ──
   {
     key: "anthropic-thirdparty",
@@ -118,18 +101,6 @@ export const QUICK_PRESETS: QuickPreset[] = [
     protocol: "anthropic",
     base_url: "https://api.anthropic.com",
     extra_env: "{}",
-    fields: ["api_key"],
-  },
-  {
-    key: "openrouter",
-    name: "OpenRouter",
-    description: "Use OpenRouter to access multiple models",
-    descriptionZh: "通过 OpenRouter 访问多种模型",
-    icon: <OpenRouter size={18} />,
-    provider_type: "openrouter",
-    protocol: "openrouter",
-    base_url: "https://openrouter.ai/api",
-    extra_env: '{"ANTHROPIC_API_KEY":""}',
     fields: ["api_key"],
   },
   {
@@ -166,18 +137,6 @@ export const QUICK_PRESETS: QuickPreset[] = [
     protocol: "anthropic",
     base_url: "https://api.kimi.com/coding/",
     extra_env: '{"ANTHROPIC_AUTH_TOKEN":""}',
-    fields: ["api_key"],
-  },
-  {
-    key: "moonshot",
-    name: "Moonshot",
-    description: "Moonshot AI API",
-    descriptionZh: "月之暗面 API",
-    icon: <Moonshot size={18} />,
-    provider_type: "anthropic",
-    protocol: "anthropic",
-    base_url: "https://api.moonshot.cn/anthropic",
-    extra_env: '{"ANTHROPIC_API_KEY":""}',
     fields: ["api_key"],
   },
   {
@@ -265,19 +224,6 @@ export const QUICK_PRESETS: QuickPreset[] = [
     extra_env: '{"CLAUDE_CODE_USE_VERTEX":"1","CLOUD_ML_REGION":"us-east5","CLAUDE_CODE_SKIP_VERTEX_AUTH":"1"}',
     fields: ["extra_env"],
   },
-  // ── Proxy / gateway ──
-  {
-    key: "litellm",
-    name: "LiteLLM",
-    description: "LiteLLM proxy — local or remote",
-    descriptionZh: "LiteLLM 代理 — 本地或远程",
-    icon: <HardDrives size={18} className="text-muted-foreground" />,
-    provider_type: "anthropic",
-    protocol: "anthropic",
-    base_url: "http://localhost:4000",
-    extra_env: "{}",
-    fields: ["api_key", "base_url"],
-  },
   // ── Media providers ──
   {
     key: "gemini-image",
@@ -332,7 +278,6 @@ export function findMatchingPreset(provider: ApiProvider): QuickPreset | undefin
   // Type-based fallback for known types
   if (provider.provider_type === "bedrock") return QUICK_PRESETS.find(p => p.key === "bedrock");
   if (provider.provider_type === "vertex") return QUICK_PRESETS.find(p => p.key === "vertex");
-  if (provider.provider_type === "openrouter") return QUICK_PRESETS.find(p => p.key === "openrouter");
   if (provider.provider_type === "gemini-image") return QUICK_PRESETS.find(p => p.key === "gemini-image");
   if (provider.provider_type === "anthropic" && provider.base_url === "https://api.anthropic.com") {
     return QUICK_PRESETS.find(p => p.key === "anthropic-official");
@@ -340,10 +285,6 @@ export function findMatchingPreset(provider: ApiProvider): QuickPreset | undefin
   // Anthropic-type with custom base_url → anthropic-thirdparty
   if (provider.provider_type === "anthropic" && provider.base_url) {
     return QUICK_PRESETS.find(p => p.key === "anthropic-thirdparty");
-  }
-  // Custom/OpenAI-compatible
-  if (provider.provider_type === "custom" || provider.protocol === "openai-compatible") {
-    return QUICK_PRESETS.find(p => p.key === "custom-openai");
   }
   return undefined;
 }

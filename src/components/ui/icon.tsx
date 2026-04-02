@@ -70,7 +70,6 @@ export {
   SortDescending,
   Sparkle,
   SpinnerGap,
-  Stethoscope,
   Stop,
   Storefront,
   Sun,

@@ -37,7 +37,6 @@ const zh: Record<TranslationKey, string> = {
   'messageInput.clearDesc': '清除对话历史',
   'messageInput.costDesc': '显示 Token 用量统计',
   'messageInput.compactDesc': '压缩对话上下文',
-  'messageInput.doctorDesc': '诊断项目健康状况',
   'messageInput.initDesc': '初始化项目 CLAUDE.md',
   'messageInput.reviewDesc': '审查代码质量',
   'messageInput.terminalSetupDesc': '配置终端设置',
@@ -117,7 +116,6 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Settings: Usage Stats ───────────────────────────────────
   'usage.totalTokens': '总 Token',
-  'usage.totalCost': '总费用',
   'usage.sessions': '会话数',
   'usage.cacheHitRate': '缓存命中率',
   'usage.input': '输入',
@@ -529,20 +527,7 @@ const zh: Record<TranslationKey, string> = {
   'provider.mediaProviders': '媒体服务商',
   'provider.geminiImageDesc': 'Nano Banana Pro — Google Gemini AI 图片生成',
   'provider.diagnose': '诊断',
-  'provider.doctor.title': '服务商诊断',
-  'provider.doctor.running': '正在运行诊断...',
-  'provider.doctor.rerun': '重新检测',
-  'provider.doctor.exportLogs': '导出日志',
-  'provider.doctor.overall': '总体状态',
-  'provider.doctor.pass': '通过',
-  'provider.doctor.warn': '警告',
-  'provider.doctor.error': '错误',
-  'provider.doctor.probe.cli': 'CLI 健康',
-  'provider.doctor.probe.auth': '鉴权来源',
-  'provider.doctor.probe.provider': '服务商/模型',
-  'provider.doctor.probe.features': '功能兼容性',
-  'provider.doctor.probe.network': '网络/端点',
-  'provider.doctor.fix': '修复',
+
 
   // ── CLI dynamic field labels ──────────────────────────────
   'cli.loadingSettings': '加载设置中...',
@@ -1061,7 +1046,7 @@ const zh: Record<TranslationKey, string> = {
   'cliTools.batchModel': '模型',
   'cliTools.batchSkipExisting': '跳过已有简介的工具（{count} 个）',
   'cliTools.batchToolCount': '将处理 {count} / {total} 个工具',
-  'cliTools.batchNoProvider': '没有可用的服务商。Coding Plan 代理（Kimi、GLM、MiniMax 等）不支持此功能，请配置 Anthropic 官方 API 或 OpenRouter 等标准 API 服务商。',
+  'cliTools.batchNoProvider': '没有可用的服务商。Coding Plan 代理（Kimi、GLM、MiniMax 等）不支持此功能，请配置 Anthropic 官方 API 等标准 API 服务商。',
   'cliTools.batchStart': '开始生成',
   'cliTools.batchSuccess': '{count} 个成功',
   'cliTools.batchFailed': '{count} 个失败',
