@@ -65,10 +65,10 @@ export function useProviderModels(
   // Derive flat model list for current provider
   // Use globalDefaultProvider as fallback instead of the legacy default_provider_id
   const currentProviderIdValue = providerId || globalDefaultProvider || defaultProviderId || (providerGroups[0]?.provider_id ?? '');
-  const currentGroup = providerGroups.find(g => g.provider_id === currentProviderIdValue) || providerGroups[0];
-  const modelOptions = (currentGroup?.models && currentGroup.models.length > 0)
-    ? currentGroup.models
-    : [];
+  const modelOptions = useMemo(() => {
+    const group = providerGroups.find(g => g.provider_id === currentProviderIdValue) || providerGroups[0];
+    return (group?.models && group.models.length > 0) ? group.models : [];
+  }, [providerGroups, currentProviderIdValue]);
 
   const currentModelValue = modelName || '';
   const currentModelOption = useMemo(

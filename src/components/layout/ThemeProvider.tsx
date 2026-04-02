@@ -48,7 +48,12 @@ function applyClass(mode: ThemeMode) {
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode | undefined>(undefined);
-  const [systemTheme, setSystemTheme] = useState<"light" | "dark">("light");
+  const [systemTheme, setSystemTheme] = useState<"light" | "dark">(() => {
+    if (typeof window === "undefined") return "light";
+    return window.matchMedia("(prefers-color-scheme: dark)").matches
+      ? "dark"
+      : "light";
+  });
   const mountedRef = useRef(false);
 
   const resolvedTheme: "light" | "dark" | undefined =
@@ -60,7 +65,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       const next = e.matches ? "dark" : "light";
       setSystemTheme(next);
     };
-    setSystemTheme(mql.matches ? "dark" : "light");
     mql.addEventListener("change", handler);
     return () => mql.removeEventListener("change", handler);
   }, []);

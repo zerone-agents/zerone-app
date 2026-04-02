@@ -62,3 +62,61 @@ export interface MessageListResult {
   hasMore: boolean;
   pageToken?: string;
 }
+
+export interface CardKitCardApi {
+  create(req: { data: { type: string; data: string } }): Promise<{ data?: { card_id?: string } }>;
+  streamContent(req: { path: { card_id: string }; data: { content: string; sequence: number } }): Promise<void>;
+  setStreamingMode(req: { path: { card_id: string }; data: { streaming_mode: boolean; sequence: number } }): Promise<void>;
+  update(req: { path: { card_id: string }; data: { type: string; data: string; sequence: number } }): Promise<void>;
+}
+
+export interface CardElement {
+  tag: string;
+  content?: string;
+  text_size?: string;
+  element_id?: string;
+}
+
+export interface RawMessageItem {
+  message_id?: string;
+  root_id?: string;
+  parent_id?: string;
+  msg_type?: string;
+  create_time?: string;
+  update_time?: string;
+  body?: { content?: string };
+  sender?: {
+    id?: string;
+    id_type?: string;
+    sender_type?: string;
+    tenant_key?: string;
+  };
+}
+
+export interface InboundEventData {
+  event?: InboundEventData;
+  message?: {
+    chat_id?: string;
+    message_id?: string;
+    message_type?: string;
+    content?: string;
+    root_id?: string;
+    create_time?: string;
+  };
+  sender?: {
+    sender_id?: { open_id?: string };
+  };
+}
+
+export interface CardActionEvent {
+  action?: { value?: Record<string, string> };
+  context?: { open_chat_id?: string; open_message_id?: string };
+  operator?: { open_id?: string };
+  open_message_id?: string;
+  open_id?: string;
+}
+
+export interface WsEventData {
+  headers: Array<{ key: string; value: string }>;
+  [key: string]: unknown;
+}

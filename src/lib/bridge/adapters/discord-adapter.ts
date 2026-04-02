@@ -320,7 +320,7 @@ export class DiscordAdapter extends BaseChannelAdapter {
     return { supported: true, privateOnly: false };
   }
 
-  async sendPreview(chatId: string, text: string, _draftId: number): Promise<'sent' | 'skip' | 'degrade'> {
+  async sendPreview(chatId: string, text: string): Promise<'sent' | 'skip' | 'degrade'> {
     if (!this.client) return 'skip';
 
     const existingMsgId = this.previewMessages.get(chatId);
@@ -354,7 +354,7 @@ export class DiscordAdapter extends BaseChannelAdapter {
     }
   }
 
-  endPreview(chatId: string, _draftId: number): void {
+  endPreview(chatId: string): void {
     const msgId = this.previewMessages.get(chatId);
     if (msgId && this.client) {
       // Delete the preview message — the final response replaces it

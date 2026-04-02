@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 import {
   goToPlugins,
   goToMCP,
-  pluginSearchInput,
   addServerButton,
   collectConsoleErrors,
   filterCriticalErrors,

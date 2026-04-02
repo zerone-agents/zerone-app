@@ -193,7 +193,6 @@ function getRunningDescription(tools: ToolAction[]): string {
 export function ToolActionsGroup({
   tools,
   isStreaming = false,
-  streamingToolOutput: _streamingToolOutput,
 }: ToolActionsGroupProps) {
   const hasRunningTool = tools.some((t) => t.result === undefined);
 

@@ -5,12 +5,25 @@
 import type * as lark from '@larksuiteoapi/node-sdk';
 import type { FeishuBotInfo } from './types';
 
+type BotInfoClient = {
+  bot: {
+    v3: {
+      botInfo: {
+        list(): Promise<{
+          data?: {
+            bot?: { app_id?: string; app_name?: string; open_id?: string };
+          };
+        }>;
+      };
+    };
+  };
+};
+
 const LOG_TAG = '[feishu/identity]';
 
-/** Fetch bot info from Feishu API. */
 export async function getBotInfo(client: lark.Client): Promise<FeishuBotInfo | null> {
   try {
-    const resp = await (client as any).bot.v3.botInfo.list();
+    const resp = await (client as unknown as BotInfoClient).bot.v3.botInfo.list();
     const bot = resp?.data?.bot;
     if (!bot) return null;
     return {

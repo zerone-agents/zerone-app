@@ -2,7 +2,7 @@
  * Functional test script -- comprehensive interactive testing.
  * Run with: npx tsx src/__tests__/functional-test.ts
  */
-import { chromium, type Page, type BrowserContext } from 'playwright';
+import { chromium, type BrowserContext } from 'playwright';
 
 interface TestResult {
   category: string;
@@ -56,7 +56,6 @@ async function testLayoutAndNav(context: BrowserContext) {
   record('Layout', 'Navigate to Settings via nav', settingsUrl.includes('/settings') ? 'PASS' : 'FAIL', `URL: ${settingsUrl}`);
 
   // --- Theme toggle ---
-  const themeBtn = page.locator('button:has(svg)').filter({ hasText: '' }).last();
   const allButtons = await page.locator('button').all();
   let themeToggleBtn = null;
   for (const btn of allButtons) {
@@ -201,7 +200,6 @@ async function testChatFlow(context: BrowserContext) {
 
     // Check sidebar for new conversation
     await page.waitForTimeout(1000);
-    const recentChats = page.locator('[class*="sidebar"] a, aside a').filter({ hasNotText: 'New Chat' }).filter({ hasNotText: 'Chat' });
     const chatLinks = await page.locator('aside a[href*="/chat/"]').count();
     record('Chat', 'Conversation appears in sidebar', chatLinks > 0 ? 'PASS' : 'FAIL', `Found ${chatLinks} chat links in sidebar`);
   }
@@ -227,7 +225,6 @@ async function testPlugins(context: BrowserContext) {
   // --- Filter tabs ---
   const allTab = page.locator('text="All"').first();
   const globalTab = page.locator('text="Global"').first();
-  const projectTab = page.locator('text="Project"').first();
   const hasFilters = (await allTab.isVisible().catch(() => false)) && (await globalTab.isVisible().catch(() => false));
   record('Plugins', 'Filter tabs visible (All/Global/Project)', hasFilters ? 'PASS' : 'FAIL', hasFilters ? 'Found' : 'Not found');
 

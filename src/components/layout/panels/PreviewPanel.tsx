@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { X, Copy, Check, SpinnerGap, ArrowSquareOut, FolderOpen } from "@/components/ui/icon";
+import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Light as SyntaxHighlighter } from "react-syntax-highlighter";
 import { useThemeFamily } from "@/lib/theme/context";
@@ -320,11 +321,13 @@ function ImageView({ preview }: { preview: FilePreviewType }) {
   }
   const src = `data:${preview.mimeType};base64,${preview.data}`;
   return (
-    <div className="flex h-full items-center justify-center p-4">
-      <img
+    <div className="flex h-full items-center justify-center p-4 relative max-h-full max-w-full">
+      <Image
         src={src}
         alt={preview.path.split('/').pop() || 'image'}
         className="max-h-full max-w-full object-contain"
+        fill
+        sizes="(max-width: 800px) 100vw, 800px"
       />
     </div>
   );

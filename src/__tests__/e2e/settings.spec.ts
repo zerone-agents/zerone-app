@@ -9,7 +9,6 @@ import {
   collectConsoleErrors,
   filterCriticalErrors,
   expectPageLoadTime,
-  waitForPageReady,
 } from '../helpers';
 
 test.describe('Settings Page', () => {

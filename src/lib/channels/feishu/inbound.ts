@@ -5,13 +5,12 @@
  */
 
 import type { InboundMessage } from '../../bridge/types';
-import type { FeishuConfig } from './types';
+import type { FeishuConfig, InboundEventData } from './types';
 
 const LOG_TAG = '[feishu/inbound]';
 
-/** Parse a raw Feishu im.message.receive_v1 event into an InboundMessage. */
 export function parseInboundMessage(
-  eventData: any,
+  eventData: InboundEventData,
   _config: FeishuConfig,
 ): InboundMessage | null {
   try {
@@ -52,7 +51,7 @@ export function parseInboundMessage(
         userId: sender,
       },
       text: text.trim(),
-      timestamp: parseInt(message.create_time, 10) || Date.now(),
+      timestamp: parseInt(message.create_time ?? '', 10) || Date.now(),
     };
   } catch (err) {
     console.error(LOG_TAG, 'Failed to parse inbound message:', err);

@@ -31,7 +31,7 @@ interface MarketplaceViewProps {
   onInstalled?: () => void;
 }
 
-export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }: MarketplaceViewProps) {
+export function MarketplacePlaceholder({ installedSkillNames = [] }: MarketplaceViewProps) {
   const { locale, t } = useTranslation();
   const router = useRouter();
   const [skills, setSkills] = useState<MarketplaceSkill[]>([]);
@@ -179,9 +179,9 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
                             </p>
                           </div>
                           {installedSkillNames.includes(skill.name) ? (
-                            <Check size={14} className="shrink-0 text-green-500" />
-                          ) : skill.status === "已验证" ? (
-                            <Check size={14} className="shrink-0 text-green-500" />
+                            <Check size={14} className="shrink-0 text-status-success-foreground" />
+                           ) : skill.status === "已验证" ? (
+                             <Check size={14} className="shrink-0 text-status-success-foreground" />
                           ) : null}
                         </div>
                       </TooltipTrigger>
@@ -213,7 +213,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
                 {selected.category}
               </span>
               {selected.status === "已验证" && (
-                <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-green-500/10 text-green-500">
+                <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-status-success-muted text-status-success-foreground">
                   Verified
                 </span>
               )}
@@ -235,7 +235,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
                 variant={isSelectedInstalled ? "outline" : "default"}
                 className={cn(
                   "ml-2 h-7 text-xs gap-1",
-                  isSelectedInstalled && "text-blue-500 border-blue-500/30 hover:bg-blue-500/10"
+                  isSelectedInstalled && "text-status-info-foreground border-status-info-border hover:bg-status-info-muted"
                 )}
                 onClick={() => setDialogSkill(selected.name)}
               >

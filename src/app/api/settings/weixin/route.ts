@@ -19,7 +19,7 @@ export async function GET() {
       settings[key] = getSetting(key) || '';
     }
     return NextResponse.json({ settings });
-  } catch (err) {
+  } catch {
     return NextResponse.json({ error: 'Failed to load settings' }, { status: 500 });
   }
 }
@@ -39,7 +39,7 @@ export async function PUT(request: Request) {
     }
 
     return NextResponse.json({ ok: true });
-  } catch (err) {
+  } catch {
     return NextResponse.json({ error: 'Failed to save settings' }, { status: 500 });
   }
 }

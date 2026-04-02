@@ -90,10 +90,11 @@ export function MessageInput({
   const searchInputRef = useRef<HTMLInputElement>(null);
   const cliSearchRef = useRef<HTMLInputElement>(null);
   const [inputValue, setInputValue] = useState('');
+  const draftAppliedRef = useRef(false);
 
-  // Apply prefill from URL param once on mount
   useEffect(() => {
     if (prefill) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- prefill is a one-time URL param, must apply on mount
       setInputValue(prefill);
       const url = new URL(window.location.href);
       url.searchParams.delete('prefill');
@@ -102,12 +103,11 @@ export function MessageInput({
     }
   }, [prefill]);
 
-  // Apply draft once when it first becomes available (lower priority than prefill)
-  const draftAppliedRef = useRef(false);
   useEffect(() => {
     if (prefill) return;
     if (initialDraft && !draftAppliedRef.current) {
       draftAppliedRef.current = true;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- draft loads async from API, must apply when available
       setInputValue(initialDraft);
     }
   }, [initialDraft, prefill]);

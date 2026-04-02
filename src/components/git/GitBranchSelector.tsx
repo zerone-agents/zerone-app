@@ -82,7 +82,7 @@ export function GitBranchSelector({ cwd, currentBranch, dirty, onCheckout, error
                   disabled={disabled || checkingOut !== null}
                   onClick={() => handleCheckout(branch.name)}
                 >
-                  {isCurrent && <Check size={12} className="text-green-500 shrink-0" />}
+                  {isCurrent && <Check size={12} className="text-status-success-foreground shrink-0" />}
                   {isOccupied && <Lock size={12} className="text-muted-foreground shrink-0" />}
                   {!isCurrent && !isOccupied && <span className="w-3 shrink-0" />}
                   <span className="truncate">{branch.name}</span>
@@ -92,7 +92,7 @@ export function GitBranchSelector({ cwd, currentBranch, dirty, onCheckout, error
                     </span>
                   )}
                   {dirty && !isCurrent && !isOccupied && (
-                    <span className="ml-auto text-[10px] text-amber-500 shrink-0">
+                    <span className="ml-auto text-[10px] text-status-warning-foreground shrink-0">
                       {t('git.dirtyWorkTree')}
                     </span>
                   )}

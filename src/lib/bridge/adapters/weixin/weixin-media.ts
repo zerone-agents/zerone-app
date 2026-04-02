@@ -7,7 +7,7 @@
 
 import crypto from 'crypto';
 import type { WeixinCredentials, MessageItem, CDNMedia } from './weixin-types';
-import { MessageItemType, UploadMediaType } from './weixin-types';
+import { MessageItemType } from './weixin-types';
 import { getUploadUrl } from './weixin-api';
 
 const MAX_MEDIA_SIZE = 100 * 1024 * 1024; // 100 MB

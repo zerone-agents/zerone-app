@@ -36,9 +36,9 @@ let electronStore: {
   path?: string;
 } | null = null;
 
-function getStore() {
+async function getStore() {
   if (!electronStore) {
-    const Store = require('electron-store').default;
+    const { default: Store } = await import('electron-store');
     electronStore = new Store({ name: 'auth' });
   }
   return electronStore!;
@@ -70,7 +70,7 @@ function decrypt(value: string): string | null {
   }
 }
 
-export function saveTokens(authResponse: AuthResponse['data']): void {
+export async function saveTokens(authResponse: AuthResponse['data']): Promise<void> {
   if (!authResponse) {
     console.error('[auth] Cannot save null auth response');
     return;
@@ -86,7 +86,7 @@ export function saveTokens(authResponse: AuthResponse['data']): void {
     return;
   }
 
-  const store = getStore();
+  const store = await getStore();
   store.set(STORE_KEY_ACCESS_TOKEN, accessToken);
   store.set(STORE_KEY_REFRESH_TOKEN, refreshToken);
   store.set(STORE_KEY_TOKEN_EXPIRES_AT, String(expiresAt));
@@ -103,7 +103,7 @@ export function saveTokens(authResponse: AuthResponse['data']): void {
   console.log('[auth] Tokens saved, expires at:', new Date(expiresAt).toISOString());
 }
 
-export function loadTokens(): StoredTokens | null {
+export async function loadTokens(): Promise<StoredTokens | null> {
   if (memoryCache) {
     return {
       accessToken: memoryCache.accessToken,
@@ -112,7 +112,7 @@ export function loadTokens(): StoredTokens | null {
     };
   }
 
-  const store = getStore();
+  const store = await getStore();
   const encryptedAccessToken = store.get(STORE_KEY_ACCESS_TOKEN);
   const encryptedRefreshToken = store.get(STORE_KEY_REFRESH_TOKEN);
   const expiresAtStr = store.get(STORE_KEY_TOKEN_EXPIRES_AT);
@@ -141,8 +141,8 @@ export function loadTokens(): StoredTokens | null {
   return { accessToken, refreshToken, expiresAt };
 }
 
-export function clearTokens(): void {
-  const store = getStore();
+export async function clearTokens(): Promise<void> {
+  const store = await getStore();
   store.delete(STORE_KEY_ACCESS_TOKEN);
   store.delete(STORE_KEY_REFRESH_TOKEN);
   store.delete(STORE_KEY_TOKEN_EXPIRES_AT);
@@ -151,31 +151,31 @@ export function clearTokens(): void {
   console.log('[auth] Tokens cleared');
 }
 
-export function getAccessToken(): string | null {
-  const tokens = loadTokens();
+export async function getAccessToken(): Promise<string | null> {
+  const tokens = await loadTokens();
   return tokens?.accessToken || null;
 }
 
-export function getRefreshToken(): string | null {
-  const tokens = loadTokens();
+export async function getRefreshToken(): Promise<string | null> {
+  const tokens = await loadTokens();
   return tokens?.refreshToken || null;
 }
 
-export function isTokenExpired(): boolean {
-  const tokens = loadTokens();
+export async function isTokenExpired(): Promise<boolean> {
+  const tokens = await loadTokens();
   if (!tokens) return true;
   return Date.now() >= tokens.expiresAt;
 }
 
-export function shouldRefreshToken(): boolean {
-  const tokens = loadTokens();
+export async function shouldRefreshToken(): Promise<boolean> {
+  const tokens = await loadTokens();
   if (!tokens) return false;
   const config = getAuthConfig();
   return Date.now() >= tokens.expiresAt - config.refreshThresholdMs;
 }
 
 export async function validateToken(): Promise<{ valid: boolean; user?: UserInfo }> {
-  const tokens = loadTokens();
+  const tokens = await loadTokens();
   if (!tokens) {
     return { valid: false };
   }
@@ -222,7 +222,7 @@ export async function validateToken(): Promise<{ valid: boolean; user?: UserInfo
 }
 
 export async function refreshAccessToken(): Promise<{ success: boolean; user?: UserInfo }> {
-  const tokens = loadTokens();
+  const tokens = await loadTokens();
   if (!tokens) {
     return { success: false };
   }
@@ -252,7 +252,7 @@ export async function refreshAccessToken(): Promise<{ success: boolean; user?: U
       return { success: false };
     }
 
-    saveTokens(authResponse.data);
+    await saveTokens(authResponse.data);
     return { success: true, user: authResponse.data.user };
   } catch (err) {
     console.error('[auth] Token refresh error:', err);
@@ -261,7 +261,7 @@ export async function refreshAccessToken(): Promise<{ success: boolean; user?: U
 }
 
 export async function logout(): Promise<void> {
-  const tokens = loadTokens();
+  const tokens = await loadTokens();
   
   if (tokens?.refreshToken) {
     try {
@@ -290,23 +290,22 @@ export async function checkNetworkConnectivity(): Promise<boolean> {
     const timeoutId = setTimeout(() => controller.abort(), config.networkTimeoutMs);
     
     // Use userinfo endpoint with OPTIONS to check connectivity without auth
-    const response = await fetch(`${getBackendUrl()}/auth/userinfo`, {
+    await fetch(`${getBackendUrl()}/auth/userinfo`, {
       method: 'GET',
       signal: controller.signal,
     });
     
     clearTimeout(timeoutId);
-    // Any response (even 401) means server is reachable
     return true;
   } catch {
     return false;
   }
 }
 
-export function getCurrentUserId(): string | null {
-  const tokens = loadTokens();
+export async function getCurrentUserId(): Promise<string | null> {
+  const tokens = await loadTokens();
   if (!tokens) return null;
-  return memoryCache?.userId || getStore().get(STORE_KEY_USER_ID) || null;
+  return memoryCache?.userId || (await getStore()).get(STORE_KEY_USER_ID) as string | null;
 }
 
 export function setCachedUserInfo(user: UserInfo): void {

@@ -189,7 +189,7 @@ export function UnifiedTopBar() {
                       <span className="text-xs max-w-[100px] truncate">{currentBranch}</span>
                     )}
                     {gitDirtyCount > 0 && (
-                      <span className="flex items-center gap-0.5 text-[11px] text-amber-500">
+                      <span className="flex items-center gap-0.5 text-[11px] text-status-warning-foreground">
                         <DotOutline size={10} weight="fill" />
                         {gitDirtyCount}
                       </span>

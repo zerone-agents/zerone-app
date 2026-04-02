@@ -17,399 +17,19 @@ import { BatchPlanInlinePreview } from './batch-image-gen/BatchPlanInlinePreview
 import { WidgetRenderer } from './WidgetRenderer';
 import { buildReferenceImages } from '@/lib/image-ref-store';
 import { parseDBDate } from '@/lib/utils';
-import type { PlannerOutput } from '@/types';
-
-interface ImageGenRequest {
-  prompt: string;
-  aspectRatio: string;
-  resolution: string;
-  referenceImages?: string[];
-  useLastGenerated?: boolean;
-}
-
-function parseImageGenRequest(text: string): { beforeText: string; request: ImageGenRequest; afterText: string; rawBlock: string } | null {
-  const regex = /```image-gen-request\s*\n?([\s\S]*?)\n?\s*```/;
-  const match = text.match(regex);
-  if (!match) return null;
-  try {
-    let raw = match[1].trim();
-    let json: Record<string, unknown>;
-    try {
-      json = JSON.parse(raw);
-    } catch {
-      // Attempt to fix common model output issues: unescaped quotes in values
-      raw = raw.replace(/"prompt"\s*:\s*"([\s\S]*?)"\s*([,}])/g, (_m, val, tail) => {
-        const escaped = val.replace(/(?<!\\)"/g, '\\"');
-        return `"prompt": "${escaped}"${tail}`;
-      });
-      json = JSON.parse(raw);
-    }
-    const beforeText = text.slice(0, match.index).trim();
-    const afterText = text.slice((match.index || 0) + match[0].length).trim();
-    return {
-      beforeText,
-      request: {
-        prompt: String(json.prompt || ''),
-        aspectRatio: String(json.aspectRatio || '1:1'),
-        resolution: String(json.resolution || '1K'),
-        referenceImages: Array.isArray(json.referenceImages) ? json.referenceImages : undefined,
-        useLastGenerated: json.useLastGenerated === true,
-      },
-      afterText,
-      rawBlock: match[0],
-    };
-  } catch {
-    return null;
-  }
-}
-
-interface ImageGenResultData {
-  status: 'generating' | 'completed' | 'error';
-  prompt: string;
-  aspectRatio?: string;
-  resolution?: string;
-  model?: string;
-  images?: Array<{ mimeType: string; localPath?: string; data?: string }>;
-  error?: string;
-}
-
-function parseImageGenResult(text: string): { beforeText: string; result: ImageGenResultData; afterText: string } | null {
-  const regex = /```image-gen-result\s*\n?([\s\S]*?)\n?\s*```/;
-  const match = text.match(regex);
-  if (!match) return null;
-  try {
-    const json = JSON.parse(match[1]);
-    const beforeText = text.slice(0, match.index).trim();
-    const afterText = text.slice((match.index || 0) + match[0].length).trim();
-    return {
-      beforeText,
-      result: {
-        status: json.status || 'completed',
-        prompt: String(json.prompt || ''),
-        aspectRatio: json.aspectRatio,
-        resolution: json.resolution,
-        model: json.model,
-        images: Array.isArray(json.images) ? json.images : undefined,
-        error: json.error,
-      },
-      afterText,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function parseBatchPlan(text: string): { beforeText: string; plan: PlannerOutput; afterText: string } | null {
-  const regex = /```batch-plan\s*\n?([\s\S]*?)\n?\s*```/;
-  const match = text.match(regex);
-  if (!match) return null;
-  try {
-    const json = JSON.parse(match[1]);
-    const beforeText = text.slice(0, match.index).trim();
-    const afterText = text.slice((match.index || 0) + match[0].length).trim();
-    return {
-      beforeText,
-      plan: {
-        summary: json.summary || '',
-        items: Array.isArray(json.items) ? json.items.map((item: Record<string, unknown>) => ({
-          prompt: String(item.prompt || ''),
-          aspectRatio: String(item.aspectRatio || '1:1'),
-          resolution: String(item.resolution || '1K'),
-          tags: Array.isArray(item.tags) ? item.tags : [],
-          sourceRefs: Array.isArray(item.sourceRefs) ? item.sourceRefs : [],
-        })) : [],
-      },
-      afterText,
-    };
-  } catch {
-    return null;
-  }
-}
-
-interface ShowWidgetData {
-  title?: string;
-  widget_code: string;
-}
-
-export function parseShowWidget(text: string): { beforeText: string; widget: ShowWidgetData; afterText: string } | null {
-  const segments = parseAllShowWidgets(text);
-  if (segments.length === 0) return null;
-  // Legacy compat: return first widget match
-  let beforeText = '';
-  let widget: ShowWidgetData | null = null;
-  const afterParts: string[] = [];
-  let foundWidget = false;
-  for (const seg of segments) {
-    if (!foundWidget) {
-      if (seg.type === 'text') { beforeText = seg.content; }
-      else { widget = seg.data; foundWidget = true; }
-    } else {
-      if (seg.type === 'text') afterParts.push(seg.content);
-      else afterParts.push(''); // subsequent widgets handled by parseAllShowWidgets
-    }
-  }
-  if (!widget) return null;
-  return { beforeText, widget, afterText: afterParts.join('\n') };
-}
-
-export type WidgetSegment =
-  | { type: 'text'; content: string }
-  | { type: 'widget'; data: ShowWidgetData };
-
-/** Parse ALL show-widget fences in text, returning alternating text/widget segments. */
-export function parseAllShowWidgets(text: string): WidgetSegment[] {
-  const segments: WidgetSegment[] = [];
-  const fenceRegex = /```show-widget\s*\n?([\s\S]*?)\n?\s*```/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let foundAny = false;
-
-  while ((match = fenceRegex.exec(text)) !== null) {
-    foundAny = true;
-    // Text before this fence
-    const before = text.slice(lastIndex, match.index).trim();
-    if (before) segments.push({ type: 'text', content: before });
-
-    // Parse widget JSON
-    try {
-      const json = JSON.parse(match[1]);
-      if (json.widget_code) {
-        segments.push({ type: 'widget', data: { title: json.title || undefined, widget_code: String(json.widget_code) } });
-      }
-    } catch { /* skip malformed widget */ }
-
-    lastIndex = match.index + match[0].length;
-  }
-
-  if (!foundAny) {
-    // Fallback: handle truncated output (last fence not closed)
-    const fenceStart = text.indexOf('```show-widget');
-    if (fenceStart === -1) return [];
-
-    const before = text.slice(0, fenceStart).trim();
-    if (before) segments.push({ type: 'text', content: before });
-
-    const fenceBody = text.slice(fenceStart + '```show-widget'.length).trim();
-    const widget = extractTruncatedWidget(fenceBody);
-    if (widget) segments.push({ type: 'widget', data: widget });
-    return segments;
-  }
-
-  // Remaining text after last fence
-  const remaining = text.slice(lastIndex).trim();
-  if (remaining) {
-    // Check if remaining text has a truncated widget fence
-    const truncFenceStart = remaining.indexOf('```show-widget');
-    if (truncFenceStart !== -1) {
-      const beforeTrunc = remaining.slice(0, truncFenceStart).trim();
-      if (beforeTrunc) segments.push({ type: 'text', content: beforeTrunc });
-      const truncBody = remaining.slice(truncFenceStart + '```show-widget'.length).trim();
-      const widget = extractTruncatedWidget(truncBody);
-      if (widget) segments.push({ type: 'widget', data: widget });
-    } else {
-      segments.push({ type: 'text', content: remaining });
-    }
-  }
-
-  return segments;
-}
-
-/**
- * Compute the React key for a partial (still-streaming) widget so that it
- * matches the key it will receive once its fence closes and the full content
- * is parsed by parseAllShowWidgets → `.map((seg, i) => key={`w-${i}`})`.
- *
- * If these keys ever diverge, React will unmount + remount the WidgetRenderer
- * → iframe destroyed → height collapse → scroll jump (P2 regression).
- */
-export function computePartialWidgetKey(content: string): string {
-  const lastFenceStart = content.lastIndexOf('```show-widget');
-  const beforePart = content.slice(0, lastFenceStart).trim();
-  const hasCompletedFences = beforePart.length > 0 && /```show-widget/.test(beforePart);
-  const completedSegments = hasCompletedFences ? parseAllShowWidgets(beforePart) : [];
-  return `w-${hasCompletedFences ? completedSegments.length : (beforePart ? 1 : 0)}`;
-}
-
-/** Extract widget_code from truncated/incomplete JSON (no closing fence). */
-function extractTruncatedWidget(fenceBody: string): ShowWidgetData | null {
-  // Try full JSON parse first
-  try {
-    const json = JSON.parse(fenceBody);
-    if (json.widget_code) return { title: json.title || undefined, widget_code: String(json.widget_code) };
-  } catch { /* expected — JSON is truncated */ }
-
-  // String-search extraction
-  const keyIdx = fenceBody.indexOf('"widget_code"');
-  if (keyIdx === -1) return null;
-  const colonIdx = fenceBody.indexOf(':', keyIdx + 13);
-  if (colonIdx === -1) return null;
-  const quoteIdx = fenceBody.indexOf('"', colonIdx + 1);
-  if (quoteIdx === -1) return null;
-
-  let raw = fenceBody.slice(quoteIdx + 1);
-  raw = raw.replace(/"\s*\}\s*$/, '');
-  if (raw.endsWith('\\')) raw = raw.slice(0, -1);
-  try {
-    const widgetCode = raw
-      .replace(/\\\\/g, '\x00BACKSLASH\x00')
-      .replace(/\\n/g, '\n')
-      .replace(/\\t/g, '\t')
-      .replace(/\\r/g, '\r')
-      .replace(/\\"/g, '"')
-      .replace(/\x00BACKSLASH\x00/g, '\\');
-    if (widgetCode.length < 10) return null;
-
-    let title: string | undefined;
-    const titleMatch = fenceBody.match(/"title"\s*:\s*"([^"]*?)"/);
-    if (titleMatch) title = titleMatch[1];
-    return { title, widget_code: widgetCode };
-  } catch {
-    return null;
-  }
-}
+import {
+  parseImageGenRequest,
+  parseImageGenResult,
+  parseBatchPlan,
+  parseAllShowWidgets,
+  parseToolBlocks,
+  pairTools,
+  parseMessageFiles,
+} from './message-parsers';
 
 interface MessageItemProps {
   message: Message;
   sessionId?: string;
-}
-
-interface ToolBlock {
-  type: 'tool_use' | 'tool_result';
-  id?: string;
-  name?: string;
-  input?: unknown;
-  content?: string;
-  is_error?: boolean;
-}
-
-function parseToolBlocks(content: string): { text: string; tools: ToolBlock[] } {
-  const tools: ToolBlock[] = [];
-  let text = '';
-
-  // Try to parse as JSON array (new format from chat API)
-  if (content.startsWith('[')) {
-    try {
-      const blocks = JSON.parse(content) as Array<{
-        type: string;
-        text?: string;
-        id?: string;
-        name?: string;
-        input?: unknown;
-        tool_use_id?: string;
-        content?: string;
-        is_error?: boolean;
-      }>;
-      
-      for (const block of blocks) {
-        if (block.type === 'text' && block.text) {
-          text += block.text;
-        } else if (block.type === 'tool_use') {
-          tools.push({
-            type: 'tool_use',
-            id: block.id,
-            name: block.name,
-            input: block.input,
-          });
-        } else if (block.type === 'tool_result') {
-          tools.push({
-            type: 'tool_result',
-            id: block.tool_use_id,
-            content: block.content,
-            is_error: block.is_error,
-          });
-        }
-      }
-      
-      return { text: text.trim(), tools };
-    } catch {
-      // Not valid JSON, fall through to legacy parsing
-    }
-  }
-
-  // Legacy format: HTML comments
-  text = content;
-  const toolUseRegex = /<!--tool_use:([\s\S]*?)-->/g;
-  let match;
-  while ((match = toolUseRegex.exec(content)) !== null) {
-    try {
-      const parsed = JSON.parse(match[1]);
-      tools.push({ type: 'tool_use', ...parsed });
-    } catch {
-      // skip malformed
-    }
-    text = text.replace(match[0], '');
-  }
-
-  const toolResultRegex = /<!--tool_result:([\s\S]*?)-->/g;
-  while ((match = toolResultRegex.exec(content)) !== null) {
-    try {
-      const parsed = JSON.parse(match[1]);
-      tools.push({ type: 'tool_result', ...parsed });
-    } catch {
-      // skip malformed
-    }
-    text = text.replace(match[0], '');
-  }
-
-  return { text: text.trim(), tools };
-}
-
-function pairTools(tools: ToolBlock[]): Array<{
-  name: string;
-  input: unknown;
-  result?: string;
-  isError?: boolean;
-}> {
-  const paired: Array<{
-    name: string;
-    input: unknown;
-    result?: string;
-    isError?: boolean;
-  }> = [];
-
-  const resultMap = new Map<string, ToolBlock>();
-  for (const t of tools) {
-    if (t.type === 'tool_result' && t.id) {
-      resultMap.set(t.id, t);
-    }
-  }
-
-  for (const t of tools) {
-    if (t.type === 'tool_use' && t.name) {
-      const result = t.id ? resultMap.get(t.id) : undefined;
-      paired.push({
-        name: t.name,
-        input: t.input,
-        result: result?.content,
-        isError: result?.is_error,
-      });
-    }
-  }
-
-  for (const t of tools) {
-    if (t.type === 'tool_result' && !tools.some(u => u.type === 'tool_use' && u.id === t.id)) {
-      paired.push({
-        name: 'tool_result',
-        input: {},
-        result: t.content,
-        isError: t.is_error,
-      });
-    }
-  }
-
-  return paired;
-}
-
-function parseMessageFiles(content: string): { files: FileAttachment[]; text: string } {
-  const match = content.match(/^<!--files:(.*?)-->\n?/);
-  if (!match) return { files: [], text: content };
-  try {
-    const files = JSON.parse(match[1]);
-    const text = content.slice(match[0].length);
-    return { files, text };
-  } catch {
-    return { files: [], text: content };
-  }
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -421,7 +41,6 @@ function CopyButton({ text }: { text: string }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // fallback
     }
   }, [text]);
 
@@ -465,19 +84,16 @@ const COLLAPSE_HEIGHT = 300;
 export const MessageItem = memo(function MessageItem({ message, sessionId }: MessageItemProps) {
   const isUser = message.role === 'user';
 
-  // Collapse/expand state for long user messages (hooks must be called unconditionally)
   const [isExpanded, setIsExpanded] = useState(false);
   const [isOverflowing, setIsOverflowing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // Memoize expensive parsing: parseToolBlocks + pairTools
   const { text, pairedTools } = useMemo(() => {
     const { text, tools } = parseToolBlocks(message.content);
     const pairedTools = pairTools(tools);
     return { text, pairedTools };
   }, [message.content]);
 
-  // Memoize file attachment parsing
   const { files, displayText } = useMemo(() => {
     if (isUser) {
       const { files, text: textWithoutFiles } = parseMessageFiles(text);
@@ -492,7 +108,6 @@ export const MessageItem = memo(function MessageItem({ message, sessionId }: Mes
     }
   }, [isUser, displayText]);
 
-  // Memoize token usage JSON parsing
   const tokenUsage = useMemo<TokenUsage | null>(() => {
     if (!message.token_usage) return null;
     try {
@@ -502,7 +117,6 @@ export const MessageItem = memo(function MessageItem({ message, sessionId }: Mes
     }
   }, [message.token_usage]);
 
-  // Hide image-gen system notices — they exist in DB for Claude's context but shouldn't render
   if (isUser && message.content.startsWith('[__IMAGE_GEN_NOTICE__')) {
     return null;
   }
@@ -515,12 +129,10 @@ export const MessageItem = memo(function MessageItem({ message, sessionId }: Mes
   return (
     <AIMessage from={isUser ? 'user' : 'assistant'}>
       <MessageContent>
-        {/* File attachments for user messages */}
         {isUser && files.length > 0 && (
           <FileAttachmentDisplay files={files} />
         )}
 
-        {/* Tool calls for assistant messages — compact collapsible group */}
         {!isUser && pairedTools.length > 0 && (
           <ToolActionsGroup
             tools={pairedTools.map((tool, i) => ({
@@ -533,7 +145,6 @@ export const MessageItem = memo(function MessageItem({ message, sessionId }: Mes
           />
         )}
 
-        {/* Text content */}
         {displayText && (
           isUser ? (
             <div className="relative">
@@ -576,7 +187,6 @@ export const MessageItem = memo(function MessageItem({ message, sessionId }: Mes
         )}
       </MessageContent>
 
-      {/* Footer with copy, timestamp and token usage */}
       <div className={`flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isUser ? 'justify-end' : ''}`}>
         {!isUser && <span className="text-xs text-muted-foreground/50">{timestamp}</span>}
         {!isUser && tokenUsage && <TokenUsageDisplay usage={tokenUsage} />}
@@ -586,13 +196,8 @@ export const MessageItem = memo(function MessageItem({ message, sessionId }: Mes
   );
 });
 
-/**
- * Memoized assistant message content — avoids re-running parseBatchPlan / parseImageGenResult /
- * parseImageGenRequest on every render when only unrelated props change.
- */
 const AssistantContent = memo(function AssistantContent({ displayText, messageId, sessionId }: { displayText: string; messageId: string; sessionId?: string }) {
   return useMemo(() => {
-    // Try show-widget first (Generative UI) — supports multiple widgets interleaved with text
     const widgetSegments = parseAllShowWidgets(displayText);
     if (widgetSegments.length > 0) {
       return (
@@ -606,7 +211,6 @@ const AssistantContent = memo(function AssistantContent({ displayText, messageId
       );
     }
 
-    // Try batch-plan (Image Agent batch mode)
     const batchPlanResult = parseBatchPlan(displayText);
     if (batchPlanResult) {
       return (
@@ -618,7 +222,6 @@ const AssistantContent = memo(function AssistantContent({ displayText, messageId
       );
     }
 
-    // Try image-gen-result first (new direct-call format)
     const genResult = parseImageGenResult(displayText);
     if (genResult) {
       const { result } = genResult;
@@ -666,7 +269,6 @@ const AssistantContent = memo(function AssistantContent({ displayText, messageId
       }
     }
 
-    // Legacy: image-gen-request (model-dependent format, for old messages)
     const parsed = parseImageGenRequest(displayText);
     if (parsed) {
       const refs = buildReferenceImages(

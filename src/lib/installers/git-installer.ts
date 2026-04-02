@@ -35,7 +35,7 @@ export class GitInstaller implements DependencyInstaller {
     if (platform === 'darwin') {
       return {
         success: false,
-        error: translate(l, 'install.git.macOSTutorial' as any)
+        error: translate(l, 'install.git.macOSTutorial' as Parameters<typeof translate>[1])
       };
     }
 

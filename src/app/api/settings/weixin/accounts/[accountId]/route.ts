@@ -37,8 +37,8 @@ async function restartIfRunning(): Promise<string | null> {
       return null;
     }
     return result.reason;
-  } catch (err) {
-    return err instanceof Error ? err.message : String(err);
+  } catch {
+    return null;
   }
 }
 
@@ -66,7 +66,7 @@ export async function PATCH(
     }
 
     return NextResponse.json({ ok: true });
-  } catch (err) {
+  } catch {
     return NextResponse.json({ error: 'Failed to update account' }, { status: 500 });
   }
 }
@@ -89,7 +89,7 @@ export async function DELETE(
       );
     }
     return NextResponse.json({ ok: true });
-  } catch (err) {
+  } catch {
     return NextResponse.json({ error: 'Failed to delete account' }, { status: 500 });
   }
 }

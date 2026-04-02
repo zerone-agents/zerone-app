@@ -40,7 +40,7 @@ export async function GET() {
     // Build a group for each configured provider
     for (const provider of providers) {
       const protocol: Protocol = (provider.protocol as Protocol) ||
-        inferProtocolFromLegacy(provider.provider_type, provider.base_url);
+        inferProtocolFromLegacy(provider.provider_type);
 
       if (MEDIA_PROTOCOLS.has(protocol) || MEDIA_PROVIDER_TYPES.has(provider.provider_type)) continue;
 

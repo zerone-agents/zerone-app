@@ -84,7 +84,7 @@ export function TerminalInstance({ terminal }: TerminalInstanceProps) {
         <Ansi>{output}</Ansi>
       </div>
       <div className="flex items-center border-t border-[#333] px-2">
-        <span className="text-green-400 mr-1">$</span>
+        <span className="text-status-success-foreground mr-1">$</span>
         <input
           ref={inputRef}
           type="text"

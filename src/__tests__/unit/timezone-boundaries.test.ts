@@ -27,15 +27,12 @@ process.env.CLAUDE_GUI_DATA_DIR = tmpDir;
 /* eslint-disable @typescript-eslint/no-require-imports */
 const {
   getLocalDateString,
-  getLocalTzOffsetMinutes,
   localDayStartAsUTC,
 } = require('../../lib/utils') as typeof import('../../lib/utils');
 
 const {
   needsDailyCheckIn,
   loadState,
-  saveState,
-  initializeWorkspace,
   migrateStateV2ToV3,
 } = require('../../lib/assistant-workspace') as typeof import('../../lib/assistant-workspace');
 

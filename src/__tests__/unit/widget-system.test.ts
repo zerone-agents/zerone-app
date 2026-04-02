@@ -23,8 +23,7 @@ import {
   parseAllShowWidgets,
   parseShowWidget,
   computePartialWidgetKey,
-  type WidgetSegment,
-} from '../../components/chat/MessageItem';
+} from '../../components/chat/message-parsers';
 
 import { WIDGET_CSS_BRIDGE } from '../../lib/widget-css-bridge';
 import { WIDGET_SYSTEM_PROMPT, getGuidelines, createWidgetMcpServer } from '../../lib/widget-guidelines';

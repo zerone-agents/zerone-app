@@ -22,9 +22,9 @@ export async function trySilentAuth(): Promise<AuthStartupResult> {
 
   console.log('[auth] Network OK, checking tokens...');
 
-  const tokens = auth.loadTokens();
+  const tokens = await auth.loadTokens();
 
-  if (tokens && !auth.isTokenExpired()) {
+  if (tokens && !(await auth.isTokenExpired())) {
     console.log('[auth] Found tokens, validating...');
     const validationResult = await auth.validateToken();
     if (validationResult.valid && validationResult.user) {
@@ -34,7 +34,7 @@ export async function trySilentAuth(): Promise<AuthStartupResult> {
     }
   }
 
-  if (tokens && auth.isTokenExpired()) {
+  if (tokens && (await auth.isTokenExpired())) {
     console.log('[auth] Token expired, attempting refresh...');
     const refreshResult = await auth.refreshAccessToken();
     if (refreshResult.success && refreshResult.user) {
@@ -72,7 +72,7 @@ export async function startLogin(): Promise<AuthStartupResult> {
   }
 
   console.log('[auth] Login successful, user:', authResponse.data.user.username);
-  auth.saveTokens(authResponse.data);
+  await auth.saveTokens(authResponse.data);
   auth.setCachedUserInfo(authResponse.data.user);
   showNotification('auth.loginSuccess');
   return { success: true, user: authResponse.data.user };

@@ -694,11 +694,11 @@ async function handleMessage(
   }
 
   // Build onToolEvent callback for card tool progress
-  let onToolEvent: ((event: any) => void) | undefined;
+  let onToolEvent: ((event: { type: string; id?: string; name?: string; tool_use_id?: string; is_error?: boolean }) => void) | undefined;
   if (cardController) {
-    onToolEvent = (event: any) => {
+    onToolEvent = (event) => {
       if (event.type === 'tool_use') {
-        cardToolCalls.push({ id: event.id, name: event.name, status: 'running' });
+        cardToolCalls.push({ id: event.id!, name: event.name!, status: 'running' });
       } else if (event.type === 'tool_result') {
         const tc = cardToolCalls.find((t) => t.id === event.tool_use_id);
         if (tc) tc.status = event.is_error ? 'error' : 'complete';
@@ -924,7 +924,7 @@ async function handleCommand(
       // directories across this channel type (not isolated per chat).
       // If multi-user / chat-level isolation is needed in the future,
       // this should be scoped by userId or chatId instead.
-      const bindings = router.listBindings(msg.address.channelType as any);
+      const bindings = router.listBindings(msg.address.channelType);
       const uniqueDirs = [...new Set(
         bindings
           .filter((b) => b.active)
@@ -1041,14 +1041,14 @@ async function handleCommand(
         break;
       }
       const plugin = adapter.getPlugin();
-      if (!plugin.getCardStreamController && !(plugin as any).meta?.channelType) {
+      if (!plugin.getCardStreamController && !plugin.meta?.channelType) {
         response = 'History is not available.';
         break;
       }
       // Use message-actions if the plugin has Feishu-type capabilities
       try {
         const { readMessages, readThreadMessages } = await import('../channels/feishu/message-actions');
-        const restClient = (plugin as any).gateway?.getRestClient?.();
+        const restClient = (plugin as unknown as { gateway?: { getRestClient(): import('@larksuiteoapi/node-sdk').Client | null } }).gateway?.getRestClient();
         if (!restClient) {
           response = 'Channel not connected.';
           break;
@@ -1106,7 +1106,7 @@ async function handleCommand(
       try {
         const { searchMessages } = await import('../channels/feishu/message-actions');
         const plugin = adapter.getPlugin();
-        const restClient = (plugin as any).gateway?.getRestClient?.();
+        const restClient = (plugin as unknown as { gateway?: { getRestClient(): import('@larksuiteoapi/node-sdk').Client | null } }).gateway?.getRestClient();
         if (!restClient) {
           response = 'Channel not connected.';
           break;
@@ -1148,7 +1148,7 @@ async function handleCommand(
             break;
           }
           const plugin = adapter.getPlugin();
-          const config = (plugin as any).getConfig?.();
+          const config = (plugin as unknown as { getConfig?(): Record<string, unknown> | null }).getConfig?.() as Record<string, unknown> | null;
           if (!config) {
             response = '❌ Feishu plugin not configured.\n\nPlease set App ID and App Secret in Yi-One settings, or use /feishu auth.';
             break;
@@ -1178,7 +1178,7 @@ async function handleCommand(
             break;
           }
           const plugin = adapter.getPlugin();
-          const config = (plugin as any).getConfig?.();
+          const config = (plugin as unknown as { getConfig?(): Record<string, unknown> | null }).getConfig?.() as Record<string, unknown> | null;
           if (!config) {
             response = '❌ App credentials not configured.\n\nPlease configure App ID and App Secret in Yi-One Settings → Bridge → Feishu.';
             break;
@@ -1188,9 +1188,9 @@ async function handleCommand(
           response = [
             '🔐 Feishu Auth Status',
             '',
-            `App ID: ${config.appId}`,
-            `DM Policy: ${config.dmPolicy}`,
-            `Allow From: ${(config.allowFrom || []).join(', ') || '(all)'}`,
+            `App ID: ${config.appId as string}`,
+            `DM Policy: ${config.dmPolicy as string}`,
+            `Allow From: ${((config.allowFrom as string[] | undefined) || []).join(', ') || '(all)'}`,
             '',
             'ℹ️ Yi-One uses app-level bot tokens.',
             'User-level OAuth (user_access_token) is not yet supported.',
@@ -1206,7 +1206,7 @@ async function handleCommand(
             break;
           }
           const plugin = adapter.getPlugin();
-          const config = (plugin as any).getConfig?.();
+          const config = (plugin as unknown as { getConfig?(): Record<string, unknown> | null }).getConfig?.() as Record<string, unknown> | null;
           const lines = ['🔍 Feishu Doctor', ''];
 
           // Config check
@@ -1214,8 +1214,8 @@ async function handleCommand(
             lines.push('❌ Configuration: Not configured');
           } else {
             lines.push('✅ Configuration: OK');
-            lines.push(`   App ID: ${config.appId}`);
-            lines.push(`   DM Policy: ${config.dmPolicy}`);
+            lines.push(`   App ID: ${config.appId as string}`);
+            lines.push(`   DM Policy: ${config.dmPolicy as string}`);
             lines.push(`   Thread Session: ${config.threadSession ? 'Yes' : 'No'}`);
             lines.push(`   Streaming: Enabled`);
           }

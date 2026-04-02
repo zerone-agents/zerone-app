@@ -14,7 +14,7 @@
 
 import type * as lark from '@larksuiteoapi/node-sdk';
 import type { CardStreamController, ToolCallInfo } from '../types';
-import type { CardStreamConfig } from './types';
+import type { CardStreamConfig, CardKitCardApi, CardElement } from './types';
 import { optimizeMarkdown } from './outbound';
 
 const LOG_TAG = '[card-controller]';
@@ -58,6 +58,10 @@ class FeishuCardStreamController implements CardStreamController {
   private config: CardStreamConfig;
   private cards = new Map<string, CardState>();
 
+  private get cardApi(): CardKitCardApi {
+    return (this.client as unknown as { cardkit: { v2: { card: CardKitCardApi } } }).cardkit.v2.card;
+  }
+
   constructor(client: lark.Client, config: CardStreamConfig) {
     this.client = client;
     this.config = config;
@@ -84,7 +88,7 @@ class FeishuCardStreamController implements CardStreamController {
         },
       };
 
-      const createResp = await (this.client as any).cardkit.v2.card.create({
+      const createResp = await this.cardApi.create({
         data: { type: 'card_json', data: JSON.stringify(cardBody) },
       });
       const cardId = createResp?.data?.card_id;
@@ -95,7 +99,7 @@ class FeishuCardStreamController implements CardStreamController {
 
       // 2. Send card as IM message
       const cardContent = JSON.stringify({ type: 'card', data: { card_id: cardId } });
-      let msgResp: any;
+      let msgResp: { data?: { message_id?: string } };
       if (replyToMessageId) {
         msgResp = await this.client.im.message.reply({
           path: { message_id: replyToMessageId },
@@ -122,8 +126,8 @@ class FeishuCardStreamController implements CardStreamController {
       });
 
       return messageId;
-    } catch (err: any) {
-      console.error(LOG_TAG, 'Card create failed:', err?.message || err);
+    } catch (err: unknown) {
+      console.error(LOG_TAG, 'Card create failed:', err instanceof Error ? err.message : err);
       return '';
     }
   }
@@ -169,14 +173,14 @@ class FeishuCardStreamController implements CardStreamController {
 
     try {
       state.sequence++;
-      await (this.client as any).cardkit.v2.card.streamContent({
+      await this.cardApi.streamContent({
         path: { card_id: state.cardId },
         data: { content, sequence: state.sequence },
       });
       state.lastUpdateAt = Date.now();
       return 'ok';
-    } catch (err: any) {
-      console.error(LOG_TAG, 'Stream update failed:', err?.message || err);
+    } catch (err: unknown) {
+      console.error(LOG_TAG, 'Stream update failed:', err instanceof Error ? err.message : err);
       return 'fail';
     }
   }
@@ -223,13 +227,13 @@ class FeishuCardStreamController implements CardStreamController {
     try {
       // Close streaming mode
       state.sequence++;
-      await (this.client as any).cardkit.v2.card.setStreamingMode({
+      await this.cardApi.setStreamingMode({
         path: { card_id: state.cardId },
         data: { streaming_mode: false, sequence: state.sequence },
       });
 
       // Build final card elements
-      const elements: any[] = [];
+      const elements: CardElement[] = [];
 
       // Main content (optimize markdown for Feishu rendering)
       elements.push({
@@ -288,12 +292,12 @@ class FeishuCardStreamController implements CardStreamController {
       };
 
       state.sequence++;
-      await (this.client as any).cardkit.v2.card.update({
+      await this.cardApi.update({
         path: { card_id: state.cardId },
         data: { type: 'card_json', data: JSON.stringify(finalCard), sequence: state.sequence },
       });
-    } catch (err: any) {
-      console.error(LOG_TAG, 'Finalize failed:', err?.message || err);
+    } catch (err: unknown) {
+      console.error(LOG_TAG, 'Finalize failed:', err instanceof Error ? err.message : err);
     }
 
     this.cards.delete(messageId);

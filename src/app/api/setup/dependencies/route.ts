@@ -6,7 +6,7 @@ export async function GET() {
     const statuses = await dependencyManager.checkAll();
     const hasMissing = dependencyManager.hasMissing(statuses);
     return NextResponse.json({ statuses, hasMissing });
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       { error: 'Failed to check dependencies', statuses: [], hasMissing: true },
       { status: 500 }

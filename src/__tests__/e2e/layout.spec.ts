@@ -11,8 +11,6 @@ import {
   chatInput,
   rightPanel,
   panelCloseButton,
-  collectConsoleErrors,
-  filterCriticalErrors,
   waitForPageReady,
 } from '../helpers';
 

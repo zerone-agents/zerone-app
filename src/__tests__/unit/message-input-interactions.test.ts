@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 // ─── Real imports from source modules ────────────────────────────
 import { BUILT_IN_COMMANDS, COMMAND_PROMPTS } from '../../lib/constants/commands';
 import { DEFAULT_MODEL_OPTIONS } from '../../hooks/useProviderModels';
-import type { CommandBadge, CliBadge, PopoverItem, PopoverMode, SkillKind } from '../../types';
+import type { CommandBadge, CliBadge, PopoverItem } from '../../types';
 
 // ─── Pure logic functions under test ─────────────────────────────
 import {

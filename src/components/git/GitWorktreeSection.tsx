@@ -93,7 +93,7 @@ export function GitWorktreeSection({ cwd, onDeriveWorktree }: GitWorktreeSection
                   <span className="text-[9px] text-muted-foreground bg-muted rounded px-1">{t('git.current')}</span>
                 )}
                 {wt.dirty && (
-                  <DotOutline size={10} weight="fill" className="text-amber-500 shrink-0" />
+                  <DotOutline size={10} weight="fill" className="text-status-warning-foreground shrink-0" />
                 )}
               </div>
               <p className="text-[10px] text-muted-foreground truncate">{wt.path}</p>

@@ -2,18 +2,14 @@ import { test, expect } from '@playwright/test';
 import {
   goToChat,
   sendMessage,
-  waitForStreamingStart,
-  waitForStreamingEnd,
   chatInput,
   sendButton,
   stopButton,
   newChatButton,
-  sidebar,
   sessionLinks,
   collectConsoleErrors,
   filterCriticalErrors,
   expectPageLoadTime,
-  waitForPageReady,
 } from '../helpers';
 
 test.describe('Chat Page', () => {

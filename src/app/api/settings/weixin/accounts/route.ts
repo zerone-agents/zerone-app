@@ -22,7 +22,7 @@ export async function GET() {
       has_token: !!(a.token && a.token.length > 0),
     }));
     return NextResponse.json({ accounts });
-  } catch (err) {
+  } catch {
     return NextResponse.json({ error: 'Failed to list accounts' }, { status: 500 });
   }
 }

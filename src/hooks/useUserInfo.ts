@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import type { UserInfo } from '@/types';
 
 async function resolveAvatar(user: UserInfo): Promise<UserInfo> {
@@ -17,24 +17,27 @@ export function useUserInfo(): { userInfo: UserInfo | null; loading: boolean; re
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      const user = await window.electronAPI?.auth?.getUserInfo?.();
-      if (user) {
-        setUserInfo(await resolveAvatar(user));
-      } else {
-        setUserInfo(null);
-      }
-    } catch {
-      setUserInfo(null);
-    }
-    setLoading(false);
+  const doFetch = useCallback(() => {
+    window.electronAPI?.auth?.getUserInfo?.()
+      .then(async (user) => {
+        if (user) {
+          setUserInfo(await resolveAvatar(user));
+        } else {
+          setUserInfo(null);
+        }
+      })
+      .catch(() => setUserInfo(null))
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    doFetch();
+  }, [doFetch]);
+
+  const refresh = useCallback(() => {
+    setLoading(true);
+    doFetch();
+  }, [doFetch]);
 
   return { userInfo, loading, refresh };
 }

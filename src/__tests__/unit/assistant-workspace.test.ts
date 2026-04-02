@@ -31,7 +31,6 @@ const {
   loadWorkspaceFiles,
   assembleWorkspacePrompt,
   generateDirectoryDocs,
-  ensureDailyDir,
   writeDailyMemory,
   loadDailyMemories,
   migrateStateV1ToV2,
