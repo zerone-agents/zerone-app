@@ -11,8 +11,6 @@
  * No business logic here — pure QQ protocol layer.
  */
 
-import WebSocket from 'ws';
-
 // ── Token Management ────────────────────────────────────────
 
 interface AccessTokenResponse {

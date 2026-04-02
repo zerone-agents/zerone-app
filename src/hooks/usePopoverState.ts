@@ -21,15 +21,15 @@ export interface UsePopoverStateReturn {
   popoverRef: React.RefObject<HTMLDivElement | null>;
 }
 
-export function usePopoverState(modelName?: string): UsePopoverStateReturn {
+export function usePopoverState(_modelName?: string): UsePopoverStateReturn {
   const popoverRef = useRef<HTMLDivElement>(null);
   const [popoverMode, setPopoverMode] = useState<PopoverMode>(null);
   const [popoverItems, setPopoverItems] = useState<PopoverItem[]>([]);
   const [popoverFilter, setPopoverFilter] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [triggerPos, setTriggerPos] = useState<number | null>(null);
-  const [aiSuggestions, setAiSuggestions] = useState<PopoverItem[]>([]);
-  const [aiSearchLoading, setAiSearchLoading] = useState(false);
+  const [rawAiSuggestions, setRawAiSuggestions] = useState<PopoverItem[]>([]);
+  const [rawAiSearchLoading, setRawAiSearchLoading] = useState(false);
   const aiSearchAbortRef = useRef<AbortController | null>(null);
   const aiSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -39,9 +39,8 @@ export function usePopoverState(modelName?: string): UsePopoverStateReturn {
     setPopoverFilter('');
     setSelectedIndex(0);
     setTriggerPos(null);
-    // Clean up AI search state
-    setAiSuggestions([]);
-    setAiSearchLoading(false);
+    setRawAiSuggestions([]);
+    setRawAiSearchLoading(false);
     if (aiSearchTimerRef.current) {
       clearTimeout(aiSearchTimerRef.current);
       aiSearchTimerRef.current = null;
@@ -56,13 +55,14 @@ export function usePopoverState(modelName?: string): UsePopoverStateReturn {
     filterItems(popoverItems, popoverFilter),
   [popoverItems, popoverFilter]);
 
-  // Debounced AI semantic search when substring results are insufficient
   const nonBuiltInFilteredCount = filteredItems.filter(i => !i.builtIn).length;
+  const shouldSearch = popoverMode === 'skill' && popoverFilter.length >= 2 && nonBuiltInFilteredCount < 2;
+
+  const aiSuggestions = useMemo(() => shouldSearch ? rawAiSuggestions : [], [shouldSearch, rawAiSuggestions]);
+  const aiSearchLoading = shouldSearch ? rawAiSearchLoading : false;
+
   useEffect(() => {
-    // Only trigger for skill mode with enough input and few substring matches
-    if (popoverMode !== 'skill' || popoverFilter.length < 2 || nonBuiltInFilteredCount >= 2) {
-      setAiSuggestions([]);
-      setAiSearchLoading(false);
+    if (!shouldSearch) {
       if (aiSearchTimerRef.current) {
         clearTimeout(aiSearchTimerRef.current);
         aiSearchTimerRef.current = null;
@@ -74,7 +74,6 @@ export function usePopoverState(modelName?: string): UsePopoverStateReturn {
       return;
     }
 
-    // Cancel previous timer and request
     if (aiSearchTimerRef.current) {
       clearTimeout(aiSearchTimerRef.current);
     }
@@ -82,28 +81,28 @@ export function usePopoverState(modelName?: string): UsePopoverStateReturn {
       aiSearchAbortRef.current.abort();
     }
 
-    setAiSearchLoading(true);
+    const loadingFrame = requestAnimationFrame(() => {
+      setRawAiSearchLoading(true);
+    });
 
     aiSearchTimerRef.current = setTimeout(() => {
-      setAiSearchLoading(false);
+      setRawAiSearchLoading(false);
     }, 500);
 
     return () => {
+      cancelAnimationFrame(loadingFrame);
       if (aiSearchTimerRef.current) {
         clearTimeout(aiSearchTimerRef.current);
         aiSearchTimerRef.current = null;
       }
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [popoverFilter, popoverMode, nonBuiltInFilteredCount]);
+  }, [shouldSearch]);
 
-  // Combined list for keyboard navigation
   const allDisplayedItems = useMemo(
     () => [...filteredItems, ...aiSuggestions],
     [filteredItems, aiSuggestions],
   );
 
-  // Click outside to close popover
   useEffect(() => {
     if (!popoverMode) return;
     const handler = (e: MouseEvent) => {

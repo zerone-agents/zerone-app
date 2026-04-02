@@ -39,9 +39,6 @@ import crypto from 'crypto';
 /** Max number of message_ids to keep for dedup. */
 const DEDUP_MAX = 1000;
 
-/** Max file download size (20 MB). */
-const MAX_FILE_SIZE = 20 * 1024 * 1024;
-
 /** Shape of C2C_MESSAGE_CREATE event data. */
 interface QQC2CMessageData {
   id: string;

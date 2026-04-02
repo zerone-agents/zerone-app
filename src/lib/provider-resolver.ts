@@ -23,7 +23,6 @@ import {
   getActiveProvider,
   getSetting,
   getModelsForProvider,
-  getProviderOptions,
 } from './db';
 
 // ── Resolution result ───────────────────────────────────────────
@@ -554,7 +553,7 @@ function inferProtocolFromProvider(provider: ApiProvider): Protocol {
     return provider.protocol as Protocol;
   }
   // Legacy inference
-  return inferProtocolFromLegacy(provider.provider_type, provider.base_url);
+  return inferProtocolFromLegacy(provider.provider_type);
 }
 
 function inferAuthStyleFromProvider(provider: ApiProvider): AuthStyle {

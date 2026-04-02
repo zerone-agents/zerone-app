@@ -2,7 +2,7 @@
  * Targeted tests for investigating specific failures from the functional test.
  * Run with: npx tsx src/__tests__/targeted-test.ts
  */
-import { chromium, type Page } from 'playwright';
+import { chromium } from 'playwright';
 
 async function main() {
   const browser = await chromium.launch({ headless: true });

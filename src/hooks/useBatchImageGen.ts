@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useState, useCallback, useRef } from 'react';
-import type { MediaJob, MediaJobItem, PlannerOutput, PlannerItem, JobProgressEvent } from '@/types';
+import type { MediaJob, MediaJobItem, PlannerOutput, PlannerItem } from '@/types';
 
 // ==========================================
 // Types
@@ -200,62 +200,21 @@ export function useBatchImageGenState(): BatchImageGenContextValue {
     });
   }, []);
 
-  const executeJob = useCallback(async (sessionId?: string) => {
-    const currentPlan = state.plannerOutput;
-    if (!currentPlan || currentPlan.items.length === 0) return;
-
-    setState(prev => ({ ...prev, phase: 'executing', error: null }));
-
+  const refreshItems = useCallback(async (jobId: string) => {
     try {
-      // Create the job
-      const createRes = await fetch('/api/media/jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId,
-          items: currentPlan.items.map(item => ({
-            prompt: item.prompt,
-            aspectRatio: item.aspectRatio,
-            imageSize: item.resolution,
-            tags: item.tags,
-            sourceRefs: item.sourceRefs,
-          })),
-        }),
-      });
-
-      if (!createRes.ok) {
-        const err = await createRes.json().catch(() => ({ error: 'Failed to create job' }));
-        throw new Error(err.error);
+      const res = await fetch(`/api/media/jobs/${jobId}`);
+      if (res.ok) {
+        const data = await res.json();
+        setState(prev => ({
+          ...prev,
+          currentJob: data.job,
+          items: data.items,
+        }));
       }
-
-      const { job, items } = await createRes.json();
-      setState(prev => ({
-        ...prev,
-        currentJob: job,
-        items,
-        progress: { total: items.length, completed: 0, failed: 0, processing: 0 },
-      }));
-
-      // Start execution
-      const startRes = await fetch(`/api/media/jobs/${job.id}/start`, { method: 'POST' });
-      if (!startRes.ok) {
-        const err = await startRes.json().catch(() => ({ error: 'Failed to start job' }));
-        throw new Error(err.error);
-      }
-
-      // Connect to progress SSE
-      connectProgressSSE(job.id);
-    } catch (err) {
-      setState(prev => ({
-        ...prev,
-        phase: 'reviewing',
-        error: err instanceof Error ? err.message : 'Execution failed',
-      }));
-    }
-  }, [state.plannerOutput]);
+    } catch { /* ignore */ }
+  }, []);
 
   const connectProgressSSE = useCallback((jobId: string) => {
-    // Close existing connection
     if (progressSourceRef.current) {
       progressSourceRef.current.close();
     }
@@ -291,7 +250,6 @@ export function useBatchImageGenState(): BatchImageGenContextValue {
     es.addEventListener('item_started', handleEvent);
     es.addEventListener('item_completed', (e: MessageEvent) => {
       handleEvent(e);
-      // Refresh items from server for latest state
       refreshItems(jobId);
     });
     es.addEventListener('item_failed', handleEvent);
@@ -327,21 +285,58 @@ export function useBatchImageGenState(): BatchImageGenContextValue {
       es.close();
       progressSourceRef.current = null;
     };
-  }, []);
+  }, [refreshItems]);
 
-  const refreshItems = useCallback(async (jobId: string) => {
+  const executeJob = useCallback(async (sessionId?: string) => {
+    const currentPlan = state.plannerOutput;
+    if (!currentPlan || currentPlan.items.length === 0) return;
+
+    setState(prev => ({ ...prev, phase: 'executing', error: null }));
+
     try {
-      const res = await fetch(`/api/media/jobs/${jobId}`);
-      if (res.ok) {
-        const data = await res.json();
-        setState(prev => ({
-          ...prev,
-          currentJob: data.job,
-          items: data.items,
-        }));
+      const createRes = await fetch('/api/media/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId,
+          items: currentPlan.items.map(item => ({
+            prompt: item.prompt,
+            aspectRatio: item.aspectRatio,
+            imageSize: item.resolution,
+            tags: item.tags,
+            sourceRefs: item.sourceRefs,
+          })),
+        }),
+      });
+
+      if (!createRes.ok) {
+        const err = await createRes.json().catch(() => ({ error: 'Failed to create job' }));
+        throw new Error(err.error);
       }
-    } catch { /* ignore */ }
-  }, []);
+
+      const { job, items } = await createRes.json();
+      setState(prev => ({
+        ...prev,
+        currentJob: job,
+        items,
+        progress: { total: items.length, completed: 0, failed: 0, processing: 0 },
+      }));
+
+      const startRes = await fetch(`/api/media/jobs/${job.id}/start`, { method: 'POST' });
+      if (!startRes.ok) {
+        const err = await startRes.json().catch(() => ({ error: 'Failed to start job' }));
+        throw new Error(err.error);
+      }
+
+      connectProgressSSE(job.id);
+    } catch (err) {
+      setState(prev => ({
+        ...prev,
+        phase: 'reviewing',
+        error: err instanceof Error ? err.message : 'Execution failed',
+      }));
+    }
+  }, [state.plannerOutput, connectProgressSSE]);
 
   const pauseJob = useCallback(async () => {
     if (!state.currentJob) return;
@@ -455,7 +450,7 @@ export function useBatchImageGenState(): BatchImageGenContextValue {
     setState(initialState);
   }, []);
 
-  const injectPlanAndExecute = useCallback(async (plan: PlannerOutput, sessionId?: string) => {
+  const injectPlanAndExecute = useCallback(async (plan: PlannerOutput, _sessionId?: string) => {
     // Inject plan into state so the UI shows the reviewing phase
     setState(prev => ({
       ...prev,

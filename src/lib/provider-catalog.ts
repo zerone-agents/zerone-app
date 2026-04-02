@@ -430,7 +430,6 @@ export function getPresetsByCategory(category: 'chat' | 'media' = 'chat'): Vendo
  */
 export function inferProtocolFromLegacy(
   providerType: string,
-  baseUrl: string,
 ): Protocol {
   if (providerType === 'anthropic') return 'anthropic';
   if (providerType === 'bedrock') return 'bedrock';

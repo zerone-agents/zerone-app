@@ -1,8 +1,8 @@
 import fs from 'fs';
 import path from 'path';
-import type { TaxonomyCategory, TaxonomyFile } from '@/types';
+import type { TaxonomyCategory } from '@/types';
 import { loadConfig } from '@/lib/workspace-config';
-import { loadTaxonomy, saveTaxonomy, classifyPath } from '@/lib/workspace-taxonomy';
+import { loadTaxonomy, classifyPath } from '@/lib/workspace-taxonomy';
 import { loadManifest } from '@/lib/workspace-indexer';
 
 // ---------------------------------------------------------------------------

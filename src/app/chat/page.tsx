@@ -119,8 +119,7 @@ export default function NewChatPage() {
     });
 
     return () => { cancelled = true; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []); // Run once on mount to validate initial values
+  }, []);
 
   // Initialize workingDir from localStorage (or setup default), validating the path exists
   useEffect(() => {

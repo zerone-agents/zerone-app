@@ -9,7 +9,7 @@ function stripFileData(content: string): string {
   try {
     const files = JSON.parse(match[1]);
     const cleaned = files.map((f: Record<string, unknown>) => {
-      const { data, ...rest } = f;
+      const { ...rest } = f;
       return rest;
     });
     return `<!--files:${JSON.stringify(cleaned)}-->${content.slice(match[0].length)}`;

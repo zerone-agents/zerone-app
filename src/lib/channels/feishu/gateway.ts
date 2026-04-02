@@ -9,7 +9,9 @@
  */
 
 import * as lark from '@larksuiteoapi/node-sdk';
-import type { FeishuConfig } from './types';
+import type { FeishuConfig, WsEventData } from './types';
+
+type WsClientInternal = { handleEventData: (data: WsEventData) => void };
 
 const LOG_TAG = '[feishu/gateway]';
 
@@ -67,7 +69,7 @@ export class FeishuGateway {
     this.eventDispatcher.register({
       'im.message.receive_v1': ((data: unknown) => {
         handler(data);
-      }) as any,
+      }) as (data: unknown) => void,
     });
   }
 
@@ -90,7 +92,7 @@ export class FeishuGateway {
     // Register the safe wrapper on the EventDispatcher.
     // The wrapper guarantees a response object is always returned.
     this.eventDispatcher.register({
-      'card.action.trigger': ((data: unknown) => this.safeCardActionHandler(data)) as any,
+      'card.action.trigger': ((data: unknown) => this.safeCardActionHandler(data)) as (data: unknown) => Promise<unknown>,
     });
   }
 
@@ -149,16 +151,16 @@ export class FeishuGateway {
     // The SDK's WSClient only handles type="event" by default; card action
     // callbacks arrive as type="card" and would be silently dropped.
     // Patch: rewrite type header from "card" to "event" before dispatching.
-    const wsClientAny = this.wsClient as any;
-    if (typeof wsClientAny.handleEventData === 'function') {
-      const origHandleEventData = wsClientAny.handleEventData.bind(wsClientAny);
-      wsClientAny.handleEventData = (data: any) => {
-        const msgType = data.headers?.find?.((h: any) => h.key === 'type')?.value;
+    const wsClientInternal = this.wsClient as unknown as WsClientInternal;
+    if (typeof wsClientInternal.handleEventData === 'function') {
+      const origHandleEventData = wsClientInternal.handleEventData.bind(wsClientInternal) as (data: WsEventData) => void;
+      wsClientInternal.handleEventData = (data: WsEventData) => {
+        const msgType = data.headers?.find?.((h: { key: string; value: string }) => h.key === 'type')?.value;
         if (msgType !== 'event') console.log(LOG_TAG, 'handleEventData type:', msgType);
         if (msgType === 'card') {
-          const patchedData = {
+          const patchedData: WsEventData = {
             ...data,
-            headers: data.headers.map((h: any) =>
+            headers: data.headers.map((h: { key: string; value: string }) =>
               h.key === 'type' ? { ...h, value: 'event' } : h,
             ),
           };

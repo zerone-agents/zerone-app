@@ -10,7 +10,7 @@
  * 4. Data persists across close/reopen cycles
  */
 
-import { describe, it, before, afterEach } from 'node:test';
+import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'path';
 import os from 'os';

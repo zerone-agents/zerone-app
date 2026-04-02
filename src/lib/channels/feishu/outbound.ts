@@ -11,6 +11,9 @@
 import type * as lark from '@larksuiteoapi/node-sdk';
 import type { OutboundMessage, SendResult } from '../../bridge/types';
 
+type MessageSendResponse = { data?: { message_id?: string } };
+type ReactionCreateResponse = { data?: { reaction_id?: string } };
+
 const LOG_TAG = '[feishu/outbound]';
 
 // ─── Markdown optimization for Feishu ────────────────────────────────────────
@@ -112,9 +115,10 @@ export async function sendMessage(
 
     // Post format with md tag for markdown support
     return sendAsPost(client, chatId, message.text, message.parseMode, replyId);
-  } catch (err: any) {
-    console.error(LOG_TAG, 'Send failed:', err?.message || err);
-    return { ok: false, error: err?.message || 'Unknown error' };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(LOG_TAG, 'Send failed:', msg);
+    return { ok: false, error: msg || 'Unknown error' };
   }
 }
 
@@ -139,7 +143,7 @@ async function sendAsPost(
     },
   });
 
-  let resp: any;
+  let resp: MessageSendResponse;
   if (replyToMessageId) {
     resp = await client.im.message.reply({
       path: { message_id: replyToMessageId },
@@ -217,7 +221,7 @@ async function sendAsInteractiveCard(
         : { title: 'Action Required', template: 'blue' as const, icon: 'info-circle_outlined' };
 
     // Build body elements
-    const bodyElements: any[] = [
+    const bodyElements: Record<string, unknown>[] = [
       {
         tag: 'markdown' as const,
         content: mdText,
@@ -267,7 +271,7 @@ async function sendAsInteractiveCard(
 
     const cardContent = JSON.stringify(card);
 
-    let resp: any;
+    let resp: MessageSendResponse;
     if (replyToMessageId) {
       resp = await client.im.message.reply({
         path: { message_id: replyToMessageId },
@@ -283,9 +287,10 @@ async function sendAsInteractiveCard(
     const msgId = resp?.data?.message_id || '';
     console.log(LOG_TAG, 'Sent interactive card:', msgId);
     return { ok: true, messageId: msgId };
-  } catch (err: any) {
-    console.error(LOG_TAG, 'Interactive card send failed:', err?.message || err);
-    return { ok: false, error: err?.message || 'Unknown error' };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(LOG_TAG, 'Interactive card send failed:', msg);
+    return { ok: false, error: msg || 'Unknown error' };
   }
 }
 
@@ -301,14 +306,13 @@ export async function addReaction(
   emojiType: string = 'OnIt',
 ): Promise<string | null> {
   try {
-    const resp = await client.im.messageReaction.create({
+    const resp: ReactionCreateResponse = await client.im.messageReaction.create({
       path: { message_id: messageId },
       data: { reaction_type: { emoji_type: emojiType } },
     });
-    return (resp?.data as any)?.reaction_id || null;
-  } catch (err: any) {
-    // Non-critical — log and swallow
-    console.warn(LOG_TAG, 'Failed to add reaction:', err?.message || err);
+    return resp?.data?.reaction_id || null;
+  } catch (err: unknown) {
+    console.warn(LOG_TAG, 'Failed to add reaction:', err instanceof Error ? err.message : err);
     return null;
   }
 }
@@ -326,8 +330,8 @@ export async function removeReaction(
     await client.im.messageReaction.delete({
       path: { message_id: messageId, reaction_id: reactionId },
     });
-  } catch (err: any) {
-    console.warn(LOG_TAG, 'Failed to remove reaction:', err?.message || err);
+  } catch (err: unknown) {
+    console.warn(LOG_TAG, 'Failed to remove reaction:', err instanceof Error ? err.message : err);
   }
 }
 
@@ -343,7 +347,7 @@ export async function sendPermissionCard(
   try {
     const realChatId = chatId.split(':thread:')[0];
 
-    let resp: any;
+    let resp: MessageSendResponse;
     if (replyToMessageId) {
       resp = await client.im.message.reply({
         path: { message_id: replyToMessageId },
@@ -358,8 +362,9 @@ export async function sendPermissionCard(
 
     const msgId = resp?.data?.message_id || '';
     return { ok: true, messageId: msgId };
-  } catch (err: any) {
-    console.error(LOG_TAG, 'Permission card send failed:', err?.message || err);
-    return { ok: false, error: err?.message || 'Unknown error' };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(LOG_TAG, 'Permission card send failed:', msg);
+    return { ok: false, error: msg || 'Unknown error' };
   }
 }

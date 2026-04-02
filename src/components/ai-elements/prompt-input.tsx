@@ -361,7 +361,7 @@ export const PromptInputActionAddAttachments = ({
 
   return (
     <DropdownMenuItem {...props} onSelect={handleSelect}>
-      <Image className="mr-2 size-4" /> {label}
+      <Image className="mr-2 size-4" alt="" /> {label}
     </DropdownMenuItem>
   );
 };
@@ -691,7 +691,6 @@ export const PromptInput = ({
         }
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- cleanup only on unmount; filesRef always current
     [usingProvider]
   );
 
@@ -757,7 +756,8 @@ export const PromptInput = ({
       try {
         // Convert blob URLs to data URLs asynchronously
         const convertedFiles: FileUIPart[] = await Promise.all(
-          files.map(async ({ id: _id, file, ...item }) => {
+          files.map(async (fileItem: typeof files[number]) => {
+            const { file, ...item } = fileItem;
             if (item.url?.startsWith("blob:")) {
               const dataUrl = file
                 ? await convertFileToDataUrl(file)

@@ -91,19 +91,19 @@ describe('Provider Catalog', () => {
 
   describe('inferProtocolFromLegacy', () => {
     it('anthropic type → anthropic protocol', () => {
-      assert.equal(inferProtocolFromLegacy('anthropic', 'https://api.anthropic.com'), 'anthropic');
+      assert.equal(inferProtocolFromLegacy('anthropic'), 'anthropic');
     });
 
     it('bedrock type → bedrock protocol', () => {
-      assert.equal(inferProtocolFromLegacy('bedrock', ''), 'bedrock');
+      assert.equal(inferProtocolFromLegacy('bedrock'), 'bedrock');
     });
 
     it('vertex type → vertex protocol', () => {
-      assert.equal(inferProtocolFromLegacy('vertex', ''), 'vertex');
+      assert.equal(inferProtocolFromLegacy('vertex'), 'vertex');
     });
 
     it('gemini-image type → gemini-image protocol', () => {
-      assert.equal(inferProtocolFromLegacy('gemini-image', 'https://generativelanguage.googleapis.com'), 'gemini-image');
+      assert.equal(inferProtocolFromLegacy('gemini-image'), 'gemini-image');
     });
 
   });
@@ -182,7 +182,7 @@ describe('Provider Catalog', () => {
 
 import { resolveProvider, toClaudeCodeEnv, toAiSdkConfig } from '../../lib/provider-resolver';
 import type { ResolvedProvider } from '../../lib/provider-resolver';
-import { getSetting, setSetting } from '../../lib/db';
+import { getSetting, setSetting, createProvider, deleteProvider } from '../../lib/db';
 
 describe('Provider Resolver', () => {
   describe('resolveProvider', () => {
@@ -990,7 +990,6 @@ describe('Global Default Model', () => {
 
   it('DB provider uses global default model when it belongs to that provider', () => {
     setup();
-    const { createProvider, deleteProvider } = require('../../lib/db');
     const provider = createProvider({
       name: '__test_global_default__',
       provider_type: 'anthropic',
@@ -1012,7 +1011,6 @@ describe('Global Default Model', () => {
 
   it('DB provider ignores global default model when it belongs to a different provider', () => {
     setup();
-    const { createProvider, deleteProvider } = require('../../lib/db');
     const provider = createProvider({
       name: '__test_global_default_cross__',
       provider_type: 'anthropic',
@@ -1038,7 +1036,6 @@ describe('Global Default Model', () => {
 
   it('DB provider: session model overrides global default even when provider matches', () => {
     setup();
-    const { createProvider, deleteProvider } = require('../../lib/db');
     const provider = createProvider({
       name: '__test_global_default_session__',
       provider_type: 'anthropic',

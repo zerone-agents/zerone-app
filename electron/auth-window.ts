@@ -6,7 +6,7 @@
 import { BrowserWindow, shell } from 'electron';
 import path from 'path';
 import { getBackendUrl, getTenant, getAuthConfig } from './config';
-import type { AuthResponse, UserInfo } from '../src/types';
+import type { AuthResponse } from '../src/types';
 
 const LOGIN_WINDOW = {
   MIN_WIDTH: 320,
@@ -18,58 +18,8 @@ const LOGIN_WINDOW = {
   PADDING: 20,
 };
 
-interface BackendAuthResponse {
-  success: boolean;
-  data: {
-    accessToken: string;
-    refreshToken: string;
-    token: string;
-    tokenType: string;
-    expiresIn: number;
-    org_id: string;
-    tenant_id: string;
-    user: {
-      id: string;
-      name: string;
-      email: string;
-      avatar?: string;
-    };
-  } | null;
-}
-
-function transformAuthResponse(backend: BackendAuthResponse): AuthResponse {
-  if (!backend.success || !backend.data) {
-    return { success: false, data: null };
-  }
-  
-  const d = backend.data;
-  return {
-    success: true,
-    data: {
-      access_token: d.accessToken,
-      refresh_token: d.refreshToken,
-      id_token: d.token,
-      token_type: 'Bearer',
-      expires_in: d.expiresIn,
-      service_endpoint: '',
-      user: {
-        id: d.user.id,
-        username: d.user.name,
-        email: d.user.email,
-        display_name: d.user.name,
-        tenant_id: d.tenant_id,
-        org_id: d.org_id,
-        avatar: d.user.avatar,
-        roles: [],
-        permissions: [],
-      },
-    },
-  };
-}
-
 let authWindow: BrowserWindow | null = null;
 let authResolve: ((result: AuthResponse | null) => void) | null = null;
-
 
 const CALLBACK_PATH = '/auth/callback';
 

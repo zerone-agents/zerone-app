@@ -9,7 +9,7 @@
  */
 
 import type * as lark from '@larksuiteoapi/node-sdk';
-import type { MessageListResult, FeishuMessageItem } from './types';
+import type { MessageListResult, FeishuMessageItem, RawMessageItem } from './types';
 
 interface ReadOptions {
   pageSize?: number;
@@ -44,7 +44,7 @@ export async function readMessages(
       },
     });
 
-    const items: FeishuMessageItem[] = (resp?.data?.items || []).map((item: any) => ({
+    const items: FeishuMessageItem[] = (resp?.data?.items || []).map((item: RawMessageItem) => ({
       messageId: item.message_id || '',
       rootId: item.root_id || undefined,
       parentId: item.parent_id || undefined,
@@ -65,8 +65,8 @@ export async function readMessages(
       hasMore: resp?.data?.has_more || false,
       pageToken: resp?.data?.page_token || undefined,
     };
-  } catch (err: any) {
-    console.error('[feishu/message-actions] readMessages failed:', err?.message || err);
+  } catch (err: unknown) {
+    console.error('[feishu/message-actions] readMessages failed:', err instanceof Error ? err.message : err);
     return { items: [], hasMore: false };
   }
 }
@@ -94,7 +94,7 @@ export async function readThreadMessages(
       },
     });
 
-    const items: FeishuMessageItem[] = (resp?.data?.items || []).map((item: any) => ({
+    const items: FeishuMessageItem[] = (resp?.data?.items || []).map((item: RawMessageItem) => ({
       messageId: item.message_id || '',
       rootId: item.root_id || undefined,
       parentId: item.parent_id || undefined,
@@ -115,8 +115,8 @@ export async function readThreadMessages(
       hasMore: resp?.data?.has_more || false,
       pageToken: resp?.data?.page_token || undefined,
     };
-  } catch (err: any) {
-    console.error('[feishu/message-actions] readThreadMessages failed:', err?.message || err);
+  } catch (err: unknown) {
+    console.error('[feishu/message-actions] readThreadMessages failed:', err instanceof Error ? err.message : err);
     return { items: [], hasMore: false };
   }
 }
@@ -145,12 +145,12 @@ export async function searchMessagesLocal(
         container_id_type: 'chat',
         container_id: chatId,
         page_size: Math.min(pageSize * 5, 50), // fetch more to filter
-        sort_type: 'ByCreateTimeDesc' as any,
+        sort_type: 'ByCreateTimeDesc',
         ...(pageToken ? { page_token: pageToken } : {}),
       },
     });
 
-    const allItems: FeishuMessageItem[] = (resp?.data?.items || []).map((item: any) => ({
+    const allItems: FeishuMessageItem[] = (resp?.data?.items || []).map((item: RawMessageItem) => ({
       messageId: item.message_id || '',
       rootId: item.root_id || undefined,
       parentId: item.parent_id || undefined,
@@ -181,8 +181,8 @@ export async function searchMessagesLocal(
       items: filtered,
       hasMore: false, // can't paginate client-side filter reliably
     };
-  } catch (err: any) {
-    console.error('[feishu/message-actions] searchMessagesLocal failed:', err?.message || err);
+  } catch (err: unknown) {
+    console.error('[feishu/message-actions] searchMessagesLocal failed:', err instanceof Error ? err.message : err);
     return { items: [], hasMore: false };
   }
 }

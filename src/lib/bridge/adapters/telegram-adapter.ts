@@ -320,7 +320,7 @@ export class TelegramAdapter extends BaseChannelAdapter {
     return 'skip';
   }
 
-  endPreview(_chatId: string, _draftId: number): void {
+  endPreview(): void {
     // No-op: the final sendMessage naturally replaces the draft
   }
 

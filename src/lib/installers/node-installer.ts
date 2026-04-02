@@ -16,7 +16,7 @@ export class NodeInstaller implements DependencyInstaller {
 
   async checkInstalled(onProgress?: (message: string) => void, locale?: string): Promise<DependencyStatus> {
     try {
-      const t = (key: any, params?: any) => translate((locale as any) || 'en', key, params);
+      const t = (key: Parameters<typeof translate>[1], params?: Parameters<typeof translate>[2]) => translate((locale ?? 'en') as Locale, key, params);
       onProgress?.(`[node] ${t('install.node.checking')}`);
       console.log('[node-installer] Running node --version... PATH is:', process.env.PATH);
 
@@ -57,7 +57,7 @@ export class NodeInstaller implements DependencyInstaller {
 
       return { name: this.name, installed: isSupported, version };
     } catch (err) {
-      const t = (key: any, params?: any) => translate((locale as any) || 'en', key, params);
+      const t = (key: Parameters<typeof translate>[1], params?: Parameters<typeof translate>[2]) => translate((locale ?? 'en') as Locale, key, params);
       const errorMsg = err instanceof Error ? err.message : String(err);
       onProgress?.(`[node] ${t('install.node.checkFailed', { err: errorMsg })}`);
       console.warn(`[node-installer] checkInstalled failed:`, err);

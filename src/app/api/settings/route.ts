@@ -29,7 +29,7 @@ export async function GET() {
   try {
     const settings = readSettingsFile();
     return NextResponse.json({ settings });
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       { error: "Failed to read settings" },
       { status: 500 }
@@ -51,7 +51,7 @@ export async function PUT(request: Request) {
 
     writeSettingsFile(settings);
     return NextResponse.json({ success: true });
-  } catch (error) {
+  } catch {
     return NextResponse.json(
       { error: "Failed to save settings" },
       { status: 500 }

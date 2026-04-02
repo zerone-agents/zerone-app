@@ -2,6 +2,7 @@
 
 import { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
+import { Button } from '@/components/ui/button';
 import { resolveThemeVars, getWidgetIframeStyleBlock } from '@/lib/widget-css-bridge';
 import { sanitizeForStreaming, sanitizeForIframe, buildReceiverSrcdoc } from '@/lib/widget-sanitizer';
 import { openExternal } from '@/lib/shell';
@@ -133,7 +134,7 @@ function WidgetRendererInner({ widgetCode, isStreaming, title, showOverlay }: Wi
 
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, []);
+  }, [widgetCode]);
 
   // ── Streaming updates ──────────────────────────────────────────────────
   const sendUpdate = useCallback((html: string) => {
@@ -228,12 +229,13 @@ function WidgetRendererInner({ widgetCode, isStreaming, title, showOverlay }: Wi
         </pre>
       )}
 
-      <button
+      <Button
+        variant="ghost"
         onClick={() => setShowCode(!showCode)}
         className="absolute top-1 right-1 opacity-0 group-hover/widget:opacity-100 transition-opacity text-[10px] px-1.5 py-0.5 rounded text-muted-foreground/50 hover:text-muted-foreground hover:bg-muted/50"
       >
         {showCode ? t('widget.hideCode') : t('widget.showCode')}
-      </button>
+      </Button>
     </div>
   );
 }

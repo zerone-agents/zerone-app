@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import Image from "next/image";
 import { SpinnerGap, CheckCircle, Warning, Trash, Plus, Code } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { showToast } from "@/hooks/useToast";
@@ -339,11 +340,15 @@ export function WeixinBridgeSection() {
 
             {/* QR Code Image */}
             <div className="flex justify-center">
-              <img
-                src={qrImage.startsWith("data:") ? qrImage : qrImage.startsWith("http") ? qrImage : `data:image/png;base64,${qrImage}`}
-                alt="WeChat QR Code"
-                className="w-48 h-48 rounded-md border border-border/30"
-              />
+              <div className="relative w-48 h-48">
+                <Image
+                  src={qrImage.startsWith("data:") ? qrImage : qrImage.startsWith("http") ? qrImage : `data:image/png;base64,${qrImage}`}
+                  alt="WeChat QR Code"
+                  className="rounded-md border border-border/30 object-contain"
+                  fill
+                  sizes="192px"
+                />
+              </div>
             </div>
 
             {/* Status */}

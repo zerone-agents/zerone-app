@@ -5,20 +5,14 @@ import {
   chatInput,
   sendButton,
   stopButton,
-  codeBlocks,
-  codeBlockLanguageLabel,
   codeBlockCopyButton,
   toolBlocks,
   toolCallLabels,
   toolResultLabels,
-  userAvatar,
-  assistantAvatar,
   tokenUsageDisplay,
-  waitForStreamingStart,
   waitForStreamingEnd,
   collectConsoleErrors,
   filterCriticalErrors,
-  waitForPageReady,
 } from '../helpers';
 
 test.describe('Chat UI Enhanced (V2)', () => {

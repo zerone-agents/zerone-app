@@ -376,14 +376,14 @@ export function PresetConnectDialog({
               {preset.key === "anthropic-thirdparty" && baseUrl && (() => {
                 const inferred = inferAuthStyleFromUrl(baseUrl);
                 return inferred && inferred !== authStyle ? (
-                  <p className="text-[11px] text-amber-500">
+                  <p className="text-[11px] text-status-warning-foreground">
                     {isZh
                       ? `检测到此 URL 通常使用 ${inferred === 'auth_token' ? 'Auth Token' : 'API Key'} 认证方式`
                       : `This URL typically uses ${inferred === 'auth_token' ? 'Auth Token' : 'API Key'} authentication`}
                     {' '}
                     <Button
                       variant="link"
-                      className="h-auto p-0 text-[11px] text-amber-500 underline hover:no-underline"
+                      className="h-auto p-0 text-[11px] text-status-warning-foreground underline hover:no-underline"
                       onClick={() => setAuthStyle(inferred)}
                     >
                       {isZh ? '切换' : 'Switch'}

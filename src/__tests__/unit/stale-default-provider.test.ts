@@ -20,7 +20,6 @@ import {
   setDefaultProviderId,
   createProvider,
   deleteProvider,
-  getDb,
   getSetting,
   setSetting,
 } from '../../lib/db';

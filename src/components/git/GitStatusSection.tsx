@@ -71,13 +71,13 @@ export function GitStatusSection({ status }: GitStatusSectionProps) {
       {(status.ahead > 0 || status.behind > 0) && (
         <div className="flex items-center gap-3 px-3">
           {status.ahead > 0 && (
-            <span className="flex items-center gap-1 text-[11px] text-green-600 dark:text-green-400">
+            <span className="flex items-center gap-1 text-[11px] text-status-success-foreground">
               <ArrowUp size={12} />
               {t('git.ahead', { count: String(status.ahead) })}
             </span>
           )}
           {status.behind > 0 && (
-            <span className="flex items-center gap-1 text-[11px] text-orange-600 dark:text-orange-400">
+            <span className="flex items-center gap-1 text-[11px] text-status-error-foreground">
               <ArrowLeft size={12} />
               {t('git.behind', { count: String(status.behind) })}
             </span>
@@ -164,11 +164,11 @@ export function GitStatusSection({ status }: GitStatusSectionProps) {
 
 function FileChangeItem({ file }: { file: GitChangedFile }) {
   const statusColors: Record<string, string> = {
-    modified: 'text-amber-500',
-    added: 'text-green-500',
-    deleted: 'text-red-500',
-    renamed: 'text-blue-500',
-    copied: 'text-blue-500',
+    modified: 'text-status-warning-foreground',
+    added: 'text-status-success-foreground',
+    deleted: 'text-status-error-foreground',
+    renamed: 'text-status-info-foreground',
+    copied: 'text-status-info-foreground',
     untracked: 'text-muted-foreground',
   };
 
@@ -187,7 +187,7 @@ function FileChangeItem({ file }: { file: GitChangedFile }) {
         {statusLetters[file.status] || '?'}
       </span>
       {file.staged && (
-        <Circle size={6} weight="fill" className="text-green-500 shrink-0" />
+        <Circle size={6} weight="fill" className="text-status-success-foreground shrink-0" />
       )}
       <span className="truncate text-foreground/80">{file.path}</span>
     </div>

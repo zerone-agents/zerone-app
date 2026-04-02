@@ -41,7 +41,7 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
           {skill.source === "global" ? "Global" : "Project"}
         </span>
         {skill.kind === "agent_skill" && (
-          <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-blue-500/10 text-blue-500">
+          <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-status-info-muted text-status-info-foreground">
             Skill
           </span>
         )}

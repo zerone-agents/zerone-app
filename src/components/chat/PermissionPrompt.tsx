@@ -363,13 +363,14 @@ function ToolInputDisplay({ input }: { input: Record<string, unknown> }) {
         {displayText}
       </pre>
       {isTruncated && (
-        <button
+        <Button
           type="button"
+          variant="ghost"
           onClick={() => setExpanded(!expanded)}
           className="w-full border-t border-border/30 px-3 py-1 text-[10px] text-muted-foreground hover:bg-muted/80 transition-colors"
         >
           {expanded ? '▲ Collapse' : '▼ Show more'}
-        </button>
+        </Button>
       )}
     </div>
   );

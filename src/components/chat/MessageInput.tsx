@@ -89,28 +89,17 @@ export function MessageInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const cliSearchRef = useRef<HTMLInputElement>(null);
-  const [inputValue, setInputValue] = useState('');
+  const initialValue = prefill || initialDraft || '';
+  const [inputValue, setInputValue] = useState(initialValue);
 
-  // Apply prefill from URL param once on mount
   useEffect(() => {
     if (prefill) {
-      setInputValue(prefill);
       const url = new URL(window.location.href);
       url.searchParams.delete('prefill');
       window.history.replaceState({}, '', url.toString());
       setTimeout(() => textareaRef.current?.focus(), 100);
     }
   }, [prefill]);
-
-  // Apply draft once when it first becomes available (lower priority than prefill)
-  const draftAppliedRef = useRef(false);
-  useEffect(() => {
-    if (prefill) return;
-    if (initialDraft && !draftAppliedRef.current) {
-      draftAppliedRef.current = true;
-      setInputValue(initialDraft);
-    }
-  }, [initialDraft, prefill]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
