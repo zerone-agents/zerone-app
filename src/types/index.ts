@@ -213,9 +213,9 @@ export interface Setting {
 export interface ApiProvider {
   id: string;
   name: string;
-  provider_type: string; // legacy: 'anthropic' | 'openrouter' | 'bedrock' | 'vertex' | 'custom'
+  provider_type: string; // legacy: 'anthropic' | 'bedrock' | 'vertex'
   /** Wire protocol — new field, takes precedence over provider_type for dispatch */
-  protocol: string; // 'anthropic' | 'openai-compatible' | 'openrouter' | 'bedrock' | 'vertex' | 'google' | 'gemini-image'
+  protocol: string; // 'anthropic' | 'bedrock' | 'vertex' | 'google' | 'gemini-image'
   base_url: string;
   api_key: string;
   is_active: number; // SQLite boolean: 0 or 1

@@ -19,7 +19,7 @@
 
 ## Why Yi-One
 
-**Multi-provider, one interface.** Connect to Anthropic, OpenRouter, Bedrock, Vertex, or any custom endpoint. Switch providers and models mid-conversation without losing context.
+**Multi-provider, one interface.** Connect to Anthropic, Bedrock, Vertex, or any custom endpoint. Switch providers and models mid-conversation without losing context.
 
 **MCP + Skills extensibility.** Add MCP servers (stdio / sse / http) with runtime status monitoring. Define reusable prompt-based skills -- global or per-project -- and invoke them as slash commands. Browse and install community skills from skills.sh.
 
@@ -62,7 +62,7 @@ npm run electron:dev     # full desktop app
 ## First Launch
 
 1. **Authenticate Claude** -- Run `claude login` in your terminal if you haven't already.
-2. **Configure a Provider** -- If you only use Anthropic via CLI authentication or `ANTHROPIC_API_KEY`, Providers setup is optional. For OpenRouter, Bedrock, Vertex, or custom endpoints, go to **Settings > Providers** and add the credentials first.
+2. **Configure a Provider** -- If you only use Anthropic via CLI authentication or `ANTHROPIC_API_KEY`, Providers setup is optional. For Bedrock, Vertex, or custom endpoints, go to **Settings > Providers** and add the credentials first.
 3. **Create a conversation** -- Pick a working directory, select a mode (Code / Plan / Ask), and choose a model.
 4. **Set up Assistant Workspace** (optional) -- Go to **Settings > Assistant**, choose a workspace directory, and enable Onboarding. Yi-One creates `soul.md`, `user.md`, `claude.md`, and `memory.md` at the workspace root (state is tracked in the `.assistant/` subdirectory).
 5. **Add MCP servers** (optional) -- Go to the **MCP** page in the sidebar to add and manage MCP servers. Custom skills are managed on the separate **Skills** page.
@@ -88,7 +88,7 @@ npm run electron:dev     # full desktop app
 
 | Capability | Details |
 |---|---|
-| Providers | Anthropic / OpenRouter / Bedrock / Vertex / custom endpoints |
+| Providers | Anthropic / Bedrock / Vertex / custom endpoints |
 | MCP servers | stdio / sse / http, runtime status monitoring |
 | Skills | Custom / project / global skills, skills.sh marketplace |
 | Bridge | Telegram / Feishu / Discord / QQ remote control |
@@ -153,7 +153,7 @@ xattr -cr /Applications/Yi-One.app
 - [Installation Guide](https://www.yione.sh/docs/installation) -- Detailed setup instructions
 
 **User guides:**
-- [Providers](https://www.yione.sh/docs/providers) -- Configuring Anthropic, OpenRouter, Bedrock, Vertex, and custom endpoints
+- [Providers](https://www.yione.sh/docs/providers) -- Configuring Anthropic, Bedrock, Vertex, and custom endpoints
 - [MCP Servers](https://www.yione.sh/docs/mcp) -- Adding and managing Model Context Protocol servers
 - [Skills](https://www.yione.sh/docs/skills) -- Custom skills, project skills, and the skills.sh marketplace
 - [Bridge](https://www.yione.sh/docs/bridge) -- Remote control via Telegram, Feishu, Discord, QQ

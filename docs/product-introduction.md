@@ -19,7 +19,7 @@ Yi-One 是企业办公场景的 AI Agent 助手，为团队提供统一、安全
 
 ### 一、多模型统一入口
 
-支持 Anthropic、OpenRouter、Bedrock、Vertex 及自定义端点，一个界面管理所有 AI Provider：
+支持 Anthropic、Bedrock、Vertex 及自定义端点，一个界面管理所有 AI Provider：
 - 对话中实时切换模型，上下文不丢失
 - 统一的权限管理和用量追踪
 - 支持 Code / Plan / Ask 三种交互模式
@@ -103,7 +103,7 @@ Yi-One 基于 Electron + Next.js 构建，采用 Claude Agent SDK 与 AI 模型�
     ↓ SSE 流
 Claude Agent SDK
     ↓
-AI Provider（Anthropic/OpenRouter/...）
+AI Provider（Anthropic/Bedrock/Vertex/...）
 ```
 
 **核心模块：**

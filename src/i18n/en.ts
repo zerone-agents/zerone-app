@@ -1050,7 +1050,7 @@ const en = {
   'cliTools.batchModel': 'Model',
   'cliTools.batchSkipExisting': 'Skip tools with existing descriptions ({count})',
   'cliTools.batchToolCount': 'Will process {count} / {total} tools',
-  'cliTools.batchNoProvider': 'No compatible providers available. Coding Plan proxies (Kimi, GLM, MiniMax, etc.) are not supported — please configure an Anthropic API or OpenRouter provider.',
+  'cliTools.batchNoProvider': 'No compatible providers available. Coding Plan proxies (Kimi, GLM, MiniMax, etc.) are not supported — please configure an Anthropic API provider.',
   'cliTools.batchStart': 'Start',
   'cliTools.batchSuccess': '{count} succeeded',
   'cliTools.batchFailed': '{count} failed',

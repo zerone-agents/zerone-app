@@ -1047,7 +1047,7 @@ const zh: Record<TranslationKey, string> = {
   'cliTools.batchModel': '模型',
   'cliTools.batchSkipExisting': '跳过已有简介的工具（{count} 个）',
   'cliTools.batchToolCount': '将处理 {count} / {total} 个工具',
-  'cliTools.batchNoProvider': '没有可用的服务商。Coding Plan 代理（Kimi、GLM、MiniMax 等）不支持此功能，请配置 Anthropic 官方 API 或 OpenRouter 等标准 API 服务商。',
+  'cliTools.batchNoProvider': '没有可用的服务商。Coding Plan 代理（Kimi、GLM、MiniMax 等）不支持此功能，请配置 Anthropic 官方 API 等标准 API 服务商。',
   'cliTools.batchStart': '开始生成',
   'cliTools.batchSuccess': '{count} 个成功',
   'cliTools.batchFailed': '{count} 个失败',
