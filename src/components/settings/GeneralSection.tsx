@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect } from "react";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -15,6 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAccountInfo } from "@/hooks/useAccountInfo";
+import { useUpdater } from "@/hooks/useUpdater";
 import { SUPPORTED_LOCALES, type Locale } from "@/i18n";
 import type { TranslationKey } from "@/i18n";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -36,6 +38,8 @@ export function GeneralSection() {
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const { accountInfo } = useAccountInfo();
   const { t, locale, setLocale } = useTranslation();
+  const updater = useUpdater();
+  const isUpdaterAvailable = typeof window !== 'undefined' && !!window.electronAPI?.updater;
 
   useEffect(() => {
     if (typeof window !== 'undefined' && window.electronAPI?.window) {
@@ -312,6 +316,79 @@ export function GeneralSection() {
               {t('settings.globalShortcutConflict')}
             </StatusBanner>
           )}
+          </>
+        )}
+
+        {/* Update check */}
+        {isElectron && isUpdaterAvailable && (
+          <>
+            <FieldRow
+              label={t('settings.checkForUpdates')}
+              description={updater.status === 'idle' || updater.status === 'not-available'
+                ? t('settings.version' as TranslationKey, { version: '1.0.0' })
+                : updater.status === 'available' || updater.status === 'downloading' || updater.status === 'downloaded'
+                  ? t('settings.updateAvailable' as TranslationKey, { version: updater.info?.version || '...' })
+                  : updater.status === 'checking'
+                    ? t('settings.checking')
+                    : t('settings.latestVersion')}
+              separator
+            >
+              <div className="flex items-center gap-2">
+                {updater.status === 'idle' && (
+                  <Button variant="outline" size="sm" onClick={updater.checkForUpdates}>
+                    {t('settings.checkForUpdates')}
+                  </Button>
+                )}
+                {updater.status === 'checking' && (
+                  <span className="text-xs text-muted-foreground animate-pulse">
+                    {t('settings.checking')}
+                  </span>
+                )}
+                {updater.status === 'not-available' && (
+                  <span className="text-xs text-status-success-foreground">
+                    {t('settings.latestVersion')}
+                  </span>
+                )}
+                {updater.status === 'available' && (
+                  <Button variant="outline" size="sm" onClick={updater.downloadUpdate}>
+                    {t('update.installUpdate')}
+                  </Button>
+                )}
+                {updater.status === 'downloading' && (
+                  <div className="flex items-center gap-2 min-w-[120px]">
+                    <Progress value={updater.progress?.percent || 0} className="h-2 w-20" />
+                    <span className="text-xs text-muted-foreground">
+                      {Math.round(updater.progress?.percent || 0)}%
+                    </span>
+                  </div>
+                )}
+                {updater.status === 'downloaded' && (
+                  <Button variant="default" size="sm" onClick={updater.quitAndInstall}>
+                    {t('update.restartNow')}
+                  </Button>
+                )}
+                {updater.status === 'error' && (
+                  <Button variant="outline" size="sm" onClick={updater.checkForUpdates}>
+                    {t('settings.checkForUpdates')}
+                  </Button>
+                )}
+              </div>
+            </FieldRow>
+            {updater.status === 'downloading' && (
+              <StatusBanner variant="info">
+                {t('update.downloading')}
+              </StatusBanner>
+            )}
+            {updater.status === 'downloaded' && (
+              <StatusBanner variant="success">
+                {t('update.readyToInstall' as TranslationKey, { version: updater.info?.version || '...' })}
+              </StatusBanner>
+            )}
+            {updater.status === 'error' && updater.error && (
+              <StatusBanner variant="error">
+                {updater.error}
+              </StatusBanner>
+            )}
           </>
         )}
 
