@@ -3,7 +3,7 @@ productName: Yi-One
 npmRebuild: false
 publish:
   provider: generic
-  url: https://update.yione.app/updates
+  url: https://cos.yioneai.cn/updates
 directories:
   output: release
 files:
