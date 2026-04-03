@@ -29,7 +29,7 @@ export function UpdateNotification() {
         <>
           <p className="text-sm font-medium mb-1">{t('update.newVersionAvailable')}</p>
           <p className="text-xs text-muted-foreground mb-3">
-            Yi-One v{info?.version} is now available
+            {t('update.availableAnnouncement', { version: info?.version || '' })}
           </p>
           <div className="flex gap-2">
             <Button size="sm" onClick={downloadUpdate}>
@@ -53,7 +53,7 @@ export function UpdateNotification() {
       {status === 'downloaded' && (
         <>
           <p className="text-sm font-medium mb-3">
-            {t('update.readyToInstall').replace('{version}', info?.version || '')}
+            {t('update.readyToInstall', { version: info?.version || '' })}
           </p>
           <div className="flex gap-2">
             <Button size="sm" onClick={quitAndInstall}>

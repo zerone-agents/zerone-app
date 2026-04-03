@@ -415,6 +415,7 @@ const en = {
 
   // ── Update ─────────────────────────────────────────────────
   'update.newVersionAvailable': 'New Version Available',
+  'update.availableAnnouncement': 'Yi-One v{version} is now available',
   'update.downloading': 'Downloading',
   'update.restartToUpdate': 'Restart to Update',
   'update.restartNow': 'Restart Now',

@@ -412,6 +412,7 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Update ─────────────────────────────────────────────────
   'update.newVersionAvailable': '有新版本可用',
+  'update.availableAnnouncement': 'Yi-One v{version} 现已可用',
   'update.downloading': '下载中',
   'update.restartToUpdate': '重启以更新',
   'update.restartNow': '立即重启',
