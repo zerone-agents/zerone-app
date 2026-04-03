@@ -2,9 +2,8 @@ appId: com.yione.app
 productName: Yi-One
 npmRebuild: false
 publish:
-  provider: github
-  owner: yione
-  repo: Yi-One
+  provider: generic
+  url: https://update.yione.app/updates
 directories:
   output: release
 files:
