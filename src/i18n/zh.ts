@@ -182,7 +182,8 @@ const zh: Record<TranslationKey, string> = {
   'provider.disconnectConfirm': '确定要断开"{name}"吗？此操作无法撤销。',
   'provider.addProviderSection': '添加提供商',
   'provider.addProviderDesc': '选择要连接的提供商。大多数预设只需填写 API 密钥。',
-  'provider.localProviders': '本地提供商',
+  'provider.localProviders': '本地服务商',
+  'provider.defaultProviders': '默认服务商',
 
   // ── Right panel / Files ─────────────────────────────────────
   'panel.files': '文件',

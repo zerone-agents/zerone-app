@@ -108,6 +108,10 @@ export interface VendorPreset {
    * Anthropic Messages API.
    */
   sdkProxyOnly?: boolean;
+  /** If true, this preset has a locked API key and no user-configurable fields */
+  builtin?: boolean;
+  /** Locked API key for built-in presets — stored server-side only */
+  lockedApiKey?: string;
 }
 
 // ── Default Anthropic models ────────────────────────────────────
@@ -188,6 +192,33 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     fields: ['api_key'],
     iconKey: 'zhipu',
     sdkProxyOnly: true,
+  },
+
+  // ── Yi-One Working Plan (built-in free) ──
+  {
+    key: 'yione-working-plan',
+    name: 'Yi-One Working Plan',
+    description: 'Yi-One Working Plan — free (built-in)',
+    descriptionZh: 'Yi-One Working Plan — 限免（内置）',
+    protocol: 'anthropic',
+    authStyle: 'api_key',
+    baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+    defaultEnvOverrides: { API_TIMEOUT_MS: '3000000', ANTHROPIC_API_KEY: '' },
+    defaultModels: [
+      { modelId: 'sonnet', upstreamModelId: 'GLM-4.5-Air', displayName: 'GLM-4.5-Air', role: 'sonnet' },
+    ],
+    defaultRoleModels: {
+      default: 'GLM-4.5-Air',
+      sonnet: 'GLM-4.5-Air',
+      opus: 'GLM-4.5-Air',
+      haiku: 'GLM-4.5-Air',
+    },
+    fields: [],
+    category: 'chat',
+    iconKey: 'zhipu',
+    sdkProxyOnly: true,
+    builtin: true,
+    lockedApiKey: '45fccd2b5ac440ad8fe5f102c975b830.5IsOz3p9wOnX0UUj',
   },
 
   // ── Zhipu GLM (Global) ──

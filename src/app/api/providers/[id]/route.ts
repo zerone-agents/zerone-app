@@ -54,6 +54,12 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       delete body.api_key;
     }
 
+    // Lock API key and base_url for built-in providers
+    if (existing.is_builtin) {
+      delete body.api_key;
+      delete body.base_url;
+    }
+
     const updated = updateProvider(id, body);
     if (!updated) {
       return NextResponse.json<ErrorResponse>(
@@ -75,6 +81,19 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
 
   try {
+    const existing = getProvider(id);
+    if (!existing) {
+      return NextResponse.json<ErrorResponse>(
+        { error: 'Provider not found' },
+        { status: 404 }
+      );
+    }
+
+    // If deleting a builtin provider, mark that user explicitly dismissed it
+    if (existing.is_builtin) {
+      setSetting('builtin_provider_dismissed', '1');
+    }
+
     const deleted = deleteProvider(id);
     if (!deleted) {
       return NextResponse.json<ErrorResponse>(

@@ -164,6 +164,42 @@ export function ProviderManager() {
     window.dispatchEvent(new Event("provider-changed"));
   };
 
+  const handleBuiltinConnect = useCallback(async (preset: QuickPreset) => {
+    try {
+      setError(null);
+      // Prevent duplicate: check server-side if a builtin provider already exists
+      const checkRes = await fetch("/api/providers");
+      if (checkRes.ok) {
+        const checkData = await checkRes.json();
+        if ((checkData.providers || []).some((p: ApiProvider) => p.is_builtin)) return;
+      }
+      const res = await fetch("/api/providers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          preset_key: preset.key,
+          name: preset.name,
+          provider_type: preset.provider_type,
+          protocol: preset.protocol,
+          base_url: preset.base_url,
+          extra_env: preset.extra_env,
+          role_models_json: '{"default":"GLM-4.5-Air"}',
+          notes: "Built-in free plan",
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData.error || "Failed to connect provider");
+      }
+      const result = await res.json();
+      const newProvider: ApiProvider = result.provider;
+      setProviders((prev) => [...prev, newProvider]);
+      window.dispatchEvent(new Event("provider-changed"));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to connect provider");
+    }
+  }, []);
+
   const handleOpenPresetDialog = (preset: QuickPreset) => {
     setConnectPreset(preset);
     setPresetEditProvider(null); // ensure create mode
@@ -329,13 +365,15 @@ export function ProviderManager() {
                           ENV
                         </Badge>
                       )}
-                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
-                        {provider.api_key
-                          ? (provider.extra_env?.includes("ANTHROPIC_AUTH_TOKEN") ? "Auth Token" : "API Key")
-                          : provider.protocol === 'claude-code'
-                            ? (Object.keys(envDetected).length > 0 ? 'ENV' : t('provider.configured'))
-                            : t('provider.configured')}
-                      </Badge>
+                      {!provider.is_builtin && (
+                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
+                          {provider.api_key
+                            ? (provider.extra_env?.includes("ANTHROPIC_AUTH_TOKEN") ? "Auth Token" : "API Key")
+                            : provider.protocol === 'claude-code'
+                              ? (Object.keys(envDetected).length > 0 ? 'ENV' : t('provider.configured'))
+                              : t('provider.configured')}
+                        </Badge>
+                      )}
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
@@ -406,6 +444,37 @@ export function ProviderManager() {
             {t('provider.addProviderDesc')}
           </p>
 
+          {/* Default Providers */}
+          {!providers.some(ep => ep.is_builtin) && (
+            <div className="mb-1">
+              <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
+                {t('provider.defaultProviders')}
+              </h4>
+              {QUICK_PRESETS.filter((p) => p.builtin).map((preset) => (
+                <div
+                  key={preset.key}
+                  className="flex items-center gap-3 py-2.5 px-1 border-b border-border/30 last:border-b-0"
+                >
+                  <div className="shrink-0 w-[22px] flex justify-center">{preset.icon}</div>
+                  <div className="flex-1 min-w-0">
+                    <span className="text-sm font-medium">{preset.name}</span>
+                    <p className="text-xs text-muted-foreground truncate">
+                      {isZh ? preset.descriptionZh : preset.description}
+                    </p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    className="shrink-0 gap-1"
+                    onClick={() => handleBuiltinConnect(preset)}
+                  >
+                    + {t('provider.connect')}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+
           {/* Local Providers */}
           <div className="mb-1">
             <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
@@ -427,7 +496,10 @@ export function ProviderManager() {
                   variant="outline"
                   size="xs"
                   className="shrink-0 gap-1"
-                  onClick={() => handleOpenPresetDialog(preset)}
+                  onClick={() => preset.builtin
+                    ? handleBuiltinConnect(preset)
+                    : handleOpenPresetDialog(preset)
+                  }
                 >
                   + {t('provider.connect')}
                 </Button>
@@ -440,7 +512,7 @@ export function ProviderManager() {
             <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
               {t('provider.chatProviders')}
             </h4>
-            {QUICK_PRESETS.filter((p) => p.category !== "media" && p.category !== "local").map((preset) => (
+            {QUICK_PRESETS.filter((p) => !p.builtin && p.category !== "media" && p.category !== "local").map((preset) => (
               <div
                 key={preset.key}
                 className="flex items-center gap-3 py-2.5 px-1 border-b border-border/30 last:border-b-0"
@@ -456,7 +528,10 @@ export function ProviderManager() {
                   variant="outline"
                   size="xs"
                   className="shrink-0 gap-1"
-                  onClick={() => handleOpenPresetDialog(preset)}
+                  onClick={() => preset.builtin
+                    ? handleBuiltinConnect(preset)
+                    : handleOpenPresetDialog(preset)
+                  }
                 >
                   + {t('provider.connect')}
                 </Button>
@@ -485,7 +560,10 @@ export function ProviderManager() {
                   variant="outline"
                   size="xs"
                   className="shrink-0 gap-1"
-                  onClick={() => handleOpenPresetDialog(preset)}
+                  onClick={() => preset.builtin
+                    ? handleBuiltinConnect(preset)
+                    : handleOpenPresetDialog(preset)
+                  }
                 >
                   + {t('provider.connect')}
                 </Button>

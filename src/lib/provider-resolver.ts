@@ -16,6 +16,7 @@ import {
   inferAuthStyleFromLegacy,
   getDefaultModelsForProvider,
   findPresetForLegacy,
+  VENDOR_PRESETS,
 } from './provider-catalog';
 import {
   getProvider,
@@ -452,7 +453,13 @@ function buildResolution(
   }
 
   // Get available models: DB provider_models take priority, then catalog defaults
-  let availableModels = getDefaultModelsForProvider(protocol, provider.base_url);
+  let availableModels: CatalogModel[];
+  if (provider.is_builtin) {
+    const builtinPreset = VENDOR_PRESETS.find(p => p.builtin);
+    availableModels = builtinPreset?.defaultModels ?? [];
+  } else {
+    availableModels = getDefaultModelsForProvider(protocol, provider.base_url);
+  }
   try {
     const dbModels = getModelsForProvider(provider.id);
     if (dbModels.length > 0) {

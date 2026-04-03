@@ -182,7 +182,7 @@ describe('Provider Catalog', () => {
 
 import { resolveProvider, toClaudeCodeEnv, toAiSdkConfig } from '../../lib/provider-resolver';
 import type { ResolvedProvider } from '../../lib/provider-resolver';
-import { getSetting, setSetting, createProvider, deleteProvider } from '../../lib/db';
+import { getSetting, setSetting, createProvider, getAllProviders, deleteProvider } from '../../lib/db';
 
 describe('Provider Resolver', () => {
   describe('resolveProvider', () => {
@@ -236,7 +236,7 @@ describe('Provider Resolver', () => {
           role_models_json: '{}',
           notes: '',
           created_at: '',
-          updated_at: '', options_json: '{}',
+          updated_at: '', options_json: '{}', is_builtin: 0,
         },
         protocol: 'anthropic',
         authStyle: 'api_key',
@@ -274,7 +274,7 @@ describe('Provider Resolver', () => {
           role_models_json: '{}',
           notes: '',
           created_at: '',
-          updated_at: '', options_json: '{}',
+          updated_at: '', options_json: '{}', is_builtin: 0,
         },
         protocol: 'anthropic',
         authStyle: 'auth_token',
@@ -312,7 +312,7 @@ describe('Provider Resolver', () => {
           role_models_json: '{}',
           notes: '',
           created_at: '',
-          updated_at: '', options_json: '{}',
+          updated_at: '', options_json: '{}', is_builtin: 0,
         },
         protocol: 'anthropic',
         authStyle: 'api_key',
@@ -355,7 +355,7 @@ describe('Provider Resolver', () => {
           role_models_json: '{}',
           notes: '',
           created_at: '',
-          updated_at: '', options_json: '{}',
+          updated_at: '', options_json: '{}', is_builtin: 0,
         },
         protocol: 'anthropic',
         authStyle: 'api_key',
@@ -412,7 +412,7 @@ describe('Provider Resolver', () => {
           id: 'test', name: 'Test', provider_type: 'anthropic', protocol: 'anthropic',
           base_url: 'https://api.anthropic.com', api_key: 'key', is_active: 1, sort_order: 0,
           extra_env: '{}', headers_json: '{}', env_overrides_json: '', role_models_json: '{}',
-          notes: '', created_at: '', updated_at: '', options_json: '{}',
+          notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
         },
         protocol: 'anthropic',
         authStyle: 'api_key',
@@ -441,7 +441,7 @@ describe('Provider Resolver', () => {
           id: 'test', name: 'Bedrock', provider_type: 'bedrock', protocol: 'bedrock',
           base_url: '', api_key: '', is_active: 1, sort_order: 0,
           extra_env: '{}', headers_json: '{}', env_overrides_json: '', role_models_json: '{}',
-          notes: '', created_at: '', updated_at: '', options_json: '{}',
+          notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
         },
         protocol: 'bedrock',
         authStyle: 'env_only',
@@ -473,7 +473,7 @@ describe('Provider Resolver', () => {
           id: 'test', name: 'Test', provider_type: 'anthropic', protocol: 'anthropic',
           base_url: '', api_key: 'key', is_active: 1, sort_order: 0,
           extra_env: '{}', headers_json: '{}', env_overrides_json: '', role_models_json: '{}',
-          notes: '', created_at: '', updated_at: '', options_json: '{}',
+          notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
         },
         protocol: 'anthropic',
         authStyle: 'api_key',
@@ -499,7 +499,7 @@ describe('Provider Resolver', () => {
           base_url: 'https://generativelanguage.googleapis.com/v1beta', api_key: 'gkey',
           is_active: 1, sort_order: 0,
           extra_env: '{}', headers_json: '{}', env_overrides_json: '', role_models_json: '{}',
-          notes: '', created_at: '', updated_at: '', options_json: '{}',
+          notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
         },
         protocol: 'gemini-image',
         authStyle: 'api_key',
@@ -578,7 +578,7 @@ describe('Entry Point Consistency', () => {
         id: 'cc', name: 'Claude Code', provider_type: 'claude-code', protocol: 'claude-code',
         base_url: '', api_key: '',
         is_active: 1, sort_order: 0, extra_env: '{}', headers_json: '{}',
-        env_overrides_json: '', role_models_json: '{}', notes: '', created_at: '', updated_at: '', options_json: '{}',
+        env_overrides_json: '', role_models_json: '{}', notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
       },
       protocol: 'claude-code',
       authStyle: 'env_only',
@@ -604,7 +604,7 @@ describe('Entry Point Consistency', () => {
         base_url: 'https://open.bigmodel.cn/api/anthropic', api_key: 'key',
         is_active: 1, sort_order: 0, extra_env: '{}', headers_json: '{}',
         env_overrides_json: '', role_models_json: '{"default":"glm-4.7"}',
-        notes: '', created_at: '', updated_at: '', options_json: '{}',
+        notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
       },
       protocol: 'anthropic',
       authStyle: 'api_key',
@@ -669,6 +669,7 @@ describe('Claude Code Provider AI SDK Path', () => {
           created_at: '',
           updated_at: '',
           options_json: '{}',
+          is_builtin: 0,
         },
         protocol: 'claude-code',
         authStyle: 'env_only',
@@ -705,7 +706,7 @@ describe('Claude Code Provider AI SDK Path', () => {
         base_url: '',
         api_key: '',
         is_active: 1, sort_order: 0, extra_env: '{}', headers_json: '{}',
-        env_overrides_json: '', role_models_json: '{}', notes: '', created_at: '', updated_at: '', options_json: '{}',
+        env_overrides_json: '', role_models_json: '{}', notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
       },
       protocol: 'claude-code',
       authStyle: 'env_only',
@@ -737,7 +738,7 @@ describe('Upstream Model ID Mapping', () => {
         id: 'test', name: 'GLM', provider_type: 'custom', protocol: 'anthropic',
         base_url: 'https://open.bigmodel.cn/api/anthropic', api_key: 'key',
         is_active: 1, sort_order: 0, extra_env: '{}', headers_json: '{}',
-        env_overrides_json: '', role_models_json: '{}', notes: '', created_at: '', updated_at: '', options_json: '{}',
+        env_overrides_json: '', role_models_json: '{}', notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
       },
       protocol: 'anthropic',
       authStyle: 'api_key',
@@ -775,7 +776,7 @@ describe('Upstream Model ID Mapping', () => {
         base_url: 'https://open.bigmodel.cn/api/anthropic', api_key: 'key',
         is_active: 1, sort_order: 0, extra_env: '{}', headers_json: '{}',
         env_overrides_json: '', role_models_json: '{"default":"glm-4.7","sonnet":"glm-4.7","opus":"glm-5"}',
-        notes: '', created_at: '', updated_at: '', options_json: '{}',
+        notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
       },
       protocol: 'anthropic',
       authStyle: 'api_key',
@@ -857,7 +858,7 @@ describe('Entry Point Resolution Contract', () => {
         id: 'cc', name: 'Claude Code', provider_type: 'claude-code', protocol: 'claude-code',
         base_url: '', api_key: '',
         is_active: 1, sort_order: 0, extra_env: '{}', headers_json: '{}',
-        env_overrides_json: '', role_models_json: '{}', notes: '', created_at: '', updated_at: '', options_json: '{}',
+        env_overrides_json: '', role_models_json: '{}', notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
       },
       protocol: 'claude-code',
       authStyle: 'env_only',
@@ -885,7 +886,7 @@ describe('Entry Point Resolution Contract', () => {
         base_url: 'https://open.bigmodel.cn/api/anthropic', api_key: 'key',
         is_active: 1, sort_order: 0, extra_env: '{}', headers_json: '{}',
         env_overrides_json: '', role_models_json: '{"default":"glm-4.7"}',
-        notes: '', created_at: '', updated_at: '', options_json: '{}',
+        notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
       },
       protocol: 'anthropic',
       authStyle: 'api_key',
@@ -925,6 +926,8 @@ describe('Global Default Model', () => {
   const setup = () => {
     savedModel = getSetting('global_default_model');
     savedProvider = getSetting('global_default_model_provider');
+    setSetting('builtin_provider_dismissed', '1');
+    for (const p of getAllProviders()) deleteProvider(p.id);
   };
   const teardown = () => {
     setSetting('global_default_model', savedModel || '');
