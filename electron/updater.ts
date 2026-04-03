@@ -1,19 +1,98 @@
-// =============================================================================
-// Native auto-updater (electron-updater) — DISABLED
-//
-// macOS builds are signed with Developer ID but not notarized. Users update by
-// downloading the latest DMG from GitHub Releases. The browser-mode update
-// check (/api/app/updates) in the frontend notifies users of new versions.
-// =============================================================================
-
+import { autoUpdater } from 'electron-updater';
 import type { BrowserWindow } from 'electron';
+import type { UpdateStatusEvent } from '../src/types/electron';
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function initAutoUpdater(_win: BrowserWindow) {
-  console.log('[updater] Native auto-updater is disabled. Users should download updates from GitHub Releases.');
+autoUpdater.autoDownload = false;
+autoUpdater.autoRunAppAfterInstall = true;
+
+let win: BrowserWindow | null = null;
+let isChecking = false;
+
+const UPDATE_SERVER_URL = process.env.YIONE_UPDATE_SERVER_URL || 'https://update.yione.app';
+
+function sendStatus(event: UpdateStatusEvent) {
+  win?.webContents.send('updater:status', event);
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function setUpdaterWindow(_win: BrowserWindow) {
-  // no-op while native updater is disabled
+export function initAutoUpdater(mainWindow: BrowserWindow) {
+  win = mainWindow;
+
+  autoUpdater.setFeedURL({
+    provider: 'generic',
+    url: `${UPDATE_SERVER_URL}/updates`,
+  });
+
+  autoUpdater.on('checking-for-update', () => {
+    isChecking = true;
+    sendStatus({ status: 'checking' });
+  });
+
+  autoUpdater.on('update-available', (info) => {
+    isChecking = false;
+    sendStatus({
+      status: 'available',
+      info: {
+        version: info.version,
+        releaseNotes: info.releaseNotes,
+        releaseName: info.releaseName,
+        releaseDate: info.releaseDate,
+      },
+    });
+  });
+
+  autoUpdater.on('update-not-available', () => {
+    isChecking = false;
+    sendStatus({ status: 'not-available' });
+  });
+
+  autoUpdater.on('download-progress', (progress) => {
+    sendStatus({
+      status: 'downloading',
+      progress: {
+        percent: progress.percent,
+        bytesPerSecond: progress.bytesPerSecond,
+        transferred: progress.transferred,
+        total: progress.total,
+      },
+    });
+  });
+
+  autoUpdater.on('update-downloaded', (info) => {
+    sendStatus({
+      status: 'downloaded',
+      info: {
+        version: info.version,
+        releaseNotes: info.releaseNotes,
+        releaseName: info.releaseName,
+        releaseDate: info.releaseDate,
+      },
+    });
+  });
+
+  autoUpdater.on('error', (err) => {
+    isChecking = false;
+    console.error('[updater] error:', err.message);
+    sendStatus({ status: 'error', error: err.message });
+  });
+
+  autoUpdater.checkForUpdates().catch((err) => {
+    console.error('[updater] initial check failed:', err.message);
+  });
+}
+
+export function setUpdaterWindow(mainWindow: BrowserWindow) {
+  win = mainWindow;
+}
+
+export async function handleCheckForUpdates(): Promise<unknown> {
+  if (isChecking) return null;
+  return autoUpdater.checkForUpdates();
+}
+
+export async function handleDownloadUpdate(): Promise<unknown> {
+  return autoUpdater.downloadUpdate();
+}
+
+export async function handleQuitAndInstall(): Promise<void> {
+  autoUpdater.quitAndInstall();
 }
