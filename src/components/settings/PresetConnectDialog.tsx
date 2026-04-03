@@ -86,6 +86,7 @@ export function PresetConnectDialog({
   const [saving, setSaving] = useState(false);
   const { t } = useTranslation();
   const isZh = t('nav.chats') === '对话';
+  const isBuiltinProvider = isEdit && editProvider?.is_builtin === 1;
 
   // Reset form when dialog opens
   useEffect(() => {
@@ -325,7 +326,7 @@ export function PresetConnectDialog({
           )}
 
           {/* API Key with optional auth style select */}
-          {preset.fields.includes("api_key") && (
+          {preset.fields.includes("api_key") && !isBuiltinProvider && (
             <div className="space-y-2">
               <Label className="text-xs text-muted-foreground">
                 {preset.key === "anthropic-thirdparty"

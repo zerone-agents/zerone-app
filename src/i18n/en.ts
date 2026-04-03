@@ -186,6 +186,7 @@ const en = {
   'provider.addProviderSection': 'Add Provider',
   'provider.addProviderDesc': 'Select a provider to connect. Most presets only require an API key.',
   'provider.localProviders': 'Local Providers',
+  'provider.defaultProviders': 'Default Providers',
 
   // ── Right panel / Files ─────────────────────────────────────
   'panel.files': 'Files',

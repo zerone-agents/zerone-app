@@ -230,6 +230,8 @@ export interface ApiProvider {
   /** Per-provider options — JSON string of { thinking_mode?, context_1m? } */
   options_json: string;
   notes: string;
+  /** True (1) if this is a built-in provider with a locked API key */
+  is_builtin: number;
   created_at: string;
   updated_at: string;
 }
@@ -279,6 +281,10 @@ export interface CreateProviderRequest {
   role_models_json?: string;
   options_json?: string;
   notes?: string;
+  /** Optional preset key to resolve locked API key from VENDOR_PRESETS */
+  preset_key?: string;
+  /** Set to 1 for built-in providers */
+  is_builtin?: number;
 }
 
 export interface UpdateProviderRequest {

@@ -437,6 +437,9 @@ function migrateDb(db: Database.Database): void {
     if (!provColNames.includes('options_json')) {
       db.exec("ALTER TABLE api_providers ADD COLUMN options_json TEXT NOT NULL DEFAULT '{}'");
     }
+    if (!provColNames.includes('is_builtin')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN is_builtin INTEGER NOT NULL DEFAULT 0");
+    }
   }
 
   // Create provider_models table
@@ -634,6 +637,37 @@ function migrateDb(db: Database.Database): void {
       db.prepare(
         'INSERT INTO api_providers (id, name, provider_type, base_url, api_key, is_active, sort_order, extra_env, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       ).run(id, 'Default', 'anthropic', baseUrlRow?.value || '', tokenRow?.value || '', 1, 0, '{}', 'Migrated from settings', now, now);
+    }
+    // Auto-seed Yi-One Working Plan if still no providers after migration
+    // Skip if user previously dismissed the builtin provider
+    const dismissed = db.prepare("SELECT value FROM settings WHERE key = 'builtin_provider_dismissed'").get() as { value: string } | undefined;
+    if (!dismissed?.value) {
+      const afterMigrateCount = db.prepare('SELECT COUNT(*) as count FROM api_providers').get() as { count: number };
+      if (afterMigrateCount.count === 0) {
+        const builtinId = crypto.randomBytes(16).toString('hex');
+        const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+        const builtinApiKey = '45fccd2b5ac440ad8fe5f102c975b830.5IsOz3p9wOnX0UUj';
+        db.prepare(
+          `INSERT INTO api_providers (id, name, provider_type, protocol, base_url, api_key, is_active, sort_order, extra_env, env_overrides_json, role_models_json, is_builtin, notes, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          builtinId,
+          'Yi-One Working Plan',
+          'anthropic',
+          'anthropic',
+          'https://open.bigmodel.cn/api/anthropic',
+          builtinApiKey,
+          1,
+          0,
+          '{"API_TIMEOUT_MS":"3000000","ANTHROPIC_API_KEY":""}',
+          '{}',
+          '{"default":"GLM-4.5-Air"}',
+          1,
+          'Built-in free plan',
+          now,
+          now,
+        );
+      }
     }
   }
 
@@ -1152,8 +1186,8 @@ export function createProvider(data: CreateProviderRequest): ApiProvider {
   const sortOrder = (maxRow.max_order ?? -1) + 1;
 
   db.prepare(
-    `INSERT INTO api_providers (id, name, provider_type, protocol, base_url, api_key, is_active, sort_order, extra_env, headers_json, env_overrides_json, role_models_json, options_json, notes, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO api_providers (id, name, provider_type, protocol, base_url, api_key, is_active, sort_order, extra_env, headers_json, env_overrides_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     data.name,
@@ -1168,6 +1202,7 @@ export function createProvider(data: CreateProviderRequest): ApiProvider {
     data.env_overrides_json || '',
     data.role_models_json || '{}',
     data.options_json || '{}',
+    data.is_builtin || 0,
     data.notes || '',
     now,
     now,
@@ -1180,6 +1215,12 @@ export function updateProvider(id: string, data: UpdateProviderRequest): ApiProv
   const db = getDb();
   const existing = getProvider(id);
   if (!existing) return undefined;
+
+  // Lock API key and base_url for built-in providers
+  if (existing.is_builtin) {
+    delete data.api_key;
+    delete data.base_url;
+  }
 
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
   const name = data.name ?? existing.name;

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAllProviders, createProvider, getSetting } from '@/lib/db';
+import { VENDOR_PRESETS } from '@/lib/provider-catalog';
 import type { ProviderResponse, ErrorResponse, CreateProviderRequest, ApiProvider } from '@/types';
 
 function maskApiKey(provider: ApiProvider): ApiProvider {
@@ -8,6 +9,10 @@ function maskApiKey(provider: ApiProvider): ApiProvider {
     maskedKey = '***' + maskedKey.slice(-8);
   }
   return { ...provider, api_key: maskedKey };
+}
+
+function hasBuiltinProvider(): boolean {
+  return getAllProviders().some(p => p.is_builtin === 1);
 }
 
 /** Check which ANTHROPIC_* env vars are set in the server process environment */
@@ -60,6 +65,21 @@ export async function POST(request: NextRequest) {
         { error: 'Missing required field: name' },
         { status: 400 }
       );
+    }
+
+    // If preset_key is provided, resolve locked API key from VENDOR_PRESETS
+    if (body.preset_key) {
+      const preset = VENDOR_PRESETS.find(p => p.key === body.preset_key);
+      if (preset?.lockedApiKey) {
+        if (hasBuiltinProvider()) {
+          return NextResponse.json<ErrorResponse>(
+            { error: 'Built-in provider already exists' },
+            { status: 409 }
+          );
+        }
+        body.api_key = preset.lockedApiKey;
+        body.is_builtin = 1;
+      }
     }
 
     const provider = createProvider(body);

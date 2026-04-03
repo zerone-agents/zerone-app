@@ -23,6 +23,8 @@ export function getProviderIcon(name: string, baseUrl: string): ReactNode {
   const lower = name.toLowerCase();
   const url = baseUrl.toLowerCase();
 
+  if (lower.includes("yione") || lower.includes("yi-one"))
+    return <Anthropic size={18} />;
   if (url.includes("bigmodel.cn") || url.includes("z.ai") || lower.includes("glm") || lower.includes("zhipu") || lower.includes("chatglm"))
     return <Zhipu size={18} />;
   if (url.includes("kimi.com") || lower.includes("kimi")) return <Kimi size={18} />;
@@ -61,6 +63,8 @@ export interface QuickPreset {
   fields: ("name" | "api_key" | "base_url" | "extra_env" | "model_names" | "model_mapping")[];
   // Category: 'chat' (default), 'media', or 'local'
   category?: "chat" | "media" | "local";
+  /** If true, this preset has a locked API key and connects directly without dialog */
+  builtin?: boolean;
 }
 
 export const QUICK_PRESETS: QuickPreset[] = [
@@ -114,6 +118,19 @@ export const QUICK_PRESETS: QuickPreset[] = [
     base_url: "https://open.bigmodel.cn/api/anthropic",
     extra_env: '{"API_TIMEOUT_MS":"3000000","ANTHROPIC_API_KEY":""}',
     fields: ["api_key"],
+  },
+  {
+    key: "yione-working-plan",
+    name: "Yi-One Working Plan",
+    description: "Yi-One Working Plan — free (built-in)",
+    descriptionZh: "Yi-One Working Plan — 限免（内置）",
+    icon: <Anthropic size={18} />,
+    provider_type: "anthropic",
+    protocol: "anthropic",
+    base_url: "https://open.bigmodel.cn/api/anthropic",
+    extra_env: '{"API_TIMEOUT_MS":"3000000","ANTHROPIC_API_KEY":""}',
+    fields: [],
+    builtin: true,
   },
   {
     key: "glm-global",
@@ -266,6 +283,10 @@ export function getGeminiImageModel(provider: ApiProvider): string {
 // ---------------------------------------------------------------------------
 
 export function findMatchingPreset(provider: ApiProvider): QuickPreset | undefined {
+  // Builtin provider → match by is_builtin flag first
+  if (provider.is_builtin) {
+    return QUICK_PRESETS.find(p => p.builtin);
+  }
   // claude-code type → exact match
   if (provider.provider_type === "claude-code" || provider.protocol === "claude-code") {
     return QUICK_PRESETS.find(p => p.key === "claude-code");

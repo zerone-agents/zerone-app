@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getAllProviders, getDefaultProviderId, setDefaultProviderId, getProvider, getModelsForProvider, getSetting, setSetting } from '@/lib/db';
 import { getContextWindow } from '@/lib/model-context';
-import { getDefaultModelsForProvider, inferProtocolFromLegacy, findPresetForLegacy } from '@/lib/provider-catalog';
+import { getDefaultModelsForProvider, inferProtocolFromLegacy, findPresetForLegacy, VENDOR_PRESETS } from '@/lib/provider-catalog';
 import type { Protocol } from '@/lib/provider-catalog';
 import type { ErrorResponse, ProviderModelGroup } from '@/types';
 
@@ -106,7 +106,13 @@ export async function GET() {
       } catch { /* table may not exist in old DBs */ }
 
       // 2) Catalog defaults
-      const catalogModels = getDefaultModelsForProvider(protocol, provider.base_url);
+      let catalogModels;
+      if (provider.is_builtin) {
+        const builtinPreset = VENDOR_PRESETS.find(p => p.builtin);
+        catalogModels = builtinPreset?.defaultModels ?? [];
+      } else {
+        catalogModels = getDefaultModelsForProvider(protocol, provider.base_url);
+      }
       const catalogRaw = catalogModels.map(m => ({
         value: m.modelId,
         label: m.displayName,
