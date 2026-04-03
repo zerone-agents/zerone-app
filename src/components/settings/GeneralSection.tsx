@@ -323,14 +323,14 @@ export function GeneralSection() {
         {isElectron && isUpdaterAvailable && (
           <>
             <FieldRow
-              label={t('settings.checkForUpdates')}
-              description={updater.status === 'idle' || updater.status === 'not-available'
-                ? t('settings.version' as TranslationKey, { version: '1.0.0' })
-                : updater.status === 'available' || updater.status === 'downloading' || updater.status === 'downloaded'
-                  ? t('settings.updateAvailable' as TranslationKey, { version: updater.info?.version || '...' })
-                  : updater.status === 'checking'
-                    ? t('settings.checking')
-                    : t('settings.latestVersion')}
+              label={t('settings.softwareUpdate')}
+              description={updater.status === 'available' || updater.status === 'downloading' || updater.status === 'downloaded'
+                ? t('settings.updateAvailable' as TranslationKey, { version: updater.info?.version || '...' })
+                : updater.status === 'checking'
+                  ? t('settings.checking')
+                  : updater.status === 'not-available'
+                    ? t('settings.latestVersion')
+                    : ''}
               separator
             >
               <div className="flex items-center gap-2">

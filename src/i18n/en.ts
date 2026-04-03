@@ -68,6 +68,7 @@ const en = {
   'settings.claudeCli': 'Claude CLI',
   'settings.yione': 'Yi-One',
   'settings.version': 'Version {version}',
+  'settings.softwareUpdate': 'Software Update',
   'settings.checkForUpdates': 'Check for Updates',
   'settings.checking': 'Checking...',
   'settings.updateAvailable': 'Update available: v{version}',

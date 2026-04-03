@@ -65,6 +65,7 @@ const zh: Record<TranslationKey, string> = {
   'settings.claudeCli': 'Claude CLI',
   'settings.yione': 'Yi-One',
   'settings.version': '版本 {version}',
+  'settings.softwareUpdate': '软件更新',
   'settings.checkForUpdates': '检查更新',
   'settings.checking': '检查中...',
   'settings.updateAvailable': '有新版本：v{version}',
