@@ -20,7 +20,6 @@ export function useUpdater(): UseUpdaterReturn {
   const [info, setInfo] = useState<UpdateStatusEvent['info']>(undefined);
   const [progress, setProgress] = useState<UpdateStatusEvent['progress']>(undefined);
   const [error, setError] = useState<string | undefined>(undefined);
-  const notifiedVersions = useRef<Set<string>>(new Set());
   const autoChecked = useRef(false);
 
   useEffect(() => {
