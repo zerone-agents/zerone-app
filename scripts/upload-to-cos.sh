@@ -62,7 +62,7 @@ upload_files() {
   local uploaded_files=0
 
   # Count files
-  for pattern in "latest-mac.yml" "latest.yml" "*.dmg" "*.dmg.blockmap" "*.exe" "*.exe.blockmap"; do
+  for pattern in "latest-mac.yml" "latest.yml" "*.dmg" "*.dmg.blockmap" "*.zip" "*.zip.blockmap" "*.exe" "*.exe.blockmap"; do
     for file in $release_dir/$pattern; do
       if [ -f "$file" ]; then
         ((total_files++))
@@ -81,14 +81,18 @@ upload_files() {
   # Upload latest-mac.yml
   if [ -f "$release_dir/latest-mac.yml" ]; then
     log_info "Uploading: latest-mac.yml"
-    coscli cp "$release_dir/latest-mac.yml" "cos://$bucket/$cos_path/" --quiet
+    coscli cp "$release_dir/latest-mac.yml" "cos://$bucket/$cos_path/"
+    log_info "Creating latest copy: latest-mac.yml"
+    coscli cp "cos://$bucket/$cos_path/latest-mac.yml" "cos://$bucket/apps/latest-mac.yml"
     ((uploaded_files++))
   fi
 
   # Upload latest.yml
   if [ -f "$release_dir/latest.yml" ]; then
     log_info "Uploading: latest.yml"
-    coscli cp "$release_dir/latest.yml" "cos://$bucket/$cos_path/" --quiet
+    coscli cp "$release_dir/latest.yml" "cos://$bucket/$cos_path/"
+    log_info "Creating latest copy: latest.yml"
+    coscli cp "cos://$bucket/$cos_path/latest.yml" "cos://$bucket/apps/latest.yml"
     ((uploaded_files++))
   fi
 
@@ -97,7 +101,22 @@ upload_files() {
     if [ -f "$file" ]; then
       local filename=$(basename "$file")
       log_info "Uploading: $filename"
-      coscli cp "$file" "cos://$bucket/$cos_path/" --quiet
+      coscli cp "$file" "cos://$bucket/$cos_path/"
+
+      # Extract arch and create latest symlink copy
+      local arch=""
+      if [[ "$filename" == *"-arm64."* ]]; then
+        arch="arm64"
+      elif [[ "$filename" == *"-x64."* ]]; then
+        arch="x64"
+      fi
+
+      if [ -n "$arch" ]; then
+        local latest_name="Yi-One-latest-${arch}.dmg"
+        log_info "Creating latest copy: $latest_name"
+        coscli cp "cos://$bucket/$cos_path/$filename" "cos://$bucket/apps/$latest_name"
+      fi
+
       ((uploaded_files++))
     fi
   done
@@ -107,7 +126,27 @@ upload_files() {
     if [ -f "$file" ]; then
       local filename=$(basename "$file")
       log_info "Uploading: $filename"
-      coscli cp "$file" "cos://$bucket/$cos_path/" --quiet
+      coscli cp "$file" "cos://$bucket/$cos_path/"
+      ((uploaded_files++))
+    fi
+  done
+
+  # Upload ZIP files (macOS update packages)
+  for file in $release_dir/*.zip; do
+    if [ -f "$file" ]; then
+      local filename=$(basename "$file")
+      log_info "Uploading: $filename"
+      coscli cp "$file" "cos://$bucket/$cos_path/"
+      ((uploaded_files++))
+    fi
+  done
+
+  # Upload ZIP blockmap files
+  for file in $release_dir/*.zip.blockmap; do
+    if [ -f "$file" ]; then
+      local filename=$(basename "$file")
+      log_info "Uploading: $filename"
+      coscli cp "$file" "cos://$bucket/$cos_path/"
       ((uploaded_files++))
     fi
   done
@@ -117,8 +156,21 @@ upload_files() {
     if [ -f "$file" ]; then
       local filename=$(basename "$file")
       log_info "Uploading: $filename"
-      coscli cp "$file" "cos://$bucket/$cos_path/" --quiet
+      coscli cp "$file" "cos://$bucket/$cos_path/"
       ((uploaded_files++))
+
+      local arch=""
+      if [[ "$filename" == *"-x64.exe" ]]; then
+        arch="x64"
+      elif [[ "$filename" == *"-arm64.exe" ]]; then
+        arch="arm64"
+      fi
+
+      if [ -n "$arch" ]; then
+        local latestName="Yi-One-latest-${arch}.exe"
+        log_info "Creating latest copy: $latestName"
+        coscli cp "cos://$bucket/$cos_path/$filename" "cos://$bucket/apps/$latestName"
+      fi
     fi
   done
 
@@ -127,7 +179,7 @@ upload_files() {
     if [ -f "$file" ]; then
       local filename=$(basename "$file")
       log_info "Uploading: $filename"
-      coscli cp "$file" "cos://$bucket/$cos_path/" --quiet
+      coscli cp "$file" "cos://$bucket/$cos_path/"
       ((uploaded_files++))
     fi
   done
@@ -140,11 +192,21 @@ upload_files() {
     echo "Update URLs:"
     echo "  macOS: https://$bucket.cos.$region.myqcloud.com/$cos_path/latest-mac.yml"
     echo "  Windows: https://$bucket.cos.$region.myqcloud.com/$cos_path/latest.yml"
+    echo ""
+    echo "Latest Version Downloads (fixed name):"
+    echo "  macOS arm64: https://$bucket.cos.$region.myqcloud.com/apps/Yi-One-latest-arm64.dmg"
+    echo "  macOS x64:   https://$bucket.cos.$region.myqcloud.com/apps/Yi-One-latest-x64.dmg"
+    echo "  Windows:    https://$bucket.cos.$region.myqcloud.com/apps/Yi-One-latest-x64.exe"
     if [ -n "$CDN_DOMAIN" ]; then
       echo ""
       echo "CDN URLs:"
       echo "  macOS: https://$CDN_DOMAIN/$cos_path/latest-mac.yml"
       echo "  Windows: https://$CDN_DOMAIN/$cos_path/latest.yml"
+      echo ""
+      echo "Latest Version Downloads (CDN):"
+      echo "  macOS arm64: https://$CDN_DOMAIN/apps/Yi-One-latest-arm64.dmg"
+      echo "  macOS x64:   https://$CDN_DOMAIN/apps/Yi-One-latest-x64.dmg"
+      echo "  Windows:    https://$CDN_DOMAIN/apps/Yi-One-latest-x64.exe"
     fi
   else
     log_error "Some files failed to upload"
@@ -164,7 +226,7 @@ main() {
   echo "  Release Dir: $RELEASE_DIR"
   echo "  COS Path: $COS_PATH"
   echo ""
-  
+
   check_coscli
   check_release_dir
   upload_files

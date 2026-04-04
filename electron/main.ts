@@ -8,7 +8,7 @@ import { TerminalManager } from './terminal-manager';
 import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
 import { closeDb } from '../src/lib/db';
 import { t } from './i18n';
-import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall } from './updater';
+import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.yione.app');
@@ -1264,7 +1264,11 @@ app.whenReady().then(async () => {
   // --- Updater IPC handlers ---
   ipcMain.handle('updater:check', () => handleCheckForUpdates());
   ipcMain.handle('updater:download', () => handleDownloadUpdate());
-  ipcMain.handle('updater:install', () => handleQuitAndInstall());
+  ipcMain.handle('updater:install', () => {
+    forceQuit = true;
+    return handleQuitAndInstall();
+  });
+  ipcMain.handle('updater:get-status', () => getUpdaterStatus());
 
   // Native folder picker dialog
   ipcMain.handle('dialog:open-folder', async (_event, options?: { defaultPath?: string; title?: string }) => {

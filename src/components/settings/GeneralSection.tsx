@@ -25,6 +25,22 @@ import { FieldRow } from "@/components/patterns/FieldRow";
 import { StatusBanner } from "@/components/patterns/StatusBanner";
 import { AppearanceSection } from "./AppearanceSection";
 
+function formatRelativeTime(timestamp: number | null): string {
+  if (!timestamp) return '';
+  
+  const now = Date.now();
+  const diff = now - timestamp;
+  const seconds = Math.floor(diff / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  
+  if (seconds < 60) return 'just now';
+  if (minutes < 60) return `${minutes}m ago`;
+  if (hours < 24) return `${hours}h ago`;
+  
+  return new Date(timestamp).toLocaleDateString();
+}
+
 export function GeneralSection() {
   const [skipPermissions, setSkipPermissions] = useState(false);
   const [showSkipPermWarning, setShowSkipPermWarning] = useState(false);
@@ -324,67 +340,73 @@ export function GeneralSection() {
           <>
             <FieldRow
               label={t('settings.softwareUpdate')}
-              description={updater.status === 'available' || updater.status === 'downloading' || updater.status === 'downloaded'
-                ? t('settings.updateAvailable' as TranslationKey, { version: updater.info?.version || '...' })
-                : updater.status === 'checking'
-                  ? t('settings.checking')
-                  : updater.status === 'not-available'
-                    ? t('settings.latestVersion')
-                    : ''}
+              description={t('settings.softwareUpdateDescription')}
               separator
             >
-              <div className="flex items-center gap-2">
-                {updater.status === 'idle' && (
-                  <Button variant="outline" size="sm" onClick={updater.checkForUpdates}>
-                    {t('settings.checkForUpdates')}
-                  </Button>
-                )}
-                {updater.status === 'checking' && (
-                  <span className="text-xs text-muted-foreground animate-pulse">
-                    {t('settings.checking')}
-                  </span>
-                )}
-                {updater.status === 'not-available' && (
-                  <span className="text-xs text-status-success-foreground">
-                    {t('settings.latestVersion')}
-                  </span>
-                )}
-                {updater.status === 'available' && (
-                  <Button variant="outline" size="sm" onClick={updater.downloadUpdate}>
-                    {t('update.installUpdate')}
-                  </Button>
-                )}
-                {updater.status === 'downloading' && (
-                  <div className="flex items-center gap-2 min-w-[120px]">
-                    <Progress value={updater.progress?.percent || 0} className="h-2 w-20" />
-                    <span className="text-xs text-muted-foreground">
-                      {Math.round(updater.progress?.percent || 0)}%
-                    </span>
-                  </div>
-                )}
-                {updater.status === 'downloaded' && (
-                  <Button variant="default" size="sm" onClick={updater.quitAndInstall}>
-                    {t('update.restartNow')}
-                  </Button>
-                )}
-                {updater.status === 'error' && (
-                  <Button variant="outline" size="sm" onClick={updater.checkForUpdates}>
-                    {t('settings.checkForUpdates')}
-                  </Button>
-                )}
-              </div>
+              <Button 
+                variant="outline" 
+                size="sm" 
+                onClick={updater.checkForUpdates}
+                disabled={updater.status === 'checking'}
+              >
+                {updater.status === 'checking' 
+                  ? t('settings.checking')
+                  : t('settings.checkForUpdates')
+                }
+              </Button>
             </FieldRow>
+            
+            {/* Download progress */}
             {updater.status === 'downloading' && (
               <StatusBanner variant="info">
                 {t('update.downloading')}
               </StatusBanner>
             )}
-            {updater.status === 'downloaded' && (
-              <StatusBanner variant="success">
-                {t('update.readyToInstall' as TranslationKey, { version: updater.info?.version || '...' })}
+            
+            {/* Update available - show install button */}
+            {updater.status === 'available' && (
+              <StatusBanner variant="info">
+                <div className="flex items-center justify-between w-full">
+                  <span>
+                    {t('settings.updateAvailable' as TranslationKey, { version: updater.info?.version || '...' })}
+                  </span>
+                  <Button variant="outline" size="sm" onClick={updater.downloadUpdate}>
+                    {t('update.installUpdate')}
+                  </Button>
+                </div>
               </StatusBanner>
             )}
-            {updater.status === 'error' && updater.error && (
+            
+            {/* Update downloaded - show restart button */}
+            {updater.status === 'downloaded' && (
+              <StatusBanner variant="success">
+                <div className="flex items-center justify-between w-full">
+                  <span>
+                    {t('update.readyToInstall' as TranslationKey, { version: updater.info?.version || '...' })}
+                  </span>
+                  <Button variant="default" size="sm" onClick={updater.quitAndInstall}>
+                    {t('update.restartNow')}
+                  </Button>
+                </div>
+              </StatusBanner>
+            )}
+            
+            {/* Already on latest version */}
+            {updater.status === 'not-available' && (
+              <StatusBanner variant="success">
+                {t('settings.latestVersion')}
+              </StatusBanner>
+            )}
+            
+            {/* Throttled - please wait */}
+            {updater.status === 'error' && updater.error?.includes('wait') && (
+              <StatusBanner variant="warning">
+                {updater.error}
+              </StatusBanner>
+            )}
+            
+            {/* Other errors */}
+            {updater.status === 'error' && !updater.error?.includes('wait') && (
               <StatusBanner variant="error">
                 {updater.error}
               </StatusBanner>

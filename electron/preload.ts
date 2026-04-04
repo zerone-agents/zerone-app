@@ -81,6 +81,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     checkForUpdates: () => ipcRenderer.invoke('updater:check'),
     downloadUpdate: () => ipcRenderer.invoke('updater:download'),
     quitAndInstall: () => ipcRenderer.invoke('updater:install'),
+    getStatus: () => ipcRenderer.invoke('updater:get-status'),
     onStatus: (callback: (data: import('../src/types/electron').UpdateStatusEvent) => void) => {
       const listener = (_event: unknown, data: import('../src/types/electron').UpdateStatusEvent) => callback(data);
       ipcRenderer.on('updater:status', listener);

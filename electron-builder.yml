@@ -3,7 +3,7 @@ productName: Yi-One
 npmRebuild: false
 publish:
   provider: generic
-  url: https://cos.yioneai.cn/updates
+  url: https://yione-1347074397.cos.ap-shanghai.myqcloud.com/updates
 directories:
   output: release
 files:
@@ -33,8 +33,10 @@ extraResources:
       - "!assist"
       - "!dist-electron"
       - "!build"
+      - "!资料"  # Exclude 资料 directory (contains source code)
       - "!*.md"
       - "!*.ts"
+      - "!*.tsx"
       - "!*.mjs"
       - "!openapi.json"
       - "!.mcp.json"
@@ -79,6 +81,7 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.inherit.plist
   notarize: false
+  identity: null  # 跳过自动签名，在 afterSign 中手动签名
   target:
     - target: dmg
       arch: [x64, arm64]

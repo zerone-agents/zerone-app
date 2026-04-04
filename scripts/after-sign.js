@@ -23,11 +23,24 @@ const { execSync } = require('child_process');
 /**
  * Ad-hoc sign a single path. Failures are logged but non-fatal to avoid
  * breaking builds on edge-case binaries (e.g. debug symbols).
+ *
+ * @param {string} targetPath - Path to sign
+ * @param {string} identity - Identity to use (default: '-' for ad-hoc)
+ * @param {object} options - Additional options
+ * @param {boolean} options.force - Force signing even if already signed
+ * @param {boolean} options.timestamp - Include secure timestamp (for Developer ID)
  */
-function codesign(targetPath) {
+function codesign(targetPath, identity = '-', options = {}) {
+  const forceFlag = options.force ? '--force' : '';
+  const timestampFlag = options.timestamp ? '--timestamp' : '';
+  const entitlementsFlag = options.entitlements ? `--entitlements "${options.entitlements}"` : '';
+  const runtimeFlag = options.runtime ? '--options runtime' : '';
+  const deepFlag = options.deep ? '--deep' : '';
+
   try {
-    execSync(`codesign --force --sign - "${targetPath}"`, {
-      stdio: 'pipe',
+    const cmd = `codesign ${forceFlag} ${deepFlag} --sign "${identity}" ${timestampFlag} ${runtimeFlag} ${entitlementsFlag} "${targetPath}"`.trim();
+    execSync(cmd, {
+      stdio: 'inherit',
       timeout: 30000,
     });
   } catch (err) {
@@ -91,64 +104,60 @@ module.exports = async function afterSign(context) {
   }
 
   // ── Detect real (non-ad-hoc) code signature ───────────────────────────
-  // Check env vars first (CI path), then probe the actual signature on the
-  // .app bundle (covers the case where electron-builder auto-discovered a
-  // Developer ID certificate from the local Keychain).
-  let hasRealSignature = !!(process.env.CSC_LINK || process.env.CSC_NAME);
+  let identity = process.env.APPLE_SIGNING_IDENTITY || process.env.CSC_NAME;
 
-  if (!hasRealSignature) {
+  if (!identity) {
     try {
-      const info = execSync(`codesign -d --verbose=2 "${appPath}" 2>&1`, {
-        stdio: 'pipe',
-        timeout: 15000,
-        encoding: 'utf-8',
-      });
-      if (/Authority=Developer ID Application/.test(info)) {
-        hasRealSignature = true;
+      console.log('[afterSign] No identity provided, searching for "Developer ID Application"...');
+      const stdout = execSync('security find-identity -v -p codesigning', { encoding: 'utf8' });
+      const match = stdout.match(/"(Developer ID Application: .*)"/);
+      if (match) {
+        identity = match[1];
+        console.log(`[afterSign] Found identity: ${identity}`);
       }
-    } catch {
-      // codesign -d fails if the bundle is unsigned — that's fine
-    }
-  }
-
-  if (hasRealSignature) {
-    console.log('[afterSign] Real code signing certificate detected (CSC_LINK/CSC_NAME set or Developer ID signature found).');
-    console.log('[afterSign] Skipping ad-hoc signing to preserve Developer ID signature.');
-
-    try {
-      execSync(`codesign --verify --deep --strict --verbose=4 "${appPath}"`, {
-        stdio: 'pipe',
-        timeout: 60000,
-      });
-      console.log('[afterSign] Developer ID signature verification passed.');
     } catch (err) {
-      console.error('[afterSign] WARNING: Developer ID signature verification FAILED:', err.stderr?.toString() || err.message);
+      console.error('[afterSign] Failed to find signing identity:', err.message);
     }
-    return;
   }
 
-  // ── No certificate — ad-hoc signing fallback ─────────────────────────
-  console.log(`[afterSign] Ad-hoc signing ${appPath} (individual component signing)...`);
+  const useDeveloperID = !!identity;
+  if (!useDeveloperID) {
+    console.log('[afterSign] No Developer ID identity found. Falling back to ad-hoc signing.');
+  }
+
+  // ── Signing configuration ──────────────────────────────────────────────
+  const signingIdentity = identity || '-';
+  const timestamp = useDeveloperID;
+
+  if (useDeveloperID) {
+    console.log(`[afterSign] Developer ID signing ${appPath} with ${signingIdentity}...`);
+  } else {
+    console.log(`[afterSign] Ad-hoc signing ${appPath}...`);
+  }
 
   const contentsPath = path.join(appPath, 'Contents');
   const frameworksPath = path.join(contentsPath, 'Frameworks');
   let signed = 0;
 
+  // Helper to sign with proper options
+  const doSign = (target, opts = {}) => {
+    codesign(target, signingIdentity, { force: true, timestamp, ...opts });
+    signed++;
+  };
+
   // Step 1: Sign all native binaries (.node, .dylib, .so)
   const nativeBinaries = collectFiles(contentsPath, ['.node', '.dylib', '.so']);
   for (const bin of nativeBinaries) {
-    codesign(bin);
-    signed++;
+    doSign(bin);
   }
   if (nativeBinaries.length > 0) {
     console.log(`[afterSign]   Signed ${nativeBinaries.length} native binaries (.node/.dylib/.so)`);
   }
 
-  // Step 2: Sign all Frameworks
+  // Step 2: Sign all Frameworks with --deep and runtime
   const frameworks = collectBundles(frameworksPath, '.framework');
   for (const fw of frameworks) {
-    codesign(fw);
-    signed++;
+    doSign(fw, { deep: true, runtime: true });
   }
   if (frameworks.length > 0) {
     console.log(`[afterSign]   Signed ${frameworks.length} frameworks`);
@@ -157,18 +166,25 @@ module.exports = async function afterSign(context) {
   // Step 3: Sign all Helper apps
   const helperApps = collectBundles(frameworksPath, '.app');
   for (const helper of helperApps) {
-    codesign(helper);
-    signed++;
+    doSign(helper);
   }
   if (helperApps.length > 0) {
     console.log(`[afterSign]   Signed ${helperApps.length} helper apps`);
   }
 
-  // Step 4: Sign the main app bundle
-  codesign(appPath);
-  signed++;
+  // Step 4: Special case — ShipIt
+  const shipItPath = path.join(frameworksPath, 'Squirrel.framework/Versions/A/Resources/ShipIt');
+  if (fs.existsSync(shipItPath)) {
+    console.log('[afterSign]   Signing ShipIt with hardened runtime...');
+    doSign(shipItPath, { runtime: true });
+  }
 
-  console.log(`[afterSign] Ad-hoc signing complete — ${signed} components signed`);
+  // Step 5: Sign the main app bundle with --deep and entitlements
+  const entitlements = context.packager.config.mac?.entitlements || 'build/entitlements.mac.plist';
+  console.log(`[afterSign]   Signing main app bundle with entitlements: ${entitlements}`);
+  doSign(appPath, { runtime: true, entitlements, deep: true });
+
+  console.log(`[afterSign] ${useDeveloperID ? 'Developer ID' : 'Ad-hoc'} signing complete — ${signed} components signed`);
 
   // Verify
   try {
