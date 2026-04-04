@@ -363,31 +363,15 @@ export function GeneralSection() {
               </StatusBanner>
             )}
             
-            {/* Update available - show install button */}
             {updater.status === 'available' && (
               <StatusBanner variant="info">
-                <div className="flex items-center justify-between w-full">
-                  <span>
-                    {t('settings.updateAvailable' as TranslationKey, { version: updater.info?.version || '...' })}
-                  </span>
-                  <Button variant="outline" size="sm" onClick={updater.downloadUpdate}>
-                    {t('update.installUpdate')}
-                  </Button>
-                </div>
+                {t('settings.updateAvailable' as TranslationKey, { version: updater.info?.version || '...' })}
               </StatusBanner>
             )}
             
-            {/* Update downloaded - show restart button */}
             {updater.status === 'downloaded' && (
               <StatusBanner variant="success">
-                <div className="flex items-center justify-between w-full">
-                  <span>
-                    {t('update.readyToInstall' as TranslationKey, { version: updater.info?.version || '...' })}
-                  </span>
-                  <Button variant="default" size="sm" onClick={updater.quitAndInstall}>
-                    {t('update.restartNow')}
-                  </Button>
-                </div>
+                {t('update.readyToInstall' as TranslationKey, { version: updater.info?.version || '...' })}
               </StatusBanner>
             )}
             

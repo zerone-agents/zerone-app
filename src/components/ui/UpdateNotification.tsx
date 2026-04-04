@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { useUpdater } from '@/hooks/useUpdater';
 import { useTranslation } from '@/hooks/useTranslation';
 import { Button } from '@/components/ui/button';
@@ -9,13 +9,19 @@ import { Progress } from '@/components/ui/progress';
 export function UpdateNotification() {
   const { status, info, progress, downloadUpdate, quitAndInstall } = useUpdater();
   const { t } = useTranslation();
-  const [dismissed, setDismissed] = useState(false);
+  const [deferred, setDeferred] = useState(false);
+  const prevStatus = useRef(status);
+
+  if (status === 'checking' && prevStatus.current !== 'checking') {
+    setDeferred(false);
+  }
+  prevStatus.current = status;
 
   if (typeof window === 'undefined' || !window.electronAPI?.updater) {
     return null;
   }
 
-  if (dismissed) {
+  if (deferred) {
     return null;
   }
 
@@ -35,7 +41,7 @@ export function UpdateNotification() {
             <Button size="sm" onClick={downloadUpdate}>
               {t('update.installUpdate')}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setDismissed(true)}>
+            <Button variant="ghost" size="sm" onClick={() => setDeferred(true)}>
               {t('update.later')}
             </Button>
           </div>
@@ -59,7 +65,7 @@ export function UpdateNotification() {
             <Button size="sm" onClick={quitAndInstall}>
               {t('update.restartNow')}
             </Button>
-            <Button variant="ghost" size="sm" onClick={() => setDismissed(true)}>
+            <Button variant="ghost" size="sm" onClick={() => setDeferred(true)}>
               {t('update.later')}
             </Button>
           </div>
