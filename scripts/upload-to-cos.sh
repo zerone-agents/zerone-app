@@ -51,6 +51,39 @@ check_release_dir() {
   log_info "Release directory: $RELEASE_DIR"
 }
 
+# Verify macOS .app bundles have hardened runtime enabled
+check_mac_signing() {
+  local release_dir="$RELEASE_DIR"
+  local has_unsigned=0
+
+  for arch_dir in mac-arm64 mac mac-x64; do
+    local app_path="$release_dir/$arch_dir/Yi-One.app"
+    if [ ! -d "$app_path" ]; then
+      continue
+    fi
+
+    log_info "Checking signature on $arch_dir/Yi-One.app ..."
+
+    local flags
+    flags=$(codesign -d --verbose=2 "$app_path" 2>&1 | grep -o 'flags=.*' | head -1) || true
+
+    if echo "$flags" | grep -q 'runtime'; then
+      log_info "  ✓ Hardened runtime: $flags"
+    else
+      log_error "  ✗ Missing hardened runtime: ${flags:-flags=(none)}"
+      log_error "  The .app at $app_path is not signed with --options runtime."
+      log_error "  This will cause Gatekeeper rejection on macOS."
+      log_error "  Please rebuild with proper signing."
+      has_unsigned=1
+    fi
+  done
+
+  if [ "$has_unsigned" -ne 0 ]; then
+    log_error "Refusing to upload — macOS signing check failed."
+    exit 1
+  fi
+}
+
 # Upload files to COS
 upload_files() {
   local bucket="$COS_BUCKET"
@@ -229,6 +262,7 @@ main() {
 
   check_coscli
   check_release_dir
+  check_mac_signing
   upload_files
 }
 
