@@ -116,30 +116,13 @@ function findSkillFile(
     const found = readSkillFile(projectSkillL1, name, "project", "agent_skill");
     if (found) return found;
 
-    // 2. For each dir in {cwd}/.claude/skills/*/, check {dir}/skills/{name}/SKILL.md (level 2)
-    const projectSkillsDir = getProjectSkillsDir(cwd);
-    if (fs.existsSync(projectSkillsDir)) {
-      try {
-        const entries = fs.readdirSync(projectSkillsDir, { withFileTypes: true });
-        for (const entry of entries) {
-          if (entry.name.startsWith(".")) continue;
-          const entryPath = path.join(projectSkillsDir, entry.name);
-          if (!isDirOrSymlinkToDir(entryPath, entry)) continue;
-          const level2Path = path.join(entryPath, "skills", name, "SKILL.md");
-          const found = readSkillFile(level2Path, name, "project", "agent_skill");
-          if (found) return found;
-        }
-      } catch {
-        // ignore
-      }
-    }
-
-    // 3. {cwd}/.claude/commands/{name}.md
+    // 2. {cwd}/.claude/commands/{name}.md
     const projectCmd = path.join(getProjectCommandsDir(cwd), `${name}.md`);
     const foundCmd = readSkillFile(projectCmd, name, "project", "slash_command");
     if (foundCmd) return foundCmd;
 
-    // 4. Search by front-matter name for project skills
+    // 3. Search by front-matter name for project skills
+    const projectSkillsDir = getProjectSkillsDir(cwd);
     if (fs.existsSync(projectSkillsDir)) {
       try {
         const entries = fs.readdirSync(projectSkillsDir, { withFileTypes: true });
@@ -150,31 +133,13 @@ function findSkillFile(
           const level1Path = path.join(entryPath, "SKILL.md");
           const found = readSkillFile(level1Path, entry.name, "project", "agent_skill");
           if (found && found.name === name) return found;
-
-          // Also check level 2
-          const subSkillsDir = path.join(entryPath, "skills");
-          if (fs.existsSync(subSkillsDir)) {
-            try {
-              const subEntries = fs.readdirSync(subSkillsDir, { withFileTypes: true });
-              for (const subEntry of subEntries) {
-                if (subEntry.name.startsWith(".")) continue;
-                const subEntryPath = path.join(subSkillsDir, subEntry.name);
-                if (!isDirOrSymlinkToDir(subEntryPath, subEntry)) continue;
-                const level2Path = path.join(subSkillsDir, subEntry.name, "SKILL.md");
-                const found2 = readSkillFile(level2Path, subEntry.name, "project", "agent_skill");
-                if (found2 && found2.name === name) return found2;
-              }
-            } catch {
-              // ignore
-            }
-          }
         }
       } catch {
         // ignore
       }
     }
 
-    // 5. Fall back to global search
+    // 4. Fall back to global search
     return findSkillFile(name, "global");
   }
 
@@ -184,30 +149,13 @@ function findSkillFile(
   const foundL1 = readSkillFile(globalSkillL1, name, "global", "agent_skill");
   if (foundL1) return foundL1;
 
-  // 2. For each dir in ~/.claude/skills/*/, check {dir}/skills/{name}/SKILL.md (level 2)
-  const globalSkillsDir = getGlobalSkillsDir();
-  if (fs.existsSync(globalSkillsDir)) {
-    try {
-      const entries = fs.readdirSync(globalSkillsDir, { withFileTypes: true });
-      for (const entry of entries) {
-        if (entry.name.startsWith(".")) continue;
-        const entryPath = path.join(globalSkillsDir, entry.name);
-        if (!isDirOrSymlinkToDir(entryPath, entry)) continue;
-        const level2Path = path.join(entryPath, "skills", name, "SKILL.md");
-        const found = readSkillFile(level2Path, name, "global", "agent_skill");
-        if (found) return found;
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  // 3. ~/.claude/commands/{name}.md
+  // 2. ~/.claude/commands/{name}.md
   const globalCmd = path.join(getGlobalCommandsDir(), `${name}.md`);
   const foundCmd = readSkillFile(globalCmd, name, "global", "slash_command");
   if (foundCmd) return foundCmd;
 
-  // 4. Search by front-matter name for global skills
+  // 3. Search by front-matter name for global skills
+  const globalSkillsDir = getGlobalSkillsDir();
   if (fs.existsSync(globalSkillsDir)) {
     try {
       const entries = fs.readdirSync(globalSkillsDir, { withFileTypes: true });
@@ -218,24 +166,6 @@ function findSkillFile(
         const level1Path = path.join(entryPath, "SKILL.md");
         const found = readSkillFile(level1Path, entry.name, "global", "agent_skill");
         if (found && found.name === name) return found;
-
-        // Also check level 2
-        const subSkillsDir = path.join(entryPath, "skills");
-        if (fs.existsSync(subSkillsDir)) {
-          try {
-            const subEntries = fs.readdirSync(subSkillsDir, { withFileTypes: true });
-            for (const subEntry of subEntries) {
-              if (subEntry.name.startsWith(".")) continue;
-              const subEntryPath = path.join(subSkillsDir, subEntry.name);
-              if (!isDirOrSymlinkToDir(subEntryPath, subEntry)) continue;
-              const level2Path = path.join(subSkillsDir, subEntry.name, "SKILL.md");
-              const found2 = readSkillFile(level2Path, subEntry.name, "global", "agent_skill");
-              if (found2 && found2.name === name) return found2;
-            }
-          } catch {
-            // ignore
-          }
-        }
       }
     } catch {
       // ignore

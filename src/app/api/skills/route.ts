@@ -83,13 +83,11 @@ function parseSkillFrontMatter(content: string): { name?: string; description?: 
 // --- Scanners ---
 
 /**
- * Scan a skills directory for SKILL.md files at two levels:
- *   Level 1: {dir}/{name}/SKILL.md
- *   Level 2: {dir}/{name}/skills/{sub}/SKILL.md  (nested sub-skills)
+ * Scan a skills directory for SKILL.md files at one level:
+ *   {dir}/{name}/SKILL.md
  */
 function scanSkillsDir(
   dir: string,
-  depth: 1 | 2 = 2,
   source: "global" | "project"
 ): SkillFile[] {
   const skills: SkillFile[] = [];
@@ -116,30 +114,7 @@ function scanSkillsDir(
         skills.push({ name, description, content, source, kind: "agent_skill", filePath: level1Path });
       }
 
-      // Level 2 (if depth=2): {dir}/{entry.name}/skills/*/SKILL.md
-      if (depth === 2) {
-        const subSkillsDir = path.join(fullPath, "skills");
-        if (fs.existsSync(subSkillsDir)) {
-          try {
-            const subEntries = fs.readdirSync(subSkillsDir, { withFileTypes: true });
-            for (const subEntry of subEntries) {
-              if (subEntry.name.startsWith(".")) continue;
-              const subFullPath = path.join(subSkillsDir, subEntry.name);
-              if (!isDirOrSymlinkToDir(subFullPath, subEntry)) continue;
-              const level2Path = path.join(subFullPath, "SKILL.md");
-              if (fs.existsSync(level2Path)) {
-                const content = fs.readFileSync(level2Path, "utf-8");
-                const meta = parseSkillFrontMatter(content);
-                const name = meta.name || subEntry.name;
-                const description = meta.description || `Skill: /${name}`;
-                skills.push({ name, description, content, source, kind: "agent_skill", filePath: level2Path });
-              }
-            }
-          } catch {
-            // ignore read errors
-          }
-        }
-      }
+
     }
   } catch {
     // ignore read errors
@@ -199,7 +174,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Always scan global
-    const globalSkills = scanSkillsDir(getGlobalSkillsDir(), 2, "global");
+    const globalSkills = scanSkillsDir(getGlobalSkillsDir(), "global");
     const globalCommands = scanCommandsDir(getGlobalCommandsDir(), "global");
 
     // Dedup global: skills take priority over commands with same name
@@ -215,7 +190,7 @@ export async function GET(request: NextRequest) {
     let all: SkillFile[] = [...dedupedGlobalSkills, ...dedupedGlobalCommands];
 
     if (scope === "all" && cwd) {
-      const projectSkills = scanSkillsDir(getProjectSkillsDir(cwd), 2, "project");
+      const projectSkills = scanSkillsDir(getProjectSkillsDir(cwd), "project");
       const projectCommands = scanCommandsDir(getProjectCommandsDir(cwd), "project");
 
       // Dedup project: skills take priority over commands with same name
