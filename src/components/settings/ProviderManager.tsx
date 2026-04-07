@@ -183,7 +183,7 @@ export function ProviderManager() {
           protocol: preset.protocol,
           base_url: preset.base_url,
           extra_env: preset.extra_env,
-          role_models_json: '{"default":"GLM-4.5-Air"}',
+          role_models_json: '{"default":"GLM-4.6V-FlashX"}',
           notes: "Built-in free plan",
         }),
       });
