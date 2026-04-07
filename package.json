@@ -1,7 +1,7 @@
 {
   "name": "yione",
   "productName": "Yi-One",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "license": "BUSL-1.1",
   "workspaces": [
@@ -9,8 +9,8 @@
     "packages/*"
   ],
   "author": {
-    "name": "yione",
-    "email": "7418@openclaw.ai"
+    "name": "zerone",
+    "email": "tohhiyin@gmail.com"
   },
   "description": "A native desktop GUI client for Claude Code",
   "main": "dist-electron/main.js",
