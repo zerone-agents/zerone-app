@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import type { Message, SSEEvent, SessionResponse, TokenUsage, PermissionRequestEvent } from '@/types';
+import type { Message, SSEEvent, SessionResponse, TokenUsage, PermissionRequestEvent, FileAttachment } from '@/types';
 import { MessageList } from '@/components/chat/MessageList';
 import { MessageInput } from '@/components/chat/MessageInput';
 import { ChatComposerActionBar } from '@/components/chat/ChatComposerActionBar';
@@ -279,7 +279,7 @@ export default function NewChatPage() {
   }, [pendingPermission, setPendingApprovalSessionId]);
 
   const sendFirstMessage = useCallback(
-    async (content: string, _files?: unknown, systemPromptAppend?: string, displayOverride?: string) => {
+    async (content: string, files?: FileAttachment[], systemPromptAppend?: string, displayOverride?: string) => {
       if (isStreaming) return;
 
       // Wait for model/provider to be resolved from the global default before allowing send
@@ -341,11 +341,23 @@ export default function NewChatPage() {
         window.dispatchEvent(new CustomEvent('session-created'));
 
         // Add user message to UI — use displayOverride for chat bubble if provided
+        const displayUserContent = displayOverride || content;
+        let displayContent = displayUserContent;
+        if (files && files.length > 0) {
+          const fileMeta = files.map(f => ({
+            id: f.id,
+            name: f.name,
+            type: f.type,
+            size: f.size,
+            ...(f.type.startsWith('image/') ? { data: f.data } : {}),
+          }));
+          displayContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayUserContent}`;
+        }
         const userMessage: Message = {
           id: 'temp-' + Date.now(),
           session_id: session.id,
           role: 'user',
-          content: displayOverride || content,
+          content: displayContent,
           created_at: new Date().toISOString(),
           token_usage: null,
         };
@@ -367,6 +379,7 @@ export default function NewChatPage() {
             model: currentModel,
             provider_id: currentProviderId,
             ...(systemPromptAppend ? { systemPromptAppend } : {}),
+            ...(files && files.length > 0 ? { files } : {}),
             ...(selectedEffort ? { effort: selectedEffort } : {}),
             ...(thinkingConfig ? { thinking: thinkingConfig } : {}),
             ...(context1m ? { context_1m: true } : {}),
