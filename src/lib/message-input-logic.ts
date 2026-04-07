@@ -130,10 +130,11 @@ export function resolveItemSelection(
  * Used by handleSubmit in MessageInput.
  */
 export function dispatchBadge(badge: CommandBadge, userContent: string): BadgeDispatchResult {
-  const displayLabel = `/${badge.label}`;
-
   switch (badge.kind) {
     case 'agent_skill': {
+      const displayLabel = userContent
+        ? `/${badge.label} ${userContent}`
+        : `/${badge.label}`;
       const agentPrompt = userContent
         ? `Use the ${badge.label} skill. User context: ${userContent}`
         : `Please use the ${badge.label} skill.`;
@@ -141,12 +142,18 @@ export function dispatchBadge(badge: CommandBadge, userContent: string): BadgeDi
     }
     case 'slash_command':
     case 'sdk_command': {
+      const displayLabel = userContent
+        ? `${badge.command} ${userContent}`
+        : `/${badge.label}`;
       const slashPrompt = userContent
         ? `${badge.command} ${userContent}`
         : badge.command;
       return { prompt: slashPrompt, displayLabel };
     }
     case 'yione_command': {
+      const displayLabel = userContent
+        ? `/${badge.label} ${userContent}`
+        : `/${badge.label}`;
       const expandedPrompt = COMMAND_PROMPTS[badge.command] || '';
       const finalPrompt = userContent
         ? `${expandedPrompt}\n\nUser context: ${userContent}`

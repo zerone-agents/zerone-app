@@ -135,11 +135,11 @@ interface DispatchResult {
  * Extracted as a pure function for testability.
  */
 function dispatchBadge(badge: CommandBadge, userContent: string): DispatchResult {
-  const displayLabel = `/${badge.label}`;
-
   switch (badge.kind) {
     case 'agent_skill': {
-      // Agent skills: always include skill name so Claude knows which skill was selected
+      const displayLabel = userContent
+        ? `/${badge.label} ${userContent}`
+        : `/${badge.label}`;
       const agentPrompt = userContent
         ? `Use the ${badge.label} skill. User context: ${userContent}`
         : `Please use the ${badge.label} skill.`;
@@ -148,6 +148,9 @@ function dispatchBadge(badge: CommandBadge, userContent: string): DispatchResult
 
     case 'slash_command':
     case 'sdk_command': {
+      const displayLabel = userContent
+        ? `${badge.command} ${userContent}`
+        : `/${badge.label}`;
       const slashPrompt = userContent
         ? `${badge.command} ${userContent}`
         : badge.command;
@@ -155,6 +158,9 @@ function dispatchBadge(badge: CommandBadge, userContent: string): DispatchResult
     }
 
     case 'yione_command': {
+      const displayLabel = userContent
+        ? `/${badge.label} ${userContent}`
+        : `/${badge.label}`;
       const expandedPrompt = COMMAND_PROMPTS[badge.command] || '';
       const finalPrompt = userContent
         ? `${expandedPrompt}\n\nUser context: ${userContent}`
@@ -177,7 +183,7 @@ describe('badge dispatch logic', () => {
       const result = dispatchBadge(badge, 'fix the typo in README');
       assert.ok(result.prompt.includes('git-commit'), 'prompt must reference the skill name');
       assert.ok(result.prompt.includes('fix the typo in README'), 'prompt must include user context');
-      assert.equal(result.displayLabel, '/git-commit');
+      assert.equal(result.displayLabel, '/git-commit fix the typo in README');
     });
 
     it('should send trigger hint with skill name when no user content', () => {
@@ -282,6 +288,11 @@ describe('badge dispatch logic', () => {
     it('should show display label correctly', () => {
       const result = dispatchBadge(badge, '');
       assert.equal(result.displayLabel, '/terminal-setup');
+    });
+
+    it('should show display label with user context', () => {
+      const result = dispatchBadge(badge, 'focus on deps');
+      assert.equal(result.displayLabel, '/terminal-setup focus on deps');
     });
   });
 

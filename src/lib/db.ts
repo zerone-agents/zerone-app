@@ -661,7 +661,7 @@ function migrateDb(db: Database.Database): void {
           0,
           '{"API_TIMEOUT_MS":"3000000","ANTHROPIC_API_KEY":""}',
           '{}',
-          '{"default":"GLM-4.5-Air"}',
+          '{"default":"GLM-4.6V-FlashX"}',
           1,
           'Built-in free plan',
           now,
