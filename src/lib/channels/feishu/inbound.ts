@@ -5,14 +5,11 @@
  */
 
 import type { InboundMessage } from '../../bridge/types';
-import type { FeishuConfig, InboundEventData } from './types';
+import type { InboundEventData } from './types';
 
 const LOG_TAG = '[feishu/inbound]';
 
-export function parseInboundMessage(
-  eventData: InboundEventData,
-  _config: FeishuConfig,
-): InboundMessage | null {
+export function parseInboundMessage(eventData: InboundEventData): InboundMessage | null {
   try {
     const event = eventData?.event ?? eventData;
     const message = event?.message;

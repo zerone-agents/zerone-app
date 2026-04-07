@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useUpdater } from '@/hooks/useUpdater';
 import { useTranslation } from '@/hooks/useTranslation';
 import { Button } from '@/components/ui/button';
@@ -12,10 +12,14 @@ export function UpdateNotification() {
   const [deferred, setDeferred] = useState(false);
   const prevStatus = useRef(status);
 
-  if (status === 'checking' && prevStatus.current !== 'checking') {
-    setDeferred(false);
-  }
-  prevStatus.current = status;
+  useEffect(() => {
+    const wasChecking = prevStatus.current === 'checking';
+    prevStatus.current = status;
+    if (status === 'checking' && !wasChecking) {
+      // Use microtask to defer state update outside effect
+      queueMicrotask(() => setDeferred(false));
+    }
+  }, [status]);
 
   if (typeof window === 'undefined' || !window.electronAPI?.updater) {
     return null;

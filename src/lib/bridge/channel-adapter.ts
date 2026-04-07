@@ -49,8 +49,10 @@ export abstract class BaseChannelAdapter {
    * Answer a callback query (e.g. Telegram inline button press).
    * Not all platforms support this — default implementation is a no-op.
    */
-  async answerCallback(_callbackQueryId: string, _text?: string): Promise<void> {
+  async answerCallback(callbackQueryId: string, text?: string): Promise<void> {
     // No-op by default; override in adapters that support callback queries
+    void callbackQueryId;
+    void text;
   }
 
   /**

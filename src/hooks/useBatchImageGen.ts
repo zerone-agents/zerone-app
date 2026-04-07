@@ -450,7 +450,7 @@ export function useBatchImageGenState(): BatchImageGenContextValue {
     setState(initialState);
   }, []);
 
-  const injectPlanAndExecute = useCallback(async (plan: PlannerOutput, _sessionId?: string) => {
+  const injectPlanAndExecute = useCallback(async (plan: PlannerOutput) => {
     // Inject plan into state so the UI shows the reviewing phase
     setState(prev => ({
       ...prev,

@@ -150,10 +150,10 @@ export async function handleCheckForUpdates(): Promise<unknown> {
     console.log('[updater] Check completed successfully');
     console.log('[updater] Update available:', result?.updateInfo?.version || 'none');
     return result;
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[updater] ===== CHECK FAILED =====');
-    console.error('[updater] Error:', err.message);
-    console.error('[updater] Stack:', err.stack);
+    console.error('[updater] Error:', err instanceof Error ? err.message : String(err));
+    console.error('[updater] Stack:', err instanceof Error ? err.stack : 'N/A');
     console.error('[updater] ===========================');
     throw err;
   }

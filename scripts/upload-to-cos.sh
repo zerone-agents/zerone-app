@@ -53,6 +53,12 @@ check_release_dir() {
 
 # Verify macOS .app bundles have hardened runtime enabled
 check_mac_signing() {
+  # Skip on non-macOS platforms
+  if [[ "$(uname -s)" != "Darwin" ]]; then
+    log_info "Skipping macOS signing check (not on macOS)"
+    return
+  fi
+
   local release_dir="$RELEASE_DIR"
   local has_unsigned=0
 
@@ -98,7 +104,7 @@ upload_files() {
   for pattern in "latest-mac.yml" "latest.yml" "*.dmg" "*.dmg.blockmap" "*.zip" "*.zip.blockmap" "*.exe" "*.exe.blockmap"; do
     for file in $release_dir/$pattern; do
       if [ -f "$file" ]; then
-        ((total_files++))
+        ((++total_files))
       fi
     done
   done
@@ -117,7 +123,7 @@ upload_files() {
     coscli cp "$release_dir/latest-mac.yml" "cos://$bucket/$cos_path/"
     log_info "Creating latest copy: latest-mac.yml"
     coscli cp "cos://$bucket/$cos_path/latest-mac.yml" "cos://$bucket/apps/latest-mac.yml"
-    ((uploaded_files++))
+    ((++uploaded_files))
   fi
 
   # Upload latest.yml
@@ -126,7 +132,7 @@ upload_files() {
     coscli cp "$release_dir/latest.yml" "cos://$bucket/$cos_path/"
     log_info "Creating latest copy: latest.yml"
     coscli cp "cos://$bucket/$cos_path/latest.yml" "cos://$bucket/apps/latest.yml"
-    ((uploaded_files++))
+    ((++uploaded_files))
   fi
 
   # Upload DMG files (macOS)
@@ -150,7 +156,7 @@ upload_files() {
         coscli cp "cos://$bucket/$cos_path/$filename" "cos://$bucket/apps/$latest_name"
       fi
 
-      ((uploaded_files++))
+      ((++uploaded_files))
     fi
   done
 
@@ -160,7 +166,7 @@ upload_files() {
       local filename=$(basename "$file")
       log_info "Uploading: $filename"
       coscli cp "$file" "cos://$bucket/$cos_path/"
-      ((uploaded_files++))
+      ((++uploaded_files))
     fi
   done
 
@@ -170,7 +176,7 @@ upload_files() {
       local filename=$(basename "$file")
       log_info "Uploading: $filename"
       coscli cp "$file" "cos://$bucket/$cos_path/"
-      ((uploaded_files++))
+      ((++uploaded_files))
     fi
   done
 
@@ -180,7 +186,7 @@ upload_files() {
       local filename=$(basename "$file")
       log_info "Uploading: $filename"
       coscli cp "$file" "cos://$bucket/$cos_path/"
-      ((uploaded_files++))
+      ((++uploaded_files))
     fi
   done
 
@@ -190,7 +196,7 @@ upload_files() {
       local filename=$(basename "$file")
       log_info "Uploading: $filename"
       coscli cp "$file" "cos://$bucket/$cos_path/"
-      ((uploaded_files++))
+      ((++uploaded_files))
 
       local arch=""
       if [[ "$filename" == *"-x64.exe" ]]; then
@@ -213,7 +219,7 @@ upload_files() {
       local filename=$(basename "$file")
       log_info "Uploading: $filename"
       coscli cp "$file" "cos://$bucket/$cos_path/"
-      ((uploaded_files++))
+      ((++uploaded_files))
     fi
   done
 

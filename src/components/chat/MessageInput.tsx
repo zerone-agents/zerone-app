@@ -132,7 +132,7 @@ export function MessageInput({
   }, [inputValue, onDraftSave]);
 
   // --- Extracted hooks ---
-  const popover = usePopoverState(modelName);
+  const popover = usePopoverState();
   const { providerGroups, currentProviderIdValue, modelOptions, currentModelOption, globalDefaultModel, globalDefaultProvider } = useProviderModels(providerId, modelName);
 
   // Auto-correct model when it doesn't exist in the current provider's model list.

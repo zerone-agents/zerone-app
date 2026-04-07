@@ -89,9 +89,10 @@ mac:
       arch: [x64, arm64]
 win:
   icon: build/icon.ico
+  artifactName: "${productName}-Setup-${version}-${arch}.${ext}"
   target:
     - target: nsis
-      arch: [x64, arm64]
+      arch: [x64]
 nsis:
   oneClick: false
   perMachine: false

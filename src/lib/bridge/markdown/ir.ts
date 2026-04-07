@@ -279,28 +279,6 @@ function trimCell(cell: TableCell): TableCell {
   return { text: trimmedText, styles: trimmedStyles, links: trimmedLinks };
 }
 
-function appendCell(state: RenderState, cell: TableCell) {
-  if (!cell.text) {
-    return;
-  }
-  const start = state.text.length;
-  state.text += cell.text;
-  for (const span of cell.styles) {
-    state.styles.push({
-      start: start + span.start,
-      end: start + span.end,
-      style: span.style,
-    });
-  }
-  for (const link of cell.links) {
-    state.links.push({
-      start: start + link.start,
-      end: start + link.end,
-      href: link.href,
-    });
-  }
-}
-
 function appendCellTextOnly(state: RenderState, cell: TableCell) {
   if (!cell.text) {
     return;
