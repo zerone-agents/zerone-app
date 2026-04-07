@@ -20,20 +20,20 @@ fi
 safe_codesign() {
   local max_retries=3
   local count=0
-  
+
   while [ $count -le $max_retries ]; do
     # 捕获 stdout 和 stderr 以便检查错误类型
     local output
     output=$(codesign "$@" 2>&1)
     local exit_code=$?
-    
+
     # 打印输出以便用户查看
     echo "$output"
-    
+
     if [ $exit_code -eq 0 ]; then
       return 0
     fi
-    
+
     # 检查是否是由于时间戳服务不可用导致的错误
     if [[ "$output" == *"timestamp"* || "$output" == *"service is not available"* || "$output" == *"timed out"* ]]; then
       if [ $count -lt $max_retries ]; then
@@ -43,7 +43,7 @@ safe_codesign() {
         continue
       fi
     fi
-    
+
     # 其他错误或重试耗尽，返回原始退出码
     return $exit_code
   done
