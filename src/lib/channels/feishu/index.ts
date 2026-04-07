@@ -66,7 +66,7 @@ export class FeishuChannelPlugin implements ChannelPlugin<FeishuConfig> {
 
     // Register message handler — pushes to internal queue
     this.gateway.registerMessageHandler((data: unknown) => {
-      const msg = parseInboundMessage(data as InboundEventData, this.config!);
+      const msg = parseInboundMessage(data as InboundEventData);
       if (!msg) return;
       this.enqueueMessage(msg);
     });

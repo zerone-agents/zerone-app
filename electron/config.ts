@@ -13,14 +13,14 @@ export interface AuthConfig {
 }
 
 const AUTH_CONFIG: AuthConfig = {
-  backendUrl: process.env.AUTH_BACKEND_URL || 'https://oauth.yioneai.cn',
+  backendUrl: process.env.AUTH_BACKEND_URL || 'https://oauth.yioneai.cn:8443',
   tenant: process.env.AUTH_TENANT || 'default-tenant',
   tokenExpiresIn: 3600,
   refreshThresholdMs: 5 * 60 * 1000,
   networkTimeoutMs: 10000,
   oauthDomains: process.env.AUTH_OAUTH_DOMAINS
     ? process.env.AUTH_OAUTH_DOMAINS.split(',').map(d => d.trim())
-    : ['casdoor.yioneai.cn', 'github.com'],
+    : ['oauth.yioneai.cn', 'oauth.yioneai.cn:8443', 'casdoor.yioneai.cn', 'casdoor.yioneai.cn:8443', 'github.com'],
 };
 
 export function getAuthConfig(): AuthConfig {

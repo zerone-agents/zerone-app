@@ -26,11 +26,11 @@ interface ElectronInstallAPI {
   onProgress: (callback: (data: any) => void) => () => void;
 }
 
-interface UpdateStatusEvent {
-  status: 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error';
+export interface UpdateStatusEvent {
+  status: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error';
   info?: {
     version: string;
-    releaseNotes?: string | { version: string; note: string }[] | null;
+    releaseNotes?: string | { version: string; note: string | null }[] | null;
     releaseName?: string | null;
     releaseDate?: string;
   };
@@ -41,12 +41,14 @@ interface UpdateStatusEvent {
     total: number;
   };
   error?: string;
+  lastCheckTime?: number | null;
 }
 
-interface ElectronUpdaterAPI {
+export interface ElectronUpdaterAPI {
   checkForUpdates: () => Promise<unknown>;
   downloadUpdate: () => Promise<unknown>;
   quitAndInstall: () => Promise<void>;
+  getStatus: () => Promise<UpdateStatusEvent>;
   onStatus: (callback: (data: UpdateStatusEvent) => void) => () => void;
 }
 

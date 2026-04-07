@@ -21,7 +21,7 @@ export interface UsePopoverStateReturn {
   popoverRef: React.RefObject<HTMLDivElement | null>;
 }
 
-export function usePopoverState(_modelName?: string): UsePopoverStateReturn {
+export function usePopoverState(): UsePopoverStateReturn {
   const popoverRef = useRef<HTMLDivElement>(null);
   const [popoverMode, setPopoverMode] = useState<PopoverMode>(null);
   const [popoverItems, setPopoverItems] = useState<PopoverItem[]>([]);

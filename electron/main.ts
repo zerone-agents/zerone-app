@@ -8,6 +8,7 @@ import { TerminalManager } from './terminal-manager';
 import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
 import { closeDb } from '../src/lib/db';
 import { t } from './i18n';
+import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.yione.app');
@@ -642,6 +643,7 @@ function createWindow(url?: string) {
   }
 
   mainWindow = new BrowserWindow(windowOptions);
+  setUpdaterWindow(mainWindow);
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
@@ -1259,6 +1261,15 @@ app.whenReady().then(async () => {
     return { success: false, accelerator: DEFAULT_SHORTCUT };
   });
 
+  // --- Updater IPC handlers ---
+  ipcMain.handle('updater:check', () => handleCheckForUpdates());
+  ipcMain.handle('updater:download', () => handleDownloadUpdate());
+  ipcMain.handle('updater:install', () => {
+    forceQuit = true;
+    return handleQuitAndInstall();
+  });
+  ipcMain.handle('updater:get-status', () => getUpdaterStatus());
+
   // Native folder picker dialog
   ipcMain.handle('dialog:open-folder', async (_event, options?: { defaultPath?: string; title?: string }) => {
     if (!mainWindow) return { canceled: true, filePaths: [] };
@@ -1360,6 +1371,11 @@ app.whenReady().then(async () => {
       autoStartReq.on('error', () => { });
       autoStartReq.write(autoStartData);
       autoStartReq.end();
+
+      // Initialize auto-updater after server is ready
+      if (mainWindow) {
+        initAutoUpdater(mainWindow);
+      }
     }
 
   } catch (err) {

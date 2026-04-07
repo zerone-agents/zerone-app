@@ -167,7 +167,7 @@ export function NavRail({ onToggleChatList, skipPermissionsActive }: NavRailProp
               onMouseLeave={handleAvatarMouseLeave}
             >
               {userInfo?.avatar ? (
-                // lint-allow-raw-color: avatar image, not a status indicator
+                // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={userInfo.avatar}
                   alt={userInfo.display_name || userInfo.username}

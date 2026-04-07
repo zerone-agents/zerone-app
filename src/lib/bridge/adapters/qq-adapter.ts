@@ -185,7 +185,8 @@ export class QQAdapter extends BaseChannelAdapter {
     return null;
   }
 
-  isAuthorized(userId: string, _chatId: string): boolean {
+  isAuthorized(userId: string, chatId: string): boolean {
+    void chatId; // Not used for QQ authorization (user-based only)
     const allowedUsers = getSetting('bridge_qq_allowed_users') || '';
     if (!allowedUsers.trim()) return true; // empty = allow all
     const allowed = allowedUsers.split(',').map(s => s.trim()).filter(Boolean);

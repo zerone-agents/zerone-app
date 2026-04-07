@@ -76,5 +76,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('shortcut:focus-input', listener);
       return () => { ipcRenderer.removeListener('shortcut:focus-input', listener); };
     },
+  },
+  updater: {
+    checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+    downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+    quitAndInstall: () => ipcRenderer.invoke('updater:install'),
+    getStatus: () => ipcRenderer.invoke('updater:get-status'),
+    onStatus: (callback: (data: import('../src/types/electron').UpdateStatusEvent) => void) => {
+      const listener = (_event: unknown, data: import('../src/types/electron').UpdateStatusEvent) => callback(data);
+      ipcRenderer.on('updater:status', listener);
+      return () => { ipcRenderer.removeListener('updater:status', listener); };
+    },
   }
 });

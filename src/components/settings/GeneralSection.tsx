@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAccountInfo } from "@/hooks/useAccountInfo";
+import { useUpdater } from "@/hooks/useUpdater";
 import { SUPPORTED_LOCALES, type Locale } from "@/i18n";
 import type { TranslationKey } from "@/i18n";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -36,6 +37,8 @@ export function GeneralSection() {
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const { accountInfo } = useAccountInfo();
   const { t, locale, setLocale } = useTranslation();
+  const updater = useUpdater();
+  const isUpdaterAvailable = typeof window !== 'undefined' && !!window.electronAPI?.updater;
 
   useEffect(() => {
     if (typeof window !== 'undefined' && window.electronAPI?.window) {
@@ -312,6 +315,69 @@ export function GeneralSection() {
               {t('settings.globalShortcutConflict')}
             </StatusBanner>
           )}
+          </>
+        )}
+
+        {/* Update check */}
+        {isElectron && isUpdaterAvailable && (
+          <>
+            <FieldRow
+              label={t('settings.softwareUpdate')}
+              description={t('settings.softwareUpdateDescription')}
+              separator
+            >
+              <Button 
+                variant="outline" 
+                size="sm" 
+                onClick={updater.checkForUpdates}
+                disabled={updater.status === 'checking'}
+              >
+                {updater.status === 'checking' 
+                  ? t('settings.checking')
+                  : t('settings.checkForUpdates')
+                }
+              </Button>
+            </FieldRow>
+            
+            {/* Download progress */}
+            {updater.status === 'downloading' && (
+              <StatusBanner variant="info">
+                {t('update.downloading')}
+              </StatusBanner>
+            )}
+            
+            {updater.status === 'available' && (
+              <StatusBanner variant="info">
+                {t('settings.updateAvailable' as TranslationKey, { version: updater.info?.version || '...' })}
+              </StatusBanner>
+            )}
+            
+            {updater.status === 'downloaded' && (
+              <StatusBanner variant="success">
+                {t('update.readyToInstall' as TranslationKey, { version: updater.info?.version || '...' })}
+              </StatusBanner>
+            )}
+            
+            {/* Already on latest version */}
+            {updater.status === 'not-available' && (
+              <StatusBanner variant="success">
+                {t('settings.latestVersion')}
+              </StatusBanner>
+            )}
+            
+            {/* Throttled - please wait */}
+            {updater.status === 'error' && updater.error?.includes('wait') && (
+              <StatusBanner variant="warning">
+                {updater.error}
+              </StatusBanner>
+            )}
+            
+            {/* Other errors */}
+            {updater.status === 'error' && !updater.error?.includes('wait') && (
+              <StatusBanner variant="error">
+                {updater.error}
+              </StatusBanner>
+            )}
           </>
         )}
 

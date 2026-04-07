@@ -68,11 +68,14 @@ const en = {
   'settings.claudeCli': 'Claude CLI',
   'settings.yione': 'Yi-One',
   'settings.version': 'Version {version}',
+  'settings.softwareUpdate': 'Software Update',
+  'settings.softwareUpdateDescription': 'Automatically check for updates to keep your app up to date',
   'settings.checkForUpdates': 'Check for Updates',
   'settings.checking': 'Checking...',
   'settings.updateAvailable': 'Update available: v{version}',
   'settings.viewRelease': 'View Release',
   'settings.latestVersion': "You're on the latest version.",
+  'settings.pleaseWait': 'Please wait {0}s',
   'settings.autoApproveTitle': 'Auto-approve All Actions',
   'settings.autoApproveDesc': 'Skip all permission checks and auto-approve every tool action. This is dangerous and should only be used for trusted tasks.',
   'settings.autoApproveWarning': 'All tool actions will be auto-approved without confirmation. Use with caution.',
@@ -415,6 +418,7 @@ const en = {
 
   // ── Update ─────────────────────────────────────────────────
   'update.newVersionAvailable': 'New Version Available',
+  'update.availableAnnouncement': 'Yi-One v{version} is now available',
   'update.downloading': 'Downloading',
   'update.restartToUpdate': 'Restart to Update',
   'update.restartNow': 'Restart Now',

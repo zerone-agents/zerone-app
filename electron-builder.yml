@@ -2,9 +2,8 @@ appId: com.yione.app
 productName: Yi-One
 npmRebuild: false
 publish:
-  provider: github
-  owner: yione
-  repo: Yi-One
+  provider: generic
+  url: https://yione-1347074397.cos.ap-shanghai.myqcloud.com/updates
 directories:
   output: release
 files:
@@ -34,8 +33,10 @@ extraResources:
       - "!assist"
       - "!dist-electron"
       - "!build"
+      - "!资料"  # Exclude 资料 directory (contains source code)
       - "!*.md"
       - "!*.ts"
+      - "!*.tsx"
       - "!*.mjs"
       - "!openapi.json"
       - "!.mcp.json"
@@ -80,6 +81,7 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.inherit.plist
   notarize: false
+  identity: null  # 跳过自动签名，在 afterSign 中手动签名
   target:
     - target: dmg
       arch: [x64, arm64]
@@ -87,9 +89,10 @@ mac:
       arch: [x64, arm64]
 win:
   icon: build/icon.ico
+  artifactName: "${productName}-Setup-${version}-${arch}.${ext}"
   target:
     - target: nsis
-      arch: [x64, arm64]
+      arch: [x64]
 nsis:
   oneClick: false
   perMachine: false

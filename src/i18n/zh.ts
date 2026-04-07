@@ -65,11 +65,14 @@ const zh: Record<TranslationKey, string> = {
   'settings.claudeCli': 'Claude CLI',
   'settings.yione': 'Yi-One',
   'settings.version': '版本 {version}',
+  'settings.softwareUpdate': '软件更新',
+  'settings.softwareUpdateDescription': '自动检查更新，保持应用最新',
   'settings.checkForUpdates': '检查更新',
   'settings.checking': '检查中...',
   'settings.updateAvailable': '有新版本：v{version}',
   'settings.viewRelease': '查看发布',
   'settings.latestVersion': '已是最新版本。',
+  'settings.pleaseWait': '请等待 {0} 秒',
   'settings.autoApproveTitle': '自动批准所有操作',
   'settings.autoApproveDesc': '跳过所有权限检查并自动批准每个工具操作。这很危险，仅应用于受信任的任务。',
   'settings.autoApproveWarning': '所有工具操作将在无确认的情况下自动批准。请谨慎使用。',
@@ -412,6 +415,7 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Update ─────────────────────────────────────────────────
   'update.newVersionAvailable': '有新版本可用',
+  'update.availableAnnouncement': 'Yi-One v{version} 现已可用',
   'update.downloading': '下载中',
   'update.restartToUpdate': '重启以更新',
   'update.restartNow': '立即重启',

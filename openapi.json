@@ -7,11 +7,11 @@
   },
   "servers": [
     {
-      "url": "https://oauth.yioneai.cn",
+      "url": "https://oauth.yioneai.cn:8443",
       "description": "后端服务"
     },
     {
-      "url": "https://casdoor.yioneai.cn",
+      "url": "https://casdoor.yioneai.cn:8443",
       "description": "Casdoor认证服务"
     }
   ],

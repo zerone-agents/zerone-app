@@ -17,6 +17,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { getActiveSessionIds, getSnapshot } from "@/lib/stream-session-manager";
 import { useGitStatus } from "@/hooks/useGitStatus";
 import { Toaster } from '@/components/ui/toast';
+import { UpdateNotification } from '@/components/ui/UpdateNotification';
 
 const SPLIT_SESSIONS_KEY = "yione:split-sessions";
 const SPLIT_ACTIVE_COLUMN_KEY = "yione:split-active-column";
@@ -409,6 +410,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
         <Toaster />
+        <UpdateNotification />
 
       </TooltipProvider>
       </BatchImageGenContext.Provider>
