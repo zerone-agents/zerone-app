@@ -66,3 +66,4 @@ apps/site/node_modules/
 # git worktrees
 .worktrees/
 coscli_output/
+coscli.log

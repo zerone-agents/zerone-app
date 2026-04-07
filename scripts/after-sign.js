@@ -37,14 +37,40 @@ function codesign(targetPath, identity = '-', options = {}) {
   const runtimeFlag = options.runtime ? '--options runtime' : '';
   const deepFlag = options.deep ? '--deep' : '';
 
-  try {
-    const cmd = `codesign ${forceFlag} ${deepFlag} --sign "${identity}" ${timestampFlag} ${runtimeFlag} ${entitlementsFlag} "${targetPath}"`.trim();
-    execSync(cmd, {
-      stdio: 'inherit',
-      timeout: 30000,
-    });
-  } catch (err) {
-    console.warn(`[afterSign] Failed to sign ${targetPath}: ${err.message}`);
+  const maxRetries = 3;
+  let lastError = null;
+
+  for (let i = 0; i <= maxRetries; i++) {
+    try {
+      const cmd = `codesign ${forceFlag} ${deepFlag} --sign "${identity}" ${timestampFlag} ${runtimeFlag} ${entitlementsFlag} "${targetPath}"`.trim();
+      execSync(cmd, {
+        stdio: 'pipe',
+        timeout: 60000,
+      });
+      return; // Success!
+    } catch (err) {
+      lastError = err;
+      const stderr = err.stderr ? err.stderr.toString() : '';
+      const stdout = err.stdout ? err.stdout.toString() : '';
+
+      // Even though we piped, log it so the user sees the progress/error
+      if (stdout) console.log(stdout);
+      if (stderr) console.error(stderr);
+
+      // Only retry if it looks like a timestamp service issue
+      if (i < maxRetries && (stderr.includes('timestamp') || stderr.includes('service is not available') || stderr.includes('timed out'))) {
+        console.warn(`[afterSign] Timestamp service error for ${targetPath}. Retrying (${i + 1}/${maxRetries})...`);
+        execSync('sleep 2');
+      } else {
+        break;
+      }
+    }
+  }
+
+  if (lastError) {
+    const errorMsg = `[afterSign] Failed to sign ${targetPath} after retries: ${lastError.message}`;
+    console.error(errorMsg);
+    throw new Error(errorMsg);
   }
 }
 
@@ -154,35 +180,35 @@ module.exports = async function afterSign(context) {
     console.log(`[afterSign]   Signed ${nativeBinaries.length} native binaries (.node/.dylib/.so)`);
   }
 
-  // Step 2: Sign all Frameworks with --deep and runtime
-  const frameworks = collectBundles(frameworksPath, '.framework');
-  for (const fw of frameworks) {
-    doSign(fw, { deep: true, runtime: true });
-  }
-  if (frameworks.length > 0) {
-    console.log(`[afterSign]   Signed ${frameworks.length} frameworks`);
-  }
-
-  // Step 3: Sign all Helper apps
-  const helperApps = collectBundles(frameworksPath, '.app');
-  for (const helper of helperApps) {
-    doSign(helper);
-  }
-  if (helperApps.length > 0) {
-    console.log(`[afterSign]   Signed ${helperApps.length} helper apps`);
-  }
-
-  // Step 4: Special case — ShipIt
+  // Step 2: Special case — ShipIt (must sign before Squirrel.framework)
   const shipItPath = path.join(frameworksPath, 'Squirrel.framework/Versions/A/Resources/ShipIt');
   if (fs.existsSync(shipItPath)) {
     console.log('[afterSign]   Signing ShipIt with hardened runtime...');
     doSign(shipItPath, { runtime: true });
   }
 
-  // Step 5: Sign the main app bundle with --deep and entitlements
+  // Step 3: Sign all Frameworks with --deep and runtime
+  const frameworks = collectBundles(frameworksPath, '.framework');
+  for (const fw of frameworks) {
+    doSign(fw, { deep: true, runtime: true });
+  }
+  if (frameworks.length > 0) {
+    console.log(`[afterSign]   Signed ${frameworks.length} frameworks (with --deep)`);
+  }
+
+  // Step 4: Sign all Helper apps with --deep
+  const helperApps = collectBundles(frameworksPath, '.app');
+  for (const helper of helperApps) {
+    doSign(helper, { deep: true });
+  }
+  if (helperApps.length > 0) {
+    console.log(`[afterSign]   Signed ${helperApps.length} helper apps (with --deep)`);
+  }
+
+  // Step 5: Sign the main app bundle with entitlements
   const entitlements = context.packager.config.mac?.entitlements || 'build/entitlements.mac.plist';
   console.log(`[afterSign]   Signing main app bundle with entitlements: ${entitlements}`);
-  doSign(appPath, { runtime: true, entitlements, deep: true });
+  doSign(appPath, { runtime: true, entitlements });
 
   console.log(`[afterSign] ${useDeveloperID ? 'Developer ID' : 'Ad-hoc'} signing complete — ${signed} components signed`);
 
@@ -194,6 +220,8 @@ module.exports = async function afterSign(context) {
     });
     console.log('[afterSign] Signature verification passed (--deep --strict)');
   } catch (err) {
-    console.error('[afterSign] WARNING: Signature verification FAILED:', err.stderr?.toString() || err.message);
+    const errorMsg = `[afterSign] Signature verification FAILED: ${err.stderr?.toString() || err.message}`;
+    console.error(errorMsg);
+    throw new Error(errorMsg);
   }
 };

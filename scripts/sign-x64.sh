@@ -16,6 +16,39 @@ if [ -z "$IDENTITY" ]; then
   exit 1
 fi
 
+# 定义带重试机制的签名函数
+safe_codesign() {
+  local max_retries=3
+  local count=0
+  
+  while [ $count -le $max_retries ]; do
+    # 捕获 stdout 和 stderr 以便检查错误类型
+    local output
+    output=$(codesign "$@" 2>&1)
+    local exit_code=$?
+    
+    # 打印输出以便用户查看
+    echo "$output"
+    
+    if [ $exit_code -eq 0 ]; then
+      return 0
+    fi
+    
+    # 检查是否是由于时间戳服务不可用导致的错误
+    if [[ "$output" == *"timestamp"* || "$output" == *"service is not available"* || "$output" == *"timed out"* ]]; then
+      if [ $count -lt $max_retries ]; then
+        count=$((count + 1))
+        echo "[safe_codesign] Timestamp service error, retrying ($count/$max_retries)..."
+        sleep 2
+        continue
+      fi
+    fi
+    
+    # 其他错误或重试耗尽，返回原始退出码
+    return $exit_code
+  done
+}
+
 echo "Using signing identity: $IDENTITY"
 
 APP="${1:-release/mac/Yi-One.app}"
@@ -29,33 +62,33 @@ echo "Signing $APP..."
 
 # 1. 签名所有 .dylib
 find "$APP" -name "*.dylib" | while read f; do
-  codesign --force --sign "$IDENTITY" --timestamp "$f"
+  safe_codesign --force --sign "$IDENTITY" --timestamp "$f"
 done
 
 # 2. 签名所有 .node
 find "$APP" -name "*.node" | while read f; do
-  codesign --force --sign "$IDENTITY" --timestamp "$f"
+  safe_codesign --force --sign "$IDENTITY" --timestamp "$f"
 done
 
 # 3. 签名 ShipIt（需要 hardened runtime）
-codesign --force --sign "$IDENTITY" --timestamp \
+safe_codesign --force --sign "$IDENTITY" --timestamp \
   --options runtime \
   "$APP/Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt"
 
-# 4. 签名所有 Framework（带 hardened runtime）
+# 4. 签名所有 Framework（需要 --deep 以包含内部组件，带 hardened runtime）
 for fw in "$APP/Contents/Frameworks/"*.framework; do
-  codesign --force --sign "$IDENTITY" --timestamp \
+  safe_codesign --force --deep --sign "$IDENTITY" --timestamp \
     --options runtime \
     "$fw"
 done
 
-# 5. 签名所有 Helper
+# 5. 签名所有 Helper（需要 --deep）
 for helper in "$APP/Contents/Frameworks/"*.app; do
-  codesign --force --sign "$IDENTITY" --timestamp "$helper"
+  safe_codesign --force --deep --sign "$IDENTITY" --timestamp "$helper"
 done
 
-# 6. 最后签名主应用（带 hardened runtime）
-codesign --force --deep --sign "$IDENTITY" --timestamp \
+# 6. 最后签名主应用（遵循 Apple 建议，不使用 --deep）
+safe_codesign --force --sign "$IDENTITY" --timestamp \
   --options runtime \
   --entitlements build/entitlements.mac.plist \
   "$APP"
