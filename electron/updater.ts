@@ -164,7 +164,7 @@ export async function handleDownloadUpdate(): Promise<unknown> {
 }
 
 export async function handleQuitAndInstall(): Promise<void> {
-  autoUpdater.quitAndInstall();
+  autoUpdater.quitAndInstall(true, true);
 }
 
 export function getUpdaterStatus(): UpdateStatusEvent {
