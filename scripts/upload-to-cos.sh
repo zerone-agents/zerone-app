@@ -117,24 +117,6 @@ upload_files() {
 
   log_info "Found $total_files files to upload"
 
-  # Upload latest-mac.yml
-  if [ -f "$release_dir/latest-mac.yml" ]; then
-    log_info "Uploading: latest-mac.yml"
-    coscli cp "$release_dir/latest-mac.yml" "cos://$bucket/$cos_path/"
-    log_info "Creating latest copy: latest-mac.yml"
-    coscli cp "cos://$bucket/$cos_path/latest-mac.yml" "cos://$bucket/apps/latest-mac.yml"
-    ((++uploaded_files))
-  fi
-
-  # Upload latest.yml
-  if [ -f "$release_dir/latest.yml" ]; then
-    log_info "Uploading: latest.yml"
-    coscli cp "$release_dir/latest.yml" "cos://$bucket/$cos_path/"
-    log_info "Creating latest copy: latest.yml"
-    coscli cp "cos://$bucket/$cos_path/latest.yml" "cos://$bucket/apps/latest.yml"
-    ((++uploaded_files))
-  fi
-
   # Upload DMG files (macOS)
   for file in $release_dir/*.dmg; do
     if [ -f "$file" ]; then
@@ -222,6 +204,24 @@ upload_files() {
       ((++uploaded_files))
     fi
   done
+
+  # Upload latest-mac.yml
+  if [ -f "$release_dir/latest-mac.yml" ]; then
+    log_info "Uploading: latest-mac.yml"
+    coscli cp "$release_dir/latest-mac.yml" "cos://$bucket/$cos_path/"
+    log_info "Creating latest copy: latest-mac.yml"
+    coscli cp "cos://$bucket/$cos_path/latest-mac.yml" "cos://$bucket/apps/latest-mac.yml"
+    ((++uploaded_files))
+  fi
+
+  # Upload latest.yml
+  if [ -f "$release_dir/latest.yml" ]; then
+    log_info "Uploading: latest.yml"
+    coscli cp "$release_dir/latest.yml" "cos://$bucket/$cos_path/"
+    log_info "Creating latest copy: latest.yml"
+    coscli cp "cos://$bucket/$cos_path/latest.yml" "cos://$bucket/apps/latest.yml"
+    ((++uploaded_files))
+  fi
 
   log_info "Uploaded $uploaded_files/$total_files files"
 
