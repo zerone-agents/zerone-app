@@ -11,6 +11,7 @@ import {
   Gear,
   WifiHigh,
   Terminal,
+  Wrench,
   UserCircle,
   SignOut,
   ArrowSquareOut,
@@ -46,6 +47,7 @@ const navItems = [
   { href: "/cli-tools", label: "CLI Tools", icon: Terminal },
   { href: "/gallery", label: "Gallery", icon: Image },
   { href: "/bridge", label: "Bridge", icon: WifiHigh },
+  { href: "/tools", label: "Tools", icon: Wrench },
 ] as const;
 
 export function NavRail({ onToggleChatList, skipPermissionsActive }: NavRailProps) {
@@ -82,6 +84,7 @@ export function NavRail({ onToggleChatList, skipPermissionsActive }: NavRailProp
     'Gallery': 'gallery.title',
     'Bridge': 'nav.bridge',
     'CLI Tools': 'nav.cliTools',
+    'Tools': 'nav.tools',
   };
   const isChatRoute = pathname === "/chat" || pathname.startsWith("/chat/");
   const isSettingsActive = pathname === "/settings" || pathname.startsWith("/settings/");

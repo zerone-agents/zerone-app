@@ -10,11 +10,9 @@ import {
   Conversation,
   ConversationContent,
   ConversationScrollButton,
-  ConversationEmptyState,
 } from '@/components/ai-elements/conversation';
 import { MessageItem } from './MessageItem';
 import { StreamingMessage } from './StreamingMessage';
-import { YiOneLogo } from './YiOneLogo';
 
 /**
  * Scrolls to bottom when streaming starts or new messages are appended.
@@ -214,12 +212,11 @@ export function MessageList({
 
   if (messages.length === 0 && !isStreaming) {
     return (
-      <div className="flex flex-1 items-center justify-center">
-        <ConversationEmptyState
-          title="Claude Chat"
-          description={t('messageList.emptyDescription')}
-          icon={<YiOneLogo className="h-16 w-16" />}
-        />
+      <div className="flex flex-1 flex-col items-center justify-center p-8">
+        {/* lint-allow-raw-color: static brand logo */}
+        <img src="/yi-one.png" alt="Yi-One" className="h-16 w-16" />
+        <h1 className="mt-4 text-lg font-semibold">{t('chat.empty.welcome')}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">{t('chat.empty.subtitle')}</p>
       </div>
     );
   }
