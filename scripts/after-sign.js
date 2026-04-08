@@ -187,7 +187,19 @@ module.exports = async function afterSign(context) {
     doSign(shipItPath, { runtime: true });
   }
 
-  // Step 3: Sign all Frameworks with --deep and runtime
+  // Step 4: Sign all dylibs inside Electron Framework (deep signing misses these)
+  const electronFrameworkLibs = path.join(frameworksPath, 'Electron Framework.framework', 'Versions', 'A', 'Libraries');
+  if (fs.existsSync(electronFrameworkLibs)) {
+    const dylibs = collectFiles(electronFrameworkLibs, ['.dylib']);
+    for (const dylib of dylibs) {
+      doSign(dylib, { runtime: true });
+    }
+    if (dylibs.length > 0) {
+      console.log(`[afterSign]   Signed ${dylibs.length} dylibs in Electron Framework/Libraries`);
+    }
+  }
+
+  // Step 5: Sign all Frameworks with --deep and runtime
   const frameworks = collectBundles(frameworksPath, '.framework');
   for (const fw of frameworks) {
     doSign(fw, { deep: true, runtime: true });
@@ -196,16 +208,17 @@ module.exports = async function afterSign(context) {
     console.log(`[afterSign]   Signed ${frameworks.length} frameworks (with --deep)`);
   }
 
-  // Step 4: Sign all Helper apps with --deep
+  // Step 6: Sign all Helper apps with runtime and inherit entitlements
   const helperApps = collectBundles(frameworksPath, '.app');
+  const inheritEntitlements = context.packager.config.mac?.entitlementsInherit || 'build/entitlements.mac.inherit.plist';
   for (const helper of helperApps) {
-    doSign(helper, { deep: true });
+    doSign(helper, { deep: true, runtime: true, entitlements: inheritEntitlements });
   }
   if (helperApps.length > 0) {
-    console.log(`[afterSign]   Signed ${helperApps.length} helper apps (with --deep)`);
+    console.log(`[afterSign]   Signed ${helperApps.length} helper apps (with runtime + inherit entitlements)`);
   }
 
-  // Step 5: Sign the main app bundle with entitlements
+  // Step 7: Sign the main app bundle with entitlements
   const entitlements = context.packager.config.mac?.entitlements || 'build/entitlements.mac.plist';
   console.log(`[afterSign]   Signing main app bundle with entitlements: ${entitlements}`);
   doSign(appPath, { runtime: true, entitlements });

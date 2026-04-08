@@ -51,6 +51,39 @@ check_release_dir() {
   log_info "Release directory: $RELEASE_DIR"
 }
 
+# Verify macOS DMG files are notarized
+check_mac_notarization() {
+  if [[ "$(uname -s)" != "Darwin" ]]; then
+    log_info "Skipping macOS notarization check (not on macOS)"
+    return
+  fi
+
+  local has_unnotarized=0
+
+  for file in "$RELEASE_DIR"/*.dmg; do
+    if [ ! -f "$file" ]; then
+      continue
+    fi
+
+    local filename=$(basename "$file")
+    log_info "Checking notarization on $filename ..."
+
+    if xcrun stapler validate "$file" &>/dev/null; then
+      log_info "  ✓ Notarization valid"
+    else
+      log_error "  ✗ Not notarized or staple missing"
+      log_error "  The DMG at $file is not notarized."
+      log_error "  Please run './scripts/notarize.sh' first."
+      has_unnotarized=1
+    fi
+  done
+
+  if [ "$has_unnotarized" -ne 0 ]; then
+    log_error "Refusing to upload — macOS notarization check failed."
+    exit 1
+  fi
+}
+
 # Verify macOS .app bundles have hardened runtime enabled
 check_mac_signing() {
   # Skip on non-macOS platforms
@@ -269,6 +302,7 @@ main() {
   check_coscli
   check_release_dir
   check_mac_signing
+  check_mac_notarization
   upload_files
 }
 

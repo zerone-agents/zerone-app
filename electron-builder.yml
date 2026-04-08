@@ -69,6 +69,7 @@ extraResources:
     filter: ["icon.*"]
 afterPack: scripts/after-pack.js
 afterSign: scripts/after-sign.js
+afterAllArtifactBuild: scripts/sign-dmg.js
 asarUnpack:
   - "**/*.node"
   - "**/better-sqlite3/**"
