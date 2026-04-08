@@ -16,7 +16,7 @@ import type {
 import type { ClaudeStreamOptions, SSEEvent, TokenUsage, MCPServerConfig, PermissionRequestEvent, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { registerPendingPermission } from './permission-registry';
-import { registerConversation, unregisterConversation } from './conversation-registry';
+import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { captureCapabilities, isCacheFresh, setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId, createPermissionRequest } from './db';
 import { resolveForClaudeCode, toClaudeCodeEnv } from './provider-resolver';
@@ -1077,6 +1077,40 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         controller.enqueue(formatSSE({ type: 'done', data: '' }));
         controller.close();
       } catch (error) {
+        // Gracefully handle user-initiated abort (stop button) — do not classify
+        // as an error. The SDK async iterator throws when the AbortController
+        // signal fires, but this is expected behavior, not a provider/process crash.
+        if (error instanceof DOMException && error.name === 'AbortError') {
+          console.info('[claude-client] Stream aborted by client (stop button)');
+          controller.enqueue(formatSSE({ type: 'done', data: '' }));
+          controller.close();
+          return;
+        }
+        // Also check for Node.js-style abort errors that may not be DOMException
+        const isAbort = abortController?.signal.aborted ||
+          (error instanceof Error && (
+            error.message === 'The operation was aborted' ||
+            error.message === 'aborted' ||
+            error.name === 'AbortError'
+          ));
+        if (isAbort) {
+          console.info('[claude-client] Stream aborted (detected via signal or message)');
+          controller.enqueue(formatSSE({ type: 'done', data: '' }));
+          controller.close();
+          return;
+        }
+        // Check if the session was explicitly interrupted via the interrupt API.
+        // When the user clicks Stop, the frontend calls /api/chat/interrupt which
+        // marks the session. The SDK process may then exit with code 1, which
+        // looks like a PROCESS_CRASH but is actually a graceful user-initiated stop.
+        if (sessionId && wasSessionInterrupted(sessionId)) {
+          clearSessionInterrupted(sessionId);
+          console.info('[claude-client] Stream interrupted via interrupt API (stop button)');
+          controller.enqueue(formatSSE({ type: 'done', data: '' }));
+          controller.close();
+          return;
+        }
+
         const rawMessage = error instanceof Error ? error.message : 'Unknown error';
         // Log full error details for debugging (visible in terminal / dev tools)
         const stderrContent = error instanceof Error ? (error as { stderr?: string }).stderr : undefined;

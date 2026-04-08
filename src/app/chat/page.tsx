@@ -310,6 +310,7 @@ export default function NewChatPage() {
       abortControllerRef.current = controller;
 
       let sessionId = '';
+      let accumulated = '';
 
       try {
         // Create a new session with working directory + model/provider
@@ -397,7 +398,7 @@ export default function NewChatPage() {
         if (!reader) throw new Error('No response stream');
 
         const decoder = new TextDecoder();
-        let accumulated = '';
+        accumulated = '';
         let tokenUsage: TokenUsage | null = null;
         let buffer = '';
 
@@ -546,7 +547,19 @@ export default function NewChatPage() {
         router.push(`/chat/${session.id}`);
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') {
-          // User stopped - navigate to session if we have one
+          // User stopped - save partial content as assistant message, then navigate
+          const partial = accumulated.trim();
+          if (sessionId && partial) {
+            const assistantMessage: Message = {
+              id: 'temp-assistant-' + Date.now(),
+              session_id: sessionId,
+              role: 'assistant',
+              content: partial + '\n\n*(generation stopped)*',
+              created_at: new Date().toISOString(),
+              token_usage: null,
+            };
+            setMessages((prev) => [...prev, assistantMessage]);
+          }
           if (sessionId) {
             router.push(`/chat/${sessionId}`);
           }

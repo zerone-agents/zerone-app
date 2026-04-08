@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getConversation } from '@/lib/conversation-registry';
+import { getConversation, markSessionInterrupted } from '@/lib/conversation-registry';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,6 +17,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ interrupted: false });
     }
 
+    markSessionInterrupted(sessionId);
     await conversation.interrupt();
 
     return NextResponse.json({ interrupted: true });
