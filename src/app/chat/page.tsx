@@ -15,6 +15,7 @@ import { FolderPicker } from '@/components/chat/FolderPicker';
 import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
+import { useProviderVersion } from '@/hooks/useProviderContext';
 async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
   const fallback = {
     model: localStorage.getItem('yione:last-model') || '',
@@ -85,6 +86,7 @@ export default function NewChatPage() {
   const { setPendingApprovalSessionId } = usePanel();
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
+  const providerVersion = useProviderVersion();
   const [messages, setMessages] = useState<Message[]>([]);
   const [streamingContent, setStreamingContent] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
@@ -237,35 +239,29 @@ export default function NewChatPage() {
 
   // Check provider availability — only 'completed' counts, 'skipped' means user deferred but has no real credentials
   useEffect(() => {
-    const checkProvider = () => {
-      // Lock sending while we re-resolve the model/provider
-      setModelReady(false);
-      fetch('/api/setup')
-        .then(r => r.ok ? r.json() : null)
-        .then(data => {
-          if (data) {
-            setHasProvider(data.provider === 'completed');
-          }
-        })
-        .catch(() => {});
+    // Lock sending while we re-resolve the model/provider
+    setModelReady(false);
+    fetch('/api/setup')
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data) {
+          setHasProvider(data.provider === 'completed');
+        }
+      })
+      .catch(() => {});
 
-      resolveDefaultModel().then(({ model, provider_id }) => {
-        setCurrentModel(model);
-        setCurrentProviderId(provider_id);
-        setModelReady(true);
-      }).catch(() => {
-        const savedProviderId = localStorage.getItem('yione:last-provider-id');
-        if (savedProviderId !== null) setCurrentProviderId(savedProviderId);
-        const savedModel = localStorage.getItem('yione:last-model');
-        if (savedModel) setCurrentModel(savedModel);
-        setModelReady(true);
-      });
-    };
-    checkProvider();
-
-    window.addEventListener('provider-changed', checkProvider);
-    return () => window.removeEventListener('provider-changed', checkProvider);
-  }, []);
+    resolveDefaultModel().then(({ model, provider_id }) => {
+      setCurrentModel(model);
+      setCurrentProviderId(provider_id);
+      setModelReady(true);
+    }).catch(() => {
+      const savedProviderId = localStorage.getItem('yione:last-provider-id');
+      if (savedProviderId !== null) setCurrentProviderId(savedProviderId);
+      const savedModel = localStorage.getItem('yione:last-model');
+      if (savedModel) setCurrentModel(savedModel);
+      setModelReady(true);
+    });
+  }, [providerVersion]);
 
   const handleSelectFolder = useCallback(async () => {
     if (isElectron) {

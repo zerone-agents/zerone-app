@@ -10,6 +10,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useTranslation } from "@/hooks/useTranslation";
+import { useProviderMutations } from "@/hooks/useProviderMutations";
+import { useProviderRefresh } from "@/hooks/useProviderContext";
 import type { TranslationKey } from "@/i18n";
 import type { ProviderOptions } from "@/types";
 
@@ -25,6 +27,8 @@ interface ProviderOptionsSectionProps {
  */
 export function ProviderOptionsSection({ providerId, showThinkingOptions = false }: ProviderOptionsSectionProps) {
   const { t } = useTranslation();
+  const triggerRefresh = useProviderRefresh();
+  const { updateOptions } = useProviderMutations(triggerRefresh);
   const [options, setOptions] = useState<ProviderOptions>({
     thinking_mode: 'adaptive',
     context_1m: false,
@@ -47,11 +51,7 @@ export function ProviderOptionsSection({ providerId, showThinkingOptions = false
     const updated = { ...options, [key]: value };
     setOptions(updated);
     try {
-      await fetch('/api/providers/options', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ providerId, options: { [key]: value } }),
-      });
+      await updateOptions(providerId, { [key]: value });
     } catch { /* ignore */ }
   };
 

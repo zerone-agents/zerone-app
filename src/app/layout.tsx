@@ -6,6 +6,7 @@ import { I18nProvider } from "@/components/layout/I18nProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { DependencyGuard } from "@/components/layout/DependencyGuard";
 import { AuthGuard } from "@/components/layout/AuthGuard";
+import { ProviderProvider } from "@/hooks/useProviderContext";
 import { getAllThemeFamilies, getThemeFamilyMetas } from "@/lib/theme/loader";
 import { renderThemeFamilyCSS } from "@/lib/theme/render-css";
 
@@ -52,11 +53,13 @@ export default function RootLayout({
         <ThemeProvider>
           <ThemeFamilyProvider families={familiesMeta}>
 <I18nProvider>
-              <AuthGuard>
-                <DependencyGuard>
-                  <AppShell>{children}</AppShell>
-                </DependencyGuard>
-              </AuthGuard>
+              <ProviderProvider>
+                <AuthGuard>
+                  <DependencyGuard>
+                    <AppShell>{children}</AppShell>
+                  </DependencyGuard>
+                </AuthGuard>
+              </ProviderProvider>
             </I18nProvider>
           </ThemeFamilyProvider>
         </ThemeProvider>

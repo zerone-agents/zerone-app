@@ -25,6 +25,7 @@ import {
   type VendorPreset,
 } from "@/lib/provider-catalog";
 import { useProviderMutations } from "@/hooks/useProviderMutations";
+import { useProviderRefresh, useProviderVersion } from "@/hooks/useProviderContext";
 import type { ApiProvider, ProviderModelGroup } from "@/types";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
@@ -61,6 +62,8 @@ export function ProviderManager() {
   const [envDetected, setEnvDetected] = useState<Record<string, string>>({});
   const { t } = useTranslation();
   const isZh = t('nav.chats') === '对话';
+  const triggerRefresh = useProviderRefresh();
+  const providerVersion = useProviderVersion();
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingProvider, setEditingProvider] = useState<ApiProvider | null>(null);
@@ -112,12 +115,13 @@ export function ProviderManager() {
   const mutations = useProviderMutations(() => {
     refreshProviders();
     refreshModels();
+    triggerRefresh();
   });
 
   useEffect(() => {
     refreshProviders();
     refreshModels();
-  }, [refreshProviders, refreshModels]);
+  }, [refreshProviders, refreshModels, providerVersion]);
 
   const handleEdit = (provider: ApiProvider) => {
     const matchedPreset = findPresetForLegacy(provider.base_url || undefined, provider.protocol);
