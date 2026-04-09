@@ -987,10 +987,11 @@ const zh: Record<TranslationKey, string> = {
   'messageInput.effort.max': '最大',
 
   // ── SDK Capabilities: Rewind ──────────────────────────────
-  'messageList.rewindToHere': '回滚到此处',
-  'messageList.rewindConfirm': '确认回滚',
-  'messageList.rewindCancel': '取消',
-  'messageList.rewindDone': '文件回滚成功',
+  'messageList.rollbackToHere': '回退到此处',
+  'messageList.rollbackPreview': '将删除此消息之后的 {count} 条消息',
+  'messageList.rollbackConfirm': '确认回退',
+  'messageList.rollbackCancel': '取消',
+  'messageList.rollbackDone': '回退完成',
 
   // ── SDK Capabilities: MCP Runtime ─────────────────────────
   'mcp.runtimeStatus': '运行状态',

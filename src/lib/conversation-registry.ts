@@ -22,11 +22,32 @@ export function registerConversation(sessionId: string, conversation: Query): vo
 }
 
 export function unregisterConversation(sessionId: string): void {
-  getMap().delete(sessionId);
+  const map = getMap();
+  const conversation = map.get(sessionId);
+  if (conversation) {
+    try {
+      conversation.close();
+    } catch {
+      // best effort
+    }
+    map.delete(sessionId);
+  }
 }
 
 export function getConversation(sessionId: string): Query | undefined {
   return getMap().get(sessionId);
+}
+
+export function closeAllConversations(): void {
+  const map = getMap();
+  for (const [, conversation] of map) {
+    try {
+      conversation.close();
+    } catch {
+      // best effort
+    }
+  }
+  map.clear();
 }
 
 export function markSessionInterrupted(sessionId: string): void {

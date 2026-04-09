@@ -79,7 +79,12 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         if (cancelled) return;
         if (!res.ok) {
           if (res.status === 404) {
-            setError('Session not found');
+            const sessionRes = await fetch(`/api/chat/sessions/${id}`);
+            if (cancelled) return;
+            if (!sessionRes.ok) {
+              setError('Session not found');
+              return;
+            }
             return;
           }
           throw new Error('Failed to load messages');

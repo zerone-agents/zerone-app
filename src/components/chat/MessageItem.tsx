@@ -9,7 +9,7 @@ import {
 } from '@/components/ai-elements/message';
 import { ToolActionsGroup } from '@/components/ai-elements/tool-actions-group';
 import { Button } from "@/components/ui/button";
-import { Copy, Check, CaretDown, CaretUp } from "@/components/ui/icon";
+import { Copy, Check, CaretDown, CaretUp, Rewind, SpinnerGap } from "@/components/ui/icon";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
 import { ImageGenConfirmation } from './ImageGenConfirmation';
 import { ImageGenCard } from './ImageGenCard';
@@ -17,6 +17,8 @@ import { BatchPlanInlinePreview } from './batch-image-gen/BatchPlanInlinePreview
 import { WidgetRenderer } from './WidgetRenderer';
 import { buildReferenceImages } from '@/lib/image-ref-store';
 import { parseDBDate } from '@/lib/utils';
+import { useTranslation } from '@/hooks/useTranslation';
+import type { TranslationKey } from '@/i18n';
 import {
   parseImageGenRequest,
   parseImageGenResult,
@@ -30,6 +32,8 @@ import {
 interface MessageItemProps {
   message: Message;
   sessionId?: string;
+  onRollback?: (keepUpToRowid: number, promptToRestore?: string | null) => void;
+  canRollback?: boolean;
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -61,6 +65,115 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+interface RollbackPreview {
+  deletedCount: number;
+}
+
+function RollbackButton({
+  sessionId,
+  rowid,
+  onRollback,
+}: {
+  sessionId: string;
+  rowid: number;
+  onRollback: (keepUpToRowid: number, promptToRestore?: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<'idle' | 'preview' | 'loading' | 'done'>('idle');
+  const [preview, setPreview] = useState<RollbackPreview | null>(null);
+
+  const handleDryRun = useCallback(async () => {
+    setState('loading');
+    try {
+      const res = await fetch('/api/chat/rollback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, rowid, dryRun: true }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setPreview(data);
+        setState('preview');
+      } else {
+        setState('idle');
+      }
+    } catch {
+      setState('idle');
+    }
+  }, [sessionId, rowid]);
+
+  const handleRollback = useCallback(async () => {
+    setState('loading');
+    try {
+      const res = await fetch('/api/chat/rollback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, rowid }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setState('done');
+        onRollback(rowid, data.promptToRestore);
+        setTimeout(() => setState('idle'), 3000);
+      } else {
+        setState('idle');
+      }
+    } catch {
+      setState('idle');
+    }
+  }, [sessionId, rowid, onRollback]);
+
+  if (state === 'done') {
+    return (
+      <span className="text-xs text-status-success-foreground">
+        {t('messageList.rollbackDone' as TranslationKey)}
+      </span>
+    );
+  }
+
+  if (state === 'preview' && preview) {
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <span className="text-xs text-muted-foreground">
+          {t('messageList.rollbackPreview' as TranslationKey, { count: preview.deletedCount })}
+        </span>
+        <Button
+          variant="link"
+          size="xs"
+          onClick={handleRollback}
+          className="text-xs text-primary h-auto p-0"
+        >
+          {t('messageList.rollbackConfirm' as TranslationKey)}
+        </Button>
+        <Button
+          variant="link"
+          size="xs"
+          onClick={() => setState('idle')}
+          className="text-xs text-muted-foreground h-auto p-0"
+        >
+          {t('messageList.rollbackCancel' as TranslationKey)}
+        </Button>
+      </span>
+    );
+  }
+
+  return (
+    <Button
+      variant="ghost"
+      onClick={handleDryRun}
+      disabled={state === 'loading'}
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto"
+      title={t('messageList.rollbackToHere' as TranslationKey)}
+    >
+      {state === 'loading' ? (
+        <SpinnerGap size={12} className="animate-spin" />
+      ) : (
+        <Rewind size={12} />
+      )}
+    </Button>
+  );
+}
+
 function TokenUsageDisplay({ usage }: { usage: TokenUsage }) {
   const totalTokens = usage.input_tokens + usage.output_tokens;
   const costStr = usage.cost_usd !== undefined && usage.cost_usd !== null
@@ -81,7 +194,7 @@ function TokenUsageDisplay({ usage }: { usage: TokenUsage }) {
 
 const COLLAPSE_HEIGHT = 300;
 
-export const MessageItem = memo(function MessageItem({ message, sessionId }: MessageItemProps) {
+export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback }: MessageItemProps) {
   const isUser = message.role === 'user';
 
   const [isExpanded, setIsExpanded] = useState(false);
@@ -190,6 +303,13 @@ export const MessageItem = memo(function MessageItem({ message, sessionId }: Mes
       <div className={`flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isUser ? 'justify-end' : ''}`}>
         {!isUser && <span className="text-xs text-muted-foreground/50">{timestamp}</span>}
         {!isUser && tokenUsage && <TokenUsageDisplay usage={tokenUsage} />}
+        {isUser && canRollback && sessionId && onRollback && message._rowid && (
+          <RollbackButton
+            sessionId={sessionId}
+            rowid={message._rowid}
+            onRollback={onRollback}
+          />
+        )}
         {displayText && <CopyButton text={displayText} />}
       </div>
     </AIMessage>

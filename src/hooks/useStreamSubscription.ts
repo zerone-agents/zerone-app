@@ -81,23 +81,32 @@ export function useStreamSubscription({
         setStreamingSessionId('');
         setPendingApprovalSessionId('');
 
-        // Append the final assistant message to the messages list
-        const finalContent = event.snapshot.finalMessageContent;
-        if (finalContent) {
-          const assistantMessage: Message = {
-            id: 'temp-assistant-' + Date.now(),
-            session_id: sessionId,
-            role: 'assistant',
-            content: finalContent,
-            created_at: new Date().toISOString(),
-            token_usage: event.snapshot.tokenUsage ? JSON.stringify(event.snapshot.tokenUsage) : null,
-          };
-          // Transfer pending reference images to this message ID
-          transferPendingToMessage(assistantMessage.id);
-          setMessages((prev) => [...prev, assistantMessage]);
-        }
+        // Re-fetch messages from DB to pick up updated fields
+        // (e.g. sdk_checkpoint_uuid written during streaming).
+        fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`)
+          .then(res => res.ok ? res.json() : null)
+          .then(data => {
+            if (data?.messages) {
+              setMessages(data.messages);
+            }
+          })
+          .catch(() => {
+            // Fallback: append locally if DB fetch fails
+            const finalContent = event.snapshot.finalMessageContent;
+            if (finalContent) {
+              const assistantMessage: Message = {
+                id: 'temp-assistant-' + Date.now(),
+                session_id: sessionId,
+                role: 'assistant',
+                content: finalContent,
+                created_at: new Date().toISOString(),
+                token_usage: event.snapshot.tokenUsage ? JSON.stringify(event.snapshot.tokenUsage) : null,
+              };
+              transferPendingToMessage(assistantMessage.id);
+              setMessages((prev) => [...prev, assistantMessage]);
+            }
+          });
 
-        // Clear the snapshot from the manager since we've consumed it
         clearSnapshot(sessionId);
       }
     });

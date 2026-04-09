@@ -23,7 +23,6 @@ import {
   startStream,
   stopStream,
   getSnapshot,
-  getRewindPoints,
   respondToPermission,
 } from '@/lib/stream-session-manager';
 
@@ -97,7 +96,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   const statusText = streamSnapshot?.statusText;
   const pendingPermission = streamSnapshot?.pendingPermission ?? null;
   const permissionResolved = streamSnapshot?.permissionResolved ?? null;
-  const rewindPoints = getRewindPoints(sessionId);
 
   // Pending image generation notices
   const pendingImageNoticesRef = useRef<string[]>([]);
@@ -258,6 +256,31 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   const stopStreaming = useCallback(() => { stopStream(sessionId); }, [sessionId]);
 
+  const handleRollback = useCallback((keepUpToRowid: number, promptToRestore?: string | null) => {
+    if (isStreaming) {
+      stopStream(sessionId);
+    }
+    setMessages(prev => {
+      const idx = prev.findIndex(m => (m as Message & { _rowid?: number })._rowid === keepUpToRowid);
+      if (idx >= 0) {
+        return prev.slice(0, idx + 1);
+      }
+      return prev;
+    });
+    fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`)
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (data?.messages) {
+          setMessages(data.messages);
+        }
+      })
+      .catch(() => {});
+    window.dispatchEvent(new CustomEvent('session-updated'));
+    if (promptToRestore) {
+      window.dispatchEvent(new CustomEvent('restore-input', { detail: promptToRestore }));
+    }
+  }, [sessionId, isStreaming]);
+
   const handlePermissionResponse = useCallback(
     async (decision: 'allow' | 'allow_session' | 'deny', updatedInput?: Record<string, unknown>, denyMessage?: string) => {
       setPendingApprovalSessionId('');
@@ -413,8 +436,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         hasMore={hasMore}
         loadingMore={loadingMore}
         onLoadMore={loadEarlierMessages}
-        rewindPoints={rewindPoints}
         sessionId={sessionId}
+        onRollback={handleRollback}
       />
       {/* Permission prompt */}
       <PermissionPrompt

@@ -18,7 +18,7 @@ import { isImageFile } from '@/types';
 import { registerPendingPermission } from './permission-registry';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { captureCapabilities, isCacheFresh, setCachedPlugins } from './agent-sdk-capabilities';
-import { getSetting, updateSdkSessionId, createPermissionRequest } from './db';
+  import { getSetting, updateSdkSessionId, createPermissionRequest } from './db';
 import { resolveForClaudeCode, toClaudeCodeEnv } from './provider-resolver';
 import { findClaudeBinary, findGitBash, getExpandedPath, invalidateClaudePathCache } from './platform';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
@@ -380,7 +380,6 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
     agents,
     agent,
     enableFileCheckpointing,
-    autoTrigger,
     context1m,
     generativeUI,
   } = options;
@@ -830,7 +829,6 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         let capturePending = !isCacheFresh(capProviderId);
 
         let tokenUsage: TokenUsage | null = null;
-        // Track pending TodoWrite tool_use_ids so we can sync after successful execution
         const pendingTodoWrites = new Map<string, Array<{ content: string; status: string; activeForm?: string }>>();
         for await (const message of conversation) {
           if (abortController?.signal.aborted) {
@@ -925,19 +923,6 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
                 }
               }
 
-              // Emit rewind_point for file checkpointing — only for prompt-level
-              // user messages (parent_tool_use_id === null), and skip auto-trigger
-              // turns which are invisible to the user (onboarding/check-in).
-              if (
-                userMsg.parent_tool_use_id === null &&
-                !autoTrigger &&
-                userMsg.uuid
-              ) {
-                controller.enqueue(formatSSE({
-                  type: 'rewind_point',
-                  data: JSON.stringify({ userMessageId: userMsg.uuid }),
-                }));
-              }
               break;
             }
 

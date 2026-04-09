@@ -637,6 +637,7 @@ export default function NewChatPage() {
           toolResults={toolResults}
           streamingToolOutput={streamingToolOutput}
           statusText={statusText}
+          onRollback={() => {}}
         />
       )}
       {errorBanner && (

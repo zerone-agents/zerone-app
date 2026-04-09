@@ -180,6 +180,8 @@ export interface Message {
   content: string; // JSON string of MessageContentBlock[] for structured content
   created_at: string;
   token_usage: string | null; // JSON string of TokenUsage
+  sdk_checkpoint_uuid?: string | null; // Claude SDK checkpoint UUID for file rollback
+  _rowid?: number; // SQLite rowid, used for cursor pagination
 }
 
 // Structured message content blocks (stored as JSON in messages.content)
@@ -468,7 +470,6 @@ export type SSEEventType =
   | 'mode_changed'       // SDK permission mode changed (e.g. plan → code)
   | 'task_update'        // SDK TodoWrite task sync
   | 'keep_alive'         // SDK keep-alive heartbeat (resets idle timer)
-  | 'rewind_point'       // SDK user message with rewind checkpoint
   | 'done';              // stream complete
 
 export interface SSEEvent {
@@ -982,6 +983,8 @@ export interface ClaudeStreamOptions {
   context1m?: boolean;
   /** Enable generative UI widget guidelines MCP server (default: true) */
   generativeUI?: boolean;
+  /** DB message ID of the current user message — used to persist SDK checkpoint UUID for rollback */
+  currentUserMessageId?: string;
 }
 
 // ==========================================

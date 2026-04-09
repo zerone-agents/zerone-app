@@ -210,6 +210,19 @@ export function MessageInput({
     return () => window.removeEventListener('insert-file-mention', handler);
   }, []);
 
+  // Listen for rollback: restore user message content into input
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const prompt = (e as CustomEvent<string>).detail;
+      if (prompt) {
+        setInputValue(prompt);
+        setTimeout(() => textareaRef.current?.focus(), 0);
+      }
+    };
+    window.addEventListener('restore-input', handler);
+    return () => window.removeEventListener('restore-input', handler);
+  }, []);
+
   const handleSubmit = useCallback(async (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string }> }, e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const content = msg.text.trim();
