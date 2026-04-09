@@ -12,9 +12,8 @@ import {
   type AuthStyle,
   type CatalogModel,
   inferProtocolFromLegacy,
-  inferAuthStyleFromLegacy,
   getDefaultModelsForProvider,
-  findPresetForLegacy,
+  getPreset,
   VENDOR_PRESETS,
 } from './provider-catalog';
 import {
@@ -286,7 +285,7 @@ export function toAiSdkConfig(
       return { sdkType: 'anthropic', apiKey: envApiKey || undefined, authToken: undefined, baseUrl: undefined, modelId, headers, processEnvInjections };
     }
 
-case 'anthropic': {
+    case 'anthropic': {
       const auth = resolveAnthropicAuth();
       const rawBaseUrl = (provider?.base_url ?? undefined) || process.env.ANTHROPIC_BASE_URL || getSetting('anthropic_base_url') || undefined;
       return {
@@ -451,12 +450,11 @@ function buildResolution(
 }
 
 function inferAuthStyleFromProvider(provider: ApiProvider): AuthStyle {
-  // Check preset match first — pass protocol to avoid cross-protocol fuzzy mismatches
-  const protocol = provider.protocol as Protocol;
-  const preset = findPresetForLegacy(provider.base_url ?? undefined, protocol);
-  if (preset) return preset.authStyle;
-
-  return inferAuthStyleFromLegacy(protocol);
+  if (provider.preset_key) {
+    const preset = getPreset(provider.preset_key);
+    if (preset) return preset.authStyle;
+  }
+  return 'api_key';
 }
 
 function safeParseJson(json: string | undefined | null): Record<string, string> {

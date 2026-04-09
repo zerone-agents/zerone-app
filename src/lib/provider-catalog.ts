@@ -360,10 +360,6 @@ export function inferProtocolFromLegacy(
 /**
  * Infer the default auth style for a protocol.
  */
-export function inferAuthStyleFromLegacy(protocol: Protocol): AuthStyle {
-  return 'api_key';
-}
-
 /**
  * Find a matching vendor preset for a provider.
  * Matches by base_url with protocol restriction for fuzzy matching.

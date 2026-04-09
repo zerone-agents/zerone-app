@@ -2,9 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   VENDOR_PRESETS,
+  getPreset,
   inferProtocolFromLegacy,
-  inferAuthStyleFromLegacy,
-  getDefaultModelsForProvider,
   findPresetForLegacy,
 } from '../../lib/provider-catalog';
 
@@ -96,13 +95,6 @@ describe('Provider Catalog', () => {
 
   });
 
-  describe('inferAuthStyleFromLegacy', () => {
-
-
-    it('anthropic → api_key', () => {
-      assert.equal(inferAuthStyleFromLegacy('anthropic'), 'api_key');
-    });
-  });
 
 
   describe('findPresetForLegacy', () => {
