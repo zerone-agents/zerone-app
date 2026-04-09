@@ -222,10 +222,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
       }));
     }
 
-    const catalogModels = getDefaultModelsForProvider(
-      provider.protocol,
-      provider.base_url || '',
-    );
+    const catalogModels = getDefaultModelsForProvider(provider.preset_key);
     const dbIds = new Set(models.map(m => m.value));
     for (const cm of catalogModels) {
       if (!dbIds.has(cm.modelId)) {

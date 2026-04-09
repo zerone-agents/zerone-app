@@ -392,44 +392,13 @@ export function findPresetForLegacy(baseUrl: string | undefined, protocol?: Prot
 }
 
 /**
- * Get the default models for a provider based on its catalog preset.
- * If the provider has a matching preset, returns the preset's defaultModels.
- * Otherwise returns the Anthropic default models.
+ * Get the default models for a provider based on its preset key.
+ * Returns empty array if no preset or preset has no default models.
  */
-export function getDefaultModelsForProvider(
-  protocol: Protocol,
-  baseUrl: string,
-): CatalogModel[] {
-  // Try to find a preset by exact base_url
-  const preset = VENDOR_PRESETS.find(p => p.baseUrl && p.baseUrl === baseUrl);
-  if (preset) {
-    // Preset matched — return its models even if empty (e.g. Volcengine
-    // requires users to specify their own model names, so defaultModels is []).
-    return preset.defaultModels;
-  }
-
-  // Fuzzy match: legacy providers may have old URLs (e.g. minimaxi.com/anthropic/v1
-  // before the /v1 suffix was removed). Match by domain substring against presets,
-  // but only when the protocol matches to avoid misclassifying custom OpenAI-compatible
-  // providers that share the same host (e.g. dashscope.aliyuncs.com/compatible-mode/v1).
-  if (baseUrl) {
-    const urlLower = baseUrl.toLowerCase();
-    const fuzzy = VENDOR_PRESETS.find(p => {
-      if (!p.baseUrl || p.protocol !== protocol) return false;
-      try {
-        const presetHost = new URL(p.baseUrl).hostname;
-        return urlLower.includes(presetHost);
-      } catch { return false; }
-    });
-    if (fuzzy) return fuzzy.defaultModels;
-  }
-
-  // Protocol-based defaults (only when no preset matched)
-  if (protocol === 'anthropic') {
-    return ANTHROPIC_DEFAULT_MODELS;
-  }
-
-  return [];
+export function getDefaultModelsForProvider(presetKey?: string | null): CatalogModel[] {
+  if (!presetKey) return [];
+  const preset = getPreset(presetKey);
+  return preset?.defaultModels ?? [];
 }
 
 export function getIconKeyForProvider(name: string, baseUrl?: string | null): string {

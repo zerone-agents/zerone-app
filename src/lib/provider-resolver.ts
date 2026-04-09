@@ -362,7 +362,7 @@ function buildResolution(
     const builtinPreset = VENDOR_PRESETS.find(p => p.builtin);
     availableModels = builtinPreset?.defaultModels ?? [];
   } else {
-    availableModels = getDefaultModelsForProvider(protocol, baseUrl || '');
+    availableModels = getDefaultModelsForProvider(provider.preset_key);
   }
   try {
     const dbModels = getModelsForProvider(provider.id);
