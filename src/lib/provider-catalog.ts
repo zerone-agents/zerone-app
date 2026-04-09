@@ -17,9 +17,7 @@
 export type Protocol =
   | 'claude-code'         // Claude Code SDK subprocess (credentials from env vars)
   | 'anthropic'           // Native Anthropic API (official + third-party compatible)
-  | 'bedrock'             // AWS Bedrock (env-based auth, CLAUDE_CODE_USE_BEDROCK)
-  | 'vertex'              // Google Vertex AI (env-based auth, CLAUDE_CODE_USE_VERTEX)
-  | 'google'              // Google Generative AI (Gemini text)
+  | 'openai'              // OpenAI-compatible API (future use)
   | 'gemini-image';       // Google Gemini image generation
 
 /**
@@ -28,7 +26,7 @@ export type Protocol =
 export type AuthStyle =
   | 'api_key'             // ANTHROPIC_API_KEY
   | 'auth_token'          // ANTHROPIC_AUTH_TOKEN
-  | 'env_only'            // No API key; auth via extra env (bedrock/vertex)
+  | 'env_only'            // No API key; auth via env vars (claude-code)
   | 'custom_header';      // API key in custom header (future)
 
 /**
@@ -363,48 +361,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     sdkProxyOnly: true,
   },
 
-  // ── AWS Bedrock ──
-  {
-    key: 'bedrock',
-    name: 'AWS Bedrock',
-    description: 'Amazon Bedrock — requires AWS credentials',
-    descriptionZh: 'Amazon Bedrock — 需要 AWS 凭证',
-    protocol: 'bedrock',
-    authStyle: 'env_only',
-    baseUrl: '',
-    defaultEnvOverrides: {
-      CLAUDE_CODE_USE_BEDROCK: '1',
-      AWS_REGION: 'us-east-1',
-      CLAUDE_CODE_SKIP_BEDROCK_AUTH: '1',
-    },
-    defaultModels: ANTHROPIC_DEFAULT_MODELS,
-    fields: [
-      { key: 'env_overrides', label: 'AWS Region', labelZh: 'AWS 区域', type: 'text', placeholder: 'us-east-1', placeholderZh: 'us-east-1' },
-    ],
-    iconKey: 'bedrock',
-  },
-
-  // ── Google Vertex AI ──
-  {
-    key: 'vertex',
-    name: 'Google Vertex',
-    description: 'Google Vertex AI — requires GCP credentials',
-    descriptionZh: 'Google Vertex AI — 需要 GCP 凭证',
-    protocol: 'vertex',
-    authStyle: 'env_only',
-    baseUrl: '',
-    defaultEnvOverrides: {
-      CLAUDE_CODE_USE_VERTEX: '1',
-      CLOUD_ML_REGION: 'us-east5',
-      CLAUDE_CODE_SKIP_VERTEX_AUTH: '1',
-    },
-    defaultModels: ANTHROPIC_DEFAULT_MODELS,
-    fields: [
-      { key: 'env_overrides', label: 'Cloud ML Region', labelZh: 'Cloud ML 区域', type: 'text', placeholder: 'us-east5', placeholderZh: 'us-east5' },
-    ],
-    iconKey: 'google',
-  },
-
   // ── Google Gemini (Image) ──
   {
     key: 'gemini-image',
@@ -449,8 +405,6 @@ export function inferProtocolFromLegacy(
   providerType: string,
 ): Protocol {
   if (providerType === 'anthropic') return 'anthropic';
-  if (providerType === 'bedrock') return 'bedrock';
-  if (providerType === 'vertex') return 'vertex';
   if (providerType === 'gemini-image') return 'gemini-image';
   return 'anthropic';
 }
@@ -459,21 +413,14 @@ export function inferProtocolFromLegacy(
  * Infer the default auth style for a protocol.
  */
 export function inferAuthStyleFromLegacy(protocol: Protocol): AuthStyle {
-  if (protocol === 'bedrock' || protocol === 'vertex') return 'env_only';
   return 'api_key';
 }
 
 /**
  * Find a matching vendor preset for a provider.
  * Matches by base_url with protocol restriction for fuzzy matching.
- * Falls back to protocol-based match when no URL match is found.
  */
 export function findPresetForLegacy(baseUrl: string | undefined, protocol?: Protocol): VendorPreset | undefined {
-  // Protocol-based fallback (applies even when baseUrl is undefined)
-  if (protocol === 'bedrock') return VENDOR_PRESETS.find(p => p.key === 'bedrock');
-  if (protocol === 'vertex') return VENDOR_PRESETS.find(p => p.key === 'vertex');
-  if (protocol === 'gemini-image') return VENDOR_PRESETS.find(p => p.key === 'gemini-image');
-
   if (!baseUrl) return undefined;
 
   // Exact base_url match (most specific)
@@ -530,7 +477,7 @@ export function getDefaultModelsForProvider(
   }
 
   // Protocol-based defaults (only when no preset matched)
-  if (protocol === 'anthropic' || protocol === 'bedrock' || protocol === 'vertex') {
+  if (protocol === 'anthropic') {
     return ANTHROPIC_DEFAULT_MODELS;
   }
 

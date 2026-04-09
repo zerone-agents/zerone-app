@@ -249,15 +249,6 @@ export function toAiSdkConfig(
   const protocol = resolved.protocol;
   const processEnvInjections: Record<string, string> = {};
 
-  // For bedrock/vertex, inject env overrides into process.env
-  if (protocol === 'bedrock' || protocol === 'vertex') {
-    for (const [k, v] of Object.entries(resolved.envOverrides)) {
-      if (typeof v === 'string' && v !== '') {
-        processEnvInjections[k] = v;
-      }
-    }
-  }
-
   const headers = resolved.headers;
 
   // Resolve Anthropic auth credentials.
@@ -295,7 +286,7 @@ export function toAiSdkConfig(
       return { sdkType: 'anthropic', apiKey: envApiKey || undefined, authToken: undefined, baseUrl: undefined, modelId, headers, processEnvInjections };
     }
 
-    case 'anthropic': {
+case 'anthropic': {
       const auth = resolveAnthropicAuth();
       const rawBaseUrl = (provider?.base_url ?? undefined) || process.env.ANTHROPIC_BASE_URL || getSetting('anthropic_base_url') || undefined;
       return {
@@ -308,53 +299,6 @@ export function toAiSdkConfig(
       };
     }
 
-    case 'bedrock':
-      // If base_url is set, route through OpenAI-compatible proxy; otherwise use native SDK
-      if (provider?.base_url) {
-        return {
-          sdkType: 'openai',
-          apiKey: provider.api_key || 'dummy',
-          authToken: undefined,
-          baseUrl: provider.base_url ?? undefined,
-          modelId,
-          headers,
-          processEnvInjections,
-        };
-      }
-      return {
-        sdkType: 'bedrock',
-        apiKey: undefined,
-        authToken: undefined,
-        baseUrl: undefined,
-        modelId,
-        headers,
-        processEnvInjections,
-      };
-
-    case 'vertex':
-      // If base_url is set, route through OpenAI-compatible proxy; otherwise use native SDK
-      if (provider?.base_url) {
-        return {
-          sdkType: 'openai',
-          apiKey: provider.api_key || 'dummy',
-          authToken: undefined,
-          baseUrl: provider.base_url ?? undefined,
-          modelId,
-          headers,
-          processEnvInjections,
-        };
-      }
-      return {
-        sdkType: 'vertex',
-        apiKey: undefined,
-        authToken: undefined,
-        baseUrl: undefined,
-        modelId,
-        headers,
-        processEnvInjections,
-      };
-
-    case 'google':
     case 'gemini-image':
       return {
         sdkType: 'google',
@@ -488,8 +432,7 @@ function buildResolution(
     : ['user', 'project', 'local'];
 
   // Determine apiType for open-agent-sdk based on protocol
-  const apiType: 'anthropic-messages' | 'openai-completions' =
-    protocol === 'google' ? 'openai-completions' : 'anthropic-messages';
+  const apiType: 'anthropic-messages' | 'openai-completions' = 'anthropic-messages';
 
   return {
     provider,

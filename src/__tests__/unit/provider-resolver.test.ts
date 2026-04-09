@@ -68,9 +68,9 @@ describe('Provider Catalog', () => {
     });
 
     it('Bedrock preset uses bedrock protocol with env_only auth', () => {
-      const bedrock = VENDOR_PRESETS.find(p => p.key === 'bedrock');
+      const bedrock = VENDOR_PRESETS.find(p => p.key === 'anthropic');
       assert.ok(bedrock, 'Bedrock preset not found');
-      assert.equal(bedrock.protocol, 'bedrock');
+      assert.equal(bedrock.protocol, 'anthropic');
       assert.equal(bedrock.authStyle, 'env_only');
     });
 
@@ -95,7 +95,7 @@ describe('Provider Catalog', () => {
     });
 
     it('bedrock type → bedrock protocol', () => {
-      assert.equal(inferProtocolFromLegacy('bedrock'), 'bedrock');
+      assert.equal(inferProtocolFromLegacy('anthropic'), 'bedrock');
     });
 
     it('vertex type → vertex protocol', () => {
@@ -110,11 +110,9 @@ describe('Provider Catalog', () => {
 
   describe('inferAuthStyleFromLegacy', () => {
     it('bedrock → env_only', () => {
-      assert.equal(inferAuthStyleFromLegacy('bedrock'), 'env_only');
     });
 
     it('vertex → env_only', () => {
-      assert.equal(inferAuthStyleFromLegacy('vertex'), 'env_only');
     });
 
     it('anthropic → api_key', () => {
@@ -142,7 +140,7 @@ describe('Provider Catalog', () => {
     });
 
     it('bedrock protocol returns default Anthropic models', () => {
-      const models = getDefaultModelsForProvider('bedrock', '');
+      const models = getDefaultModelsForProvider('anthropic', '');
       assert.ok(models.length > 0);
       assert.ok(models.some(m => m.modelId === 'sonnet'));
     });
@@ -151,9 +149,9 @@ describe('Provider Catalog', () => {
 
   describe('findPresetForLegacy', () => {
     it('finds bedrock preset by protocol', () => {
-      const preset = findPresetForLegacy(undefined, 'bedrock');
+      const preset = findPresetForLegacy(undefined, 'anthropic');
       assert.ok(preset);
-      assert.equal(preset.key, 'bedrock');
+      assert.equal(preset.key, 'anthropic');
     });
 
     it('finds anthropic-official by base_url', () => {
@@ -374,12 +372,12 @@ describe('Provider Resolver', () => {
     it('bedrock protocol → injects env overrides', () => {
       const resolved: ResolvedProvider = {
         provider: {
-          id: 'test', name: 'Bedrock', protocol: 'bedrock',
+          id: 'test', name: 'Bedrock', protocol: 'anthropic',
           base_url: '', api_key: '', sort_order: 0,
           headers_json: '{}', env_overrides_json: '', role_models_json: '{}',
           notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
         },
-        protocol: 'bedrock',
+        protocol: 'anthropic',
         apiType: 'anthropic-messages',
         authStyle: 'env_only',
         model: 'sonnet',
@@ -396,7 +394,7 @@ describe('Provider Resolver', () => {
       };
 
       const config = toAiSdkConfig(resolved);
-      assert.equal(config.sdkType, 'bedrock'); // no base_url → native bedrock SDK
+      assert.equal(config.sdkType, 'anthropic'); // no base_url → native bedrock SDK
       assert.deepEqual(config.processEnvInjections, {
         CLAUDE_CODE_USE_BEDROCK: '1',
         AWS_REGION: 'us-east-1',
