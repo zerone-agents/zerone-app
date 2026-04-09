@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query } from '@anthropic-ai/claude-agent-sdk';
-import type { Options, SDKResultSuccess } from '@anthropic-ai/claude-agent-sdk';
+import { query } from '@codeany/open-agent-sdk';
+import type { AgentOptions, SDKResultMessage } from '@codeany/open-agent-sdk';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const queryOptions: Partial<Options> = {
+    const queryOptions: Partial<AgentOptions> = {
       cwd: options?.cwd || process.cwd(),
       model: options?.model,
       outputFormat,
@@ -40,10 +40,10 @@ export async function POST(request: NextRequest) {
 
     for await (const message of query({
       prompt,
-      options: queryOptions as Options,
+      options: queryOptions as AgentOptions,
     })) {
       if (message.type === 'result' && message.subtype === 'success') {
-        const successResult = message as SDKResultSuccess;
+        const successResult = message as SDKResultMessage;
         // Primary path: read structured_output directly from the SDK result
         if (successResult.structured_output !== undefined) {
           structuredOutput = successResult.structured_output;
