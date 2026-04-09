@@ -85,7 +85,7 @@ describe('Provider Catalog', () => {
       const preset = VENDOR_PRESETS.find(p => p.key === 'anthropic-thirdparty');
       assert.ok(preset, 'anthropic-thirdparty preset not found');
       assert.equal(preset.protocol, 'anthropic');
-      assert.ok(preset.fields.includes('env_overrides'), 'should expose env_overrides field');
+      assert.ok(preset.fields.some(f => f.key === 'env_overrides'), 'should expose env_overrides field');
     });
   });
 

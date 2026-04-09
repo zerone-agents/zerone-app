@@ -73,6 +73,18 @@ export interface RoleModels {
 
 // ── Vendor preset definition ────────────────────────────────────
 
+export interface PresetField {
+  key: string;
+  label: string;
+  labelZh: string;
+  type: 'text' | 'password' | 'select';
+  placeholder?: string;
+  placeholderZh?: string;
+  required?: boolean;
+  secret?: boolean;
+  options?: { label: string; value: string }[];
+}
+
 export interface VendorPreset {
   /** Unique preset key (used as lookup key) */
   key: string;
@@ -95,7 +107,7 @@ export interface VendorPreset {
   /** Default role models mapping */
   defaultRoleModels?: RoleModels;
   /** Which fields the quick-connect form shows */
-  fields: ('name' | 'api_key' | 'base_url' | 'env_overrides' | 'model_names')[];
+  fields: PresetField[];
   /** Category: chat (default), media, or local */
   category?: 'chat' | 'media' | 'local';
   /** Icon key for UI */
@@ -153,7 +165,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     baseUrl: 'https://api.anthropic.com',
     defaultEnvOverrides: {},
     defaultModels: ANTHROPIC_DEFAULT_MODELS,
-    fields: ['api_key'],
+    fields: [
+      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+    ],
     iconKey: 'anthropic',
   },
 
@@ -168,7 +182,14 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     baseUrl: '',
     defaultEnvOverrides: { ANTHROPIC_API_KEY: '' },
     defaultModels: ANTHROPIC_DEFAULT_MODELS,
-    fields: ['name', 'api_key', 'base_url', 'env_overrides', 'model_names'],
+    fields: [
+      { key: 'name', label: 'Name', labelZh: '名称', type: 'text', required: true },
+      { key: 'base_url', label: 'Base URL', labelZh: '基础 URL', type: 'text', placeholder: 'https://api.example.com', placeholderZh: 'https://api.example.com' },
+      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+      { key: 'model_names', label: 'Model Name', labelZh: '模型名称', type: 'text' },
+      { key: 'model_mapping', label: 'Model Mapping', labelZh: '模型映射', type: 'text' },
+      { key: 'env_overrides', label: 'Environment Overrides', labelZh: '环境变量覆盖', type: 'text' },
+    ],
     iconKey: 'anthropic',
   },
 
@@ -189,7 +210,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'GLM-5-Turbo', upstreamModelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', role: 'opus' },
       { modelId: 'GLM-5.1', upstreamModelId: 'GLM-5.1', displayName: 'GLM-5.1', role: 'opus' },
     ],
-    fields: ['api_key'],
+    fields: [
+      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+    ],
     iconKey: 'zhipu',
     sdkProxyOnly: true,
   },
@@ -234,7 +257,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'GLM-5-Turbo', upstreamModelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', role: 'opus' },
       { modelId: 'GLM-5.1', upstreamModelId: 'GLM-5.1', displayName: 'GLM-5.1', role: 'opus' },
     ],
-    fields: ['api_key'],
+    fields: [
+      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+    ],
     iconKey: 'zhipu',
     sdkProxyOnly: true,
   },
@@ -252,7 +277,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     defaultModels: [
       { modelId: 'sonnet', displayName: 'Kimi K2.5', role: 'default' },
     ],
-    fields: ['api_key'],
+    fields: [
+      { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
+    ],
     iconKey: 'kimi',
     sdkProxyOnly: true,
   },
@@ -280,7 +307,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       opus: 'MiniMax-M2.7',
       haiku: 'MiniMax-M2.7',
     },
-    fields: ['api_key'],
+    fields: [
+      { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
+    ],
     iconKey: 'minimax',
     sdkProxyOnly: true,
   },
@@ -308,7 +337,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       opus: 'MiniMax-M2.7',
       haiku: 'MiniMax-M2.7',
     },
-    fields: ['api_key'],
+    fields: [
+      { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
+    ],
     iconKey: 'minimax',
     sdkProxyOnly: true,
   },
@@ -323,8 +354,11 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     authStyle: 'auth_token',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/coding',
     defaultEnvOverrides: { ANTHROPIC_AUTH_TOKEN: '' },
-    defaultModels: [],  // User must specify model_names
-    fields: ['api_key', 'model_names'],
+    defaultModels: [],
+    fields: [
+      { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
+      { key: 'model_names', label: 'Model Name', labelZh: '模型名称', type: 'text' },
+    ],
     iconKey: 'volcengine',
     sdkProxyOnly: true,
   },
@@ -350,7 +384,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       opus: 'mimo-v2-pro',
       haiku: 'mimo-v2-pro',
     },
-    fields: ['api_key'],
+    fields: [
+      { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
+    ],
     iconKey: 'xiaomi-mimo',
     sdkProxyOnly: true,
   },
@@ -374,7 +410,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'glm-4.7', displayName: 'GLM-4.7' },
       { modelId: 'MiniMax-M2.5', displayName: 'MiniMax-M2.5' },
     ],
-    fields: ['api_key'],
+    fields: [
+      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+    ],
     iconKey: 'bailian',
     sdkProxyOnly: true,
   },
@@ -394,7 +432,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       CLAUDE_CODE_SKIP_BEDROCK_AUTH: '1',
     },
     defaultModels: ANTHROPIC_DEFAULT_MODELS,
-    fields: ['env_overrides'],
+    fields: [
+      { key: 'env_overrides', label: 'AWS Region', labelZh: 'AWS 区域', type: 'text', placeholder: 'us-east-1', placeholderZh: 'us-east-1' },
+    ],
     iconKey: 'bedrock',
   },
 
@@ -413,7 +453,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       CLAUDE_CODE_SKIP_VERTEX_AUTH: '1',
     },
     defaultModels: ANTHROPIC_DEFAULT_MODELS,
-    fields: ['env_overrides'],
+    fields: [
+      { key: 'env_overrides', label: 'Cloud ML Region', labelZh: 'Cloud ML 区域', type: 'text', placeholder: 'us-east5', placeholderZh: 'us-east5' },
+    ],
     iconKey: 'google',
   },
 
@@ -432,7 +474,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'gemini-3-pro-image-preview', displayName: 'Nano Banana Pro' },
       { modelId: 'gemini-2.5-flash-image', displayName: 'Nano Banana' },
     ],
-    fields: ['api_key'],
+    fields: [
+      { key: 'api_key', label: 'Gemini API Key', labelZh: 'Gemini API 密钥', type: 'password', required: true, secret: true },
+    ],
     category: 'media',
     iconKey: 'google',
   },
@@ -560,4 +604,20 @@ export function getDefaultModelsForProvider(
   }
 
   return [];
+}
+
+export function getIconKeyForProvider(name: string, baseUrl?: string | null): string {
+  const preset = findPresetForLegacy(baseUrl || '', '', undefined);
+  if (preset) return preset.iconKey;
+  const lower = name.toLowerCase();
+  if (lower.includes('anthropic')) return 'anthropic';
+  if (lower.includes('glm') || lower.includes('zhipu')) return 'zhipu';
+  if (lower.includes('kimi')) return 'kimi';
+  if (lower.includes('minimax')) return 'minimax';
+  if (lower.includes('bedrock') || lower.includes('aws')) return 'aws';
+  if (lower.includes('vertex') || lower.includes('google')) return 'google';
+  if (lower.includes('volcengine')) return 'volcengine';
+  if (lower.includes('bailian') || lower.includes('aliyun')) return 'bailian';
+  if (lower.includes('xiaomi') || lower.includes('mimo')) return 'xiaomi';
+  return 'default';
 }
