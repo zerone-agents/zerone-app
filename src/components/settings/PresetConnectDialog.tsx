@@ -21,26 +21,23 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { SpinnerGap, CaretDown, CaretUp } from "@/components/ui/icon";
-import type { ProviderFormData } from "./ProviderForm";
-import type { QuickPreset } from "./provider-presets";
-import { QUICK_PRESETS } from "./provider-presets";
+import { ProviderIcon } from "./provider-icons";
+import type { VendorPreset, AuthStyle } from "@/lib/provider-catalog";
+import { VENDOR_PRESETS, getPreset } from "@/lib/provider-catalog";
 import type { ApiProvider } from "@/types";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 
-/** Infer auth style from base URL by fuzzy-matching VENDOR_PRESETS hostnames */
 function inferAuthStyleFromUrl(url: string): "api_key" | "auth_token" | null {
   if (!url) return null;
   const urlLower = url.toLowerCase();
-  for (const p of QUICK_PRESETS) {
-    if (!p.base_url) continue;
+  for (const p of VENDOR_PRESETS) {
+    if (!p.baseUrl) continue;
     try {
-      const presetHost = new URL(p.base_url).hostname;
+      const presetHost = new URL(p.baseUrl).hostname;
       if (urlLower.includes(presetHost)) {
-        // Map preset's known auth style
-        const env = JSON.parse(p.extra_env || '{}');
-        if ('ANTHROPIC_AUTH_TOKEN' in env) return 'auth_token';
-        return 'api_key';
+        if (p.authStyle === "auth_token") return "auth_token";
+        return "api_key";
       }
     } catch { /* skip invalid URLs */ }
   }
@@ -48,11 +45,10 @@ function inferAuthStyleFromUrl(url: string): "api_key" | "auth_token" | null {
 }
 
 interface PresetConnectDialogProps {
-  preset: QuickPreset | null;
+  preset: VendorPreset | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSave: (data: ProviderFormData) => Promise<void>;
-  /** When set, dialog operates in edit mode (pre-fills from existing provider) */
+  onSave: (data: Record<string, unknown>) => Promise<void>;
   editProvider?: ApiProvider | null;
 }
 
@@ -67,17 +63,13 @@ export function PresetConnectDialog({
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [name, setName] = useState("");
-  const [extraEnv, setExtraEnv] = useState("{}");
+  const [envOverrides, setEnvOverrides] = useState("{}");
   const [modelName, setModelName] = useState("");
-  // Auth style for anthropic-thirdparty: 'api_key' or 'auth_token'
-  const [authStyle, setAuthStyle] = useState<"api_key" | "auth_token">("api_key");
-  // Track the initial auth style to detect changes
-  const [initialAuthStyle, setInitialAuthStyle] = useState<"api_key" | "auth_token">("api_key");
-  // Edit-mode advanced fields
+  const [authStyle, setAuthStyle] = useState<AuthStyle>("api_key");
+  const [initialAuthStyle, setInitialAuthStyle] = useState<AuthStyle>("api_key");
   const [headersJson, setHeadersJson] = useState("{}");
   const [envOverridesJson, setEnvOverridesJson] = useState("");
   const [notes, setNotes] = useState("");
-  // Model mapping fields (sonnet/opus/haiku → actual API model IDs)
   const [mapSonnet, setMapSonnet] = useState("");
   const [mapOpus, setMapOpus] = useState("");
   const [mapHaiku, setMapHaiku] = useState("");
@@ -88,19 +80,16 @@ export function PresetConnectDialog({
   const isZh = t('nav.chats') === '对话';
   const isBuiltinProvider = isEdit && editProvider?.is_builtin === 1;
 
-  // Reset form when dialog opens
   useEffect(() => {
     if (!open || !preset) return;
     setError(null);
     setSaving(false);
 
     if (isEdit && editProvider) {
-      // Edit mode — pre-fill from existing provider
       setName(editProvider.name);
       setBaseUrl(editProvider.base_url || "");
       setApiKey(editProvider.api_key || "");
-      setExtraEnv(editProvider.env_overrides_json || preset.extra_env);
-      // Detect auth style from existing env_overrides_json
+      setEnvOverrides(JSON.stringify(preset.defaultEnvOverrides));
       try {
         const env = JSON.parse(editProvider.env_overrides_json || "{}");
         const detected = "ANTHROPIC_AUTH_TOKEN" in env ? "auth_token" as const : "api_key" as const;
@@ -110,11 +99,9 @@ export function PresetConnectDialog({
         setAuthStyle("api_key");
         setInitialAuthStyle("api_key");
       }
-      // Pre-fill advanced fields
       setHeadersJson(editProvider.headers_json || "{}");
       setEnvOverridesJson(editProvider.env_overrides_json || "");
       setNotes(editProvider.notes || "");
-      // Pre-fill model name from role_models_json
       try {
         const rm = JSON.parse(editProvider.role_models_json || "{}");
         setModelName(rm.default || "");
@@ -127,7 +114,6 @@ export function PresetConnectDialog({
         setMapOpus("");
         setMapHaiku("");
       }
-      // Auto-expand advanced if there's meaningful data beyond preset defaults
       const hasModelMapping = (() => {
         try {
           const rm = JSON.parse(editProvider.role_models_json || "{}");
@@ -138,7 +124,7 @@ export function PresetConnectDialog({
         try {
           const env = JSON.parse(editProvider.env_overrides_json || "{}");
           const meaningful = Object.keys(env).filter(k =>
-            k !== "ANTHROPIC_API_KEY" && k !== "ANTHROPIC_AUTH_TOKEN"
+            k !== "ANTHROPIC_API_KEY" && k !== "ANTHROPIC_AUTH_TOKEN" && k !== "GEMINI_API_KEY"
           );
           return meaningful.length > 0;
         } catch { return false; }
@@ -148,17 +134,13 @@ export function PresetConnectDialog({
       const hasNotes = !!editProvider.notes;
       setShowAdvanced(hasModelMapping || hasExtraEnvBeyondAuth || !!hasHeaders || hasEnvOverrides || hasNotes);
     } else {
-      // Create mode — reset to preset defaults
       setApiKey("");
-      setBaseUrl(preset.base_url);
+      setBaseUrl(preset.baseUrl);
       setName(preset.name);
-      setExtraEnv(preset.extra_env);
+      setEnvOverrides(JSON.stringify(preset.defaultEnvOverrides));
       setModelName("");
-      // Auto-detect auth style from preset's extra_env
-      const presetEnv = (() => { try { return JSON.parse(preset.extra_env || '{}'); } catch { return {}; } })();
-      const detectedStyle = 'ANTHROPIC_AUTH_TOKEN' in presetEnv ? 'auth_token' as const : 'api_key' as const;
-      setAuthStyle(detectedStyle);
-      setInitialAuthStyle(detectedStyle);
+      setAuthStyle(preset.authStyle === "auth_token" ? "auth_token" : "api_key");
+      setInitialAuthStyle(preset.authStyle === "auth_token" ? "auth_token" : "api_key");
       setMapSonnet("");
       setMapOpus("");
       setMapHaiku("");
@@ -171,11 +153,12 @@ export function PresetConnectDialog({
 
   if (!preset) return null;
 
+  const hasField = (key: string) => preset.fields.some(f => f.key === key);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    // If auth style changed in edit mode, require a new key
     if (isEdit && authStyle !== initialAuthStyle && (!apiKey || apiKey.startsWith("***"))) {
       setError(isZh
         ? '切换认证方式后需要重新输入密钥'
@@ -183,38 +166,48 @@ export function PresetConnectDialog({
       return;
     }
 
-    // For anthropic-thirdparty, inject the correct auth key into extra_env
-    // while preserving any other user-specified env vars (e.g. API_TIMEOUT_MS)
-    let finalExtraEnv = extraEnv;
+    let finalEnvOverrides = envOverrides;
     if (preset.key === "anthropic-thirdparty") {
       try {
-        const parsed = JSON.parse(extraEnv || "{}");
-        // Remove both auth keys, then set the correct one
+        const parsed = JSON.parse(envOverrides || "{}");
         delete parsed["ANTHROPIC_API_KEY"];
         delete parsed["ANTHROPIC_AUTH_TOKEN"];
         if (authStyle === "auth_token") {
-          parsed["ANTHROPIC_AUTH_TOKEN"] = "";
+          parsed["ANTHROPIC_AUTH_TOKEN"] = apiKey || "";
         } else {
-          parsed["ANTHROPIC_API_KEY"] = "";
+          parsed["ANTHROPIC_API_KEY"] = apiKey || "";
         }
-        finalExtraEnv = JSON.stringify(parsed);
+        finalEnvOverrides = JSON.stringify(parsed);
       } catch {
-        // If parse fails, fall back to simple replacement
-        finalExtraEnv = authStyle === "auth_token"
+        finalEnvOverrides = authStyle === "auth_token"
           ? '{"ANTHROPIC_AUTH_TOKEN":""}'
           : '{"ANTHROPIC_API_KEY":""}';
       }
+    } else if (preset.authStyle === "env_only") {
+      finalEnvOverrides = envOverrides;
+    } else if (preset.authStyle === "auth_token") {
+      try {
+        const parsed = JSON.parse(envOverrides || "{}");
+        parsed["ANTHROPIC_AUTH_TOKEN"] = apiKey || "";
+        finalEnvOverrides = JSON.stringify(parsed);
+      } catch {
+        finalEnvOverrides = JSON.stringify({ ANTHROPIC_AUTH_TOKEN: apiKey || "" });
+      }
+    } else {
+      try {
+        const parsed = JSON.parse(envOverrides || "{}");
+        parsed["ANTHROPIC_API_KEY"] = apiKey || "";
+        finalEnvOverrides = JSON.stringify(parsed);
+      } catch {
+        finalEnvOverrides = JSON.stringify({ ANTHROPIC_API_KEY: apiKey || "" });
+      }
     }
-    // In edit mode, preserve existing role_models_json unless the user modifies mapping fields
+
     let roleModelsJson = (isEdit && editProvider?.role_models_json) ? editProvider.role_models_json : "{}";
 
-    // Model mapping (sonnet/opus/haiku → actual API model IDs)
-    // Merge into existing roleModels to preserve roles not shown in this preset.
-    // If the preset exposes these fields and user cleared them all, remove those keys.
-    if (preset.fields.includes("model_mapping")) {
+    if (hasField("model_mapping")) {
       const hasAny = mapSonnet.trim() || mapOpus.trim() || mapHaiku.trim();
       if (hasAny) {
-        // If user fills any, all 3 are required
         if (!mapSonnet.trim() || !mapOpus.trim() || !mapHaiku.trim()) {
           setError(isZh
             ? '模型映射需要同时填写 Sonnet、Opus、Haiku 三个模型名称'
@@ -229,7 +222,6 @@ export function PresetConnectDialog({
           haiku: mapHaiku.trim(),
         });
       } else {
-        // All cleared — remove these keys from existing
         const existing = (() => { try { return JSON.parse(roleModelsJson); } catch { return {}; } })();
         delete existing.sonnet;
         delete existing.opus;
@@ -238,9 +230,7 @@ export function PresetConnectDialog({
       }
     }
 
-    // Inject model name into role_models_json — merge, don't replace.
-    // If the preset exposes model_names and user cleared it, remove the default key.
-    if (preset.fields.includes("model_names")) {
+    if (hasField("model_names")) {
       const existing = (() => { try { return JSON.parse(roleModelsJson); } catch { return {}; } })();
       if (modelName.trim()) {
         roleModelsJson = JSON.stringify({ ...existing, default: modelName.trim() });
@@ -250,9 +240,8 @@ export function PresetConnectDialog({
       }
     }
 
-    // Validate JSON fields
     for (const [label, val] of [
-      ["Extra environment variables", finalExtraEnv],
+      ["Extra environment variables", finalEnvOverrides],
       ...(isEdit ? [["Headers", headersJson]] : []),
     ] as const) {
       if (val && val.trim()) {
@@ -267,14 +256,12 @@ export function PresetConnectDialog({
     try {
       await onSave({
         name: name.trim() || preset.name,
-        provider_type: preset.provider_type,
         protocol: preset.protocol,
         base_url: baseUrl.trim(),
         api_key: apiKey,
-        extra_env: finalExtraEnv,
+        env_overrides_json: finalEnvOverrides,
         role_models_json: roleModelsJson,
         headers_json: isEdit ? headersJson.trim() || "{}" : undefined,
-        env_overrides_json: isEdit ? envOverridesJson.trim() || "" : undefined,
         notes: isEdit ? notes.trim() : "",
       });
       onOpenChange(false);
@@ -290,7 +277,7 @@ export function PresetConnectDialog({
       <DialogContent className="max-w-[28rem]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2.5">
-            {preset.icon}
+            <ProviderIcon iconKey={preset.iconKey} />
             {isEdit ? t('provider.editProvider') : t('provider.connect')} {preset.name}
           </DialogTitle>
           <DialogDescription>
@@ -299,8 +286,7 @@ export function PresetConnectDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 min-w-0">
-          {/* Name field — custom/thirdparty */}
-          {preset.fields.includes("name") && (
+          {hasField("name") && (
             <div className="space-y-2">
               <Label className="text-xs text-muted-foreground">{t('provider.name')}</Label>
               <Input
@@ -312,8 +298,7 @@ export function PresetConnectDialog({
             </div>
           )}
 
-          {/* Base URL */}
-          {preset.fields.includes("base_url") && (
+          {hasField("base_url") && (
             <div className="space-y-2">
               <Label className="text-xs text-muted-foreground">{t('provider.baseUrl')}</Label>
               <Input
@@ -325,20 +310,19 @@ export function PresetConnectDialog({
             </div>
           )}
 
-          {/* API Key with optional auth style select */}
-          {preset.fields.includes("api_key") && !isBuiltinProvider && (
+          {hasField("api_key") && !isBuiltinProvider && (
             <div className="space-y-2">
               <Label className="text-xs text-muted-foreground">
                 {preset.key === "anthropic-thirdparty"
                   ? (authStyle === "auth_token" ? "Auth Token" : "API Key")
-                  : "API Key"}
+                  : preset.fields.find(f => f.key === "api_key")?.label || "API Key"}
               </Label>
               <div className="flex gap-2">
                 {preset.key === "anthropic-thirdparty" && (
                   <Select
                     value={authStyle}
                     onValueChange={(v) => {
-                      const newStyle = v as "api_key" | "auth_token";
+                      const newStyle = v as AuthStyle;
                       setAuthStyle(newStyle);
                       if (isEdit && editProvider?.api_key) {
                         if (newStyle !== initialAuthStyle) {
@@ -367,13 +351,11 @@ export function PresetConnectDialog({
                   autoFocus
                 />
               </div>
-              {/* Show auth style badge for non-thirdparty presets (auto-determined) */}
               {preset.key !== "anthropic-thirdparty" && (
                 <p className="text-[11px] text-muted-foreground">
                   Auth: <span className="font-mono">{authStyle === "auth_token" ? "Authorization: Bearer ..." : "X-Api-Key: ..."}</span>
                 </p>
               )}
-              {/* Smart recommend for thirdparty based on URL */}
               {preset.key === "anthropic-thirdparty" && baseUrl && (() => {
                 const inferred = inferAuthStyleFromUrl(baseUrl);
                 return inferred && inferred !== authStyle ? (
@@ -395,8 +377,7 @@ export function PresetConnectDialog({
             </div>
           )}
 
-          {/* Model name — for providers that need user-specified model */}
-          {preset.fields.includes("model_names") && (
+          {hasField("model_names") && (
             <div className="space-y-2">
               <Label className="text-xs text-muted-foreground">{t('provider.modelName' as TranslationKey)}</Label>
               <Input
@@ -413,21 +394,19 @@ export function PresetConnectDialog({
             </div>
           )}
 
-          {/* Extra env — bedrock/vertex/custom always shown */}
-          {preset.fields.includes("extra_env") && (
+          {hasField("env_overrides") && (
             <div className="space-y-2">
               <Label className="text-xs text-muted-foreground">{t('provider.extraEnvVars')} (JSON)</Label>
               <Textarea
-                value={extraEnv}
-                onChange={(e) => setExtraEnv(e.target.value)}
+                value={envOverrides}
+                onChange={(e) => setEnvOverrides(e.target.value)}
                 className="text-sm font-mono min-h-[80px]"
                 rows={3}
               />
             </div>
           )}
 
-          {/* Advanced options — for presets that don't normally show extra_env */}
-          {!preset.fields.includes("extra_env") && (
+          {!hasField("env_overrides") && (
             <>
               <Button
                 type="button"
@@ -441,8 +420,7 @@ export function PresetConnectDialog({
               </Button>
               {showAdvanced && (
                 <div className="space-y-4 border-t border-border/50 pt-3">
-                  {/* Model mapping (sonnet/opus/haiku → API model IDs) */}
-                  {preset.fields.includes("model_mapping") && (
+                  {hasField("model_mapping") && (
                     <div className="space-y-2">
                       <Label className="text-xs text-muted-foreground">
                         {isZh ? '模型名称映射' : 'Model Name Mapping'}
@@ -481,14 +459,13 @@ export function PresetConnectDialog({
                   <div className="space-y-2">
                     <Label className="text-xs text-muted-foreground">{t('provider.extraEnvVars')} (JSON)</Label>
                     <Textarea
-                      value={extraEnv}
-                      onChange={(e) => setExtraEnv(e.target.value)}
+                      value={envOverrides}
+                      onChange={(e) => setEnvOverrides(e.target.value)}
                       className="text-sm font-mono min-h-[60px]"
                       rows={3}
                     />
                   </div>
 
-                  {/* Edit-mode only: headers, env overrides, notes */}
                   {isEdit && (
                     <>
                       <div className="space-y-2">
