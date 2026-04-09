@@ -32,7 +32,7 @@ export function AuthRequiredState({ onLoginSuccess }: AuthRequiredStateProps) {
   };
 
   return (
-    <div className="flex flex-1 items-center justify-center p-8">
+    <div className="flex min-h-screen items-center justify-center p-8">
       <div className="max-w-sm text-center space-y-4">
         <div className="flex justify-center text-muted-foreground">
           <UserCircle size={48} weight="thin" />
