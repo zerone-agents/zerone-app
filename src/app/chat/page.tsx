@@ -10,10 +10,12 @@ import { ChatPermissionSelector } from '@/components/chat/ChatPermissionSelector
 import { ImageGenToggle } from '@/components/chat/ImageGenToggle';
 import { PermissionPrompt } from '@/components/chat/PermissionPrompt';
 import { ChatEmptyState } from '@/components/chat/ChatEmptyState';
+import { AuthRequiredState } from '@/components/chat/AuthRequiredState';
 import { ErrorBanner } from '@/components/ui/error-banner';
 import { FolderPicker } from '@/components/chat/FolderPicker';
 import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useUserInfo } from '@/hooks/useUserInfo';
 import { usePanel } from '@/hooks/usePanel';
 import { resolveDefaultModel } from '@/lib/resolve-default-model';
 
@@ -77,6 +79,7 @@ export default function NewChatPage() {
   // Provider options (thinking mode + 1M context)
   const [thinkingMode, setThinkingMode] = useState<string>('adaptive');
   const [context1m, setContext1m] = useState(false);
+  const { userInfo, loading: authLoading, refresh: refreshAuth } = useUserInfo();
 
   // Fetch provider-specific options (with abort to prevent stale responses on fast switch)
   useEffect(() => {
@@ -616,6 +619,14 @@ export default function NewChatPage() {
         sendFirstMessage(command);
     }
   }, [sendFirstMessage]);
+
+  if (!authLoading && !userInfo) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <AuthRequiredState onLoginSuccess={refreshAuth} />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col">
