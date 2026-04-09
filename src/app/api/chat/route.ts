@@ -72,6 +72,8 @@ export async function POST(request: NextRequest) {
 
     console.log('[chat API] content length:', content.length, 'first 200 chars:', content.slice(0, 200));
     console.log('[chat API] systemPromptAppend:', systemPromptAppend ? `${systemPromptAppend.length} chars` : 'none');
+    console.log('[chat API] thinking:', thinking);
+    console.log('[chat API] effort:', effort);
 
     if (!session_id || !content) {
       return new Response(JSON.stringify({ error: 'session_id and content are required' }), {
@@ -153,11 +155,27 @@ export async function POST(request: NextRequest) {
 
     // Resolve provider via unified resolver (same logic for chat, bridge, onboarding, etc.)
     const effectiveProviderId = provider_id || session.provider_id || '';
+    console.log('[chat API] Resolving provider:', {
+      effectiveProviderId,
+      sessionProviderId: session.provider_id,
+      requestedModel: model,
+      sessionModel: session.model,
+    });
     const resolved = resolveProviderUnified({
       providerId: effectiveProviderId || undefined,
       sessionProviderId: session.provider_id || undefined,
       model: model || undefined,
       sessionModel: session.model || undefined,
+    });
+    console.log('[chat API] Resolved:', {
+      hasProvider: !!resolved.provider,
+      providerId: resolved.provider?.id,
+      providerName: resolved.provider?.name,
+      protocol: resolved.protocol,
+      apiType: (resolved as { apiType?: string }).apiType,
+      model: resolved.model,
+      upstreamModel: resolved.upstreamModel,
+      hasCredentials: resolved.hasCredentials,
     });
     const resolvedProvider = resolved.provider;
 

@@ -459,6 +459,7 @@ export interface TaskResponse {
 
 export type SSEEventType =
   | 'text'               // text content delta
+  | 'reasoning'          // thinking/reasoning content (Claude thinking mode)
   | 'tool_use'           // tool invocation info
   | 'tool_result'        // tool execution result
   | 'tool_output'        // streaming tool output (stderr from SDK process)

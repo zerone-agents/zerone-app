@@ -257,6 +257,10 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         stream.accumulatedText = acc;
         emit(stream, 'snapshot-updated');
       },
+      onReasoning: (_acc) => {
+        // Reasoning content is handled separately - no UI update needed here
+        markActive();
+      },
       onToolUse: (tool) => {
         markActive();
         stream.toolOutputAccumulated = '';

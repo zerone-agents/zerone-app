@@ -31,7 +31,7 @@ import path from 'path';
  * Removes null bytes and control characters that cause spawn EINVAL.
  */
 function sanitizeEnvValue(value: string): string {
-   
+
   return value.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
 }
 
@@ -254,7 +254,7 @@ export async function generateTextViaSdk(params: {
   // Auto-timeout after 60s to prevent indefinite hangs
   const timeoutId = setTimeout(() => abortController.abort(), 60_000);
 
-  const queryOptions: AgentOptions = {
+  const agentOptions: AgentOptions = {
     cwd: os.homedir(),
     abortController,
     permissionMode: 'bypassPermissions',
@@ -262,17 +262,17 @@ export async function generateTextViaSdk(params: {
     settingSources: resolved.settingSources as AgentOptions['settingSources'],
     systemPrompt: params.system,
     maxTurns: 1,
-    // Pass API credentials directly — open-agent-sdk reads CODEANY_API_KEY from env
-    // but our env uses ANTHROPIC_API_KEY. Extract and pass explicitly.
-    apiKey: sdkEnv.ANTHROPIC_API_KEY || sdkEnv.ANTHROPIC_AUTH_TOKEN,
-    baseURL: sdkEnv.ANTHROPIC_BASE_URL,
+    // Pass API credentials directly from resolved provider config
+    apiKey: resolved.provider?.api_key,
+    baseURL: resolved.provider?.base_url,
+    apiType: resolved.apiType,
   };
 
   if (params.model) {
-    queryOptions.model = params.model;
+    agentOptions.model = params.model;
   }
 
-  const agent = createAgent(queryOptions);
+  const agent = createAgent(agentOptions);
 
   // Iterate through all messages; the last one with type 'result' has the answer
   let resultText = '';
@@ -291,7 +291,7 @@ export async function generateTextViaSdk(params: {
     throw err;
   } finally {
     clearTimeout(timeoutId);
-    agent.close().catch(() => {});
+    agent.close().catch(() => { });
   }
 
   if (!resultText) {
@@ -338,6 +338,15 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         providerId: options.providerId,
         sessionProviderId: options.sessionProviderId,
       });
+      console.log('[claude-client] Resolved provider:', {
+        hasProvider: !!resolved.provider,
+        providerId: resolved.provider?.id,
+        apiKey: resolved.provider?.api_key ? '***' : undefined,
+        baseURL: resolved.provider?.base_url,
+        protocol: resolved.protocol,
+        apiType: resolved.apiType,
+        hasCredentials: resolved.hasCredentials,
+      });
 
       let sdkAgent: Agent | null = null;
       try {
@@ -382,9 +391,15 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         // (preserves HOME, USERPROFILE, PATH, Git Bash detection set above)
         Object.assign(sdkEnv, resolvedEnv);
 
-        // Warn if no credentials found at all
-        if (!resolved.hasCredentials && !sdkEnv.ANTHROPIC_API_KEY && !sdkEnv.ANTHROPIC_AUTH_TOKEN) {
-          console.warn('[claude-client] No API key found: no active provider, no legacy settings, and no ANTHROPIC_API_KEY/ANTHROPIC_AUTH_TOKEN in environment');
+        // Check credentials before creating agent
+        const apiKey = resolved.provider?.api_key;
+        console.log('[claude-client] Credentials check:', {
+          apiKey: apiKey ? '***' : undefined,
+          hasCredentials: resolved.hasCredentials,
+          willProceed: !!(apiKey || resolved.hasCredentials),
+        });
+        if (!apiKey && !resolved.hasCredentials) {
+          throw new Error('No API credentials configured. Please set up a provider in settings.');
         }
 
 
@@ -392,29 +407,37 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         const globalSkip = getSetting('dangerously_skip_permissions') === 'true';
         const skipPermissions = globalSkip || !!sessionBypassPermissions;
 
-        const queryOptions: AgentOptions = {
+        const agentOptions: AgentOptions = {
           cwd: resolvedWorkingDirectory.path,
           abortController,
-          includePartialMessages: true,
           permissionMode: skipPermissions
             ? 'bypassPermissions'
             : ((permissionMode as AgentOptions['permissionMode']) || 'acceptEdits'),
           env: sanitizeEnv(sdkEnv),
           settingSources: resolved.settingSources as AgentOptions['settingSources'],
-          // Pass API credentials directly — our env uses ANTHROPIC_* keys but
-          // open-agent-sdk looks for CODEANY_* keys. Extract and pass explicitly.
-          apiKey: sdkEnv.ANTHROPIC_API_KEY || sdkEnv.ANTHROPIC_AUTH_TOKEN,
-          baseURL: sdkEnv.ANTHROPIC_BASE_URL,
+          // Pass API credentials directly from resolved provider config
+          apiKey: resolved.provider?.api_key,
+          baseURL: resolved.provider?.base_url,
+          apiType: resolved.apiType,
+          // Set model from resolved upstream model
+          model: model || resolved.upstreamModel || resolved.model,
         };
-
-        if (model) {
-          queryOptions.model = model;
-        }
+        // Log options after all settings are applied
+        const logAgentOptions = () => ({
+          cwd: agentOptions.cwd,
+          apiKey: agentOptions.apiKey ? '***' : undefined,
+          baseURL: agentOptions.baseURL,
+          apiType: agentOptions.apiType,
+          model: agentOptions.model,
+          hasSystemPrompt: !!systemPrompt,
+          thinking: agentOptions.thinking,
+          effort: agentOptions.effort,
+        });
 
         if (systemPrompt) {
           // Use preset append mode to keep Claude Code's default system prompt
           // (which includes skills, working directory awareness, etc.)
-          queryOptions.systemPrompt = {
+          agentOptions.systemPrompt = {
             type: 'preset',
             preset: 'default',
             append: systemPrompt,
@@ -425,7 +448,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         // User-level MCP config from ~/.claude.json and ~/.claude/settings.json
         // is now automatically loaded by the SDK via settingSources: ['user', 'project', 'local'].
         if (mcpServers && Object.keys(mcpServers).length > 0) {
-          queryOptions.mcpServers = toSdkMcpConfig(mcpServers);
+          agentOptions.mcpServers = toSdkMcpConfig(mcpServers);
         }
 
         // Widget guidelines: progressive loading strategy.
@@ -449,36 +472,38 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           if (needsWidgetSpecs) {
             const { createWidgetMcpServer } = await import('@/lib/widget-guidelines');
             const widgetServer = createWidgetMcpServer();
-            queryOptions.mcpServers = {
-              ...(queryOptions.mcpServers || {}),
+            agentOptions.mcpServers = {
+              ...(agentOptions.mcpServers || {}),
               'yione-widget': widgetServer,
             };
           }
         }
 
         // Pass through SDK-specific options from ClaudeStreamOptions
+        console.log('[claude-client] Before setting thinking:', { thinking, hasThinking: !!thinking });
         if (thinking) {
-          queryOptions.thinking = thinking;
+          agentOptions.thinking = thinking;
+          console.log('[claude-client] Set thinking:', agentOptions.thinking);
         }
         // Always set effort explicitly to prevent user-level ~/.claude/settings.json
         // from injecting 'high' effort via settingSources inheritance.
         // UI-selected effort takes priority; otherwise default to 'medium'.
-        queryOptions.effort = effort || 'medium';
+        agentOptions.effort = effort || 'medium';
         if (outputFormat) {
-          queryOptions.outputFormat = outputFormat;
+          agentOptions.outputFormat = outputFormat;
         }
         if (agents) {
-          queryOptions.agents = agents as AgentOptions['agents'];
+          agentOptions.agents = agents as AgentOptions['agents'];
         }
         if (agent) {
-          queryOptions.agent = agent;
+          agentOptions.agent = agent;
         }
         if (enableFileCheckpointing) {
-          queryOptions.enableFileCheckpointing = true;
+          agentOptions.enableFileCheckpointing = true;
         }
         if (context1m) {
-          queryOptions.betas = [
-            ...(queryOptions.betas || []),
+          agentOptions.betas = [
+            ...(agentOptions.betas || []),
             'context-1m-2025-08-07',
           ];
         }
@@ -521,14 +546,14 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
               message: 'Reconnecting to previous conversation...',
             }),
           }));
-          queryOptions.resume = sdkSessionId;
+          agentOptions.resume = sdkSessionId;
         }
 
         // Permission handler: sends SSE event and waits for user response.
         // Note: open-agent-sdk's CanUseToolFn receives (tool, input) only.
         // opts fields (suggestions, decisionReason, blockedPath, toolUseID, signal)
         // are not available and set to undefined.
-        queryOptions.canUseTool = async (tool, input) => {
+        agentOptions.canUseTool = async (tool, input) => {
           const toolName = tool.name;
           const permissionRequestId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -566,7 +591,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           }));
 
           // Notify via Telegram (fire-and-forget)
-          notifyPermissionRequest(toolName, input as Record<string, unknown>, telegramOpts).catch(() => {});
+          notifyPermissionRequest(toolName, input as Record<string, unknown>, telegramOpts).catch(() => { });
 
           // Notify runtime status change
           onRuntimeStatusChange?.('waiting_permission');
@@ -592,7 +617,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           workingDirectory: resolvedWorkingDirectory.path,
         };
 
-        // No queryOptions.hooks — open-agent-sdk is in-process; no subprocess stderr.
+        // No agentOptions.hooks — open-agent-sdk is in-process; no subprocess stderr.
 
         // Build the prompt with file attachments and optional conversation history.
         // When resuming, the SDK has full context so we send the raw prompt.
@@ -626,13 +651,13 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
             const textWithImageRefs = imageAgentMode
               ? textPrompt
               : (() => {
-                  const workDir = resolvedWorkingDirectory.path;
-                  const imagePaths = getUploadedFilePaths(imageFiles, workDir);
-                  const imageReferences = imagePaths
-                    .map((p, i) => `[User attached image: ${p} (${imageFiles[i].name})]`)
-                    .join('\n');
-                  return `${imageReferences}\n\n${textPrompt}`;
-                })();
+                const workDir = resolvedWorkingDirectory.path;
+                const imagePaths = getUploadedFilePaths(imageFiles, workDir);
+                const imageReferences = imagePaths
+                  .map((p, i) => `[User attached image: ${p} (${imageFiles[i].name})]`)
+                  .join('\n');
+                return `${imageReferences}\n\n${textPrompt}`;
+              })();
 
             const contentBlocks: Array<
               | { type: 'image'; source: { type: 'base64'; media_type: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp'; data: string } }
@@ -661,26 +686,35 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         }
 
         const finalPrompt = buildFinalPrompt(!shouldResume);
+        console.log('[claude-client] Final prompt:', typeof finalPrompt === 'string' ? finalPrompt.slice(0, 100) + '...' : '[ContentBlocks]', 'type:', typeof finalPrompt);
 
         // Create agent (open-agent-sdk is in-process, no subprocess required).
         // Resume is handled internally: if the session file is missing, the agent
         // silently starts fresh without throwing.
         if (shouldResume) {
-          queryOptions.resume = sdkSessionId;
+          agentOptions.resume = sdkSessionId;
+          console.log('[claude-client] Resuming session:', sdkSessionId);
         }
 
-        sdkAgent = createAgent(queryOptions);
+        console.log('[claude-client] Final agent options:', logAgentOptions());
+        console.log('[claude-client] Creating agent...');
+        sdkAgent = createAgent(agentOptions);
         // Register the agent so mode/interrupt routes can call setPermissionMode/interrupt
         registerConversation(sessionId, sdkAgent);
 
         // For the actual query, use the final prompt
+        console.log('[claude-client] Starting query with final prompt...');
         const conversation = sdkAgent.query(
           finalPrompt as unknown as string,  // cast: engine accepts string | any[] for image content
         );
 
         let tokenUsage: TokenUsage | null = null;
         const pendingTodoWrites = new Map<string, Array<{ content: string; status: string; activeForm?: string }>>();
+        let messageCount = 0;
         for await (const message of conversation) {
+          messageCount++;
+          console.log(`[claude-client] Message #${messageCount} type:`, (message as { type: string }).type);
+
           if (abortController?.signal.aborted) {
             break;
           }
@@ -688,12 +722,26 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           switch (message.type) {
             case 'assistant': {
               const assistantMsg = message as SDKAssistantMessage;
-              // Text deltas are handled by stream_event for real-time streaming.
-              // Here we only process tool_use blocks.
+              console.log('[claude-client] Received assistant message, blocks:', assistantMsg.message.content.map(b => ({
+                type: b.type,
+                text: (b as { text?: string }).text?.slice(0, 100),
+                thinking: (b as { thinking?: string }).thinking?.slice(0, 100),
+                name: (b as { name?: string }).name,
+              })));
 
-              // Check for tool use blocks
+              // Check all content blocks
               for (const block of assistantMsg.message.content) {
+                if (block.type === 'text' && block.text) {
+                  // Handle text content - may come in assistant message (not just partial)
+                  controller.enqueue(formatSSE({ type: 'text', data: block.text }));
+                }
+
                 if (block.type === 'tool_use') {
+                  console.log('[claude-client] Tool use:', {
+                    id: block.id,
+                    name: block.name,
+                    input: block.input,
+                  });
                   controller.enqueue(formatSSE({
                     type: 'tool_use',
                     data: JSON.stringify({
@@ -717,6 +765,14 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
                     }
                   }
                 }
+
+                // Handle thinking/reasoning blocks when thinking mode is enabled
+                if (block.type === 'thinking' && block.thinking) {
+                  controller.enqueue(formatSSE({
+                    type: 'reasoning',
+                    data: block.thinking,
+                  }));
+                }
               }
               break;
             }
@@ -725,6 +781,11 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
               // open-agent-sdk emits tool results as top-level tool_result messages
               const toolResultMsg = message as { type: 'tool_result'; result: { tool_use_id: string; tool_name: string; output: string } };
               const { tool_use_id, output } = toolResultMsg.result;
+              console.log('[claude-client] Tool result:', {
+                tool_use_id,
+                tool_name: toolResultMsg.result.tool_name,
+                output: output?.slice(0, 200),
+              });
               controller.enqueue(formatSSE({
                 type: 'tool_result',
                 data: JSON.stringify({
@@ -818,7 +879,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
                       message: taskMsg.message || '',
                     }),
                   }));
-                  notifyGeneric(title, taskMsg.message || '', telegramOpts).catch(() => {});
+                  notifyGeneric(title, taskMsg.message || '', telegramOpts).catch(() => { });
                 }
               }
               break;
@@ -826,6 +887,15 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
 
             case 'result': {
               const resultMsg = message as SDKResultMessage;
+              console.log('[claude-client] Received result (raw):', JSON.stringify(resultMsg, null, 2));
+              console.log('[claude-client] Received result (fields):', {
+                subtype: resultMsg.subtype,
+                is_error: resultMsg.is_error,
+                num_turns: resultMsg.num_turns,
+                hasResult: !!resultMsg.result,
+                resultPreview: resultMsg.result?.slice(0, 100),
+                resultKeys: Object.keys(resultMsg),
+              });
               tokenUsage = extractTokenUsage(resultMsg);
               controller.enqueue(formatSSE({
                 type: 'result',
@@ -846,7 +916,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
                   type: 'status',
                   data: JSON.stringify({ notification: true, title: errTitle, message: errMsg }),
                 }));
-                notifyGeneric(errTitle, errMsg, telegramOpts).catch(() => {});
+                notifyGeneric(errTitle, errMsg, telegramOpts).catch(() => { });
               }
               break;
             }
@@ -907,6 +977,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           stderr: stderrContent,
           code: error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined,
         });
+        console.error('[claude-client] Full error object:', error);
 
         // Classify the error using structured pattern matching
         const classified = classifyError({
@@ -956,7 +1027,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
       } finally {
         unregisterConversation(sessionId);
         // Close agent (flushes MCP connections, persists session if configured)
-        sdkAgent?.close().catch(() => {});
+        sdkAgent?.close().catch(() => { });
       }
     },
 

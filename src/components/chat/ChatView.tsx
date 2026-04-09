@@ -151,9 +151,11 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   useEffect(() => { setHasMore(initialHasMore); }, [initialHasMore]);
 
-  const buildThinkingConfig = useCallback((): { type: string } | undefined => {
-    if (!thinkingMode || thinkingMode === 'adaptive') return { type: 'adaptive' };
-    if (thinkingMode === 'enabled') return { type: 'enabled' };
+  const buildThinkingConfig = useCallback((): { type: string; budgetTokens?: number } | undefined => {
+    // SDK only supports 'enabled' with budget_tokens, so convert adaptive/enabled
+    if (thinkingMode === 'enabled' || thinkingMode === 'adaptive') {
+      return { type: 'enabled', budgetTokens: 4000 };
+    }
     if (thinkingMode === 'disabled') return { type: 'disabled' };
     return undefined;
   }, [thinkingMode]);

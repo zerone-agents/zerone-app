@@ -14,6 +14,7 @@ interface ToolResultInfo {
 
 export interface SSECallbacks {
   onText: (accumulated: string) => void;
+  onReasoning: (accumulated: string) => void;
   onToolUse: (tool: ToolUseInfo) => void;
   onToolResult: (result: ToolResultInfo) => void;
   onToolOutput: (data: string) => void;
@@ -219,15 +220,16 @@ function handleSSEEvent(
 
 /**
  * Reads an SSE response body and dispatches parsed events through callbacks.
- * Returns the final accumulated text and token usage.
+ * Returns the final accumulated text, reasoning, and token usage.
  */
 export async function consumeSSEStream(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   callbacks: SSECallbacks,
-): Promise<{ accumulated: string; tokenUsage: TokenUsage | null }> {
+): Promise<{ accumulated: string; reasoning: string; tokenUsage: TokenUsage | null }> {
   const decoder = new TextDecoder();
   let buffer = '';
   let accumulated = '';
+  let reasoning = '';
   let tokenUsage: TokenUsage | null = null;
 
   const wrappedCallbacks: SSECallbacks = {
@@ -251,14 +253,19 @@ export async function consumeSSEStream(
 
       try {
         const event: SSEEvent = JSON.parse(line.slice(6));
-        accumulated = handleSSEEvent(event, accumulated, wrappedCallbacks);
+        if (event.type === 'reasoning') {
+          reasoning += event.data;
+          wrappedCallbacks.onReasoning(reasoning);
+        } else {
+          accumulated = handleSSEEvent(event, accumulated, wrappedCallbacks);
+        }
       } catch {
         // skip malformed SSE lines
       }
     }
   }
 
-  return { accumulated, tokenUsage };
+  return { accumulated, reasoning, tokenUsage };
 }
 
 /**
@@ -278,6 +285,7 @@ export function useSSEStream() {
       // Proxy through ref so callers always hit the latest callbacks
       const proxied: SSECallbacks = {
         onText: (a) => callbacksRef.current?.onText(a),
+        onReasoning: (a) => callbacksRef.current?.onReasoning(a),
         onToolUse: (t) => callbacksRef.current?.onToolUse(t),
         onToolResult: (r) => callbacksRef.current?.onToolResult(r),
         onToolOutput: (d) => callbacksRef.current?.onToolOutput(d),

@@ -33,6 +33,8 @@ export interface ResolvedProvider {
   provider: ApiProvider | undefined;
   /** Wire protocol */
   protocol: Protocol;
+  /** SDK apiType for open-agent-sdk */
+  apiType: 'anthropic-messages' | 'openai-completions';
   /** Auth style */
   authStyle: AuthStyle;
   /** Resolved model ID (internal/UI model ID) */
@@ -419,6 +421,7 @@ function buildResolution(
     return {
       provider: undefined,
       protocol: 'anthropic',
+      apiType: 'anthropic-messages',
       authStyle: 'api_key',
       model: requestedModel,
       upstreamModel: requestedModel,
@@ -538,9 +541,14 @@ function buildResolution(
     ? ['project', 'local']
     : ['user', 'project', 'local'];
 
+  // Determine apiType for open-agent-sdk based on protocol
+  const apiType: 'anthropic-messages' | 'openai-completions' =
+    protocol === 'google' ? 'openai-completions' : 'anthropic-messages';
+
   return {
     provider,
     protocol,
+    apiType,
     authStyle,
     model,
     upstreamModel,

@@ -311,6 +311,7 @@ export default function NewChatPage() {
 
       let sessionId = '';
       let accumulated = '';
+      let reasoningAccumulated = '';
 
       try {
         // Create a new session with working directory + model/provider
@@ -365,9 +366,12 @@ export default function NewChatPage() {
         setMessages([userMessage]);
 
         // Build thinking config from settings
-        const thinkingConfig = thinkingMode && thinkingMode !== 'adaptive'
-          ? { type: thinkingMode }
-          : thinkingMode === 'adaptive' ? { type: 'adaptive' } : undefined;
+        // SDK only supports 'enabled' with budget_tokens, so convert adaptive/enabled
+        const thinkingConfig = thinkingMode === 'enabled' || thinkingMode === 'adaptive'
+          ? { type: 'enabled', budgetTokens: 4000 }
+          : thinkingMode === 'disabled'
+            ? { type: 'disabled' }
+            : undefined;
 
         // Send the message via streaming API
         const response = await fetch('/api/chat', {
@@ -399,6 +403,7 @@ export default function NewChatPage() {
 
         const decoder = new TextDecoder();
         accumulated = '';
+        reasoningAccumulated = '';
         let tokenUsage: TokenUsage | null = null;
         let buffer = '';
 
@@ -420,6 +425,11 @@ export default function NewChatPage() {
                 case 'text': {
                   accumulated += event.data;
                   setStreamingContent(accumulated);
+                  break;
+                }
+                case 'reasoning': {
+                  reasoningAccumulated += event.data;
+                  // Reasoning content is displayed separately via the Reasoning component
                   break;
                 }
                 case 'tool_use': {
@@ -477,6 +487,12 @@ export default function NewChatPage() {
                   try {
                     const resultData = JSON.parse(event.data);
                     if (resultData.usage) tokenUsage = resultData.usage;
+                    // Handle error result from SDK
+                    if (resultData.is_error) {
+                      const errorMsg = resultData.subtype || 'Unknown error';
+                      accumulated += '\n\n**Error:** ' + errorMsg;
+                      setStreamingContent(accumulated);
+                    }
                   } catch { /* skip */ }
                   setStatusText(undefined);
                   break;
@@ -578,6 +594,7 @@ export default function NewChatPage() {
         setPermissionResolved(null);
         setPendingApprovalSessionId('');
         abortControllerRef.current = null;
+        reasoningAccumulated = '';
       }
     },
     [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedEffort, thinkingMode, context1m, setPendingApprovalSessionId, t, hasProvider, modelReady]
