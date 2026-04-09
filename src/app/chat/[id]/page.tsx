@@ -4,8 +4,10 @@ import { useEffect, useState, use, Suspense } from 'react';
 import Link from 'next/link';
 import type { Message, MessagesResponse, ChatSession } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
+import { AuthRequiredState } from '@/components/chat/AuthRequiredState';
 import { SpinnerGap } from "@/components/ui/icon";
 import { usePanel } from '@/hooks/usePanel';
+import { useUserInfo } from '@/hooks/useUserInfo';
 import { useTranslation } from '@/hooks/useTranslation';
 
 interface ChatSessionPageProps {
@@ -24,6 +26,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [sessionPermissionProfile, setSessionPermissionProfile] = useState<'default' | 'full_access'>('default');
   const { setWorkingDirectory, setSessionId, setSessionTitle: setPanelSessionTitle } = usePanel();
   const { t } = useTranslation();
+  const { userInfo, loading: authLoading, refresh: refreshAuth } = useUserInfo();
 
   // Load session info and set working directory
   useEffect(() => {
@@ -100,6 +103,14 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
 
     return () => { cancelled = true; };
   }, [id]);
+
+  if (!authLoading && !userInfo) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <AuthRequiredState onLoginSuccess={refreshAuth} />
+      </div>
+    );
+  }
 
   if (loading || !sessionInfoLoaded) {
     return (
