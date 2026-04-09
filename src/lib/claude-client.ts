@@ -984,7 +984,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           error,
           stderr: stderrContent,
           providerName: resolved.provider?.name,
-          baseUrl: resolved.provider?.base_url,
+          baseUrl: resolved.provider?.base_url ?? undefined,
           hasImages: files && files.some(f => isImageFile(f.type)),
           thinkingEnabled: !!thinking,
           context1mEnabled: !!context1m,

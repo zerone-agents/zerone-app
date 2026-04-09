@@ -35,17 +35,17 @@ export async function generateSingleImage(params: GenerateSingleImageParams): Pr
 
   const db = getDb();
   const provider = db.prepare(
-    "SELECT api_key, extra_env FROM api_providers WHERE provider_type = 'gemini-image' AND api_key != '' LIMIT 1"
-  ).get() as { api_key: string; extra_env?: string } | undefined;
+    "SELECT api_key, env_overrides_json FROM api_providers WHERE protocol = 'gemini-image' AND api_key != '' LIMIT 1"
+  ).get() as { api_key: string; env_overrides_json?: string } | undefined;
 
   if (!provider) {
-    throw new Error('No Gemini Image provider configured. Please add a provider with type "gemini-image" in Settings.');
+    throw new Error('No Gemini Image provider configured. Please add a provider with protocol "gemini-image" in Settings.');
   }
 
-  // Read configured model from extra_env, fall back to default
+  // Read configured model from env_overrides_json, fall back to default
   let configuredModel = 'gemini-3.1-flash-image-preview';
   try {
-    const env = JSON.parse(provider.extra_env || '{}');
+    const env = JSON.parse(provider.env_overrides_json || '{}');
     if (env.GEMINI_IMAGE_MODEL) configuredModel = env.GEMINI_IMAGE_MODEL;
   } catch { /* use default */ }
 

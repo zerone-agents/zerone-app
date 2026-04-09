@@ -88,18 +88,18 @@ export function ProviderForm({
 
     if (mode === "edit" && provider) {
       setName(provider.name);
-      setProviderType(provider.provider_type);
-      setBaseUrl(provider.base_url);
+      setProviderType(provider.protocol);
+      setBaseUrl(provider.base_url || "");
       // Show masked key so user sees dots indicating a key exists
       setApiKey(provider.api_key || "");
-      setExtraEnv(provider.extra_env || "{}");
+      setExtraEnv(provider.env_overrides_json || "{}");
       setHeadersJson(provider.headers_json || "{}");
       setEnvOverridesJson(provider.env_overrides_json || "");
       setRoleModelsJson(provider.role_models_json || "{}");
       setNotes(provider.notes || "");
       // Show advanced if extra_env or new fields have content
       try {
-        const parsed = JSON.parse(provider.extra_env || "{}");
+        const parsed = JSON.parse(provider.env_overrides_json || "{}");
         const hasHeaders = provider.headers_json && provider.headers_json !== "{}";
         const hasEnvOverrides = provider.env_overrides_json && provider.env_overrides_json !== "";
         const hasRoleModels = provider.role_models_json && provider.role_models_json !== "{}";

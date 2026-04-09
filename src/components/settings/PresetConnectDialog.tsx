@@ -97,12 +97,12 @@ export function PresetConnectDialog({
     if (isEdit && editProvider) {
       // Edit mode — pre-fill from existing provider
       setName(editProvider.name);
-      setBaseUrl(editProvider.base_url);
+      setBaseUrl(editProvider.base_url || "");
       setApiKey(editProvider.api_key || "");
-      setExtraEnv(editProvider.extra_env || preset.extra_env);
-      // Detect auth style from existing extra_env
+      setExtraEnv(editProvider.env_overrides_json || preset.extra_env);
+      // Detect auth style from existing env_overrides_json
       try {
-        const env = JSON.parse(editProvider.extra_env || "{}");
+        const env = JSON.parse(editProvider.env_overrides_json || "{}");
         const detected = "ANTHROPIC_AUTH_TOKEN" in env ? "auth_token" as const : "api_key" as const;
         setAuthStyle(detected);
         setInitialAuthStyle(detected);
@@ -136,7 +136,7 @@ export function PresetConnectDialog({
       })();
       const hasExtraEnvBeyondAuth = (() => {
         try {
-          const env = JSON.parse(editProvider.extra_env || "{}");
+          const env = JSON.parse(editProvider.env_overrides_json || "{}");
           const meaningful = Object.keys(env).filter(k =>
             k !== "ANTHROPIC_API_KEY" && k !== "ANTHROPIC_AUTH_TOKEN"
           );

@@ -271,7 +271,7 @@ export const DEFAULT_GEMINI_IMAGE_MODEL = 'gemini-3.1-flash-image-preview';
 
 export function getGeminiImageModel(provider: ApiProvider): string {
   try {
-    const env = JSON.parse(provider.extra_env || '{}');
+    const env = JSON.parse(provider.env_overrides_json || '{}');
     return env.GEMINI_IMAGE_MODEL || DEFAULT_GEMINI_IMAGE_MODEL;
   } catch {
     return DEFAULT_GEMINI_IMAGE_MODEL;
@@ -287,8 +287,8 @@ export function findMatchingPreset(provider: ApiProvider): QuickPreset | undefin
   if (provider.is_builtin) {
     return QUICK_PRESETS.find(p => p.builtin);
   }
-  // claude-code type → exact match
-  if (provider.provider_type === "claude-code" || provider.protocol === "claude-code") {
+  // claude-code protocol → exact match
+  if (provider.protocol === "claude-code") {
     return QUICK_PRESETS.find(p => p.key === "claude-code");
   }
   // Exact base_url match (most specific)
@@ -296,15 +296,15 @@ export function findMatchingPreset(provider: ApiProvider): QuickPreset | undefin
     const match = QUICK_PRESETS.find(p => p.base_url && p.base_url === provider.base_url);
     if (match) return match;
   }
-  // Type-based fallback for known types
-  if (provider.provider_type === "bedrock") return QUICK_PRESETS.find(p => p.key === "bedrock");
-  if (provider.provider_type === "vertex") return QUICK_PRESETS.find(p => p.key === "vertex");
-  if (provider.provider_type === "gemini-image") return QUICK_PRESETS.find(p => p.key === "gemini-image");
-  if (provider.provider_type === "anthropic" && provider.base_url === "https://api.anthropic.com") {
+  // Protocol-based fallback for known types
+  if (provider.protocol === "bedrock") return QUICK_PRESETS.find(p => p.key === "bedrock");
+  if (provider.protocol === "vertex") return QUICK_PRESETS.find(p => p.key === "vertex");
+  if (provider.protocol === "gemini-image") return QUICK_PRESETS.find(p => p.key === "gemini-image");
+  if (provider.protocol === "anthropic" && provider.base_url === "https://api.anthropic.com") {
     return QUICK_PRESETS.find(p => p.key === "anthropic-official");
   }
-  // Anthropic-type with custom base_url → anthropic-thirdparty
-  if (provider.provider_type === "anthropic" && provider.base_url) {
+  // Anthropic-protocol with custom base_url → anthropic-thirdparty
+  if (provider.protocol === "anthropic" && provider.base_url) {
     return QUICK_PRESETS.find(p => p.key === "anthropic-thirdparty");
   }
   return undefined;

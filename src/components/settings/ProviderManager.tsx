@@ -222,18 +222,18 @@ export function ProviderManager() {
 
   const handleImageModelChange = useCallback(async (provider: ApiProvider, model: string) => {
     try {
-      const env = JSON.parse(provider.extra_env || '{}');
+      const env = JSON.parse(provider.env_overrides_json || '{}');
       env.GEMINI_IMAGE_MODEL = model;
-      const newExtraEnv = JSON.stringify(env);
+      const newEnvOverrides = JSON.stringify(env);
       const res = await fetch(`/api/providers/${provider.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: provider.name,
-          provider_type: provider.provider_type,
+          protocol: provider.protocol,
           base_url: provider.base_url,
           api_key: provider.api_key,
-          extra_env: newExtraEnv,
+          env_overrides_json: newEnvOverrides,
           notes: provider.notes,
         }),
       });
@@ -354,7 +354,7 @@ export function ProviderManager() {
               >
                 <div className="flex items-center gap-3">
                   <div className="shrink-0 w-[22px] flex justify-center">
-                    {getProviderIcon(provider.name, provider.base_url)}
+                    {getProviderIcon(provider.name, provider.base_url || "")}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
@@ -367,7 +367,7 @@ export function ProviderManager() {
                       {!provider.is_builtin && (
                         <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
                           {provider.api_key
-                            ? (provider.extra_env?.includes("ANTHROPIC_AUTH_TOKEN") ? "Auth Token" : "API Key")
+                            ? (provider.env_overrides_json?.includes("ANTHROPIC_AUTH_TOKEN") ? "Auth Token" : "API Key")
                             : provider.protocol === 'claude-code'
                               ? (Object.keys(envDetected).length > 0 ? 'ENV' : t('provider.configured'))
                               : t('provider.configured')}
@@ -395,14 +395,14 @@ export function ProviderManager() {
                   </div>
                 </div>
                 {/* Provider options — thinking/1M for Anthropic-official and Claude Code */}
-                {provider.provider_type !== 'gemini-image' && (provider.base_url === 'https://api.anthropic.com' || provider.protocol === 'claude-code') && (
+                {provider.protocol !== 'gemini-image' && (provider.base_url === 'https://api.anthropic.com' || provider.protocol === 'claude-code') && (
                   <ProviderOptionsSection
                     providerId={provider.id}
                     showThinkingOptions
                   />
                 )}
                 {/* Gemini Image model selector — capsule buttons */}
-                {provider.provider_type === 'gemini-image' && (
+                {provider.protocol === 'gemini-image' && (
                   <div className="ml-[34px] mt-2 flex items-center gap-1.5">
                     <span className="text-[11px] text-muted-foreground mr-1">{isZh ? '模型' : 'Model'}:</span>
                     {GEMINI_IMAGE_MODELS.map((m) => {
