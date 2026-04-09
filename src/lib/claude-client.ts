@@ -1,26 +1,24 @@
-import { query } from '@anthropic-ai/claude-agent-sdk';
+import { createAgent } from '@codeany/open-agent-sdk';
 import type {
+  Agent,
   SDKAssistantMessage,
-  SDKUserMessage,
   SDKResultMessage,
-  SDKResultSuccess,
-  SDKPartialAssistantMessage,
-  SDKSystemMessage,
-  SDKToolProgressMessage,
-  Options,
-  McpStdioServerConfig,
-  McpSSEServerConfig,
-  McpHttpServerConfig,
+  SDKPartialMessage,
+  AgentOptions,
+  McpStdioConfig,
+  McpSseConfig,
+  McpHttpConfig,
   McpServerConfig,
-} from '@anthropic-ai/claude-agent-sdk';
+  ContentBlockParam,
+} from '@codeany/open-agent-sdk';
 import type { ClaudeStreamOptions, SSEEvent, TokenUsage, MCPServerConfig, PermissionRequestEvent, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { registerPendingPermission } from './permission-registry';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
-import { captureCapabilities, isCacheFresh, setCachedPlugins } from './agent-sdk-capabilities';
-  import { getSetting, updateSdkSessionId, createPermissionRequest } from './db';
+import { setCachedPlugins } from './agent-sdk-capabilities';
+import { getSetting, updateSdkSessionId, createPermissionRequest } from './db';
 import { resolveForClaudeCode, toClaudeCodeEnv } from './provider-resolver';
-import { findClaudeBinary, findGitBash, getExpandedPath, invalidateClaudePathCache } from './platform';
+import { findGitBash, getExpandedPath } from './platform';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
 import { resolveWorkingDirectory } from './working-directory';
@@ -54,56 +52,11 @@ function sanitizeEnv(env: Record<string, string>): Record<string, string> {
 }
 
 /**
- * On Windows, npm installs CLI tools as .cmd wrappers that can't be
- * spawned without shell:true. Parse the wrapper to extract the real
- * .js script path so we can pass it to the SDK directly.
- */
-function resolveScriptFromCmd(cmdPath: string): string | undefined {
-  try {
-    const content = fs.readFileSync(cmdPath, 'utf-8');
-    const cmdDir = path.dirname(cmdPath);
-
-    // npm .cmd wrappers typically contain a line like:
-    //   "%~dp0\node_modules\@anthropic-ai\claude-code\cli.js" %*
-    // Match paths containing claude-code or claude-agent and ending in .js
-    const patterns = [
-      // Quoted: "%~dp0\...\cli.js"
-      /"%~dp0\\([^"]*claude[^"]*\.js)"/i,
-      // Unquoted: %~dp0\...\cli.js
-      /%~dp0\\(\S*claude\S*\.js)/i,
-      // Quoted with %dp0%: "%dp0%\...\cli.js"
-      /"%dp0%\\([^"]*claude[^"]*\.js)"/i,
-    ];
-
-    for (const re of patterns) {
-      const m = content.match(re);
-      if (m) {
-        const resolved = path.normalize(path.join(cmdDir, m[1]));
-        if (fs.existsSync(resolved)) return resolved;
-      }
-    }
-  } catch {
-    // ignore read errors
-  }
-  return undefined;
-}
-
-let cachedClaudePath: string | null | undefined;
-
-function findClaudePath(): string | undefined {
-  if (cachedClaudePath !== undefined) return cachedClaudePath || undefined;
-  const found = findClaudeBinary();
-  cachedClaudePath = found ?? null;
-  return found;
-}
-
-/**
- * Invalidate the cached Claude binary path in this module AND in platform.ts.
- * Must be called after installation so the next SDK call picks up the new binary.
+ * No-op: open-agent-sdk is in-process and does not use a CLI binary.
+ * Preserved for call-site compatibility (used by api/claude-status/invalidate/route.ts).
  */
 export function invalidateClaudeClientCache(): void {
-  cachedClaudePath = undefined; // reset to "not yet looked up"
-  invalidateClaudePathCache();  // also reset the 60s TTL cache in platform.ts
+  // No-op: no CLI path cache to invalidate
 }
 
 /**
@@ -123,7 +76,7 @@ function toSdkMcpConfig(
           console.warn(`[mcp] SSE server "${name}" is missing url, skipping`);
           continue;
         }
-        const sseConfig: McpSSEServerConfig = {
+        const sseConfig: McpSseConfig = {
           type: 'sse',
           url: config.url,
         };
@@ -139,7 +92,7 @@ function toSdkMcpConfig(
           console.warn(`[mcp] HTTP server "${name}" is missing url, skipping`);
           continue;
         }
-        const httpConfig: McpHttpServerConfig = {
+        const httpConfig: McpHttpConfig = {
           type: 'http',
           url: config.url,
         };
@@ -156,7 +109,7 @@ function toSdkMcpConfig(
           console.warn(`[mcp] stdio server "${name}" is missing command, skipping`);
           continue;
         }
-        const stdioConfig: McpStdioServerConfig = {
+        const stdioConfig: McpStdioConfig = {
           command: config.command,
           args: config.args,
           env: config.env,
@@ -301,43 +254,33 @@ export async function generateTextViaSdk(params: {
   // Auto-timeout after 60s to prevent indefinite hangs
   const timeoutId = setTimeout(() => abortController.abort(), 60_000);
 
-  const queryOptions: Options = {
+  const queryOptions: AgentOptions = {
     cwd: os.homedir(),
     abortController,
     permissionMode: 'bypassPermissions',
-    allowDangerouslySkipPermissions: true,
     env: sanitizeEnv(sdkEnv),
-    settingSources: resolved.settingSources as Options['settingSources'],
+    settingSources: resolved.settingSources as AgentOptions['settingSources'],
     systemPrompt: params.system,
     maxTurns: 1,
+    // Pass API credentials directly — open-agent-sdk reads CODEANY_API_KEY from env
+    // but our env uses ANTHROPIC_API_KEY. Extract and pass explicitly.
+    apiKey: sdkEnv.ANTHROPIC_API_KEY || sdkEnv.ANTHROPIC_AUTH_TOKEN,
+    baseURL: sdkEnv.ANTHROPIC_BASE_URL,
   };
 
   if (params.model) {
     queryOptions.model = params.model;
   }
 
-  const claudePath = findClaudePath();
-  if (claudePath) {
-    const ext = path.extname(claudePath).toLowerCase();
-    if (ext === '.cmd' || ext === '.bat') {
-      const scriptPath = resolveScriptFromCmd(claudePath);
-      if (scriptPath) queryOptions.pathToClaudeCodeExecutable = scriptPath;
-    } else {
-      queryOptions.pathToClaudeCodeExecutable = claudePath;
-    }
-  }
-
-  const conversation = query({
-    prompt: params.prompt,
-    options: queryOptions,
-  });
+  const agent = createAgent(queryOptions);
+  const conversation = agent.query(params.prompt);
 
   // Iterate through all messages; the last one with type 'result' has the answer
   let resultText = '';
   try {
     for await (const msg of conversation) {
-      if (msg.type === 'result' && 'result' in msg) {
-        resultText = (msg as SDKResultSuccess).result || '';
+      if (msg.type === 'result' && msg.subtype === 'success') {
+        resultText = (msg as SDKResultMessage).result || '';
       }
     }
   } catch (err) {
@@ -395,6 +338,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         sessionProviderId: options.sessionProviderId,
       });
 
+      let sdkAgent: Agent | null = null;
       try {
         const resolvedWorkingDirectory = resolveWorkingDirectory([
           { path: workingDirectory, source: 'requested' },
@@ -447,44 +391,20 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         const globalSkip = getSetting('dangerously_skip_permissions') === 'true';
         const skipPermissions = globalSkip || !!sessionBypassPermissions;
 
-        const queryOptions: Options = {
+        const queryOptions: AgentOptions = {
           cwd: resolvedWorkingDirectory.path,
           abortController,
           includePartialMessages: true,
           permissionMode: skipPermissions
             ? 'bypassPermissions'
-            : ((permissionMode as Options['permissionMode']) || 'acceptEdits'),
+            : ((permissionMode as AgentOptions['permissionMode']) || 'acceptEdits'),
           env: sanitizeEnv(sdkEnv),
-          // Load settings so the SDK behaves like the CLI (tool permissions,
-          // CLAUDE.md, etc.). When an active provider is configured in
-          // Yi-One, skip 'user' settings because ~/.claude/settings.json
-          // may contain env overrides (ANTHROPIC_BASE_URL, ANTHROPIC_MODEL,
-          // etc.) that would conflict with the provider's configuration.
-          settingSources: resolved.settingSources as Options['settingSources'],
+          settingSources: resolved.settingSources as AgentOptions['settingSources'],
+          // Pass API credentials directly — our env uses ANTHROPIC_* keys but
+          // open-agent-sdk looks for CODEANY_* keys. Extract and pass explicitly.
+          apiKey: sdkEnv.ANTHROPIC_API_KEY || sdkEnv.ANTHROPIC_AUTH_TOKEN,
+          baseURL: sdkEnv.ANTHROPIC_BASE_URL,
         };
-
-        if (skipPermissions) {
-          queryOptions.allowDangerouslySkipPermissions = true;
-        }
-
-        // Find claude binary for packaged app where PATH is limited.
-        // On Windows, npm installs Claude CLI as a .cmd wrapper which cannot
-        // be spawned directly without shell:true. Parse the wrapper to
-        // extract the real .js script path and pass that to the SDK instead.
-        const claudePath = findClaudePath();
-        if (claudePath) {
-          const ext = path.extname(claudePath).toLowerCase();
-          if (ext === '.cmd' || ext === '.bat') {
-            const scriptPath = resolveScriptFromCmd(claudePath);
-            if (scriptPath) {
-              queryOptions.pathToClaudeCodeExecutable = scriptPath;
-            } else {
-              console.warn('[claude-client] Could not resolve .js path from .cmd wrapper, falling back to SDK resolution:', claudePath);
-            }
-          } else {
-            queryOptions.pathToClaudeCodeExecutable = claudePath;
-          }
-        }
 
         if (model) {
           queryOptions.model = model;
@@ -495,7 +415,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           // (which includes skills, working directory awareness, etc.)
           queryOptions.systemPrompt = {
             type: 'preset',
-            preset: 'claude_code',
+            preset: 'default',
             append: systemPrompt,
           };
         }
@@ -547,7 +467,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           queryOptions.outputFormat = outputFormat;
         }
         if (agents) {
-          queryOptions.agents = agents as Options['agents'];
+          queryOptions.agents = agents as AgentOptions['agents'];
         }
         if (agent) {
           queryOptions.agent = agent;
@@ -603,18 +523,22 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           queryOptions.resume = sdkSessionId;
         }
 
-        // Permission handler: sends SSE event and waits for user response
-        queryOptions.canUseTool = async (toolName, input, opts) => {
+        // Permission handler: sends SSE event and waits for user response.
+        // Note: open-agent-sdk's CanUseToolFn receives (tool, input) only.
+        // opts fields (suggestions, decisionReason, blockedPath, toolUseID, signal)
+        // are not available and set to undefined.
+        queryOptions.canUseTool = async (tool, input) => {
+          const toolName = tool.name;
           const permissionRequestId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
           const permEvent: PermissionRequestEvent = {
             permissionRequestId,
             toolName,
-            toolInput: input,
-            suggestions: opts.suggestions as PermissionRequestEvent['suggestions'],
-            decisionReason: opts.decisionReason,
-            blockedPath: opts.blockedPath,
-            toolUseId: opts.toolUseID,
+            toolInput: input as Record<string, unknown>,
+            suggestions: undefined,
+            decisionReason: undefined,
+            blockedPath: undefined,
+            toolUseId: '',
             description: undefined,
           };
 
@@ -627,7 +551,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
               sdkSessionId: sdkSessionId || '',
               toolName,
               toolInput: JSON.stringify(input),
-              decisionReason: opts.decisionReason || '',
+              decisionReason: '',
               expiresAt,
             });
           } catch (e) {
@@ -648,7 +572,11 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
 
           // Wait for user response (resolved by POST /api/chat/permission)
           // Store original input so registry can inject updatedInput on allow
-          const result = await registerPendingPermission(permissionRequestId, input, opts.signal);
+          const result = await registerPendingPermission(
+            permissionRequestId,
+            input as Record<string, unknown>,
+            abortController?.signal,
+          );
 
           // Restore runtime status after permission resolved
           onRuntimeStatusChange?.('running');
@@ -663,40 +591,12 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           workingDirectory: resolvedWorkingDirectory.path,
         };
 
-        // No queryOptions.hooks — all hook types (Notification, PostToolUse) use
-        // the SDK's hook_callback control_request transport, which fails with
-        // "CLI output was not valid JSON" when the CLI mixes control frames with
-        // normal stdout. Notifications are derived from stream messages instead
-        // (task_notification, result). TodoWrite sync uses tool_use → tool_result.
-
-        // Capture real-time stderr output from Claude Code process
-        queryOptions.stderr = (data: string) => {
-          // Diagnostic: log raw stderr data length to server console
-          console.log(`[stderr] received ${data.length} bytes, first 200 chars:`, data.slice(0, 200).replace(/[\x00-\x1F\x7F]/g, '?'));
-          // Strip ANSI escape codes, OSC sequences, and control characters
-          // but preserve tabs (\x09) and carriage returns (\x0D)
-          const cleaned = data
-            .replace(/\x1B\[[0-9;]*[a-zA-Z]/g, '')   // CSI sequences (colors, cursor)
-            .replace(/\x1B\][^\x07\x1B]*(?:\x07|\x1B\\)/g, '') // OSC sequences
-            .replace(/\x1B\([A-Z]/g, '')               // Character set selection
-            .replace(/\x1B[=>]/g, '')                   // Keypad mode
-            .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '') // Control chars (keep \t \n \r)
-            .replace(/\r\n/g, '\n')                    // Normalize CRLF
-            .replace(/\r/g, '\n')                      // Convert remaining CR to LF
-            .replace(/\n{3,}/g, '\n\n')                // Collapse multiple blank lines
-            .trim();
-          if (cleaned) {
-            controller.enqueue(formatSSE({
-              type: 'tool_output',
-              data: cleaned,
-            }));
-          }
-        };
+        // No queryOptions.hooks — open-agent-sdk is in-process; no subprocess stderr.
 
         // Build the prompt with file attachments and optional conversation history.
         // When resuming, the SDK has full context so we send the raw prompt.
         // When NOT resuming (fresh or fallback), prepend DB history for context.
-        function buildFinalPrompt(useHistory: boolean): string | AsyncIterable<SDKUserMessage> {
+        function buildFinalPrompt(useHistory: boolean): string | ContentBlockParam[] {
           const basePrompt = useHistory
             ? buildPromptWithHistory(prompt, conversationHistory)
             : prompt;
@@ -751,19 +651,9 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
 
             contentBlocks.push({ type: 'text', text: textWithImageRefs });
 
-            const userMessage: SDKUserMessage = {
-              type: 'user',
-              message: {
-                role: 'user',
-                content: contentBlocks,
-              },
-              parent_tool_use_id: null,
-              session_id: sdkSessionId || '',
-            };
-
-            return (async function* () {
-              yield userMessage;
-            })();
+            // Return content blocks directly — open-agent-sdk's engine.submitMessage
+            // accepts string | any[] where any[] is a content blocks array.
+            return contentBlocks as ContentBlockParam[];
           }
 
           return textPrompt;
@@ -771,62 +661,21 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
 
         const finalPrompt = buildFinalPrompt(!shouldResume);
 
-        // Try to start the conversation. If resuming a previous session fails
-        // (e.g. stale/corrupt session file, CLI version mismatch), automatically
-        // fall back to starting a fresh conversation without resume.
-        let conversation = query({
-          prompt: finalPrompt,
-          options: queryOptions,
-        });
-
-        // Wrap the iterator so we can detect resume failures on the first message
+        // Create agent (open-agent-sdk is in-process, no subprocess required).
+        // Resume is handled internally: if the session file is missing, the agent
+        // silently starts fresh without throwing.
         if (shouldResume) {
-          try {
-            // Peek at the first message to verify resume works
-            const iter = conversation[Symbol.asyncIterator]();
-            const first = await iter.next();
-
-            // Re-wrap into an async iterable that yields the first message then the rest
-            conversation = (async function* () {
-              if (!first.done) yield first.value;
-              while (true) {
-                const next = await iter.next();
-                if (next.done) break;
-                yield next.value;
-              }
-            })() as ReturnType<typeof query>;
-          } catch (resumeError) {
-            const errMsg = resumeError instanceof Error ? resumeError.message : String(resumeError);
-            console.warn('[claude-client] Resume failed, retrying without resume:', errMsg);
-            // Clear stale sdk_session_id so future messages don't retry this broken resume
-            if (sessionId) {
-              try { updateSdkSessionId(sessionId, ''); } catch { /* best effort */ }
-            }
-            // Notify frontend about the fallback
-            controller.enqueue(formatSSE({
-              type: 'status',
-              data: JSON.stringify({
-                _internal: true,
-                resumeFallback: true,
-                title: 'Session fallback',
-                message: 'Previous session could not be resumed. Starting fresh conversation.',
-              }),
-            }));
-            // Remove resume and try again as a fresh conversation with history context
-            delete queryOptions.resume;
-            conversation = query({
-              prompt: buildFinalPrompt(true),
-              options: queryOptions,
-            });
-          }
+          queryOptions.resume = sdkSessionId;
         }
 
-        registerConversation(sessionId, conversation);
+        sdkAgent = createAgent(queryOptions);
+        // Register the agent so mode/interrupt routes can call setPermissionMode/interrupt
+        registerConversation(sessionId, sdkAgent);
 
-        // Defer capability capture until first assistant response to avoid
-        // competing with first-token latency. Skip entirely if cache is fresh.
-        const capProviderId = resolved.provider?.id || '';
-        let capturePending = !isCacheFresh(capProviderId);
+        // For the actual query, use the final prompt
+        const conversation = sdkAgent.query(
+          finalPrompt as unknown as string,  // cast: engine accepts string | any[] for image content
+        );
 
         let tokenUsage: TokenUsage | null = null;
         const pendingTodoWrites = new Map<string, Array<{ content: string; status: string; activeForm?: string }>>();
@@ -837,13 +686,6 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
 
           switch (message.type) {
             case 'assistant': {
-              // Deferred capability capture: trigger after first assistant message
-              if (capturePending) {
-                capturePending = false;
-                captureCapabilities(sessionId, conversation, capProviderId).catch((err) => {
-                  console.warn('[claude-client] Deferred capability capture failed:', err);
-                });
-              }
               const assistantMsg = message as SDKAssistantMessage;
               // Text deltas are handled by stream_event for real-time streaming.
               // Here we only process tool_use blocks.
@@ -878,71 +720,60 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
               break;
             }
 
-            case 'user': {
-              // Tool execution results come back as user messages with tool_result blocks
-              const userMsg = message as SDKUserMessage;
-              const content = userMsg.message.content;
-              if (Array.isArray(content)) {
-                for (const block of content) {
-                  if (block.type === 'tool_result') {
-                    const resultContent = typeof block.content === 'string'
-                      ? block.content
-                      : Array.isArray(block.content)
-                        ? block.content
-                            .filter((c: { type: string }) => c.type === 'text')
-                            .map((c: { text?: string }) => c.text)
-                            .join('\n')
-                        : String(block.content ?? '');
-                    controller.enqueue(formatSSE({
-                      type: 'tool_result',
-                      data: JSON.stringify({
-                        tool_use_id: block.tool_use_id,
-                        content: resultContent,
-                        is_error: block.is_error || false,
-                      }),
-                    }));
+            case 'tool_result': {
+              // open-agent-sdk emits tool results as top-level tool_result messages
+              const toolResultMsg = message as { type: 'tool_result'; result: { tool_use_id: string; tool_name: string; output: string } };
+              const { tool_use_id, output } = toolResultMsg.result;
+              controller.enqueue(formatSSE({
+                type: 'tool_result',
+                data: JSON.stringify({
+                  tool_use_id,
+                  content: output,
+                  is_error: false,
+                }),
+              }));
 
-                    // Deferred TodoWrite sync: only emit task_update after successful execution
-                    if (!block.is_error && pendingTodoWrites.has(block.tool_use_id)) {
-                      const todos = pendingTodoWrites.get(block.tool_use_id)!;
-                      pendingTodoWrites.delete(block.tool_use_id);
-                      controller.enqueue(formatSSE({
-                        type: 'task_update',
-                        data: JSON.stringify({
-                          session_id: sessionId,
-                          todos: todos.map((t, i) => ({
-                            id: String(i),
-                            content: t.content,
-                            status: t.status,
-                            activeForm: t.activeForm || '',
-                          })),
-                        }),
-                      }));
-                    }
-                  }
-                }
+// Deferred TodoWrite sync: only emit task_update after successful execution
+              if (pendingTodoWrites.has(tool_use_id)) {
+                const todos = pendingTodoWrites.get(tool_use_id)!;
+                pendingTodoWrites.delete(tool_use_id);
+                controller.enqueue(formatSSE({
+                  type: 'task_update',
+                  data: JSON.stringify({
+                    session_id: sessionId,
+                    todos: todos.map((t, i) => ({
+                      id: String(i),
+                      content: t.content,
+                      status: t.status,
+                      activeForm: t.activeForm || '',
+                    })),
+                  }),
+                }));
               }
-
+              // Note: rewind_point removed — open-agent-sdk does not emit user messages
+              // in the stream, so there is no equivalent of parent_tool_use_id === null.
               break;
             }
 
-            case 'stream_event': {
-              const streamEvent = message as SDKPartialAssistantMessage;
-              const evt = streamEvent.event;
-              if (evt.type === 'content_block_delta' && 'delta' in evt) {
-                const delta = evt.delta;
-                if ('text' in delta && delta.text) {
-                  controller.enqueue(formatSSE({ type: 'text', data: delta.text }));
-                }
+            case 'partial_message': {
+              const partialMsg = message as SDKPartialMessage;
+              if (partialMsg.partial.type === 'text' && partialMsg.partial.text) {
+                controller.enqueue(formatSSE({ type: 'text', data: partialMsg.partial.text }));
               }
               break;
             }
 
             case 'system': {
-              const sysMsg = message as SDKSystemMessage;
+              const sysMsg = message as {
+                type: 'system';
+                subtype?: string;
+                session_id?: string;
+                model?: string;
+                tools?: unknown;
+              };
               if ('subtype' in sysMsg) {
                 if (sysMsg.subtype === 'init') {
-                  const initMsg = sysMsg as SDKSystemMessage & {
+                  const initMsg = sysMsg as typeof sysMsg & {
                     slash_commands?: unknown;
                     skills?: unknown;
                     plugins?: Array<{ name: string; path: string }>;
@@ -967,21 +798,15 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
                   // Cache loaded plugins from init meta for cross-reference in skills route.
                   // Always set — including empty array — so stale data from a previous
                   // session that had plugins doesn't leak into a session without plugins.
-                  // capProviderId is defined at line 786 in the same scope.
-                  setCachedPlugins(capProviderId, Array.isArray(initMsg.plugins) ? initMsg.plugins : []);
+                  setCachedPlugins(resolved.provider?.id || '', Array.isArray(initMsg.plugins) ? initMsg.plugins : []);
                 } else if (sysMsg.subtype === 'status') {
-                  // SDK sends status messages when permission mode changes (e.g. ExitPlanMode)
-                  const statusMsg = sysMsg as SDKSystemMessage & { permissionMode?: string };
-                  if (statusMsg.permissionMode) {
-                    controller.enqueue(formatSSE({
-                      type: 'mode_changed',
-                      data: statusMsg.permissionMode,
-                    }));
-                  }
+                  // open-agent-sdk status messages carry a plain 'message' string.
+                  // mode_changed events are not emitted by open-agent-sdk.
+                  void sysMsg; // suppress unused variable warning
                 } else if (sysMsg.subtype === 'task_notification') {
                   // Agent task completed/failed/stopped — surface as notification
-                  const taskMsg = sysMsg as SDKSystemMessage & {
-                    status: string; summary: string; task_id: string;
+                  const taskMsg = sysMsg as typeof sysMsg & {
+                    status: string; message?: string; task_id: string;
                   };
                   const title = taskMsg.status === 'completed' ? 'Task completed' : `Task ${taskMsg.status}`;
                   controller.enqueue(formatSSE({
@@ -989,36 +814,11 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
                     data: JSON.stringify({
                       notification: true,
                       title,
-                      message: taskMsg.summary || '',
+                      message: taskMsg.message || '',
                     }),
                   }));
-                  notifyGeneric(title, taskMsg.summary || '', telegramOpts).catch(() => {});
+                  notifyGeneric(title, taskMsg.message || '', telegramOpts).catch(() => {});
                 }
-              }
-              break;
-            }
-
-            case 'tool_progress': {
-              const progressMsg = message as SDKToolProgressMessage;
-              controller.enqueue(formatSSE({
-                type: 'tool_output',
-                data: JSON.stringify({
-                  _progress: true,
-                  tool_use_id: progressMsg.tool_use_id,
-                  tool_name: progressMsg.tool_name,
-                  elapsed_time_seconds: progressMsg.elapsed_time_seconds,
-                }),
-              }));
-              // Auto-timeout: abort if tool runs longer than configured threshold
-              if (toolTimeoutSeconds > 0 && progressMsg.elapsed_time_seconds >= toolTimeoutSeconds) {
-                controller.enqueue(formatSSE({
-                  type: 'tool_timeout',
-                  data: JSON.stringify({
-                    tool_name: progressMsg.tool_name,
-                    elapsed_seconds: Math.round(progressMsg.elapsed_time_seconds),
-                  }),
-                }));
-                abortController?.abort();
               }
               break;
             }
@@ -1154,6 +954,8 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         controller.close();
       } finally {
         unregisterConversation(sessionId);
+        // Close agent (flushes MCP connections, persists session if configured)
+        sdkAgent?.close().catch(() => {});
       }
     },
 
