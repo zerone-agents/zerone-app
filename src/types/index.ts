@@ -110,6 +110,7 @@ export type SkillKind = 'agent_skill' | 'slash_command' | 'sdk_command' | 'yione
 
 import type { TranslationKey } from '@/i18n';
 import type { ComponentType, SVGAttributes, RefAttributes } from 'react';
+import type { Protocol } from '@/lib/provider-catalog';
 
 /** Generic icon component type — compatible with Phosphor, Lucide, or any SVG icon. */
 export type IconComponent = ComponentType<
@@ -215,47 +216,38 @@ export interface Setting {
 export interface ApiProvider {
   id: string;
   name: string;
-  provider_type: string; // legacy: 'anthropic' | 'bedrock' | 'vertex'
-  /** Wire protocol — new field, takes precedence over provider_type for dispatch */
-  protocol: string; // 'anthropic' | 'bedrock' | 'vertex' | 'google' | 'gemini-image'
-  base_url: string;
-  api_key: string;
-  is_active: number; // SQLite boolean: 0 or 1
+  protocol: Protocol;
+  base_url: string | null;
+  api_key: string | null;
   sort_order: number;
-  extra_env: string; // JSON string of Record<string, string> (legacy, prefer env_overrides_json)
-  /** Extra headers to send with API requests — JSON string of Record<string, string> */
-  headers_json: string;
-  /** Environment overrides for Claude Code SDK subprocess — JSON string of Record<string, string> */
-  env_overrides_json: string;
-  /** Semantic model role mapping — JSON string of { default?, reasoning?, small?, haiku?, sonnet?, opus? } */
-  role_models_json: string;
-  /** Per-provider options — JSON string of { thinking_mode?, context_1m? } */
-  options_json: string;
-  notes: string;
-  /** True (1) if this is a built-in provider with a locked API key */
+  headers_json: string | null;
+  env_overrides_json: string | null;
+  role_models_json: string | null;
+  options_json: string | null;
+  notes: string | null;
   is_builtin: number;
   created_at: string;
   updated_at: string;
 }
 
+export interface ProviderModelEntry {
+  value: string;
+  label: string;
+  upstreamModelId?: string;
+  contextWindow?: number;
+  description?: string;
+  supportsEffort?: boolean;
+  supportedEffortLevels?: string[];
+  supportsAdaptiveThinking?: boolean;
+  capabilities?: Record<string, unknown>;
+  variants?: Record<string, unknown>;
+}
+
 export interface ProviderModelGroup {
   provider_id: string;
   provider_name: string;
-  provider_type: string;
-  /** True if this provider only supports Claude Code SDK wire protocol, not standard Messages API */
   sdkProxyOnly?: boolean;
-  models: Array<{
-    value: string;           // internal/UI model ID
-    label: string;           // display name
-    upstreamModelId?: string; // actual API model ID (if different from value)
-    contextWindow?: number;
-    description?: string;
-    supportsEffort?: boolean;
-    supportedEffortLevels?: string[];
-    supportsAdaptiveThinking?: boolean;
-    capabilities?: Record<string, unknown>;
-    variants?: Record<string, unknown>;
-  }>;
+  models: ProviderModelEntry[];
 }
 
 export interface ProviderModel {
@@ -273,35 +265,30 @@ export interface ProviderModel {
 
 export interface CreateProviderRequest {
   name: string;
-  provider_type?: string;
-  protocol?: string;
+  protocol?: Protocol;
   base_url?: string;
   api_key?: string;
-  extra_env?: string;
+  sort_order?: number;
   headers_json?: string;
   env_overrides_json?: string;
   role_models_json?: string;
   options_json?: string;
   notes?: string;
-  /** Optional preset key to resolve locked API key from VENDOR_PRESETS */
   preset_key?: string;
-  /** Set to 1 for built-in providers */
   is_builtin?: number;
 }
 
 export interface UpdateProviderRequest {
   name?: string;
-  provider_type?: string;
-  protocol?: string;
+  protocol?: Protocol;
   base_url?: string;
   api_key?: string;
-  extra_env?: string;
+  sort_order?: number;
   headers_json?: string;
   env_overrides_json?: string;
   role_models_json?: string;
   options_json?: string;
   notes?: string;
-  sort_order?: number;
 }
 
 /** Provider options stored in options_json (per-provider) or settings (global) */
