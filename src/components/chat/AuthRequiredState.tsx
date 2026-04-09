@@ -37,7 +37,7 @@ export function AuthRequiredState({ onLoginSuccess }: AuthRequiredStateProps) {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-8">
+    <div className="flex min-h-screen items-center justify-center p-8 bg-white dark:bg-zinc-900">
       <div className="max-w-sm text-center space-y-4">
         <div className="flex justify-center text-muted-foreground">
           <UserCircle size={48} weight="thin" />
@@ -46,7 +46,12 @@ export function AuthRequiredState({ onLoginSuccess }: AuthRequiredStateProps) {
         {error && (
           <p className="text-xs text-status-error">{error}</p>
         )}
-        <Button size="sm" onClick={handleLogin} disabled={loggingIn}>
+        <Button 
+          size="sm" 
+          onClick={handleLogin} 
+          disabled={loggingIn}
+          className="pointer-events-auto cursor-pointer"
+        >
           {loggingIn ? (
             <><SpinnerGap size={14} className="animate-spin" /> {t('auth.loggingIn')}</>
           ) : (

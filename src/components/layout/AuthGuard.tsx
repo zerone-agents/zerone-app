@@ -50,7 +50,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
 
   if (checking) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
+      <div className="flex min-h-screen items-center justify-center bg-white dark:bg-zinc-900">
         <SpinnerGap className="size-8 animate-spin text-muted-foreground" />
       </div>
     );
