@@ -27,15 +27,13 @@ import { resolveProvider } from '../../lib/provider-resolver';
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-/** Create a minimal test provider and return its ID */
 function createTestProvider(name: string, apiKey = 'test-key'): string {
   const provider = createProvider({
     name,
-    provider_type: 'anthropic',
     protocol: 'anthropic',
     base_url: 'https://api.test.com',
     api_key: apiKey,
-    extra_env: '{"ANTHROPIC_API_KEY":""}',
+    env_overrides_json: '{"ANTHROPIC_API_KEY":""}',
   });
   return provider.id;
 }
