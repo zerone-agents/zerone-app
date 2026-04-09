@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { resolvePendingPermission } from '@/lib/permission-registry';
 import { getPermissionRequest } from '@/lib/db';
 import type { PermissionResponseRequest } from '@/types';
-import type { PermissionResult, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseToolResult } from '@codeany/open-agent-sdk';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -34,11 +34,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let result: PermissionResult;
+    let result: CanUseToolResult;
     if (decision.behavior === 'allow') {
       result = {
         behavior: 'allow',
-        updatedPermissions: decision.updatedPermissions as unknown as PermissionUpdate[],
+        // updatedPermissions not available in open-agent-sdk — dropped
         ...(decision.updatedInput ? { updatedInput: decision.updatedInput } : {}),
       };
     } else {
