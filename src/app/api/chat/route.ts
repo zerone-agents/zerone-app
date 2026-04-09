@@ -667,49 +667,13 @@ async function collectStreamResponse(
 
 /**
  * Process a detected onboarding/checkin completion on the server side.
- * Calls the shared processor functions directly — no HTTP round-trip needed.
- *
- * Both processors are internally idempotent:
- * - processOnboarding checks state.onboardingComplete
- * - processCheckin checks state.lastCheckInDate === today
+ * Onboarding and checkin processors have been removed.
+ * This function is kept for future completion types.
  */
 async function processCompletionServerSide(
   completion: import('@/lib/onboarding-completion').ExtractedCompletion,
   _workspacePath: string,
   sessionId: string,
 ): Promise<void> {
-  try {
-    if (completion.type === 'onboarding') {
-      const { processOnboarding } = await import('@/lib/onboarding-processor');
-      console.log('[chat API] Server-side onboarding completion detected');
-      await processOnboarding(completion.answers, sessionId);
-      console.log('[chat API] Server-side onboarding completion succeeded');
-    } else if (completion.type === 'checkin') {
-      const { processCheckin } = await import('@/lib/checkin-processor');
-      console.log('[chat API] Server-side checkin completion detected');
-      await processCheckin(completion.answers, sessionId);
-      console.log('[chat API] Server-side checkin completion succeeded');
-    }
-
-    // Clear hookTriggeredSessionId directly (no HTTP needed).
-    // CAS: only clear if we are still the owner — prevents wiping another
-    // tab's legitimate lock when completions arrive out of order.
-    try {
-      const { loadState, saveState } = await import('@/lib/assistant-workspace');
-      const { getSetting: getSettingDirect } = await import('@/lib/db');
-      const wsPath = getSettingDirect('assistant_workspace_path');
-      if (wsPath) {
-        const state = loadState(wsPath);
-        if (state.hookTriggeredSessionId === sessionId || !state.hookTriggeredSessionId) {
-          state.hookTriggeredSessionId = undefined;
-          state.hookTriggeredAt = undefined;
-          saveState(wsPath, state);
-        }
-      }
-    } catch {
-      // Best effort
-    }
-  } catch (e) {
-    console.error(`[chat API] Server-side ${completion.type} processing failed:`, e);
-  }
+  console.log('[chat API] Completion type:', completion.type, 'for session:', sessionId);
 }

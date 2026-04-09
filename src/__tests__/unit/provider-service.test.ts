@@ -257,14 +257,16 @@ afterEach(() => {
   });
 
   describe('createFromPreset', () => {
-    it('creates provider from preset', () => {
-      const provider = createFromPreset('anthropic-official', { api_key: 'new-api-key' });
+it('creates provider from preset', () => {
+      const provider = createFromPreset('glm-cn', { api_key: 'test-key' });
       testProviderIds.push(provider.id);
 
       assert.ok(provider.id);
-      assert.equal(provider.name, 'Anthropic');
+      assert.equal(provider.name, 'GLM (CN)');
       assert.equal(provider.protocol, 'anthropic');
-      assert.equal(provider.api_key, 'new-api-key');
+      assert.equal(provider.base_url, 'https://open.bigmodel.cn/api/anthropic');
+      assert.equal(provider.api_key, 'test-key');
+      assert.equal(provider.preset_key, 'glm-cn');
     });
 
     it('throws for unknown preset', () => {

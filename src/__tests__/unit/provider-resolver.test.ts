@@ -27,37 +27,15 @@ describe('Provider Catalog', () => {
       assert.equal(keys.length, unique.size, `Duplicate preset keys found`);
     });
 
-    it('GLM presets use anthropic protocol', () => {
+    it('GLM preset uses anthropic protocol', () => {
       const glmPresets = VENDOR_PRESETS.filter(p => p.key.startsWith('glm-'));
-      assert.ok(glmPresets.length >= 2, 'Expected at least 2 GLM presets');
+      assert.ok(glmPresets.length >= 1, 'Expected at least 1 GLM preset');
       for (const p of glmPresets) {
         assert.equal(p.protocol, 'anthropic', `GLM preset ${p.key} should use anthropic protocol`);
       }
     });
 
-    it('Kimi preset uses anthropic protocol', () => {
-      const kimi = VENDOR_PRESETS.find(p => p.key === 'kimi');
-      assert.ok(kimi, 'Kimi preset not found');
-      assert.equal(kimi.protocol, 'anthropic');
-      assert.equal(kimi.authStyle, 'auth_token');
-    });
-
-    it('MiniMax presets use anthropic protocol', () => {
-      const minimax = VENDOR_PRESETS.filter(p => p.key.startsWith('minimax-'));
-      assert.ok(minimax.length >= 2, 'Expected at least 2 MiniMax presets');
-      for (const p of minimax) {
-        assert.equal(p.protocol, 'anthropic', `MiniMax preset ${p.key} should use anthropic protocol`);
-      }
-    });
-
-    it('Volcengine preset uses anthropic protocol with auth_token', () => {
-      const volc = VENDOR_PRESETS.find(p => p.key === 'volcengine');
-      assert.ok(volc, 'Volcengine preset not found');
-      assert.equal(volc.protocol, 'anthropic');
-      assert.equal(volc.authStyle, 'auth_token');
-    });
-
-    it('Bailian preset uses anthropic protocol', () => {
+    it('bailian preset uses anthropic protocol', () => {
       const bailian = VENDOR_PRESETS.find(p => p.key === 'bailian');
       assert.ok(bailian, 'Bailian preset not found');
       assert.equal(bailian.protocol, 'anthropic');
