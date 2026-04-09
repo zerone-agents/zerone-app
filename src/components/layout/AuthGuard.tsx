@@ -57,7 +57,11 @@ export function AuthGuard({ children }: AuthGuardProps) {
   }
 
   if (!userInfo) {
-    return <AuthRequiredState onLoginSuccess={refresh} />;
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <AuthRequiredState onLoginSuccess={refresh} />
+      </div>
+    );
   }
 
   return <>{children}</>;
