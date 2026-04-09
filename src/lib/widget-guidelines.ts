@@ -253,10 +253,12 @@ export function createWidgetMcpServer() {
       tool(
         'yione_load_widget_guidelines',
         'Load detailed design guidelines for generating visual widgets. Call this before generating your first widget. Available modules: interactive (HTML controls), chart (Chart.js), mockup (UI mockups), art (SVG illustrations), diagram (flowcharts/timelines/hierarchies).',
-        { modules: z.array(z.enum(['interactive', 'chart', 'mockup', 'art', 'diagram'])) },
-        async ({ modules }) => ({
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        { modules: z.array(z.enum(['interactive', 'chart', 'mockup', 'art', 'diagram'])) } as any,
+        (async ({ modules }: { modules: Array<'interactive' | 'chart' | 'mockup' | 'art' | 'diagram'> }) => ({
           content: [{ type: 'text' as const, text: getGuidelines(modules) }],
-        }),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        })) as any,
       ),
     ],
   });
