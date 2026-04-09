@@ -495,6 +495,9 @@ function migrateDb(db: Database.Database): void {
   {
     const providerCols = db.prepare("PRAGMA table_info(api_providers)").all() as { name: string }[];
     const provColNames = providerCols.map(c => c.name);
+    if (!provColNames.includes('provider_type')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN provider_type TEXT NOT NULL DEFAULT 'anthropic'");
+    }
     if (!provColNames.includes('protocol')) {
       db.exec("ALTER TABLE api_providers ADD COLUMN protocol TEXT NOT NULL DEFAULT ''");
     }
