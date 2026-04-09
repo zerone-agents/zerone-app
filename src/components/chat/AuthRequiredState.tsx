@@ -15,10 +15,15 @@ export function AuthRequiredState({ onLoginSuccess }: AuthRequiredStateProps) {
   const [error, setError] = useState<string | null>(null);
 
   const handleLogin = async () => {
+    if (!window.electronAPI?.auth?.login) {
+      setError(t('auth.connectionFailed'));
+      return;
+    }
+    
     setLoggingIn(true);
     setError(null);
     try {
-      const result = await window.electronAPI?.auth?.login?.();
+      const result = await window.electronAPI.auth.login();
       if (result) {
         onLoginSuccess();
       } else {

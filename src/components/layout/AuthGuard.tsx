@@ -16,8 +16,14 @@ export function AuthGuard({ children }: AuthGuardProps) {
 
   useEffect(() => {
     async function checkAuth() {
+      if (!window.electronAPI?.auth?.getUserInfo) {
+        setUserInfo(null);
+        setChecking(false);
+        return;
+      }
+      
       try {
-        const user = await window.electronAPI?.auth?.getUserInfo?.();
+        const user = await window.electronAPI.auth.getUserInfo();
         setUserInfo(user ?? null);
       } catch {
         setUserInfo(null);
