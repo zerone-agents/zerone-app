@@ -46,19 +46,6 @@ export interface CatalogModel {
   displayName: string;
 }
 
-/**
- * Role models map — maps semantic roles to model IDs.
- * Used to generate ANTHROPIC_MODEL, ANTHROPIC_REASONING_MODEL, ANTHROPIC_DEFAULT_* env vars.
- */
-export interface RoleModels {
-  default?: string;
-  reasoning?: string;
-  small?: string;
-  haiku?: string;
-  sonnet?: string;
-  opus?: string;
-}
-
 // ── Vendor preset definition ────────────────────────────────────
 
 export interface PresetField {
@@ -76,41 +63,33 @@ export interface PresetField {
 export interface VendorPreset {
   /** Unique preset key (used as lookup key) */
   key: string;
-  /** Human-readable name */
+  /** Display name */
   name: string;
-  /** Description (English) */
+  /** Description */
   description: string;
-  /** Description (Chinese) */
+  /** Chinese description */
   descriptionZh: string;
   /** Wire protocol */
   protocol: Protocol;
   /** Auth style */
   authStyle: AuthStyle;
-  /** Default base URL (empty for bedrock/vertex) */
+  /** Base URL (optional for custom providers) */
   baseUrl: string;
-  /** Default env overrides for Claude Code SDK */
+  /** Default environment overrides (merged into env_overrides_json) */
   defaultEnvOverrides: Record<string, string>;
-  /** Default model catalog */
+  /** Default models to seed when creating from this preset */
   defaultModels: CatalogModel[];
-  /** Default role models mapping */
-  defaultRoleModels?: RoleModels;
   /** Which fields the quick-connect form shows */
   fields: PresetField[];
   /** Category: chat (default), media, or local */
   category?: 'chat' | 'media' | 'local';
   /** Icon key for UI */
   iconKey: string;
-  /**
-   * True for providers that only support the Claude Code SDK wire protocol
-   * (e.g. Kimi /coding/, GLM /api/anthropic).
-   * These providers cannot be used with the Vercel AI SDK text generation path
-   * (streamText / generateText) because they don't implement the standard
-   * Anthropic Messages API.
-   */
+  /** SDK proxy only (no direct Messages API access) */
   sdkProxyOnly?: boolean;
-  /** If true, this preset has a locked API key and no user-configurable fields */
+  /** Built-in provider (free tier, locked API key) */
   builtin?: boolean;
-  /** Locked API key for built-in presets — stored server-side only */
+  /** Locked API key for built-in providers */
   lockedApiKey?: string;
 }
 
@@ -218,9 +197,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     defaultModels: [
       { modelId: 'kimi-k2.5', displayName: 'Kimi K2.5' },
     ],
-    defaultRoleModels: {
-      default: 'kimi-k2.5',
-    },
     fields: [],
     iconKey: 'zhipu',
     sdkProxyOnly: true,
@@ -289,12 +265,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     defaultModels: [
       { modelId: 'sonnet', displayName: 'MiniMax-M2.7' },
     ],
-    defaultRoleModels: {
-      default: 'MiniMax-M2.7',
-      sonnet: 'MiniMax-M2.7',
-      opus: 'MiniMax-M2.7',
-      haiku: 'MiniMax-M2.7',
-    },
     fields: [
       { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
     ],
@@ -319,12 +289,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     defaultModels: [
       { modelId: 'sonnet', displayName: 'MiniMax-M2.7' },
     ],
-    defaultRoleModels: {
-      default: 'MiniMax-M2.7',
-      sonnet: 'MiniMax-M2.7',
-      opus: 'MiniMax-M2.7',
-      haiku: 'MiniMax-M2.7',
-    },
     fields: [
       { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
     ],
@@ -366,12 +330,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     defaultModels: [
       { modelId: 'sonnet', displayName: 'MiMo-V2-Pro' },
     ],
-    defaultRoleModels: {
-      default: 'mimo-v2-pro',
-      sonnet: 'mimo-v2-pro',
-      opus: 'mimo-v2-pro',
-      haiku: 'mimo-v2-pro',
-    },
     fields: [
       { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
     ],

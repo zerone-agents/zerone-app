@@ -229,8 +229,7 @@ describe('Provider Resolver', () => {
         upstreamModel: 'sonnet',
         headers: {},
         envOverrides: {},
-        roleModels: {},
-        hasCredentials: true,
+                hasCredentials: true,
         availableModels: [],
         settingSources: ['project', 'local'],
       };
@@ -265,8 +264,7 @@ describe('Provider Resolver', () => {
         upstreamModel: undefined,
         headers: {},
         envOverrides: {},
-        roleModels: {},
-        hasCredentials: true,
+                hasCredentials: true,
         availableModels: [],
         settingSources: ['project', 'local'],
       };
@@ -305,8 +303,7 @@ describe('Provider Resolver', () => {
           ANTHROPIC_API_KEY: '', // legacy placeholder — should be skipped (auth keys handled by auth injection)
           SOME_CUSTOM_VAR: '',   // non-auth key — should be deleted
         },
-        roleModels: {},
-        hasCredentials: true,
+                hasCredentials: true,
         availableModels: [],
         settingSources: ['project', 'local'],
       };
@@ -318,45 +315,6 @@ describe('Provider Resolver', () => {
       assert.equal(env.SOME_CUSTOM_VAR, undefined); // non-auth key deleted by empty string
     });
 
-    it('injects role models as env vars', () => {
-      const resolved: ResolvedProvider = {
-        provider: {
-          id: 'test',
-          name: 'Test',
-          protocol: 'anthropic',
-          base_url: '',
-          api_key: 'key',
-          sort_order: 0,
-          headers_json: '{}',
-          env_overrides_json: '',
-          role_models_json: '{}',
-          notes: '',
-          created_at: '',
-          updated_at: '', options_json: '{}', is_builtin: 0,
-        },
-        protocol: 'anthropic',
-        apiType: 'anthropic-messages',
-        authStyle: 'api_key',
-        model: undefined,
-        modelDisplayName: undefined,
-        upstreamModel: undefined,
-        headers: {},
-        envOverrides: {},
-        roleModels: {
-          default: 'my-model-v1',
-          reasoning: 'my-reasoning-model',
-          small: 'my-small-model',
-        },
-        hasCredentials: true,
-        availableModels: [],
-        settingSources: ['project', 'local'],
-      };
-
-      const env = toClaudeCodeEnv({}, resolved);
-      assert.equal(env.ANTHROPIC_MODEL, 'my-model-v1');
-      assert.equal(env.ANTHROPIC_REASONING_MODEL, 'my-reasoning-model');
-      assert.equal(env.ANTHROPIC_SMALL_FAST_MODEL, 'my-small-model');
-    });
 
     it('preserves env vars when no provider (env-based)', () => {
       const resolved: ResolvedProvider = {
@@ -369,8 +327,7 @@ describe('Provider Resolver', () => {
         upstreamModel: undefined,
         headers: {},
         envOverrides: {},
-        roleModels: {},
-        hasCredentials: false,
+                hasCredentials: false,
         availableModels: [],
         settingSources: ['user', 'project', 'local'],
       };
@@ -401,8 +358,7 @@ describe('Provider Resolver', () => {
         upstreamModel: 'sonnet',
         headers: {},
         envOverrides: {},
-        roleModels: {},
-        hasCredentials: true,
+                hasCredentials: true,
         availableModels: [],
         settingSources: ['project', 'local'],
       };
@@ -434,8 +390,7 @@ describe('Provider Resolver', () => {
           CLAUDE_CODE_USE_BEDROCK: '1',
           AWS_REGION: 'us-east-1',
         },
-        roleModels: {},
-        hasCredentials: true,
+                hasCredentials: true,
         availableModels: [],
         settingSources: ['project', 'local'],
       };
@@ -464,8 +419,7 @@ describe('Provider Resolver', () => {
         upstreamModel: undefined,
         headers: {},
         envOverrides: {},
-        roleModels: {},
-        hasCredentials: true,
+                hasCredentials: true,
         availableModels: [],
         settingSources: ['project', 'local'],
       };
@@ -491,8 +445,7 @@ describe('Provider Resolver', () => {
         upstreamModel: undefined,
         headers: {},
         envOverrides: {},
-        roleModels: {},
-        hasCredentials: true,
+                hasCredentials: true,
         availableModels: [],
         settingSources: ['project', 'local'],
       };
@@ -571,8 +524,7 @@ describe('Entry Point Consistency', () => {
       modelDisplayName: 'Sonnet 4.6',
       headers: {},
       envOverrides: {},
-      roleModels: {},
-      hasCredentials: true,
+            hasCredentials: true,
       availableModels: [],
       settingSources: ['user', 'project', 'local'],
     };
@@ -581,39 +533,6 @@ describe('Entry Point Consistency', () => {
     assert.equal(config.modelId, 'claude-sonnet-4-20250514');
   });
 
-  it('upstream model mapping is consistent between AI SDK and Claude Code paths', () => {
-    const resolved: ResolvedProvider = {
-      provider: {
-        id: 'test', name: 'GLM', protocol: 'anthropic',
-        base_url: 'https://open.bigmodel.cn/api/anthropic', api_key: 'key',
-        sort_order: 0, headers_json: '{}',
-        env_overrides_json: '', role_models_json: '{"default":"glm-4.7"}',
-        notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
-      },
-      protocol: 'anthropic',
-        apiType: 'anthropic-messages',
-      authStyle: 'api_key',
-      model: 'sonnet',
-      upstreamModel: 'glm-4.7',
-      modelDisplayName: 'GLM-4.7',
-      headers: {},
-      envOverrides: {},
-      roleModels: { default: 'glm-4.7' },
-      hasCredentials: true,
-      availableModels: [
-        { modelId: 'sonnet', displayName: 'GLM-4.7' },
-      ],
-      settingSources: ['project', 'local'],
-    };
-
-    const aiConfig = toAiSdkConfig(resolved);
-    assert.equal(aiConfig.modelId, 'glm-4.7', 'AI SDK should use upstream model ID');
-
-    const ccEnv = toClaudeCodeEnv({}, resolved);
-    assert.equal(ccEnv.ANTHROPIC_MODEL, 'glm-4.7', 'Claude Code env should use upstream model ID');
-
-    assert.equal(aiConfig.modelId, ccEnv.ANTHROPIC_MODEL, 'AI SDK and Claude Code must use same upstream model');
-  });
 });
 
 // ── Env Provider in AI SDK Path ─────────────────────────────────
@@ -661,8 +580,7 @@ describe('Claude Code Provider AI SDK Path', () => {
         modelDisplayName: 'Sonnet 4.6',
         headers: {},
         envOverrides: {},
-        roleModels: {},
-        hasCredentials: true,
+                hasCredentials: true,
         availableModels: [],
         settingSources: ['user', 'project', 'local'],
       };
@@ -698,8 +616,7 @@ describe('Claude Code Provider AI SDK Path', () => {
       modelDisplayName: 'Sonnet 4.6',
       headers: {},
       envOverrides: {},
-      roleModels: {},
-      hasCredentials: true,
+            hasCredentials: true,
       availableModels: [],
       settingSources: ['user', 'project', 'local'],
     };
@@ -727,12 +644,11 @@ provider: {
         apiType: 'anthropic-messages',
       authStyle: 'api_key',
       model: 'sonnet',
-      upstreamModel: 'glm-4.7', // resolved from catalog
+      upstreamModel: 'sonnet', // resolved from catalog
       modelDisplayName: 'GLM-4.7',
       headers: {},
       envOverrides: {},
-      roleModels: {},
-      hasCredentials: true,
+            hasCredentials: true,
       availableModels: [
         { modelId: 'sonnet', displayName: 'GLM-4.7' },
         { modelId: 'opus', displayName: 'GLM-5' },
@@ -742,7 +658,7 @@ provider: {
 
     // Without override — uses resolved.upstreamModel
     const config1 = toAiSdkConfig(resolved);
-    assert.equal(config1.modelId, 'glm-4.7', 'should use upstream model ID from resolution');
+    assert.equal(config1.modelId, 'sonnet', 'should use upstream model ID from resolution');
 
     // With override matching an available model — should use modelId directly (no upstream mapping)
     const config2 = toAiSdkConfig(resolved, 'opus');
@@ -753,34 +669,6 @@ provider: {
     assert.equal(config3.modelId, 'unknown-model', 'unknown override should pass through');
   });
 
-  it('toClaudeCodeEnv injects role model env vars for upstream mapping', () => {
-    const resolved: ResolvedProvider = {
-      provider: {
-        id: 'test', name: 'GLM', protocol: 'anthropic',
-        base_url: 'https://open.bigmodel.cn/api/anthropic', api_key: 'key',
-        sort_order: 0, headers_json: '{}',
-        env_overrides_json: '', role_models_json: '{"default":"glm-4.7","sonnet":"glm-4.7","opus":"glm-5"}',
-        notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
-      },
-      protocol: 'anthropic',
-        apiType: 'anthropic-messages',
-      authStyle: 'api_key',
-      model: 'sonnet',
-      upstreamModel: 'glm-4.7',
-      modelDisplayName: 'GLM-4.7',
-      headers: {},
-      envOverrides: {},
-      roleModels: { default: 'glm-4.7', sonnet: 'glm-4.7', opus: 'glm-5' },
-      hasCredentials: true,
-      availableModels: [],
-      settingSources: ['project', 'local'],
-    };
-
-    const env = toClaudeCodeEnv({}, resolved);
-    assert.equal(env.ANTHROPIC_MODEL, 'glm-4.7', 'ANTHROPIC_MODEL should be set from roleModels.default');
-    assert.equal(env.ANTHROPIC_DEFAULT_SONNET_MODEL, 'glm-4.7');
-    assert.equal(env.ANTHROPIC_DEFAULT_OPUS_MODEL, 'glm-5');
-  });
 });
 
 // ── Entry Point Resolution Contract ─────────────────────────────
@@ -853,8 +741,7 @@ describe('Entry Point Resolution Contract', () => {
       modelDisplayName: 'Sonnet 4.6',
       headers: {},
       envOverrides: {},
-      roleModels: {},
-      hasCredentials: true,
+            hasCredentials: true,
       availableModels: [],
       settingSources: ['user', 'project', 'local'],
     };
@@ -863,44 +750,6 @@ describe('Entry Point Resolution Contract', () => {
     assert.equal(config.modelId, 'claude-sonnet-4-20250514');
   });
 
-  it('upstream model mapping is consistent between AI SDK and Claude Code paths', () => {
-    // For a provider where modelId !== upstreamModelId,
-    // both toAiSdkConfig and toClaudeCodeEnv must use the upstream ID
-    const resolved: ResolvedProvider = {
-      provider: {
-        id: 'test', name: 'GLM', protocol: 'anthropic',
-        base_url: 'https://open.bigmodel.cn/api/anthropic', api_key: 'key',
-        sort_order: 0, headers_json: '{}',
-        env_overrides_json: '', role_models_json: '{"default":"glm-4.7"}',
-        notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
-      },
-      protocol: 'anthropic',
-        apiType: 'anthropic-messages',
-      authStyle: 'api_key',
-      model: 'sonnet',
-      upstreamModel: 'glm-4.7',
-      modelDisplayName: 'GLM-4.7',
-      headers: {},
-      envOverrides: {},
-      roleModels: { default: 'glm-4.7' },
-      hasCredentials: true,
-      availableModels: [
-        { modelId: 'sonnet', displayName: 'GLM-4.7' },
-      ],
-      settingSources: ['project', 'local'],
-    };
-
-    // AI SDK path: toAiSdkConfig should use upstreamModel
-    const aiConfig = toAiSdkConfig(resolved);
-    assert.equal(aiConfig.modelId, 'glm-4.7', 'AI SDK should use upstream model ID');
-
-    // Claude Code path: toClaudeCodeEnv should set ANTHROPIC_MODEL from roleModels.default
-    const ccEnv = toClaudeCodeEnv({}, resolved);
-    assert.equal(ccEnv.ANTHROPIC_MODEL, 'glm-4.7', 'Claude Code env should use upstream model ID');
-
-    // Both paths use the same upstream ID (from roleModels.default)
-    assert.equal(aiConfig.modelId, ccEnv.ANTHROPIC_MODEL, 'AI SDK and Claude Code must use same upstream model');
-  });
 });
 
 // ── Global Default Model Tests ──────────────────────────────────
@@ -1006,7 +855,7 @@ describe('Global Default Model', () => {
       protocol: 'anthropic',
       base_url: 'https://api.anthropic.com',
       api_key: 'test-key',
-      role_models_json: JSON.stringify({ default: 'own-default-model' }),
+      role_models_json: JSON.stringify({ default: 'sonnet' }),
     });
     try {
       setSetting('global_default_model', 'foreign-model');
@@ -1016,7 +865,7 @@ describe('Global Default Model', () => {
       // Should fall through to roleModels.default, NOT use 'foreign-model'
       assert.notEqual(resolved.model, 'foreign-model',
         'DB provider should not use global default from another provider');
-      assert.equal(resolved.model, 'own-default-model',
+      assert.equal(resolved.model, 'sonnet',
         'should fall through to roleModels.default');
     } finally {
       deleteProvider(provider.id);

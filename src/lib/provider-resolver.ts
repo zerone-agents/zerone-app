@@ -11,7 +11,6 @@ import {
   type Protocol,
   type AuthStyle,
   type CatalogModel,
-  type RoleModels,
   inferProtocolFromLegacy,
   inferAuthStyleFromLegacy,
   getDefaultModelsForProvider,
@@ -47,7 +46,6 @@ export interface ResolvedProvider {
   /** Environment overrides (parsed from env_overrides_json) */
   envOverrides: Record<string, string>;
   /** Role models mapping (parsed from role_models_json or inferred from catalog) */
-  roleModels: RoleModels;
   /** Whether the provider has usable credentials */
   hasCredentials: boolean;
   /** Available models for this provider */
@@ -180,24 +178,6 @@ export function toClaudeCodeEnv(
     }
 
     // Inject role models as env vars
-    if (resolved.roleModels.default) {
-      env.ANTHROPIC_MODEL = resolved.roleModels.default;
-    }
-    if (resolved.roleModels.reasoning) {
-      env.ANTHROPIC_REASONING_MODEL = resolved.roleModels.reasoning;
-    }
-    if (resolved.roleModels.small) {
-      env.ANTHROPIC_SMALL_FAST_MODEL = resolved.roleModels.small;
-    }
-    if (resolved.roleModels.haiku) {
-      env.ANTHROPIC_DEFAULT_HAIKU_MODEL = resolved.roleModels.haiku;
-    }
-    if (resolved.roleModels.sonnet) {
-      env.ANTHROPIC_DEFAULT_SONNET_MODEL = resolved.roleModels.sonnet;
-    }
-    if (resolved.roleModels.opus) {
-      env.ANTHROPIC_DEFAULT_OPUS_MODEL = resolved.roleModels.opus;
-    }
 
     // Inject extra headers
     for (const [k, v] of Object.entries(resolved.headers)) {
@@ -418,7 +398,6 @@ function buildResolution(
       modelDisplayName: undefined,
       headers: {},
       envOverrides: {},
-      roleModels: {},
       hasCredentials: false,
       availableModels: [],
       settingSources: ['user', 'project', 'local'],
@@ -432,18 +411,6 @@ function buildResolution(
   // Parse JSON fields
   const headers = safeParseJson(provider.headers_json);
   const envOverrides = safeParseJson(provider.env_overrides_json);
-  let roleModels = safeParseJson(provider.role_models_json) as RoleModels;
-
-  // Fall back to catalog preset's defaultRoleModels when DB has no role mappings.
-  // This ensures sdkProxyOnly providers (MiniMax, Xiaomi MiMo, etc.) get correct
-  // ANTHROPIC_MODEL / ANTHROPIC_DEFAULT_*_MODEL env vars even when role_models_json
-  // was saved as '{}' by the preset connect dialog.
-  if (!roleModels.default && !roleModels.sonnet) {
-    const preset = findPresetForLegacy(baseUrl, protocol);
-    if (preset?.defaultRoleModels) {
-      roleModels = { ...preset.defaultRoleModels, ...roleModels };
-    }
-  }
 
   // Get available models: DB provider_models take priority, then catalog defaults
   let availableModels: CatalogModel[];
@@ -477,16 +444,16 @@ function buildResolution(
   //   1. Explicit request model (opts.model)
   //   2. Session's stored model (opts.sessionModel)
   //   3. Global default model (only if it belongs to this provider)
-  //   4. Provider's roleModels.default (preset default, e.g. "ark-code-latest")
-  //   5. Global default_model setting (legacy)
-  const requestedModel = opts.model || opts.sessionModel || applicableGlobalDefault || roleModels.default || getSetting('default_model') || undefined;
+  //   4. First available model from catalog/DB
+  const requestedModel = opts.model || opts.sessionModel || applicableGlobalDefault;
   let model = requestedModel;
   let upstreamModel: string | undefined;
   let modelDisplayName: string | undefined;
 
-  // If a use case is specified, check role models for that use case
-  if (opts.useCase && opts.useCase !== 'default' && roleModels[opts.useCase]) {
-    model = roleModels[opts.useCase];
+
+  // If no explicit model, use first available model
+  if (!model && availableModels.length > 0) {
+    model = availableModels[0].modelId;
   }
 
   // Find display name from catalog
@@ -501,13 +468,6 @@ function buildResolution(
     upstreamModel = model;
   }
 
-  // Ensure roleModels.default reflects the upstream model for the current request,
-  // so toClaudeCodeEnv() sets ANTHROPIC_MODEL to the correct upstream ID.
-  // Only override when the request explicitly specifies a model (opts.model) and
-  // we found a different upstream ID via catalog lookup.
-  if (upstreamModel && opts.model && upstreamModel !== roleModels.default) {
-    roleModels = { ...roleModels, default: upstreamModel };
-  }
 
   // Has credentials?
   let hasCredentials = !!(provider.api_key) || authStyle === 'env_only';
@@ -541,9 +501,8 @@ function buildResolution(
     modelDisplayName,
     headers,
     envOverrides,
-    roleModels,
-    hasCredentials,
     availableModels,
+    hasCredentials,
     settingSources,
   };
 }

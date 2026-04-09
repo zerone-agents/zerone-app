@@ -79,14 +79,12 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
   const preset = getPreset(presetKey);
   if (!preset) throw new Error(`Unknown preset: ${presetKey}`);
 
-  const mergedEnvOverrides = mergeEnvOverrides(
+const mergedEnvOverrides = mergeEnvOverrides(
     preset.defaultEnvOverrides,
     input.env_overrides_json,
     preset.authStyle,
     input.api_key,
   );
-
-  const roleModelsJson = input.role_models_json || JSON.stringify(preset.defaultRoleModels || {});
 
   const req: CreateProviderRequest = {
     name: preset.name,
@@ -95,7 +93,7 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
     api_key: preset.builtin ? preset.lockedApiKey || '' : input.api_key || '',
     headers_json: '{}',
     env_overrides_json: mergedEnvOverrides,
-    role_models_json: roleModelsJson,
+    role_models_json: '{}',
     options_json: input.options_json || '{}',
     notes: preset.description,
     preset_key: presetKey,
