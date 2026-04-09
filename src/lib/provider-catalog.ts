@@ -83,7 +83,6 @@ export interface VendorPreset {
   /** Icon key for UI */
   iconKey: string;
   /** SDK proxy only (no direct Messages API access) */
-  sdkProxyOnly?: boolean;
   /** Built-in provider (free tier, locked API key) */
   builtin?: boolean;
   /** Locked API key for built-in providers */
@@ -158,7 +157,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
     ],
     iconKey: 'zhipu',
-    sdkProxyOnly: true,
   },
 
   // ── Yi-One Working Plan (built-in free) ──
@@ -175,7 +173,6 @@ baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
     ],
     fields: [],
     iconKey: 'zhipu',
-    sdkProxyOnly: true,
     builtin: true,
     lockedApiKey: 'sk-sp-8544739171de4ad9afb61fc0192762d4',
   },
@@ -200,7 +197,6 @@ baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
       { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
     ],
     iconKey: 'zhipu',
-    sdkProxyOnly: true,
   },
 
   // ── Kimi ──
@@ -219,7 +215,6 @@ baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
       { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
     ],
     iconKey: 'kimi',
-    sdkProxyOnly: true,
   },
 
   // ── MiniMax (China) ──
@@ -238,7 +233,6 @@ baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
       { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
     ],
     iconKey: 'minimax',
-    sdkProxyOnly: true,
   },
 
   // ── MiniMax (Global) ──
@@ -257,7 +251,6 @@ baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
       { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
     ],
     iconKey: 'minimax',
-    sdkProxyOnly: true,
   },
 
   // ── Volcengine Ark ──
@@ -275,7 +268,6 @@ baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
       { key: 'model_names', label: 'Model Name', labelZh: '模型名称', type: 'text' },
     ],
     iconKey: 'volcengine',
-    sdkProxyOnly: true,
   },
 
   // ── Xiaomi MiMo ──
@@ -294,7 +286,6 @@ baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
       { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
     ],
     iconKey: 'xiaomi-mimo',
-    sdkProxyOnly: true,
   },
 
   // ── Aliyun Bailian ──
@@ -319,7 +310,6 @@ baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
       { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
     ],
     iconKey: 'bailian',
-    sdkProxyOnly: true,
   },
 
   // ── Google Gemini (Image) ──
@@ -341,8 +331,7 @@ baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
     ],
     category: 'media',
     iconKey: 'google',
-  },
-
+  }
 ];
 
 // ── Lookup helpers ──────────────────────────────────────────────

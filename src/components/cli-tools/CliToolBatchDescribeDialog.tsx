@@ -24,7 +24,6 @@ import type { TranslationKey } from "@/i18n";
 interface ProviderModelGroup {
   provider_id: string;
   provider_name: string;
-  sdkProxyOnly?: boolean;
   models: Array<{ value: string; label: string }>;
 }
 

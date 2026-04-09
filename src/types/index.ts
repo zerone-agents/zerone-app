@@ -246,7 +246,6 @@ export interface ProviderModelEntry {
 export interface ProviderModelGroup {
   provider_id: string;
   provider_name: string;
-  sdkProxyOnly?: boolean;
   models: ProviderModelEntry[];
 }
 
