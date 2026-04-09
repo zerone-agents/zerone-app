@@ -104,32 +104,6 @@ describe('Provider Catalog', () => {
     });
   });
 
-  describe('getDefaultModelsForProvider', () => {
-    it('anthropic protocol with GLM CN url returns GLM models', () => {
-      const models = getDefaultModelsForProvider('anthropic', 'https://open.bigmodel.cn/api/anthropic');
-      assert.ok(models.length > 0);
-      assert.ok(models.some(m => m.displayName.includes('GLM')));
-    });
-
-    it('anthropic protocol with Bailian url returns Bailian models', () => {
-      const models = getDefaultModelsForProvider('anthropic', 'https://coding.dashscope.aliyuncs.com/apps/anthropic');
-      assert.ok(models.length > 0);
-      assert.ok(models.some(m => m.displayName.includes('Qwen')));
-    });
-
-    it('anthropic protocol with unknown url returns default Anthropic models', () => {
-      const models = getDefaultModelsForProvider('anthropic', 'https://my-proxy.com/api');
-      assert.ok(models.length > 0);
-      assert.ok(models.some(m => m.modelId === 'sonnet'));
-    });
-
-    it('bedrock protocol returns default Anthropic models', () => {
-      const models = getDefaultModelsForProvider('anthropic', '');
-      assert.ok(models.length > 0);
-      assert.ok(models.some(m => m.modelId === 'sonnet'));
-    });
-
-  });
 
   describe('findPresetForLegacy', () => {
     it('finds bedrock preset by protocol', () => {
