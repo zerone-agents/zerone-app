@@ -28,6 +28,15 @@ export function AuthGuard({ children }: AuthGuardProps) {
     checkAuth();
   }, [refreshKey]);
 
+  useEffect(() => {
+    const handleAuthChange = () => {
+      setChecking(true);
+      setRefreshKey(k => k + 1);
+    };
+    window.addEventListener('auth-status-changed', handleAuthChange);
+    return () => window.removeEventListener('auth-status-changed', handleAuthChange);
+  }, []);
+
   const refresh = () => setRefreshKey(k => k + 1);
 
   if (checking) {
