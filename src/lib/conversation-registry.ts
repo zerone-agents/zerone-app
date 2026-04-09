@@ -1,13 +1,13 @@
-import type { Query } from '@anthropic-ai/claude-agent-sdk';
+import type { Agent } from '@codeany/open-agent-sdk';
 
 const globalKey = '__activeConversations__' as const;
 const interruptedKey = '__interruptedSessions__' as const;
 
-function getMap(): Map<string, Query> {
+function getMap(): Map<string, Agent> {
   if (!(globalThis as Record<string, unknown>)[globalKey]) {
-    (globalThis as Record<string, unknown>)[globalKey] = new Map<string, Query>();
+    (globalThis as Record<string, unknown>)[globalKey] = new Map<string, Agent>();
   }
-  return (globalThis as Record<string, unknown>)[globalKey] as Map<string, Query>;
+  return (globalThis as Record<string, unknown>)[globalKey] as Map<string, Agent>;
 }
 
 function getInterruptedSet(): Set<string> {
@@ -17,7 +17,7 @@ function getInterruptedSet(): Set<string> {
   return (globalThis as Record<string, unknown>)[interruptedKey] as Set<string>;
 }
 
-export function registerConversation(sessionId: string, conversation: Query): void {
+export function registerConversation(sessionId: string, conversation: Agent): void {
   getMap().set(sessionId, conversation);
 }
 
@@ -34,7 +34,7 @@ export function unregisterConversation(sessionId: string): void {
   }
 }
 
-export function getConversation(sessionId: string): Query | undefined {
+export function getConversation(sessionId: string): Agent | undefined {
   return getMap().get(sessionId);
 }
 

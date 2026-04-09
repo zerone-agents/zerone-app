@@ -9,7 +9,7 @@
  * on demand via the `yione_load_widget_guidelines` in-process MCP tool.
  */
 
-import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
+import { createSdkMcpServer, tool } from '@codeany/open-agent-sdk';
 import { z } from 'zod';
 
 // ── System prompt (always injected — minimal version) ───────────────────────
