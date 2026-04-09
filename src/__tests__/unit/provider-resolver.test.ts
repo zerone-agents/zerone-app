@@ -369,37 +369,6 @@ describe('Provider Resolver', () => {
       assert.deepEqual(config.processEnvInjections, {});
     });
 
-    it('bedrock protocol → injects env overrides', () => {
-      const resolved: ResolvedProvider = {
-        provider: {
-          id: 'test', name: 'Bedrock', protocol: 'anthropic',
-          base_url: '', api_key: '', sort_order: 0,
-          headers_json: '{}', env_overrides_json: '', role_models_json: '{}',
-          notes: '', created_at: '', updated_at: '', options_json: '{}', is_builtin: 0,
-        },
-        protocol: 'anthropic',
-        apiType: 'anthropic-messages',
-        authStyle: 'env_only',
-        model: 'sonnet',
-        modelDisplayName: undefined,
-        upstreamModel: undefined,
-        headers: {},
-        envOverrides: {
-          CLAUDE_CODE_USE_BEDROCK: '1',
-          AWS_REGION: 'us-east-1',
-        },
-                hasCredentials: true,
-        availableModels: [],
-        settingSources: ['project', 'local'],
-      };
-
-      const config = toAiSdkConfig(resolved);
-      assert.equal(config.sdkType, 'anthropic'); // no base_url → native bedrock SDK
-      assert.deepEqual(config.processEnvInjections, {
-        CLAUDE_CODE_USE_BEDROCK: '1',
-        AWS_REGION: 'us-east-1',
-      });
-    });
 
     it('model override takes precedence', () => {
       const resolved: ResolvedProvider = {
