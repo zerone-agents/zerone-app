@@ -79,20 +79,13 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
   const preset = getPreset(presetKey);
   if (!preset) throw new Error(`Unknown preset: ${presetKey}`);
 
-const mergedEnvOverrides = mergeEnvOverrides(
-    preset.defaultEnvOverrides,
-    input.env_overrides_json,
-    preset.authStyle,
-    input.api_key,
-  );
-
-  const req: CreateProviderRequest = {
+const req: CreateProviderRequest = {
     name: preset.name,
     protocol: preset.protocol,
     base_url: input.base_url || preset.baseUrl,
     api_key: preset.builtin ? preset.lockedApiKey || '' : input.api_key || '',
     headers_json: '{}',
-    env_overrides_json: mergedEnvOverrides,
+    env_overrides_json: input.env_overrides_json || '{}',
     role_models_json: '{}',
     options_json: input.options_json || '{}',
     notes: preset.description,
@@ -283,27 +276,6 @@ export function getAllModelGroups(): ProviderModelGroup[] {
 
 // ── Internal Helpers ───────────────────────────────────────────────
 
-function mergeEnvOverrides(
-  presetEnv: Record<string, string>,
-  inputEnvJson: string | undefined,
-  authStyle: string,
-  apiKey: string | undefined,
-): string {
-  let merged = { ...presetEnv };
-
-  if (inputEnvJson) {
-    const inputEnv = safeParseJsonStringValues(inputEnvJson);
-    merged = { ...merged, ...inputEnv };
-  }
-
-  if (apiKey && authStyle === 'auth_token') {
-    merged.ANTHROPIC_AUTH_TOKEN = apiKey;
-  } else if (apiKey) {
-    merged.ANTHROPIC_API_KEY = apiKey;
-  }
-
-  return JSON.stringify(merged);
-}
 
 function seedDefaultModels(providerId: string, models: Array<{ modelId: string; displayName: string }>): void {
   for (let i = 0; i < models.length; i++) {

@@ -74,7 +74,6 @@ export interface VendorPreset {
   /** Base URL (optional for custom providers) */
   baseUrl: string;
   /** Default environment overrides (merged into env_overrides_json) */
-  defaultEnvOverrides: Record<string, string>;
   /** Default models to seed when creating from this preset */
   defaultModels: CatalogModel[];
   /** Which fields the quick-connect form shows */
@@ -111,7 +110,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     protocol: 'anthropic',
     authStyle: 'api_key',
     baseUrl: 'https://api.anthropic.com',
-    defaultEnvOverrides: {},
     defaultModels: ANTHROPIC_DEFAULT_MODELS,
     fields: [
       { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
@@ -128,7 +126,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     protocol: 'anthropic',
     authStyle: 'api_key',
     baseUrl: '',
-    defaultEnvOverrides: { ANTHROPIC_API_KEY: '' },
     defaultModels: ANTHROPIC_DEFAULT_MODELS,
     fields: [
       { key: 'name', label: 'Name', labelZh: '名称', type: 'text', required: true },
@@ -150,7 +147,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     protocol: 'anthropic',
     authStyle: 'api_key',
     baseUrl: 'https://open.bigmodel.cn/api/anthropic',
-    defaultEnvOverrides: { API_TIMEOUT_MS: '3000000', ANTHROPIC_API_KEY: '' },
     defaultModels: [
       { modelId: 'sonnet', displayName: 'GLM-4.7' },
       { modelId: 'opus', displayName: 'GLM-5' },
@@ -173,8 +169,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     descriptionZh: 'Yi-One Working Plan — 限免（内置）',
     protocol: 'anthropic',
     authStyle: 'api_key',
-    baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
-    defaultEnvOverrides: { API_TIMEOUT_MS: '3000000', ANTHROPIC_API_KEY: '' },
+baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
     defaultModels: [
       { modelId: 'kimi-k2.5', displayName: 'Kimi K2.5' },
     ],
@@ -194,7 +189,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     protocol: 'anthropic',
     authStyle: 'api_key',
     baseUrl: 'https://api.z.ai/api/anthropic',
-    defaultEnvOverrides: { API_TIMEOUT_MS: '3000000', ANTHROPIC_API_KEY: '' },
     defaultModels: [
       { modelId: 'sonnet', displayName: 'GLM-4.7' },
       { modelId: 'opus', displayName: 'GLM-5' },
@@ -218,7 +212,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     protocol: 'anthropic',
     authStyle: 'auth_token',
     baseUrl: 'https://api.kimi.com/coding/',
-    defaultEnvOverrides: { ANTHROPIC_AUTH_TOKEN: '' },
     defaultModels: [
       { modelId: 'sonnet', displayName: 'Kimi K2.5' },
     ],
@@ -238,11 +231,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     protocol: 'anthropic',
     authStyle: 'auth_token',
     baseUrl: 'https://api.minimaxi.com/anthropic',
-    defaultEnvOverrides: {
-      API_TIMEOUT_MS: '3000000',
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      ANTHROPIC_AUTH_TOKEN: '',
-    },
     defaultModels: [
       { modelId: 'sonnet', displayName: 'MiniMax-M2.7' },
     ],
@@ -262,11 +250,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     protocol: 'anthropic',
     authStyle: 'auth_token',
     baseUrl: 'https://api.minimax.io/anthropic',
-    defaultEnvOverrides: {
-      API_TIMEOUT_MS: '3000000',
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-      ANTHROPIC_AUTH_TOKEN: '',
-    },
     defaultModels: [
       { modelId: 'sonnet', displayName: 'MiniMax-M2.7' },
     ],
@@ -286,7 +269,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     protocol: 'anthropic',
     authStyle: 'auth_token',
     baseUrl: 'https://ark.cn-beijing.volces.com/api/coding',
-    defaultEnvOverrides: { ANTHROPIC_AUTH_TOKEN: '' },
     defaultModels: [],
     fields: [
       { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
@@ -305,9 +287,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     protocol: 'anthropic',
     authStyle: 'auth_token',
     baseUrl: 'https://api.xiaomimimo.com/anthropic',
-    defaultEnvOverrides: {
-      ANTHROPIC_AUTH_TOKEN: '',
-    },
     defaultModels: [
       { modelId: 'sonnet', displayName: 'MiMo-V2-Pro' },
     ],
@@ -327,7 +306,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     protocol: 'anthropic',
     authStyle: 'api_key',
     baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
-    defaultEnvOverrides: { ANTHROPIC_API_KEY: '' },
     defaultModels: [
       { modelId: 'qwen3.5-plus', displayName: 'Qwen 3.5 Plus' },
       { modelId: 'qwen3-coder-next', displayName: 'Qwen 3 Coder Next' },
@@ -353,7 +331,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     protocol: 'gemini-image',
     authStyle: 'api_key',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultEnvOverrides: { GEMINI_API_KEY: '' },
     defaultModels: [
       { modelId: 'gemini-3.1-flash-image-preview', displayName: 'Nano Banana 2' },
       { modelId: 'gemini-3-pro-image-preview', displayName: 'Nano Banana Pro' },

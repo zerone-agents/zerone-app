@@ -89,7 +89,6 @@ export function PresetConnectDialog({
       setName(editProvider.name);
       setBaseUrl(editProvider.base_url || "");
       setApiKey(editProvider.api_key || "");
-      setEnvOverrides(JSON.stringify(preset.defaultEnvOverrides));
       try {
         const env = JSON.parse(editProvider.env_overrides_json || "{}");
         const detected = "ANTHROPIC_AUTH_TOKEN" in env ? "auth_token" as const : "api_key" as const;
@@ -137,7 +136,6 @@ export function PresetConnectDialog({
       setApiKey("");
       setBaseUrl(preset.baseUrl);
       setName(preset.name);
-      setEnvOverrides(JSON.stringify(preset.defaultEnvOverrides));
       setModelName("");
       setAuthStyle(preset.authStyle === "auth_token" ? "auth_token" : "api_key");
       setInitialAuthStyle(preset.authStyle === "auth_token" ? "auth_token" : "api_key");
