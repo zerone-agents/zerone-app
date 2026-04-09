@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { setDefaultProviderId, getProvider } from '@/lib/db';
+import * as svc from '@/lib/provider-service';
 
 export async function POST(request: NextRequest) {
   try {
@@ -9,13 +9,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'provider_id is required' }, { status: 400 });
     }
 
-    // Verify provider exists
-    const provider = getProvider(provider_id);
-    if (!provider) {
-      return NextResponse.json({ error: 'Provider not found' }, { status: 404 });
-    }
-
-    setDefaultProviderId(provider_id);
+    svc.setDefaultProvider(provider_id);
     return NextResponse.json({ success: true, provider_id });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to set default provider';
