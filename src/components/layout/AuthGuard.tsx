@@ -37,7 +37,10 @@ export function AuthGuard({ children }: AuthGuardProps) {
     return () => window.removeEventListener('auth-status-changed', handleAuthChange);
   }, []);
 
-  const refresh = () => setRefreshKey(k => k + 1);
+  const refresh = () => {
+    setChecking(true);
+    setRefreshKey(k => k + 1);
+  };
 
   if (checking) {
     return (
