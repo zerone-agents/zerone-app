@@ -7,6 +7,7 @@ export {
   ArrowElbowDownLeft,
   ArrowsClockwise,
   ArrowsCounterClockwise,
+  Rewind,
   ArrowSquareOut,
   At,
   Bell,

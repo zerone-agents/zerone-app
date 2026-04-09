@@ -990,10 +990,11 @@ const en = {
   'messageInput.effort.max': 'Max',
 
   // ── SDK Capabilities: Rewind ──────────────────────────────
-  'messageList.rewindToHere': 'Rewind to here',
-  'messageList.rewindConfirm': 'Confirm rewind',
-  'messageList.rewindCancel': 'Cancel',
-  'messageList.rewindDone': 'Files rewound successfully',
+  'messageList.rollbackToHere': 'Rollback to here',
+  'messageList.rollbackPreview': 'This will delete {count} messages after this point',
+  'messageList.rollbackConfirm': 'Confirm rollback',
+  'messageList.rollbackCancel': 'Cancel',
+  'messageList.rollbackDone': 'Rollback completed',
 
   // ── SDK Capabilities: MCP Runtime ─────────────────────────
   'mcp.runtimeStatus': 'Runtime Status',

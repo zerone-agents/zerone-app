@@ -4,6 +4,12 @@ import { getConversation } from '@/lib/conversation-registry';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+/**
+ * @deprecated Use /api/chat/rollback instead. This endpoint only supports
+ * file rewind during an active stream (Query in memory). The new rollback
+ * endpoint handles both message truncation and file rewind with on-demand
+ * Query resurrection.
+ */
 export async function POST(request: NextRequest) {
   try {
     const { sessionId, userMessageId, dryRun } = await request.json();

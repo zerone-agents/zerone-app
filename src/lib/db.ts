@@ -376,6 +376,14 @@ function migrateDb(db: Database.Database): void {
     db.exec("ALTER TABLE messages ADD COLUMN token_usage TEXT");
   }
 
+  if (!msgColNames.includes('sdk_checkpoint_uuid')) {
+    db.exec("ALTER TABLE messages ADD COLUMN sdk_checkpoint_uuid TEXT");
+  }
+
+  if (!msgColNames.includes('sdk_session_id')) {
+    db.exec("ALTER TABLE messages ADD COLUMN sdk_session_id TEXT");
+  }
+
   // Ensure tasks table exists for databases created before this migration
   db.exec(`
     CREATE TABLE IF NOT EXISTS tasks (
@@ -1024,11 +1032,36 @@ export function updateMessageBySessionAndHint(
   return { changes: 0 };
 }
 
+export function getMessageCountAfter(sessionId: string, keepUpToRowid: number): number {
+  const db = getDb();
+  const row = db.prepare(
+    'SELECT COUNT(*) as cnt FROM messages WHERE session_id = ? AND rowid > ?'
+  ).get(sessionId, keepUpToRowid) as { cnt: number };
+  return row.cnt;
+}
+
 export function clearSessionMessages(sessionId: string): void {
   const db = getDb();
   db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);
   // Reset SDK session ID so next message starts fresh
   db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run('', sessionId);
+}
+
+export function getMessageRowidsBySession(sessionId: string): Array<{ id: string; rowid: number; role: string }> {
+  const db = getDb();
+  return db.prepare(
+    "SELECT id, rowid, role FROM messages WHERE session_id = ? AND role = 'user' ORDER BY rowid ASC"
+  ).all(sessionId) as Array<{ id: string; rowid: number; role: string }>;
+}
+
+export function truncateMessagesAfter(sessionId: string, keepUpToRowid: number): number {
+  const db = getDb();
+  const result = db.prepare(
+    'DELETE FROM messages WHERE session_id = ? AND rowid > ?'
+  ).run(sessionId, keepUpToRowid);
+  // Reset SDK session ID — after truncation, old checkpoint chain is broken
+  db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run('', sessionId);
+  return result.changes;
 }
 
 // ==========================================
@@ -2449,6 +2482,13 @@ function registerShutdownHandlers(): void {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[db] Received ${signal}, closing database...`);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { closeAllConversations } = require('./conversation-registry');
+      closeAllConversations();
+    } catch {
+      // best effort
+    }
     closeDb();
   };
 

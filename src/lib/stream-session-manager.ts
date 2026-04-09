@@ -39,7 +39,6 @@ interface ActiveStream {
   toolTimeoutInfo: { toolName: string; elapsedSeconds: number } | null;
   isIdleTimeout: boolean;
   sendMessageFn: ((content: string, files?: FileAttachment[]) => void) | null;
-  rewindPoints: Array<{ userMessageId: string }>;
 }
 
 export interface StartStreamParams {
@@ -195,7 +194,6 @@ export function startStream(params: StartStreamParams): void {
     toolTimeoutInfo: null,
     isIdleTimeout: false,
     sendMessageFn: params.sendMessageFn ?? null,
-    rewindPoints: [],
   };
 
   map.set(params.sessionId, stream);
@@ -336,10 +334,6 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       onTaskUpdate: () => {
         markActive();
         window.dispatchEvent(new CustomEvent('tasks-updated'));
-      },
-      onRewindPoint: (sdkUserMessageId) => {
-        markActive();
-        stream.rewindPoints = [...stream.rewindPoints, { userMessageId: sdkUserMessageId }];
       },
       onKeepAlive: () => {
         markActive();
@@ -572,11 +566,6 @@ export function getSnapshot(sessionId: string): SessionStreamSnapshot | null {
 export function isStreamActive(sessionId: string): boolean {
   const stream = getStreamsMap().get(sessionId);
   return stream?.snapshot.phase === 'active' || false;
-}
-
-export function getRewindPoints(sessionId: string): Array<{ userMessageId: string }> {
-  const stream = getStreamsMap().get(sessionId);
-  return stream?.rewindPoints ?? [];
 }
 
 export function getActiveSessionIds(): string[] {

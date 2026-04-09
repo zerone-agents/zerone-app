@@ -114,6 +114,7 @@ export async function POST(request: NextRequest) {
     // Use displayOverride for DB storage if provided (e.g. /skillName instead of expanded prompt)
     let savedContent = displayOverride || content;
     let fileMeta: Array<{ id: string; name: string; type: string; size: number; filePath: string }> | undefined;
+    let userMessageId: string | undefined;
     if (!autoTrigger) {
       if (files && files.length > 0) {
         const workDir = session.working_directory;
@@ -131,7 +132,8 @@ export async function POST(request: NextRequest) {
         });
         savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayOverride || content}`;
       }
-      addMessage(session_id, 'user', savedContent);
+      const userMsg = addMessage(session_id, 'user', savedContent);
+      userMessageId = userMsg.id;
 
       // Auto-generate title from first message if still default
       if (session.title === 'New Chat') {
@@ -390,6 +392,7 @@ Start by greeting the user and asking the first question.
       generativeUI: generativeUIEnabled,
       enableFileCheckpointing: enableFileCheckpointing ?? true,
       autoTrigger: !!autoTrigger,
+      currentUserMessageId: userMessageId,
       onRuntimeStatusChange: (status: string) => {
         try { setSessionRuntimeStatus(session_id, status); } catch { /* best effort */ }
       },
