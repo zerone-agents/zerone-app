@@ -26,7 +26,6 @@ export type Protocol =
 export type AuthStyle =
   | 'api_key'             // ANTHROPIC_API_KEY
   | 'auth_token'          // ANTHROPIC_AUTH_TOKEN
-  | 'env_only'            // No API key; auth via env vars (claude-code)
   | 'custom_header';      // API key in custom header (future)
 
 /**
@@ -125,7 +124,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     protocol: 'anthropic',
     authStyle: 'api_key',
     baseUrl: '',
-    defaultModels: ANTHROPIC_DEFAULT_MODELS,
+    defaultModels: [],
     fields: [
       { key: 'name', label: 'Name', labelZh: '名称', type: 'text', required: true },
       { key: 'base_url', label: 'Base URL', labelZh: '基础 URL', type: 'text', placeholder: 'https://api.example.com', placeholderZh: 'https://api.example.com' },

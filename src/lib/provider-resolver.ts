@@ -414,7 +414,7 @@ function buildResolution(
 
 
   // Has credentials?
-  let hasCredentials = !!(provider.api_key) || authStyle === 'env_only';
+  let hasCredentials = !!(provider.api_key);
   if (protocol === 'claude-code') {
     hasCredentials = !!(
       process.env.ANTHROPIC_API_KEY ||

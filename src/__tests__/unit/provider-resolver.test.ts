@@ -67,19 +67,7 @@ describe('Provider Catalog', () => {
       assert.equal(bailian.protocol, 'anthropic');
     });
 
-    it('Bedrock preset uses bedrock protocol with env_only auth', () => {
-      const bedrock = VENDOR_PRESETS.find(p => p.key === 'anthropic');
-      assert.ok(bedrock, 'Bedrock preset not found');
-      assert.equal(bedrock.protocol, 'anthropic');
-      assert.equal(bedrock.authStyle, 'env_only');
-    });
 
-    it('Vertex preset uses vertex protocol with env_only auth', () => {
-      const vertex = VENDOR_PRESETS.find(p => p.key === 'vertex');
-      assert.ok(vertex, 'Vertex preset not found');
-      assert.equal(vertex.protocol, 'vertex');
-      assert.equal(vertex.authStyle, 'env_only');
-    });
 
     it('anthropic-thirdparty preset uses anthropic protocol and has env_overrides field', () => {
       const preset = VENDOR_PRESETS.find(p => p.key === 'anthropic-thirdparty');
@@ -109,11 +97,7 @@ describe('Provider Catalog', () => {
   });
 
   describe('inferAuthStyleFromLegacy', () => {
-    it('bedrock → env_only', () => {
-    });
 
-    it('vertex → env_only', () => {
-    });
 
     it('anthropic → api_key', () => {
       assert.equal(inferAuthStyleFromLegacy('anthropic'), 'api_key');
@@ -485,7 +469,7 @@ describe('Entry Point Consistency', () => {
       },
       protocol: 'claude-code',
         apiType: 'anthropic-messages',
-      authStyle: 'env_only',
+      authStyle: 'api_key',
       model: 'sonnet',
       upstreamModel: 'claude-sonnet-4-20250514',
       modelDisplayName: 'Sonnet 4.6',
@@ -541,7 +525,7 @@ describe('Claude Code Provider AI SDK Path', () => {
         },
         protocol: 'claude-code',
         apiType: 'anthropic-messages',
-        authStyle: 'env_only',
+        authStyle: 'api_key',
         model: 'sonnet',
         upstreamModel: 'claude-sonnet-4-20250514',
         modelDisplayName: 'Sonnet 4.6',
@@ -577,7 +561,7 @@ describe('Claude Code Provider AI SDK Path', () => {
       },
       protocol: 'claude-code',
         apiType: 'anthropic-messages',
-      authStyle: 'env_only',
+      authStyle: 'api_key',
       model: 'sonnet',
       upstreamModel: 'claude-sonnet-4-20250514',
       modelDisplayName: 'Sonnet 4.6',
@@ -702,7 +686,7 @@ describe('Entry Point Resolution Contract', () => {
       },
       protocol: 'claude-code',
         apiType: 'anthropic-messages',
-      authStyle: 'env_only',
+      authStyle: 'api_key',
       model: 'sonnet',
       upstreamModel: 'claude-sonnet-4-20250514',
       modelDisplayName: 'Sonnet 4.6',

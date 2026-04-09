@@ -181,7 +181,6 @@ export function PresetConnectDialog({
           ? '{"ANTHROPIC_AUTH_TOKEN":""}'
           : '{"ANTHROPIC_API_KEY":""}';
       }
-    } else if (preset.authStyle === "env_only") {
       finalEnvOverrides = envOverrides;
     } else if (preset.authStyle === "auth_token") {
       try {
