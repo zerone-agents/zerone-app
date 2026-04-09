@@ -593,7 +593,6 @@ function getLoadingHtml(): string {
     height: 100vh; display: flex; align-items: center; justify-content: center;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     background: ${bg}; color: ${fg};
-    -webkit-app-region: drag;
   }
   .container { text-align: center; }
   .spinner {
@@ -652,8 +651,51 @@ function createWindow(url?: string) {
 
   mainWindow.loadURL(url || getLoadingHtml());
 
+  // Set up application menu with DevTools toggle
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: 'Yi-One',
+      submenu: [
+        { role: 'about' as const },
+        { type: 'separator' },
+        { role: 'services' as const },
+        { type: 'separator' },
+        { role: 'hide' as const },
+        { role: 'hideOthers' as const },
+        { role: 'unhide' as const },
+        { type: 'separator' },
+        { role: 'quit' as const },
+      ],
+    },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' as const },
+        { role: 'forceReload' as const },
+        {
+          label: 'Toggle DevTools',
+          click: () => {
+            if (mainWindow?.webContents.isDevToolsOpened()) {
+              mainWindow.webContents.closeDevTools();
+            } else {
+              mainWindow?.webContents.openDevTools({ mode: 'detach' });
+            }
+          }
+        },
+        { type: 'separator' },
+        { role: 'resetZoom' as const },
+        { role: 'zoomIn' as const },
+        { role: 'zoomOut' as const },
+        { type: 'separator' },
+        { role: 'togglefullscreen' as const },
+      ],
+    },
+  ];
+  const menu = Menu.buildFromTemplate(template);
+  Menu.setApplicationMenu(menu);
+
   if (isDev) {
-    mainWindow.webContents.openDevTools();
+    mainWindow.webContents.openDevTools({ mode: 'detach' });
   }
 
   mainWindow.on('close', (e) => {
@@ -1317,7 +1359,7 @@ app.whenReady().then(async () => {
   const storedShortcut = getStoredShortcut();
   registerGlobalShortcut(storedShortcut);
 
-  // --- Authentication check (optional, non-blocking) ---
+  // --- Authentication check ---
   console.log('[main] Checking authentication...');
   trySilentAuth().then((authResult) => {
     if (authResult.success) {
@@ -1325,8 +1367,11 @@ app.whenReady().then(async () => {
     } else {
       console.log('[main] No authentication, reason:', authResult.reason);
     }
+    // Notify renderer that auth initialization is complete
+    mainWindow?.webContents.send('auth:initialized', authResult.success);
   }).catch((err) => {
     console.error('[main] Silent auth failed:', err);
+    mainWindow?.webContents.send('auth:initialized', false);
   });
   // --- End authentication check ---
 

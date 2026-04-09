@@ -38,6 +38,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     login: () => ipcRenderer.invoke('auth:login'),
     getUserInfo: () => ipcRenderer.invoke('auth:get-user-info'),
     fetchAvatar: (url: string) => ipcRenderer.invoke('auth:fetch-avatar', url),
+    onInitialized: (callback: (success: boolean) => void) => {
+      const listener = (_event: unknown, success: boolean) => callback(success);
+      ipcRenderer.on('auth:initialized', listener);
+      return () => { ipcRenderer.removeListener('auth:initialized', listener); };
+    },
   },
   terminal: {
     create: (opts: { id: string; cwd: string; cols: number; rows: number }) =>

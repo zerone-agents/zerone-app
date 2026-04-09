@@ -12,41 +12,47 @@ interface AuthGuardProps {
 export function AuthGuard({ children }: AuthGuardProps) {
   const [checking, setChecking] = useState(true);
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
-  const [refreshKey, setRefreshKey] = useState(0);
+
+  const checkAuth = async () => {
+    if (!window.electronAPI?.auth?.getUserInfo) {
+      setUserInfo(null);
+      setChecking(false);
+      return;
+    }
+    
+    try {
+      const user = await window.electronAPI.auth.getUserInfo();
+      setUserInfo(user ?? null);
+    } catch {
+      setUserInfo(null);
+    }
+    setChecking(false);
+  };
 
   useEffect(() => {
-    async function checkAuth() {
-      if (!window.electronAPI?.auth?.getUserInfo) {
-        setUserInfo(null);
-        setChecking(false);
-        return;
-      }
-      
-      try {
-        const user = await window.electronAPI.auth.getUserInfo();
-        setUserInfo(user ?? null);
-      } catch {
-        setUserInfo(null);
-      }
-      setChecking(false);
+    let unsubscribe: (() => void) | undefined;
+
+    // Listen for auth initialization event
+    if (window.electronAPI?.auth?.onInitialized) {
+      unsubscribe = window.electronAPI.auth.onInitialized(() => checkAuth());
     }
 
+    // Initial check
     checkAuth();
-  }, [refreshKey]);
+
+    return () => {
+      if (unsubscribe) unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     const handleAuthChange = () => {
       setChecking(true);
-      setRefreshKey(k => k + 1);
+      checkAuth();
     };
     window.addEventListener('auth-status-changed', handleAuthChange);
     return () => window.removeEventListener('auth-status-changed', handleAuthChange);
   }, []);
-
-  const refresh = () => {
-    setChecking(true);
-    setRefreshKey(k => k + 1);
-  };
 
   if (checking) {
     return (
@@ -59,7 +65,10 @@ export function AuthGuard({ children }: AuthGuardProps) {
   if (!userInfo) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
-        <AuthRequiredState onLoginSuccess={refresh} />
+        <AuthRequiredState onLoginSuccess={() => {
+          setChecking(true);
+          checkAuth();
+        }} />
       </div>
     );
   }

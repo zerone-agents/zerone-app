@@ -49,7 +49,9 @@ export function AuthRequiredState({ onLoginSuccess }: AuthRequiredStateProps) {
       </div>
       <Button onClick={handleLogin} className="flex-1" disabled={loggingIn}>
         {loggingIn ? (
-          <><SpinnerGap size={14} className="animate-spin" /> {t('auth.loggingIn')}</>
+          <>
+            <SpinnerGap size={14} className="animate-spin" /> {t('auth.loggingIn')}
+          </>
         ) : (
           t('auth.login')
         )}
