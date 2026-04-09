@@ -43,6 +43,6 @@ export function ProviderIcon({
   size?: number;
   className?: string;
 }) {
-  const Icon = getProviderIconComponent(iconKey);
-  return <Icon size={size} className={className} />;
+  const IconComponent = ICON_MAP[iconKey] || ICON_MAP.default;
+  return <IconComponent size={size} className={className} />;
 }

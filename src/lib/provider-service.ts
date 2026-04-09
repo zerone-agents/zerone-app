@@ -31,6 +31,7 @@ import {
   getProviderOptions,
   setProviderOptions,
   getModelsForProvider,
+  upsertProviderModel,
 } from './db';
 import {
   VENDOR_PRESETS,
@@ -311,7 +312,6 @@ function mergeEnvOverrides(
 }
 
 function seedDefaultModels(providerId: string, models: Array<{ modelId: string; upstreamModelId?: string; displayName: string }>): void {
-  const { upsertProviderModel } = require('./db');
   for (let i = 0; i < models.length; i++) {
     const m = models[i];
     upsertProviderModel({
