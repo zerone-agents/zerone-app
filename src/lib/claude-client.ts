@@ -17,7 +17,7 @@ import { registerPendingPermission } from './permission-registry';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId, createPermissionRequest } from './db';
-import { resolveForClaudeCode, toClaudeCodeEnv } from './provider-resolver';
+import { resolveForClaudeCode } from './provider-resolver';
 import { findGitBash, getExpandedPath } from './platform';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
@@ -25,31 +25,6 @@ import { resolveWorkingDirectory } from './working-directory';
 import os from 'os';
 import fs from 'fs';
 import path from 'path';
-
-/**
- * Sanitize a string for use as an environment variable value.
- * Removes null bytes and control characters that cause spawn EINVAL.
- */
-function sanitizeEnvValue(value: string): string {
-
-  return value.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
-}
-
-/**
- * Sanitize all values in an env record so child_process.spawn won't
- * throw EINVAL due to invalid characters or non-string values.
- * On Windows, spawn is strict: every env value MUST be a string.
- * Spreading process.env can include undefined values which cause EINVAL.
- */
-function sanitizeEnv(env: Record<string, string>): Record<string, string> {
-  const clean: Record<string, string> = {};
-  for (const [key, value] of Object.entries(env)) {
-    if (typeof value === 'string') {
-      clean[key] = sanitizeEnvValue(value);
-    }
-  }
-  return clean;
-}
 
 /**
  * No-op: open-agent-sdk is in-process and does not use a CLI binary.
@@ -232,20 +207,6 @@ export async function generateTextViaSdk(params: {
     providerId: params.providerId,
   });
 
-  const sdkEnv: Record<string, string> = { ...process.env as Record<string, string> };
-  if (!sdkEnv.HOME) sdkEnv.HOME = os.homedir();
-  if (!sdkEnv.USERPROFILE) sdkEnv.USERPROFILE = os.homedir();
-  sdkEnv.PATH = getExpandedPath();
-  delete sdkEnv.CLAUDECODE;
-
-  if (process.platform === 'win32' && !process.env.CLAUDE_CODE_GIT_BASH_PATH) {
-    const gitBashPath = findGitBash();
-    if (gitBashPath) sdkEnv.CLAUDE_CODE_GIT_BASH_PATH = gitBashPath;
-  }
-
-  const resolvedEnv = toClaudeCodeEnv(sdkEnv, resolved);
-  Object.assign(sdkEnv, resolvedEnv);
-
   const abortController = new AbortController();
   if (params.abortSignal) {
     params.abortSignal.addEventListener('abort', () => abortController.abort());
@@ -258,13 +219,11 @@ export async function generateTextViaSdk(params: {
     cwd: os.homedir(),
     abortController,
     permissionMode: 'bypassPermissions',
-    env: sanitizeEnv(sdkEnv),
     settingSources: resolved.settingSources as AgentOptions['settingSources'],
     systemPrompt: params.system,
     maxTurns: 1,
-    // Pass API credentials directly from resolved provider config
-    apiKey: resolved.provider?.api_key,
-    baseURL: resolved.provider?.base_url,
+apiKey: resolved.provider?.api_key ?? undefined,
+    baseURL: resolved.provider?.base_url ?? undefined,
     apiType: resolved.apiType,
   };
 
@@ -363,33 +322,13 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         // Build env for the Claude Code subprocess.
         // Start with process.env (includes user shell env from Electron's loadUserShellEnv).
         // Then overlay any API config the user set in Yi-One settings (optional).
-        const sdkEnv: Record<string, string> = { ...process.env as Record<string, string> };
-
-        // Ensure HOME/USERPROFILE are set so Claude Code can find ~/.claude/commands/
-        if (!sdkEnv.HOME) sdkEnv.HOME = os.homedir();
-        if (!sdkEnv.USERPROFILE) sdkEnv.USERPROFILE = os.homedir();
-        // Ensure SDK subprocess has expanded PATH (consistent with Electron mode)
-        sdkEnv.PATH = getExpandedPath();
-
-        // Remove CLAUDECODE env var to prevent "nested session" detection.
-        // When Yi-One is launched from within a Claude Code CLI session
-        // (e.g. during development), the child process inherits this variable
-        // and the SDK refuses to start.
-        delete sdkEnv.CLAUDECODE;
-
         // On Windows, auto-detect Git Bash if not already configured
         if (process.platform === 'win32' && !process.env.CLAUDE_CODE_GIT_BASH_PATH) {
           const gitBashPath = findGitBash();
           if (gitBashPath) {
-            sdkEnv.CLAUDE_CODE_GIT_BASH_PATH = gitBashPath;
+            process.env.CLAUDE_CODE_GIT_BASH_PATH = gitBashPath;
           }
         }
-
-        // Build env from resolved provider
-        const resolvedEnv = toClaudeCodeEnv(sdkEnv, resolved);
-        // toClaudeCodeEnv returns a full env — merge back into sdkEnv
-        // (preserves HOME, USERPROFILE, PATH, Git Bash detection set above)
-        Object.assign(sdkEnv, resolvedEnv);
 
         // Check credentials before creating agent
         const apiKey = resolved.provider?.api_key;
@@ -413,14 +352,11 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           permissionMode: skipPermissions
             ? 'bypassPermissions'
             : ((permissionMode as AgentOptions['permissionMode']) || 'acceptEdits'),
-          env: sanitizeEnv(sdkEnv),
           settingSources: resolved.settingSources as AgentOptions['settingSources'],
-          // Pass API credentials directly from resolved provider config
-          apiKey: resolved.provider?.api_key,
-          baseURL: resolved.provider?.base_url,
+apiKey: resolved.provider?.api_key ?? undefined,
+          baseURL: resolved.provider?.base_url ?? undefined,
           apiType: resolved.apiType,
-          // Set model from resolved upstream model
-          model: model || resolved.upstreamModel || resolved.model,
+          model: model || resolved.model,
         };
         // Log options after all settings are applied
         const logAgentOptions = () => ({

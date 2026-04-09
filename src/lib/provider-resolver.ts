@@ -11,7 +11,6 @@ import {
   type Protocol,
   type AuthStyle,
   type CatalogModel,
-  inferProtocolFromLegacy,
   getDefaultModelsForProvider,
   getPreset,
   VENDOR_PRESETS,
@@ -40,11 +39,6 @@ export interface ResolvedProvider {
   upstreamModel: string | undefined;
   /** Display name for the model */
   modelDisplayName: string | undefined;
-  /** Extra headers (parsed from headers_json or empty) */
-  headers: Record<string, string>;
-  /** Environment overrides (parsed from env_overrides_json) */
-  envOverrides: Record<string, string>;
-  /** Role models mapping (parsed from role_models_json or inferred from catalog) */
   /** Whether the provider has usable credentials */
   hasCredentials: boolean;
   /** Available models for this provider */
@@ -109,220 +103,6 @@ export function resolveForClaudeCode(
   return resolveProvider(opts);
 }
 
-// ── Claude Code env builder ─────────────────────────────────────
-
-/**
- * Build environment variables for a Claude Code SDK subprocess.
- * Replaces the inline env-building logic in claude-client.ts.
- *
- * @param baseEnv - Process environment (usually { ...process.env })
- * @param resolved - Output from resolveProvider/resolveForClaudeCode
- * @returns Clean env suitable for the SDK subprocess
- */
-export function toClaudeCodeEnv(
-  baseEnv: Record<string, string>,
-  resolved: ResolvedProvider,
-): Record<string, string> {
-  const env = { ...baseEnv };
-
-  // Managed env vars that must be cleaned when switching providers to prevent leaks
-  const MANAGED_ENV_KEYS = new Set([
-    'API_TIMEOUT_MS',
-    'CLAUDE_CODE_USE_BEDROCK',
-    'CLAUDE_CODE_USE_VERTEX',
-    'CLAUDE_CODE_SKIP_BEDROCK_AUTH',
-    'CLAUDE_CODE_SKIP_VERTEX_AUTH',
-    'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC',
-    'ENABLE_TOOL_SEARCH',
-    'AWS_REGION',
-    'AWS_ACCESS_KEY_ID',
-    'AWS_SECRET_ACCESS_KEY',
-    'AWS_SESSION_TOKEN',
-    'CLOUD_ML_REGION',
-    'ANTHROPIC_PROJECT_ID',
-    'GEMINI_API_KEY',
-  ]);
-
-  if (resolved.protocol === 'claude-code') {
-    // Claude Code provider uses env vars directly — no cleanup or injection needed
-    return env;
-  }
-
-  if (resolved.provider && resolved.hasCredentials) {
-    // Clear all ANTHROPIC_* variables AND managed env vars to prevent cross-provider leaks
-    for (const key of Object.keys(env)) {
-      if (key.startsWith('ANTHROPIC_') || MANAGED_ENV_KEYS.has(key)) {
-        delete env[key];
-      }
-    }
-
-    // Inject auth based on style
-    const apiKey = resolved.provider.api_key;
-    if (apiKey) {
-      switch (resolved.authStyle) {
-        case 'auth_token':
-          env.ANTHROPIC_AUTH_TOKEN = apiKey;
-          break;
-        case 'api_key':
-        default:
-          env.ANTHROPIC_AUTH_TOKEN = apiKey;
-          env.ANTHROPIC_API_KEY = apiKey;
-          break;
-      }
-    }
-
-    // Inject base URL
-    if (resolved.provider.base_url) {
-      env.ANTHROPIC_BASE_URL = resolved.provider.base_url;
-    }
-
-    // Inject role models as env vars
-
-    // Inject extra headers
-    for (const [k, v] of Object.entries(resolved.headers)) {
-      if (v) env[k] = v;
-    }
-
-    // Inject env overrides (empty string = delete).
-    // Skip auth-related keys — they were already correctly injected above based on authStyle.
-    // Legacy extra_env often contains placeholder entries like {"ANTHROPIC_AUTH_TOKEN":""} or
-    // {"ANTHROPIC_API_KEY":""} that would delete the freshly-injected credentials.
-    const AUTH_ENV_KEYS = new Set([
-      'ANTHROPIC_API_KEY',
-      'ANTHROPIC_AUTH_TOKEN',
-      'ANTHROPIC_BASE_URL',
-    ]);
-    for (const [key, value] of Object.entries(resolved.envOverrides)) {
-      if (AUTH_ENV_KEYS.has(key)) continue; // already handled by auth injection
-      if (typeof value === 'string') {
-        if (value === '') {
-          delete env[key];
-        } else {
-          env[key] = value;
-        }
-      }
-    }
-  }
-
-  return env;
-}
-
-// ── AI SDK config builder ───────────────────────────────────────
-
-export interface AiSdkConfig {
-  /** Which AI SDK factory to use */
-  sdkType: 'anthropic' | 'openai' | 'google' | 'bedrock' | 'vertex';
-  /** API key to pass to the SDK (mutually exclusive with authToken for Anthropic) */
-  apiKey: string | undefined;
-  /** Auth token (Bearer) for Anthropic auth_token providers (mutually exclusive with apiKey) */
-  authToken: string | undefined;
-  /** Base URL to pass to the SDK */
-  baseUrl: string | undefined;
-  /** The model ID to request (upstream/API model ID) */
-  modelId: string;
-  /** Extra headers to pass to the SDK client */
-  headers: Record<string, string>;
-  /** Extra env vars to inject into process.env before SDK call */
-  processEnvInjections: Record<string, string>;
-}
-
-/**
- * Build configuration for the Vercel AI SDK (used by text-generator.ts).
- * Replaces the inline provider-type branching in text-generator.ts.
- */
-export function toAiSdkConfig(
-  resolved: ResolvedProvider,
-  modelOverride?: string,
-): AiSdkConfig {
-  // Resolve the upstream model ID (the actual API model name).
-  // If modelOverride is given (from caller), check if it maps to a different upstream ID
-  // in the provider's available models. This prevents callers from accidentally passing
-  // the internal/UI model ID when the upstream API expects a different name.
-  let modelId: string;
-  if (modelOverride) {
-    modelId = modelOverride;
-  } else {
-    modelId = resolved.upstreamModel || resolved.model || 'claude-sonnet-4-20250514';
-  }
-  const provider = resolved.provider;
-  const protocol = resolved.protocol;
-  const processEnvInjections: Record<string, string> = {};
-
-  const headers = resolved.headers;
-
-  // Resolve Anthropic auth credentials.
-  // @ai-sdk/anthropic supports apiKey (x-api-key header) and authToken (Bearer header),
-  // and they are mutually exclusive. We must pick the right one based on authStyle.
-  const resolveAnthropicAuth = (): { apiKey: string | undefined; authToken: string | undefined } => {
-    if (provider) {
-      if (resolved.authStyle === 'auth_token') {
-        return { apiKey: undefined, authToken: provider.api_key || undefined };
-      }
-      return { apiKey: provider.api_key || undefined, authToken: undefined };
-    }
-    return { apiKey: undefined, authToken: undefined };
-  };
-
-  // @ai-sdk/anthropic builds request URLs as `${baseURL}/messages`.
-  // Its default is 'https://api.anthropic.com/v1', so if we pass
-  // 'https://api.anthropic.com' (without /v1) the request goes to
-  // /messages instead of /v1/messages and 404s.
-  // Normalise here so callers don't need to know about the SDK's URL scheme.
-  const normaliseAnthropicBaseUrl = (url: string | undefined): string | undefined => {
-    if (!url) return undefined;
-    const cleaned = url.replace(/\/+$/, '');
-    if (cleaned === 'https://api.anthropic.com') return 'https://api.anthropic.com/v1';
-    return cleaned;
-  };
-
-  switch (protocol) {
-    case 'claude-code': {
-      const envAuthToken = process.env.ANTHROPIC_AUTH_TOKEN || getSetting('anthropic_auth_token');
-      if (envAuthToken) {
-        return { sdkType: 'anthropic', apiKey: undefined, authToken: envAuthToken, baseUrl: undefined, modelId, headers, processEnvInjections };
-      }
-      const envApiKey = process.env.ANTHROPIC_API_KEY;
-      return { sdkType: 'anthropic', apiKey: envApiKey || undefined, authToken: undefined, baseUrl: undefined, modelId, headers, processEnvInjections };
-    }
-
-    case 'anthropic': {
-      const auth = resolveAnthropicAuth();
-      const rawBaseUrl = (provider?.base_url ?? undefined) || process.env.ANTHROPIC_BASE_URL || getSetting('anthropic_base_url') || undefined;
-      return {
-        sdkType: 'anthropic',
-        ...auth,
-        baseUrl: normaliseAnthropicBaseUrl(rawBaseUrl),
-        modelId,
-        headers,
-        processEnvInjections,
-      };
-    }
-
-    case 'gemini-image':
-      return {
-        sdkType: 'google',
-        apiKey: provider?.api_key || undefined,
-        authToken: undefined,
-        baseUrl: provider?.base_url ?? undefined,
-        modelId,
-        headers,
-        processEnvInjections,
-      };
-
-    default: {
-      const auth = resolveAnthropicAuth();
-      return {
-        sdkType: 'anthropic',
-        ...auth,
-        baseUrl: normaliseAnthropicBaseUrl(provider?.base_url ?? undefined),
-        modelId,
-        headers,
-        processEnvInjections,
-      };
-    }
-  }
-}
-
 // ── Internal helpers ────────────────────────────────────────────
 
 function buildResolution(
@@ -339,8 +119,6 @@ function buildResolution(
       model: requestedModel,
       upstreamModel: requestedModel,
       modelDisplayName: undefined,
-      headers: {},
-      envOverrides: {},
       hasCredentials: false,
       availableModels: [],
       settingSources: ['user', 'project', 'local'],
@@ -349,11 +127,6 @@ function buildResolution(
 
   const protocol = provider.protocol as Protocol;
   const authStyle = inferAuthStyleFromProvider(provider);
-  const baseUrl = provider.base_url || undefined;
-
-  // Parse JSON fields
-  const headers = safeParseJson(provider.headers_json);
-  const envOverrides = safeParseJson(provider.env_overrides_json);
 
   // Get available models: DB provider_models take priority, then catalog defaults
   let availableModels: CatalogModel[];
@@ -413,14 +186,7 @@ function buildResolution(
 
 
   // Has credentials?
-  let hasCredentials = !!(provider.api_key);
-  if (protocol === 'claude-code') {
-    hasCredentials = !!(
-      process.env.ANTHROPIC_API_KEY ||
-      process.env.ANTHROPIC_AUTH_TOKEN ||
-      getSetting('anthropic_auth_token')
-    );
-  }
+  const hasCredentials = !!(provider.api_key);
 
   // Settings sources — when a provider is configured, skip 'user' settings
   // because ~/.claude/settings.json may contain env overrides (ANTHROPIC_BASE_URL,
@@ -441,8 +207,6 @@ function buildResolution(
     model,
     upstreamModel,
     modelDisplayName,
-    headers,
-    envOverrides,
     availableModels,
     hasCredentials,
     settingSources,
@@ -455,24 +219,6 @@ function inferAuthStyleFromProvider(provider: ApiProvider): AuthStyle {
     if (preset) return preset.authStyle;
   }
   return 'api_key';
-}
-
-function safeParseJson(json: string | undefined | null): Record<string, string> {
-  if (!json) return {};
-  try {
-    const parsed = JSON.parse(json);
-    if (typeof parsed === 'object' && parsed !== null) return parsed;
-  } catch { /* ignore */ }
-  return {};
-}
-
-function safeParseCapabilities(json: string | undefined | null): Record<string, unknown> | undefined {
-  if (!json) return undefined;
-  try {
-    const parsed = JSON.parse(json);
-    if (typeof parsed === 'object' && parsed !== null) return parsed;
-  } catch { /* ignore */ }
-  return undefined;
 }
 
 // ApiProvider now includes protocol, headers_json, env_overrides_json, role_models_json

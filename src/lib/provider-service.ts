@@ -37,32 +37,51 @@ import {
   VENDOR_PRESETS,
   getPreset,
   getDefaultModelsForProvider,
-  findPresetForLegacy,
+  type VendorPreset,
 } from './provider-catalog';
 import { getContextWindow } from './model-context';
+
+// ── Builtin Provider Merge ─────────────────────────────────────────
+
+function mergeBuiltinProvider(provider: ApiProvider): ApiProvider {
+  if (!provider.is_builtin || !provider.preset_key) return provider;
+
+  const preset = getPreset(provider.preset_key);
+  if (!preset) return provider;
+
+  return {
+    ...provider,
+    name: provider.name || preset.name,
+    protocol: preset.protocol,
+    base_url: preset.baseUrl || null,
+    api_key: preset.lockedApiKey || null,
+  };
+}
 
 // ── Masking ────────────────────────────────────────────────────────
 
 const MASK_THRESHOLD = 20;
 
 export function maskProviderForClient(provider: ApiProvider): ApiProvider {
-  if (!provider.api_key) return provider;
-  if (provider.api_key.length <= MASK_THRESHOLD) {
-    return { ...provider, api_key: '••••••••' };
+  const merged = mergeBuiltinProvider(provider);
+  if (!merged.api_key) return merged;
+  if (merged.api_key.length <= MASK_THRESHOLD) {
+    return { ...merged, api_key: '••••••••' };
   }
-  const visible = provider.api_key.slice(0, 8);
-  const hidden = '•'.repeat(Math.min(provider.api_key.length - 8, 20));
-  return { ...provider, api_key: visible + hidden };
+  const visible = merged.api_key.slice(0, 8);
+  const hidden = '•'.repeat(Math.min(merged.api_key.length - 8, 20));
+  return { ...merged, api_key: visible + hidden };
 }
 
 // ── Query ──────────────────────────────────────────────────────────
 
 export function getProviders(): ApiProvider[] {
-  return getAllProviders();
+  return getAllProviders().map(mergeBuiltinProvider);
 }
 
 export function getProvider(id: string): ApiProvider | undefined {
-  return dbGetProvider(id);
+  const provider = dbGetProvider(id);
+  return provider ? mergeBuiltinProvider(provider) : undefined;
 }
 
 // ── Create ──────────────────────────────────────────────────────────
@@ -79,18 +98,28 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
   const preset = getPreset(presetKey);
   if (!preset) throw new Error(`Unknown preset: ${presetKey}`);
 
-const req: CreateProviderRequest = {
+  // Builtin provider — only store preset_key, config comes from catalog
+  if (preset.builtin) {
+    const req: CreateProviderRequest = {
+      preset_key: presetKey,
+      is_builtin: 1,
+    };
+    return createProvider(req);
+  }
+
+  // Custom provider from preset — store full config
+  const req: CreateProviderRequest = {
     name: preset.name,
     protocol: preset.protocol,
     base_url: input.base_url || preset.baseUrl,
-    api_key: preset.builtin ? preset.lockedApiKey || '' : input.api_key || '',
+    api_key: input.api_key || '',
     headers_json: '{}',
     env_overrides_json: input.env_overrides_json || '{}',
     role_models_json: '{}',
     options_json: input.options_json || '{}',
     notes: preset.description,
     preset_key: presetKey,
-    is_builtin: preset.builtin ? 1 : 0,
+    is_builtin: 0,
   };
 
   const provider = createProvider(req);
@@ -205,10 +234,6 @@ export function getAllModelGroups(): ProviderModelGroup[] {
   const groups: ProviderModelGroup[] = [];
 
   for (const provider of providers) {
-    if (provider.protocol === 'gemini-image') continue;
-
-    const preset = findPresetForLegacy(provider.base_url || undefined, provider.protocol);
-
     let models: ProviderModelEntry[] = [];
 
     const dbModels = getModelsForProvider(provider.id);
@@ -278,7 +303,6 @@ function seedDefaultModels(providerId: string, models: Array<{ modelId: string; 
     upsertProviderModel({
       provider_id: providerId,
       model_id: m.modelId,
-      upstream_model_id: '',
       display_name: m.displayName,
       sort_order: i,
     });

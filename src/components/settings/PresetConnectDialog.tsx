@@ -119,19 +119,11 @@ export function PresetConnectDialog({
           return !!(rm.sonnet || rm.opus || rm.haiku);
         } catch { return false; }
       })();
-      const hasExtraEnvBeyondAuth = (() => {
-        try {
-          const env = JSON.parse(editProvider.env_overrides_json || "{}");
-          const meaningful = Object.keys(env).filter(k =>
-            k !== "ANTHROPIC_API_KEY" && k !== "ANTHROPIC_AUTH_TOKEN" && k !== "GEMINI_API_KEY"
-          );
-          return meaningful.length > 0;
-        } catch { return false; }
-      })();
+      // env_overrides_json should only contain non-auth vars now
+      const hasEnvOverrides = editProvider.env_overrides_json && editProvider.env_overrides_json !== "{}";
       const hasHeaders = editProvider.headers_json && editProvider.headers_json !== "{}";
-      const hasEnvOverrides = !!editProvider.env_overrides_json;
       const hasNotes = !!editProvider.notes;
-      setShowAdvanced(hasModelMapping || hasExtraEnvBeyondAuth || !!hasHeaders || hasEnvOverrides || hasNotes);
+      setShowAdvanced(hasModelMapping || !!hasEnvOverrides || !!hasHeaders || hasNotes);
     } else {
       setApiKey("");
       setBaseUrl(preset.baseUrl);
@@ -164,40 +156,19 @@ export function PresetConnectDialog({
       return;
     }
 
+    // env_overrides_json stores non-auth environment variables only
+    // Auth keys (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN) are injected automatically
+    // Auth credentials are injected based on authStyle from preset
     let finalEnvOverrides = envOverrides;
-    if (preset.key === "anthropic-thirdparty") {
-      try {
-        const parsed = JSON.parse(envOverrides || "{}");
-        delete parsed["ANTHROPIC_API_KEY"];
-        delete parsed["ANTHROPIC_AUTH_TOKEN"];
-        if (authStyle === "auth_token") {
-          parsed["ANTHROPIC_AUTH_TOKEN"] = apiKey || "";
-        } else {
-          parsed["ANTHROPIC_API_KEY"] = apiKey || "";
-        }
-        finalEnvOverrides = JSON.stringify(parsed);
-      } catch {
-        finalEnvOverrides = authStyle === "auth_token"
-          ? '{"ANTHROPIC_AUTH_TOKEN":""}'
-          : '{"ANTHROPIC_API_KEY":""}';
-      }
-      finalEnvOverrides = envOverrides;
-    } else if (preset.authStyle === "auth_token") {
-      try {
-        const parsed = JSON.parse(envOverrides || "{}");
-        parsed["ANTHROPIC_AUTH_TOKEN"] = apiKey || "";
-        finalEnvOverrides = JSON.stringify(parsed);
-      } catch {
-        finalEnvOverrides = JSON.stringify({ ANTHROPIC_AUTH_TOKEN: apiKey || "" });
-      }
-    } else {
-      try {
-        const parsed = JSON.parse(envOverrides || "{}");
-        parsed["ANTHROPIC_API_KEY"] = apiKey || "";
-        finalEnvOverrides = JSON.stringify(parsed);
-      } catch {
-        finalEnvOverrides = JSON.stringify({ ANTHROPIC_API_KEY: apiKey || "" });
-      }
+    try {
+      const parsed = JSON.parse(envOverrides || "{}");
+      // Remove any auth keys that user might have manually added
+      delete parsed["ANTHROPIC_API_KEY"];
+      delete parsed["ANTHROPIC_AUTH_TOKEN"];
+      delete parsed["ANTHROPIC_BASE_URL"];
+      finalEnvOverrides = Object.keys(parsed).length > 0 ? JSON.stringify(parsed) : "";
+    } catch {
+      // Keep as-is if invalid JSON
     }
 
     let roleModelsJson = (isEdit && editProvider?.role_models_json) ? editProvider.role_models_json : "{}";

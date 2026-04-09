@@ -29,7 +29,7 @@ import {
 describe('ProviderService', () => {
   let testProviderIds: string[] = [];
 
-  const createTestProvider = (overrides: { name?: string; protocol?: string; base_url?: string; api_key?: string; is_builtin?: number; options_json?: string; sort_order?: number } = {}): ApiProvider => {
+  const createTestProvider = (overrides: { name?: string; protocol?: string; base_url?: string; api_key?: string; is_builtin?: number; options_json?: string; sort_order?: number; preset_key?: string } = {}): ApiProvider => {
     const provider = createProvider({
       name: overrides.name ?? `Test Provider ${Date.now()}`,
       protocol: (overrides.protocol ?? 'anthropic') as import('../../types').ApiProvider['protocol'],
@@ -38,6 +38,7 @@ describe('ProviderService', () => {
       is_builtin: overrides.is_builtin,
       options_json: overrides.options_json,
       sort_order: overrides.sort_order,
+      preset_key: overrides.preset_key,
     });
     testProviderIds.push(provider.id);
     return provider;
@@ -168,25 +169,17 @@ afterEach(() => {
 
   describe('getAllModelGroups', () => {
     it('returns groups with models', () => {
-      const provider = createTestProvider({ name: 'Model Test Provider' });
+      const provider = createTestProvider({
+        name: 'Model Test Provider',
+        base_url: 'https://open.bigmodel.cn/api/paas/v4',
+        preset_key: 'glm-cn',
+      });
       const groups = getAllModelGroups();
 
       assert.ok(groups.length >= 1);
       const testGroup = groups.find(g => g.provider_id === provider.id);
       assert.ok(testGroup);
-      assert.ok(testGroup.models.length >= 0);
-    });
-
-    it('excludes gemini-image protocol', () => {
-      const provider = createTestProvider({
-        name: 'Gemini Image Provider',
-        protocol: 'gemini-image',
-        base_url: 'https://generativelanguage.googleapis.com/v1beta',
-      });
-
-      const groups = getAllModelGroups();
-      const geminiGroup = groups.find(g => g.provider_id === provider.id);
-      assert.equal(geminiGroup, undefined);
+      assert.ok(testGroup.models.length >= 1);
     });
 
     it('auto-heals stale default provider', () => {

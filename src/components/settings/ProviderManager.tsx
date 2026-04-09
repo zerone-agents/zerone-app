@@ -19,7 +19,6 @@ import { ProviderForm } from "./ProviderForm";
 import { PresetConnectDialog } from "./PresetConnectDialog";
 import {
   VENDOR_PRESETS,
-  findPresetForLegacy,
   getIconKeyForProvider,
   getPreset,
   type VendorPreset,
@@ -39,21 +38,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-
-function getGeminiImageModel(provider: ApiProvider): string {
-  try {
-    const env = JSON.parse(provider.env_overrides_json || "{}");
-    return env.GEMINI_IMAGE_MODEL || "gemini-2.5-flash-image";
-  } catch {
-    return "gemini-2.5-flash-image";
-  }
-}
-
-const GEMINI_IMAGE_MODELS = [
-  { value: "gemini-2.5-flash-image", label: "Nano Banana" },
-  { value: "gemini-3-pro-image-preview", label: "Nano Banana Pro" },
-  { value: "gemini-3.1-flash-image-preview", label: "Nano Banana 2" },
-];
 
 export function ProviderManager() {
   const [providers, setProviders] = useState<ApiProvider[]>([]);
@@ -124,7 +108,7 @@ export function ProviderManager() {
   }, [refreshProviders, refreshModels, providerVersion]);
 
   const handleEdit = (provider: ApiProvider) => {
-    const matchedPreset = findPresetForLegacy(provider.base_url || undefined, provider.protocol);
+    const matchedPreset = provider.preset_key ? getPreset(provider.preset_key) : undefined;
     if (matchedPreset) {
       setEditingProvider(null);
       setConnectPreset(matchedPreset);
@@ -182,21 +166,6 @@ await mutations.createFromPreset(preset.key, {
     }
   };
 
-  const handleImageModelChange = useCallback(async (provider: ApiProvider, model: string) => {
-    try {
-      const env = JSON.parse(provider.env_overrides_json || '{}');
-      env.GEMINI_IMAGE_MODEL = model;
-      await mutations.updateProvider(provider.id, {
-        name: provider.name,
-        protocol: provider.protocol,
-        base_url: provider.base_url,
-        api_key: provider.api_key,
-        env_overrides_json: JSON.stringify(env),
-        notes: provider.notes,
-      });
-    } catch { /* ignore */ }
-  }, [mutations]);
-
   const handleGlobalDefaultModelChange = useCallback(async (compositeValue: string) => {
     if (compositeValue === '__auto__') {
       setGlobalDefaultModel('');
@@ -224,9 +193,7 @@ await mutations.createFromPreset(preset.key, {
 
   const presetsByCategory = {
     builtin: VENDOR_PRESETS.filter(p => p.builtin),
-    local: VENDOR_PRESETS.filter(p => p.category === 'local'),
-    chat: VENDOR_PRESETS.filter(p => !p.builtin && (p.category || 'chat') === 'chat'),
-    media: VENDOR_PRESETS.filter(p => p.category === 'media'),
+    thirdparty: VENDOR_PRESETS.filter(p => !p.builtin),
   };
 
   return (
@@ -297,23 +264,16 @@ await mutations.createFromPreset(preset.key, {
               >
                 <div className="flex items-center gap-3">
                   <div className="shrink-0 w-[22px] flex justify-center">
-                    <ProviderIcon iconKey={getIconKeyForProvider(provider.name, provider.base_url || undefined)} />
+                    <ProviderIcon iconKey={getIconKeyForProvider(provider.preset_key, provider.name)} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium truncate">{provider.name}</span>
-                      {provider.protocol === 'claude-code' && Object.keys(envDetected).length > 0 && (
-                        <Badge variant="outline" className="text-[10px] px-1.5 py-0 text-status-success-foreground border-status-success-border">
-                          ENV
-                        </Badge>
-                      )}
                       {!provider.is_builtin && (
                         <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
                           {provider.api_key
                             ? (provider.env_overrides_json?.includes("ANTHROPIC_AUTH_TOKEN") ? "Auth Token" : "API Key")
-                            : provider.protocol === 'claude-code'
-                              ? (Object.keys(envDetected).length > 0 ? 'ENV' : t('provider.configured'))
-                              : t('provider.configured')}
+                            : t('provider.configured')}
                         </Badge>
                       )}
                     </div>
@@ -337,34 +297,11 @@ await mutations.createFromPreset(preset.key, {
                     </Button>
                   </div>
                 </div>
-                {provider.protocol !== 'gemini-image' && (provider.base_url === 'https://api.anthropic.com' || provider.protocol === 'claude-code') && (
+                {provider.base_url === 'https://api.anthropic.com' && (
                   <ProviderOptionsSection
                     providerId={provider.id}
                     showThinkingOptions
                   />
-                )}
-                {provider.protocol === 'gemini-image' && (
-                  <div className="ml-[34px] mt-2 flex items-center gap-1.5">
-                    <span className="text-[11px] text-muted-foreground mr-1">{isZh ? '模型' : 'Model'}:</span>
-                    {GEMINI_IMAGE_MODELS.map((m) => {
-                      const isActive = getGeminiImageModel(provider) === m.value;
-                      return (
-                        <Button
-                          key={m.value}
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleImageModelChange(provider, m.value)}
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium border h-auto ${
-                            isActive
-                              ? 'bg-primary/10 text-primary border-primary/30'
-                              : 'text-muted-foreground border-border/60 hover:text-foreground hover:border-foreground/30 hover:bg-accent/50'
-                          }`}
-                        >
-                          {m.label}
-                        </Button>
-                      );
-                    })}
-                  </div>
                 )}
               </div>
             ))
@@ -415,47 +352,12 @@ await mutations.createFromPreset(preset.key, {
             </div>
           )}
 
-          {presetsByCategory.local.length > 0 && (
-            <div className="mb-1">
-              <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                {t('provider.localProviders')}
-              </h4>
-              {presetsByCategory.local.map((preset) => (
-                <div
-                  key={preset.key}
-                  className="flex items-center gap-3 py-2.5 px-1 border-b border-border/30 last:border-b-0"
-                >
-                  <div className="shrink-0 w-[22px] flex justify-center">
-                    <ProviderIcon iconKey={preset.iconKey} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <span className="text-sm font-medium">{preset.name}</span>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {isZh ? preset.descriptionZh : preset.description}
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    className="shrink-0 gap-1"
-                    onClick={() => preset.builtin
-                      ? handleBuiltinConnect(preset)
-                      : handleOpenPresetDialog(preset)
-                    }
-                  >
-                    + {t('provider.connect')}
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {presetsByCategory.chat.length > 0 && (
+          {presetsByCategory.thirdparty.length > 0 && (
             <div className="mb-1">
               <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
                 {t('provider.chatProviders')}
               </h4>
-              {presetsByCategory.chat.map((preset) => (
+              {presetsByCategory.thirdparty.map((preset) => (
                 <div
                   key={preset.key}
                   className="flex items-center gap-3 py-2.5 px-1 border-b border-border/30 last:border-b-0"
@@ -473,45 +375,7 @@ await mutations.createFromPreset(preset.key, {
                     variant="outline"
                     size="xs"
                     className="shrink-0 gap-1"
-                    onClick={() => preset.builtin
-                      ? handleBuiltinConnect(preset)
-                      : handleOpenPresetDialog(preset)
-                    }
-                  >
-                    + {t('provider.connect')}
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {presetsByCategory.media.length > 0 && (
-            <div className="mt-4 pt-3 border-t border-border/30">
-              <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-                {t('provider.mediaProviders')}
-              </h4>
-              {presetsByCategory.media.map((preset) => (
-                <div
-                  key={preset.key}
-                  className="flex items-center gap-3 py-2.5 px-1 border-b border-border/30 last:border-b-0"
-                >
-                  <div className="shrink-0 w-[22px] flex justify-center">
-                    <ProviderIcon iconKey={preset.iconKey} />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <span className="text-sm font-medium">{preset.name}</span>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {isZh ? preset.descriptionZh : preset.description}
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    className="shrink-0 gap-1"
-                    onClick={() => preset.builtin
-                      ? handleBuiltinConnect(preset)
-                      : handleOpenPresetDialog(preset)
-                    }
+                    onClick={() => handleOpenPresetDialog(preset)}
                   >
                     + {t('provider.connect')}
                   </Button>

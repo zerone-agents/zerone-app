@@ -25,8 +25,6 @@ const ICON_MAP: Record<string, ComponentType<{ size?: number; className?: string
   volcengine: Volcengine,
   bailian: Bailian,
   xiaomi: XiaomiMiMo,
-  'gemini-image': Gemini,
-  'claude-code': Anthropic,
   default: HardDrives,
 };
 

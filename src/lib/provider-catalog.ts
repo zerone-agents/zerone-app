@@ -15,10 +15,8 @@
  * This determines which SDK client to instantiate and which env vars to set.
  */
 export type Protocol =
-  | 'claude-code'         // Claude Code SDK subprocess (credentials from env vars)
   | 'anthropic'           // Native Anthropic API (official + third-party compatible)
-  | 'openai'              // OpenAI-compatible API (future use)
-  | 'gemini-image';       // Google Gemini image generation
+  | 'openai';             // OpenAI-compatible API (future use)
 
 /**
  * How the provider authenticates: which env var to inject the API key into.
@@ -26,12 +24,6 @@ export type Protocol =
 export type AuthStyle =
   | 'api_key'             // ANTHROPIC_API_KEY
   | 'auth_token'          // ANTHROPIC_AUTH_TOKEN
-  | 'custom_header';      // API key in custom header (future)
-
-/**
- * Model role — semantic purpose, maps to ANTHROPIC_DEFAULT_*, ANTHROPIC_MODEL, etc.
- */
-export type ModelRole = 'default' | 'reasoning' | 'small' | 'haiku' | 'sonnet' | 'opus';
 
 /**
  * A model entry in the catalog.
@@ -77,8 +69,6 @@ export interface VendorPreset {
   defaultModels: CatalogModel[];
   /** Which fields the quick-connect form shows */
   fields: PresetField[];
-  /** Category: chat (default), media, or local */
-  category?: 'chat' | 'media' | 'local';
   /** Icon key for UI */
   iconKey: string;
   /** SDK proxy only (no direct Messages API access) */
@@ -88,31 +78,27 @@ export interface VendorPreset {
   lockedApiKey?: string;
 }
 
-// ── Default Anthropic models ────────────────────────────────────
-
-const ANTHROPIC_DEFAULT_MODELS: CatalogModel[] = [
-  { modelId: 'sonnet', displayName: 'Sonnet 4.6' },
-  { modelId: 'opus', displayName: 'Opus 4.6' },
-  { modelId: 'haiku', displayName: 'Haiku 4.5' },
-];
-
 // ── Vendor presets ──────────────────────────────────────────────
 
 export const VENDOR_PRESETS: VendorPreset[] = [
-  // ── Official Anthropic ──
+  // ── Yi-One Working Plan (built-in free) ──
   {
-    key: 'anthropic-official',
-    name: 'Anthropic',
-    description: 'Official Anthropic API',
-    descriptionZh: 'Anthropic 官方 API',
+    key: 'yione-working-plan',
+    name: 'Yi-One Working Plan',
+    description: 'Yi-One Working Plan — free (built-in)',
+    descriptionZh: 'Yi-One Working Plan — 限免（内置）',
     protocol: 'anthropic',
     authStyle: 'api_key',
-    baseUrl: 'https://api.anthropic.com',
-    defaultModels: ANTHROPIC_DEFAULT_MODELS,
-    fields: [
-      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+    baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
+    defaultModels: [
+      { modelId: 'kimi-k2.5', displayName: 'Kimi-K2.5' },
+      { modelId: 'glm-5', displayName: 'GLM-5' },
+      { modelId: 'qwen3.6-plus', displayName: 'Qwen3.6-Plus' },
     ],
+    fields: [],
     iconKey: 'anthropic',
+    builtin: true,
+    lockedApiKey: 'sk-sp-8544739171de4ad9afb61fc0192762d4',
   },
 
   // ── Anthropic Third-party (generic) ──
@@ -131,7 +117,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
       { key: 'model_names', label: 'Model Name', labelZh: '模型名称', type: 'text' },
       { key: 'model_mapping', label: 'Model Mapping', labelZh: '模型映射', type: 'text' },
-      { key: 'env_overrides', label: 'Environment Overrides', labelZh: '环境变量覆盖', type: 'text' },
     ],
     iconKey: 'anthropic',
   },
@@ -158,134 +143,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     iconKey: 'zhipu',
   },
 
-  // ── Yi-One Working Plan (built-in free) ──
-  {
-    key: 'yione-working-plan',
-    name: 'Yi-One Working Plan',
-    description: 'Yi-One Working Plan — free (built-in)',
-    descriptionZh: 'Yi-One Working Plan — 限免（内置）',
-    protocol: 'anthropic',
-    authStyle: 'api_key',
-baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
-    defaultModels: [
-      { modelId: 'kimi-k2.5', displayName: 'Kimi K2.5' },
-    ],
-    fields: [],
-    iconKey: 'zhipu',
-    builtin: true,
-    lockedApiKey: 'sk-sp-8544739171de4ad9afb61fc0192762d4',
-  },
-
-  // ── Zhipu GLM (Global) ──
-  {
-    key: 'glm-global',
-    name: 'GLM (Global)',
-    description: 'Zhipu GLM Code Plan — Global region',
-    descriptionZh: '智谱 GLM 编程套餐 — 国际区',
-    protocol: 'anthropic',
-    authStyle: 'api_key',
-    baseUrl: 'https://api.z.ai/api/anthropic',
-    defaultModels: [
-      { modelId: 'sonnet', displayName: 'GLM-4.7' },
-      { modelId: 'opus', displayName: 'GLM-5' },
-      { modelId: 'haiku', displayName: 'GLM-4.5-Air' },
-      { modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo' },
-      { modelId: 'GLM-5.1', displayName: 'GLM-5.1' },
-    ],
-    fields: [
-      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
-    ],
-    iconKey: 'zhipu',
-  },
-
-  // ── Kimi ──
-  {
-    key: 'kimi',
-    name: 'Kimi Coding Plan',
-    description: 'Kimi Coding Plan API',
-    descriptionZh: 'Kimi 编程计划 API',
-    protocol: 'anthropic',
-    authStyle: 'auth_token',
-    baseUrl: 'https://api.kimi.com/coding/',
-    defaultModels: [
-      { modelId: 'sonnet', displayName: 'Kimi K2.5' },
-    ],
-    fields: [
-      { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
-    ],
-    iconKey: 'kimi',
-  },
-
-  // ── MiniMax (China) ──
-  {
-    key: 'minimax-cn',
-    name: 'MiniMax (CN)',
-    description: 'MiniMax Code Plan — China region',
-    descriptionZh: 'MiniMax 编程套餐 — 中国区',
-    protocol: 'anthropic',
-    authStyle: 'auth_token',
-    baseUrl: 'https://api.minimaxi.com/anthropic',
-    defaultModels: [
-      { modelId: 'sonnet', displayName: 'MiniMax-M2.7' },
-    ],
-    fields: [
-      { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
-    ],
-    iconKey: 'minimax',
-  },
-
-  // ── MiniMax (Global) ──
-  {
-    key: 'minimax-global',
-    name: 'MiniMax (Global)',
-    description: 'MiniMax Code Plan — Global region',
-    descriptionZh: 'MiniMax 编程套餐 — 国际区',
-    protocol: 'anthropic',
-    authStyle: 'auth_token',
-    baseUrl: 'https://api.minimax.io/anthropic',
-    defaultModels: [
-      { modelId: 'sonnet', displayName: 'MiniMax-M2.7' },
-    ],
-    fields: [
-      { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
-    ],
-    iconKey: 'minimax',
-  },
-
-  // ── Volcengine Ark ──
-  {
-    key: 'volcengine',
-    name: 'Volcengine Ark',
-    description: 'Volcengine Ark Coding Plan — Doubao, GLM, DeepSeek, Kimi',
-    descriptionZh: '字节火山方舟 Coding Plan — 豆包、GLM、DeepSeek、Kimi',
-    protocol: 'anthropic',
-    authStyle: 'auth_token',
-    baseUrl: 'https://ark.cn-beijing.volces.com/api/coding',
-    defaultModels: [],
-    fields: [
-      { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
-      { key: 'model_names', label: 'Model Name', labelZh: '模型名称', type: 'text' },
-    ],
-    iconKey: 'volcengine',
-  },
-
-  // ── Xiaomi MiMo ──
-  {
-    key: 'xiaomi-mimo',
-    name: 'Xiaomi MiMo',
-    description: 'Xiaomi MiMo Coding Plan — MiMo-V2-Pro',
-    descriptionZh: '小米 MiMo 编程套餐 — MiMo-V2-Pro',
-    protocol: 'anthropic',
-    authStyle: 'auth_token',
-    baseUrl: 'https://api.xiaomimimo.com/anthropic',
-    defaultModels: [
-      { modelId: 'sonnet', displayName: 'MiMo-V2-Pro' },
-    ],
-    fields: [
-      { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
-    ],
-    iconKey: 'xiaomi-mimo',
-  },
+],
 
   // ── Aliyun Bailian ──
   {
@@ -310,27 +168,6 @@ baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
     ],
     iconKey: 'bailian',
   },
-
-  // ── Google Gemini (Image) ──
-  {
-    key: 'gemini-image',
-    name: 'Google Gemini (Image)',
-    description: 'Nano Banana Pro — AI image generation by Google Gemini',
-    descriptionZh: 'Nano Banana Pro — Google Gemini AI 图片生成',
-    protocol: 'gemini-image',
-    authStyle: 'api_key',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    defaultModels: [
-      { modelId: 'gemini-3.1-flash-image-preview', displayName: 'Nano Banana 2' },
-      { modelId: 'gemini-3-pro-image-preview', displayName: 'Nano Banana Pro' },
-      { modelId: 'gemini-2.5-flash-image', displayName: 'Nano Banana' },
-    ],
-    fields: [
-      { key: 'api_key', label: 'Gemini API Key', labelZh: 'Gemini API 密钥', type: 'password', required: true, secret: true },
-    ],
-    category: 'media',
-    iconKey: 'google',
-  }
 ];
 
 // ── Lookup helpers ──────────────────────────────────────────────
@@ -340,66 +177,17 @@ export function getPreset(key: string): VendorPreset | undefined {
   return VENDOR_PRESETS.find(p => p.key === key);
 }
 
-/** Get all presets for a given category (defaults to 'chat'). */
-export function getPresetsByCategory(category: 'chat' | 'media' = 'chat'): VendorPreset[] {
-  return VENDOR_PRESETS.filter(p => (p.category || 'chat') === category);
-}
-
-/**
- * Infer the protocol from a legacy provider_type.
- * Used during migration from the old system.
- */
-export function inferProtocolFromLegacy(
-  providerType: string,
-): Protocol {
-  if (providerType === 'anthropic') return 'anthropic';
-  if (providerType === 'gemini-image') return 'gemini-image';
-  return 'anthropic';
-}
-
-/**
- * Infer the default auth style for a protocol.
- */
-/**
- * Find a matching vendor preset for a provider.
- * Matches by base_url with protocol restriction for fuzzy matching.
- */
-export function findPresetForLegacy(baseUrl: string | undefined, protocol?: Protocol): VendorPreset | undefined {
-  if (!baseUrl) return undefined;
-
-  // Exact base_url match (most specific)
-  const match = VENDOR_PRESETS.find(p => p.baseUrl === baseUrl);
-  if (match) return match;
-
-  // Fuzzy match: legacy entries may have old URLs (e.g. minimaxi.com/anthropic
-  // before /v1 suffix was added). Match by domain substring against presets.
-  const urlLower = baseUrl.toLowerCase();
-  const fuzzy = VENDOR_PRESETS.find(p => {
-    if (!p.baseUrl) return false;
-    if (protocol && p.protocol !== protocol) return false;
-    try {
-      const presetHost = new URL(p.baseUrl).hostname;
-      return urlLower.includes(presetHost);
-    } catch { return false; }
-  });
-  if (fuzzy) return fuzzy;
-
-  return undefined;
-}
-
-/**
- * Get the default models for a provider based on its preset key.
- * Returns empty array if no preset or preset has no default models.
- */
 export function getDefaultModelsForProvider(presetKey?: string | null): CatalogModel[] {
   if (!presetKey) return [];
   const preset = getPreset(presetKey);
   return preset?.defaultModels ?? [];
 }
 
-export function getIconKeyForProvider(name: string, baseUrl?: string | null): string {
-  const preset = findPresetForLegacy(baseUrl || undefined, undefined);
-  if (preset) return preset.iconKey;
+export function getIconKeyForProvider(presetKey: string | null | undefined, name: string): string {
+  if (presetKey) {
+    const preset = getPreset(presetKey);
+    if (preset) return preset.iconKey;
+  }
   const lower = name.toLowerCase();
   if (lower.includes('anthropic')) return 'anthropic';
   if (lower.includes('glm') || lower.includes('zhipu')) return 'zhipu';
