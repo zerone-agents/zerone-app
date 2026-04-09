@@ -510,57 +510,42 @@ export function inferProtocolFromLegacy(
 }
 
 /**
- * Infer the auth style from a legacy provider.
- * Checks extra_env to determine if it uses AUTH_TOKEN vs API_KEY.
+ * Infer the default auth style for a protocol.
  */
-export function inferAuthStyleFromLegacy(
-  providerType: string,
-  extraEnv: string,
-): AuthStyle {
-  if (providerType === 'bedrock' || providerType === 'vertex') return 'env_only';
-
-  try {
-    const env = JSON.parse(extraEnv || '{}');
-    if ('ANTHROPIC_AUTH_TOKEN' in env) return 'auth_token';
-  } catch { /* fallthrough */ }
-
+export function inferAuthStyleFromLegacy(protocol: Protocol): AuthStyle {
+  if (protocol === 'bedrock' || protocol === 'vertex') return 'env_only';
   return 'api_key';
 }
 
 /**
- * Find a matching vendor preset for a legacy provider.
- * Matches by base_url first, then by provider_type.
- * When `protocol` is provided, fuzzy (hostname) matching is restricted to
- * presets with the same protocol to avoid misclassifying cross-protocol
- * providers that share the same host (e.g. dashscope OpenAI-compatible vs Bailian Anthropic).
+ * Find a matching vendor preset for a provider.
+ * Matches by base_url with protocol restriction for fuzzy matching.
+ * Falls back to protocol-based match when no URL match is found.
  */
-export function findPresetForLegacy(baseUrl: string, providerType: string, protocol?: Protocol): VendorPreset | undefined {
+export function findPresetForLegacy(baseUrl: string | undefined, protocol?: Protocol): VendorPreset | undefined {
+  // Protocol-based fallback (applies even when baseUrl is undefined)
+  if (protocol === 'bedrock') return VENDOR_PRESETS.find(p => p.key === 'bedrock');
+  if (protocol === 'vertex') return VENDOR_PRESETS.find(p => p.key === 'vertex');
+  if (protocol === 'gemini-image') return VENDOR_PRESETS.find(p => p.key === 'gemini-image');
+
+  if (!baseUrl) return undefined;
+
   // Exact base_url match (most specific)
-  if (baseUrl) {
-    const match = VENDOR_PRESETS.find(p => p.baseUrl === baseUrl);
-    if (match) return match;
+  const match = VENDOR_PRESETS.find(p => p.baseUrl === baseUrl);
+  if (match) return match;
 
-    // Fuzzy match: legacy entries may have old URLs (e.g. minimaxi.com/anthropic
-    // before /v1 suffix was added). Match by domain substring against presets.
-    const urlLower = baseUrl.toLowerCase();
-    const fuzzy = VENDOR_PRESETS.find(p => {
-      if (!p.baseUrl) return false;
-      if (protocol && p.protocol !== protocol) return false;
-      try {
-        const presetHost = new URL(p.baseUrl).hostname;
-        return urlLower.includes(presetHost);
-      } catch { return false; }
-    });
-    if (fuzzy) return fuzzy;
-  }
-
-  // Type-based fallback
-  if (providerType === 'bedrock') return VENDOR_PRESETS.find(p => p.key === 'bedrock');
-  if (providerType === 'vertex') return VENDOR_PRESETS.find(p => p.key === 'vertex');
-  if (providerType === 'gemini-image') return VENDOR_PRESETS.find(p => p.key === 'gemini-image');
-  if (providerType === 'anthropic' && baseUrl === 'https://api.anthropic.com') {
-    return VENDOR_PRESETS.find(p => p.key === 'anthropic-official');
-  }
+  // Fuzzy match: legacy entries may have old URLs (e.g. minimaxi.com/anthropic
+  // before /v1 suffix was added). Match by domain substring against presets.
+  const urlLower = baseUrl.toLowerCase();
+  const fuzzy = VENDOR_PRESETS.find(p => {
+    if (!p.baseUrl) return false;
+    if (protocol && p.protocol !== protocol) return false;
+    try {
+      const presetHost = new URL(p.baseUrl).hostname;
+      return urlLower.includes(presetHost);
+    } catch { return false; }
+  });
+  if (fuzzy) return fuzzy;
 
   return undefined;
 }
@@ -607,7 +592,7 @@ export function getDefaultModelsForProvider(
 }
 
 export function getIconKeyForProvider(name: string, baseUrl?: string | null): string {
-  const preset = findPresetForLegacy(baseUrl || '', '', undefined);
+  const preset = findPresetForLegacy(baseUrl || undefined, undefined);
   if (preset) return preset.iconKey;
   const lower = name.toLowerCase();
   if (lower.includes('anthropic')) return 'anthropic';

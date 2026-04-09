@@ -21,7 +21,6 @@ import {
 import {
   getProvider,
   getDefaultProviderId,
-  getActiveProvider,
   getSetting,
   getModelsForProvider,
 } from './db';
@@ -45,7 +44,7 @@ export interface ResolvedProvider {
   modelDisplayName: string | undefined;
   /** Extra headers (parsed from headers_json or empty) */
   headers: Record<string, string>;
-  /** Environment overrides (parsed from env_overrides_json / extra_env) */
+  /** Environment overrides (parsed from env_overrides_json) */
   envOverrides: Record<string, string>;
   /** Role models mapping (parsed from role_models_json or inferred from catalog) */
   roleModels: RoleModels;
@@ -101,7 +100,7 @@ export function resolveProvider(opts: ResolveOptions = {}): ResolvedProvider {
 
 /**
  * Resolve provider for the Claude Code SDK subprocess (used by claude-client.ts).
- * Uses the same resolution chain but also checks getActiveProvider() for backwards compat.
+ * Uses the same resolution chain as resolveProvider.
  */
 export function resolveForClaudeCode(
   explicitProvider?: ApiProvider,
@@ -110,15 +109,7 @@ export function resolveForClaudeCode(
   if (explicitProvider) {
     return buildResolution(explicitProvider, opts);
   }
-  const resolved = resolveProvider(opts);
-  if (!resolved.provider && !opts.providerId && !opts.sessionProviderId) {
-    const defaultId = getDefaultProviderId();
-    if (!defaultId) {
-      const active = getActiveProvider();
-      if (active) return buildResolution(active, opts);
-    }
-  }
-  return resolved;
+  return resolveProvider(opts);
 }
 
 // ── Claude Code env builder ─────────────────────────────────────
@@ -327,7 +318,7 @@ export function toAiSdkConfig(
 
     case 'anthropic': {
       const auth = resolveAnthropicAuth();
-      const rawBaseUrl = provider?.base_url || process.env.ANTHROPIC_BASE_URL || getSetting('anthropic_base_url') || undefined;
+      const rawBaseUrl = (provider?.base_url ?? undefined) || process.env.ANTHROPIC_BASE_URL || getSetting('anthropic_base_url') || undefined;
       return {
         sdkType: 'anthropic',
         ...auth,
@@ -345,7 +336,7 @@ export function toAiSdkConfig(
           sdkType: 'openai',
           apiKey: provider.api_key || 'dummy',
           authToken: undefined,
-          baseUrl: provider.base_url,
+          baseUrl: provider.base_url ?? undefined,
           modelId,
           headers,
           processEnvInjections,
@@ -368,7 +359,7 @@ export function toAiSdkConfig(
           sdkType: 'openai',
           apiKey: provider.api_key || 'dummy',
           authToken: undefined,
-          baseUrl: provider.base_url,
+          baseUrl: provider.base_url ?? undefined,
           modelId,
           headers,
           processEnvInjections,
@@ -390,7 +381,7 @@ export function toAiSdkConfig(
         sdkType: 'google',
         apiKey: provider?.api_key || undefined,
         authToken: undefined,
-        baseUrl: provider?.base_url || undefined,
+        baseUrl: provider?.base_url ?? undefined,
         modelId,
         headers,
         processEnvInjections,
@@ -401,7 +392,7 @@ export function toAiSdkConfig(
       return {
         sdkType: 'anthropic',
         ...auth,
-        baseUrl: normaliseAnthropicBaseUrl(provider?.base_url),
+        baseUrl: normaliseAnthropicBaseUrl(provider?.base_url ?? undefined),
         modelId,
         headers,
         processEnvInjections,
@@ -435,13 +426,13 @@ function buildResolution(
     };
   }
 
-  // Determine protocol (new field or infer from legacy)
-  const protocol = inferProtocolFromProvider(provider);
+  const protocol = provider.protocol as Protocol;
   const authStyle = inferAuthStyleFromProvider(provider);
+  const baseUrl = provider.base_url || undefined;
 
   // Parse JSON fields
   const headers = safeParseJson(provider.headers_json);
-  const envOverrides = safeParseJson(provider.env_overrides_json || provider.extra_env);
+  const envOverrides = safeParseJson(provider.env_overrides_json);
   let roleModels = safeParseJson(provider.role_models_json) as RoleModels;
 
   // Fall back to catalog preset's defaultRoleModels when DB has no role mappings.
@@ -449,7 +440,7 @@ function buildResolution(
   // ANTHROPIC_MODEL / ANTHROPIC_DEFAULT_*_MODEL env vars even when role_models_json
   // was saved as '{}' by the preset connect dialog.
   if (!roleModels.default && !roleModels.sonnet) {
-    const preset = findPresetForLegacy(provider.base_url, provider.provider_type, protocol);
+    const preset = findPresetForLegacy(baseUrl, protocol);
     if (preset?.defaultRoleModels) {
       roleModels = { ...preset.defaultRoleModels, ...roleModels };
     }
@@ -461,7 +452,7 @@ function buildResolution(
     const builtinPreset = VENDOR_PRESETS.find(p => p.builtin);
     availableModels = builtinPreset?.defaultModels ?? [];
   } else {
-    availableModels = getDefaultModelsForProvider(protocol, provider.base_url);
+    availableModels = getDefaultModelsForProvider(protocol, baseUrl || '');
   }
   try {
     const dbModels = getModelsForProvider(provider.id);
@@ -562,26 +553,13 @@ function buildResolution(
   };
 }
 
-/**
- * Determine protocol from a provider record.
- * Uses the new `protocol` field if present, otherwise infers from legacy fields.
- */
-function inferProtocolFromProvider(provider: ApiProvider): Protocol {
-  // New field takes precedence
-  if (provider.protocol) {
-    return provider.protocol as Protocol;
-  }
-  // Legacy inference
-  return inferProtocolFromLegacy(provider.provider_type);
-}
-
 function inferAuthStyleFromProvider(provider: ApiProvider): AuthStyle {
   // Check preset match first — pass protocol to avoid cross-protocol fuzzy mismatches
-  const protocol = inferProtocolFromProvider(provider);
-  const preset = findPresetForLegacy(provider.base_url, provider.provider_type, protocol);
+  const protocol = provider.protocol as Protocol;
+  const preset = findPresetForLegacy(provider.base_url ?? undefined, protocol);
   if (preset) return preset.authStyle;
 
-  return inferAuthStyleFromLegacy(provider.provider_type, provider.extra_env);
+  return inferAuthStyleFromLegacy(protocol);
 }
 
 function safeParseJson(json: string | undefined | null): Record<string, string> {

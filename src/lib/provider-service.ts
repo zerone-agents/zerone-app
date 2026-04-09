@@ -215,7 +215,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
   for (const provider of providers) {
     if (provider.protocol === 'gemini-image') continue;
 
-    const preset = findPresetForLegacy(provider.base_url || '', '', provider.protocol);
+    const preset = findPresetForLegacy(provider.base_url || undefined, provider.protocol);
     const sdkProxyOnly = preset?.sdkProxyOnly ?? false;
 
     let models: ProviderModelEntry[] = [];

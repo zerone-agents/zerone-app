@@ -110,29 +110,15 @@ describe('Provider Catalog', () => {
 
   describe('inferAuthStyleFromLegacy', () => {
     it('bedrock → env_only', () => {
-      assert.equal(inferAuthStyleFromLegacy('bedrock', '{}'), 'env_only');
+      assert.equal(inferAuthStyleFromLegacy('bedrock'), 'env_only');
     });
 
     it('vertex → env_only', () => {
-      assert.equal(inferAuthStyleFromLegacy('vertex', '{}'), 'env_only');
+      assert.equal(inferAuthStyleFromLegacy('vertex'), 'env_only');
     });
 
-    it('extra_env with ANTHROPIC_AUTH_TOKEN → auth_token', () => {
-      assert.equal(
-        inferAuthStyleFromLegacy('custom', '{"ANTHROPIC_AUTH_TOKEN":""}'),
-        'auth_token',
-      );
-    });
-
-    it('extra_env with ANTHROPIC_API_KEY → api_key', () => {
-      assert.equal(
-        inferAuthStyleFromLegacy('custom', '{"ANTHROPIC_API_KEY":""}'),
-        'api_key',
-      );
-    });
-
-    it('empty extra_env → api_key', () => {
-      assert.equal(inferAuthStyleFromLegacy('anthropic', '{}'), 'api_key');
+    it('anthropic → api_key', () => {
+      assert.equal(inferAuthStyleFromLegacy('anthropic'), 'api_key');
     });
   });
 
@@ -164,13 +150,13 @@ describe('Provider Catalog', () => {
   });
 
   describe('findPresetForLegacy', () => {
-    it('finds bedrock preset by type', () => {
-      const preset = findPresetForLegacy('', 'bedrock');
+    it('finds bedrock preset by protocol', () => {
+      const preset = findPresetForLegacy(undefined, 'bedrock');
       assert.ok(preset);
       assert.equal(preset.key, 'bedrock');
     });
 
-    it('finds anthropic-official by base_url + type', () => {
+    it('finds anthropic-official by base_url', () => {
       const preset = findPresetForLegacy('https://api.anthropic.com', 'anthropic');
       assert.ok(preset);
       assert.equal(preset.key, 'anthropic-official');
