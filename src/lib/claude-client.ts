@@ -273,11 +273,11 @@ export async function generateTextViaSdk(params: {
   }
 
   const agent = createAgent(queryOptions);
-  const conversation = agent.query(params.prompt);
 
   // Iterate through all messages; the last one with type 'result' has the answer
   let resultText = '';
   try {
+    const conversation = agent.query(params.prompt);
     for await (const msg of conversation) {
       if (msg.type === 'result' && msg.subtype === 'success') {
         resultText = (msg as SDKResultMessage).result || '';
@@ -289,9 +289,10 @@ export async function generateTextViaSdk(params: {
       throw new Error('SDK query timed out after 60s');
     }
     throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    agent.close().catch(() => {});
   }
-
-  clearTimeout(timeoutId);
 
   if (!resultText) {
     throw new Error('SDK query returned no result');
