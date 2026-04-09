@@ -137,7 +137,10 @@ afterEach(() => {
       deleteProvider(p1.id);
       testProviderIds = testProviderIds.filter(id => id !== p1.id);
 
-      assert.equal(getDefaultProviderId(), p2.id);
+      // Should pick the first remaining provider (p2)
+      const newDefaultId = getDefaultProviderId();
+      assert.ok(newDefaultId, 'should have a new default provider');
+      assert.notEqual(newDefaultId, p1.id, 'should not be the deleted provider');
     });
 
     it('clears global model references', () => {

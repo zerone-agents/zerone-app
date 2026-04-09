@@ -40,22 +40,10 @@ export type ModelRole = 'default' | 'reasoning' | 'small' | 'haiku' | 'sonnet' |
  * A model entry in the catalog.
  */
 export interface CatalogModel {
-  /** Internal/UI model ID (what the user sees and what we pass to Claude Code) */
+  /** Model ID (used for both UI display and API calls) */
   modelId: string;
-  /** Actual upstream model ID (what gets sent to the API) — if different from modelId */
-  upstreamModelId?: string;
-  /** Human-readable display name */
+  /** Display name for UI */
   displayName: string;
-  /** Role mapping for Claude Code env vars */
-  role?: ModelRole;
-  /** Capabilities */
-  capabilities?: {
-    reasoning?: boolean;
-    toolUse?: boolean;
-    vision?: boolean;
-    pdf?: boolean;
-    contextWindow?: number;
-  };
 }
 
 /**
@@ -129,9 +117,9 @@ export interface VendorPreset {
 // ── Default Anthropic models ────────────────────────────────────
 
 const ANTHROPIC_DEFAULT_MODELS: CatalogModel[] = [
-  { modelId: 'sonnet', displayName: 'Sonnet 4.6', role: 'sonnet' },
-  { modelId: 'opus', displayName: 'Opus 4.6', role: 'opus' },
-  { modelId: 'haiku', displayName: 'Haiku 4.5', role: 'haiku' },
+  { modelId: 'sonnet', displayName: 'Sonnet 4.6' },
+  { modelId: 'opus', displayName: 'Opus 4.6' },
+  { modelId: 'haiku', displayName: 'Haiku 4.5' },
 ];
 
 // ── Vendor presets ──────────────────────────────────────────────
@@ -204,11 +192,11 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     baseUrl: 'https://open.bigmodel.cn/api/anthropic',
     defaultEnvOverrides: { API_TIMEOUT_MS: '3000000', ANTHROPIC_API_KEY: '' },
     defaultModels: [
-      { modelId: 'sonnet', upstreamModelId: 'sonnet', displayName: 'GLM-4.7', role: 'sonnet' },
-      { modelId: 'opus', upstreamModelId: 'opus', displayName: 'GLM-5', role: 'opus' },
-      { modelId: 'haiku', upstreamModelId: 'haiku', displayName: 'GLM-4.5-Air', role: 'haiku' },
-      { modelId: 'GLM-5-Turbo', upstreamModelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', role: 'opus' },
-      { modelId: 'GLM-5.1', upstreamModelId: 'GLM-5.1', displayName: 'GLM-5.1', role: 'opus' },
+      { modelId: 'sonnet', displayName: 'GLM-4.7' },
+      { modelId: 'opus', displayName: 'GLM-5' },
+      { modelId: 'haiku', displayName: 'GLM-4.5-Air' },
+      { modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo' },
+      { modelId: 'GLM-5.1', displayName: 'GLM-5.1' },
     ],
     fields: [
       { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
@@ -228,7 +216,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
     defaultEnvOverrides: { API_TIMEOUT_MS: '3000000', ANTHROPIC_API_KEY: '' },
     defaultModels: [
-      { modelId: 'kimi-k2.5', displayName: 'Kimi K2.5', role: 'default' },
+      { modelId: 'kimi-k2.5', displayName: 'Kimi K2.5' },
     ],
     defaultRoleModels: {
       default: 'kimi-k2.5',
@@ -251,11 +239,11 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     baseUrl: 'https://api.z.ai/api/anthropic',
     defaultEnvOverrides: { API_TIMEOUT_MS: '3000000', ANTHROPIC_API_KEY: '' },
     defaultModels: [
-      { modelId: 'sonnet', upstreamModelId: 'sonnet', displayName: 'GLM-4.7', role: 'sonnet' },
-      { modelId: 'opus', upstreamModelId: 'opus', displayName: 'GLM-5', role: 'opus' },
-      { modelId: 'haiku', upstreamModelId: 'haiku', displayName: 'GLM-4.5-Air', role: 'haiku' },
-      { modelId: 'GLM-5-Turbo', upstreamModelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', role: 'opus' },
-      { modelId: 'GLM-5.1', upstreamModelId: 'GLM-5.1', displayName: 'GLM-5.1', role: 'opus' },
+      { modelId: 'sonnet', displayName: 'GLM-4.7' },
+      { modelId: 'opus', displayName: 'GLM-5' },
+      { modelId: 'haiku', displayName: 'GLM-4.5-Air' },
+      { modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo' },
+      { modelId: 'GLM-5.1', displayName: 'GLM-5.1' },
     ],
     fields: [
       { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
@@ -275,7 +263,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     baseUrl: 'https://api.kimi.com/coding/',
     defaultEnvOverrides: { ANTHROPIC_AUTH_TOKEN: '' },
     defaultModels: [
-      { modelId: 'sonnet', displayName: 'Kimi K2.5', role: 'default' },
+      { modelId: 'sonnet', displayName: 'Kimi K2.5' },
     ],
     fields: [
       { key: 'api_key', label: 'Auth Token', labelZh: '认证令牌', type: 'password', required: true, secret: true },
@@ -299,7 +287,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       ANTHROPIC_AUTH_TOKEN: '',
     },
     defaultModels: [
-      { modelId: 'sonnet', upstreamModelId: 'MiniMax-M2.7', displayName: 'MiniMax-M2.7', role: 'default' },
+      { modelId: 'sonnet', displayName: 'MiniMax-M2.7' },
     ],
     defaultRoleModels: {
       default: 'MiniMax-M2.7',
@@ -329,7 +317,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       ANTHROPIC_AUTH_TOKEN: '',
     },
     defaultModels: [
-      { modelId: 'sonnet', upstreamModelId: 'MiniMax-M2.7', displayName: 'MiniMax-M2.7', role: 'default' },
+      { modelId: 'sonnet', displayName: 'MiniMax-M2.7' },
     ],
     defaultRoleModels: {
       default: 'MiniMax-M2.7',
@@ -376,7 +364,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       ANTHROPIC_AUTH_TOKEN: '',
     },
     defaultModels: [
-      { modelId: 'sonnet', upstreamModelId: 'mimo-v2-pro', displayName: 'MiMo-V2-Pro', role: 'default' },
+      { modelId: 'sonnet', displayName: 'MiMo-V2-Pro' },
     ],
     defaultRoleModels: {
       default: 'mimo-v2-pro',
@@ -402,7 +390,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
     defaultEnvOverrides: { ANTHROPIC_API_KEY: '' },
     defaultModels: [
-      { modelId: 'qwen3.5-plus', displayName: 'Qwen 3.5 Plus', role: 'default' },
+      { modelId: 'qwen3.5-plus', displayName: 'Qwen 3.5 Plus' },
       { modelId: 'qwen3-coder-next', displayName: 'Qwen 3 Coder Next' },
       { modelId: 'qwen3-coder-plus', displayName: 'Qwen 3 Coder Plus' },
       { modelId: 'kimi-k2.5', displayName: 'Kimi K2.5' },

@@ -261,8 +261,7 @@ export function toAiSdkConfig(
   // the internal/UI model ID when the upstream API expects a different name.
   let modelId: string;
   if (modelOverride) {
-    const catalogEntry = resolved.availableModels.find(m => m.modelId === modelOverride);
-    modelId = catalogEntry?.upstreamModelId || modelOverride;
+    modelId = modelOverride;
   } else {
     modelId = resolved.upstreamModel || resolved.model || 'claude-sonnet-4-20250514';
   }
@@ -460,9 +459,7 @@ function buildResolution(
       // Convert DB rows to CatalogModel and merge (DB models override catalog by modelId)
       const dbCatalog: CatalogModel[] = dbModels.map(m => ({
         modelId: m.model_id,
-        upstreamModelId: m.upstream_model_id || undefined,
         displayName: m.display_name || m.model_id,
-        capabilities: safeParseCapabilities(m.capabilities_json),
       }));
       // Merge: DB models first, then catalog models not already in DB
       const dbIds = new Set(dbCatalog.map(m => m.modelId));
@@ -492,16 +489,14 @@ function buildResolution(
     model = roleModels[opts.useCase];
   }
 
-  // Find display name and upstream model ID from catalog
+  // Find display name from catalog
   if (model && availableModels.length > 0) {
     const catalogEntry = availableModels.find(m => m.modelId === model);
     if (catalogEntry) {
       modelDisplayName = catalogEntry.displayName;
-      // upstreamModelId is what actually gets sent to the API (may differ from the UI model ID)
-      upstreamModel = catalogEntry.upstreamModelId || model;
     }
   }
-  // If no catalog entry, upstream = model (identity mapping)
+  // modelId is used directly for API calls (no upstream mapping)
   if (!upstreamModel && model) {
     upstreamModel = model;
   }
@@ -571,7 +566,7 @@ function safeParseJson(json: string | undefined | null): Record<string, string> 
   return {};
 }
 
-function safeParseCapabilities(json: string | undefined | null): CatalogModel['capabilities'] {
+function safeParseCapabilities(json: string | undefined | null): Record<string, unknown> | undefined {
   if (!json) return undefined;
   try {
     const parsed = JSON.parse(json);

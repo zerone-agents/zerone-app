@@ -601,7 +601,7 @@ describe('Entry Point Consistency', () => {
       roleModels: { default: 'glm-4.7' },
       hasCredentials: true,
       availableModels: [
-        { modelId: 'sonnet', upstreamModelId: 'glm-4.7', displayName: 'GLM-4.7' },
+        { modelId: 'sonnet', displayName: 'GLM-4.7' },
       ],
       settingSources: ['project', 'local'],
     };
@@ -734,8 +734,8 @@ provider: {
       roleModels: {},
       hasCredentials: true,
       availableModels: [
-        { modelId: 'sonnet', upstreamModelId: 'glm-4.7', displayName: 'GLM-4.7' },
-        { modelId: 'opus', upstreamModelId: 'glm-5', displayName: 'GLM-5' },
+        { modelId: 'sonnet', displayName: 'GLM-4.7' },
+        { modelId: 'opus', displayName: 'GLM-5' },
       ],
       settingSources: ['project', 'local'],
     };
@@ -744,9 +744,9 @@ provider: {
     const config1 = toAiSdkConfig(resolved);
     assert.equal(config1.modelId, 'glm-4.7', 'should use upstream model ID from resolution');
 
-    // With override matching an available model — should map to upstream
+    // With override matching an available model — should use modelId directly (no upstream mapping)
     const config2 = toAiSdkConfig(resolved, 'opus');
-    assert.equal(config2.modelId, 'glm-5', 'override "opus" should map to upstream "glm-5"');
+    assert.equal(config2.modelId, 'opus', 'override "opus" should be used directly (no upstream mapping)');
 
     // With override NOT in available models — passes through as-is
     const config3 = toAiSdkConfig(resolved, 'unknown-model');
@@ -885,7 +885,7 @@ describe('Entry Point Resolution Contract', () => {
       roleModels: { default: 'glm-4.7' },
       hasCredentials: true,
       availableModels: [
-        { modelId: 'sonnet', upstreamModelId: 'glm-4.7', displayName: 'GLM-4.7' },
+        { modelId: 'sonnet', displayName: 'GLM-4.7' },
       ],
       settingSources: ['project', 'local'],
     };
@@ -898,7 +898,7 @@ describe('Entry Point Resolution Contract', () => {
     const ccEnv = toClaudeCodeEnv({}, resolved);
     assert.equal(ccEnv.ANTHROPIC_MODEL, 'glm-4.7', 'Claude Code env should use upstream model ID');
 
-    // Both paths use the same upstream ID
+    // Both paths use the same upstream ID (from roleModels.default)
     assert.equal(aiConfig.modelId, ccEnv.ANTHROPIC_MODEL, 'AI SDK and Claude Code must use same upstream model');
   });
 });

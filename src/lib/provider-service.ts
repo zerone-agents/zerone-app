@@ -226,7 +226,6 @@ export function getAllModelGroups(): ProviderModelGroup[] {
       models = dbModels.map(m => ({
         value: m.model_id,
         label: m.display_name || m.model_id,
-        upstreamModelId: m.upstream_model_id || undefined,
         contextWindow: extractContextWindow(m.capabilities_json),
         capabilities: safeParseJson(m.capabilities_json),
         variants: safeParseJson(m.variants_json),
@@ -243,20 +242,18 @@ export function getAllModelGroups(): ProviderModelGroup[] {
         models.push({
           value: cm.modelId,
           label: cm.displayName || cm.modelId,
-          upstreamModelId: cm.upstreamModelId,
-          contextWindow: cm.capabilities?.contextWindow ?? getContextWindow(cm.modelId) ?? undefined,
+          contextWindow: getContextWindow(cm.modelId) ?? undefined,
         });
       }
     }
 
     const roleModels = safeParseJsonRoleModels(provider.role_models_json);
     if (roleModels.default) {
-      const exists = models.find(m => m.value === roleModels.default || m.upstreamModelId === roleModels.default);
+      const exists = models.find(m => m.value === roleModels.default);
       if (!exists) {
         models.unshift({
           value: roleModels.default,
           label: roleModels.default,
-          upstreamModelId: roleModels.default,
         });
       }
     }
@@ -269,7 +266,6 @@ export function getAllModelGroups(): ProviderModelGroup[] {
         models.unshift({
           value: anthropicModel,
           label: anthropicModel,
-          upstreamModelId: anthropicModel,
         });
       }
     }
@@ -311,13 +307,13 @@ function mergeEnvOverrides(
   return JSON.stringify(merged);
 }
 
-function seedDefaultModels(providerId: string, models: Array<{ modelId: string; upstreamModelId?: string; displayName: string }>): void {
+function seedDefaultModels(providerId: string, models: Array<{ modelId: string; displayName: string }>): void {
   for (let i = 0; i < models.length; i++) {
     const m = models[i];
     upsertProviderModel({
       provider_id: providerId,
       model_id: m.modelId,
-      upstream_model_id: m.upstreamModelId || '',
+      upstream_model_id: '',
       display_name: m.displayName,
       sort_order: i,
     });
