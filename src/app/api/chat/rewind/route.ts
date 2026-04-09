@@ -23,9 +23,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ canRewind: false, error: 'No active conversation' });
     }
 
-    const result = await conversation.rewindFiles(userMessageId, { dryRun: !!dryRun });
-
-    return NextResponse.json(result);
+    // rewindFiles() is not available in open-agent-sdk's Agent class.
+    // File checkpointing was a claude-agent-sdk-specific feature.
+    return NextResponse.json({ canRewind: false, error: 'File rewind is not supported with the current SDK' });
   } catch (error) {
     console.error('[rewind] Failed to rewind:', error);
     return NextResponse.json({ canRewind: false, error: String(error) });

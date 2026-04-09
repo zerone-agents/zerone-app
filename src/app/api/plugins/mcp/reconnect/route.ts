@@ -17,9 +17,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'No active conversation' }, { status: 404 });
     }
 
-    await conversation.reconnectMcpServer(serverName);
-
-    return NextResponse.json({ success: true });
+    // reconnectMcpServer() is not available in open-agent-sdk's Agent class.
+    // MCP connections are managed during agent setup and cannot be hot-reconnected.
+    void conversation;
+    return NextResponse.json({ success: false, error: 'MCP hot-reconnect is not supported with the current SDK' }, { status: 501 });
   } catch (error) {
     console.error('[mcp/reconnect] Failed to reconnect MCP server:', error);
     return NextResponse.json({ success: false, error: String(error) }, { status: 500 });

@@ -336,7 +336,8 @@ describe('createWidgetMcpServer', () => {
     const server = createWidgetMcpServer();
     assert.strictEqual(server.type, 'sdk');
     assert.strictEqual(server.name, 'yione-widget-guidelines');
-    assert.ok(server.instance, 'should have an McpServer instance');
+    // open-agent-sdk's McpSdkServerConfig exposes tools[] directly (no .instance)
+    assert.ok(Array.isArray(server.tools) && server.tools.length > 0, 'should have tool definitions');
   });
 });
 
