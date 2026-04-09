@@ -1,247 +1,277 @@
 /**
- * Authentication window module.
- * Creates and manages the OAuth login window with response interception.
+ * Authentication module for browser-based OAuth 2.0 login.
+ * Opens the system browser for login, receives the callback via
+ * a local temporary HTTP server on a random port.
  */
 
-import { BrowserWindow, shell } from 'electron';
-import path from 'path';
-import { getBackendUrl, getTenant, getAuthConfig } from './config';
+import http from 'node:http';
+import net from 'node:net';
+import { shell } from 'electron';
+import { getBackendUrl, getLoginWindowUrl } from './config';
 import type { AuthResponse } from '../src/types';
 
-const LOGIN_WINDOW = {
-  MIN_WIDTH: 320,
-  MIN_HEIGHT: 400,
-  MAX_WIDTH: 1024,
-  MAX_HEIGHT: 1024,
-  INITIAL_WIDTH: 480,
-  INITIAL_HEIGHT: 768,
-  PADDING: 20,
-};
+let authServer: http.Server | null = null;
+let loginTimeout: ReturnType<typeof setTimeout> | null = null;
+let currentReject: ((reason?: Error) => void) | null = null;
 
-let authWindow: BrowserWindow | null = null;
-let authResolve: ((result: AuthResponse | null) => void) | null = null;
-
+const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const CALLBACK_PATH = '/auth/callback';
 
-function isCallbackUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url);
-    return parsed.pathname === CALLBACK_PATH;
-  } catch {
-    return url.includes(CALLBACK_PATH);
-  }
-}
-
-function closeAuthWindow(): void {
-  if (authWindow) {
-    try {
-      if (authWindow.webContents.debugger.isAttached()) {
-        authWindow.webContents.debugger.detach();
+function getAvailablePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      if (addr && typeof addr === 'object') {
+        const port = addr.port;
+        server.close(() => resolve(port));
+      } else {
+        server.close(() => reject(new Error('Failed to get port')));
       }
-    } catch {
-      // Debugger may not be attached
-    }
-    authWindow.close();
-    authWindow = null;
-  }
+    });
+  });
 }
 
-async function extractAuthResult(win: BrowserWindow): Promise<AuthResponse | null> {
+function createSuccessHtml(): string {
+  const bg = '#0a0a0a';
+  const fg = '#e5e5e5';
+  const accent = '#22c55e';
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    height: 100vh; display: flex; align-items: center; justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: ${bg}; color: ${fg};
+  }
+  .container { text-align: center; }
+  .icon { font-size: 48px; margin-bottom: 16px; color: ${accent}; }
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
+  p { font-size: 14px; opacity: 0.6; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="icon">&#10003;</div>
+  <h1>Login Successful</h1>
+  <p>You can close this page now.</p>
+</div>
+<script>setTimeout(function(){ try { window.close(); } catch(e) {} }, 3000);</script>
+</body>
+</html>`;
+}
+
+function createErrorHtml(message: string): string {
+  const bg = '#0a0a0a';
+  const fg = '#e5e5e5';
+  const accent = '#ef4444';
+  return `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    height: 100vh; display: flex; align-items: center; justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: ${bg}; color: ${fg};
+  }
+  .container { text-align: center; max-width: 400px; padding: 24px; }
+  .icon { font-size: 48px; margin-bottom: 16px; color: ${accent}; }
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
+  p { font-size: 14px; opacity: 0.6; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="icon">&#10007;</div>
+  <h1>Login Failed</h1>
+  <p>${message}</p>
+</div>
+</body>
+</html>`;
+}
+
+function cleanup(): void {
+  if (loginTimeout) {
+    clearTimeout(loginTimeout);
+    loginTimeout = null;
+  }
+  if (authServer) {
+    try {
+      authServer.close();
+    } catch {
+      // already closed
+    }
+    authServer = null;
+  }
+  currentReject = null;
+}
+
+function respondHtml(res: http.ServerResponse, statusCode: number, html: string): void {
+  res.writeHead(statusCode, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end(html);
+}
+
+async function exchangeCodeForToken(code: string, state: string): Promise<AuthResponse | null> {
+  const backendUrl = getBackendUrl();
+  const callbackUrl = `${backendUrl}${CALLBACK_PATH}?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`;
+
   try {
-    const result = await win.webContents.executeJavaScript(
-      `(function() {
-        if (window.__AUTH_RESULT__) return window.__AUTH_RESULT__;
-        return null;
-      })()`
-    );
+    const response = await fetch(callbackUrl, {
+      headers: {
+        'Accept': 'application/json',
+      },
+    });
 
-    console.log('[auth-window] extractAuthResult:', result);
-
-    if (!result) {
-      console.error('[auth-window] No __AUTH_RESULT__ found');
+    if (!response.ok) {
+      console.error('[auth-window] Token exchange failed:', response.status, response.statusText);
       return null;
     }
 
-    if (!result.success || !result.data) {
-      console.error('[auth-window] Auth failed:', result.error);
-      return { success: false, data: null };
+    const body: unknown = await response.json();
+
+    if (!body || typeof body !== 'object') {
+      console.error('[auth-window] Invalid response body');
+      return null;
     }
 
-    const d = result.data;
+    const data = body as Record<string, unknown>;
+    const d = (data.data || data) as Record<string, unknown>;
+
+    if (!d.accessToken && !d.access_token) {
+      console.error('[auth-window] No access_token in response:', JSON.stringify(d).slice(0, 200));
+      return null;
+    }
+
+    const user = d.user as Record<string, unknown> | undefined;
+
     return {
       success: true,
       data: {
-        access_token: d.accessToken,
-        refresh_token: d.refreshToken,
-        id_token: d.token,
+        access_token: (d.accessToken || d.access_token) as string,
+        refresh_token: (d.refreshToken || d.refresh_token) as string,
+        id_token: (d.token || d.id_token) as string,
         token_type: 'Bearer',
-        expires_in: d.expiresIn,
+        expires_in: (d.expiresIn || d.expires_in) as number,
         service_endpoint: '',
         user: {
-          id: d.user.id,
-          username: d.user.name,
-          email: d.user.email,
-          display_name: d.user.name,
-          tenant_id: d.tenant_id,
-          org_id: d.org_id,
-          avatar: d.user.avatar,
+          id: String(user?.id || ''),
+          username: String(user?.name || user?.username || ''),
+          email: String(user?.email || ''),
+          display_name: String(user?.name || user?.display_name || user?.username || ''),
+          tenant_id: String(d.tenant_id || ''),
+          org_id: String(d.org_id || ''),
+          avatar: (user?.avatar as string) || undefined,
           roles: [],
           permissions: [],
         },
       },
     };
   } catch (err) {
-    console.error('[auth-window] Failed to extract auth result:', err);
+    console.error('[auth-window] Token exchange error:', err);
     return null;
   }
 }
 
-export function createAuthWindow(): BrowserWindow {
-  authWindow = new BrowserWindow({
-    width: LOGIN_WINDOW.INITIAL_WIDTH,
-    height: LOGIN_WINDOW.INITIAL_HEIGHT,
-    minWidth: LOGIN_WINDOW.MIN_WIDTH,
-    minHeight: LOGIN_WINDOW.MIN_HEIGHT,
-    frame: true,
-    resizable: false,
-    minimizable: false,
-    maximizable: false,
-    webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true,
-      preload: path.join(__dirname, 'preload.js'),
-    },
-  });
+export async function performOAuthLogin(): Promise<AuthResponse | null> {
+  cancelLogin();
 
-  authWindow.setMenuBarVisibility(false);
+  try {
+    const port = await getAvailablePort();
+    const redirectUri = `http://127.0.0.1:${port}${CALLBACK_PATH}`;
+    const loginUrl = getLoginWindowUrl(redirectUri);
 
-  // Open external links in system default browser
-  authWindow.webContents.on('will-navigate', (event, url) => {
-    const backendUrl = getBackendUrl();
-    const config = getAuthConfig();
-    
-    console.log('[will-navigate] URL:', url);
-    console.log('[will-navigate] backendUrl:', backendUrl);
-    
-    try {
-      const backendHostname = new URL(backendUrl).hostname;
-      const urlHostname = new URL(url).hostname;
-      
-      const allowedDomains = [backendHostname, ...config.oauthDomains];
-      console.log('[will-navigate] allowedDomains:', allowedDomains);
-      console.log('[will-navigate] urlHostname:', urlHostname);
-      
-      const isAllowed = allowedDomains.some(domain =>
-        urlHostname === domain || urlHostname.endsWith('.' + domain)
-      );
-      console.log('[will-navigate] isAllowed:', isAllowed);
-      
-      if (!isAllowed && !url.startsWith('about:')) {
-        console.log('[will-navigate] BLOCKED - opening in system browser');
-        event.preventDefault();
-        shell.openExternal(url);
-      } else {
-        console.log('[will-navigate] ALLOWED - navigating in Electron');
-      }
-    } catch (err) {
-      console.error('[will-navigate] URL parse error:', err);
-    }
-  });
+    console.log('[auth-window] Login URL:', loginUrl);
+    console.log('[auth-window] Callback will redirect to:', redirectUri);
 
-  authWindow.webContents.setWindowOpenHandler(({ url }) => {
-    const backendUrl = getBackendUrl();
-    
-    console.log('[setWindowOpenHandler] URL:', url);
-    console.log('[setWindowOpenHandler] backendUrl:', backendUrl);
-    console.log('[setWindowOpenHandler] startsWith backendUrl:', url.startsWith(backendUrl));
-    
-    if (!url.startsWith(backendUrl)) {
-      console.log('[setWindowOpenHandler] BLOCKED - opening in system browser');
-      shell.openExternal(url);
-      return { action: 'deny' };
-    }
-    console.log('[setWindowOpenHandler] ALLOWED - opening in Electron');
-    return { action: 'allow' };
-  });
+    return await new Promise<AuthResponse | null>((resolve, reject) => {
+      currentReject = reject;
 
-  authWindow.on('closed', () => {
-    authWindow = null;
-    if (authResolve) {
-      authResolve(null);
-      authResolve = null;
-    }
-  });
+      loginTimeout = setTimeout(() => {
+        console.log('[auth-window] Login timed out after', LOGIN_TIMEOUT_MS / 1000, 'seconds');
+        cleanup();
+        resolve(null);
+      }, LOGIN_TIMEOUT_MS);
 
-  return authWindow;
+      authServer = http.createServer(async (req, res) => {
+        const url = new URL(req.url || '/', `http://127.0.0.1:${port}`);
+
+        if (url.pathname !== CALLBACK_PATH) {
+          respondHtml(res, 404, createErrorHtml('Not found'));
+          return;
+        }
+
+        const code = url.searchParams.get('code');
+        const state = url.searchParams.get('state');
+
+        if (!code) {
+          console.error('[auth-window] No code parameter in callback');
+          respondHtml(res, 400, createErrorHtml('Missing authorization code'));
+          cleanup();
+          resolve(null);
+          return;
+        }
+
+        console.log('[auth-window] Received code, exchanging for token...');
+
+        const authResponse = await exchangeCodeForToken(code, state || '');
+
+        if (!authResponse || !authResponse.success || !authResponse.data) {
+          console.error('[auth-window] Token exchange returned no valid response');
+          respondHtml(res, 500, createErrorHtml('Failed to exchange authorization code'));
+          cleanup();
+          resolve(null);
+          return;
+        }
+
+        const username = authResponse.data.user?.username || authResponse.data.user?.display_name || '';
+        console.log('[auth-window] Login successful, user:', username);
+
+        respondHtml(res, 200, createSuccessHtml());
+        cleanup();
+        resolve(authResponse);
+      });
+
+      authServer.on('error', (err) => {
+        console.error('[auth-window] Server error:', err);
+        cleanup();
+        resolve(null);
+      });
+
+      authServer.listen(port, '127.0.0.1', () => {
+        console.log('[auth-window] Temporary server listening on port', port);
+        shell.openExternal(loginUrl).catch((err) => {
+          console.error('[auth-window] Failed to open browser:', err);
+          cleanup();
+          resolve(null);
+        });
+      });
+    });
+  } catch (err) {
+    console.error('[auth-window] performOAuthLogin error:', err);
+    cleanup();
+    return null;
+  }
 }
 
-export async function performOAuthLogin(): Promise<AuthResponse | null> {
-  return new Promise((resolve) => {
-    authResolve = resolve;
-
-    const win = createAuthWindow();
-    const backendUrl = getBackendUrl();
-    const tenant = getTenant();
-    
-    const callbackUrl = `${backendUrl}/auth/callback`;
-    const loginUrl = `${backendUrl}/auth/login?redirect_uri=${encodeURIComponent(callbackUrl)}&tenant=${encodeURIComponent(tenant)}`;
-    console.log('[auth-window] Loading login URL');
-
-    let resolved = false;
-
-    const doResolve = (result: AuthResponse | null) => {
-      if (resolved) return;
-      resolved = true;
-      if (result) {
-        win.hide();
-      }
-      closeAuthWindow();
-      resolve(result);
-    };
-
-    // Auto-resize window to fit content (login page only, not callback)
-    win.webContents.on('did-finish-load', async () => {
-      const url = win.webContents.getURL();
-      if (!isCallbackUrl(url) && !resolved) {
-        try {
-          const [contentWidth, contentHeight] = await win.webContents.executeJavaScript(
-            `[document.documentElement.scrollWidth, document.documentElement.scrollHeight]`
-          );
-          
-          const newWidth = Math.min(LOGIN_WINDOW.MAX_WIDTH, Math.max(LOGIN_WINDOW.MIN_WIDTH, contentWidth + LOGIN_WINDOW.PADDING * 2));
-          const newHeight = Math.min(LOGIN_WINDOW.MAX_HEIGHT, Math.max(LOGIN_WINDOW.MIN_HEIGHT, contentHeight + LOGIN_WINDOW.PADDING * 2));
-          
-          win.setSize(newWidth, newHeight);
-          win.center();
-        } catch (err) {
-          console.error('[auth-window] Failed to auto-resize:', err);
-        }
-      }
-    });
-
-    // Listen for navigation to callback URL
-    win.webContents.on('did-finish-load', async () => {
-      if (resolved) return;
-
-      const url = win.webContents.getURL();
-      if (isCallbackUrl(url)) {
-        console.log('[auth-window] Callback URL detected, extracting auth result...');
-        win.hide();
-        const authResponse = await extractAuthResult(win);
-        console.log('[auth-window] Auth response:', authResponse ? 'success' : 'failed');
-        doResolve(authResponse);
-      }
-    });
-
-    // Load the login URL
-    win.loadURL(loginUrl);
-  });
+export function cancelLogin(): void {
+  if (currentReject) {
+    try {
+      currentReject(new Error('Login cancelled'));
+    } catch {
+      // Promise already settled
+    }
+  }
+  cleanup();
+  console.log('[auth-window] Login cancelled, server closed');
 }
 
 export function closeAuthWindowIfOpen(): void {
-  closeAuthWindow();
-}
-
-export function isAuthWindowOpen(): boolean {
-  return authWindow !== null && !authWindow.isDestroyed();
+  cancelLogin();
 }

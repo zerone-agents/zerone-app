@@ -4,6 +4,7 @@
  */
 
 import { safeStorage } from 'electron';
+import net from 'node:net';
 import { getAuthConfig, getBackendUrl } from './config';
 import type { UserInfo, AuthResponse } from '../src/types';
 
@@ -286,18 +287,26 @@ export async function logout(): Promise<void> {
 export async function checkNetworkConnectivity(): Promise<boolean> {
   const config = getAuthConfig();
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), config.networkTimeoutMs);
-    
-    // Use userinfo endpoint with OPTIONS to check connectivity without auth
-    await fetch(`${getBackendUrl()}/auth/userinfo`, {
-      method: 'GET',
-      signal: controller.signal,
+    const url = new URL(getBackendUrl());
+    const host = url.hostname;
+    const port = parseInt(url.port, 10) || (url.protocol === 'https:' ? 443 : 80);
+
+    await new Promise<void>((resolve, reject) => {
+      const socket = net.createConnection({ host, port }, () => {
+        socket.destroy();
+        resolve();
+      });
+      socket.on('error', reject);
+      setTimeout(() => {
+        socket.destroy();
+        reject(new Error('Connect timed out'));
+      }, config.networkTimeoutMs);
     });
-    
-    clearTimeout(timeoutId);
+
+    console.log(`[auth] Network check OK: ${host}:${port}`);
     return true;
-  } catch {
+  } catch (err) {
+    console.error('[auth] Network check failed:', err instanceof Error ? err.message : String(err));
     return false;
   }
 }

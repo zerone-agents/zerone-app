@@ -12,6 +12,13 @@ export interface AuthStartupResult {
 export async function trySilentAuth(): Promise<AuthStartupResult> {
   console.log('[auth] Trying silent auth recovery...');
 
+  const tokens = await auth.loadTokens();
+
+  if (!tokens) {
+    console.log('[auth] No tokens found, skipping network check');
+    return { success: false, reason: 'no_token' };
+  }
+
   const hasNetwork = await auth.checkNetworkConnectivity();
 
   if (!hasNetwork) {
@@ -22,9 +29,7 @@ export async function trySilentAuth(): Promise<AuthStartupResult> {
 
   console.log('[auth] Network OK, checking tokens...');
 
-  const tokens = await auth.loadTokens();
-
-  if (tokens && !(await auth.isTokenExpired())) {
+  if (!(await auth.isTokenExpired())) {
     console.log('[auth] Found tokens, validating...');
     const validationResult = await auth.validateToken();
     if (validationResult.valid && validationResult.user) {
@@ -34,7 +39,7 @@ export async function trySilentAuth(): Promise<AuthStartupResult> {
     }
   }
 
-  if (tokens && (await auth.isTokenExpired())) {
+  if (await auth.isTokenExpired()) {
     console.log('[auth] Token expired, attempting refresh...');
     const refreshResult = await auth.refreshAccessToken();
     if (refreshResult.success && refreshResult.user) {
@@ -47,20 +52,12 @@ export async function trySilentAuth(): Promise<AuthStartupResult> {
     return { success: false, reason: 'token_expired' };
   }
 
-  console.log('[auth] No tokens found');
-  showNotification('auth.noToken');
+  console.log('[auth] Token validation failed');
   return { success: false, reason: 'no_token' };
 }
 
 export async function startLogin(): Promise<AuthStartupResult> {
   console.log('[auth] Starting interactive login...');
-
-  const hasNetwork = await auth.checkNetworkConnectivity();
-
-  if (!hasNetwork) {
-    showNotification('auth.networkError');
-    return { success: false, reason: 'network_error' };
-  }
 
   const authResponse = await performOAuthLogin();
 
