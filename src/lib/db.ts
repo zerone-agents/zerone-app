@@ -491,13 +491,34 @@ function migrateDb(db: Database.Database): void {
     );
   `);
 
-  // Add new provider fields (protocol, headers, env_overrides, role_models)
+  // Add missing provider columns — covers all versions of the table schema.
+  // Each check is idempotent: ALTER TABLE is only run when the column is absent.
   {
     const providerCols = db.prepare("PRAGMA table_info(api_providers)").all() as { name: string }[];
     const provColNames = providerCols.map(c => c.name);
+    // Core columns that may be missing in very old databases
     if (!provColNames.includes('provider_type')) {
       db.exec("ALTER TABLE api_providers ADD COLUMN provider_type TEXT NOT NULL DEFAULT 'anthropic'");
     }
+    if (!provColNames.includes('is_active')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN is_active INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!provColNames.includes('sort_order')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!provColNames.includes('extra_env')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN extra_env TEXT NOT NULL DEFAULT '{}'");
+    }
+    if (!provColNames.includes('notes')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN notes TEXT NOT NULL DEFAULT ''");
+    }
+    if (!provColNames.includes('created_at')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN created_at TEXT NOT NULL DEFAULT (datetime('now'))");
+    }
+    if (!provColNames.includes('updated_at')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN updated_at TEXT NOT NULL DEFAULT (datetime('now'))");
+    }
+    // Newer columns added in subsequent migrations
     if (!provColNames.includes('protocol')) {
       db.exec("ALTER TABLE api_providers ADD COLUMN protocol TEXT NOT NULL DEFAULT ''");
     }
