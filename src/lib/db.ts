@@ -425,17 +425,6 @@ function migrateDb(db: Database.Database): void {
   }
   db.exec("CREATE INDEX IF NOT EXISTS idx_sessions_runtime_status ON chat_sessions(runtime_status)");
 
-  // Migrate is_active provider to default_provider_id setting
-  const defaultProviderSetting = db.prepare("SELECT value FROM settings WHERE key = 'default_provider_id'").get() as { value: string } | undefined;
-  if (!defaultProviderSetting) {
-    const activeProvider = db.prepare('SELECT id FROM api_providers WHERE is_active = 1 LIMIT 1').get() as { id: string } | undefined;
-    if (activeProvider) {
-      db.prepare(
-        "INSERT INTO settings (key, value) VALUES ('default_provider_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-      ).run(activeProvider.id);
-    }
-  }
-
   const msgColumns = db.prepare("PRAGMA table_info(messages)").all() as { name: string }[];
   const msgColNames = msgColumns.map(c => c.name);
 
@@ -547,7 +536,6 @@ function migrateDb(db: Database.Database): void {
       id TEXT PRIMARY KEY,
       provider_id TEXT NOT NULL,
       model_id TEXT NOT NULL,
-      upstream_model_id TEXT NOT NULL DEFAULT '',
       display_name TEXT NOT NULL DEFAULT '',
       capabilities_json TEXT NOT NULL DEFAULT '{}',
       variants_json TEXT NOT NULL DEFAULT '{}',
@@ -733,15 +721,13 @@ function migrateDb(db: Database.Database): void {
     if (tokenRow?.value || baseUrlRow?.value) {
       const id = crypto.randomBytes(16).toString('hex');
       const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+      // Custom provider from legacy settings — store full config
       db.prepare(
-        'INSERT INTO api_providers (id, name, protocol, base_url, api_key, sort_order, headers_json, env_overrides_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(id, 'Default', 'anthropic', baseUrlRow?.value || '', tokenRow?.value || '', 0, '{}', '', '{}', '{}', 0, 'Migrated from settings', now, now);
+        'INSERT INTO api_providers (id, name, protocol, base_url, api_key, preset_key, sort_order, headers_json, env_overrides_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(id, 'Default', 'anthropic', baseUrlRow?.value || '', tokenRow?.value || '', null, 0, '{}', '', '{}', '{}', 0, 'Migrated from settings', now, now);
     }
 // Sync builtin provider from catalog into database
     syncBuiltinProvider(db);
-  }
-    }
->>>>>>> 50a339a (refactor(db): schema v7 - remove is_active, extra_env, provider_type columns)
   }
 
   // Ensure bridge tables exist for databases created before bridge feature
@@ -1316,14 +1302,14 @@ export function createProvider(data: CreateProviderRequest): ApiProvider {
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
 
   const maxRow = db.prepare('SELECT MAX(sort_order) as max_order FROM api_providers').get() as { max_order: number | null };
-  const sortOrder = (maxRow.max_order ?? -1) + 1;
+  const sortOrder = data.sort_order ?? (maxRow.max_order ?? -1) + 1;
 
   db.prepare(
     `INSERT INTO api_providers (id, name, protocol, base_url, api_key, sort_order, headers_json, env_overrides_json, role_models_json, options_json, preset_key, is_builtin, notes, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
-    data.name,
+    data.name || '',
     data.protocol || '',
     data.base_url || '',
     data.api_key || '',
@@ -1435,7 +1421,6 @@ export function getModelsForProvider(providerId: string): import('@/types').Prov
 export function upsertProviderModel(data: {
   provider_id: string;
   model_id: string;
-  upstream_model_id?: string;
   display_name?: string;
   capabilities_json?: string;
   variants_json?: string;
@@ -1446,10 +1431,9 @@ export function upsertProviderModel(data: {
   const id = crypto.randomBytes(16).toString('hex');
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
   db.prepare(
-    `INSERT INTO provider_models (id, provider_id, model_id, upstream_model_id, display_name, capabilities_json, variants_json, sort_order, enabled, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO provider_models (id, provider_id, model_id, display_name, capabilities_json, variants_json, sort_order, enabled, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(provider_id, model_id) DO UPDATE SET
-       upstream_model_id = excluded.upstream_model_id,
        display_name = excluded.display_name,
        capabilities_json = excluded.capabilities_json,
        variants_json = excluded.variants_json,
@@ -1459,7 +1443,6 @@ export function upsertProviderModel(data: {
     id,
     data.provider_id,
     data.model_id,
-    data.upstream_model_id || '',
     data.display_name || '',
     data.capabilities_json || '{}',
     data.variants_json || '{}',

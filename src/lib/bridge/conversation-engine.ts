@@ -207,7 +207,7 @@ export async function processMessage(
     const resolvedProvider = resolved.provider;
 
     // Use upstream model from unified resolver (same chain as chat route)
-    const effectiveModel = resolved.upstreamModel || resolved.model || binding.model || session?.model || getSetting('default_model') || undefined;
+    const effectiveModel = resolved.model || binding.model || session?.model || getSetting('default_model') || undefined;
 
     // Permission mode from binding mode
     let permissionMode: string;

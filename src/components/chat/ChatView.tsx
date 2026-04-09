@@ -8,12 +8,10 @@ import { MessageInput } from './MessageInput';
 import { ChatComposerActionBar } from './ChatComposerActionBar';
 import { ChatPermissionSelector } from './ChatPermissionSelector';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
-import { ImageGenToggle } from './ImageGenToggle';
 import { Button } from '@/components/ui/button';
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { PermissionPrompt } from './PermissionPrompt';
-import { BatchExecutionDashboard, BatchContextSync } from './batch-image-gen';
 import { setLastGeneratedImages, loadLastGenerated } from '@/lib/image-ref-store';
 import { useChatCommands } from '@/hooks/useChatCommands';
 import { useAssistantTrigger } from '@/hooks/useAssistantTrigger';
@@ -495,10 +493,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         toolUses={toolUses}
         permissionProfile={permissionProfile}
       />
-      {/* Batch image generation panels */}
-      <BatchExecutionDashboard />
-      <BatchContextSync />
-
       <MessageInput
         key={sessionId}
         onSend={sendMessage}
@@ -522,7 +516,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onDraftSave={updateDraft}
       />
       <ChatComposerActionBar
-        left={<ImageGenToggle />}
+        left={null}
         center={
           <ChatPermissionSelector
             sessionId={sessionId}

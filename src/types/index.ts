@@ -234,7 +234,6 @@ export interface ApiProvider {
 export interface ProviderModelEntry {
   value: string;
   label: string;
-  upstreamModelId?: string;
   contextWindow?: number;
   description?: string;
   supportsEffort?: boolean;
@@ -254,7 +253,6 @@ export interface ProviderModel {
   id: string;
   provider_id: string;
   model_id: string;
-  upstream_model_id: string;
   display_name: string;
   capabilities_json: string;
   variants_json: string;
@@ -264,7 +262,7 @@ export interface ProviderModel {
 }
 
 export interface CreateProviderRequest {
-  name: string;
+  name?: string;
   protocol?: Protocol;
   base_url?: string;
   api_key?: string;
@@ -901,6 +899,7 @@ export interface ToolUseInfo {
 export interface ToolResultInfo {
   tool_use_id: string;
   content: string;
+  is_error?: boolean;
 }
 
 export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped';

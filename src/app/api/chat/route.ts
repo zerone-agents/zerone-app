@@ -174,7 +174,6 @@ export async function POST(request: NextRequest) {
       protocol: resolved.protocol,
       apiType: (resolved as { apiType?: string }).apiType,
       model: resolved.model,
-      upstreamModel: resolved.upstreamModel,
       hasCredentials: resolved.hasCredentials,
     });
     const resolvedProvider = resolved.provider;
@@ -390,7 +389,7 @@ Start by greeting the user and asking the first question.
       prompt: content,
       sessionId: session_id,
       sdkSessionId: session.sdk_session_id || undefined,
-      model: resolved.upstreamModel || resolved.model || effectiveModel,
+      model: resolved.model || effectiveModel,
       systemPrompt: finalSystemPrompt,
       workingDirectory: session.sdk_cwd || session.working_directory || undefined,
       abortController,
