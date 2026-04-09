@@ -5,6 +5,7 @@ import { ThemeFamilyProvider } from "@/components/layout/ThemeFamilyProvider";
 import { I18nProvider } from "@/components/layout/I18nProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { DependencyGuard } from "@/components/layout/DependencyGuard";
+import { AuthGuard } from "@/components/layout/AuthGuard";
 import { getAllThemeFamilies, getThemeFamilyMetas } from "@/lib/theme/loader";
 import { renderThemeFamilyCSS } from "@/lib/theme/render-css";
 
@@ -50,10 +51,12 @@ export default function RootLayout({
       <body className="antialiased font-sans">
         <ThemeProvider>
           <ThemeFamilyProvider families={familiesMeta}>
-            <I18nProvider>
-              <DependencyGuard>
-            <AppShell>{children}</AppShell>
-          </DependencyGuard>
+<I18nProvider>
+              <AuthGuard>
+                <DependencyGuard>
+                  <AppShell>{children}</AppShell>
+                </DependencyGuard>
+              </AuthGuard>
             </I18nProvider>
           </ThemeFamilyProvider>
         </ThemeProvider>

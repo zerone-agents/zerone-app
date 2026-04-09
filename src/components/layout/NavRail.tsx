@@ -184,7 +184,10 @@ export function NavRail({ onToggleChatList, skipPermissionsActive }: NavRailProp
             {userInfo ? (
               <DropdownMenuItem
                 onClick={() => {
-                  window.electronAPI?.auth?.logout?.().then(() => refresh());
+                  window.electronAPI?.auth?.logout?.().then(() => {
+                    refresh();
+                    window.dispatchEvent(new Event('auth-status-changed'));
+                  });
                 }}
                 className="text-status-error focus:text-status-error"
               >

@@ -107,6 +107,7 @@ interface ElectronAPI {
     login: () => Promise<import('./index').UserInfo | null>;
     getUserInfo: () => Promise<import('./index').UserInfo | null>;
     fetchAvatar: (url: string) => Promise<string | null>;
+    onInitialized: (callback: (success: boolean) => void) => () => void;
   };
   terminal?: ElectronTerminalAPI;
   theme?: ElectronThemeAPI;
