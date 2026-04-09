@@ -225,6 +225,7 @@ export interface ApiProvider {
   role_models_json: string | null;
   options_json: string | null;
   notes: string | null;
+  preset_key: string | null;
   is_builtin: number;
   created_at: string;
   updated_at: string;
@@ -288,6 +289,7 @@ export interface UpdateProviderRequest {
   role_models_json?: string;
   options_json?: string;
   notes?: string;
+  preset_key?: string;
 }
 
 /** Provider options stored in options_json (per-provider) or settings (global) */

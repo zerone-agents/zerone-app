@@ -893,6 +893,15 @@ function migrateDb(db: Database.Database): void {
       db.prepare('ALTER TABLE api_providers DROP COLUMN is_active').run();
     }
   }
+
+  // ── v8: Add preset_key column ──
+  {
+    const cols = db.prepare("PRAGMA table_info(api_providers)").all() as { name: string }[];
+    const colNames = cols.map(c => c.name);
+    if (!colNames.includes('preset_key')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN preset_key TEXT");
+    }
+  }
 }
 
 // ==========================================
@@ -1310,8 +1319,8 @@ export function createProvider(data: CreateProviderRequest): ApiProvider {
   const sortOrder = (maxRow.max_order ?? -1) + 1;
 
   db.prepare(
-    `INSERT INTO api_providers (id, name, protocol, base_url, api_key, sort_order, headers_json, env_overrides_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO api_providers (id, name, protocol, base_url, api_key, sort_order, headers_json, env_overrides_json, role_models_json, options_json, preset_key, is_builtin, notes, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     data.name,
@@ -1323,6 +1332,7 @@ export function createProvider(data: CreateProviderRequest): ApiProvider {
     data.env_overrides_json || '',
     data.role_models_json || '{}',
     data.options_json || '{}',
+    data.preset_key || null,
     data.is_builtin || 0,
     data.notes || '',
     now,
@@ -1353,6 +1363,7 @@ export function updateProvider(id: string, data: UpdateProviderRequest): ApiProv
   const optionsJson = data.options_json ?? existing.options_json;
   const notes = data.notes ?? existing.notes;
   const sortOrder = data.sort_order ?? existing.sort_order;
+  const presetKey = data.preset_key ?? existing.preset_key;
 
   db.prepare(
     `UPDATE api_providers SET name = ?, protocol = ?, base_url = ?, api_key = ?,
