@@ -150,7 +150,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
               className={cn(
                 "flex w-full cursor-pointer items-center rounded-md transition-colors",
                 collapsed
-                  ? "justify-center px-0 py-3"
+                  ? "justify-center px-3 py-3"
                   : "gap-3 px-3 py-3",
                 isActive
                   ? "bg-primary/10 text-primary font-medium"
