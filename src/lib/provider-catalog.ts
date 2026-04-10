@@ -205,13 +205,13 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     baseUrl: 'https://open.bigmodel.cn/api/anthropic',
     defaultEnvOverrides: { API_TIMEOUT_MS: '3000000', ANTHROPIC_API_KEY: '' },
     defaultModels: [
-      { modelId: 'sonnet', upstreamModelId: 'GLM-4.6V-FlashX', displayName: 'GLM-4.6V-FlashX', role: 'sonnet' },
+      { modelId: 'sonnet', upstreamModelId: 'GLM-4.6V-Flash', displayName: 'GLM-4.6V-Flash', role: 'sonnet' },
     ],
     defaultRoleModels: {
-      default: 'GLM-4.6V-FlashX',
-      sonnet: 'GLM-4.6V-FlashX',
-      opus: 'GLM-4.6V-FlashX',
-      haiku: 'GLM-4.6V-FlashX',
+      default: 'GLM-4.6V-Flash',
+      sonnet: 'GLM-4.6V-Flash',
+      opus: 'GLM-4.6V-Flash',
+      haiku: 'GLM-4.6V-Flash',
     },
     fields: [],
     category: 'chat',

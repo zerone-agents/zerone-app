@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAllProviders, createProvider, getSetting } from '@/lib/db';
+import { getAllProviders, createProvider, getSetting, deleteSetting } from '@/lib/db';
 import { VENDOR_PRESETS } from '@/lib/provider-catalog';
 import type { ProviderResponse, ErrorResponse, CreateProviderRequest, ApiProvider } from '@/types';
 
@@ -79,6 +79,9 @@ export async function POST(request: NextRequest) {
         }
         body.api_key = preset.lockedApiKey;
         body.is_builtin = 1;
+        body.role_models_json = JSON.stringify(preset.defaultRoleModels ?? {});
+        body.env_overrides_json = JSON.stringify(preset.defaultEnvOverrides ?? {});
+        deleteSetting('builtin_provider_dismissed');
       }
     }
 
