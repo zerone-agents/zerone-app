@@ -51,7 +51,7 @@ const en = {
   'chatList.threads': 'Threads',
 
   // ── Message list ────────────────────────────────────────────
-  'messageList.claudeChat': 'Yi-One Chat',
+  'messageList.claudeChat': 'Agent Chat',
   'messageList.emptyDescription': 'Start a conversation with Yi-One. Ask questions, get help with code, or explore ideas.',
   'messageList.loadEarlier': 'Load earlier messages',
   'messageList.loading': 'Loading...',
@@ -87,7 +87,7 @@ const en = {
   'settings.description': 'Manage Yi-One settings',
   'settings.general': 'General',
   'settings.providers': 'Providers',
-  'settings.claudeCli': 'Claude CLI',
+
   'settings.yione': 'Yi-One',
   'settings.version': 'Version {version}',
   'settings.softwareUpdate': 'Software Update',
@@ -262,7 +262,7 @@ const en = {
   'skills.updateSkillDesc': 'Update "{name}" from Zerone Skill Market?',
   'skills.installPrompt': 'Use skill-market to install {name}',
   'skills.updatePrompt': 'Use skill-market to update {name}',
-  'skills.installSkillMarketPrompt': 'Visit https://api.zerone.market/api/skills/skill-market/install?framework=claude&lang=en and follow the guide to install',
+  'skills.installSkillMarketPrompt': 'Visit https://api.zerone.market/api/skills/skill-market/install and follow the guide to install',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': 'Add Server',
@@ -359,12 +359,8 @@ const en = {
   'install.git.macOSTutorial': 'Automatic Git installation is not supported on macOS. Please open your macOS Terminal application, type the command `git`, and press Enter. This will trigger the Apple Command Line Tools installation. Once finished, return here and retry.',
 
   // ── Node.js installer ───────────────────────────────────────
-  'install.node.checking': 'Running node --version to check installation...',
   'install.node.detected': 'Detected version: {version}',
   'install.node.checkFailed': 'checkInstalled failed: {err}',
-  'install.node.unsupportedVersion': 'Unsupported version detected: v{version}. Please uninstall your current Node.js, restart the app, and try again.',
-  'install.node.installing': 'Installing Node.js...',
-  'install.node.installFailed': 'Node.js installation failed: {err}',
   'install.node.packageMissing': 'Node.js package not found: {path}',
   'install.node.downloading': 'Downloading Node.js package...',
   'install.node.downloadComplete': 'Node.js download complete',
@@ -389,8 +385,6 @@ const en = {
   'install.git.unsupportedPlatform': 'Unsupported platform: {platform}',
 
   // ── Claude installer ─────────────────────────────────────────
-  'install.claude.installing': 'Installing Claude CLI via npm mirror...',
-  'install.claude.installFailed': 'Installation failed: {err}',
 
   // ── Setup Wizard ─────────────────────────────────────────────
   'setup.wizard.title': 'Dependency Check',
@@ -402,7 +396,7 @@ const en = {
   'setup.wizard.installed': 'Installed',
   'setup.wizard.notInstalled': 'Not Installed',
   'setup.wizard.enterMain': 'Enter Main UI',
-  'setup.wizard.nodeTooOld': 'Your Node.js version is too old ({version}). We require v20 or above. Please manually uninstall the current Node.js from your system, then restart this application to continue.',
+
 
   // ── Task list ───────────────────────────────────────────────
   'tasks.all': 'All',

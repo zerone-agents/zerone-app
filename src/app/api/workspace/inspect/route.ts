@@ -4,7 +4,7 @@ import path from 'path';
 
 type WorkspaceStatus = 'empty' | 'normal_directory' | 'existing_workspace' | 'partial_workspace' | 'invalid';
 
-const ASSISTANT_FILES = ['soul.md', 'Soul.md', 'SOUL.md', 'user.md', 'User.md', 'USER.md', 'PROFILE.md', 'memory.md', 'Memory.md', 'MEMORY.md', 'claude.md', 'Claude.md', 'CLAUDE.md', 'AGENTS.md'];
+const ASSISTANT_FILES = ['soul.md', 'Soul.md', 'SOUL.md', 'user.md', 'User.md', 'USER.md', 'PROFILE.md', 'memory.md', 'Memory.md', 'MEMORY.md', 'AGENTS.md'];
 
 function countExistingCoreFiles(dir: string): number {
   const found = new Set<string>();
@@ -12,7 +12,7 @@ function countExistingCoreFiles(dir: string): number {
     'soul.md': 'soul', 'Soul.md': 'soul', 'SOUL.md': 'soul',
     'user.md': 'user', 'User.md': 'user', 'USER.md': 'user', 'PROFILE.md': 'user',
     'memory.md': 'memory', 'Memory.md': 'memory', 'MEMORY.md': 'memory',
-    'claude.md': 'claude', 'Claude.md': 'claude', 'CLAUDE.md': 'claude', 'AGENTS.md': 'claude',
+    'AGENTS.md': 'agents',
   };
   for (const filename of ASSISTANT_FILES) {
     if (fs.existsSync(path.join(dir, filename))) {

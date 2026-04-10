@@ -1,10 +1,10 @@
 import { NextRequest } from 'next/server';
-import { streamClaude } from '@/lib/claude-client';
+import { streamChat } from '@/lib/agent-client';
 import { addMessage, getMessages, getSession, updateSessionTitle, updateSdkSessionId, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, acquireSessionLock, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus, syncSdkTasks } from '@/lib/db';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { ensureProviderExists } from '@/lib/provider-service';
 import { notifySessionStart, notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
-import type { SendMessageRequest, SSEEvent, TokenUsage, MessageContentBlock, FileAttachment, ClaudeStreamOptions } from '@/types';
+import type { SendMessageRequest, SSEEvent, TokenUsage, MessageContentBlock, FileAttachment, AgentStreamOptions } from '@/types';
 import { normalizeAttachmentFilename } from '@/lib/file-utils';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -276,7 +276,7 @@ export async function POST(request: NextRequest) {
       systemPromptLength: finalSystemPrompt?.length || 0,
       systemPromptFull: finalSystemPrompt, // Print full system prompt
     });
-    const stream = streamClaude({
+    const stream = streamChat({
       prompt: content,
       sessionId: session_id,
       sdkSessionId: session.sdk_session_id || undefined,
@@ -294,8 +294,8 @@ export async function POST(request: NextRequest) {
       mcpServers,
       conversationHistory: historyMsgs,
       bypassPermissions: session.permission_profile === 'full_access',
-      thinking: thinking as ClaudeStreamOptions['thinking'],
-      effort: effort as ClaudeStreamOptions['effort'],
+      thinking: thinking as AgentStreamOptions['thinking'],
+      effort: effort as AgentStreamOptions['effort'],
       generativeUI: generativeUIEnabled,
       enableFileCheckpointing: enableFileCheckpointing ?? true,
       autoTrigger: !!autoTrigger,

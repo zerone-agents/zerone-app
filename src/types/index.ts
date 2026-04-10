@@ -125,7 +125,7 @@ export interface PopoverItem {
   descriptionKey?: TranslationKey;
   builtIn?: boolean;
   immediate?: boolean;
-  installedSource?: 'agents' | 'claude';
+  installedSource?: 'agents';
   source?: 'global' | 'project' | 'plugin' | 'installed' | 'sdk';
   kind?: SkillKind;
   icon?: IconComponent;
@@ -140,7 +140,7 @@ export interface CommandBadge {
   label: string;
   description: string;
   kind: SkillKind;
-  installedSource?: 'agents' | 'claude';
+  installedSource?: 'agents';
 }
 
 /** Active CLI tool badge shown above the textarea. */
@@ -558,7 +558,6 @@ export const SETTING_KEYS = {
 export type SetupCardStatus = 'not-configured' | 'completed' | 'skipped' | 'needs-fix';
 export interface SetupState {
   completed: boolean;
-  claude: SetupCardStatus;
   provider: SetupCardStatus;
   project: SetupCardStatus;
   defaultProject?: string;
@@ -580,10 +579,10 @@ export interface AssistantWorkspaceState {
 }
 
 export interface AssistantWorkspaceFiles {
+  rules?: string;
   soul?: string;
   memory?: string;
   user?: string;
-  claude?: string;
 }
 
 export interface AssistantWorkspaceFilesV2 extends AssistantWorkspaceFiles {
@@ -740,7 +739,7 @@ export function formatFileSize(bytes: number): string {
 // Classified Error Types (from error-classifier)
 // ==========================================
 
-export type { ClaudeErrorCategory, ClassifiedError } from '@/lib/error-classifier';
+export type { ErrorCategory, ClassifiedError } from '@/lib/error-classifier';
 
 // ==========================================
 // Claude Client Types
@@ -929,7 +928,7 @@ export interface StreamEvent {
 
 export type StreamEventListener = (event: StreamEvent) => void;
 
-export interface ClaudeStreamOptions {
+export interface AgentStreamOptions {
   prompt: string;
   sessionId: string;
   sdkSessionId?: string; // SDK session ID for resuming conversations

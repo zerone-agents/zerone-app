@@ -4,7 +4,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import {
   MagnifyingGlass,
-  FileArrowDown,
   Plus,
   FolderOpen,
 } from "@/components/ui/icon";
@@ -21,8 +20,6 @@ import { useSplit } from "@/hooks/useSplit";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useNativeFolderPicker } from "@/hooks/useNativeFolderPicker";
 import { showToast } from '@/hooks/useToast';
-import { ConnectionStatus } from "./ConnectionStatus";
-import { ImportSessionDialog } from "./ImportSessionDialog";
 import { SessionListItem, SplitGroupSection } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
@@ -107,7 +104,6 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
   const [hoveredSession, setHoveredSession] = useState<string | null>(null);
   const [deletingSession, setDeletingSession] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
     () => loadCollapsedProjects()
@@ -391,7 +387,6 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
     >
       {/* Header - extra top padding for macOS traffic lights */}
       <div className="flex h-12 shrink-0 items-center justify-between px-3 mt-5">
-        <ConnectionStatus />
       </div>
 
       {/* New Chat + New Project */}
@@ -436,19 +431,6 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
             className="h-8 pl-7 text-xs"
           />
         </div>
-      </div>
-
-      {/* Import CLI Session */}
-      <div className="px-3 pb-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="w-full justify-start gap-2 h-7 text-xs text-muted-foreground hover:text-foreground"
-          onClick={() => setImportDialogOpen(true)}
-        >
-          <FileArrowDown size={12} />
-          {t('chatList.importFromCli')}
-        </Button>
       </div>
 
       {/* Session list grouped by project */}
@@ -549,12 +531,6 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
           v{process.env.NEXT_PUBLIC_APP_VERSION}
         </span>
       </div>
-
-      {/* Import CLI Session Dialog */}
-      <ImportSessionDialog
-        open={importDialogOpen}
-        onOpenChange={setImportDialogOpen}
-      />
 
       {/* Folder Picker Dialog */}
       <FolderPicker

@@ -23,7 +23,7 @@ import assert from 'node:assert/strict';
 
 import type { MCPServerConfig } from '../../types';
 
-// Re-implement the conversion logic for testing (mirrors claude-client.ts)
+// Re-implement the conversion logic for testing (mirrors agent-client.ts)
 // This ensures our test validates the same logic without needing to
 // export internal functions.
 function toSdkMcpConfig(

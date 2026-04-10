@@ -11,7 +11,7 @@ import type {
   McpServerConfig,
   ContentBlockParam,
 } from '@codeany/open-agent-sdk';
-import type { ClaudeStreamOptions, SSEEvent, TokenUsage, MCPServerConfig, PermissionRequestEvent, FileAttachment } from '@/types';
+import type { AgentStreamOptions, SSEEvent, TokenUsage, MCPServerConfig, PermissionRequestEvent, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { registerPendingPermission } from './permission-registry';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
@@ -28,9 +28,9 @@ import path from 'path';
 
 /**
  * No-op: open-agent-sdk is in-process and does not use a CLI binary.
- * Preserved for call-site compatibility (used by api/claude-status/invalidate/route.ts).
+ * Used by api/chat/route.ts.
  */
-export function invalidateClaudeClientCache(): void {
+export function invalidateClientCache(): void {
   // No-op: no CLI path cache to invalidate
 }
 
@@ -119,7 +119,7 @@ function extractTokenUsage(msg: SDKResultMessage): TokenUsage | null {
 }
 
 /**
- * Stream Claude responses using the Agent SDK.
+ * Stream responses using the Agent SDK.
  * Returns a ReadableStream of SSE-formatted strings.
  */
 /**
@@ -191,8 +191,8 @@ function buildPromptWithHistory(
 }
 
 /**
- * Lightweight text generation via the Claude Code SDK subprocess.
- * Uses the same provider/env resolution as streamClaude but without sessions,
+ * Lightweight text generation via the Agent SDK subprocess.
+ * Uses the same provider/env resolution as streamChat but without sessions,
  * MCP, permissions, or conversation history. Suitable for simple tasks like
  * generating tool descriptions.
  */
@@ -260,7 +260,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
   return resultText;
 }
 
-export function streamClaude(options: ClaudeStreamOptions): ReadableStream<string> {
+export function streamChat(options: AgentStreamOptions): ReadableStream<string> {
   const {
     prompt,
     sessionId,
@@ -296,7 +296,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
         providerId: options.providerId,
         sessionProviderId: options.sessionProviderId,
       });
-      console.log('[claude-client] Resolved provider:', {
+      console.log('[agent-client] Resolved provider:', {
         hasProvider: !!resolved.provider,
         providerId: resolved.provider?.id,
         apiKey: resolved.provider?.api_key ? '***' : undefined,
@@ -314,7 +314,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
 
         if (workingDirectory && resolvedWorkingDirectory.source !== 'requested') {
           console.warn(
-            `[claude-client] Working directory "${workingDirectory}" is unavailable, falling back to "${resolvedWorkingDirectory.path}"`,
+            `[agent-client] Working directory "${workingDirectory}" is unavailable, falling back to "${resolvedWorkingDirectory.path}"`,
           );
         }
 
@@ -331,7 +331,7 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
 
         // Check credentials before creating agent
         const apiKey = resolved.provider?.api_key;
-        console.log('[claude-client] Credentials check:', {
+        console.log('[agent-client] Credentials check:', {
           apiKey: apiKey ? '***' : undefined,
           hasCredentials: resolved.hasCredentials,
           willProceed: !!(apiKey || resolved.hasCredentials),
@@ -376,7 +376,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
             preset: 'default',
             append: systemPrompt,
           };
-          console.log('[claude-client] Final system prompt (append):', systemPrompt);
+          console.log('[agent-client] Final system prompt (append):', systemPrompt);
         }
 
         // MCP servers: only pass explicitly provided config (e.g. from Yi-One UI).
@@ -415,10 +415,10 @@ apiKey: resolved.provider?.api_key ?? undefined,
         }
 
         // Pass through SDK-specific options from ClaudeStreamOptions
-        console.log('[claude-client] Before setting thinking:', { thinking, hasThinking: !!thinking });
+        console.log('[agent-client] Before setting thinking:', { thinking, hasThinking: !!thinking });
         if (thinking) {
           agentOptions.thinking = thinking;
-          console.log('[claude-client] Set thinking:', agentOptions.thinking);
+          console.log('[agent-client] Set thinking:', agentOptions.thinking);
         }
         // Always set effort explicitly to prevent user-level ~/.claude/settings.json
         // from injecting 'high' effort via settingSources inheritance.
@@ -448,7 +448,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
         let shouldResume = !!sdkSessionId;
         if (shouldResume && workingDirectory && resolvedWorkingDirectory.source !== 'requested') {
           console.warn(
-            `[claude-client] Working directory "${workingDirectory}" does not exist, skipping resume`,
+            `[agent-client] Working directory "${workingDirectory}" does not exist, skipping resume`,
           );
           shouldResume = false;
           if (sessionId) {
@@ -509,7 +509,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
               expiresAt,
             });
           } catch (e) {
-            console.warn('[claude-client] Failed to persist permission request to DB:', e);
+            console.warn('[agent-client] Failed to persist permission request to DB:', e);
           }
 
           // Send permission_request SSE event to the client
@@ -614,24 +614,24 @@ apiKey: resolved.provider?.api_key ?? undefined,
         }
 
         const finalPrompt = buildFinalPrompt(!shouldResume);
-        console.log('[claude-client] Final prompt:', typeof finalPrompt === 'string' ? finalPrompt.slice(0, 100) + '...' : '[ContentBlocks]', 'type:', typeof finalPrompt);
+        console.log('[agent-client] Final prompt:', typeof finalPrompt === 'string' ? finalPrompt.slice(0, 100) + '...' : '[ContentBlocks]', 'type:', typeof finalPrompt);
 
         // Create agent (open-agent-sdk is in-process, no subprocess required).
         // Resume is handled internally: if the session file is missing, the agent
         // silently starts fresh without throwing.
         if (shouldResume) {
           agentOptions.resume = sdkSessionId;
-          console.log('[claude-client] Resuming session:', sdkSessionId);
+          console.log('[agent-client] Resuming session:', sdkSessionId);
         }
 
-        console.log('[claude-client] Final agent options:', logAgentOptions());
-        console.log('[claude-client] Creating agent...');
+        console.log('[agent-client] Final agent options:', logAgentOptions());
+        console.log('[agent-client] Creating agent...');
         sdkAgent = createAgent(agentOptions);
         // Register the agent so mode/interrupt routes can call setPermissionMode/interrupt
         registerConversation(sessionId, sdkAgent);
 
         // For the actual query, use the final prompt
-        console.log('[claude-client] Starting query with final prompt...');
+        console.log('[agent-client] Starting query with final prompt...');
         const conversation = sdkAgent.query(
           finalPrompt as unknown as string,  // cast: engine accepts string | any[] for image content
         );
@@ -642,9 +642,9 @@ apiKey: resolved.provider?.api_key ?? undefined,
         for await (const message of conversation) {
           messageCount++;
           const msg = message as any;
-          console.log(`[claude-client] Message #${messageCount} type:`, msg.type);
+          console.log(`[agent-client] Message #${messageCount} type:`, msg.type);
           if (msg.type === 'system') {
-            console.log(`[claude-client] Message #${messageCount} system content:`, JSON.stringify(msg, null, 2));
+            console.log(`[agent-client] Message #${messageCount} system content:`, JSON.stringify(msg, null, 2));
           }
 
           if (abortController?.signal.aborted) {
@@ -654,7 +654,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
           switch (message.type) {
             case 'assistant': {
               const assistantMsg = message as SDKAssistantMessage;
-              console.log('[claude-client] Received assistant message, blocks:', assistantMsg.message.content.map(b => ({
+              console.log('[agent-client] Received assistant message, blocks:', assistantMsg.message.content.map(b => ({
                 type: b.type,
                 text: (b as { text?: string }).text?.slice(0, 100),
                 thinking: (b as { thinking?: string }).thinking?.slice(0, 100),
@@ -669,7 +669,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
                 }
 
                 if (block.type === 'tool_use') {
-                  console.log('[claude-client] Tool use:', {
+                  console.log('[agent-client] Tool use:', {
                     id: block.id,
                     name: block.name,
                     input: block.input,
@@ -693,7 +693,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
                         pendingTodoWrites.set(block.id, toolInput.todos);
                       }
                     } catch (e) {
-                      console.warn('[claude-client] Failed to parse TodoWrite input:', e);
+                      console.warn('[agent-client] Failed to parse TodoWrite input:', e);
                     }
                   }
                 }
@@ -713,7 +713,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
               // open-agent-sdk emits tool results as top-level tool_result messages
               const toolResultMsg = message as { type: 'tool_result'; result: { tool_use_id: string; tool_name: string; output: string } };
               const { tool_use_id, output } = toolResultMsg.result;
-              console.log('[claude-client] Tool result:', {
+              console.log('[agent-client] Tool result:', {
                 tool_use_id,
                 tool_name: toolResultMsg.result.tool_name,
                 output: output?.slice(0, 200),
@@ -819,8 +819,8 @@ apiKey: resolved.provider?.api_key ?? undefined,
 
             case 'result': {
               const resultMsg = message as SDKResultMessage;
-              console.log('[claude-client] Received result (raw):', JSON.stringify(resultMsg, null, 2));
-              console.log('[claude-client] Received result (fields):', {
+              console.log('[agent-client] Received result (raw):', JSON.stringify(resultMsg, null, 2));
+              console.log('[agent-client] Received result (fields):', {
                 subtype: resultMsg.subtype,
                 is_error: resultMsg.is_error,
                 num_turns: resultMsg.num_turns,
@@ -869,7 +869,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
         // as an error. The SDK async iterator throws when the AbortController
         // signal fires, but this is expected behavior, not a provider/process crash.
         if (error instanceof DOMException && error.name === 'AbortError') {
-          console.info('[claude-client] Stream aborted by client (stop button)');
+          console.info('[agent-client] Stream aborted by client (stop button)');
           controller.enqueue(formatSSE({ type: 'done', data: '' }));
           controller.close();
           return;
@@ -882,7 +882,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
             error.name === 'AbortError'
           ));
         if (isAbort) {
-          console.info('[claude-client] Stream aborted (detected via signal or message)');
+          console.info('[agent-client] Stream aborted (detected via signal or message)');
           controller.enqueue(formatSSE({ type: 'done', data: '' }));
           controller.close();
           return;
@@ -893,7 +893,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
         // looks like a PROCESS_CRASH but is actually a graceful user-initiated stop.
         if (sessionId && wasSessionInterrupted(sessionId)) {
           clearSessionInterrupted(sessionId);
-          console.info('[claude-client] Stream interrupted via interrupt API (stop button)');
+          console.info('[agent-client] Stream interrupted via interrupt API (stop button)');
           controller.enqueue(formatSSE({ type: 'done', data: '' }));
           controller.close();
           return;
@@ -902,14 +902,14 @@ apiKey: resolved.provider?.api_key ?? undefined,
         const rawMessage = error instanceof Error ? error.message : 'Unknown error';
         // Log full error details for debugging (visible in terminal / dev tools)
         const stderrContent = error instanceof Error ? (error as { stderr?: string }).stderr : undefined;
-        console.error('[claude-client] Stream error:', {
+        console.error('[agent-client] Stream error:', {
           message: rawMessage,
           stack: error instanceof Error ? error.stack : undefined,
           cause: error instanceof Error ? (error as { cause?: unknown }).cause : undefined,
           stderr: stderrContent,
           code: error instanceof Error ? (error as NodeJS.ErrnoException).code : undefined,
         });
-        console.error('[claude-client] Full error object:', error);
+        console.error('[agent-client] Full error object:', error);
 
         // Classify the error using structured pattern matching
         const classified = classifyError({
@@ -948,7 +948,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
         if (sessionId) {
           try {
             updateSdkSessionId(sessionId, '');
-            console.warn('[claude-client] Cleared stale sdk_session_id for session', sessionId);
+            console.warn('[agent-client] Cleared stale sdk_session_id for session', sessionId);
           } catch {
             // best effort
           }

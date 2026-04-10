@@ -16,7 +16,7 @@ const MEMORY_DAILY_DIR = 'memory/daily';
 
 // Canonical filenames — lowercase preferred, uppercase fallback
 const FILE_MAP: Record<keyof AssistantWorkspaceFiles, string[]> = {
-  claude: ['claude.md', 'Claude.md', 'CLAUDE.md', 'AGENTS.md'],
+  rules: ['claude.md', 'Claude.md', 'CLAUDE.md', 'AGENTS.md'],
   soul: ['soul.md', 'Soul.md', 'SOUL.md'],
   user: ['user.md', 'User.md', 'USER.md', 'PROFILE.md'],
   memory: ['memory.md', 'Memory.md', 'MEMORY.md'],
@@ -24,7 +24,7 @@ const FILE_MAP: Record<keyof AssistantWorkspaceFiles, string[]> = {
 
 // Templates for initialization
 const FILE_TEMPLATES: Record<keyof AssistantWorkspaceFiles, string> = {
-  claude: '# Rules\n\n<!-- Assistant execution rules go here -->\n',
+  rules: '# Rules\n\n<!-- Assistant execution rules go here -->\n',
   soul: '# Soul\n\n<!-- Assistant personality and style go here -->\n',
   user: '# User Profile\n\n<!-- User preferences and information go here -->\n',
   memory: '# Memory\n\n<!-- Long-term facts and notes go here -->\n',
@@ -431,9 +431,9 @@ interface PromptSection {
 export function assembleWorkspacePrompt(files: AssistantWorkspaceFilesV2, retrievalResults?: SearchResult[]): string {
   const sections: PromptSection[] = [];
 
-  // Priority 1: Identity (claude + soul + user) — never drop claude
-  if (files.claude) {
-    sections.push({ tag: 'claude', content: files.claude, priority: 1, maxSize: PER_FILE_LIMIT });
+  // Priority 1: Identity (rules + soul + user) — never drop rules
+  if (files.rules) {
+    sections.push({ tag: 'rules', content: files.rules, priority: 1, maxSize: PER_FILE_LIMIT });
   }
   if (files.soul) {
     sections.push({ tag: 'soul', content: files.soul, priority: 1, maxSize: PER_FILE_LIMIT });

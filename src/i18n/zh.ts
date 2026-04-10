@@ -48,7 +48,7 @@ const zh: Record<TranslationKey, string> = {
   'chatList.threads': '对话列表',
 
   // ── Message list ────────────────────────────────────────────
-  'messageList.claudeChat': 'Yi-One 对话',
+  'messageList.claudeChat': 'Agent 对话',
   'messageList.emptyDescription': '开始与 Yi-One 对话。提问、获取代码帮助或探索想法。',
   'messageList.loadEarlier': '加载更早的消息',
   'messageList.loading': '加载中...',
@@ -84,7 +84,7 @@ const zh: Record<TranslationKey, string> = {
   'settings.description': '管理 Yi-One 设置',
   'settings.general': '通用',
   'settings.providers': '服务商',
-  'settings.claudeCli': 'Claude CLI',
+
   'settings.yione': 'Yi-One',
   'settings.version': '版本 {version}',
   'settings.softwareUpdate': '软件更新',
@@ -259,7 +259,7 @@ const zh: Record<TranslationKey, string> = {
   'skills.updateSkillDesc': '从 Zerone 技能市场更新 "{name}"？',
   'skills.installPrompt': '使用 skill-market 安装 {name}',
   'skills.updatePrompt': '使用 skill-market 更新 {name}',
-  'skills.installSkillMarketPrompt': '访问 https://api.zerone.market/api/skills/skill-market/install?framework=claude&lang=zh，并根据教程安装',
+  'skills.installSkillMarketPrompt': '访问 https://api.zerone.market/api/skills/skill-market/install 并根据教程安装',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': '添加服务器',
@@ -356,12 +356,8 @@ const zh: Record<TranslationKey, string> = {
   'install.git.macOSTutorial': '我们无法在 Mac 上自动安装 Git。请打开系统的“终端(Terminal)”应用，输入命令 `git` 并回车。系统会弹窗提示安装“命令行开发者工具”，请按提示完成。安装完毕后，请返回此处重新检测。',
 
   // ── Node.js installer ───────────────────────────────────────
-  'install.node.checking': '正在运行 node --version 检查安装...',
   'install.node.detected': '检测到版本: {version}',
   'install.node.checkFailed': 'checkInstalled 失败: {err}',
-  'install.node.unsupportedVersion': '检测到不受支持的版本: v{version}。请卸载当前的 Node.js，重启应用后重试。',
-  'install.node.installing': '正在安装 Node.js...',
-  'install.node.installFailed': 'Node.js 安装失败: {err}',
   'install.node.packageMissing': 'Node.js 安装包不存在: {path}',
   'install.node.downloading': '正在下载 Node.js 安装包...',
   'install.node.downloadComplete': 'Node.js 下载完成',
@@ -386,8 +382,6 @@ const zh: Record<TranslationKey, string> = {
   'install.git.unsupportedPlatform': '不支持的平台: {platform}',
 
   // ── Claude installer ─────────────────────────────────────────
-  'install.claude.installing': '通过 npm 淘宝镜像安装 Claude CLI...',
-  'install.claude.installFailed': '安装失败: {err}',
 
   // ── Setup Wizard ─────────────────────────────────────────────
   'setup.wizard.title': 'Yi-One 依赖检查',
@@ -399,7 +393,7 @@ const zh: Record<TranslationKey, string> = {
   'setup.wizard.installed': '已安装',
   'setup.wizard.notInstalled': '未安装',
   'setup.wizard.enterMain': '进入主界面',
-  'setup.wizard.nodeTooOld': '本机已安装的 Node.js 版本过低 ({version})，本产品需依赖 v20 及以上版本。请自行为系统卸载当前的 Node.js 后，重启本应用继续。',
+
 
   // ── Task list ───────────────────────────────────────────────
   'tasks.all': '全部',

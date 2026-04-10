@@ -263,77 +263,7 @@ export function discoverMarketplacePlugins(): DiscoveredPlugin[] {
   if (isCacheValid()) return cachedPlugins!;
 
   const plugins: DiscoveredPlugin[] = [];
-  const claudeDir = path.join(os.homedir(), '.claude', 'plugins');
 
-  // Scan marketplaces: ~/.claude/plugins/marketplaces/{mkt}/plugins/*/
-  const marketplacesDir = path.join(claudeDir, 'marketplaces');
-  if (fs.existsSync(marketplacesDir)) {
-    try {
-      const marketplaces = fs.readdirSync(marketplacesDir);
-      for (const mkt of marketplaces) {
-        const pluginsDir = path.join(marketplacesDir, mkt, 'plugins');
-        if (!fs.existsSync(pluginsDir)) continue;
-
-        try {
-          const pluginNames = fs.readdirSync(pluginsDir);
-          for (const pluginName of pluginNames) {
-            const pluginDir = path.join(pluginsDir, pluginName);
-            if (!fs.statSync(pluginDir).isDirectory()) continue;
-
-            const manifest = readManifest(pluginDir);
-            const name = manifest?.name || pluginName;
-            const description = manifest?.description || `Plugin: ${name}`;
-
-            plugins.push({
-              name,
-              description,
-              author: manifest?.author,
-              path: path.resolve(pluginDir),
-              marketplace: mkt,
-              location: 'plugins',
-              hasCommands: fs.existsSync(path.join(pluginDir, 'commands')),
-              hasSkills: fs.existsSync(path.join(pluginDir, 'skills')),
-              hasAgents: fs.existsSync(path.join(pluginDir, 'agents')),
-            });
-          }
-        } catch {
-          // ignore per-marketplace errors
-        }
-      }
-    } catch {
-      // ignore
-    }
-  }
-
-  // Scan external_plugins: ~/.claude/plugins/external_plugins/*/
-  const externalDir = path.join(claudeDir, 'external_plugins');
-  if (fs.existsSync(externalDir)) {
-    try {
-      const externalNames = fs.readdirSync(externalDir);
-      for (const pluginName of externalNames) {
-        const pluginDir = path.join(externalDir, pluginName);
-        if (!fs.statSync(pluginDir).isDirectory()) continue;
-
-        const manifest = readManifest(pluginDir);
-        const name = manifest?.name || pluginName;
-        const description = manifest?.description || `Plugin: ${name}`;
-
-        plugins.push({
-          name,
-          description,
-          author: manifest?.author,
-          path: path.resolve(pluginDir),
-          marketplace: 'external',
-          location: 'external_plugins',
-          hasCommands: fs.existsSync(path.join(pluginDir, 'commands')),
-          hasSkills: fs.existsSync(path.join(pluginDir, 'skills')),
-          hasAgents: fs.existsSync(path.join(pluginDir, 'agents')),
-        });
-      }
-    } catch {
-      // ignore
-    }
-  }
 
   cachedPlugins = plugins;
   cacheTimestamp = Date.now();

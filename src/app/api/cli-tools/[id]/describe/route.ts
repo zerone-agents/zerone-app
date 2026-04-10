@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { CLI_TOOLS_CATALOG, EXTRA_WELL_KNOWN_BINS } from '@/lib/cli-tools-catalog';
-import { generateTextViaSdk } from '@/lib/claude-client';
+import { generateTextViaSdk } from '@/lib/agent-client';
 
 /**
  * Try to extract a JSON object from text that may be wrapped in markdown code blocks

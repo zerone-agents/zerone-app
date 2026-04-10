@@ -32,7 +32,7 @@ export function useSlashCommands(opts: {
   setTriggerPos: (pos: number | null) => void;
   closePopover: () => void;
   onCommand?: (command: string) => void;
-  setBadge: (badge: { command: string; label: string; description: string; kind: SkillKind; installedSource?: "agents" | "claude" } | null) => void;
+  setBadge: (badge: { command: string; label: string; description: string; kind: SkillKind; installedSource?: "agents" } | null) => void;
 }): UseSlashCommandsReturn {
   const {
     sessionId,
@@ -102,7 +102,7 @@ export function useSlashCommands(opts: {
             if (s.source === 'plugin' && s.loaded === false) return false;
             return true;
           })
-          .map((s: { name: string; description: string; source?: "global" | "project" | "plugin" | "installed" | "sdk"; kind?: SkillKind; installedSource?: "agents" | "claude" }) => ({
+          .map((s: { name: string; description: string; source?: "global" | "project" | "plugin" | "installed" | "sdk"; kind?: SkillKind; installedSource?: "agents" }) => ({
             label: s.name,
             value: `/${s.name}`,
             description: s.description || "",

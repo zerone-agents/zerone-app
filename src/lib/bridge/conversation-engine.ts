@@ -1,7 +1,7 @@
 /**
  * Conversation Engine — processes inbound IM messages through Claude.
  *
- * Takes a ChannelBinding + inbound message, calls streamClaude(),
+ * Takes a ChannelBinding + inbound message, calls streamChat(),
  * consumes the SSE stream server-side, saves messages to DB,
  * and returns the response text for delivery.
  */
@@ -11,7 +11,7 @@ import path from 'path';
 import os from 'os';
 import type { ChannelBinding } from './types';
 import type { SSEEvent, TokenUsage, MessageContentBlock, FileAttachment, MCPServerConfig } from '@/types';
-import { streamClaude } from '../claude-client';
+import { streamChat } from '../agent-client';
 import {
   addMessage,
   getMessages,
@@ -269,7 +269,7 @@ export async function processMessage(
       console.log(`[conversation-engine] CWD changed from "${originalCwd}" to "${effectiveCwd}", clearing sdkSessionId`);
     }
 
-    const stream = streamClaude({
+    const stream = streamChat({
       prompt: text,
       sessionId,
       sdkSessionId: effectiveSdkSessionId,

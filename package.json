@@ -11,7 +11,7 @@
     "name": "zerone",
     "email": "tohhiyin@gmail.com"
   },
-  "description": "A native desktop GUI client for Claude Code",
+  "description": "A native desktop AI agent client built on open-agent-sdk",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "next dev",

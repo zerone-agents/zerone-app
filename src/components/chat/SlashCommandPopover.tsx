@@ -121,7 +121,7 @@ export function SlashCommandPopover({
       )}
       {!item.builtIn && item.installedSource && (
         <span className="text-xs text-muted-foreground shrink-0 ml-auto">
-          {item.installedSource === 'claude' ? 'Personal' : 'Agents'}
+          {'Agents'}
         </span>
       )}
     </CommandListItem>
