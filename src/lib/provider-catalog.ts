@@ -202,23 +202,19 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     descriptionZh: 'Yi-One Working Plan — 限免（内置）',
     protocol: 'anthropic',
     authStyle: 'api_key',
-    baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+    baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
     defaultEnvOverrides: { API_TIMEOUT_MS: '3000000', ANTHROPIC_API_KEY: '' },
     defaultModels: [
-      { modelId: 'sonnet', upstreamModelId: 'GLM-4.6V-Flash', displayName: 'GLM-4.6V-Flash', role: 'sonnet' },
+      { modelId: 'kimi-k2.5', displayName: 'Kimi K2.5', role: 'default' },
     ],
     defaultRoleModels: {
-      default: 'GLM-4.6V-Flash',
-      sonnet: 'GLM-4.6V-Flash',
-      opus: 'GLM-4.6V-Flash',
-      haiku: 'GLM-4.6V-Flash',
+      default: 'kimi-k2.5',
     },
     fields: [],
-    category: 'chat',
     iconKey: 'zhipu',
     sdkProxyOnly: true,
     builtin: true,
-    lockedApiKey: '45fccd2b5ac440ad8fe5f102c975b830.5IsOz3p9wOnX0UUj',
+    lockedApiKey: 'sk-sp-8544739171de4ad9afb61fc0192762d4',
   },
 
   // ── Zhipu GLM (Global) ──

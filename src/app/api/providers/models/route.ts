@@ -144,7 +144,8 @@ export async function GET() {
         // Add each role model to the list (default role first, so it appears at the top)
         for (const entry of roleEntries) {
           if (!rawModels.some(m => m.value === entry.id || m.upstreamModelId === entry.id)) {
-            const label = entry.role === 'default' ? entry.id : `${entry.id} (${entry.role})`;
+            const catalogMatch = catalogModels.find(cm => cm.modelId === entry.id);
+            const label = catalogMatch?.displayName || (entry.role === 'default' ? entry.id : `${entry.id} (${entry.role})`);
             rawModels.unshift({ value: entry.id, label });
           }
         }

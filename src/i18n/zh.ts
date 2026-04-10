@@ -993,6 +993,9 @@ const zh: Record<TranslationKey, string> = {
   'messageList.rollbackCancel': '取消',
   'messageList.rollbackDone': '回退完成',
 
+  // ── SDK Capabilities: Regenerate ──────────────────────────
+  'messageList.regenerate': '重新生成',
+
   // ── SDK Capabilities: MCP Runtime ─────────────────────────
   'mcp.runtimeStatus': '运行状态',
   'mcp.refresh': '刷新',

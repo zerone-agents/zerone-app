@@ -63,6 +63,7 @@ interface MessageListProps {
   onLoadMore?: () => void;
   sessionId?: string;
   onRollback: (keepUpToRowid: number) => void;
+  onRegenerate?: () => void;
 }
 
 export function MessageList({
@@ -79,6 +80,7 @@ export function MessageList({
   onLoadMore,
   sessionId,
   onRollback,
+  onRegenerate,
 }: MessageListProps) {
   const { t } = useTranslation();
   const anchorIdRef = useRef<string | null>(null);
@@ -131,16 +133,21 @@ export function MessageList({
             </Button>
           </div>
         )}
-        {messages.map((message) => (
-          <div key={message.id} id={`msg-${message.id}`} className="group">
-            <MessageItem
-              message={message}
-              sessionId={sessionId}
-              onRollback={onRollback}
-              canRollback={message.role === 'user' && !!message._rowid && !isStreaming}
-            />
-          </div>
-        ))}
+        {messages.map((message, index) => {
+          const isLast = index === messages.length - 1;
+          return (
+            <div key={message.id} id={`msg-${message.id}`} className="group">
+              <MessageItem
+                message={message}
+                sessionId={sessionId}
+                onRollback={onRollback}
+                canRollback={message.role === 'user' && !!message._rowid && !isStreaming}
+                onRegenerate={onRegenerate}
+                canRegenerate={isLast && message.role === 'assistant' && !!message._rowid && !isStreaming}
+              />
+            </div>
+          );
+        })}
 
         {isStreaming && (
           <StreamingMessage
