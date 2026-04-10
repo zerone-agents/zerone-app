@@ -61,18 +61,15 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
   const router = useRouter();
   const { t } = useTranslation();
 
-  // Collapsed state with localStorage persistence
-  const [collapsed, setCollapsed] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem(SIDEBAR_KEY) === "true";
-  });
+  // Collapsed state — expand if current route has sub-items, otherwise collapsed
+  const [collapsed, setCollapsed] = useState(() => !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")));
   const toggleCollapsed = useCallback(() => {
     setCollapsed((prev) => {
       const next = !prev;
       localStorage.setItem(SIDEBAR_KEY, String(next));
       return next;
     });
-  }, []);
+  });
 
   const [toolsExpanded, setToolsExpanded] = useState(
     toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")),
@@ -111,7 +108,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
       <div
         className={cn(
           "flex items-center border-b border-sidebar-border",
-          collapsed ? "justify-center px-0 py-4" : "gap-2.5 px-4 pt-14 pb-4",
+          collapsed ? "justify-center px-0 pt-14 pb-4" : "gap-2.5 px-4 pt-14 pb-4",
         )}
       >
         {/* lint-allow-raw-color: static brand logo */}
@@ -143,7 +140,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
               className={cn(
                 "flex w-full cursor-pointer items-center rounded-md transition-colors",
                 collapsed
-                  ? "flex-col justify-center gap-1 px-0 py-3"
+                  ? "justify-center px-0 py-3"
                   : "gap-3 px-3 py-3",
                 isActive
                   ? "bg-primary/10 text-primary font-medium"
@@ -159,7 +156,9 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
                 } else if (item.href === "/agents") {
                   router.push("/agents");
                 } else if (collapsed) {
-                  // When collapsed, navigate to first sub-item instead of toggling
+                  // When collapsed, expand sidebar and navigate to first sub-item
+                  setCollapsed(false);
+                  setToolsExpanded(true);
                   router.push("/skills");
                 } else {
                   setToolsExpanded((prev) => !prev);
