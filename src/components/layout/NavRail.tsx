@@ -69,7 +69,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
       localStorage.setItem(SIDEBAR_KEY, String(next));
       return next;
     });
-  });
+  }, []);
 
   const [toolsExpanded, setToolsExpanded] = useState(
     toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")),
@@ -100,7 +100,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
   return (
     <aside
       className={cn(
-        "flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
+        "flex shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
         collapsed ? "w-[68px]" : "w-[200px]",
       )}
     >
