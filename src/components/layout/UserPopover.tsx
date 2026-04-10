@@ -15,7 +15,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { useUserInfo } from "@/hooks/useUserInfo";
 import type { TranslationKey } from "@/i18n";
 
-export function UserPopover({ collapsed }: { collapsed: boolean }) {
+export function UserPopover({ collapsed, textVisible }: { collapsed: boolean; textVisible: boolean }) {
   const { t } = useTranslation();
   const { userInfo, refresh } = useUserInfo();
   const [copied, setCopied] = useState(false);
@@ -42,10 +42,8 @@ export function UserPopover({ collapsed }: { collapsed: boolean }) {
     <button
       type="button"
       className={cn(
-        "flex w-full cursor-pointer items-center text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground",
-        collapsed
-          ? "justify-center rounded-md px-0 py-3"
-          : "gap-3 rounded-md px-3 py-3 text-sm",
+        "flex w-full cursor-pointer items-center rounded-md py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground",
+        collapsed ? "justify-center" : "gap-3 px-3",
       )}
       onClick={() => {
         if (userInfo) {
@@ -60,12 +58,12 @@ export function UserPopover({ collapsed }: { collapsed: boolean }) {
         <img
           src={userInfo.avatar}
           alt={userInfo.display_name || userInfo.username}
-          className={cn("shrink-0 rounded-full object-cover", collapsed ? "h-6 w-6" : "h-5 w-5")}
+          className="shrink-0 h-5 w-5 rounded-full object-cover"
         />
       ) : (
         <UserIcon size={20} className="shrink-0" />
       )}
-      {!collapsed && (
+      {textVisible && (
         <span className="flex-1 truncate text-left">
           {userInfo?.display_name || userInfo?.username || t("auth.login")}
         </span>

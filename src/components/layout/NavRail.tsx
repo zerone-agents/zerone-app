@@ -125,7 +125,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
         <img
           src="/yi-one.png"
           alt="Yi-One"
-          className={cn("shrink-0", collapsed ? "h-6 w-6" : "h-7 w-7")}
+          className="shrink-0 h-7 w-7"
         />
         {textVisible && (
           <span className="text-base font-semibold text-sidebar-foreground">
@@ -148,10 +148,8 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
             <button
               type="button"
               className={cn(
-                "flex w-full cursor-pointer items-center rounded-md transition-colors",
-                collapsed
-                  ? "justify-center px-3 py-3"
-                  : "gap-3 px-3 py-3",
+                "flex w-full cursor-pointer items-center rounded-md py-3 transition-colors",
+                collapsed ? "justify-center" : "gap-3 px-3",
                 isActive
                   ? "bg-primary/10 text-primary font-medium"
                   : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -252,7 +250,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
             <TooltipTrigger asChild>
               <button
                 type="button"
-                className="flex w-full cursor-pointer items-center justify-center rounded-md px-0 py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                className="flex w-full cursor-pointer items-center justify-center rounded-md py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
                 onClick={toggleCollapsed}
               >
                 <CaretRight size={20} weight="regular" />
@@ -265,7 +263,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
         ) : (
           <button
             type="button"
-            className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+            className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-3 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
             onClick={toggleCollapsed}
           >
             <CaretLeft size={20} weight="regular" />
@@ -274,7 +272,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
         )}
 
         {/* Avatar */}
-        <UserPopover collapsed={collapsed} />
+        <UserPopover collapsed={collapsed} textVisible={textVisible} />
 
         {/* Settings */}
         {collapsed ? (
@@ -283,7 +281,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
               <Link
                 href="/settings"
                 className={cn(
-                  "flex w-full items-center justify-center rounded-md px-0 py-3 transition-colors",
+                  "flex w-full items-center justify-center rounded-md py-3 transition-colors",
                   isSettingsActive
                     ? "bg-primary/10 text-primary"
                     : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
