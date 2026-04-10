@@ -293,7 +293,6 @@ export interface UpdateProviderRequest {
 /** Provider options stored in options_json (per-provider) or settings (global) */
 export interface ProviderOptions {
   thinking_mode?: 'adaptive' | 'enabled' | 'disabled';
-  context_1m?: boolean;
   /** Global default model ID — used for new sessions */
   default_model?: string;
   /** Global default model's provider ID — which provider the default model belongs to */
@@ -967,8 +966,6 @@ export interface ClaudeStreamOptions {
   enableFileCheckpointing?: boolean;
   /** When true, this is an auto-trigger turn (invisible to user) — skip rewind point emission */
   autoTrigger?: boolean;
-  /** Enable 1M context window (beta header: context-1m-2025-08-07) */
-  context1m?: boolean;
   /** Enable generative UI widget guidelines MCP server (default: true) */
   generativeUI?: boolean;
   /** DB message ID of the current user message — used to persist SDK checkpoint UUID for rollback */

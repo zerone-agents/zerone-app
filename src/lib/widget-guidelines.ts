@@ -9,8 +9,18 @@
  * on demand via the `yione_load_widget_guidelines` in-process MCP tool.
  */
 
-import { createSdkMcpServer, tool } from '@codeany/open-agent-sdk';
 import { z } from 'zod';
+
+// Lazy-load SDK to avoid ESM/CJS compatibility issues during testing
+type SdkModule = typeof import('@codeany/open-agent-sdk');
+let sdk: SdkModule | null = null;
+
+async function loadSdk(): Promise<SdkModule> {
+  if (!sdk) {
+    sdk = await import('@codeany/open-agent-sdk');
+  }
+  return sdk;
+}
 
 // ── System prompt (always injected — minimal version) ───────────────────────
 
@@ -245,7 +255,8 @@ export function getGuidelines(moduleNames: string[]): string {
  * design specs for the requested module(s), saving ~75% system prompt tokens
  * on conversations that don't involve widgets.
  */
-export function createWidgetMcpServer() {
+export async function createWidgetMcpServer() {
+  const { createSdkMcpServer, tool } = await loadSdk();
   return createSdkMcpServer({
     name: 'yione-widget-guidelines',
     version: '1.0.0',

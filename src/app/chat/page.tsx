@@ -127,9 +127,8 @@ export default function NewChatPage() {
   const abortControllerRef = useRef<AbortController | null>(null);
   // Effort level — lifted here so the first message includes it
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
-  // Provider options (thinking mode + 1M context)
+  // Provider options (thinking mode)
   const [thinkingMode, setThinkingMode] = useState<string>('adaptive');
-  const [context1m, setContext1m] = useState(false);
 
   // Fetch provider-specific options (with abort to prevent stale responses on fast switch)
   useEffect(() => {
@@ -144,7 +143,6 @@ export default function NewChatPage() {
       .then(data => {
         if (!controller.signal.aborted) {
           setThinkingMode(data?.options?.thinking_mode || 'adaptive');
-          setContext1m(!!data?.options?.context_1m);
         }
       })
       .catch(() => {});
@@ -434,7 +432,6 @@ export default function NewChatPage() {
             ...(files && files.length > 0 ? { files } : {}),
             ...(selectedEffort ? { effort: selectedEffort } : {}),
             ...(thinkingConfig ? { thinking: thinkingConfig } : {}),
-            ...(context1m ? { context_1m: true } : {}),
             ...(displayOverride ? { displayOverride } : {}),
           }),
           signal: controller.signal,
@@ -644,7 +641,7 @@ export default function NewChatPage() {
         reasoningAccumulated = '';
       }
     },
-    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedEffort, thinkingMode, context1m, setPendingApprovalSessionId, t, hasProvider, modelReady]
+    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedEffort, thinkingMode, setPendingApprovalSessionId, t, hasProvider, modelReady]
   );
 
   const handleCommand = useCallback((command: string) => {

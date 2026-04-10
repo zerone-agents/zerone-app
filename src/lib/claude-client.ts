@@ -18,7 +18,7 @@ import { registerConversation, unregisterConversation, wasSessionInterrupted, cl
 import { setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId, createPermissionRequest } from './db';
 import { resolveForClaudeCode } from './provider-resolver';
-import { findGitBash, getExpandedPath } from './platform';
+import { findGitBash } from './platform';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
 import { resolveWorkingDirectory } from './working-directory';
@@ -283,7 +283,6 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
     agents,
     agent,
     enableFileCheckpointing,
-    context1m,
     generativeUI,
   } = options;
 
@@ -341,7 +340,6 @@ export function streamClaude(options: ClaudeStreamOptions): ReadableStream<strin
           throw new Error('No API credentials configured. Please set up a provider in settings.');
         }
 
-
         // Check if dangerously_skip_permissions is enabled globally or per-session
         const globalSkip = getSetting('dangerously_skip_permissions') === 'true';
         const skipPermissions = globalSkip || !!sessionBypassPermissions;
@@ -378,6 +376,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
             preset: 'default',
             append: systemPrompt,
           };
+          console.log('[claude-client] Final system prompt (append):', systemPrompt);
         }
 
         // MCP servers: only pass explicitly provided config (e.g. from Yi-One UI).
@@ -407,7 +406,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
 
           if (needsWidgetSpecs) {
             const { createWidgetMcpServer } = await import('@/lib/widget-guidelines');
-            const widgetServer = createWidgetMcpServer();
+            const widgetServer = await createWidgetMcpServer();
             agentOptions.mcpServers = {
               ...(agentOptions.mcpServers || {}),
               'yione-widget': widgetServer,
@@ -437,13 +436,6 @@ apiKey: resolved.provider?.api_key ?? undefined,
         if (enableFileCheckpointing) {
           agentOptions.enableFileCheckpointing = true;
         }
-        if (context1m) {
-          agentOptions.betas = [
-            ...(agentOptions.betas || []),
-            'context-1m-2025-08-07',
-          ];
-        }
-
         // Plugins: loaded by the SDK itself via enabledPlugins in ~/.claude/settings.json.
         // Yi-One does NOT explicitly inject plugins — the SDK reads settingSources
         // ['user', 'project', 'local'] and resolves enabledPlugins on its own,
@@ -649,7 +641,11 @@ apiKey: resolved.provider?.api_key ?? undefined,
         let messageCount = 0;
         for await (const message of conversation) {
           messageCount++;
-          console.log(`[claude-client] Message #${messageCount} type:`, (message as { type: string }).type);
+          const msg = message as any;
+          console.log(`[claude-client] Message #${messageCount} type:`, msg.type);
+          if (msg.type === 'system') {
+            console.log(`[claude-client] Message #${messageCount} system content:`, JSON.stringify(msg, null, 2));
+          }
 
           if (abortController?.signal.aborted) {
             break;
@@ -923,7 +919,6 @@ apiKey: resolved.provider?.api_key ?? undefined,
           baseUrl: resolved.provider?.base_url ?? undefined,
           hasImages: files && files.some(f => isImageFile(f.type)),
           thinkingEnabled: !!thinking,
-          context1mEnabled: !!context1m,
           effortSet: !!effort,
         });
 

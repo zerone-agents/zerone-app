@@ -101,12 +101,12 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     lockedApiKey: 'sk-sp-8544739171de4ad9afb61fc0192762d4',
   },
 
-  // ── Anthropic Third-party (generic) ──
+  // ── Anthropic Compatible (generic) ──
   {
     key: 'anthropic-thirdparty',
-    name: 'Anthropic Third-party API',
+    name: 'Anthropic Compatible API',
     description: 'Anthropic-compatible API — provide URL and Key',
-    descriptionZh: 'Anthropic 兼容第三方 API — 填写地址和密钥',
+    descriptionZh: 'Anthropic 兼容 API — 填写地址和密钥',
     protocol: 'anthropic',
     authStyle: 'api_key',
     baseUrl: '',

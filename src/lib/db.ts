@@ -4,24 +4,68 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import type { ChatSession, Message, SettingsMap, TaskItem, TaskStatus, ApiProvider, CreateProviderRequest, UpdateProviderRequest, MediaJob, MediaJobStatus, MediaJobItem, MediaJobItemStatus, MediaContextEvent, BatchConfig } from '@/types';
+
+/**
+ * Slugify a string for use in IDs.
+ */
+function slugify(text: string): string {
+  return text
+    .toString()
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, '-')     // Replace spaces with -
+    .replace(/[^\w-]+/g, '')  // Remove all non-word chars
+    .replace(/--+/g, '-');    // Replace multiple - with single -
+}
+
+/**
+ * Generate a readable provider ID.
+ */
+function generateProviderId(data: CreateProviderRequest): string {
+  // 1. Builtin providers use their preset_key directly
+  if (data.is_builtin && data.preset_key) {
+    return data.preset_key;
+  }
+
+  // 2. Custom providers from preset use preset_key + suffix
+  if (data.preset_key) {
+    const suffix = crypto.randomBytes(2).toString('hex');
+    return `${data.preset_key}-${suffix}`;
+  }
+
+  // 3. Raw custom providers use slugified name + suffix
+  const base = slugify(data.name || 'custom');
+  const suffix = crypto.randomBytes(2).toString('hex');
+  return `${base}-${suffix}`;
+}
+
 import type { ChannelType, ChannelBinding } from './bridge/types';
 import { getLocalDateString, localDayStartAsUTC } from './utils';
 import { VENDOR_PRESETS } from './provider-catalog';
 
-const dataDir = process.env.CLAUDE_GUI_DATA_DIR || path.join(os.homedir(), '.yione');
-const DB_PATH = path.join(dataDir, 'yione.db');
+function getDbPath(): string {
+  const dataDir = process.env.CLAUDE_GUI_DATA_DIR || path.join(os.homedir(), '.yione');
+  return path.join(dataDir, 'yione.db');
+}
 
 let db: Database.Database | null = null;
+let dbPath: string | null = null;
 
 export function getDb(): Database.Database {
+  const currentPath = getDbPath();
+  // If path changed or db not initialized, close existing and reopen
+  if (db && dbPath !== currentPath) {
+    closeDb();
+  }
   if (!db) {
-    const dir = path.dirname(DB_PATH);
+    dbPath = currentPath;
+    const dir = path.dirname(dbPath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
 
     // Migrate from old locations if the new DB doesn't exist yet
-    if (!fs.existsSync(DB_PATH)) {
+    if (!fs.existsSync(dbPath)) {
       const home = os.homedir();
       const oldPaths = [
         // Old Electron userData paths (app.getPath('userData'))
@@ -37,10 +81,10 @@ export function getDb(): Database.Database {
       for (const oldPath of oldPaths) {
         if (fs.existsSync(oldPath)) {
           try {
-            fs.copyFileSync(oldPath, DB_PATH);
+            fs.copyFileSync(oldPath, dbPath);
             // Also copy WAL/SHM if they exist
-            if (fs.existsSync(oldPath + '-wal')) fs.copyFileSync(oldPath + '-wal', DB_PATH + '-wal');
-            if (fs.existsSync(oldPath + '-shm')) fs.copyFileSync(oldPath + '-shm', DB_PATH + '-shm');
+            if (fs.existsSync(oldPath + '-wal')) fs.copyFileSync(oldPath + '-wal', dbPath + '-wal');
+            if (fs.existsSync(oldPath + '-shm')) fs.copyFileSync(oldPath + '-shm', dbPath + '-shm');
             console.log(`[db] Migrated database from ${oldPath}`);
             break;
           } catch (err) {
@@ -50,7 +94,7 @@ export function getDb(): Database.Database {
       }
     }
 
-    db = new Database(DB_PATH);
+    db = new Database(dbPath);
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
     initDb(db);
@@ -713,6 +757,15 @@ function migrateDb(db: Database.Database): void {
     WHERE status = 'pending'
   `);
 
+  // ── v8: Add preset_key column BEFORE using it in migrations below ──
+  {
+    const cols = db.prepare("PRAGMA table_info(api_providers)").all() as { name: string }[];
+    const colNames = cols.map(c => c.name);
+    if (!colNames.includes('preset_key')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN preset_key TEXT");
+    }
+  }
+
   // Migrate existing settings to a default provider if api_providers is empty
   const providerCount = db.prepare('SELECT COUNT(*) as count FROM api_providers').get() as { count: number };
   if (providerCount.count === 0) {
@@ -721,7 +774,6 @@ function migrateDb(db: Database.Database): void {
     if (tokenRow?.value || baseUrlRow?.value) {
       const id = crypto.randomBytes(16).toString('hex');
       const now = new Date().toISOString().replace('T', ' ').split('.')[0];
-      // Custom provider from legacy settings — store full config
       db.prepare(
         'INSERT INTO api_providers (id, name, protocol, base_url, api_key, preset_key, sort_order, headers_json, env_overrides_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       ).run(id, 'Default', 'anthropic', baseUrlRow?.value || '', tokenRow?.value || '', null, 0, '{}', '', '{}', '{}', 0, 'Migrated from settings', now, now);
@@ -880,12 +932,34 @@ function migrateDb(db: Database.Database): void {
     }
   }
 
-  // ── v8: Add preset_key column ──
+  // ── v9: Humanize Provider IDs ──
   {
-    const cols = db.prepare("PRAGMA table_info(api_providers)").all() as { name: string }[];
-    const colNames = cols.map(c => c.name);
-    if (!colNames.includes('preset_key')) {
-      db.exec("ALTER TABLE api_providers ADD COLUMN preset_key TEXT");
+    const providers = db.prepare('SELECT id, name, preset_key, is_builtin FROM api_providers').all() as any[];
+    for (const p of providers) {
+      // Only humanize if it looks like a 32-char hex UUID
+      const isUuid = /^[0-9a-f]{32}$/.test(p.id);
+      if (!isUuid) continue;
+
+      const newId = generateProviderId({
+        name: p.name,
+        preset_key: p.preset_key,
+        is_builtin: p.is_builtin
+      });
+
+      // Avoid collision if newId already exists (unlikely with suffix)
+      const exists = db.prepare('SELECT 1 FROM api_providers WHERE id = ?').get(newId);
+      if (exists && newId !== p.id) continue;
+
+      db.transaction(() => {
+        // Update main table
+        db.prepare('UPDATE api_providers SET id = ? WHERE id = ?').run(newId, p.id);
+        // Update referencing tables
+        db.prepare('UPDATE chat_sessions SET provider_id = ? WHERE provider_id = ?').run(newId, p.id);
+        db.prepare('UPDATE provider_models SET provider_id = ? WHERE provider_id = ?').run(newId, p.id);
+        // Update settings
+        db.prepare("UPDATE settings SET value = ? WHERE key = 'global_default_model_provider' AND value = ?").run(newId, p.id);
+        db.prepare("UPDATE settings SET value = ? WHERE key = 'default_provider_id' AND value = ?").run(newId, p.id);
+      })();
     }
   }
 }
@@ -1298,7 +1372,7 @@ export function getProvider(id: string): ApiProvider | undefined {
 
 export function createProvider(data: CreateProviderRequest): ApiProvider {
   const db = getDb();
-  const id = crypto.randomBytes(16).toString('hex');
+  const id = generateProviderId(data);
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
 
   const maxRow = db.prepare('SELECT MAX(sort_order) as max_order FROM api_providers').get() as { max_order: number | null };
@@ -2531,6 +2605,7 @@ export function closeDb(): void {
       console.warn('[db] Error closing database:', err);
     }
     db = null;
+    dbPath = null;
   }
 }
 

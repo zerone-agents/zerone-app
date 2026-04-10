@@ -53,7 +53,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   const [currentProviderId, setCurrentProviderId] = useState(() => providerId || (typeof window !== 'undefined' ? localStorage.getItem('yione:last-provider-id') : null) || '');
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
   const [thinkingMode, setThinkingMode] = useState<string>('adaptive');
-  const [context1m, setContext1m] = useState(false);
 
   // Sync model/provider when session data loads
   useEffect(() => { if (modelName) setCurrentModel(modelName); }, [modelName]);
@@ -69,7 +68,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       .then(data => {
         if (!controller.signal.aborted) {
           setThinkingMode(data?.options?.thinking_mode || 'adaptive');
-          setContext1m(!!data?.options?.context_1m);
         }
       })
       .catch(() => {});
@@ -377,7 +375,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         pendingImageNotices: notices,
         effort: selectedEffort,
         thinking: buildThinkingConfig(),
-        context1m,
         displayOverride,
         onModeChanged: (sdkMode) => {
           const uiMode = sdkMode === 'plan' ? 'plan' : 'code';
@@ -392,7 +389,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         },
       });
     },
-    [sessionId, isStreaming, mode, currentModel, currentProviderId, selectedEffort, context1m, buildThinkingConfig, handleModeChange]
+    [sessionId, isStreaming, mode, currentModel, currentProviderId, selectedEffort, buildThinkingConfig, handleModeChange]
   );
 
   sendMessageRef.current = sendMessage;

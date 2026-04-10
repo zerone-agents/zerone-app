@@ -59,8 +59,6 @@ export interface ErrorContext {
   hasImages?: boolean;
   /** Whether thinking mode was enabled */
   thinkingEnabled?: boolean;
-  /** Whether 1M context was enabled */
-  context1mEnabled?: boolean;
   /** Whether effort was set */
   effortSet?: boolean;
 }
@@ -254,7 +252,6 @@ const ERROR_PATTERNS: ErrorPattern[] = [
       hints.push('Network connectivity issues');
       if (ctx.hasImages) hints.push('Provider may not support image/vision input');
       if (ctx.thinkingEnabled) hints.push('Thinking mode may not be supported');
-      if (ctx.context1mEnabled) hints.push('1M context may not be supported');
       return `Claude Code process exited with an error${providerHint(ctx)}. Common causes:\n• ${hints.join('\n• ')}`;
     },
     actionHint: () => 'Check your API key and provider settings. Run Provider Doctor in Settings for detailed diagnostics.',

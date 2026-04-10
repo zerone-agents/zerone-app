@@ -17,10 +17,15 @@ import {
 } from './provider-catalog';
 import {
   getProvider,
+  getProviders as getAllProviders,
+  ensureProviderExists,
+} from './provider-service';
+import {
   getDefaultProviderId,
   getSetting,
   getModelsForProvider,
 } from './db';
+
 
 // ── Resolution result ───────────────────────────────────────────
 
@@ -60,6 +65,8 @@ export interface ResolveOptions {
   sessionModel?: string;
   /** Use case — affects which role model to pick */
   useCase?: 'default' | 'reasoning' | 'small';
+  /** If true, returns undefined if no match found (no fallback to DB first) */
+  skipFallback?: boolean;
 }
 
 /**
@@ -69,8 +76,15 @@ export interface ResolveOptions {
  * 1. Explicit providerId in request
  * 2. Session's provider_id
  * 3. Global default_provider_id
+ * 4. First available provider in DB (fallback if no default/stored match)
  */
 export function resolveProvider(opts: ResolveOptions = {}): ResolvedProvider {
+  // Ensure we have at least one provider in the DB (e.g. if everything was deleted)
+  // Skip this side-effect if we're in read-only/no-fallback mode
+  if (!opts.skipFallback) {
+    ensureProviderExists();
+  }
+
   const effectiveProviderId = opts.providerId || opts.sessionProviderId || '';
 
   let provider: ApiProvider | undefined;
@@ -84,6 +98,13 @@ export function resolveProvider(opts: ResolveOptions = {}): ResolvedProvider {
   } else {
     const defaultId = getDefaultProviderId();
     if (defaultId) provider = getProvider(defaultId);
+  }
+
+  // Final fallback: if still no provider (e.g. invalid ID or no default set),
+  // just pick the first one from the DB so we have SOMETHING to work with.
+  if (!provider && !opts.skipFallback) {
+    const providers = getAllProviders();
+    provider = providers[0];
   }
 
   return buildResolution(provider, opts);

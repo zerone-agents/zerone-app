@@ -192,8 +192,6 @@ const en = {
   'provider.advancedOptions': 'Advanced Options',
   'provider.extraEnvVars': 'Extra Environment Variables',
   'provider.notes': 'Notes',
-  'provider.context1m': '1M Context Window',
-  'provider.context1mDesc': 'Enable 1M token context for Opus 4.6 and Sonnet 4.6 (beta, higher pricing above 200K)',
   'provider.notesPlaceholder': 'Optional notes about this provider...',
   'provider.saving': 'Saving...',
   'provider.update': 'Update',

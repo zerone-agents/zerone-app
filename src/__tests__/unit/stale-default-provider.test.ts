@@ -129,7 +129,7 @@ describe('Stale default_provider_id cleanup', () => {
       deleteProvider(id);
       // Now default_provider_id points to a non-existent provider
 
-      const resolved = resolveProvider({});
+      const resolved = resolveProvider({ skipFallback: true });
 
       // Resolver should NOT have auto-fixed the stale default
       // (that would cause side effects during Doctor diagnostics)
@@ -140,7 +140,7 @@ describe('Stale default_provider_id cleanup', () => {
       const staleId = '__test_nonexistent_id_12345';
       setDefaultProviderId(staleId);
 
-      resolveProvider({});
+      resolveProvider({ skipFallback: true });
 
       // The stale ID should still be there — resolver is read-only
       assert.equal(getDefaultProviderId(), staleId, 'resolver should not modify settings');

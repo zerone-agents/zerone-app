@@ -65,7 +65,7 @@ describe('Entry Point Consistency', () => {
     setSetting('default_provider_id', '');
     setSetting('global_default_model_provider', '');
     try {
-      const resolved = resolveProvider({});
+      const resolved = resolveProvider({ skipFallback: true });
       assert.equal(resolved.provider, undefined);
       assert.equal(resolved.hasCredentials, false);
     } finally {
@@ -120,7 +120,7 @@ describe('Entry Point Resolution Contract', () => {
     setSetting('default_provider_id', '');
     setSetting('global_default_model_provider', '');
     try {
-      const resolved = resolveProvider({});
+      const resolved = resolveProvider({ skipFallback: true });
       assert.equal(resolved.provider, undefined);
       assert.equal(resolved.hasCredentials, false);
     } finally {
@@ -185,7 +185,7 @@ describe('Global Default Model', () => {
       setSetting('global_default_model', '');
       setSetting('global_default_model_provider', '');
 
-      const resolved = resolveProvider({});
+      const resolved = resolveProvider({ skipFallback: true });
       assert.equal(resolved.model, undefined, 'should have no model when nothing is configured');
     } finally {
       teardown();
@@ -198,7 +198,7 @@ describe('Global Default Model', () => {
       setSetting('global_default_model', 'opus');
       setSetting('global_default_model_provider', '');
 
-      const resolved = resolveProvider({});
+      const resolved = resolveProvider({ skipFallback: true });
       // Without a provider, global default should not be applied (no provider to validate against)
       assert.equal(resolved.model, undefined);
     } finally {

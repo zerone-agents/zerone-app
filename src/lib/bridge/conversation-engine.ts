@@ -21,6 +21,8 @@ import {
   setSessionRuntimeStatus,
   updateSdkSessionId,
   updateSessionModel,
+  updateSessionProvider,
+  updateSessionProviderId,
   syncSdkTasks,
   getSession,
   getSetting,
@@ -205,6 +207,16 @@ export async function processMessage(
       sessionModel: session?.model || undefined,
     });
     const resolvedProvider = resolved.provider;
+
+    // Persist actually resolved provider info to session
+    const providerName = resolvedProvider?.name || '';
+    if (providerName && providerName !== (session?.provider_name || '')) {
+      updateSessionProvider(sessionId, providerName);
+    }
+    const actualProviderId = resolvedProvider?.id || '';
+    if (actualProviderId && actualProviderId !== (session?.provider_id || '')) {
+      updateSessionProviderId(sessionId, actualProviderId);
+    }
 
     // Use upstream model from unified resolver (same chain as chat route)
     const effectiveModel = resolved.model || binding.model || session?.model || getSetting('default_model') || undefined;

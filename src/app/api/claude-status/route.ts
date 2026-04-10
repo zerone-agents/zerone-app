@@ -2,26 +2,6 @@ import { NextResponse } from 'next/server';
 import { findClaudeBinary, getClaudeVersion, findAllClaudeBinaries, classifyClaudePath, isWindows, findGitBash } from '@/lib/platform';
 import type { ClaudeInstallInfo } from '@/lib/platform';
 
-/** Minimum CLI versions for optional features */
-const FEATURE_MIN_VERSIONS: Record<string, string> = {
-  thinking: '1.0.10',
-  context1m: '1.0.20',
-  effort: '1.0.15',
-};
-
-/** Compare two semver-like version strings. Returns true if a >= b */
-function versionGte(a: string, b: string): boolean {
-  const pa = a.split('.').map(Number);
-  const pb = b.split('.').map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const va = pa[i] || 0;
-    const vb = pb[i] || 0;
-    if (va > vb) return true;
-    if (va < vb) return false;
-  }
-  return true;
-}
-
 export async function GET() {
   try {
     const claudePath = findClaudeBinary();
@@ -33,7 +13,7 @@ export async function GET() {
     if (!claudePath) {
       const w: string[] = [];
       if (missingGit) w.push('Git Bash not found — some features may not work');
-      return NextResponse.json({ connected: false, version: null, binaryPath: null, installType: null, otherInstalls: [], missingGit, warnings: w, features: {} });
+      return NextResponse.json({ connected: false, version: null, binaryPath: null, installType: null, otherInstalls: [], missingGit, warnings: w });
     }
     const version = await getClaudeVersion(claudePath);
     const installType = classifyClaudePath(claudePath);
@@ -45,14 +25,6 @@ export async function GET() {
       otherInstalls = all.filter(i => i.path !== claudePath);
     } catch {
       // non-critical — don't fail the status check
-    }
-
-    // Detect supported features based on CLI version
-    const features: Record<string, boolean> = {};
-    if (version) {
-      for (const [feature, minVersion] of Object.entries(FEATURE_MIN_VERSIONS)) {
-        features[feature] = versionGte(version, minVersion);
-      }
     }
 
     // Build warnings array for non-blocking issues
@@ -74,9 +46,8 @@ export async function GET() {
       otherInstalls,
       missingGit,
       warnings,
-      features,
     });
   } catch {
-    return NextResponse.json({ connected: false, version: null, binaryPath: null, installType: null, otherInstalls: [], missingGit: false, warnings: [], features: {} });
+    return NextResponse.json({ connected: false, version: null, binaryPath: null, installType: null, otherInstalls: [], missingGit: false, warnings: [] });
   }
 }

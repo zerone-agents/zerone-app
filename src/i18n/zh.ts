@@ -188,8 +188,6 @@ const zh: Record<TranslationKey, string> = {
   'provider.modelName': '模型名称',
   'provider.advancedOptions': '高级选项',
   'provider.extraEnvVars': '额外环境变量',
-  'provider.context1m': '1M 上下文窗口',
-  'provider.context1mDesc': '为 Opus 4.6 和 Sonnet 4.6 启用 100 万 token 上下文（测试版，超过 200K 部分价格更高）',
   'provider.notes': '备注',
   'provider.notesPlaceholder': '关于此服务商的可选备注...',
   'provider.saving': '保存中...',

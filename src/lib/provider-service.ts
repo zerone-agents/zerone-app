@@ -318,21 +318,6 @@ function safeParseJson(json: string | undefined | null): Record<string, unknown>
   return {};
 }
 
-function safeParseJsonStringValues(json: string | undefined | null): Record<string, string> {
-  if (!json) return {};
-  try {
-    const parsed = JSON.parse(json);
-    if (typeof parsed === 'object' && parsed !== null) {
-      const result: Record<string, string> = {};
-      for (const [k, v] of Object.entries(parsed)) {
-        if (typeof v === 'string') result[k] = v;
-      }
-      return result;
-    }
-  } catch { /* ignore */ }
-  return {};
-}
-
 function safeParseJsonRoleModels(json: string | undefined | null): Record<string, string> {
   if (!json) return {};
   try {
@@ -355,4 +340,23 @@ function extractContextWindow(capabilitiesJson: string | undefined | null): numb
     if (caps && typeof caps.contextWindow === 'number') return caps.contextWindow;
   } catch { /* ignore */ }
   return undefined;
+}
+
+// ── Health Check ────────────────────────────────────────────────────
+
+/**
+ * Ensure at least one provider exists. If all providers were deleted,
+ * auto-create the builtin Yi-One Working Plan provider.
+ * Does NOT clean up stale references (resolver is read-only).
+ */
+export function ensureProviderExists(): void {
+  const providers = getAllProviders();
+
+  if (providers.length === 0) {
+    const builtinPreset = VENDOR_PRESETS.find(p => p.builtin);
+    if (builtinPreset) {
+      createFromPreset(builtinPreset.key);
+      console.log('[provider-service] Auto-created builtin provider:', builtinPreset.key);
+    }
+  }
 }
