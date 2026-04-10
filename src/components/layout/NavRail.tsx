@@ -128,6 +128,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
           className={cn("shrink-0", collapsed ? "h-6 w-6" : "h-7 w-7")}
         />
         {textVisible && (
+          <span className="text-base font-semibold text-sidebar-foreground">
             Yi-One
           </span>
         )}
