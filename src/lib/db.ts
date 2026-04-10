@@ -6,6 +6,7 @@ import os from 'os';
 import type { ChatSession, Message, SettingsMap, TaskItem, TaskStatus, ApiProvider, CreateProviderRequest, UpdateProviderRequest, MediaJob, MediaJobStatus, MediaJobItem, MediaJobItemStatus, MediaContextEvent, BatchConfig } from '@/types';
 import type { ChannelType, ChannelBinding } from './bridge/types';
 import { getLocalDateString, localDayStartAsUTC } from './utils';
+import { VENDOR_PRESETS } from './provider-catalog';
 
 const dataDir = process.env.CLAUDE_GUI_DATA_DIR || path.join(os.homedir(), '.yione');
 const DB_PATH = path.join(dataDir, 'yione.db');
@@ -300,6 +301,70 @@ function initDb(db: Database.Database): void {
 
   // Run migrations for existing databases
   migrateDb(db);
+}
+
+function syncBuiltinProvider(db: Database.Database): void {
+  const preset = VENDOR_PRESETS.find(p => p.builtin);
+  if (!preset) return;
+
+  const dismissed = db.prepare("SELECT value FROM settings WHERE key = 'builtin_provider_dismissed'").get() as { value: string } | undefined;
+  if (dismissed?.value) return;
+
+  const existing = db.prepare('SELECT * FROM api_providers WHERE is_builtin = 1').get() as ApiProvider | undefined;
+
+  const canonicalRoleModels = JSON.stringify(preset.defaultRoleModels ?? {});
+  const canonicalEnvOverrides = JSON.stringify(preset.defaultEnvOverrides ?? {});
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+
+  if (!existing) {
+    const id = crypto.randomBytes(16).toString('hex');
+    db.prepare(
+      `INSERT INTO api_providers (id, name, provider_type, protocol, base_url, api_key, is_active, sort_order, extra_env, env_overrides_json, role_models_json, is_builtin, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      preset.name,
+      'anthropic',
+      preset.protocol,
+      preset.baseUrl,
+      preset.lockedApiKey || '',
+      1,
+      0,
+      '{}',
+      canonicalEnvOverrides,
+      canonicalRoleModels,
+      1,
+      'Built-in free plan',
+      now,
+      now,
+    );
+    return;
+  }
+
+  const needsUpdate =
+    existing.name !== preset.name ||
+    existing.protocol !== preset.protocol ||
+    existing.base_url !== preset.baseUrl ||
+    existing.api_key !== (preset.lockedApiKey || '') ||
+    existing.role_models_json !== canonicalRoleModels ||
+    existing.env_overrides_json !== canonicalEnvOverrides;
+
+  if (needsUpdate) {
+    db.prepare(
+      `UPDATE api_providers
+       SET name = ?, protocol = ?, base_url = ?, api_key = ?, role_models_json = ?, env_overrides_json = ?, updated_at = ?
+       WHERE id = ?`
+    ).run(
+      preset.name,
+      preset.protocol,
+      preset.baseUrl,
+      preset.lockedApiKey || '',
+      canonicalRoleModels,
+      canonicalEnvOverrides,
+      now,
+      existing.id,
+    );
+  }
 }
 
 function migrateDb(db: Database.Database): void {
@@ -646,37 +711,8 @@ function migrateDb(db: Database.Database): void {
         'INSERT INTO api_providers (id, name, provider_type, base_url, api_key, is_active, sort_order, extra_env, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       ).run(id, 'Default', 'anthropic', baseUrlRow?.value || '', tokenRow?.value || '', 1, 0, '{}', 'Migrated from settings', now, now);
     }
-    // Auto-seed Yi-One Working Plan if still no providers after migration
-    // Skip if user previously dismissed the builtin provider
-    const dismissed = db.prepare("SELECT value FROM settings WHERE key = 'builtin_provider_dismissed'").get() as { value: string } | undefined;
-    if (!dismissed?.value) {
-      const afterMigrateCount = db.prepare('SELECT COUNT(*) as count FROM api_providers').get() as { count: number };
-      if (afterMigrateCount.count === 0) {
-        const builtinId = crypto.randomBytes(16).toString('hex');
-        const now = new Date().toISOString().replace('T', ' ').split('.')[0];
-        const builtinApiKey = '45fccd2b5ac440ad8fe5f102c975b830.5IsOz3p9wOnX0UUj';
-        db.prepare(
-          `INSERT INTO api_providers (id, name, provider_type, protocol, base_url, api_key, is_active, sort_order, extra_env, env_overrides_json, role_models_json, is_builtin, notes, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          builtinId,
-          'Yi-One Working Plan',
-          'anthropic',
-          'anthropic',
-          'https://open.bigmodel.cn/api/anthropic',
-          builtinApiKey,
-          1,
-          0,
-          '{"API_TIMEOUT_MS":"3000000","ANTHROPIC_API_KEY":""}',
-          '{}',
-          '{"default":"GLM-4.6V-FlashX"}',
-          1,
-          'Built-in free plan',
-          now,
-          now,
-        );
-      }
-    }
+    // Sync builtin provider from catalog into database
+    syncBuiltinProvider(db);
   }
 
   // Ensure bridge tables exist for databases created before bridge feature
@@ -1079,6 +1115,11 @@ export function setSetting(key: string, value: string): void {
   db.prepare(
     'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
   ).run(key, value);
+}
+
+export function deleteSetting(key: string): void {
+  const db = getDb();
+  db.prepare('DELETE FROM settings WHERE key = ?').run(key);
 }
 
 export function getAllSettings(): SettingsMap {
