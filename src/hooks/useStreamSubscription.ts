@@ -41,6 +41,22 @@ export function useStreamSubscription({
           .then(data => {
             if (data?.messages) {
               setMessages(data.messages);
+              const finalContent = existing.finalMessageContent!;
+              if (finalContent.includes('**Error:**')) {
+                const lastAssistant = [...data.messages].reverse().find(m => m.role === 'assistant');
+                if (!lastAssistant?.content?.includes('**Error:**')) {
+                  const errorMsg: Message = {
+                    id: 'temp-error-' + Date.now(),
+                    session_id: sessionId,
+                    role: 'assistant',
+                    content: finalContent,
+                    created_at: new Date().toISOString(),
+                    token_usage: null,
+                  };
+                  transferPendingToMessage(errorMsg.id);
+                  setMessages((prev) => [...prev, errorMsg]);
+                }
+              }
             }
           })
           .catch(() => {
@@ -88,6 +104,22 @@ export function useStreamSubscription({
           .then(data => {
             if (data?.messages) {
               setMessages(data.messages);
+              const finalContent = event.snapshot.finalMessageContent;
+              if (finalContent && finalContent.includes('**Error:**')) {
+                const lastAssistant = [...data.messages].reverse().find(m => m.role === 'assistant');
+                if (!lastAssistant?.content?.includes('**Error:**')) {
+                  const errorMsg: Message = {
+                    id: 'temp-error-' + Date.now(),
+                    session_id: sessionId,
+                    role: 'assistant',
+                    content: finalContent,
+                    created_at: new Date().toISOString(),
+                    token_usage: null,
+                  };
+                  transferPendingToMessage(errorMsg.id);
+                  setMessages((prev) => [...prev, errorMsg]);
+                }
+              }
             }
           })
           .catch(() => {

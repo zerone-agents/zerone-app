@@ -281,6 +281,51 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     }
   }, [sessionId, isStreaming]);
 
+  const handleRegenerate = useCallback(async () => {
+    if (isStreaming) return;
+    if (messages.length < 2) return;
+
+    const lastMsg = messages[messages.length - 1];
+    if (lastMsg.role !== 'assistant') return;
+
+    const prevUser = [...messages].reverse().find(m => m.role === 'user' && m._rowid);
+    if (!prevUser || !prevUser._rowid) return;
+
+    const rawContent = prevUser.content.replace(/^<!--files:\[.*?\]-->/, '');
+    const filesMeta = prevUser.content.match(/^<!--files:(\[.*?\])-->/)?.[1];
+
+    let files: FileAttachment[] | undefined;
+    if (filesMeta) {
+      try {
+        const parsed = JSON.parse(filesMeta);
+        files = parsed.map((f: Record<string, unknown>) => ({
+          id: f.id as string,
+          name: f.name as string,
+          type: f.type as string,
+          size: f.size as number,
+          data: f.data as string | undefined,
+        }));
+      } catch { /* ignore */ }
+    }
+
+    const res = await fetch('/api/chat/rollback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, rowid: prevUser._rowid }),
+    });
+    const data = await res.json();
+    if (!data.success) return;
+
+    if (isStreaming) stopStream(sessionId);
+    setMessages(prev => {
+      const idx = prev.findIndex(m => m._rowid === prevUser._rowid);
+      if (idx >= 0) return prev.slice(0, idx + 1);
+      return prev;
+    });
+    window.dispatchEvent(new CustomEvent('session-updated'));
+    sendMessageRef.current?.(rawContent, files);
+  }, [isStreaming, messages, sessionId, stopStream]);
+
   const handlePermissionResponse = useCallback(
     async (decision: 'allow' | 'allow_session' | 'deny', updatedInput?: Record<string, unknown>, denyMessage?: string) => {
       setPendingApprovalSessionId('');
@@ -438,6 +483,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onLoadMore={loadEarlierMessages}
         sessionId={sessionId}
         onRollback={handleRollback}
+        onRegenerate={handleRegenerate}
       />
       {/* Permission prompt */}
       <PermissionPrompt

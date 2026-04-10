@@ -1018,6 +1018,9 @@ const en = {
   'messageList.rollbackCancel': 'Cancel',
   'messageList.rollbackDone': 'Rollback completed',
 
+  // ── SDK Capabilities: Regenerate ──────────────────────────
+  'messageList.regenerate': 'Regenerate',
+
   // ── SDK Capabilities: MCP Runtime ─────────────────────────
   'mcp.runtimeStatus': 'Runtime Status',
   'mcp.refresh': 'Refresh',

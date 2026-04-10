@@ -9,7 +9,7 @@ import {
 } from '@/components/ai-elements/message';
 import { ToolActionsGroup } from '@/components/ai-elements/tool-actions-group';
 import { Button } from "@/components/ui/button";
-import { Copy, Check, CaretDown, CaretUp, Rewind, SpinnerGap } from "@/components/ui/icon";
+import { Copy, Check, CaretDown, CaretUp, Rewind, SpinnerGap, ArrowClockwise } from "@/components/ui/icon";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
 import { ImageGenConfirmation } from './ImageGenConfirmation';
 import { ImageGenCard } from './ImageGenCard';
@@ -34,6 +34,8 @@ interface MessageItemProps {
   sessionId?: string;
   onRollback?: (keepUpToRowid: number, promptToRestore?: string | null) => void;
   canRollback?: boolean;
+  onRegenerate?: () => void;
+  canRegenerate?: boolean;
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -174,6 +176,21 @@ function RollbackButton({
   );
 }
 
+function RegenerateButton({ onRegenerate, disabled }: { onRegenerate: () => void; disabled?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      variant="ghost"
+      onClick={onRegenerate}
+      disabled={disabled}
+      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto"
+      title={t('messageList.regenerate' as TranslationKey)}
+    >
+      <ArrowClockwise size={12} />
+    </Button>
+  );
+}
+
 function TokenUsageDisplay({ usage }: { usage: TokenUsage }) {
   const totalTokens = usage.input_tokens + usage.output_tokens;
   const costStr = usage.cost_usd !== undefined && usage.cost_usd !== null
@@ -194,7 +211,7 @@ function TokenUsageDisplay({ usage }: { usage: TokenUsage }) {
 
 const COLLAPSE_HEIGHT = 300;
 
-export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback }: MessageItemProps) {
+export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback, onRegenerate, canRegenerate }: MessageItemProps) {
   const isUser = message.role === 'user';
 
   const [isExpanded, setIsExpanded] = useState(false);
@@ -309,6 +326,9 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
             rowid={message._rowid}
             onRollback={onRollback}
           />
+        )}
+        {!isUser && canRegenerate && onRegenerate && (
+          <RegenerateButton onRegenerate={onRegenerate} />
         )}
         {displayText && <CopyButton text={displayText} />}
       </div>

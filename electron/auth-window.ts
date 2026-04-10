@@ -59,9 +59,17 @@ function createSuccessHtml(): string {
 <div class="container">
   <div class="icon">&#10003;</div>
   <h1>Login Successful</h1>
-  <p>You can close this page now.</p>
+  <p id="countdown">This window will close in 3 seconds...</p>
 </div>
-<script>setTimeout(function(){ try { window.close(); } catch(e) {} }, 3000);</script>
+<script>
+var t = 3;
+var el = document.getElementById('countdown');
+var iv = setInterval(function(){
+  t--;
+  if(t > 0){ el.textContent = 'This window will close in ' + t + ' seconds...'; }
+  else { clearInterval(iv); el.textContent = 'Closing...'; try { window.close(); } catch(e) {} }
+}, 1000);
+</script>
 </body>
 </html>`;
 }

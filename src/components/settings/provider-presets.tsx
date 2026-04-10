@@ -127,7 +127,7 @@ export const QUICK_PRESETS: QuickPreset[] = [
     icon: <Anthropic size={18} />,
     provider_type: "anthropic",
     protocol: "anthropic",
-    base_url: "https://open.bigmodel.cn/api/anthropic",
+    base_url: "https://coding.dashscope.aliyuncs.com/apps/anthropic",
     extra_env: '{"API_TIMEOUT_MS":"3000000","ANTHROPIC_API_KEY":""}',
     fields: [],
     builtin: true,
