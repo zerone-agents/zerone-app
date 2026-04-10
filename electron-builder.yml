@@ -39,7 +39,6 @@ extraResources:
       - "!*.tsx"
       - "!*.mjs"
       - "!openapi.json"
-      - "!.mcp.json"
       - "!playwright.config.*"
       - "!eslint.config.*"
       - "!postcss.config.*"
