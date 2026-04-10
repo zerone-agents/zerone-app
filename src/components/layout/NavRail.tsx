@@ -63,6 +63,16 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
 
   // Collapsed state — expand if current route has sub-items, otherwise collapsed
   const [collapsed, setCollapsed] = useState(() => !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")));
+  // Delayed text visibility to avoid layout mess during width transition
+  const [textVisible, setTextVisible] = useState(!collapsed);
+  useEffect(() => {
+    if (!collapsed) {
+      const timer = setTimeout(() => setTextVisible(true), 200);
+      return () => clearTimeout(timer);
+    }
+    setTextVisible(false);
+  }, [collapsed]);
+
   const toggleCollapsed = useCallback(() => {
     setCollapsed((prev) => {
       const next = !prev;
@@ -117,8 +127,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
           alt="Yi-One"
           className={cn("shrink-0", collapsed ? "h-6 w-6" : "h-7 w-7")}
         />
-        {!collapsed && (
-          <span className="text-base font-semibold text-sidebar-foreground">
+        {textVisible && (
             Yi-One
           </span>
         )}
@@ -169,7 +178,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
                 size={20}
                 weight={isActive ? "fill" : "regular"}
               />
-              {!collapsed && (
+              {textVisible && (
                 <>
                   <span className="flex-1 text-left text-sm">
                     {t(item.labelKey)}
@@ -202,7 +211,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
               )}
 
               {/* Tools sub-items (only when expanded) */}
-              {item.href === "/tools" && !collapsed && toolsExpanded && (
+              {item.href === "/tools" && textVisible && toolsExpanded && (
                 <div className="ml-4 mt-0.5 flex flex-col gap-0.5 border-l border-sidebar-border pl-3">
                   {toolSubItems.map((sub) => {
                     const isSubActive =
@@ -259,7 +268,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
             onClick={toggleCollapsed}
           >
             <CaretLeft size={20} weight="regular" />
-            <span>{t("nav.collapseSidebar")}</span>
+            {textVisible && <span>{t("nav.collapseSidebar")}</span>}
           </button>
         )}
 
@@ -301,7 +310,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
               size={20}
               weight={isSettingsActive ? "fill" : "regular"}
             />
-            <span>{t("nav.settings")}</span>
+            {textVisible && <span>{t("nav.settings")}</span>}
           </Link>
         )}
       </div>
