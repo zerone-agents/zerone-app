@@ -35,6 +35,7 @@ interface ActiveStream {
   // Mutable accumulators (snapshot gets new object refs on each emit)
   accumulatedText: string;
   accumulatedReasoning: string;
+  streamingBlocksArray: StreamingBlock[];
   toolUsesArray: ToolUseInfo[];
   toolResultsArray: ToolResultInfo[];
   toolOutputAccumulated: string;
@@ -102,7 +103,7 @@ function buildSnapshot(stream: ActiveStream): SessionStreamSnapshot {
     phase: stream.snapshot.phase,
     streamingContent: stream.accumulatedText,
     streamingReasoning: stream.accumulatedReasoning,
-    streamingBlocks: [],
+    streamingBlocks: [...stream.streamingBlocksArray],
     toolUses: [...stream.toolUsesArray],
     toolResults: [...stream.toolResultsArray],
     streamingToolOutput: stream.toolOutputAccumulated,
@@ -151,6 +152,77 @@ function cleanupTimers(stream: ActiveStream) {
   }
 }
 
+function updateOrAppendTextBlock(
+  stream: ActiveStream,
+  type: 'text' | 'reasoning',
+  content: string
+): void {
+  const lastBlock = stream.streamingBlocksArray[stream.streamingBlocksArray.length - 1];
+  if (lastBlock?.type === type && lastBlock.isStreaming) {
+    stream.streamingBlocksArray = [
+      ...stream.streamingBlocksArray.slice(0, -1),
+      { ...lastBlock, content },
+    ];
+  } else {
+    stream.streamingBlocksArray = [
+      ...stream.streamingBlocksArray,
+      {
+        type,
+        id: `${type}-${Date.now()}`,
+        content,
+        isStreaming: true,
+      },
+    ];
+  }
+}
+
+function insertToolUseBlock(stream: ActiveStream, tool: ToolUseInfo): void {
+  const exists = stream.streamingBlocksArray.some(b => b.toolId === tool.id);
+  if (!exists) {
+    stream.streamingBlocksArray = [
+      ...stream.streamingBlocksArray,
+      {
+        type: 'tool_use',
+        id: `tu-${tool.id}`,
+        toolName: tool.name,
+        toolId: tool.id,
+        content: JSON.stringify(tool.input),
+        isStreaming: true,
+      },
+    ];
+  }
+}
+
+function insertToolResultBlock(stream: ActiveStream, result: ToolResultInfo): void {
+  const exists = stream.streamingBlocksArray.some(
+    b => b.toolId === result.tool_use_id && b.type === 'tool_result'
+  );
+  if (!exists) {
+    const toolUseIdx = stream.streamingBlocksArray.findIndex(
+      b => b.toolId === result.tool_use_id && b.type === 'tool_use'
+    );
+    if (toolUseIdx !== -1) {
+      const newBlocks = [...stream.streamingBlocksArray];
+      newBlocks.splice(toolUseIdx + 1, 0, {
+        type: 'tool_result',
+        id: `tr-${result.tool_use_id}`,
+        toolId: result.tool_use_id,
+        content: result.content,
+        isError: result.is_error,
+        isStreaming: false,
+      });
+      stream.streamingBlocksArray = newBlocks;
+    }
+  }
+}
+
+function markBlocksComplete(stream: ActiveStream): void {
+  stream.streamingBlocksArray = stream.streamingBlocksArray.map(b => ({
+    ...b,
+    isStreaming: false,
+  }));
+}
+
 // ==========================================
 // Public API
 // ==========================================
@@ -193,6 +265,7 @@ export function startStream(params: StartStreamParams): void {
     gcTimer: null,
     accumulatedText: '',
     accumulatedReasoning: '',
+    streamingBlocksArray: [],
     toolUsesArray: [],
     toolResultsArray: [],
     toolOutputAccumulated: '',
@@ -259,11 +332,13 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       onText: (acc) => {
         markActive();
         stream.accumulatedText = acc;
+        updateOrAppendTextBlock(stream, 'text', acc);
         emit(stream, 'snapshot-updated');
       },
       onReasoning: (acc) => {
         markActive();
         stream.accumulatedReasoning = acc;
+        updateOrAppendTextBlock(stream, 'reasoning', acc);
         emit(stream, 'snapshot-updated');
       },
       onToolUse: (tool) => {
@@ -272,6 +347,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         if (!stream.toolUsesArray.some(t => t.id === tool.id)) {
           stream.toolUsesArray = [...stream.toolUsesArray, tool];
         }
+        insertToolUseBlock(stream, tool);
         emit(stream, 'snapshot-updated');
       },
       onToolResult: (res) => {
@@ -285,6 +361,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         } else {
           stream.toolResultsArray = [...stream.toolResultsArray, res];
         }
+        insertToolResultBlock(stream, res);
         emit(stream, 'snapshot-updated');
         // Refresh file tree after each tool completes
         window.dispatchEvent(new Event('refresh-file-tree'));
@@ -396,8 +473,10 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       pendingPermission: null,
       permissionResolved: null,
     };
+    markBlocksComplete(stream);
     stream.accumulatedText = '';
     stream.accumulatedReasoning = '';
+    stream.streamingBlocksArray = [];
     stream.toolUsesArray = [];
     stream.toolResultsArray = [];
     stream.toolOutputAccumulated = '';
@@ -431,6 +510,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           permissionResolved: null,
         };
         stream.accumulatedText = '';
+        stream.streamingBlocksArray = [];
         stream.toolUsesArray = [];
         stream.toolResultsArray = [];
         stream.toolOutputAccumulated = '';
@@ -459,6 +539,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           permissionResolved: null,
         };
         stream.accumulatedText = '';
+        stream.streamingBlocksArray = [];
         stream.toolUsesArray = [];
         stream.toolResultsArray = [];
         stream.toolOutputAccumulated = '';
@@ -491,6 +572,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           permissionResolved: null,
         };
         stream.accumulatedText = '';
+        stream.streamingBlocksArray = [];
         stream.toolUsesArray = [];
         stream.toolResultsArray = [];
         stream.toolOutputAccumulated = '';
@@ -511,6 +593,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         permissionResolved: null,
       };
       stream.accumulatedText = '';
+      stream.streamingBlocksArray = [];
       stream.toolUsesArray = [];
       stream.toolResultsArray = [];
       stream.toolOutputAccumulated = '';
