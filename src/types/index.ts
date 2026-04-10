@@ -873,6 +873,8 @@ export interface StreamingBlock {
   toolId?: string;
   isStreaming?: boolean;
   isError?: boolean;
+  durationMs?: number;
+  _startedAt?: number;
 }
 
 export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped';

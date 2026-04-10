@@ -475,10 +475,10 @@ async function consumeStream(
 
     // Save assistant message
     if (contentBlocks.length > 0) {
-      const hasToolBlocks = contentBlocks.some(
-        (b) => b.type === 'tool_use' || b.type === 'tool_result'
+      const hasStructuredBlocks = contentBlocks.some(
+        (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning'
       );
-      const content = hasToolBlocks
+      const content = hasStructuredBlocks
         ? JSON.stringify(contentBlocks)
         : contentBlocks
           .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
@@ -512,10 +512,10 @@ async function consumeStream(
       contentBlocks.push({ type: 'text', text: currentText });
     }
     if (contentBlocks.length > 0) {
-      const hasToolBlocks = contentBlocks.some(
-        (b) => b.type === 'tool_use' || b.type === 'tool_result'
+      const hasStructuredBlocks = contentBlocks.some(
+        (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning'
       );
-      const content = hasToolBlocks
+      const content = hasStructuredBlocks
         ? JSON.stringify(contentBlocks)
         : contentBlocks
           .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')

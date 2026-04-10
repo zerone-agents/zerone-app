@@ -373,6 +373,18 @@ async function collectStreamResponse(
               // Skip permission_request and tool_output events - not saved as message content
             } else if (event.type === 'text') {
               currentText += event.data;
+            } else if (event.type === 'reasoning') {
+              // Flush any accumulated text before reasoning block
+              if (currentText.trim()) {
+                contentBlocks.push({ type: 'text', text: currentText });
+                currentText = '';
+              }
+              const lastBlock = contentBlocks[contentBlocks.length - 1];
+              if (lastBlock?.type === 'reasoning') {
+                (lastBlock as { type: 'reasoning'; reasoning: string }).reasoning += event.data;
+              } else {
+                contentBlocks.push({ type: 'reasoning', reasoning: event.data });
+              }
             } else if (event.type === 'tool_use') {
               // Flush any accumulated text before the tool use block
               if (currentText.trim()) {
@@ -474,11 +486,11 @@ async function collectStreamResponse(
       // If the message is text-only (no tool calls), store as plain text
       // for backward compatibility with existing message rendering.
       // If it contains tool calls, store as structured JSON.
-      const hasToolBlocks = contentBlocks.some(
-        (b) => b.type === 'tool_use' || b.type === 'tool_result'
+      const hasStructuredBlocks = contentBlocks.some(
+        (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning'
       );
 
-      const content = hasToolBlocks
+      const content = hasStructuredBlocks
         ? JSON.stringify(contentBlocks)
         : contentBlocks
           .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')

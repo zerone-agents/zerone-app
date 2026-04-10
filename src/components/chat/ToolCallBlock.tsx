@@ -15,6 +15,7 @@ interface ToolCallBlockProps {
   toolId: string;
   input: unknown;
   status: ToolStatus;
+  result?: string;
 }
 
 function getToolCategory(name: string): ToolCategory {
@@ -86,7 +87,7 @@ function StatusDot({ status }: { status: ToolStatus }) {
   }
 }
 
-export function ToolCallBlock({ toolName, toolId: _toolId, input, status }: ToolCallBlockProps) {
+export function ToolCallBlock({ toolName, toolId: _toolId, input, status, result }: ToolCallBlockProps) {
   const category = getToolCategory(toolName);
   const toolIcon = getToolIcon(category);
   const summary = getToolSummary(toolName, input, category);
@@ -99,7 +100,10 @@ export function ToolCallBlock({ toolName, toolId: _toolId, input, status }: Tool
       <Button
         variant="ghost"
         onClick={() => setExpanded(!expanded)}
-        className="flex w-full items-center gap-2 px-2 py-1 min-h-[28px] text-xs hover:bg-muted/30 rounded-sm transition-colors justify-start"
+        className={cn(
+          "flex w-full items-center gap-2 px-2 py-1 min-h-[28px] text-xs hover:bg-muted/30 rounded-sm transition-colors justify-start",
+          status === 'error' && "bg-destructive/5"
+        )}
       >
         <CaretRight
           size={12}
@@ -133,8 +137,20 @@ export function ToolCallBlock({ toolName, toolId: _toolId, input, status }: Tool
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.12, ease: 'easeOut' }}
             >
-              <div className="ml-1.5 mt-0.5 border-l-2 border-border/50 pl-2 py-1">
+              <div className={cn(
+                "ml-1.5 mt-0.5 border-l-2 pl-2 py-1",
+                status === 'error' ? "border-destructive/50" : "border-border/50"
+              )}>
                 <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
+                {result && (
+                  <div className="mt-1 pt-1 border-t border-border/30">
+                    <div className="text-xs text-muted-foreground/60 mb-0.5">Result</div>
+                    <CodeBlock
+                      code={result.length > 5000 ? result.slice(0, 5000) + '\n...(truncated)' : result}
+                      language="json"
+                    />
+                  </div>
+                )}
               </div>
             </motion.div>
           </motion.div>

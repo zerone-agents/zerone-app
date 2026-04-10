@@ -1150,6 +1150,15 @@ export function updateMessageContent(messageId: string, content: string): number
   return result.changes;
 }
 
+export function updateLatestAssistantMessage(sessionId: string, content: string): number {
+  const db = getDb();
+  const latest = db.prepare(
+    "SELECT id FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1"
+  ).get(sessionId) as { id: string } | undefined;
+  if (!latest) return 0;
+  return db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, latest.id).changes;
+}
+
 /**
  * Find the most recent assistant message in a session that contains an image-gen-request,
  * update its content, and return the real message ID. Used as fallback when the frontend

@@ -631,12 +631,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
 
         let tokenUsage: TokenUsage | null = null;
         const pendingTodoWrites = new Map<string, Array<{ content: string; status: string; activeForm?: string }>>();
-        let messageCount = 0;
         for await (const message of conversation) {
-          messageCount++;
-          const msg = message as any;
-          console.log(`[agent-client] Message #${messageCount} type:`, msg.type);
-
           if (abortController?.signal.aborted) {
             break;
           }
@@ -740,6 +735,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
             }
 
             case 'system': {
+              console.log('[agent-client] system message:', message);
               const sysMsg = message as {
                 type: 'system';
                 subtype?: string;

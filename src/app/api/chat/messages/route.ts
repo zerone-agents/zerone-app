@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { addMessage, updateMessageContent, updateMessageBySessionAndHint, getSession } from '@/lib/db';
+import { addMessage, updateMessageContent, updateMessageBySessionAndHint, updateLatestAssistantMessage, getSession } from '@/lib/db';
 
 export const runtime = 'nodejs';
 
@@ -91,6 +91,35 @@ export async function PUT(request: NextRequest) {
     }
 
     return NextResponse.json({ ok: true, updated_message_id: updatedMessageId, fallback_used: fallbackUsed });
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : 'Failed to update message';
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
+}
+
+/**
+ * PATCH /api/chat/messages
+ * Update the latest assistant message content in a session.
+ * Used to sync accurate reasoning duration from frontend after stream completes.
+ */
+export async function PATCH(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { session_id, content } = body as {
+      session_id: string;
+      content: string;
+    };
+
+    if (!session_id || !content) {
+      return NextResponse.json({ error: 'session_id and content are required' }, { status: 400 });
+    }
+
+    const changes = updateLatestAssistantMessage(session_id, content);
+    if (changes === 0) {
+      return NextResponse.json({ error: 'No assistant message found' }, { status: 404 });
+    }
+
+    return NextResponse.json({ ok: true });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to update message';
     return NextResponse.json({ error: msg }, { status: 500 });

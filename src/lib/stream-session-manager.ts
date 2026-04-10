@@ -152,6 +152,22 @@ function cleanupTimers(stream: ActiveStream) {
   }
 }
 
+function closeLastStreamingBlock(stream: ActiveStream): void {
+  const arr = stream.streamingBlocksArray;
+  const lastIdx = arr.length - 1;
+  if (lastIdx >= 0 && arr[lastIdx].isStreaming) {
+    const last = arr[lastIdx];
+    const closed: typeof last = { ...last, isStreaming: false };
+    if (last._startedAt) {
+      closed.durationMs = Date.now() - last._startedAt;
+    }
+    stream.streamingBlocksArray = [
+      ...arr.slice(0, lastIdx),
+      closed,
+    ];
+  }
+}
+
 function updateOrAppendTextBlock(
   stream: ActiveStream,
   type: 'text' | 'reasoning',
@@ -164,6 +180,7 @@ function updateOrAppendTextBlock(
       { ...lastBlock, content },
     ];
   } else {
+    if (lastBlock?.isStreaming) closeLastStreamingBlock(stream);
     stream.streamingBlocksArray = [
       ...stream.streamingBlocksArray,
       {
@@ -171,48 +188,60 @@ function updateOrAppendTextBlock(
         id: `${type}-${Date.now()}`,
         content,
         isStreaming: true,
+        _startedAt: Date.now(),
       },
     ];
   }
 }
 
 function insertToolUseBlock(stream: ActiveStream, tool: ToolUseInfo): void {
-  const exists = stream.streamingBlocksArray.some(b => b.toolId === tool.id);
-  if (!exists) {
-    stream.streamingBlocksArray = [
-      ...stream.streamingBlocksArray,
-      {
-        type: 'tool_use',
-        id: `tu-${tool.id}`,
-        toolName: tool.name,
-        toolId: tool.id,
-        content: JSON.stringify(tool.input),
-        isStreaming: true,
-      },
-    ];
-  }
+  const hasIncomplete = stream.streamingBlocksArray.some(
+    b => b.toolId === tool.id && b.type === 'tool_use' && b.isStreaming
+  );
+  if (hasIncomplete) return;
+  closeLastStreamingBlock(stream);
+  stream.streamingBlocksArray = [
+    ...stream.streamingBlocksArray,
+    {
+      type: 'tool_use',
+      id: `tu-${tool.id}-${stream.streamingBlocksArray.length}`,
+      toolName: tool.name,
+      toolId: tool.id,
+      content: JSON.stringify(tool.input),
+      isStreaming: true,
+    },
+  ];
 }
 
 function insertToolResultBlock(stream: ActiveStream, result: ToolResultInfo): void {
   const exists = stream.streamingBlocksArray.some(
     b => b.toolId === result.tool_use_id && b.type === 'tool_result'
   );
-  if (!exists) {
-    const toolUseIdx = stream.streamingBlocksArray.findIndex(
-      b => b.toolId === result.tool_use_id && b.type === 'tool_use'
-    );
-    if (toolUseIdx !== -1) {
-      const newBlocks = [...stream.streamingBlocksArray];
-      newBlocks.splice(toolUseIdx + 1, 0, {
-        type: 'tool_result',
-        id: `tr-${result.tool_use_id}`,
-        toolId: result.tool_use_id,
-        content: result.content,
-        isError: result.is_error,
-        isStreaming: false,
-      });
-      stream.streamingBlocksArray = newBlocks;
-    }
+  if (exists) return;
+  
+  // Find the last streaming tool_use block with this toolId
+  const toolUseIdx = stream.streamingBlocksArray.reduce(
+    (lastIdx, b, idx) => {
+      if (b.toolId === result.tool_use_id && b.type === 'tool_use' && b.isStreaming) {
+        return idx;
+      }
+      return lastIdx;
+    },
+    -1
+  );
+  if (toolUseIdx !== -1) {
+    // Mark the tool_use block as complete
+    const newBlocks = [...stream.streamingBlocksArray];
+    newBlocks[toolUseIdx] = { ...newBlocks[toolUseIdx], isStreaming: false };
+    newBlocks.splice(toolUseIdx + 1, 0, {
+      type: 'tool_result',
+      id: `tr-${result.tool_use_id}-${toolUseIdx}`,
+      toolId: result.tool_use_id,
+      content: result.content,
+      isError: result.is_error,
+      isStreaming: false,
+    });
+    stream.streamingBlocksArray = newBlocks;
   }
 }
 
@@ -329,10 +358,10 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
     if (!reader) throw new Error('No response stream');
 
     const result = await consumeSSEStream(reader, {
-      onText: (acc) => {
+      onText: (delta) => {
         markActive();
-        stream.accumulatedText = acc;
-        updateOrAppendTextBlock(stream, 'text', acc);
+        stream.accumulatedText += delta;
+        updateOrAppendTextBlock(stream, 'text', stream.accumulatedText);
         emit(stream, 'snapshot-updated');
       },
       onReasoning: (acc) => {
@@ -344,6 +373,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       onToolUse: (tool) => {
         markActive();
         stream.toolOutputAccumulated = '';
+        stream.accumulatedText = '';
         if (!stream.toolUsesArray.some(t => t.id === tool.id)) {
           stream.toolUsesArray = [...stream.toolUsesArray, tool];
         }
@@ -435,16 +465,47 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       },
     });
 
-    // Stream completed successfully — build final message content
+    // Stream completed successfully — build final message content preserving temporal order
     const accumulated = result.accumulated;
     const accumulatedReasoning = stream.accumulatedReasoning;
     const finalToolUses = stream.toolUsesArray;
     const finalToolResults = stream.toolResultsArray;
+    const finalBlocks = stream.streamingBlocksArray;
     const hasTools = finalToolUses.length > 0 || finalToolResults.length > 0;
     const hasReasoning = accumulatedReasoning.trim().length > 0;
+    const hasBlocks = finalBlocks.length > 0;
 
     let messageContent = accumulated.trim();
-    if ((hasTools && messageContent) || hasReasoning) {
+    if (hasBlocks) {
+      // Use streamingBlocksArray order (temporal sequence)
+      const contentBlocks: Array<Record<string, unknown>> = [];
+      for (const block of finalBlocks) {
+        if (block.type === 'text') {
+          contentBlocks.push({ type: 'text', text: block.content });
+        } else if (block.type === 'reasoning') {
+          contentBlocks.push({ type: 'reasoning', reasoning: block.content, duration: Math.ceil((block.durationMs ?? 0) / 1000) || undefined });
+        } else if (block.type === 'tool_use') {
+          const toolInfo = finalToolUses.find(t => t.id === block.toolId);
+          contentBlocks.push({
+            type: 'tool_use',
+            id: block.toolId!,
+            name: block.toolName!,
+            input: toolInfo?.input ?? {},
+          });
+        } else if (block.type === 'tool_result') {
+          contentBlocks.push({
+            type: 'tool_result',
+            tool_use_id: block.toolId!,
+            content: block.content,
+            ...(block.isError ? { is_error: true } : {}),
+          });
+        }
+      }
+      if (contentBlocks.length > 0) {
+        messageContent = JSON.stringify(contentBlocks);
+      }
+    } else if ((hasTools && messageContent) || hasReasoning) {
+      // Fallback for older streams without streamingBlocksArray
       const contentBlocks: Array<Record<string, unknown>> = [];
       if (accumulatedReasoning.trim()) {
         contentBlocks.push({ type: 'reasoning', reasoning: accumulatedReasoning.trim() });

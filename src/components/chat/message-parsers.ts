@@ -230,130 +230,47 @@ function extractTruncatedWidget(fenceBody: string): ShowWidgetData | null {
   }
 }
 
-interface ToolBlock {
-  type: 'tool_use' | 'tool_result';
-  id?: string;
-  name?: string;
-  input?: unknown;
-  content?: string;
-  is_error?: boolean;
-}
+export type ParsedContentBlock =
+  | { type: 'text'; content: string }
+  | { type: 'reasoning'; content: string; duration?: number }
+  | { type: 'tool_use'; id: string; name: string; input: unknown }
+  | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean };
 
-export function parseToolBlocks(content: string): { text: string; reasoning: string; tools: ToolBlock[] } {
-  const tools: ToolBlock[] = [];
-  let text = '';
-  let reasoning = '';
+export function parseContentBlocks(content: string): ParsedContentBlock[] {
+  if (!content.startsWith('[')) {
+    return [{ type: 'text', content }];
+  }
 
-  if (content.startsWith('[')) {
-    try {
-      const blocks = JSON.parse(content) as Array<{
-        type: string;
-        text?: string;
-        reasoning?: string;
-        id?: string;
-        name?: string;
-        input?: unknown;
-        tool_use_id?: string;
-        content?: string;
-        is_error?: boolean;
-      }>;
-      
-      for (const block of blocks) {
-        if (block.type === 'text' && block.text) {
-          text += block.text;
-        } else if (block.type === 'reasoning' && block.reasoning) {
-          reasoning += block.reasoning;
-        } else if (block.type === 'tool_use') {
-          tools.push({
-            type: 'tool_use',
-            id: block.id,
-            name: block.name,
-            input: block.input,
-          });
-        } else if (block.type === 'tool_result') {
-          tools.push({
-            type: 'tool_result',
-            id: block.tool_use_id,
-            content: block.content,
-            is_error: block.is_error,
-          });
-        }
+  try {
+    const blocks = JSON.parse(content) as Array<{
+      type: string;
+      text?: string;
+      reasoning?: string;
+      duration?: number;
+      id?: string;
+      name?: string;
+      input?: unknown;
+      tool_use_id?: string;
+      content?: string;
+      is_error?: boolean;
+    }>;
+
+    const result: ParsedContentBlock[] = [];
+    for (const block of blocks) {
+      if (block.type === 'text' && block.text) {
+        result.push({ type: 'text', content: block.text });
+      } else if (block.type === 'reasoning' && block.reasoning) {
+        result.push({ type: 'reasoning', content: block.reasoning, duration: block.duration });
+      } else if (block.type === 'tool_use' && block.id && block.name) {
+        result.push({ type: 'tool_use', id: block.id, name: block.name, input: block.input ?? {} });
+      } else if (block.type === 'tool_result' && block.tool_use_id) {
+        result.push({ type: 'tool_result', tool_use_id: block.tool_use_id, content: block.content ?? '', is_error: block.is_error });
       }
-      
-      return { text: text.trim(), reasoning: reasoning.trim(), tools };
-    } catch {
     }
+    return result;
+  } catch {
+    return [{ type: 'text', content }];
   }
-
-  text = content;
-  const toolUseRegex = /<!--tool_use:([\s\S]*?)-->/g;
-  let match;
-  while ((match = toolUseRegex.exec(content)) !== null) {
-    try {
-      const parsed = JSON.parse(match[1]);
-      tools.push({ type: 'tool_use', ...parsed });
-    } catch {
-    }
-    text = text.replace(match[0], '');
-  }
-
-  const toolResultRegex = /<!--tool_result:([\s\S]*?)-->/g;
-  while ((match = toolResultRegex.exec(content)) !== null) {
-    try {
-      const parsed = JSON.parse(match[1]);
-      tools.push({ type: 'tool_result', ...parsed });
-    } catch {
-    }
-    text = text.replace(match[0], '');
-  }
-
-  return { text: text.trim(), reasoning: '', tools };
-}
-
-export function pairTools(tools: ToolBlock[]): Array<{
-  name: string;
-  input: unknown;
-  result?: string;
-  isError?: boolean;
-}> {
-  const paired: Array<{
-    name: string;
-    input: unknown;
-    result?: string;
-    isError?: boolean;
-  }> = [];
-
-  const resultMap = new Map<string, ToolBlock>();
-  for (const t of tools) {
-    if (t.type === 'tool_result' && t.id) {
-      resultMap.set(t.id, t);
-    }
-  }
-
-  for (const t of tools) {
-    if (t.type === 'tool_use' && t.name) {
-      const result = t.id ? resultMap.get(t.id) : undefined;
-      paired.push({
-        name: t.name,
-        input: t.input,
-        result: result?.content,
-        isError: result?.is_error,
-      });
-    }
-  }
-
-  for (const t of tools) {
-    if (t.type === 'tool_result' && !tools.some(u => u.type === 'tool_use' && u.id === t.id)) {
-      paired.push({
-        name: 'tool_result',
-        input: {},
-        result: t.content,
-        isError: t.is_error,
-      });
-    }
-  }
-
-  return paired;
 }
 
 export function parseMessageFiles(content: string): { files: FileAttachment[]; text: string } {

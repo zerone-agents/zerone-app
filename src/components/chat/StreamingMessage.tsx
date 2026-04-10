@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, Fragment } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   Message as AIMessage,
@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/button';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { WidgetRenderer } from './WidgetRenderer';
 import { ToolCallBlock } from './ToolCallBlock';
-import { ToolResultBlock } from './ToolResultBlock';
 import { parseAllShowWidgets, computePartialWidgetKey } from './message-parsers';
 import type { TranslationKey } from '@/i18n';
 import type { StreamingBlock } from '@/types';
@@ -142,39 +141,38 @@ export function StreamingMessage({
   return (
     <AIMessage from="assistant">
       <MessageContent>
-        {streamingBlocks.map((block) => {
-          switch (block.type) {
-            case 'reasoning':
-              return (
-                <Reasoning key={block.id} isStreaming={block.isStreaming}>
-                  <ReasoningTrigger />
-                  <ReasoningContent>{block.content}</ReasoningContent>
-                </Reasoning>
-              );
-            case 'tool_use':
-              return (
-                <ToolCallBlock
-                  key={block.id}
-                  toolName={block.toolName!}
-                  toolId={block.toolId!}
-                  input={JSON.parse(block.content)}
-                  status={getToolStatus(block.toolId!)}
-                />
-              );
-            case 'tool_result':
-              return (
-                <ToolResultBlock
-                  key={block.id}
-                  content={block.content}
-                  isError={block.isError}
-                />
-              );
-            case 'text':
-              return renderTextBlock(block, isStreaming, t);
-            default:
-              return null;
-          }
-        })}
+        {streamingBlocks
+          .filter(block => block.type !== 'tool_result')
+          .map((block) => {
+            switch (block.type) {
+              case 'reasoning':
+                return (
+                  <Reasoning key={block.id} isStreaming={block.isStreaming}>
+                    <ReasoningTrigger />
+                    <ReasoningContent>{block.content}</ReasoningContent>
+                  </Reasoning>
+                );
+              case 'tool_use': {
+                const resultBlock = streamingBlocks.find(
+                  b => b.type === 'tool_result' && b.toolId === block.toolId
+                );
+                return (
+                  <ToolCallBlock
+                    key={block.id}
+                    toolName={block.toolName!}
+                    toolId={block.toolId!}
+                    input={JSON.parse(block.content)}
+                    status={getToolStatus(block.toolId!)}
+                    result={resultBlock?.content}
+                  />
+                );
+              }
+              case 'text':
+                return <Fragment key={block.id}>{renderTextBlock(block, isStreaming, t)}</Fragment>;
+              default:
+                return null;
+            }
+          })}
 
         {isStreaming && streamingBlocks.length === 0 && (
           <div className="py-2">
@@ -192,8 +190,9 @@ export function StreamingMessage({
   );
 }
 
-function renderTextBlock(block: StreamingBlock, isStreaming: boolean, t: (key: TranslationKey) => string) {
+function renderTextBlock(block: StreamingBlock, isStreaming: boolean, t: (key: TranslationKey) => string): React.ReactNode {
   const content = block.content;
+  const blockKey = block.id;
   const hasWidgetFence = /```show-widget/.test(content);
 
   if (hasWidgetFence && isStreaming) {
@@ -207,8 +206,8 @@ function renderTextBlock(block: StreamingBlock, isStreaming: boolean, t: (key: T
         <>
           {allSegments.map((seg, i) =>
             seg.type === 'text'
-              ? <MessageResponse key={`t-${i}`}>{seg.content}</MessageResponse>
-              : <WidgetRenderer key={`w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
+              ? <MessageResponse key={`${blockKey}-t-${i}`}>{seg.content}</MessageResponse>
+              : <WidgetRenderer key={`${blockKey}-w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
           )}
         </>
       );
@@ -263,15 +262,15 @@ function renderTextBlock(block: StreamingBlock, isStreaming: boolean, t: (key: T
     return (
       <>
         {!hasCompletedFences && beforePart && (
-          <MessageResponse key="pre-text">{beforePart}</MessageResponse>
+          <MessageResponse key={`${blockKey}-pre`}>{beforePart}</MessageResponse>
         )}
         {completedSegments.map((seg, i) =>
           seg.type === 'text'
-            ? <MessageResponse key={`t-${i}`}>{seg.content}</MessageResponse>
-            : <WidgetRenderer key={`w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
+            ? <MessageResponse key={`${blockKey}-t-${i}`}>{seg.content}</MessageResponse>
+            : <WidgetRenderer key={`${blockKey}-w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
         )}
         {partialCode && partialCode.length > 10 ? (
-          <WidgetRenderer key={partialWidgetKey} widgetCode={partialCode} isStreaming={true} title={partialTitle} showOverlay={scriptsTruncated} />
+          <WidgetRenderer key={`${blockKey}-${partialWidgetKey}`} widgetCode={partialCode} isStreaming={true} title={partialTitle} showOverlay={scriptsTruncated} />
         ) : (
           <Shimmer>{t('widget.loading')}</Shimmer>
         )}
@@ -286,8 +285,8 @@ function renderTextBlock(block: StreamingBlock, isStreaming: boolean, t: (key: T
         <>
           {widgetSegments.map((seg, i) =>
             seg.type === 'text'
-              ? <MessageResponse key={`t-${i}`}>{seg.content}</MessageResponse>
-              : <WidgetRenderer key={`w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
+              ? <MessageResponse key={`${blockKey}-t-${i}`}>{seg.content}</MessageResponse>
+              : <WidgetRenderer key={`${blockKey}-w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
           )}
         </>
       );
@@ -298,11 +297,11 @@ function renderTextBlock(block: StreamingBlock, isStreaming: boolean, t: (key: T
     const stripped = content
       .replace(/```show-widget[\s\S]*$/, '')
       .trim();
-    if (stripped) return <MessageResponse key="pre-text">{stripped}</MessageResponse>;
+    if (stripped) return <MessageResponse key={`${blockKey}-pre`}>{stripped}</MessageResponse>;
     return null;
   }
   const stripped = content
     .replace(/```show-widget[\s\S]*?(```|$)/g, '')
     .trim();
-  return stripped ? <MessageResponse>{stripped}</MessageResponse> : null;
+  return stripped ? <MessageResponse key={blockKey}>{stripped}</MessageResponse> : null;
 }
