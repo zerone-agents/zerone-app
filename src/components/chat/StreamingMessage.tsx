@@ -7,22 +7,20 @@ import {
   MessageContent,
   MessageResponse,
 } from '@/components/ai-elements/message';
-import { ToolActionsGroup } from '@/components/ai-elements/tool-actions-group';
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { Button } from '@/components/ui/button';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { WidgetRenderer } from './WidgetRenderer';
+import { ToolCallBlock } from './ToolCallBlock';
+import { ToolResultBlock } from './ToolResultBlock';
 import { parseAllShowWidgets, computePartialWidgetKey } from './message-parsers';
 import type { TranslationKey } from '@/i18n';
-import type { ToolUseInfo, ToolResultInfo } from '@/types';
+import type { StreamingBlock } from '@/types';
 
 interface StreamingMessageProps {
-  content: string;
-  reasoning?: string;
+  streamingBlocks: StreamingBlock[];
   isStreaming: boolean;
   sessionId?: string;
-  toolUses?: ToolUseInfo[];
-  toolResults?: ToolResultInfo[];
   streamingToolOutput?: string;
   statusText?: string;
   onForceStop?: () => void;
@@ -98,229 +96,213 @@ function StreamingStatusBar({ statusText, onForceStop }: { statusText?: string; 
 }
 
 export function StreamingMessage({
-  content,
-  reasoning = '',
+  streamingBlocks,
   isStreaming,
   sessionId,
-  toolUses = [],
-  toolResults = [],
   streamingToolOutput,
   statusText,
   onForceStop,
 }: StreamingMessageProps) {
   const { t } = useTranslation();
-  const runningTools = toolUses.filter(
-    (tool) => !toolResults.some((r) => r.tool_use_id === tool.id)
-  );
 
-  // Extract a human-readable summary of the running command
+  const getToolStatus = (toolId: string): 'running' | 'success' | 'error' | 'denied' => {
+    const hasResult = streamingBlocks.some(
+      b => b.toolId === toolId && b.type === 'tool_result'
+    );
+    if (!hasResult) return 'running';
+    const resultBlock = streamingBlocks.find(
+      b => b.toolId === toolId && b.type === 'tool_result'
+    );
+    return resultBlock?.isError ? 'error' : 'success';
+  };
+
   const getRunningCommandSummary = (): string | undefined => {
+    const runningTools = streamingBlocks.filter(
+      b => b.type === 'tool_use' && !streamingBlocks.some(
+        r => r.toolId === b.toolId && r.type === 'tool_result'
+      )
+    );
     if (runningTools.length === 0) {
-      // All tools completed but still streaming — AI is generating text
-      if (toolUses.length > 0) return 'Generating response...';
+      if (streamingBlocks.some(b => b.type === 'tool_use')) {
+        return 'Generating response...';
+      }
       return undefined;
     }
-    const tool = runningTools[runningTools.length - 1];
-    const input = tool.input as Record<string, unknown>;
-    if (tool.name === 'Bash' && input.command) {
+    const last = runningTools[runningTools.length - 1];
+    const input = JSON.parse(last.content) as Record<string, unknown>;
+    if (last.toolName === 'Bash' && input.command) {
       const cmd = String(input.command);
       return cmd.length > 80 ? cmd.slice(0, 80) + '...' : cmd;
     }
-    if (input.file_path) return `${tool.name}: ${String(input.file_path)}`;
-    if (input.path) return `${tool.name}: ${String(input.path)}`;
-    return `Running ${tool.name}...`;
+    if (input.file_path) return `${last.toolName}: ${String(input.file_path)}`;
+    if (input.path) return `${last.toolName}: ${String(input.path)}`;
+    return `Running ${last.toolName}...`;
   };
 
   return (
     <AIMessage from="assistant">
       <MessageContent>
-        {/* Tool calls — compact collapsible group */}
-        {toolUses.length > 0 && (
-          <ToolActionsGroup
-            tools={toolUses.map((tool) => {
-              const result = toolResults.find((r) => r.tool_use_id === tool.id);
-              return {
-                id: tool.id,
-                name: tool.name,
-                input: tool.input,
-                result: result?.content,
-                isError: result?.is_error,
-              };
-            })}
-            isStreaming={isStreaming}
-            streamingToolOutput={streamingToolOutput}
-          />
-        )}
-
-        {/* Reasoning/thinking content — collapsible with streaming support */}
-        {reasoning && (
-          <Reasoning isStreaming={isStreaming && reasoning.length > 0}>
-            <ReasoningTrigger />
-            <ReasoningContent>{reasoning}</ReasoningContent>
-          </Reasoning>
-        )}
-
-        {/* Streaming text content rendered via Streamdown */}
-        {content && (() => {
-          // ── Show-widget handling ──
-          // During streaming: detect partial fences FIRST to avoid premature script execution.
-          // After streaming: use parseAllShowWidgets for completed fences only.
-          const hasWidgetFence = /```show-widget/.test(content);
-
-          if (hasWidgetFence && isStreaming) {
-            // Streaming mode: find the last ```show-widget fence.
-            // If it's closed, all fences are complete → render them all.
-            // If it's open, render completed fences before it + partial preview for the open one.
-            const lastFenceStart = content.lastIndexOf('```show-widget');
-            const afterLastFence = content.slice(lastFenceStart);
-            const lastFenceClosed = /```show-widget\s*\n?[\s\S]*?\n?\s*```/.test(afterLastFence);
-
-            if (lastFenceClosed) {
-              // All fences complete — parse and render the full content
-              const allSegments = parseAllShowWidgets(content);
+        {streamingBlocks.map((block) => {
+          switch (block.type) {
+            case 'reasoning':
               return (
-                <>
-                  {allSegments.map((seg, i) =>
-                    seg.type === 'text'
-                      ? <MessageResponse key={`t-${i}`}>{seg.content}</MessageResponse>
-                      : <WidgetRenderer key={`w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
-                  )}
-                </>
+                <Reasoning key={block.id} isStreaming={block.isStreaming}>
+                  <ReasoningTrigger />
+                  <ReasoningContent>{block.content}</ReasoningContent>
+                </Reasoning>
               );
-            }
-
-            // Last fence is still being streamed.
-            // Parse everything BEFORE it (completed fences + interleaved text).
-            const beforePart = content.slice(0, lastFenceStart).trim();
-            const hasCompletedFences = beforePart && /```show-widget/.test(beforePart);
-            const completedSegments = hasCompletedFences ? parseAllShowWidgets(beforePart) : [];
-
-            // Extract partial widget_code from the open fence
-            const fenceBody = content.slice(lastFenceStart + '```show-widget'.length).trim();
-            let partialCode: string | null = null;
-            const keyIdx = fenceBody.indexOf('"widget_code"');
-            if (keyIdx !== -1) {
-              const colonIdx = fenceBody.indexOf(':', keyIdx + 13);
-              if (colonIdx !== -1) {
-                const quoteIdx = fenceBody.indexOf('"', colonIdx + 1);
-                if (quoteIdx !== -1) {
-                  let raw = fenceBody.slice(quoteIdx + 1);
-                  raw = raw.replace(/"\s*\}\s*$/, '');
-                  if (raw.endsWith('\\')) raw = raw.slice(0, -1);
-                  try {
-                    partialCode = raw
-                      .replace(/\\\\/g, '\x00BACKSLASH\x00')
-                      .replace(/\\n/g, '\n')
-                      .replace(/\\t/g, '\t')
-                      .replace(/\\r/g, '\r')
-                      .replace(/\\"/g, '"')
-                      .replace(/\x00BACKSLASH\x00/g, '\\');
-                  } catch { partialCode = null; }
-                }
-              }
-            }
-
-            // Truncate at any unclosed <script> to prevent script content
-            // from showing as visible text during streaming preview.
-            // Scripts always come last per guidelines, so truncating is safe.
-            let scriptsTruncated = false;
-            if (partialCode) {
-              const lastScript = partialCode.lastIndexOf('<script');
-              if (lastScript !== -1) {
-                const afterScript = partialCode.slice(lastScript);
-                if (!/<script[\s\S]*?<\/script>/i.test(afterScript)) {
-                  partialCode = partialCode.slice(0, lastScript).trim() || null;
-                  scriptsTruncated = true;
-                }
-              }
-            }
-
-            let partialTitle: string | undefined;
-            const titleMatch = fenceBody.match(/"title"\s*:\s*"([^"]*?)"/);
-            if (titleMatch) partialTitle = titleMatch[1];
-
-            // Key must match the map-index key that parseAllShowWidgets will produce
-            // once the fence closes, so React preserves the WidgetRenderer instance.
-            // See computePartialWidgetKey() for the invariant explanation.
-            const partialWidgetKey = computePartialWidgetKey(content);
-
-            return (
-              <>
-                {/* Plain text before the first widget fence (no completed fences yet) */}
-                {!hasCompletedFences && beforePart && (
-                  <MessageResponse key="pre-text">{beforePart}</MessageResponse>
-                )}
-                {/* Completed widget fences + interleaved text */}
-                {completedSegments.map((seg, i) =>
-                  seg.type === 'text'
-                    ? <MessageResponse key={`t-${i}`}>{seg.content}</MessageResponse>
-                    : <WidgetRenderer key={`w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
-                )}
-                {partialCode && partialCode.length > 10 ? (
-                  <WidgetRenderer key={partialWidgetKey} widgetCode={partialCode} isStreaming={true} title={partialTitle} showOverlay={scriptsTruncated} />
-                ) : (
-                  <Shimmer>{t('widget.loading')}</Shimmer>
-                )}
-              </>
-            );
-          }
-
-          if (hasWidgetFence && !isStreaming) {
-            // Non-streaming: all fences should be complete
-            const widgetSegments = parseAllShowWidgets(content);
-            if (widgetSegments.length > 0) {
+            case 'tool_use':
               return (
-                <>
-                  {widgetSegments.map((seg, i) =>
-                    seg.type === 'text'
-                      ? <MessageResponse key={`t-${i}`}>{seg.content}</MessageResponse>
-                      : <WidgetRenderer key={`w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
-                  )}
-                </>
+                <ToolCallBlock
+                  key={block.id}
+                  toolName={block.toolName!}
+                  toolId={block.toolId!}
+                  input={JSON.parse(block.content)}
+                  status={getToolStatus(block.toolId!)}
+                />
               );
-            }
+            case 'tool_result':
+              return (
+                <ToolResultBlock
+                  key={block.id}
+                  content={block.content}
+                  isError={block.isError}
+                />
+              );
+            case 'text':
+              return renderTextBlock(block, isStreaming, t);
+            default:
+              return null;
           }
+        })}
 
-          // Strip partial or unparseable code fence blocks to avoid Shiki errors
-          if (isStreaming) {
-            const stripped = content
-              .replace(/```show-widget[\s\S]*$/, '')
-              .trim();
-            if (stripped) return <MessageResponse key="pre-text">{stripped}</MessageResponse>;
-            return null;
-          }
-          const stripped = content
-            .replace(/```show-widget[\s\S]*?(```|$)/g, '')
-            .trim();
-          return stripped ? <MessageResponse>{stripped}</MessageResponse> : null;
-        })()}
-
-        {/* Loading indicator when no content yet — evolves over time */}
-        {isStreaming && !content && !reasoning && toolUses.length === 0 && (
+        {isStreaming && streamingBlocks.length === 0 && (
           <div className="py-2">
             <ThinkingPhaseLabel />
           </div>
         )}
 
-        {/* Status bar during streaming — priority: tool status > widget > generating > thinking */}
         {isStreaming && <StreamingStatusBar statusText={
           statusText
           || getRunningCommandSummary()
-          || (content && /```show-widget/.test(content) ? (() => {
-            // Detect if scripts are being streamed (unclosed <script> in the last open fence)
-            const lastFence = content.lastIndexOf('```show-widget');
-            if (lastFence !== -1) {
-              const after = content.slice(lastFence);
-              const fenceClosed = /```show-widget\s*\n?[\s\S]*?\n?\s*```/.test(after);
-              if (!fenceClosed && /<script\b/i.test(after)) {
-                return t('widget.addingInteractivity');
-              }
-            }
-            return t('widget.streaming');
-          })() : undefined)
-          || (content && content.length > 0 ? t('streaming.generating') : undefined)
+          || (streamingBlocks.some(b => b.type === 'text') ? t('streaming.generating') : undefined)
         } onForceStop={onForceStop} />}
       </MessageContent>
     </AIMessage>
   );
+}
+
+function renderTextBlock(block: StreamingBlock, isStreaming: boolean, t: (key: TranslationKey) => string) {
+  const content = block.content;
+  const hasWidgetFence = /```show-widget/.test(content);
+
+  if (hasWidgetFence && isStreaming) {
+    const lastFenceStart = content.lastIndexOf('```show-widget');
+    const afterLastFence = content.slice(lastFenceStart);
+    const lastFenceClosed = /```show-widget\s*\n?[\s\S]*?\n?\s*```/.test(afterLastFence);
+
+    if (lastFenceClosed) {
+      const allSegments = parseAllShowWidgets(content);
+      return (
+        <>
+          {allSegments.map((seg, i) =>
+            seg.type === 'text'
+              ? <MessageResponse key={`t-${i}`}>{seg.content}</MessageResponse>
+              : <WidgetRenderer key={`w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
+          )}
+        </>
+      );
+    }
+
+    const beforePart = content.slice(0, lastFenceStart).trim();
+    const hasCompletedFences = beforePart && /```show-widget/.test(beforePart);
+    const completedSegments = hasCompletedFences ? parseAllShowWidgets(beforePart) : [];
+
+    const fenceBody = content.slice(lastFenceStart + '```show-widget'.length).trim();
+    let partialCode: string | null = null;
+    const keyIdx = fenceBody.indexOf('"widget_code"');
+    if (keyIdx !== -1) {
+      const colonIdx = fenceBody.indexOf(':', keyIdx + 13);
+      if (colonIdx !== -1) {
+        const quoteIdx = fenceBody.indexOf('"', colonIdx + 1);
+        if (quoteIdx !== -1) {
+          let raw = fenceBody.slice(quoteIdx + 1);
+          raw = raw.replace(/"\s*\}\s*$/, '');
+          if (raw.endsWith('\\')) raw = raw.slice(0, -1);
+          try {
+            partialCode = raw
+              .replace(/\\\\/g, '\x00BACKSLASH\x00')
+              .replace(/\\n/g, '\n')
+              .replace(/\\t/g, '\t')
+              .replace(/\\r/g, '\r')
+              .replace(/\\"/g, '"')
+              .replace(/\x00BACKSLASH\x00/g, '\\');
+          } catch { partialCode = null; }
+        }
+      }
+    }
+
+    let scriptsTruncated = false;
+    if (partialCode) {
+      const lastScript = partialCode.lastIndexOf('<script');
+      if (lastScript !== -1) {
+        const afterScript = partialCode.slice(lastScript);
+        if (!/<script[\s\S]*?<\/script>/i.test(afterScript)) {
+          partialCode = partialCode.slice(0, lastScript).trim() || null;
+          scriptsTruncated = true;
+        }
+      }
+    }
+
+    let partialTitle: string | undefined;
+    const titleMatch = fenceBody.match(/"title"\s*:\s*"([^"]*?)"/);
+    if (titleMatch) partialTitle = titleMatch[1];
+
+    const partialWidgetKey = computePartialWidgetKey(content);
+
+    return (
+      <>
+        {!hasCompletedFences && beforePart && (
+          <MessageResponse key="pre-text">{beforePart}</MessageResponse>
+        )}
+        {completedSegments.map((seg, i) =>
+          seg.type === 'text'
+            ? <MessageResponse key={`t-${i}`}>{seg.content}</MessageResponse>
+            : <WidgetRenderer key={`w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
+        )}
+        {partialCode && partialCode.length > 10 ? (
+          <WidgetRenderer key={partialWidgetKey} widgetCode={partialCode} isStreaming={true} title={partialTitle} showOverlay={scriptsTruncated} />
+        ) : (
+          <Shimmer>{t('widget.loading')}</Shimmer>
+        )}
+      </>
+    );
+  }
+
+  if (hasWidgetFence && !isStreaming) {
+    const widgetSegments = parseAllShowWidgets(content);
+    if (widgetSegments.length > 0) {
+      return (
+        <>
+          {widgetSegments.map((seg, i) =>
+            seg.type === 'text'
+              ? <MessageResponse key={`t-${i}`}>{seg.content}</MessageResponse>
+              : <WidgetRenderer key={`w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
+          )}
+        </>
+      );
+    }
+  }
+
+  if (isStreaming) {
+    const stripped = content
+      .replace(/```show-widget[\s\S]*$/, '')
+      .trim();
+    if (stripped) return <MessageResponse key="pre-text">{stripped}</MessageResponse>;
+    return null;
+  }
+  const stripped = content
+    .replace(/```show-widget[\s\S]*?(```|$)/g, '')
+    .trim();
+  return stripped ? <MessageResponse>{stripped}</MessageResponse> : null;
 }

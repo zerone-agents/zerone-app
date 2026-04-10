@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import type { Message, SSEEvent, SessionResponse, TokenUsage, PermissionRequestEvent, FileAttachment } from '@/types';
+import type { Message, SSEEvent, SessionResponse, TokenUsage, PermissionRequestEvent, FileAttachment, StreamingBlock } from '@/types';
 import { MessageList } from '@/components/chat/MessageList';
 import { MessageInput } from '@/components/chat/MessageInput';
 import { ChatComposerActionBar } from '@/components/chat/ChatComposerActionBar';
@@ -69,17 +69,6 @@ async function resolveDefaultModel(): Promise<{ model: string; provider_id: stri
   }
 }
 
-interface ToolUseInfo {
-  id: string;
-  name: string;
-  input: unknown;
-}
-
-interface ToolResultInfo {
-  tool_use_id: string;
-  content: string;
-}
-
 export default function NewChatPage() {
   const router = useRouter();
   const { setPendingApprovalSessionId } = usePanel();
@@ -87,11 +76,8 @@ export default function NewChatPage() {
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const providerVersion = useProviderVersion();
   const [messages, setMessages] = useState<Message[]>([]);
-  const [streamingContent, setStreamingContent] = useState('');
-  const [streamingReasoning, setStreamingReasoning] = useState('');
+  const [streamingBlocks, setStreamingBlocks] = useState<StreamingBlock[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [toolUses, setToolUses] = useState<ToolUseInfo[]>([]);
-  const [toolResults, setToolResults] = useState<ToolResultInfo[]>([]);
   const [statusText, setStatusText] = useState<string | undefined>();
   const [workingDir, setWorkingDir] = useState('');
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
@@ -347,9 +333,7 @@ export default function NewChatPage() {
       }
 
       setIsStreaming(true);
-      setStreamingContent('');
-      setToolUses([]);
-      setToolResults([]);
+      setStreamingBlocks([]);
       setStatusText(undefined);
 
       const controller = new AbortController();
@@ -469,21 +453,39 @@ export default function NewChatPage() {
               switch (event.type) {
                 case 'text': {
                   accumulated += event.data;
-                  setStreamingContent(accumulated);
+                  setStreamingBlocks((prev) => {
+                    const textBlock = prev.find(b => b.type === 'text' && b.id === 'text-stream');
+                    if (textBlock) {
+                      return prev.map(b => b.id === 'text-stream' ? { ...b, content: accumulated } : b);
+                    }
+                    return [...prev.filter(b => b.type !== 'text'), { type: 'text', id: 'text-stream', content: accumulated, isStreaming: true }];
+                  });
                   break;
                 }
                 case 'reasoning': {
                   reasoningAccumulated += event.data;
-                  setStreamingReasoning(reasoningAccumulated);
+                  setStreamingBlocks((prev) => {
+                    const reasoningBlock = prev.find(b => b.type === 'reasoning' && b.id === 'reasoning-stream');
+                    if (reasoningBlock) {
+                      return prev.map(b => b.id === 'reasoning-stream' ? { ...b, content: reasoningAccumulated } : b);
+                    }
+                    return [...prev.filter(b => b.type !== 'reasoning'), { type: 'reasoning', id: 'reasoning-stream', content: reasoningAccumulated, isStreaming: true }];
+                  });
                   break;
                 }
                 case 'tool_use': {
                   try {
                     const toolData = JSON.parse(event.data);
                     setStreamingToolOutput('');
-                    setToolUses((prev) => {
-                      if (prev.some((t) => t.id === toolData.id)) return prev;
-                      return [...prev, { id: toolData.id, name: toolData.name, input: toolData.input }];
+                    setStreamingBlocks((prev) => {
+                      if (prev.some(b => b.type === 'tool_use' && b.toolId === toolData.id)) return prev;
+                      return [...prev, {
+                        type: 'tool_use',
+                        id: `tool-use-${toolData.id}`,
+                        content: JSON.stringify(toolData.input),
+                        toolName: toolData.name,
+                        toolId: toolData.id,
+                      }];
                     });
                   } catch { /* skip */ }
                   break;
@@ -492,7 +494,16 @@ export default function NewChatPage() {
                   try {
                     const resultData = JSON.parse(event.data);
                     setStreamingToolOutput('');
-                    setToolResults((prev) => [...prev, { tool_use_id: resultData.tool_use_id, content: resultData.content }]);
+                    setStreamingBlocks((prev) => {
+                      if (prev.some(b => b.type === 'tool_result' && b.toolId === resultData.tool_use_id)) return prev;
+                      return [...prev, {
+                        type: 'tool_result',
+                        id: `tool-result-${resultData.tool_use_id}`,
+                        content: resultData.content,
+                        toolId: resultData.tool_use_id,
+                        isError: resultData.is_error,
+                      }];
+                    });
                   } catch { /* skip */ }
                   break;
                 }
@@ -536,7 +547,13 @@ export default function NewChatPage() {
                     if (resultData.is_error) {
                       const errorMsg = resultData.subtype || 'Unknown error';
                       accumulated += '\n\n**Error:** ' + errorMsg;
-                      setStreamingContent(accumulated);
+                      setStreamingBlocks((prev) => {
+                        const textBlock = prev.find(b => b.type === 'text' && b.id === 'text-stream');
+                        if (textBlock) {
+                          return prev.map(b => b.id === 'text-stream' ? { ...b, content: accumulated } : b);
+                        }
+                        return [...prev.filter(b => b.type !== 'text'), { type: 'text', id: 'text-stream', content: accumulated, isStreaming: true }];
+                      });
                     }
                   } catch { /* skip */ }
                   setStatusText(undefined);
@@ -579,7 +596,13 @@ export default function NewChatPage() {
                     errorDisplay = event.data;
                   }
                   accumulated += '\n\n**Error:** ' + errorDisplay;
-                  setStreamingContent(accumulated);
+                  setStreamingBlocks((prev) => {
+                    const textBlock = prev.find(b => b.type === 'text' && b.id === 'text-stream');
+                    if (textBlock) {
+                      return prev.map(b => b.id === 'text-stream' ? { ...b, content: accumulated } : b);
+                    }
+                    return [...prev.filter(b => b.type !== 'text'), { type: 'text', id: 'text-stream', content: accumulated, isStreaming: true }];
+                  });
                   break;
                 }
                 case 'done':
@@ -630,9 +653,7 @@ export default function NewChatPage() {
         }
       } finally {
         setIsStreaming(false);
-        setStreamingContent('');
-        setToolUses([]);
-        setToolResults([]);
+        setStreamingBlocks([]);
         setStreamingToolOutput('');
         setStatusText(undefined);
         setPendingPermission(null);
@@ -692,12 +713,9 @@ export default function NewChatPage() {
       ) : (
         <MessageList
           messages={messages}
-          streamingContent={streamingContent}
-          streamingReasoning={streamingReasoning}
+          streamingBlocks={streamingBlocks}
           isStreaming={isStreaming}
           sessionId={createdSessionId}
-          toolUses={toolUses}
-          toolResults={toolResults}
           streamingToolOutput={streamingToolOutput}
           statusText={statusText}
           onRollback={() => {}}
@@ -718,7 +736,11 @@ export default function NewChatPage() {
         pendingPermission={pendingPermission}
         permissionResolved={permissionResolved}
         onPermissionResponse={handlePermissionResponse}
-        toolUses={toolUses}
+        toolUses={streamingBlocks.filter(b => b.type === 'tool_use').map(b => ({
+          id: b.toolId!,
+          name: b.toolName!,
+          input: JSON.parse(b.content),
+        }))}
       />
       <MessageInput
         onSend={sendFirstMessage}

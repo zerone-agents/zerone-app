@@ -84,10 +84,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   // Derive rendering state from snapshot
   const isStreaming = streamSnapshot?.phase === 'active';
-  const streamingContent = streamSnapshot?.streamingContent ?? '';
-  const streamingReasoning = streamSnapshot?.streamingReasoning ?? '';
-  const toolUses = streamSnapshot?.toolUses ?? [];
-  const toolResults = streamSnapshot?.toolResults ?? [];
+  const streamingBlocks = streamSnapshot?.streamingBlocks ?? [];
   const streamingToolOutput = streamSnapshot?.streamingToolOutput ?? '';
   const statusText = streamSnapshot?.statusText;
   const pendingPermission = streamSnapshot?.pendingPermission ?? null;
@@ -467,11 +464,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       )}
       <MessageList
         messages={messages}
-        streamingContent={streamingContent}
-        streamingReasoning={streamingReasoning}
+        streamingBlocks={streamingBlocks}
         isStreaming={isStreaming}
-        toolUses={toolUses}
-        toolResults={toolResults}
         streamingToolOutput={streamingToolOutput}
         statusText={statusText}
         onForceStop={stopStreaming}
@@ -487,7 +481,11 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         pendingPermission={pendingPermission}
         permissionResolved={permissionResolved}
         onPermissionResponse={handlePermissionResponse}
-        toolUses={toolUses}
+        toolUses={streamingBlocks.filter(b => b.type === 'tool_use').map(b => ({
+          id: b.toolId!,
+          name: b.toolName!,
+          input: JSON.parse(b.content),
+        }))}
         permissionProfile={permissionProfile}
       />
       <MessageInput

@@ -1,10 +1,10 @@
 'use client';
 
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useState, useCallback } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { Button } from '@/components/ui/button';
-import type { Message } from '@/types';
+import type { Message, StreamingBlock } from '@/types';
 import {
   Conversation,
   ConversationContent,
@@ -47,13 +47,110 @@ interface ToolResultInfo {
   is_error?: boolean;
 }
 
+/**
+ * Rewind button shown on user messages that have file checkpoints.
+ */
+function RewindButton({ sessionId, userMessageId }: { sessionId: string; userMessageId: string }) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<'idle' | 'preview' | 'loading' | 'done'>('idle');
+  const [preview, setPreview] = useState<{ filesChanged?: string[]; insertions?: number; deletions?: number } | null>(null);
+
+  const handleDryRun = useCallback(async () => {
+    setState('loading');
+    try {
+      const res = await fetch('/api/chat/rewind', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, userMessageId, dryRun: true }),
+      });
+      const data = await res.json();
+      if (data.canRewind) {
+        setPreview(data);
+        setState('preview');
+      } else {
+        setState('idle');
+      }
+    } catch {
+      setState('idle');
+    }
+  }, [sessionId, userMessageId]);
+
+  const handleRewind = useCallback(async () => {
+    setState('loading');
+    try {
+      const res = await fetch('/api/chat/rewind', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, userMessageId }),
+      });
+      const data = await res.json();
+      if (data.canRewind !== false) {
+        setState('done');
+        setTimeout(() => setState('idle'), 3000);
+      } else {
+        setState('idle');
+      }
+    } catch {
+      setState('idle');
+    }
+  }, [sessionId, userMessageId]);
+
+  if (state === 'done') {
+    return (
+      <span className="text-[10px] text-status-success-foreground ml-2">
+        {t('messageList.rewindDone' as TranslationKey)}
+      </span>
+    );
+  }
+
+  if (state === 'preview' && preview) {
+    return (
+      <span className="inline-flex items-center gap-1.5 ml-2">
+        <span className="text-[10px] text-muted-foreground">
+          {preview.filesChanged?.length || 0} files, +{preview.insertions || 0}/-{preview.deletions || 0}
+        </span>
+        <Button
+          variant="link"
+          size="xs"
+          onClick={handleRewind}
+          className="text-[10px] text-primary h-auto p-0"
+        >
+          {t('messageList.rewindConfirm' as TranslationKey)}
+        </Button>
+        <Button
+          variant="link"
+          size="xs"
+          onClick={() => setState('idle')}
+          className="text-[10px] text-muted-foreground h-auto p-0"
+        >
+          {t('messageList.rewindCancel' as TranslationKey)}
+        </Button>
+      </span>
+    );
+  }
+
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      onClick={handleDryRun}
+      disabled={state === 'loading'}
+      className="text-[10px] text-muted-foreground hover:text-foreground ml-2 opacity-0 group-hover:opacity-100 h-auto p-0"
+    >
+      {state === 'loading' ? '...' : t('messageList.rewindToHere' as TranslationKey)}
+    </Button>
+  );
+}
+
+/** Rewind points contain SDK UUIDs (not local message IDs) */
+interface RewindPoint {
+  userMessageId: string; // SDK UUID
+}
+
 interface MessageListProps {
   messages: Message[];
-  streamingContent: string;
-  streamingReasoning?: string;
+  streamingBlocks: StreamingBlock[];
   isStreaming: boolean;
-  toolUses?: ToolUseInfo[];
-  toolResults?: ToolResultInfo[];
   streamingToolOutput?: string;
   statusText?: string;
   onForceStop?: () => void;
@@ -67,11 +164,8 @@ interface MessageListProps {
 
 export function MessageList({
   messages,
-  streamingContent,
-  streamingReasoning = '',
+  streamingBlocks = [],
   isStreaming,
-  toolUses = [],
-  toolResults = [],
   streamingToolOutput,
   statusText,
   onForceStop,
@@ -150,12 +244,9 @@ export function MessageList({
 
         {isStreaming && (
           <StreamingMessage
-            content={streamingContent}
-            reasoning={streamingReasoning}
+            streamingBlocks={streamingBlocks}
             isStreaming={isStreaming}
             sessionId={sessionId}
-            toolUses={toolUses}
-            toolResults={toolResults}
             streamingToolOutput={streamingToolOutput}
             statusText={statusText}
             onForceStop={onForceStop}
