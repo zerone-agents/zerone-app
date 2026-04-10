@@ -170,7 +170,10 @@ export function resolveKeyAction(
  * CLI badge system prompt append generation.
  * Used by handleSubmit in MessageInput.
  */
-export function buildCliAppend(cliBadge: CliBadge | null): string | undefined {
-  if (!cliBadge) return undefined;
-  return `The user wants to use the installed CLI tool "${cliBadge.name}" if appropriate for this task. Prefer using "${cliBadge.name}" when suitable.`;
+export function buildBadgeAppend(badge: CliBadge | null): string | undefined {
+  if (!badge) return undefined;
+  if (badge.type === 'skill') {
+    return `The user wants to use the skill "${badge.name}" for this task.`;
+  }
+  return `The user wants to use the installed CLI tool "${badge.name}" if appropriate for this task. Prefer using "${badge.name}" when suitable.`;
 }

@@ -506,6 +506,10 @@ const en = {
   'batchImageGen.aspectRatio': 'Ratio',
   'batchImageGen.imageSize': 'Size',
 
+  // ── Badge ─────────────────────────────────────────────────────
+  'badge.cli': 'CLI: {name}',
+  'badge.skill': 'Skill: {name}',
+
   // ── Provider: Gemini Image ──────────────────────────────────
   'provider.chatProviders': 'Chat Providers',
   'provider.mediaProviders': 'Media Providers',

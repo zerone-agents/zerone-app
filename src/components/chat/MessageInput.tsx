@@ -19,7 +19,7 @@ import { SkillsPopover } from './SkillsPopover';
 import { CliToolsPopover } from './CliToolsPopover';
 import { ModelSelectorDropdown } from './ModelSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
-import { FileAwareSubmitButton, AttachFileButton, FileTreeAttachmentBridge, FileAttachmentsCapsules, CliBadge } from './MessageInputParts';
+import { FileAwareSubmitButton, AttachFileButton, FileTreeAttachmentBridge, FileAttachmentsCapsules, CliBadge, SkillBadge } from './MessageInputParts';
 import {
   Tooltip,
   TooltipContent,
@@ -31,7 +31,7 @@ import { useProviderModels } from '@/hooks/useProviderModels';
 import { useCommandBadge } from '@/hooks/useCommandBadge';
 import { useCliToolsFetch } from '@/hooks/useCliToolsFetch';
 import { useSkillsPopover } from '@/hooks/useSkillsPopover';
-import { resolveKeyAction, cycleIndex, buildCliAppend } from '@/lib/message-input-logic';
+  import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
 
 interface MessageInputProps {
   onSend: (content: string, files?: FileAttachment[], systemPromptAppend?: string, displayOverride?: string) => void;
@@ -176,6 +176,7 @@ export function MessageInput({
     setSelectedIndex: popover.setSelectedIndex,
     setTriggerPos: popover.setTriggerPos,
     closePopover: popover.closePopover,
+    setCliBadge,
   });
 
 
@@ -248,13 +249,13 @@ export function MessageInput({
     const files = await convertFiles();
     const hasFiles = files.length > 0;
 
-    if ((!content && !hasFiles) || disabled || isStreaming) return;
+    if ((!content && !hasFiles && !cliBadge) || disabled || isStreaming) return;
 
     // If CLI badge is active, inject systemPromptAppend to guide model
-    const cliAppend = buildCliAppend(cliBadge);
+    const badgeAppend = buildBadgeAppend(cliBadge);
     if (cliBadge) setCliBadge(null);
 
-    onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, cliAppend);
+    onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, badgeAppend);
     setInputValue('');
     onDraftClear?.();
   }, [onSend, disabled, isStreaming, popover, cliBadge, setCliBadge, onDraftClear]);
@@ -384,10 +385,12 @@ export function MessageInput({
           >
             {/* Bridge: listens for file tree "+" button events */}
             <FileTreeAttachmentBridge />
-            {/* CLI badge */}
-            {cliBadge && (
+            {/* Badge (CLI tool or Skill) */}
+            {cliBadge && cliBadge.type === 'skill' ? (
+              <SkillBadge name={cliBadge.name} onRemove={removeCliBadge} />
+            ) : cliBadge ? (
               <CliBadge name={cliBadge.name} onRemove={removeCliBadge} />
-            )}
+            ) : null}
             {/* File attachment capsules */}
             <FileAttachmentsCapsules />
             <PromptInputTextarea

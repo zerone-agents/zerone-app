@@ -26,6 +26,7 @@ export function useSkillsPopover(opts: {
   setSelectedIndex: React.Dispatch<React.SetStateAction<number>>;
   setTriggerPos: (pos: number | null) => void;
   closePopover: () => void;
+  setCliBadge: (badge: { id: string; name: string; type: 'cli' | 'skill' } | null) => void;
 }): UseSkillsPopoverReturn {
   const {
     sessionId,
@@ -43,6 +44,7 @@ export function useSkillsPopover(opts: {
     setSelectedIndex,
     setTriggerPos,
     closePopover,
+    setCliBadge,
   } = opts;
 
   const fetchFiles = useCallback(async (filter: string) => {
@@ -153,10 +155,11 @@ export function useSkillsPopover(opts: {
     if (result.action === 'set_badge') {
       setInputValue('');
       closePopover();
+      setCliBadge({ id: item.value, name: item.label, type: 'skill' });
       setTimeout(() => textareaRef.current?.focus(), 0);
       return;
     }
-  }, [triggerPos, popoverMode, closePopover, inputValue, popoverFilter, textareaRef, setInputValue]);
+  }, [triggerPos, popoverMode, closePopover, inputValue, popoverFilter, textareaRef, setInputValue, setCliBadge]);
 
   const handleInputChange = useCallback(async (val: string) => {
     setInputValue(val);

@@ -503,6 +503,10 @@ const zh: Record<TranslationKey, string> = {
   'batchImageGen.aspectRatio': '比例',
   'batchImageGen.imageSize': '尺寸',
 
+  // ── Badge ─────────────────────────────────────────────────────
+  'badge.cli': 'CLI: {name}',
+  'badge.skill': '技能: {name}',
+
   // ── Provider: Gemini Image ──────────────────────────────────
   'provider.chatProviders': '聊天服务商',
   'provider.mediaProviders': '媒体服务商',

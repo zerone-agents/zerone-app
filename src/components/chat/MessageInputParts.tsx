@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useCallback } from 'react';
-import { ArrowUp, Plus, X, Stop, Terminal } from '@/components/ui/icon';
+import { ArrowUp, Plus, X, Stop, Terminal, Lightning } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
@@ -170,17 +170,48 @@ export function CliBadge({
   name: string;
   onRemove: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="flex w-full items-center gap-1.5 px-3 pt-2.5 pb-0 order-first">
       <span className="inline-flex items-center gap-1.5 rounded-full bg-status-success-muted text-status-success-foreground pl-2.5 pr-1.5 py-1 text-xs font-medium border border-status-success-border">
         <Terminal size={12} />
-        <span>CLI: {name}</span>
+        <span>{t('badge.cli', { name })}</span>
         <Button
           type="button"
           variant="ghost"
           size="icon"
           onClick={onRemove}
           className="ml-0.5 h-auto w-auto rounded-full p-0.5 hover:bg-status-success-border"
+        >
+          <X size={12} />
+        </Button>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Skill badge displayed above the textarea.
+ */
+export function SkillBadge({
+  name,
+  onRemove,
+}: {
+  name: string;
+  onRemove: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <div className="flex w-full items-center gap-1.5 px-3 pt-2.5 pb-0 order-first">
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-status-info-muted text-status-info-foreground pl-2.5 pr-1.5 py-1 text-xs font-medium border border-status-info-border">
+        <Lightning size={12} />
+        <span>{t('badge.skill', { name })}</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={onRemove}
+          className="ml-0.5 h-auto w-auto rounded-full p-0.5 hover:bg-status-info-border"
         >
           <X size={12} />
         </Button>

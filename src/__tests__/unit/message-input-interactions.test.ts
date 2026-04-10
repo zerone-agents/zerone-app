@@ -20,7 +20,7 @@ import {
   cycleIndex,
   isSubmitEnabled,
   resolveKeyAction,
-  buildCliAppend,
+  buildBadgeAppend,
 } from '../../lib/message-input-logic';
 
 const SAMPLE_ITEMS: PopoverItem[] = [
@@ -277,17 +277,25 @@ describe('Submit gating logic', () => {
 
 // --- 5. CLI Badge ----------------------------------------------------
 
-describe('CLI badge behavior', () => {
+describe('Badge behavior', () => {
   it('CLI append is generated when badge is set', () => {
-    const cliBadge: CliBadge = { id: 'jq', name: 'jq' };
-    const append = buildCliAppend(cliBadge);
+    const cliBadge: CliBadge = { id: 'jq', name: 'jq', type: 'cli' };
+    const append = buildBadgeAppend(cliBadge);
     assert.ok(append);
     assert.ok(append.includes('jq'));
     assert.ok(append.includes('CLI tool'));
   });
 
-  it('CLI append is undefined when no badge', () => {
-    const append = buildCliAppend(null);
+  it('Skill append is generated when skill badge is set', () => {
+    const skillBadge: CliBadge = { id: '/compact', name: 'compact', type: 'skill' };
+    const append = buildBadgeAppend(skillBadge);
+    assert.ok(append);
+    assert.ok(append.includes('compact'));
+    assert.ok(append.includes('skill'));
+  });
+
+  it('Badge append is undefined when no badge', () => {
+    const append = buildBadgeAppend(null);
     assert.equal(append, undefined);
   });
 
