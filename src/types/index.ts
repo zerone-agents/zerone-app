@@ -865,16 +865,23 @@ export interface ToolResultInfo {
   is_error?: boolean;
 }
 
-export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped';
-
 export interface StreamingBlock {
-  type: 'reasoning' | 'text';
+  type: 'text' | 'reasoning' | 'tool_use' | 'tool_result';
+  id: string;
   content: string;
+  toolName?: string;
+  toolId?: string;
+  isStreaming?: boolean;
+  isError?: boolean;
 }
+
+export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped';
 
 export interface SessionStreamSnapshot {
   sessionId: string;
   phase: StreamPhase;
+  streamingContent: string;
+  streamingReasoning: string;
   streamingBlocks: StreamingBlock[];
   toolUses: ToolUseInfo[];
   toolResults: ToolResultInfo[];

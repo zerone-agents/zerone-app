@@ -14,6 +14,7 @@ import { consumeSSEStream } from '@/hooks/useSSEStream';
 import type {
   ToolUseInfo,
   ToolResultInfo,
+  StreamingBlock,
   SessionStreamSnapshot,
   StreamEvent,
   StreamEventListener,
@@ -101,6 +102,7 @@ function buildSnapshot(stream: ActiveStream): SessionStreamSnapshot {
     phase: stream.snapshot.phase,
     streamingContent: stream.accumulatedText,
     streamingReasoning: stream.accumulatedReasoning,
+    streamingBlocks: [],
     toolUses: [...stream.toolUsesArray],
     toolResults: [...stream.toolResultsArray],
     streamingToolOutput: stream.toolOutputAccumulated,
@@ -173,6 +175,7 @@ export function startStream(params: StartStreamParams): void {
       phase: 'active',
       streamingContent: '',
       streamingReasoning: '',
+      streamingBlocks: [],
       toolUses: [],
       toolResults: [],
       streamingToolOutput: '',
