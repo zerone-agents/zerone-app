@@ -1,13 +1,8 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { useTheme } from "@/components/layout/ThemeProvider";
-import { codeToHtml, type BundledTheme } from "shiki";
 import { useThemeFamily } from "@/lib/theme/context";
-import {
-  resolveShikiTheme,
-  resolveShikiThemes,
-} from "@/lib/theme/code-themes";
 import { useTranslation } from "@/hooks/useTranslation";
 import { Sun, Moon, Desktop } from "@/components/ui/icon";
 import {
@@ -66,80 +61,12 @@ function ThemeModePills({
   );
 }
 
-// ── Shiki Code Preview ──────────────────────────────────────────────
-
-const PREVIEW_CODE = `function greet(name: string) {
-  const time = new Date().getHours();
-  if (time < 12) return \`Good morning, \${name}\`;
-  return \`Hello, \${name}\`;
-}`;
-
-function ShikiCodePreview({ isDark }: { isDark: boolean }) {
-  const { family, families } = useThemeFamily();
-  const shikiMapping = resolveShikiTheme(families, family);
-  const { light, dark } = resolveShikiThemes(shikiMapping);
-  const theme: BundledTheme = isDark ? dark : light;
-  const [html, setHtml] = useState("");
-
-  useEffect(() => {
-    let cancelled = false;
-    codeToHtml(PREVIEW_CODE, {
-      lang: "typescript",
-      theme,
-    }).then((result) => {
-      if (!cancelled) setHtml(result);
-    }).catch(() => {});
-    return () => { cancelled = true; };
-  }, [theme]);
-
-  return (
-    <div className="rounded-md border border-border overflow-hidden">
-      <div className="flex items-center justify-between px-3 py-1.5 text-xs bg-muted text-muted-foreground">
-        <span className="font-medium">preview.ts</span>
-        <span className="rounded bg-accent px-1.5 py-0.5 text-accent-foreground">TypeScript</span>
-      </div>
-      {html ? (
-        <div
-          className="shiki-preview [&_pre]:!m-0 [&_pre]:!rounded-none [&_pre]:!text-xs [&_pre]:!leading-relaxed [&_pre]:!p-2 [&_code]:!text-xs"
-          dangerouslySetInnerHTML={{ __html: html }}
-        />
-      ) : (
-        <div className="h-24 flex items-center justify-center text-xs text-muted-foreground">
-          Loading…
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ── UI Token Preview ────────────────────────────────────────────────
-
-function UIPreview() {
-  return (
-    <div className="flex flex-wrap gap-2">
-      <Button size="sm" className="text-xs h-auto py-1">Primary</Button>
-      <Button size="sm" variant="secondary" className="text-xs h-auto py-1">Secondary</Button>
-      <Button size="sm" variant="destructive" className="text-xs h-auto py-1">Destructive</Button>
-      <span className="inline-flex items-center rounded-full bg-accent px-2.5 py-0.5 text-[10px] font-medium text-accent-foreground">
-        Badge
-      </span>
-      <span className="inline-flex items-center rounded-full border border-border bg-card px-2.5 py-0.5 text-[10px] text-card-foreground">
-        Card
-      </span>
-      <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
-        Muted
-      </span>
-    </div>
-  );
-}
-
 // ── Main Appearance Section ─────────────────────────────────────────
 
 export function AppearanceSection() {
   const { theme, setTheme, resolvedTheme } = useTheme();
   const { family, setFamily, families } = useThemeFamily();
   const { t } = useTranslation();
-  const isDark = resolvedTheme === "dark";
 
   const mounted = useSyncExternalStore(
     () => () => {},
@@ -209,13 +136,6 @@ export function AppearanceSection() {
           </SelectContent>
         </Select>
       </FieldRow>
-
-      {/* Preview */}
-      <div className="border-t border-border/30 pt-4 space-y-3">
-        <h3 className="text-xs font-medium text-muted-foreground">Preview</h3>
-        <UIPreview />
-        <ShikiCodePreview isDark={isDark} />
-      </div>
       </SettingsCard>
     </div>
   );

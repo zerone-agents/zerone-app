@@ -6,6 +6,7 @@
 const en = {
   // ── Navigation ──────────────────────────────────────────────
   'nav.chats': 'Chats',
+  'nav.agents': 'Agents',
   'nav.extensions': 'Extensions',
   'nav.settings': 'Settings',
   'nav.autoApproveOn': 'Auto-approve is ON',
@@ -15,6 +16,26 @@ const en = {
   'nav.bridge': 'Channels',
   'nav.cliTools': 'CLI Tools',
   'nav.tools': 'Tools',
+  'nav.collapseSidebar': 'Collapse',
+  'nav.expandSidebar': 'Expand',
+
+  // ── Agents Page ──────────────────────────────────────────────
+  'agents.title': 'SME Intelligent Business Experts',
+  'agents.subtitle': 'Choose your intelligent business expert and start a conversation',
+  'agents.viewAll': 'View All',
+  'agents.online': 'Coming Soon',
+  'agents.bid.title': 'Bid Management AI',
+  'agents.bid.desc': 'Intelligent bid preparation and management',
+  'agents.legal.title': 'Legal AI',
+  'agents.legal.desc': 'Legal document review and compliance management',
+  'agents.policy.title': 'Policy Radar AI',
+  'agents.policy.desc': 'Real-time policy monitoring and alerts',
+  'agents.hr.title': 'HR & Admin AI',
+  'agents.hr.desc': 'Employee management and administrative support',
+  'agents.finance.title': 'Finance AI',
+  'agents.finance.desc': 'Financial analysis and budget management',
+  'agents.business.title': 'Business Analysis AI',
+  'agents.business.desc': 'Market insights and business intelligence',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.justNow': 'just now',
@@ -665,7 +686,7 @@ const en = {
   // ── Settings: Channels ────────────────────────────────
   'settings.bridge': 'Channels',
   'bridge.title': 'Channels',
-  'bridge.description': 'Control Claude from external channels like Telegram or Feishu',
+  'bridge.description': 'Control Yi-One from external channels like Telegram or Feishu',
   'bridge.enabled': 'Enable Channels',
   'bridge.enabledDesc': 'Allow external messaging channels to interact with Claude',
   'bridge.activeHint': 'Channels are active. External channels can send tasks to Claude.',
@@ -1194,6 +1215,30 @@ const en = {
   'auth.loginCancelled': 'Login cancelled',
   'auth.loginFailed': 'Login failed, please try again later',
   'auth.loginSuccess': 'Login successful',
+
+  // ── User Popover ──────────────────────────────────────────────
+  'userPopover.username': 'Username',
+  'userPopover.userId': 'User ID',
+  'userPopover.email': 'Email',
+  'userPopover.workingTagline': 'Start Working with Yi-One Now',
+  'userPopover.planTitle': 'Working Plan',
+  'userPopover.planSubtitle': 'Choose your plan',
+  'userPopover.currentPlan': 'Current Plan',
+  'userPopover.liteName': 'Lite',
+  'userPopover.liteDesc': 'Lightweight',
+  'userPopover.litePrice': '¥99/mo',
+  'userPopover.liteBadge': 'Limited Time Free',
+  'userPopover.validUntil': 'Valid until: -',
+  'userPopover.liteFeature1': 'Suitable for personal lightweight office use',
+  'userPopover.liteFeature2': 'Gradually unlock Yi-One exclusive office agents',
+  'userPopover.proName': 'Pro',
+  'userPopover.proDesc': 'Enterprise',
+  'userPopover.proPrice': '¥1899/mo',
+  'userPopover.proFeature1': 'Suitable for 3-5 person teams',
+  'userPopover.proFeature2': 'Early access to latest Yi-One exclusive agents',
+  'userPopover.proFeature3': 'Access to curated enterprise MCP tools',
+  'userPopover.upgradeConsult': 'Upgrade Consultation',
+  'userPopover.copied': 'Copied',
 } as const;
 
 export type TranslationKey = keyof typeof en;

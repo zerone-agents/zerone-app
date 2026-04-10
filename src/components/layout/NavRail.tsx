@@ -1,38 +1,32 @@
 "use client";
 
-import { useState, useRef, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  ChatCircle,
-  Lightning,
-  Plug,
-  Image,
-  Gear,
-  WifiHigh,
-  Terminal,
-  Wrench,
-  UserCircle,
-  SignOut,
-  ArrowSquareOut,
-} from "@/components/ui/icon";
-import { Button } from "@/components/ui/button";
+import { CaretDown, CaretLeft, CaretRight } from "@/components/ui/icon";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/hooks/useTranslation";
-import { useUserInfo } from "@/hooks/useUserInfo";
+import { UserPopover } from "@/components/layout/UserPopover";
+import {
+  ChatIcon,
+  AgentIcon,
+  ToolIcon,
+  SettingsIcon,
+  SkillIcon,
+  GalleryIcon,
+  McpIcon,
+  CliIcon,
+  BridgeIcon,
+} from "@/components/layout/NavIcons";
+import type { NavIconProps } from "@/components/layout/NavIcons";
 import type { TranslationKey } from "@/i18n";
 
+const SIDEBAR_KEY = "yione:sidebar-collapsed";
 
 interface NavRailProps {
   chatListOpen: boolean;
@@ -40,194 +34,277 @@ interface NavRailProps {
   skipPermissionsActive?: boolean;
 }
 
-const navItems = [
-  { href: "/chat", label: "Chats", icon: ChatCircle },
-  { href: "/skills", label: "Skills", icon: Lightning },
-  { href: "/mcp", label: "MCP", icon: Plug },
-  { href: "/cli-tools", label: "CLI Tools", icon: Terminal },
-  { href: "/gallery", label: "Gallery", icon: Image },
-  { href: "/bridge", label: "Bridge", icon: WifiHigh },
-  { href: "/tools", label: "Tools", icon: Wrench },
-] as const;
+interface NavItem {
+  href: string;
+  labelKey: TranslationKey;
+  icon: React.ComponentType<NavIconProps>;
+}
 
-export function NavRail({ onToggleChatList, skipPermissionsActive }: NavRailProps) {
+const primaryNavItems: NavItem[] = [
+  { href: "/chat", labelKey: "nav.chats", icon: ChatIcon },
+  { href: "/agents", labelKey: "nav.agents", icon: AgentIcon },
+  { href: "/tools", labelKey: "nav.tools", icon: ToolIcon },
+];
+
+const toolSubItems: NavItem[] = [
+  { href: "/skills", labelKey: "extensions.skills", icon: SkillIcon },
+  { href: "/gallery", labelKey: "gallery.title", icon: GalleryIcon },
+  { href: "/mcp", labelKey: "extensions.mcpServers", icon: McpIcon },
+  { href: "/cli-tools", labelKey: "nav.cliTools", icon: CliIcon },
+  { href: "/bridge", labelKey: "nav.bridge", icon: BridgeIcon },
+];
+
+const toolHrefs = toolSubItems.map((i) => i.href);
+
+export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
-  const { userInfo, refresh } = useUserInfo();
-  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
-  const hoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const handleAvatarMouseEnter = useCallback(() => {
-    if (hoverTimeoutRef.current) {
-      clearTimeout(hoverTimeoutRef.current);
-      hoverTimeoutRef.current = null;
-    }
-    setAvatarMenuOpen(true);
+  // Collapsed state with localStorage persistence
+  const [collapsed, setCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem(SIDEBAR_KEY) === "true";
+  });
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem(SIDEBAR_KEY, String(next));
+      return next;
+    });
   }, []);
 
-  const handleAvatarMouseLeave = useCallback(() => {
-    hoverTimeoutRef.current = setTimeout(() => {
-      setAvatarMenuOpen(false);
-    }, 150);
-  }, []);
+  const [toolsExpanded, setToolsExpanded] = useState(
+    toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")),
+  );
 
-  const handleAvatarMenuOpenChange = useCallback((open: boolean) => {
-    if (!open) {
-      setAvatarMenuOpen(false);
-    }
-  }, []);
-  const navLabelKeys: Record<string, TranslationKey> = {
-    'Chats': 'nav.chats',
-    'Skills': 'extensions.skills',
-    'MCP': 'extensions.mcpServers',
-    'Gallery': 'gallery.title',
-    'Bridge': 'nav.bridge',
-    'CLI Tools': 'nav.cliTools',
-    'Tools': 'nav.tools',
-  };
   const isChatRoute = pathname === "/chat" || pathname.startsWith("/chat/");
-  const isSettingsActive = pathname === "/settings" || pathname.startsWith("/settings/");
+  const isAgentsRoute = pathname === "/agents" || pathname.startsWith("/agents/");
+  const isSettingsActive =
+    pathname === "/settings" || pathname.startsWith("/settings/");
+  const isToolsActive = toolHrefs.some(
+    (r) => pathname === r || pathname.startsWith(r + "/"),
+  );
+
+  // Redirect /tools to first sub-item
+  useEffect(() => {
+    if (pathname === "/tools") {
+      router.replace("/skills");
+    }
+  }, [pathname, router]);
+
+  // Auto-expand tools when a sub-route becomes active
+  useEffect(() => {
+    if (isToolsActive && !toolsExpanded) {
+      setToolsExpanded(true);
+    }
+  }, [isToolsActive, toolsExpanded]);
 
   return (
-    <aside className="flex w-14 shrink-0 flex-col items-center bg-sidebar/80 backdrop-blur-xl pb-3 pt-10">
-      {/* Nav icons */}
-      <nav className="flex flex-1 flex-col items-center gap-1">
-        {navItems.map((item) => {
+    <aside
+      className={cn(
+        "flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
+        collapsed ? "w-[68px]" : "w-[200px]",
+      )}
+    >
+      {/* Logo */}
+      <div
+        className={cn(
+          "flex items-center border-b border-sidebar-border",
+          collapsed ? "justify-center px-0 py-4" : "gap-2.5 px-4 pt-14 pb-4",
+        )}
+      >
+        {/* lint-allow-raw-color: static brand logo */}
+        <img
+          src="/yi-one.png"
+          alt="Yi-One"
+          className={cn("shrink-0", collapsed ? "h-6 w-6" : "h-7 w-7")}
+        />
+        {!collapsed && (
+          <span className="text-base font-semibold text-sidebar-foreground">
+            Yi-One
+          </span>
+        )}
+      </div>
+
+      {/* Main navigation */}
+      <nav className="flex flex-1 flex-col gap-1 px-2 pt-4">
+        {primaryNavItems.map((item) => {
           const isActive =
             item.href === "/chat"
-              ? pathname === "/chat" || pathname.startsWith("/chat/")
-              : pathname === item.href || pathname.startsWith(item.href + "/") || pathname.startsWith(item.href + "?");
+              ? isChatRoute && !isToolsActive && !isAgentsRoute
+              : item.href === "/agents"
+                ? isAgentsRoute
+                : isToolsActive;
+
+          const btn = (
+            <button
+              type="button"
+              className={cn(
+                "flex w-full cursor-pointer items-center rounded-md transition-colors",
+                collapsed
+                  ? "flex-col justify-center gap-1 px-0 py-3"
+                  : "gap-3 px-3 py-3",
+                isActive
+                  ? "bg-primary/10 text-primary font-medium"
+                  : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+              )}
+              onClick={() => {
+                if (item.href === "/chat") {
+                  if (!isChatRoute) {
+                    router.push("/chat");
+                  }
+                  // Always ensure chat list is visible when clicking chat nav
+                  onToggleChatList();
+                } else if (item.href === "/agents") {
+                  router.push("/agents");
+                } else if (collapsed) {
+                  // When collapsed, navigate to first sub-item instead of toggling
+                  router.push("/skills");
+                } else {
+                  setToolsExpanded((prev) => !prev);
+                }
+              }}
+            >
+              <item.icon
+                size={20}
+                weight={isActive ? "fill" : "regular"}
+              />
+              {!collapsed && (
+                <>
+                  <span className="flex-1 text-left text-sm">
+                    {t(item.labelKey)}
+                  </span>
+                  {item.href === "/tools" && (
+                    <CaretDown
+                      size={14}
+                      className={cn(
+                        "shrink-0 transition-transform duration-200",
+                        toolsExpanded && "rotate-180",
+                      )}
+                    />
+                  )}
+                </>
+              )}
+            </button>
+          );
 
           return (
-            <Tooltip key={item.href}>
-              <TooltipTrigger asChild>
-                {item.href === "/chat" ? (
-<Button
-                  variant="ghost"
-                  size="icon"
-                  className={cn(
-                    "h-9 w-9 cursor-pointer",
-                    isActive && "bg-sidebar-accent text-sidebar-accent-foreground"
-                  )}
-                  onClick={() => {
-                    if (!isChatRoute) {
-                      router.push("/chat");
-                      onToggleChatList();
-                    } else {
-                      onToggleChatList();
-                    }
-                  }}
-                >
-                    <item.icon size={16} weight={isActive ? "fill" : "regular"} />
-                    <span className="sr-only">{t(navLabelKeys[item.label] ?? item.label as TranslationKey)}</span>
-                  </Button>
-                ) : (
-                  <div className="relative">
-                    <Button
-                      asChild
-                      variant="ghost"
-                      size="icon"
-                      className={cn(
-                        "h-9 w-9",
-                        isActive && "bg-sidebar-accent text-sidebar-accent-foreground"
-                      )}
-                    >
-                      <Link href={item.href}>
-                        <item.icon size={16} weight={isActive ? "fill" : "regular"} />
-                        <span className="sr-only">{t(navLabelKeys[item.label] ?? item.label as TranslationKey)}</span>
+            <div key={item.href}>
+              {collapsed ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>{btn}</TooltipTrigger>
+                  <TooltipContent side="right">
+                    {t(item.labelKey)}
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                btn
+              )}
+
+              {/* Tools sub-items (only when expanded) */}
+              {item.href === "/tools" && !collapsed && toolsExpanded && (
+                <div className="ml-4 mt-0.5 flex flex-col gap-0.5 border-l border-sidebar-border pl-3">
+                  {toolSubItems.map((sub) => {
+                    const isSubActive =
+                      pathname === sub.href ||
+                      pathname.startsWith(sub.href + "/");
+                    return (
+                      <Link
+                        key={sub.href}
+                        href={sub.href}
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors",
+                          isSubActive
+                            ? "bg-primary/10 text-primary"
+                            : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                        )}
+                      >
+                        <sub.icon
+                          size={16}
+                          weight={isSubActive ? "fill" : "regular"}
+                        />
+                        <span>{t(sub.labelKey)}</span>
                       </Link>
-                    </Button>
-                  </div>
-                )}
-              </TooltipTrigger>
-              <TooltipContent side="right">{t(navLabelKeys[item.label] ?? item.label as TranslationKey)}</TooltipContent>
-            </Tooltip>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           );
         })}
       </nav>
 
-      {/* Bottom: skip-permissions indicator + settings */}
-      <div className="mt-auto flex flex-col items-center gap-2">
-        {skipPermissionsActive && (
+      {/* Bottom section: collapse toggle + avatar + settings */}
+      <div className="flex flex-col gap-1 border-t border-sidebar-border px-2 py-3">
+        {/* Collapse/expand toggle */}
+        {collapsed ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <div className="flex h-8 w-8 items-center justify-center">
-                <span className="relative flex h-3 w-3">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-status-warning opacity-75" />
-                  <span className="relative inline-flex h-3 w-3 rounded-full bg-status-warning" />
-                </span>
-              </div>
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-center justify-center rounded-md px-0 py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                onClick={toggleCollapsed}
+              >
+                <CaretRight size={20} weight="regular" />
+              </button>
             </TooltipTrigger>
-            <TooltipContent side="right">{t('nav.autoApproveOn')}</TooltipContent>
+            <TooltipContent side="right">
+              {t("nav.expandSidebar")}
+            </TooltipContent>
           </Tooltip>
+        ) : (
+          <button
+            type="button"
+            className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+            onClick={toggleCollapsed}
+          >
+            <CaretLeft size={20} weight="regular" />
+            <span>{t("nav.collapseSidebar")}</span>
+          </button>
         )}
-        <DropdownMenu open={avatarMenuOpen} onOpenChange={handleAvatarMenuOpenChange}>
-          <DropdownMenuTrigger asChild>
-            <div
-              className="cursor-pointer rounded-full transition-opacity hover:opacity-80 focus-visible:outline-none"
-              onMouseEnter={handleAvatarMouseEnter}
-              onMouseLeave={handleAvatarMouseLeave}
-            >
-              {userInfo?.avatar ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={userInfo.avatar}
-                  alt={userInfo.display_name || userInfo.username}
-                  className="h-8 w-8 rounded-full object-cover ring-1 ring-sidebar-border"
-                />
-              ) : (
-                <div className="flex h-8 w-8 items-center justify-center rounded-full bg-sidebar-accent text-sidebar-accent-foreground">
-                  <UserCircle size={20} weight="regular" />
-                </div>
-              )}
-            </div>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent side="right" align="start" onMouseEnter={handleAvatarMouseEnter} onMouseLeave={handleAvatarMouseLeave}>
-            {userInfo ? (
-              <DropdownMenuItem
-                onClick={() => {
-                  window.electronAPI?.auth?.logout?.().then(() => refresh());
-                }}
-                className="text-status-error focus:text-status-error"
-              >
-                <SignOut size={14} weight="regular" />
-                {t('auth.logout')}
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem
-                onClick={async () => {
-                  await window.electronAPI?.auth?.login?.();
-                  refresh();
-                }}
-              >
-                <ArrowSquareOut size={14} weight="regular" />
-                {t('auth.login')}
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <div className="relative">
-              <Button
-                asChild
-                variant="ghost"
-                size="icon"
+
+        {/* Avatar */}
+        <UserPopover collapsed={collapsed} />
+
+        {/* Settings */}
+        {collapsed ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Link
+                href="/settings"
                 className={cn(
-                  "h-9 w-9",
-                  isSettingsActive && "bg-sidebar-accent text-sidebar-accent-foreground"
+                  "flex w-full items-center justify-center rounded-md px-0 py-3 transition-colors",
+                  isSettingsActive
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
                 )}
               >
-                <Link href="/settings">
-                  <Gear size={16} weight={isSettingsActive ? "fill" : "regular"} />
-                  <span className="sr-only">{t('nav.settings')}</span>
-                </Link>
-              </Button>
-            </div>
-          </TooltipTrigger>
-          <TooltipContent side="right">{t('nav.settings')}</TooltipContent>
-        </Tooltip>
+                <SettingsIcon
+                  size={20}
+                  weight={isSettingsActive ? "fill" : "regular"}
+                />
+              </Link>
+            </TooltipTrigger>
+            <TooltipContent side="right">{t("nav.settings")}</TooltipContent>
+          </Tooltip>
+        ) : (
+          <Link
+            href="/settings"
+            className={cn(
+              "flex items-center gap-3 rounded-md px-3 py-3 text-sm transition-colors",
+              isSettingsActive
+                ? "bg-primary/10 text-primary font-medium"
+                : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+            )}
+          >
+            <SettingsIcon
+              size={20}
+              weight={isSettingsActive ? "fill" : "regular"}
+            />
+            <span>{t("nav.settings")}</span>
+          </Link>
+        )}
       </div>
     </aside>
   );

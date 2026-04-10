@@ -3,6 +3,7 @@ import type { TranslationKey } from './en';
 const zh: Record<TranslationKey, string> = {
   // ── Navigation ──────────────────────────────────────────────
   'nav.chats': '对话',
+  'nav.agents': '智能体',
   'nav.extensions': '扩展',
   'nav.settings': '设置',
   'nav.autoApproveOn': '自动批准已开启',
@@ -12,6 +13,26 @@ const zh: Record<TranslationKey, string> = {
   'nav.bridge': '消息渠道',
   'nav.cliTools': 'CLI 工具',
   'nav.tools': '工具',
+  'nav.collapseSidebar': '收起',
+  'nav.expandSidebar': '展开',
+
+  // ── 智能体页面 ──────────────────────────────────────────────
+  'agents.title': '中小企业智能业务专家',
+  'agents.subtitle': '选择您的智能业务专家并开始对话',
+  'agents.viewAll': '查看全部',
+  'agents.online': '即将上线',
+  'agents.bid.title': '标书分管AI',
+  'agents.bid.desc': '智能标书编制与管理',
+  'agents.legal.title': '法务分管AI',
+  'agents.legal.desc': '法律文书审查与合规管理',
+  'agents.policy.title': '政策雷达AI',
+  'agents.policy.desc': '实时政策监控与预警',
+  'agents.hr.title': '行政人事AI',
+  'agents.hr.desc': '员工管理与行政支持',
+  'agents.finance.title': '财务分管AI',
+  'agents.finance.desc': '财务分析与预算管理',
+  'agents.business.title': '业务分析AI',
+  'agents.business.desc': '市场洞察与商业分析',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.justNow': '刚刚',
@@ -662,7 +683,7 @@ const zh: Record<TranslationKey, string> = {
   // ── Settings: Channels ────────────────────────────────
   'settings.bridge': '消息渠道',
   'bridge.title': '消息渠道',
-  'bridge.description': '通过 Telegram、飞书等外部渠道控制 Claude',
+  'bridge.description': '通过 Telegram、飞书等外部渠道控制 Yi-One',
   'bridge.enabled': '启用消息渠道',
   'bridge.enabledDesc': '允许外部消息渠道与 Claude 交互',
   'bridge.activeHint': '消息渠道已激活。外部渠道可以向 Claude 发送任务。',
@@ -1191,6 +1212,30 @@ const zh: Record<TranslationKey, string> = {
   'auth.loginCancelled': '登录已取消',
   'auth.loginFailed': '登录失败，请稍后重试',
   'auth.loginSuccess': '登录成功',
+
+  // ── User Popover ──────────────────────────────────────────────
+  'userPopover.username': '用户名',
+  'userPopover.userId': '用户ID',
+  'userPopover.email': '邮箱',
+  'userPopover.workingTagline': '即刻与Yi-One一起Working',
+  'userPopover.planTitle': 'Working plan',
+  'userPopover.planSubtitle': '套餐选择',
+  'userPopover.currentPlan': '当前套餐',
+  'userPopover.liteName': 'Lite 轻量版',
+  'userPopover.liteDesc': '轻量版',
+  'userPopover.litePrice': '¥99 /月',
+  'userPopover.liteBadge': '限时免费',
+  'userPopover.validUntil': '有效期至：-',
+  'userPopover.liteFeature1': '适合个人轻量办公场景',
+  'userPopover.liteFeature2': '逐步开放Yi-One专属办公智能体',
+  'userPopover.proName': 'Pro 企业版',
+  'userPopover.proDesc': '企业版',
+  'userPopover.proPrice': '¥1899 /月',
+  'userPopover.proFeature1': '适合3-5人团队办公场景',
+  'userPopover.proFeature2': '优先体验最新Yi-One专属办公智能体',
+  'userPopover.proFeature3': '覆盖多款精选企业级办公MCP工具',
+  'userPopover.upgradeConsult': '升级咨询',
+  'userPopover.copied': '已复制',
 };
 
 export default zh;
