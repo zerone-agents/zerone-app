@@ -102,8 +102,6 @@ export interface FilePreview {
 // Skill / Command Types
 // ==========================================
 
-export type SkillKind = 'agent_skill' | 'slash_command' | 'sdk_command' | 'yione_command';
-
 // ==========================================
 // Popover / Command Input Types
 // ==========================================
@@ -117,31 +115,18 @@ export type IconComponent = ComponentType<
   SVGAttributes<SVGSVGElement> & RefAttributes<SVGSVGElement> & { size?: number | string; className?: string }
 >;
 
-/** Shared model for popover items (slash commands, file mentions, skills). */
+/** Shared model for popover items (file mentions, CLI tools). */
 export interface PopoverItem {
   label: string;
   value: string;
   description?: string;
   descriptionKey?: TranslationKey;
-  builtIn?: boolean;
-  immediate?: boolean;
-  installedSource?: 'agents';
-  source?: 'global' | 'project' | 'plugin' | 'installed' | 'sdk';
-  kind?: SkillKind;
+  source?: 'global' | 'project' | 'installed' | 'sdk';
   icon?: IconComponent;
 }
 
 /** Which popover is currently active in the command input. */
 export type PopoverMode = 'file' | 'skill' | 'cli' | null;
-
-/** Active slash-command badge shown above the textarea. */
-export interface CommandBadge {
-  command: string;
-  label: string;
-  description: string;
-  kind: SkillKind;
-  installedSource?: 'agents';
-}
 
 /** Active CLI tool badge shown above the textarea. */
 export interface CliBadge {
@@ -409,10 +394,6 @@ export interface SettingsResponse {
   settings: SettingsMap;
 }
 
-export interface PluginsResponse {
-  plugins: PluginInfo[];
-}
-
 export interface MCPConfigResponse {
   mcpServers: Record<string, MCPServerConfig>;
 }
@@ -495,24 +476,6 @@ export interface PermissionResponseRequest {
     behavior: 'deny';
     message?: string;
   };
-}
-
-// ==========================================
-// Plugin / MCP Types
-// ==========================================
-
-export interface PluginInfo {
-  name: string;
-  description: string;
-  author?: { name: string; url?: string };
-  path: string;
-  marketplace: string;
-  location: 'plugins' | 'external_plugins';
-  hasCommands: boolean;
-  hasSkills: boolean;
-  hasAgents: boolean;
-  blocked: boolean;
-  enabled: boolean;
 }
 
 export interface MCPServerConfig {

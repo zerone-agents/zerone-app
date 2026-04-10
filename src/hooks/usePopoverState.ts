@@ -15,8 +15,6 @@ export interface UsePopoverStateReturn {
   setTriggerPos: (pos: number | null) => void;
   filteredItems: PopoverItem[];
   allDisplayedItems: PopoverItem[];
-  aiSuggestions: PopoverItem[];
-  aiSearchLoading: boolean;
   closePopover: () => void;
   popoverRef: React.RefObject<HTMLDivElement | null>;
 }
@@ -28,10 +26,6 @@ export function usePopoverState(): UsePopoverStateReturn {
   const [popoverFilter, setPopoverFilter] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [triggerPos, setTriggerPos] = useState<number | null>(null);
-  const [rawAiSuggestions, setRawAiSuggestions] = useState<PopoverItem[]>([]);
-  const [rawAiSearchLoading, setRawAiSearchLoading] = useState(false);
-  const aiSearchAbortRef = useRef<AbortController | null>(null);
-  const aiSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const closePopover = useCallback(() => {
     setPopoverMode(null);
@@ -39,69 +33,13 @@ export function usePopoverState(): UsePopoverStateReturn {
     setPopoverFilter('');
     setSelectedIndex(0);
     setTriggerPos(null);
-    setRawAiSuggestions([]);
-    setRawAiSearchLoading(false);
-    if (aiSearchTimerRef.current) {
-      clearTimeout(aiSearchTimerRef.current);
-      aiSearchTimerRef.current = null;
-    }
-    if (aiSearchAbortRef.current) {
-      aiSearchAbortRef.current.abort();
-      aiSearchAbortRef.current = null;
-    }
   }, []);
 
   const filteredItems = useMemo(() =>
     filterItems(popoverItems, popoverFilter),
   [popoverItems, popoverFilter]);
 
-  const nonBuiltInFilteredCount = filteredItems.filter(i => !i.builtIn).length;
-  const shouldSearch = popoverMode === 'skill' && popoverFilter.length >= 2 && nonBuiltInFilteredCount < 2;
-
-  const aiSuggestions = useMemo(() => shouldSearch ? rawAiSuggestions : [], [shouldSearch, rawAiSuggestions]);
-  const aiSearchLoading = shouldSearch ? rawAiSearchLoading : false;
-
-  useEffect(() => {
-    if (!shouldSearch) {
-      if (aiSearchTimerRef.current) {
-        clearTimeout(aiSearchTimerRef.current);
-        aiSearchTimerRef.current = null;
-      }
-      if (aiSearchAbortRef.current) {
-        aiSearchAbortRef.current.abort();
-        aiSearchAbortRef.current = null;
-      }
-      return;
-    }
-
-    if (aiSearchTimerRef.current) {
-      clearTimeout(aiSearchTimerRef.current);
-    }
-    if (aiSearchAbortRef.current) {
-      aiSearchAbortRef.current.abort();
-    }
-
-    const loadingFrame = requestAnimationFrame(() => {
-      setRawAiSearchLoading(true);
-    });
-
-    aiSearchTimerRef.current = setTimeout(() => {
-      setRawAiSearchLoading(false);
-    }, 500);
-
-    return () => {
-      cancelAnimationFrame(loadingFrame);
-      if (aiSearchTimerRef.current) {
-        clearTimeout(aiSearchTimerRef.current);
-        aiSearchTimerRef.current = null;
-      }
-    };
-  }, [shouldSearch]);
-
-  const allDisplayedItems = useMemo(
-    () => [...filteredItems, ...aiSuggestions],
-    [filteredItems, aiSuggestions],
-  );
+  const allDisplayedItems = filteredItems;
 
   useEffect(() => {
     if (!popoverMode) return;
@@ -127,8 +65,6 @@ export function usePopoverState(): UsePopoverStateReturn {
     setTriggerPos,
     filteredItems,
     allDisplayedItems,
-    aiSuggestions,
-    aiSearchLoading,
     closePopover,
     popoverRef,
   };

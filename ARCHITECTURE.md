@@ -7,24 +7,20 @@ Yi-One 是 Claude Code 的桌面 GUI 客户端。Electron 40 做外壳，Next.js
 ```
 src/
 ├── app/            # Next.js App Router — 页面 + API 路由
-│   ├── api/        #   52 个 REST 端点（chat, media, files, plugins, settings …）
+│   ├── api/        #   REST 端点（chat, media, files, mcp, settings …）
 │   ├── chat/       #   聊天页（主界面）
-│   ├── plugins/    #   插件 / MCP 管理
 │   ├── settings/   #   应用设置
 │   ├── bridge/     #   IM Bridge 设置
-│   ├── gallery/    #   图片画廊
 │   └── …
 ├── components/     # React 组件（按功能分目录）
 │   ├── ui/         #   Radix 基础组件 (Button, Dialog, Tabs …)
 │   ├── chat/       #   聊天界面 (MessageList, CodeBlock, ImageThumbnail …)
 │   ├── ai-elements/#   AI 响应渲染 (artifact, reasoning, tool, task …)
 │   ├── layout/     #   布局 (AppShell, Header, NavRail, ChatListPanel …)
-│   ├── plugins/    #   插件管理 UI
 │   ├── settings/   #   设置面板
 │   ├── bridge/     #   Bridge 设置 UI
 │   ├── skills/     #   技能市场
 │   ├── project/    #   项目文件树
-│   └── gallery/    #   画廊视图
 ├── lib/            # 核心业务逻辑
 │   ├── db.ts               # SQLite 数据库（schema 定义 + CRUD）
 │   ├── claude-client.ts    # Claude Agent SDK 封装、消息流

@@ -2,7 +2,6 @@ import { test, expect } from '@playwright/test';
 import {
   goToChat,
   goToSettings,
-  goToPlugins,
   fileTreePanel,
   fileTreeToggleButton,
   panelCloseButton,
@@ -38,8 +37,9 @@ test.describe('Project Panel (V3 — PanelZone)', () => {
       await expect(panel).toBeHidden();
     });
 
-    test('file tree panel is hidden on /plugins route', async ({ page }) => {
-      await goToPlugins(page);
+    test('file tree panel is hidden on /skills route', async ({ page }) => {
+      await page.goto('/skills');
+      await waitForPageReady(page);
       const panel = fileTreePanel(page);
       await expect(panel).toBeHidden();
     });

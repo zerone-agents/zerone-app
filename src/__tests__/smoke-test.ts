@@ -23,8 +23,8 @@ async function runSmokeTests() {
   const routes = [
     { name: 'Home redirect', url: 'http://localhost:3000/', expectRedirectTo: '/chat' },
     { name: 'Chat page', url: 'http://localhost:3000/chat' },
-    { name: 'Plugins page', url: 'http://localhost:3000/plugins' },
-    { name: 'MCP page', url: 'http://localhost:3000/plugins/mcp' },
+    { name: 'Skills page', url: 'http://localhost:3000/skills' },
+    { name: 'MCP page', url: 'http://localhost:3000/mcp' },
     { name: 'Settings page', url: 'http://localhost:3000/settings' },
   ];
 

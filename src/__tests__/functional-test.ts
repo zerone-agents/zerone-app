@@ -30,7 +30,7 @@ async function testLayoutAndNav(context: BrowserContext) {
   record('Layout', 'Sidebar visible on desktop', sidebarVisible ? 'PASS' : 'FAIL', sidebarVisible ? 'Sidebar is visible' : 'Sidebar not found');
 
   // --- Nav items ---
-  const navTexts = ['Chat', 'Plugins', 'MCP Servers', 'Settings'];
+  const navTexts = ['Chat', 'Skills', 'MCP Servers', 'Settings'];
   for (const text of navTexts) {
     const navItem = page.locator(`text="${text}"`).first();
     const visible = await navItem.isVisible().catch(() => false);
@@ -43,11 +43,11 @@ async function testLayoutAndNav(context: BrowserContext) {
   const isActiveChat = chatNavClasses.includes('active') || chatNavClasses.includes('bg-') || chatNavClasses.includes('font-medium') || chatNavClasses.includes('font-semibold');
   record('Layout', 'Chat nav highlighted on /chat', isActiveChat ? 'PASS' : 'FAIL', `Classes: ${chatNavClasses.substring(0, 100)}`);
 
-  // --- Navigate to Plugins and check highlight ---
-  await page.click('text="Plugins"');
+  // --- Navigate to Skills and check highlight ---
+  await page.click('text="Skills"');
   await page.waitForTimeout(500);
-  const pluginsUrl = page.url();
-  record('Layout', 'Navigate to Plugins via nav', pluginsUrl.includes('/plugins') ? 'PASS' : 'FAIL', `URL: ${pluginsUrl}`);
+  const skillsUrl = page.url();
+  record('Layout', 'Navigate to Skills via nav', skillsUrl.includes('/skills') ? 'PASS' : 'FAIL', `URL: ${skillsUrl}`);
 
   // --- Navigate to Settings ---
   await page.click('text="Settings"');
@@ -128,11 +128,11 @@ async function testMobileResponsive(context: BrowserContext) {
   const hamburgerCount = await hamburger.count();
   record('Responsive', 'Hamburger menu button exists', hamburgerCount > 0 ? 'PASS' : 'FAIL', `Found ${hamburgerCount} potential hamburger buttons`);
 
-  // Test plugins page on mobile
-  await page.goto('http://localhost:3000/plugins', { waitUntil: 'networkidle' });
+  // Test skills page on mobile
+  await page.goto('http://localhost:3000/skills', { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
-  await page.screenshot({ path: '/Users/yione/Documents/code/opus-4.6-test/src/__tests__/screenshots/mobile-plugins.png', fullPage: true });
-  record('Responsive', 'Plugins page renders on mobile', 'PASS', 'Screenshot taken');
+  await page.screenshot({ path: '/Users/yione/Documents/code/opus-4.6-test/src/__tests__/screenshots/mobile-skills.png', fullPage: true });
+  record('Responsive', 'Skills page renders on mobile', 'PASS', 'Screenshot taken');
 
   // Test settings page on mobile
   await page.goto('http://localhost:3000/settings', { waitUntil: 'networkidle' });
@@ -207,51 +207,9 @@ async function testChatFlow(context: BrowserContext) {
   await page.close();
 }
 
-async function testPlugins(context: BrowserContext) {
-  const page = await context.newPage();
-  await page.goto('http://localhost:3000/plugins', { waitUntil: 'networkidle' });
-  await page.waitForTimeout(500);
-
-  // --- Page title ---
-  const title = page.locator('text="Plugins & Skills"').first();
-  const hasTitle = await title.isVisible().catch(() => false);
-  record('Plugins', 'Page title visible', hasTitle ? 'PASS' : 'FAIL', hasTitle ? 'Found' : 'Not found');
-
-  // --- Search input ---
-  const searchInput = page.locator('input[placeholder*="Search"], input[type="search"]').first();
-  const hasSearch = await searchInput.isVisible().catch(() => false);
-  record('Plugins', 'Search input visible', hasSearch ? 'PASS' : 'FAIL', hasSearch ? 'Found' : 'Not found');
-
-  // --- Filter tabs ---
-  const allTab = page.locator('text="All"').first();
-  const globalTab = page.locator('text="Global"').first();
-  const hasFilters = (await allTab.isVisible().catch(() => false)) && (await globalTab.isVisible().catch(() => false));
-  record('Plugins', 'Filter tabs visible (All/Global/Project)', hasFilters ? 'PASS' : 'FAIL', hasFilters ? 'Found' : 'Not found');
-
-  // --- Empty state ---
-  const emptyState = page.locator('text="No skills found"').first();
-  const hasEmptyState = await emptyState.isVisible().catch(() => false);
-  record('Plugins', 'Empty state shown when no skills', hasEmptyState ? 'PASS' : 'FAIL', hasEmptyState ? 'Shown' : 'Not shown');
-
-  // --- MCP Servers link ---
-  const mcpLink = page.locator('text="MCP Servers"').first();
-  const hasMcpLink = await mcpLink.isVisible().catch(() => false);
-  record('Plugins', 'MCP Servers button/link visible', hasMcpLink ? 'PASS' : 'FAIL', hasMcpLink ? 'Found' : 'Not found');
-
-  // --- Navigate to MCP page ---
-  if (hasMcpLink) {
-    await mcpLink.click();
-    await page.waitForTimeout(500);
-    const mcpUrl = page.url();
-    record('Plugins', 'Navigate to MCP Servers page', mcpUrl.includes('/plugins/mcp') ? 'PASS' : 'FAIL', `URL: ${mcpUrl}`);
-  }
-
-  await page.close();
-}
-
 async function testMCPPage(context: BrowserContext) {
   const page = await context.newPage();
-  await page.goto('http://localhost:3000/plugins/mcp', { waitUntil: 'networkidle' });
+  await page.goto('http://localhost:3000/mcp', { waitUntil: 'networkidle' });
   await page.waitForTimeout(500);
 
   // --- Page title ---
@@ -276,7 +234,7 @@ async function testMCPPage(context: BrowserContext) {
   record('MCP', 'Empty state shown', hasEmptyState ? 'PASS' : 'FAIL', hasEmptyState ? 'Shown' : 'Not shown');
 
   // --- Back button ---
-  const backBtn = page.locator('button:has(svg), a[href="/plugins"]').first();
+  const backBtn = page.locator('button:has(svg)').first();
   const hasBackBtn = await backBtn.isVisible().catch(() => false);
   record('MCP', 'Back navigation available', hasBackBtn ? 'PASS' : 'FAIL', hasBackBtn ? 'Found' : 'Not found');
 
@@ -385,7 +343,7 @@ async function testSettings(context: BrowserContext) {
 }
 
 async function testConsoleErrors(context: BrowserContext) {
-  const routes = ['/chat', '/plugins', '/plugins/mcp', '/settings'];
+  const routes = ['/chat', '/skills', '/mcp', '/settings'];
 
   for (const route of routes) {
     const page = await context.newPage();
@@ -424,7 +382,6 @@ async function main() {
   await testLayoutAndNav(context);
   await testMobileResponsive(context);
   await testChatFlow(context);
-  await testPlugins(context);
   await testMCPPage(context);
   await testSettings(context);
 

@@ -436,10 +436,6 @@ apiKey: resolved.provider?.api_key ?? undefined,
         if (enableFileCheckpointing) {
           agentOptions.enableFileCheckpointing = true;
         }
-        // Plugins: loaded by the SDK itself via enabledPlugins in ~/.claude/settings.json.
-        // Yi-One does NOT explicitly inject plugins — the SDK reads settingSources
-        // ['user', 'project', 'local'] and resolves enabledPlugins on its own,
-        // ensuring parity with Claude CLI.
 
         // Resume session if we have an SDK session ID from a previous conversation turn.
         // Pre-check: verify working_directory exists before attempting resume.

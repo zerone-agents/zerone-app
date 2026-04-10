@@ -93,7 +93,7 @@ npm run electron:dev     # full desktop app
 | Skills | Custom / project / global skills, skills.sh marketplace |
 | Bridge | Telegram / Feishu / Discord / QQ remote control |
 | CLI import | Import Claude Code CLI .jsonl session history |
-| Image generation | Gemini / Anthropic image gen, batch tasks, gallery |
+| Image generation | Gemini / Anthropic image gen, batch tasks |
 
 ### Data & Workspace
 

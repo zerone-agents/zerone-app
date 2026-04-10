@@ -58,17 +58,8 @@ const en = {
 
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': 'Attach files',
-  'messageInput.helpDesc': 'Show available commands and tips',
-  'messageInput.clearDesc': 'Clear conversation history',
-  'messageInput.costDesc': 'Show token usage statistics',
-  'messageInput.compactDesc': 'Compress conversation context',
-  'messageInput.initDesc': 'Initialize CLAUDE.md for project',
-  'messageInput.reviewDesc': 'Review code quality',
-  'messageInput.terminalSetupDesc': 'Configure terminal settings',
-  'messageInput.memoryDesc': 'Edit project memory file',
   // 'messageInput.modeCode': 'Code', // Reserved: mode UI removed in latency remediation
   // 'messageInput.modePlan': 'Plan', // Reserved: mode UI removed in latency remediation
-  'messageInput.aiSuggested': 'AI Suggested',
 
   // ── Streaming message ───────────────────────────────────────
   'streaming.thinking': 'Thinking...',
@@ -515,41 +506,6 @@ const en = {
   'batchImageGen.aspectRatio': 'Ratio',
   'batchImageGen.imageSize': 'Size',
 
-  // ── Gallery ─────────────────────────────────────────────────
-  'gallery.title': 'Gallery',
-  'gallery.empty': 'No images generated yet',
-  'gallery.emptyHint': 'Generate images in chat to see them here.',
-  'gallery.filterByTag': 'Filter by tag',
-  'gallery.dateFrom': 'From',
-  'gallery.dateTo': 'To',
-  'gallery.sortNewest': 'Newest first',
-  'gallery.sortOldest': 'Oldest first',
-  'gallery.newestFirst': 'Newest first',
-  'gallery.oldestFirst': 'Oldest first',
-  'gallery.filters': 'Filters',
-  'gallery.clearFilters': 'Clear filters',
-  'gallery.loadMore': 'Load more',
-  'gallery.openChat': 'Open Chat',
-  'gallery.delete': 'Delete',
-  'gallery.confirmDelete': 'Confirm delete?',
-  'gallery.deleteConfirm': 'Delete this image? This cannot be undone.',
-  'gallery.tags': 'Tags',
-  'gallery.addTag': 'Add tag',
-  'gallery.newTag': 'New tag name',
-  'gallery.newTagPlaceholder': 'New tag name...',
-  'gallery.cancel': 'Cancel',
-  'gallery.removeTag': 'Remove tag',
-  'gallery.noTags': 'No tags',
-  'gallery.generatedAt': 'Generated at',
-  'gallery.viewDetails': 'View details',
-  'gallery.imageDetail': 'Image Detail',
-  'gallery.prompt': 'Prompt',
-  'gallery.download': 'Download',
-  'gallery.favorites': 'Favorites',
-  'gallery.favoritesOnly': 'Favorites',
-  'gallery.addToFavorites': 'Add to favorites',
-  'gallery.removeFromFavorites': 'Remove from favorites',
-
   // ── Provider: Gemini Image ──────────────────────────────────
   'provider.chatProviders': 'Chat Providers',
   'provider.mediaProviders': 'Media Providers',
@@ -969,8 +925,8 @@ const en = {
   'assistant.workspaceInvalid': 'Configured workspace path is invalid',
 
   // ── Composer ──────────────────────────────────────────────
-  'composer.slashCommand': 'Commands',
-  'composer.slashCommandTooltip': 'Insert slash command',
+  'composer.slashCommand': 'Skills',
+  'composer.slashCommandTooltip': 'Browse skills',
   'composer.manageSkills': 'Manage skills',
   'composer.searchModels': 'Search models...',
   'composer.manageProviders': 'Manage providers',

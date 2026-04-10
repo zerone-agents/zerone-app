@@ -13,7 +13,6 @@ import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { PermissionPrompt } from './PermissionPrompt';
 import { setLastGeneratedImages, loadLastGenerated } from '@/lib/image-ref-store';
-import { useChatCommands } from '@/hooks/useChatCommands';
 import { useAssistantTrigger } from '@/hooks/useAssistantTrigger';
 import { useStreamSubscription } from '@/hooks/useStreamSubscription';
 import { useDraft } from '@/hooks/useDraft';
@@ -420,7 +419,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     };
   }, []);
 
-  const handleCommand = useChatCommands({ sessionId, messages, setMessages, sendMessage });
 
   // Listen for image generation completion
   useEffect(() => {
@@ -493,7 +491,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       <MessageInput
         key={sessionId}
         onSend={sendMessage}
-        onCommand={handleCommand}
         onStop={stopStreaming}
         disabled={false}
         isStreaming={isStreaming}

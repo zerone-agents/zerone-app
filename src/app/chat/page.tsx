@@ -720,7 +720,6 @@ export default function NewChatPage() {
       />
       <MessageInput
         onSend={sendFirstMessage}
-        onCommand={handleCommand}
         onStop={stopStreaming}
         disabled={!modelReady}
         isStreaming={isStreaming}

@@ -55,17 +55,8 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': '附加文件',
-  'messageInput.helpDesc': '显示可用命令和提示',
-  'messageInput.clearDesc': '清除对话历史',
-  'messageInput.costDesc': '显示 Token 用量统计',
-  'messageInput.compactDesc': '压缩对话上下文',
-  'messageInput.initDesc': '初始化项目 CLAUDE.md',
-  'messageInput.reviewDesc': '审查代码质量',
-  'messageInput.terminalSetupDesc': '配置终端设置',
-  'messageInput.memoryDesc': '编辑项目记忆文件',
   // 'messageInput.modeCode': '代码', // Reserved: mode UI removed in latency remediation
   // 'messageInput.modePlan': '计划', // Reserved: mode UI removed in latency remediation
-  'messageInput.aiSuggested': 'AI 推荐',
 
   // ── Streaming message ───────────────────────────────────────
   'streaming.thinking': '思考中...',
@@ -512,41 +503,6 @@ const zh: Record<TranslationKey, string> = {
   'batchImageGen.aspectRatio': '比例',
   'batchImageGen.imageSize': '尺寸',
 
-  // ── Gallery ─────────────────────────────────────────────────
-  'gallery.title': '素材库',
-  'gallery.empty': '暂无生成的图片',
-  'gallery.emptyHint': '在对话中生成图片后即可在此查看。',
-  'gallery.filterByTag': '按标签筛选',
-  'gallery.dateFrom': '开始日期',
-  'gallery.dateTo': '结束日期',
-  'gallery.sortNewest': '最新优先',
-  'gallery.sortOldest': '最早优先',
-  'gallery.newestFirst': '最新优先',
-  'gallery.oldestFirst': '最早优先',
-  'gallery.filters': '筛选',
-  'gallery.clearFilters': '清除筛选',
-  'gallery.loadMore': '加载更多',
-  'gallery.openChat': '打开对话',
-  'gallery.delete': '删除',
-  'gallery.confirmDelete': '确认删除？',
-  'gallery.deleteConfirm': '确定删除这张图片？此操作无法撤销。',
-  'gallery.tags': '标签',
-  'gallery.addTag': '添加标签',
-  'gallery.newTag': '新标签名称',
-  'gallery.newTagPlaceholder': '新标签名称...',
-  'gallery.cancel': '取消',
-  'gallery.removeTag': '移除标签',
-  'gallery.noTags': '暂无标签',
-  'gallery.generatedAt': '生成时间',
-  'gallery.viewDetails': '查看详情',
-  'gallery.imageDetail': '图片详情',
-  'gallery.prompt': '提示词',
-  'gallery.download': '下载',
-  'gallery.favorites': '收藏',
-  'gallery.favoritesOnly': '只看收藏',
-  'gallery.addToFavorites': '添加到收藏',
-  'gallery.removeFromFavorites': '取消收藏',
-
   // ── Provider: Gemini Image ──────────────────────────────────
   'provider.chatProviders': '聊天服务商',
   'provider.mediaProviders': '媒体服务商',
@@ -966,8 +922,8 @@ const zh: Record<TranslationKey, string> = {
   'assistant.workspaceInvalid': '已配置的工作区路径无效',
 
   // ── Composer ──────────────────────────────────────────────
-  'composer.slashCommand': '命令',
-  'composer.slashCommandTooltip': '插入斜杠命令',
+  'composer.slashCommand': '技能',
+  'composer.slashCommandTooltip': '浏览技能',
   'composer.manageSkills': '管理技能',
   'composer.searchModels': '搜索模型...',
   'composer.manageProviders': '管理服务商',

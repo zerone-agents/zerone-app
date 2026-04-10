@@ -1,9 +1,10 @@
 'use client';
 
 import { useRef, useState, useCallback, useEffect, type KeyboardEvent, type FormEvent } from 'react';
-import { Terminal } from "@/components/ui/icon";
-import { useTranslation } from '@/hooks/useTranslation';
+import { Terminal, Lightning } from "@/components/ui/icon";
 import type { TranslationKey } from '@/i18n';
+import { useTranslation } from '@/hooks/useTranslation';
+
 import {
   PromptInput,
   PromptInputTextarea,
@@ -13,12 +14,12 @@ import {
 } from '@/components/ai-elements/prompt-input';
 import type { ChatStatus } from 'ai';
 import type { FileAttachment } from '@/types';
-import { SlashCommandButton } from './SlashCommandButton';
-import { SlashCommandPopover } from './SlashCommandPopover';
+
+import { SkillsPopover } from './SkillsPopover';
 import { CliToolsPopover } from './CliToolsPopover';
 import { ModelSelectorDropdown } from './ModelSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
-import { FileAwareSubmitButton, AttachFileButton, FileTreeAttachmentBridge, FileAttachmentsCapsules, CommandBadge, CliBadge } from './MessageInputParts';
+import { FileAwareSubmitButton, AttachFileButton, FileTreeAttachmentBridge, FileAttachmentsCapsules, CliBadge } from './MessageInputParts';
 import {
   Tooltip,
   TooltipContent,
@@ -29,12 +30,11 @@ import { usePopoverState } from '@/hooks/usePopoverState';
 import { useProviderModels } from '@/hooks/useProviderModels';
 import { useCommandBadge } from '@/hooks/useCommandBadge';
 import { useCliToolsFetch } from '@/hooks/useCliToolsFetch';
-import { useSlashCommands } from '@/hooks/useSlashCommands';
-import { resolveKeyAction, cycleIndex, resolveDirectSlash, dispatchBadge, buildCliAppend } from '@/lib/message-input-logic';
+import { useSkillsPopover } from '@/hooks/useSkillsPopover';
+import { resolveKeyAction, cycleIndex, buildCliAppend } from '@/lib/message-input-logic';
 
 interface MessageInputProps {
   onSend: (content: string, files?: FileAttachment[], systemPromptAppend?: string, displayOverride?: string) => void;
-  onCommand?: (command: string) => void;
   onStop?: () => void;
   disabled?: boolean;
   isStreaming?: boolean;
@@ -62,7 +62,6 @@ interface MessageInputProps {
 
 export function MessageInput({
   onSend,
-  onCommand,
   onStop,
   disabled,
   isStreaming,
@@ -146,7 +145,7 @@ export function MessageInput({
     }
   }, [modelName, modelOptions, currentProviderIdValue, onModelChange, onProviderModelChange]);
 
-  const { badge, setBadge, cliBadge, setCliBadge, removeBadge, removeCliBadge, hasBadge } = useCommandBadge(textareaRef);
+  const { cliBadge, setCliBadge, removeCliBadge } = useCommandBadge(textareaRef);
 
   const cliToolsFetch = useCliToolsFetch({
     popoverMode: popover.popoverMode,
@@ -161,7 +160,7 @@ export function MessageInput({
     setInputValue,
   });
 
-  const slashCommands = useSlashCommands({
+  const skillsPopover = useSkillsPopover({
     sessionId,
     workingDirectory,
     sdkInitMeta,
@@ -177,9 +176,9 @@ export function MessageInput({
     setSelectedIndex: popover.setSelectedIndex,
     setTriggerPos: popover.setTriggerPos,
     closePopover: popover.closePopover,
-    onCommand,
-    setBadge,
   });
+
+
 
   // Assistant trigger on first focus
   const assistantTriggerFired = useRef(false);
@@ -246,38 +245,10 @@ export function MessageInput({
       return attachments;
     };
 
-    // If badge is active, dispatch by kind
-    if (badge && !isStreaming) {
-      const files = await convertFiles();
-      const { prompt, displayLabel } = dispatchBadge(badge, content);
-      setBadge(null);
-      setInputValue('');
-      onDraftClear?.();
-      onSend(prompt, files.length > 0 ? files : undefined, undefined, displayLabel);
-      return;
-    }
-
     const files = await convertFiles();
     const hasFiles = files.length > 0;
 
     if ((!content && !hasFiles) || disabled || isStreaming) return;
-
-    // Check if it's a direct slash command typed in the input
-    if (!hasFiles) {
-      const slashResult = resolveDirectSlash(content);
-      if (slashResult.action === 'immediate_command') {
-        if (onCommand) {
-          setInputValue('');
-          onDraftClear?.();
-          onCommand(slashResult.commandValue!);
-          return;
-        }
-      } else if (slashResult.action === 'set_badge' || slashResult.action === 'unknown_slash_badge') {
-        setBadge(slashResult.badge!);
-        setInputValue('');
-        return;
-      }
-    }
 
     // If CLI badge is active, inject systemPromptAppend to guide model
     const cliAppend = buildCliAppend(cliBadge);
@@ -286,7 +257,7 @@ export function MessageInput({
     onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, cliAppend);
     setInputValue('');
     onDraftClear?.();
-  }, [onSend, onCommand, disabled, isStreaming, popover, badge, cliBadge, setBadge, setCliBadge, onDraftClear]);
+  }, [onSend, disabled, isStreaming, popover, cliBadge, setCliBadge, onDraftClear]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -294,7 +265,6 @@ export function MessageInput({
         popoverMode: popover.popoverMode,
         popoverHasItems: popover.popoverItems.length > 0,
         inputValue,
-        hasBadge: !!badge,
         hasCliBadge: !!cliBadge,
       });
 
@@ -302,25 +272,20 @@ export function MessageInput({
         case 'popover_navigate':
           e.preventDefault();
           popover.setSelectedIndex((prev) =>
-            cycleIndex(prev, action.direction, popover.allDisplayedItems.length),
+            cycleIndex(prev, action.direction, popover.filteredItems.length),
           );
           return;
 
         case 'popover_select':
           e.preventDefault();
-          if (popover.allDisplayedItems[popover.selectedIndex]) {
-            slashCommands.insertItem(popover.allDisplayedItems[popover.selectedIndex]);
+          if (popover.filteredItems[popover.selectedIndex]) {
+            skillsPopover.insertItem(popover.filteredItems[popover.selectedIndex]);
           }
           return;
 
         case 'close_popover':
           e.preventDefault();
           popover.closePopover();
-          return;
-
-        case 'remove_badge':
-          e.preventDefault();
-          removeBadge();
           return;
 
         case 'remove_cli_badge':
@@ -357,7 +322,7 @@ export function MessageInput({
         }
       }
     },
-    [popover, slashCommands, cliToolsFetch, badge, cliBadge, inputValue, removeBadge, removeCliBadge]
+    [popover, skillsPopover, cliToolsFetch, cliBadge, inputValue, removeCliBadge]
   );
 
   // Effort selector state — guard against undefined when model not found in current provider's list
@@ -377,20 +342,17 @@ export function MessageInput({
     <div className="bg-background/80 backdrop-blur-lg px-4 pt-2 pb-1">
       <div className="mx-auto">
         <div className="relative">
-          {/* Slash Command / File Popover */}
-          <SlashCommandPopover
+          {/* Skills / File Popover */}
+          <SkillsPopover
             popoverMode={popover.popoverMode}
             popoverRef={popover.popoverRef}
             filteredItems={popover.filteredItems}
-            aiSuggestions={popover.aiSuggestions}
-            aiSearchLoading={popover.aiSearchLoading}
             selectedIndex={popover.selectedIndex}
             popoverFilter={popover.popoverFilter}
             inputValue={inputValue}
             triggerPos={popover.triggerPos}
             searchInputRef={searchInputRef}
-            allDisplayedItems={popover.allDisplayedItems}
-            onInsertItem={slashCommands.insertItem}
+            onInsertItem={skillsPopover.insertItem}
             onSetSelectedIndex={popover.setSelectedIndex}
             onSetPopoverFilter={popover.setPopoverFilter}
             onSetInputValue={setInputValue}
@@ -422,14 +384,6 @@ export function MessageInput({
           >
             {/* Bridge: listens for file tree "+" button events */}
             <FileTreeAttachmentBridge />
-            {/* Command badge */}
-            {badge && (
-              <CommandBadge
-                command={badge.command}
-                description={badge.description}
-                onRemove={removeBadge}
-              />
-            )}
             {/* CLI badge */}
             {cliBadge && (
               <CliBadge name={cliBadge.name} onRemove={removeCliBadge} />
@@ -438,9 +392,9 @@ export function MessageInput({
             <FileAttachmentsCapsules />
             <PromptInputTextarea
               ref={textareaRef}
-              placeholder={badge ? "Add details (optional), then press Enter..." : cliBadge ? "Describe what you want to do..." : "Message Claude..."}
+              placeholder={"Message Claude..."}
               value={inputValue}
-              onChange={(e) => slashCommands.handleInputChange(e.currentTarget.value)}
+              onChange={(e) => skillsPopover.handleInputChange(e.currentTarget.value)}
               onKeyDown={handleKeyDown}
               onFocus={handleAssistantFocus}
               disabled={disabled}
@@ -452,7 +406,16 @@ export function MessageInput({
                 <AttachFileButton />
 
                 {/* Slash command button */}
-                <SlashCommandButton onInsertSlash={slashCommands.handleInsertSlash} />
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <PromptInputButton onClick={skillsPopover.handleInsertSlash}>
+                      <Lightning size={16} />
+                    </PromptInputButton>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {t('composer.slashCommand' as TranslationKey)}
+                  </TooltipContent>
+                </Tooltip>
 
                 {/* CLI tools button */}
                 <Tooltip>
@@ -494,7 +457,7 @@ export function MessageInput({
                 onStop={onStop}
                 disabled={disabled}
                 inputValue={inputValue}
-                hasBadge={hasBadge}
+                hasBadge={!!cliBadge}
               />
             </PromptInputFooter>
           </PromptInput>
