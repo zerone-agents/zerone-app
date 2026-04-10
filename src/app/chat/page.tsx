@@ -88,6 +88,7 @@ export default function NewChatPage() {
   const providerVersion = useProviderVersion();
   const [messages, setMessages] = useState<Message[]>([]);
   const [streamingContent, setStreamingContent] = useState('');
+  const [streamingReasoning, setStreamingReasoning] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
   const [toolUses, setToolUses] = useState<ToolUseInfo[]>([]);
   const [toolResults, setToolResults] = useState<ToolResultInfo[]>([]);
@@ -473,7 +474,7 @@ export default function NewChatPage() {
                 }
                 case 'reasoning': {
                   reasoningAccumulated += event.data;
-                  // Reasoning content is displayed separately via the Reasoning component
+                  setStreamingReasoning(reasoningAccumulated);
                   break;
                 }
                 case 'tool_use': {
@@ -692,6 +693,7 @@ export default function NewChatPage() {
         <MessageList
           messages={messages}
           streamingContent={streamingContent}
+          streamingReasoning={streamingReasoning}
           isStreaming={isStreaming}
           sessionId={createdSessionId}
           toolUses={toolUses}

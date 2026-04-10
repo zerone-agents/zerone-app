@@ -8,6 +8,7 @@ import {
   MessageResponse,
 } from '@/components/ai-elements/message';
 import { ToolActionsGroup } from '@/components/ai-elements/tool-actions-group';
+import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { Button } from '@/components/ui/button';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { WidgetRenderer } from './WidgetRenderer';
@@ -17,6 +18,7 @@ import type { ToolUseInfo, ToolResultInfo } from '@/types';
 
 interface StreamingMessageProps {
   content: string;
+  reasoning?: string;
   isStreaming: boolean;
   sessionId?: string;
   toolUses?: ToolUseInfo[];
@@ -28,27 +30,11 @@ interface StreamingMessageProps {
 
 /**
  * Thinking phase label that evolves over time to reduce perceived wait.
- * 0-5s: "思考中..." / "Thinking..."
- * 5-15s: "深度思考中..." / "Thinking deeply..."
- * 15s+: "组织回复中..." / "Preparing response..."
+ * "思考中..." / "Thinking..."
  */
 function ThinkingPhaseLabel() {
   const { t } = useTranslation();
-  const [phase, setPhase] = useState(0);
-
-  useEffect(() => {
-    const t1 = setTimeout(() => setPhase(1), 5000);
-    const t2 = setTimeout(() => setPhase(2), 15000);
-    return () => { clearTimeout(t1); clearTimeout(t2); };
-  }, []);
-
-  const text = phase === 0
-    ? t('streaming.thinking')
-    : phase === 1
-      ? t('streaming.thinkingDeep')
-      : t('streaming.preparing');
-
-  return <Shimmer>{text}</Shimmer>;
+  return <Shimmer>{t('streaming.thinking')}</Shimmer>;
 }
 
 function ElapsedTimer() {
@@ -113,6 +99,7 @@ function StreamingStatusBar({ statusText, onForceStop }: { statusText?: string; 
 
 export function StreamingMessage({
   content,
+  reasoning = '',
   isStreaming,
   sessionId,
   toolUses = [],
@@ -163,6 +150,14 @@ export function StreamingMessage({
             isStreaming={isStreaming}
             streamingToolOutput={streamingToolOutput}
           />
+        )}
+
+        {/* Reasoning/thinking content — collapsible with streaming support */}
+        {reasoning && (
+          <Reasoning isStreaming={isStreaming && reasoning.length > 0}>
+            <ReasoningTrigger />
+            <ReasoningContent>{reasoning}</ReasoningContent>
+          </Reasoning>
         )}
 
         {/* Streaming text content rendered via Streamdown */}
@@ -301,7 +296,7 @@ export function StreamingMessage({
         })()}
 
         {/* Loading indicator when no content yet — evolves over time */}
-        {isStreaming && !content && toolUses.length === 0 && (
+        {isStreaming && !content && !reasoning && toolUses.length === 0 && (
           <div className="py-2">
             <ThinkingPhaseLabel />
           </div>

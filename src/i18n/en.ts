@@ -63,8 +63,6 @@ const en = {
 
   // ── Streaming message ───────────────────────────────────────
   'streaming.thinking': 'Thinking...',
-  'streaming.thinkingDeep': 'Thinking deeply...',
-  'streaming.preparing': 'Preparing response...',
   'streaming.generating': 'Generating',
   'streaming.allowForSession': 'Allow for Session',
   'streaming.allowed': 'Allowed',

@@ -85,6 +85,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   // Derive rendering state from snapshot
   const isStreaming = streamSnapshot?.phase === 'active';
   const streamingContent = streamSnapshot?.streamingContent ?? '';
+  const streamingReasoning = streamSnapshot?.streamingReasoning ?? '';
   const toolUses = streamSnapshot?.toolUses ?? [];
   const toolResults = streamSnapshot?.toolResults ?? [];
   const streamingToolOutput = streamSnapshot?.streamingToolOutput ?? '';
@@ -467,6 +468,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       <MessageList
         messages={messages}
         streamingContent={streamingContent}
+        streamingReasoning={streamingReasoning}
         isStreaming={isStreaming}
         toolUses={toolUses}
         toolResults={toolResults}

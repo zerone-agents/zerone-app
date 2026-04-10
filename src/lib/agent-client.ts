@@ -331,11 +331,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
         // Check credentials before creating agent
         const apiKey = resolved.provider?.api_key;
-        console.log('[agent-client] Credentials check:', {
-          apiKey: apiKey ? '***' : undefined,
-          hasCredentials: resolved.hasCredentials,
-          willProceed: !!(apiKey || resolved.hasCredentials),
-        });
         if (!apiKey && !resolved.hasCredentials) {
           throw new Error('No API credentials configured. Please set up a provider in settings.');
         }
@@ -349,13 +344,15 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           abortController,
           permissionMode: skipPermissions
             ? 'bypassPermissions'
-            : ((permissionMode as AgentOptions['permissionMode']) || 'acceptEdits'),
+            : ((permissionMode as AgentOptions['permissionMode']) || 'auto'),
           settingSources: resolved.settingSources as AgentOptions['settingSources'],
 apiKey: resolved.provider?.api_key ?? undefined,
           baseURL: resolved.provider?.base_url ?? undefined,
           apiType: resolved.apiType,
           model: model || resolved.model,
+          includePartialMessages: true,
         };
+
         // Log options after all settings are applied
         const logAgentOptions = () => ({
           cwd: agentOptions.cwd,
@@ -366,6 +363,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
           hasSystemPrompt: !!systemPrompt,
           thinking: agentOptions.thinking,
           effort: agentOptions.effort,
+          settingSources: agentOptions.settingSources,
         });
 
         if (systemPrompt) {
@@ -376,7 +374,6 @@ apiKey: resolved.provider?.api_key ?? undefined,
             preset: 'default',
             append: systemPrompt,
           };
-          console.log('[agent-client] Final system prompt (append):', systemPrompt);
         }
 
         // MCP servers: only pass explicitly provided config (e.g. from Yi-One UI).
@@ -639,9 +636,6 @@ apiKey: resolved.provider?.api_key ?? undefined,
           messageCount++;
           const msg = message as any;
           console.log(`[agent-client] Message #${messageCount} type:`, msg.type);
-          if (msg.type === 'system') {
-            console.log(`[agent-client] Message #${messageCount} system content:`, JSON.stringify(msg, null, 2));
-          }
 
           if (abortController?.signal.aborted) {
             break;
@@ -658,12 +652,10 @@ apiKey: resolved.provider?.api_key ?? undefined,
               })));
 
               // Check all content blocks
+              // Skip text and thinking blocks when streaming is enabled -
+              // they are already sent via partial_message events.
+              // Only tool_use blocks need to be forwarded from assistant messages.
               for (const block of assistantMsg.message.content) {
-                if (block.type === 'text' && block.text) {
-                  // Handle text content - may come in assistant message (not just partial)
-                  controller.enqueue(formatSSE({ type: 'text', data: block.text }));
-                }
-
                 if (block.type === 'tool_use') {
                   console.log('[agent-client] Tool use:', {
                     id: block.id,
@@ -692,14 +684,6 @@ apiKey: resolved.provider?.api_key ?? undefined,
                       console.warn('[agent-client] Failed to parse TodoWrite input:', e);
                     }
                   }
-                }
-
-                // Handle thinking/reasoning blocks when thinking mode is enabled
-                if (block.type === 'thinking' && block.thinking) {
-                  controller.enqueue(formatSSE({
-                    type: 'reasoning',
-                    data: block.thinking,
-                  }));
                 }
               }
               break;
@@ -749,6 +733,8 @@ apiKey: resolved.provider?.api_key ?? undefined,
               const partialMsg = message as SDKPartialMessage;
               if (partialMsg.partial.type === 'text' && partialMsg.partial.text) {
                 controller.enqueue(formatSSE({ type: 'text', data: partialMsg.partial.text }));
+              } else if (partialMsg.partial.type === 'thinking' && partialMsg.partial.text) {
+                controller.enqueue(formatSSE({ type: 'reasoning', data: partialMsg.partial.text }));
               }
               break;
             }

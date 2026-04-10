@@ -239,15 +239,17 @@ interface ToolBlock {
   is_error?: boolean;
 }
 
-export function parseToolBlocks(content: string): { text: string; tools: ToolBlock[] } {
+export function parseToolBlocks(content: string): { text: string; reasoning: string; tools: ToolBlock[] } {
   const tools: ToolBlock[] = [];
   let text = '';
+  let reasoning = '';
 
   if (content.startsWith('[')) {
     try {
       const blocks = JSON.parse(content) as Array<{
         type: string;
         text?: string;
+        reasoning?: string;
         id?: string;
         name?: string;
         input?: unknown;
@@ -259,6 +261,8 @@ export function parseToolBlocks(content: string): { text: string; tools: ToolBlo
       for (const block of blocks) {
         if (block.type === 'text' && block.text) {
           text += block.text;
+        } else if (block.type === 'reasoning' && block.reasoning) {
+          reasoning += block.reasoning;
         } else if (block.type === 'tool_use') {
           tools.push({
             type: 'tool_use',
@@ -276,7 +280,7 @@ export function parseToolBlocks(content: string): { text: string; tools: ToolBlo
         }
       }
       
-      return { text: text.trim(), tools };
+      return { text: text.trim(), reasoning: reasoning.trim(), tools };
     } catch {
     }
   }
@@ -303,7 +307,7 @@ export function parseToolBlocks(content: string): { text: string; tools: ToolBlo
     text = text.replace(match[0], '');
   }
 
-  return { text: text.trim(), tools };
+  return { text: text.trim(), reasoning: '', tools };
 }
 
 export function pairTools(tools: ToolBlock[]): Array<{

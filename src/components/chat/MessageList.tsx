@@ -50,6 +50,7 @@ interface ToolResultInfo {
 interface MessageListProps {
   messages: Message[];
   streamingContent: string;
+  streamingReasoning?: string;
   isStreaming: boolean;
   toolUses?: ToolUseInfo[];
   toolResults?: ToolResultInfo[];
@@ -67,6 +68,7 @@ interface MessageListProps {
 export function MessageList({
   messages,
   streamingContent,
+  streamingReasoning = '',
   isStreaming,
   toolUses = [],
   toolResults = [],
@@ -149,6 +151,7 @@ export function MessageList({
         {isStreaming && (
           <StreamingMessage
             content={streamingContent}
+            reasoning={streamingReasoning}
             isStreaming={isStreaming}
             sessionId={sessionId}
             toolUses={toolUses}

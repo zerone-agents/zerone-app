@@ -33,6 +33,7 @@ interface ActiveStream {
   gcTimer: ReturnType<typeof setTimeout> | null;
   // Mutable accumulators (snapshot gets new object refs on each emit)
   accumulatedText: string;
+  accumulatedReasoning: string;
   toolUsesArray: ToolUseInfo[];
   toolResultsArray: ToolResultInfo[];
   toolOutputAccumulated: string;
@@ -99,6 +100,7 @@ function buildSnapshot(stream: ActiveStream): SessionStreamSnapshot {
     sessionId: stream.sessionId,
     phase: stream.snapshot.phase,
     streamingContent: stream.accumulatedText,
+    streamingReasoning: stream.accumulatedReasoning,
     toolUses: [...stream.toolUsesArray],
     toolResults: [...stream.toolResultsArray],
     streamingToolOutput: stream.toolOutputAccumulated,
@@ -170,6 +172,7 @@ export function startStream(params: StartStreamParams): void {
       sessionId: params.sessionId,
       phase: 'active',
       streamingContent: '',
+      streamingReasoning: '',
       toolUses: [],
       toolResults: [],
       streamingToolOutput: '',
@@ -186,6 +189,7 @@ export function startStream(params: StartStreamParams): void {
     lastEventTime: Date.now(),
     gcTimer: null,
     accumulatedText: '',
+    accumulatedReasoning: '',
     toolUsesArray: [],
     toolResultsArray: [],
     toolOutputAccumulated: '',
@@ -254,9 +258,10 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         stream.accumulatedText = acc;
         emit(stream, 'snapshot-updated');
       },
-      onReasoning: (_acc) => {
-        // Reasoning content is handled separately - no UI update needed here
+      onReasoning: (acc) => {
         markActive();
+        stream.accumulatedReasoning = acc;
+        emit(stream, 'snapshot-updated');
       },
       onToolUse: (tool) => {
         markActive();
@@ -352,13 +357,18 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
 
     // Stream completed successfully — build final message content
     const accumulated = result.accumulated;
+    const accumulatedReasoning = stream.accumulatedReasoning;
     const finalToolUses = stream.toolUsesArray;
     const finalToolResults = stream.toolResultsArray;
     const hasTools = finalToolUses.length > 0 || finalToolResults.length > 0;
+    const hasReasoning = accumulatedReasoning.trim().length > 0;
 
     let messageContent = accumulated.trim();
-    if (hasTools && messageContent) {
+    if ((hasTools && messageContent) || hasReasoning) {
       const contentBlocks: Array<Record<string, unknown>> = [];
+      if (accumulatedReasoning.trim()) {
+        contentBlocks.push({ type: 'reasoning', reasoning: accumulatedReasoning.trim() });
+      }
       if (accumulated.trim()) {
         contentBlocks.push({ type: 'text', text: accumulated.trim() });
       }
@@ -384,6 +394,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       permissionResolved: null,
     };
     stream.accumulatedText = '';
+    stream.accumulatedReasoning = '';
     stream.toolUsesArray = [];
     stream.toolResultsArray = [];
     stream.toolOutputAccumulated = '';

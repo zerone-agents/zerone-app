@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
       sessionTitle: session.title !== 'New Chat' ? session.title : content.slice(0, 50),
       workingDirectory: session.working_directory,
     };
-    notifySessionStart(telegramNotifyOpts).catch(() => {});
+    notifySessionStart(telegramNotifyOpts).catch(() => { });
 
     // Save user message — persist file metadata so attachments survive page reload
     // Skip saving for autoTrigger messages (invisible system triggers for assistant hooks)
@@ -206,16 +206,16 @@ export async function POST(request: NextRequest) {
     // reference the on-disk copies instead of writing them again.
     const fileAttachments: FileAttachment[] | undefined = files && files.length > 0
       ? files.map((f, i) => {
-          const meta = fileMeta?.find((m: { id: string }) => m.id === f.id);
-          return {
-            id: f.id || `file-${Date.now()}-${i}`,
-            name: normalizeAttachmentFilename(f.name, f.type),
-            type: f.type,
-            size: f.size,
-            data: (meta?.filePath && !f.type.startsWith('image/')) ? '' : f.data, // Keep base64 for images (needed for vision); clear for non-images (read from disk)
-            filePath: meta?.filePath,
-          };
-        })
+        const meta = fileMeta?.find((m: { id: string }) => m.id === f.id);
+        return {
+          id: f.id || `file-${Date.now()}-${i}`,
+          name: normalizeAttachmentFilename(f.name, f.type),
+          type: f.type,
+          size: f.size,
+          data: (meta?.filePath && !f.type.startsWith('image/')) ? '' : f.data, // Keep base64 for images (needed for vision); clear for non-images (read from disk)
+          filePath: meta?.filePath,
+        };
+      })
       : undefined;
 
     // Load assistant workspace prompt if configured
@@ -271,7 +271,7 @@ export async function POST(request: NextRequest) {
     // Stream Claude response, using SDK session ID for resume if available
     console.log('[chat API] streamClaude params:', {
       promptLength: content.length,
-      promptFirst200: content.slice(0, 200),
+      promptFirstFull: content,
       sdkSessionId: session.sdk_session_id || 'none',
       systemPromptLength: finalSystemPrompt?.length || 0,
       systemPromptFull: finalSystemPrompt, // Print full system prompt
@@ -481,10 +481,10 @@ async function collectStreamResponse(
       const content = hasToolBlocks
         ? JSON.stringify(contentBlocks)
         : contentBlocks
-            .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
-            .map((b) => b.text)
-            .join('')
-            .trim();
+          .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
+          .map((b) => b.text)
+          .join('')
+          .trim();
 
       if (content) {
         addMessage(
@@ -509,10 +509,10 @@ async function collectStreamResponse(
       const content = hasToolBlocks
         ? JSON.stringify(contentBlocks)
         : contentBlocks
-            .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
-            .map((b) => b.text)
-            .join('')
-            .trim();
+          .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
+          .map((b) => b.text)
+          .join('')
+          .trim();
       if (content) {
         addMessage(sessionId, 'assistant', content);
       }
@@ -520,7 +520,7 @@ async function collectStreamResponse(
   } finally {
     // Telegram notifications: completion or error (fire-and-forget)
     if (hasError) {
-      notifySessionError(errorMessage, telegramOpts).catch(() => {});
+      notifySessionError(errorMessage, telegramOpts).catch(() => { });
     } else {
       // Extract text summary for the completion notification
       const textSummary = contentBlocks
@@ -528,7 +528,7 @@ async function collectStreamResponse(
         .map((b) => b.text)
         .join('')
         .trim();
-      notifySessionComplete(textSummary || undefined, telegramOpts).catch(() => {});
+      notifySessionComplete(textSummary || undefined, telegramOpts).catch(() => { });
     }
     onComplete?.();
   }

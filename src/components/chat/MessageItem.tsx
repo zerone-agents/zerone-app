@@ -8,6 +8,7 @@ import {
   MessageResponse,
 } from '@/components/ai-elements/message';
 import { ToolActionsGroup } from '@/components/ai-elements/tool-actions-group';
+import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { Button } from "@/components/ui/button";
 import { Copy, Check, CaretDown, CaretUp, Rewind, SpinnerGap, ArrowClockwise } from "@/components/ui/icon";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
@@ -213,10 +214,10 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   const [isOverflowing, setIsOverflowing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  const { text, pairedTools } = useMemo(() => {
-    const { text, tools } = parseToolBlocks(message.content);
+  const { text, reasoning, pairedTools } = useMemo(() => {
+    const { text, reasoning, tools } = parseToolBlocks(message.content);
     const pairedTools = pairTools(tools);
-    return { text, pairedTools };
+    return { text, reasoning, pairedTools };
   }, [message.content]);
 
   const { files, displayText } = useMemo(() => {
@@ -268,6 +269,13 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
               isError: tool.isError,
             }))}
           />
+        )}
+
+        {!isUser && reasoning && (
+          <Reasoning>
+            <ReasoningTrigger />
+            <ReasoningContent>{reasoning}</ReasoningContent>
+          </Reasoning>
         )}
 
         {displayText && (

@@ -174,6 +174,7 @@ export interface Message {
 // Structured message content blocks (stored as JSON in messages.content)
 export type MessageContentBlock =
   | { type: 'text'; text: string }
+  | { type: 'reasoning'; reasoning: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
   | { type: 'code'; language: string; code: string };
@@ -866,10 +867,15 @@ export interface ToolResultInfo {
 
 export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped';
 
+export interface StreamingBlock {
+  type: 'reasoning' | 'text';
+  content: string;
+}
+
 export interface SessionStreamSnapshot {
   sessionId: string;
   phase: StreamPhase;
-  streamingContent: string;
+  streamingBlocks: StreamingBlock[];
   toolUses: ToolUseInfo[];
   toolResults: ToolResultInfo[];
   streamingToolOutput: string;

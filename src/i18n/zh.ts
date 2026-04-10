@@ -60,8 +60,6 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Streaming message ───────────────────────────────────────
   'streaming.thinking': '思考中...',
-  'streaming.thinkingDeep': '深度思考中...',
-  'streaming.preparing': '组织回复中...',
   'streaming.generating': '生成中',
   'streaming.allowForSession': '本次会话允许',
   'streaming.allowed': '已允许',

@@ -481,10 +481,10 @@ async function consumeStream(
       const content = hasToolBlocks
         ? JSON.stringify(contentBlocks)
         : contentBlocks
-            .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
-            .map((b) => b.text)
-            .join('\n\n')
-            .trim();
+          .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
+          .map((b) => b.text)
+          .join('\n\n')
+          .trim();
 
       if (content) {
         addMessage(sessionId, 'assistant', content, tokenUsage ? JSON.stringify(tokenUsage) : null);
@@ -518,10 +518,10 @@ async function consumeStream(
       const content = hasToolBlocks
         ? JSON.stringify(contentBlocks)
         : contentBlocks
-            .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
-            .map((b) => b.text)
-            .join('\n\n')
-            .trim();
+          .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
+          .map((b) => b.text)
+          .join('\n\n')
+          .trim();
       if (content) {
         addMessage(sessionId, 'assistant', content);
       }
