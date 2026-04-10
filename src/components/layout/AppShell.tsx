@@ -384,7 +384,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex h-screen overflow-hidden">
           <NavRail
             chatListOpen={chatListOpen}
-            onToggleChatList={() => setChatListOpen(!chatListOpen)}
+            onToggleChatList={() => setChatListOpen(true)}
             skipPermissionsActive={skipPermissionsActive}
           />
           <ErrorBoundary>
