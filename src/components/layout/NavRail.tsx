@@ -61,11 +61,18 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
   const router = useRouter();
   const { t } = useTranslation();
 
-  // Collapsed state with localStorage persistence
-  const [collapsed, setCollapsed] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem(SIDEBAR_KEY) === "true";
-  });
+  // Collapsed state — expand if current route has sub-items, otherwise collapsed
+  const [collapsed, setCollapsed] = useState(() => !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")));
+  // Delayed text visibility to avoid layout mess during width transition
+  const [textVisible, setTextVisible] = useState(!collapsed);
+  useEffect(() => {
+    if (!collapsed) {
+      const timer = setTimeout(() => setTextVisible(true), 200);
+      return () => clearTimeout(timer);
+    }
+    setTextVisible(false);
+  }, [collapsed]);
+
   const toggleCollapsed = useCallback(() => {
     setCollapsed((prev) => {
       const next = !prev;
@@ -103,7 +110,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
   return (
     <aside
       className={cn(
-        "flex shrink-0 flex-col border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
+        "flex shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
         collapsed ? "w-[68px]" : "w-[200px]",
       )}
     >
@@ -111,16 +118,16 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
       <div
         className={cn(
           "flex items-center border-b border-sidebar-border",
-          collapsed ? "justify-center px-0 py-4" : "gap-2.5 px-4 pt-14 pb-4",
+          collapsed ? "justify-center px-0 pt-14 pb-4" : "gap-2.5 px-4 pt-14 pb-4",
         )}
       >
         {/* lint-allow-raw-color: static brand logo */}
         <img
           src="/yi-one.png"
           alt="Yi-One"
-          className={cn("shrink-0", collapsed ? "h-6 w-6" : "h-7 w-7")}
+          className="shrink-0 h-7 w-7"
         />
-        {!collapsed && (
+        {textVisible && (
           <span className="text-base font-semibold text-sidebar-foreground">
             Yi-One
           </span>
@@ -141,10 +148,8 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
             <button
               type="button"
               className={cn(
-                "flex w-full cursor-pointer items-center rounded-md transition-colors",
-                collapsed
-                  ? "flex-col justify-center gap-1 px-0 py-3"
-                  : "gap-3 px-3 py-3",
+                "flex w-full cursor-pointer items-center rounded-md py-3 transition-colors",
+                collapsed ? "justify-center" : "gap-3 px-3",
                 isActive
                   ? "bg-primary/10 text-primary font-medium"
                   : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -159,7 +164,9 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
                 } else if (item.href === "/agents") {
                   router.push("/agents");
                 } else if (collapsed) {
-                  // When collapsed, navigate to first sub-item instead of toggling
+                  // When collapsed, expand sidebar and navigate to first sub-item
+                  setCollapsed(false);
+                  setToolsExpanded(true);
                   router.push("/skills");
                 } else {
                   setToolsExpanded((prev) => !prev);
@@ -170,7 +177,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
                 size={20}
                 weight={isActive ? "fill" : "regular"}
               />
-              {!collapsed && (
+              {textVisible && (
                 <>
                   <span className="flex-1 text-left text-sm">
                     {t(item.labelKey)}
@@ -203,7 +210,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
               )}
 
               {/* Tools sub-items (only when expanded) */}
-              {item.href === "/tools" && !collapsed && toolsExpanded && (
+              {item.href === "/tools" && textVisible && toolsExpanded && (
                 <div className="ml-4 mt-0.5 flex flex-col gap-0.5 border-l border-sidebar-border pl-3">
                   {toolSubItems.map((sub) => {
                     const isSubActive =
@@ -243,7 +250,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
             <TooltipTrigger asChild>
               <button
                 type="button"
-                className="flex w-full cursor-pointer items-center justify-center rounded-md px-0 py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                className="flex w-full cursor-pointer items-center justify-center rounded-md py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
                 onClick={toggleCollapsed}
               >
                 <CaretRight size={20} weight="regular" />
@@ -256,16 +263,16 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
         ) : (
           <button
             type="button"
-            className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+            className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-3 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
             onClick={toggleCollapsed}
           >
             <CaretLeft size={20} weight="regular" />
-            <span>{t("nav.collapseSidebar")}</span>
+            {textVisible && <span>{t("nav.collapseSidebar")}</span>}
           </button>
         )}
 
         {/* Avatar */}
-        <UserPopover collapsed={collapsed} />
+        <UserPopover collapsed={collapsed} textVisible={textVisible} />
 
         {/* Settings */}
         {collapsed ? (
@@ -274,7 +281,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
               <Link
                 href="/settings"
                 className={cn(
-                  "flex w-full items-center justify-center rounded-md px-0 py-3 transition-colors",
+                  "flex w-full items-center justify-center rounded-md py-3 transition-colors",
                   isSettingsActive
                     ? "bg-primary/10 text-primary"
                     : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -302,7 +309,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
               size={20}
               weight={isSettingsActive ? "fill" : "regular"}
             />
-            <span>{t("nav.settings")}</span>
+            {textVisible && <span>{t("nav.settings")}</span>}
           </Link>
         )}
       </div>
