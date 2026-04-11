@@ -10,9 +10,7 @@ import {
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { Button } from '@/components/ui/button';
 import { Shimmer } from '@/components/ai-elements/shimmer';
-import { WidgetRenderer } from './WidgetRenderer';
 import { ToolCallBlock } from './ToolCallBlock';
-import { parseAllShowWidgets, computePartialWidgetKey } from './message-parsers';
 import type { TranslationKey } from '@/i18n';
 import type { StreamingBlock } from '@/types';
 
@@ -193,115 +191,12 @@ export function StreamingMessage({
 function renderTextBlock(block: StreamingBlock, isStreaming: boolean, t: (key: TranslationKey) => string): React.ReactNode {
   const content = block.content;
   const blockKey = block.id;
-  const hasWidgetFence = /```show-widget/.test(content);
-
-  if (hasWidgetFence && isStreaming) {
-    const lastFenceStart = content.lastIndexOf('```show-widget');
-    const afterLastFence = content.slice(lastFenceStart);
-    const lastFenceClosed = /```show-widget\s*\n?[\s\S]*?\n?\s*```/.test(afterLastFence);
-
-    if (lastFenceClosed) {
-      const allSegments = parseAllShowWidgets(content);
-      return (
-        <>
-          {allSegments.map((seg, i) =>
-            seg.type === 'text'
-              ? <MessageResponse key={`${blockKey}-t-${i}`}>{seg.content}</MessageResponse>
-              : <WidgetRenderer key={`${blockKey}-w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
-          )}
-        </>
-      );
-    }
-
-    const beforePart = content.slice(0, lastFenceStart).trim();
-    const hasCompletedFences = beforePart && /```show-widget/.test(beforePart);
-    const completedSegments = hasCompletedFences ? parseAllShowWidgets(beforePart) : [];
-
-    const fenceBody = content.slice(lastFenceStart + '```show-widget'.length).trim();
-    let partialCode: string | null = null;
-    const keyIdx = fenceBody.indexOf('"widget_code"');
-    if (keyIdx !== -1) {
-      const colonIdx = fenceBody.indexOf(':', keyIdx + 13);
-      if (colonIdx !== -1) {
-        const quoteIdx = fenceBody.indexOf('"', colonIdx + 1);
-        if (quoteIdx !== -1) {
-          let raw = fenceBody.slice(quoteIdx + 1);
-          raw = raw.replace(/"\s*\}\s*$/, '');
-          if (raw.endsWith('\\')) raw = raw.slice(0, -1);
-          try {
-            partialCode = raw
-              .replace(/\\\\/g, '\x00BACKSLASH\x00')
-              .replace(/\\n/g, '\n')
-              .replace(/\\t/g, '\t')
-              .replace(/\\r/g, '\r')
-              .replace(/\\"/g, '"')
-              .replace(/\x00BACKSLASH\x00/g, '\\');
-          } catch { partialCode = null; }
-        }
-      }
-    }
-
-    let scriptsTruncated = false;
-    if (partialCode) {
-      const lastScript = partialCode.lastIndexOf('<script');
-      if (lastScript !== -1) {
-        const afterScript = partialCode.slice(lastScript);
-        if (!/<script[\s\S]*?<\/script>/i.test(afterScript)) {
-          partialCode = partialCode.slice(0, lastScript).trim() || null;
-          scriptsTruncated = true;
-        }
-      }
-    }
-
-    let partialTitle: string | undefined;
-    const titleMatch = fenceBody.match(/"title"\s*:\s*"([^"]*?)"/);
-    if (titleMatch) partialTitle = titleMatch[1];
-
-    const partialWidgetKey = computePartialWidgetKey(content);
-
-    return (
-      <>
-        {!hasCompletedFences && beforePart && (
-          <MessageResponse key={`${blockKey}-pre`}>{beforePart}</MessageResponse>
-        )}
-        {completedSegments.map((seg, i) =>
-          seg.type === 'text'
-            ? <MessageResponse key={`${blockKey}-t-${i}`}>{seg.content}</MessageResponse>
-            : <WidgetRenderer key={`${blockKey}-w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
-        )}
-        {partialCode && partialCode.length > 10 ? (
-          <WidgetRenderer key={`${blockKey}-${partialWidgetKey}`} widgetCode={partialCode} isStreaming={true} title={partialTitle} showOverlay={scriptsTruncated} />
-        ) : (
-          <Shimmer>{t('widget.loading')}</Shimmer>
-        )}
-      </>
-    );
-  }
-
-  if (hasWidgetFence && !isStreaming) {
-    const widgetSegments = parseAllShowWidgets(content);
-    if (widgetSegments.length > 0) {
-      return (
-        <>
-          {widgetSegments.map((seg, i) =>
-            seg.type === 'text'
-              ? <MessageResponse key={`${blockKey}-t-${i}`}>{seg.content}</MessageResponse>
-              : <WidgetRenderer key={`${blockKey}-w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
-          )}
-        </>
-      );
-    }
-  }
 
   if (isStreaming) {
-    const stripped = content
-      .replace(/```show-widget[\s\S]*$/, '')
-      .trim();
+    const stripped = content.trim();
     if (stripped) return <MessageResponse key={`${blockKey}-pre`}>{stripped}</MessageResponse>;
     return null;
   }
-  const stripped = content
-    .replace(/```show-widget[\s\S]*?(```|$)/g, '')
-    .trim();
+  const stripped = content.trim();
   return stripped ? <MessageResponse key={blockKey}>{stripped}</MessageResponse> : null;
 }

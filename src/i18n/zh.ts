@@ -95,8 +95,6 @@ const zh: Record<TranslationKey, string> = {
   'settings.autoApproveTrustWarning': '仅在您完全信任当前任务时才启用此选项。此设置适用于所有新的聊天会话。',
   'settings.cancel': '取消',
   'settings.enableAutoApprove': '启用自动批准',
-  'settings.generativeUITitle': '生成式 UI',
-  'settings.generativeUIDesc': '启用聊天中的交互式可视化功能（图表、流程图、原型图等）。关闭后可节省 token，但将无法生成可视化内容。',
   'settings.language': '语言',
   'settings.languageDesc': '选择界面显示语言',
   'settings.closeBehavior': '关闭行为',
@@ -1140,14 +1138,6 @@ const zh: Record<TranslationKey, string> = {
   'error.retry': '重试',
   'error.selectDirectory': '选择目录',
   'error.openSetup': '打开设置',
-
-  // ── Widget (Generative UI) ────────────────────────────────
-  'widget.loading': '渲染组件中...',
-  'widget.streaming': '正在渲染可视化',
-  'widget.addingInteractivity': '正在为可视化添加交互动画...',
-  'widget.error': '组件渲染错误',
-  'widget.showCode': '显示代码',
-  'widget.hideCode': '隐藏代码',
 
   // ── Auth ────────────────────────────────────────────────────
   'auth.logout': '退出登录',

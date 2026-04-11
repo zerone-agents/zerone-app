@@ -242,18 +242,6 @@ export async function POST(request: NextRequest) {
       // CLI tools context injection failed — don't block chat
     }
 
-    // Inject widget (generative UI) system prompt — gated by user setting (default: enabled)
-    const generativeUISetting = getSetting('generative_ui_enabled');
-    const generativeUIEnabled = generativeUISetting !== 'false';
-    if (generativeUIEnabled) {
-      try {
-        const { WIDGET_SYSTEM_PROMPT } = await import('@/lib/widget-guidelines');
-        finalSystemPrompt = (finalSystemPrompt || '') + '\n\n' + WIDGET_SYSTEM_PROMPT;
-      } catch {
-        // Widget prompt injection failed — don't block chat
-      }
-    }
-
     // Load recent conversation history from DB as fallback context.
     // This is used when SDK session resume is unavailable or fails,
     // so the model still has conversation context.
@@ -286,7 +274,6 @@ export async function POST(request: NextRequest) {
       abortController,
       permissionMode,
       files: fileAttachments,
-      imageAgentMode: !!systemPromptAppend,
       toolTimeoutSeconds: toolTimeout || 300,
       provider: resolvedProvider,
       providerId: effectiveProviderId || undefined,
@@ -296,7 +283,6 @@ export async function POST(request: NextRequest) {
       bypassPermissions: session.permission_profile === 'full_access',
       thinking: thinking as AgentStreamOptions['thinking'],
       effort: effort as AgentStreamOptions['effort'],
-      generativeUI: generativeUIEnabled,
       enableFileCheckpointing: enableFileCheckpointing ?? true,
       autoTrigger: !!autoTrigger,
       currentUserMessageId: userMessageId,
