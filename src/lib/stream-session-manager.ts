@@ -438,6 +438,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         emit(stream, 'permission-request');
       },
       onToolTimeout: (toolName, elapsedSeconds) => {
+        console.log('[stream-session-manager] tool_timeout event:', toolName, elapsedSeconds);
         markActive();
         stream.toolTimeoutInfo = { toolName, elapsedSeconds };
       },

@@ -350,6 +350,7 @@ async function collectStreamResponse(
   telegramOpts: { sessionId?: string; sessionTitle?: string; workingDirectory?: string },
   onComplete?: () => void,
 ) {
+  console.log('[collectStreamResponse] sessionId:', sessionId);
   const reader = stream.getReader();
   const contentBlocks: MessageContentBlock[] = [];
   let currentText = '';

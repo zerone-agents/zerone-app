@@ -22,12 +22,15 @@ export async function POST(request: NextRequest) {
     // Validate against DB before resolving in-memory
     const dbRecord = getPermissionRequest(permissionRequestId);
     if (!dbRecord) {
+      console.log('[permission API] request not found:', permissionRequestId);
       return new Response(
         JSON.stringify({ error: 'Permission request not found', code: 'NOT_FOUND' }),
         { status: 404, headers: { 'Content-Type': 'application/json' } },
       );
     }
+    console.log('[permission API] request status:', permissionRequestId, dbRecord.status);
     if (dbRecord.status !== 'pending') {
+      console.log('[permission API] request already resolved:', permissionRequestId, dbRecord.status, dbRecord.message);
       return new Response(
         JSON.stringify({ error: `Permission request already resolved (status: ${dbRecord.status})`, code: 'ALREADY_RESOLVED' }),
         { status: 409, headers: { 'Content-Type': 'application/json' } },
