@@ -28,6 +28,7 @@ import {
   getSetting,
 } from '../db';
 import { resolveProvider as resolveProviderUnified } from '../provider-resolver';
+import { getSdkResultErrorMessage } from '../error-classifier';
 import crypto from 'crypto';
 
 /** Read MCP server configs from ~/.claude.json and ~/.claude/settings.json */
@@ -454,7 +455,10 @@ async function consumeStream(
             try {
               const resultData = JSON.parse(event.data);
               if (resultData.usage) tokenUsage = resultData.usage;
-              if (resultData.is_error) hasError = true;
+              if (resultData.is_error && resultData.subtype) {
+                hasError = true;
+                errorMessage = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+              }
               if (resultData.session_id) {
                 capturedSdkSessionId = resultData.session_id;
                 updateSdkSessionId(sessionId, resultData.session_id);

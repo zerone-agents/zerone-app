@@ -3,6 +3,7 @@ import { streamChat } from '@/lib/agent-client';
 import { addMessage, getMessages, getSession, updateSessionTitle, updateSdkSessionId, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, acquireSessionLock, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus, syncSdkTasks } from '@/lib/db';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { notifySessionStart, notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
+import { getSdkResultErrorMessage } from '@/lib/error-classifier';
 import type { SendMessageRequest, SSEEvent, TokenUsage, MessageContentBlock, FileAttachment, AgentStreamOptions } from '@/types';
 import { normalizeAttachmentFilename } from '@/lib/file-utils';
 import crypto from 'crypto';
@@ -445,10 +446,15 @@ async function collectStreamResponse(
                 if (resultData.usage) {
                   tokenUsage = resultData.usage;
                 }
-                if (resultData.is_error) {
+                if (resultData.is_error && resultData.subtype) {
                   hasError = true;
+                  errorMessage = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+                  if (currentText.trim()) {
+                    contentBlocks.push({ type: 'text', text: currentText });
+                    currentText = '';
+                  }
+                  contentBlocks.push({ type: 'text', text: `**Error:** ${errorMessage}` });
                 }
-                // Also capture session_id from result if we missed it from init
                 if (resultData.session_id) {
                   updateSdkSessionId(sessionId, resultData.session_id);
                 }

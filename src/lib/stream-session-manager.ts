@@ -475,10 +475,10 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
     const hasTools = finalToolUses.length > 0 || finalToolResults.length > 0;
     const hasReasoning = accumulatedReasoning.trim().length > 0;
     const hasBlocks = finalBlocks.length > 0;
+    const hasAccumulatedError = accumulated.includes('**Error:**');
 
     let messageContent = accumulated.trim();
-    if (hasBlocks) {
-      // Use streamingBlocksArray order (temporal sequence)
+    if (hasBlocks || hasAccumulatedError) {
       const contentBlocks: Array<Record<string, unknown>> = [];
       for (const block of finalBlocks) {
         if (block.type === 'text') {
@@ -501,6 +501,10 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
             ...(block.isError ? { is_error: true } : {}),
           });
         }
+      }
+      // Append accumulated error message if present (e.g. max_turns error)
+      if (accumulated.trim()) {
+        contentBlocks.push({ type: 'text', text: accumulated.trim() });
       }
       if (contentBlocks.length > 0) {
         messageContent = JSON.stringify(contentBlocks);

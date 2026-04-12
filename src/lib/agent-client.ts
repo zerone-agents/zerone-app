@@ -348,6 +348,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
           apiType: resolved.apiType,
           model: model || resolved.model,
           includePartialMessages: true,
+          maxTurns: 30,
         };
 
         // Log options after all settings are applied
