@@ -356,9 +356,11 @@ export function serializeClassifiedError(err: ClassifiedError): string {
  * Map SDK result subtype to user-friendly error message.
  * Used when the SDK returns is_error=true with a subtype like 'error_max_turns'.
  */
-export function getSdkResultErrorMessage(subtype: string, numTurns?: number): string {
+export function getSdkResultErrorMessage(subtype: string, numTurns?: number, maxBudgetUsd?: number): string {
   const errorMap: Record<string, string> = {
     'error_max_turns': `Maximum turns (${numTurns || 10}) reached. The conversation was stopped to prevent runaway execution.`,
+    'error_max_budget_usd': `Budget limit ($${maxBudgetUsd || 0}) reached. The conversation was stopped.`,
+    'error_during_execution': 'An error occurred during execution.',
     'error_tool_execution': 'Tool execution failed.',
     'error_permission_denied': 'Permission was denied.',
     'error_canceled': 'Conversation was canceled.',
