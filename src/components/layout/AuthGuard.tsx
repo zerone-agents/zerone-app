@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import type { UserInfo } from '@/types';
 import { SpinnerGap } from '@/components/ui/icon';
 import { AuthRequiredState } from '@/components/chat/AuthRequiredState';
+import { isWebMode, getUserInfo as getWebUserInfo } from '@/lib/web-auth';
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -14,6 +15,13 @@ export function AuthGuard({ children }: AuthGuardProps) {
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
 
   const checkAuth = async () => {
+    if (isWebMode) {
+      const user = await getWebUserInfo();
+      setUserInfo(user);
+      setChecking(false);
+      return;
+    }
+    
     if (!window.electronAPI?.auth?.getUserInfo) {
       setUserInfo(null);
       setChecking(false);
@@ -30,14 +38,24 @@ export function AuthGuard({ children }: AuthGuardProps) {
   };
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    
+    const url = new URL(window.location.href);
+    const encodedTokens = url.searchParams.get('auth_tokens');
+    
+    if (encodedTokens) {
+      localStorage.setItem('web_auth_tokens', encodedTokens);
+      url.searchParams.delete('auth_tokens');
+      window.history.replaceState({}, '', url.toString());
+    }
+    
     let unsubscribe: (() => void) | undefined;
 
-    // Listen for auth initialization event
     if (window.electronAPI?.auth?.onInitialized) {
       unsubscribe = window.electronAPI.auth.onInitialized(() => checkAuth());
     }
 
-    // Initial check
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     checkAuth();
 
     return () => {

@@ -9,6 +9,26 @@ const execFileAsync = promisify(execFile);
 export const isWindows = process.platform === 'win32';
 export const isMac = process.platform === 'darwin';
 
+function getNvmVersionBinDirs(): string[] {
+  const home = os.homedir();
+  const nvmDir = path.join(home, '.nvm', 'versions', 'node');
+  const results: string[] = [];
+  
+  try {
+    const versions = fs.readdirSync(nvmDir);
+    for (const version of versions) {
+      const binDir = path.join(nvmDir, version, 'bin');
+      if (fs.existsSync(binDir)) {
+        results.push(binDir);
+      }
+    }
+  } catch {
+    // nvm directory doesn't exist or can't be read
+  }
+  
+  return results;
+}
+
 /**
  * Whether the given binary path requires shell execution.
  * On Windows, .cmd/.bat files cannot be executed directly by execFileSync.
@@ -33,6 +53,7 @@ export function getExtraPathDirs(): string[] {
       path.join(localAppData, 'npm'),
       path.join(home, '.npm-global', 'bin'),
       path.join(home, '.nvm', 'current', 'bin'),
+      ...getNvmVersionBinDirs(),
     ];
   }
   return [
@@ -45,6 +66,7 @@ export function getExtraPathDirs(): string[] {
     '/bin',
     path.join(home, '.npm-global', 'bin'),
     path.join(home, '.nvm', 'current', 'bin'),
+    ...getNvmVersionBinDirs(),
   ];
 }
 
@@ -95,7 +117,7 @@ export function getClaudeCandidatePaths(): string[] {
     const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
     const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
     const exts = ['.cmd', '.exe', '.bat', ''];
-    // Native first, then bun, then npm paths
+    // Native first, then bun, then npm paths, then nvm versions
     const baseDirs = [
       path.join(home, '.local', 'bin'),
       path.join(home, '.claude', 'bin'),
@@ -103,6 +125,7 @@ export function getClaudeCandidatePaths(): string[] {
       path.join(appData, 'npm'),
       path.join(localAppData, 'npm'),
       path.join(home, '.npm-global', 'bin'),
+      ...getNvmVersionBinDirs(),
     ];
     const candidates: string[] = [];
     for (const dir of baseDirs) {
@@ -112,7 +135,12 @@ export function getClaudeCandidatePaths(): string[] {
     }
     return candidates;
   }
-  // macOS/Linux: native first, then bun, then homebrew, then npm paths
+  // macOS/Linux: native first, then bun, then homebrew, then npm paths, then nvm versions
+  const nvmCandidates: string[] = [];
+  for (const binDir of getNvmVersionBinDirs()) {
+    nvmCandidates.push(path.join(binDir, 'claude'));
+  }
+  
   return [
     path.join(home, '.local', 'bin', 'claude'),      // native installer
     path.join(home, '.claude', 'bin', 'claude'),      // native alt
@@ -120,6 +148,7 @@ export function getClaudeCandidatePaths(): string[] {
     '/opt/homebrew/bin/claude',                        // homebrew (Apple Silicon)
     '/usr/local/bin/claude',                           // homebrew (Intel) or npm global
     path.join(home, '.npm-global', 'bin', 'claude'),  // npm custom prefix
+    ...nvmCandidates,
   ];
 }
 
