@@ -272,18 +272,15 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
     abortController,
     permissionMode,
     files,
-    toolTimeoutSeconds = 0,
     conversationHistory,
     onRuntimeStatusChange,
     imageAgentMode,
-    bypassPermissions: sessionBypassPermissions,
     thinking,
     effort,
     outputFormat,
     agents,
     agent,
     enableFileCheckpointing,
-    generativeUI,
   } = options;
 
   return new ReadableStream<string>({
@@ -381,34 +378,6 @@ apiKey: resolved.provider?.api_key ?? undefined,
         // is now automatically loaded by the SDK via settingSources: ['user', 'project', 'local'].
         if (mcpServers && Object.keys(mcpServers).length > 0) {
           agentOptions.mcpServers = toSdkMcpConfig(mcpServers);
-        }
-
-        // Widget guidelines: progressive loading strategy.
-        // The system prompt always includes WIDGET_SYSTEM_PROMPT with format rules.
-        // The MCP server (detailed design specs) is only registered when the
-        // conversation likely involves widget generation — detected by keywords in
-        // the user's prompt or existing show-widget output in conversation history.
-        // This avoids SDK tool discovery overhead (~1s) on plain text conversations.
-        if (generativeUI !== false) {
-          const needsWidgetSpecs = (() => {
-            const widgetKeywords = /可视化|图表|流程图|时间线|架构图|对比|visualiz|diagram|chart|flowchart|timeline|infographic|interactive|widget|show-widget|hierarchy|dashboard/i;
-            // Check current user prompt
-            if (widgetKeywords.test(prompt)) return true;
-            // Check if conversation already has widgets (resume context)
-            if (conversationHistory?.some(m => m.content.includes('show-widget'))) return true;
-            // Check explicit widget/image-agent mode
-            if (imageAgentMode) return true;
-            return false;
-          })();
-
-          if (needsWidgetSpecs) {
-            const { createWidgetMcpServer } = await import('@/lib/widget-guidelines');
-            const widgetServer = await createWidgetMcpServer();
-            agentOptions.mcpServers = {
-              ...(agentOptions.mcpServers || {}),
-              'yione-widget': widgetServer,
-            };
-          }
         }
 
         // Pass through SDK-specific options from ClaudeStreamOptions

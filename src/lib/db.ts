@@ -359,25 +359,24 @@ function syncBuiltinProvider(db: Database.Database): void {
 
   const existing = db.prepare('SELECT * FROM api_providers WHERE is_builtin = 1').get() as ApiProvider | undefined;
 
-  const canonicalRoleModels = JSON.stringify(preset.defaultRoleModels ?? {});
-  const canonicalEnvOverrides = JSON.stringify(preset.defaultEnvOverrides ?? {});
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
 
   if (!existing) {
     const id = crypto.randomBytes(16).toString('hex');
     db.prepare(
-      `INSERT INTO api_providers (id, name, protocol, base_url, api_key, sort_order, headers_json, env_overrides_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO api_providers (id, name, protocol, base_url, api_key, preset_key, sort_order, headers_json, env_overrides_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       preset.name,
       preset.protocol,
       preset.baseUrl,
       preset.lockedApiKey || '',
+      preset.key,
       0,
       '{}',
-      canonicalEnvOverrides,
-      canonicalRoleModels,
+      '',
+      '{}',
       '{}',
       1,
       'Built-in free plan',
@@ -392,21 +391,19 @@ function syncBuiltinProvider(db: Database.Database): void {
     existing.protocol !== preset.protocol ||
     existing.base_url !== preset.baseUrl ||
     existing.api_key !== (preset.lockedApiKey || '') ||
-    existing.role_models_json !== canonicalRoleModels ||
-    existing.env_overrides_json !== canonicalEnvOverrides;
+    existing.preset_key !== preset.key;
 
   if (needsUpdate) {
     db.prepare(
       `UPDATE api_providers
-       SET name = ?, protocol = ?, base_url = ?, api_key = ?, role_models_json = ?, env_overrides_json = ?, updated_at = ?
+       SET name = ?, protocol = ?, base_url = ?, api_key = ?, preset_key = ?, updated_at = ?
        WHERE id = ?`
     ).run(
       preset.name,
       preset.protocol,
       preset.baseUrl,
       preset.lockedApiKey || '',
-      canonicalRoleModels,
-      canonicalEnvOverrides,
+      preset.key,
       now,
       existing.id,
     );

@@ -27,11 +27,22 @@ function getNvmVersionBinDirs(): string[] {
 }
 
 /**
+ * Check if a file needs shell execution (Windows .cmd/.bat files).
+ */
+function needsShell(filePath: string): boolean {
+  if (!isWindows) return false;
+  const ext = path.extname(filePath).toLowerCase();
+  return ext === '.cmd' || ext === '.bat';
+}
+
+/**
  * Extra PATH directories to search for tools.
  */
 export function getExtraPathDirs(): string[] {
   const home = os.homedir();
   if (isWindows) {
+    const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
+    const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
     return [
       path.join(home, '.local', 'bin'),
       path.join(home, '.claude', 'bin'),

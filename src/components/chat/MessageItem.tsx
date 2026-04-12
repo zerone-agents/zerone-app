@@ -7,23 +7,15 @@ import {
   MessageContent,
   MessageResponse,
 } from '@/components/ai-elements/message';
-import { ToolActionsGroup } from '@/components/ai-elements/tool-actions-group';
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { Button } from "@/components/ui/button";
 import { Copy, Check, CaretDown, CaretUp, Rewind, SpinnerGap, ArrowClockwise } from "@/components/ui/icon";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
-import { ImageGenCard } from './ImageGenCard';
-import { WidgetRenderer } from './WidgetRenderer';
 import { parseDBDate } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
-import {
-  parseImageGenResult,
-  parseAllShowWidgets,
-  parseToolBlocks,
-  pairTools,
-  parseMessageFiles,
-} from './message-parsers';
+import { parseContentBlocks, parseMessageFiles } from './message-parsers';
+import { ToolCallBlock } from './ToolCallBlock';
 
 interface MessageItemProps {
   message: Message;
@@ -214,10 +206,29 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   const [isOverflowing, setIsOverflowing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  const { text, reasoning, pairedTools } = useMemo(() => {
-    const { text, reasoning, tools } = parseToolBlocks(message.content);
-    const pairedTools = pairTools(tools);
-    return { text, reasoning, pairedTools };
+  const { text, reasoning, tools } = useMemo(() => {
+    const blocks = parseContentBlocks(message.content);
+    const textBlocks = blocks.filter(b => b.type === 'text');
+    const reasoningBlocks = blocks.filter(b => b.type === 'reasoning');
+    const toolUseBlocks = blocks.filter(b => b.type === 'tool_use');
+    const toolResultBlocks = blocks.filter(b => b.type === 'tool_result');
+    
+    const text = textBlocks.map(b => b.content).join('\n');
+    const reasoning = reasoningBlocks.map(b => b.content).join('\n');
+    
+    const toolMap = new Map<string, { name: string; input: unknown; result?: string; isError?: boolean }>();
+    for (const t of toolUseBlocks) {
+      toolMap.set(t.id, { name: t.name, input: t.input });
+    }
+    for (const r of toolResultBlocks) {
+      const existing = toolMap.get(r.tool_use_id);
+      if (existing) {
+        existing.result = r.content;
+        existing.isError = r.is_error;
+      }
+    }
+    
+    return { text, reasoning, tools: Array.from(toolMap.values()) };
   }, [message.content]);
 
   const { files, displayText } = useMemo(() => {
@@ -259,16 +270,18 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
           <FileAttachmentDisplay files={files} />
         )}
 
-        {!isUser && pairedTools.length > 0 && (
-          <ToolActionsGroup
-            tools={pairedTools.map((tool, i) => ({
-              id: `hist-${i}`,
-              name: tool.name,
-              input: tool.input,
-              result: tool.result,
-              isError: tool.isError,
-            }))}
-          />
+        {!isUser && tools.length > 0 && (
+          <div className="space-y-1">
+            {tools.map((tool, i) => (
+              <ToolCallBlock
+                key={`tool-${i}`}
+                toolName={tool.name}
+                input={tool.input}
+                status={tool.isError ? 'error' : 'success'}
+                result={tool.result}
+              />
+            ))}
+          </div>
         )}
 
         {!isUser && reasoning && (
@@ -339,25 +352,9 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   );
 });
 
-const AssistantContent = memo(function AssistantContent({ displayText, messageId, sessionId }: { displayText: string; messageId: string; sessionId?: string }) {
+const AssistantContent = memo(function AssistantContent({ displayText }: { displayText: string; messageId: string; sessionId?: string }) {
   return useMemo(() => {
-    const widgetSegments = parseAllShowWidgets(displayText);
-    if (widgetSegments.length > 0) {
-      return (
-        <>
-          {widgetSegments.map((seg, i) =>
-            seg.type === 'text'
-              ? <MessageResponse key={`t-${i}`}>{seg.content}</MessageResponse>
-              : <WidgetRenderer key={`w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
-          )}
-        </>
-      );
-    }
-
-    const stripped = displayText
-      .replace(/```image-gen-result[\s\S]*?```/g, '')
-      .replace(/```show-widget[\s\S]*?(```|$)/g, '')
-      .trim();
-    return stripped ? <MessageResponse>{stripped}</MessageResponse> : null;
-  }, [displayText, messageId, sessionId]);
+    if (!displayText) return null;
+    return <MessageResponse>{displayText}</MessageResponse>;
+  }, [displayText]);
 });

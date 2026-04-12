@@ -143,8 +143,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     iconKey: 'zhipu',
   },
 
-],
-
   // ── Aliyun Bailian ──
   {
     key: 'bailian',

@@ -18,7 +18,6 @@ import {
   ToolIcon,
   SettingsIcon,
   SkillIcon,
-  GalleryIcon,
   McpIcon,
   CliIcon,
   BridgeIcon,
@@ -48,7 +47,6 @@ const primaryNavItems: NavItem[] = [
 
 const toolSubItems: NavItem[] = [
   { href: "/skills", labelKey: "extensions.skills", icon: SkillIcon },
-  { href: "/gallery", labelKey: "gallery.title", icon: GalleryIcon },
   { href: "/mcp", labelKey: "extensions.mcpServers", icon: McpIcon },
   { href: "/cli-tools", labelKey: "nav.cliTools", icon: CliIcon },
   { href: "/bridge", labelKey: "nav.bridge", icon: BridgeIcon },
