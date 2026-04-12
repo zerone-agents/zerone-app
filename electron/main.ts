@@ -668,6 +668,21 @@ function createWindow(url?: string) {
       ],
     },
     {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' as const },
+        { role: 'redo' as const },
+        { type: 'separator' },
+        { role: 'cut' as const },
+        { role: 'copy' as const },
+        { role: 'paste' as const },
+        { role: 'pasteAndMatchStyle' as const },
+        { role: 'delete' as const },
+        { type: 'separator' },
+        { role: 'selectAll' as const },
+      ],
+    },
+    {
       label: 'View',
       submenu: [
         { role: 'reload' as const },
