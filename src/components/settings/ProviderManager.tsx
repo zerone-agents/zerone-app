@@ -43,7 +43,6 @@ export function ProviderManager() {
   const [providers, setProviders] = useState<ApiProvider[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [envDetected, setEnvDetected] = useState<Record<string, string>>({});
   const { t } = useTranslation();
   const isZh = t('nav.chats') === '对话';
   const triggerRefresh = useProviderRefresh();
@@ -70,7 +69,6 @@ export function ProviderManager() {
       if (!res.ok) throw new Error("Failed to load providers");
       const data = await res.json();
       setProviders(data.providers || []);
-      setEnvDetected(data.env_detected || {});
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load providers");
     } finally {

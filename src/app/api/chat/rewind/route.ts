@@ -12,7 +12,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function POST(request: NextRequest) {
   try {
-    const { sessionId, userMessageId, dryRun } = await request.json();
+    const { sessionId, userMessageId } = await request.json();
 
     if (!sessionId || !userMessageId) {
       return NextResponse.json({ error: 'sessionId and userMessageId are required' }, { status: 400 });

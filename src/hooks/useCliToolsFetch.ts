@@ -27,12 +27,9 @@ export function useCliToolsFetch(opts: {
     closePopover,
     setPopoverMode,
     setSelectedIndex,
-    inputValue,
-    locale,
     textareaRef,
     cliSearchRef,
     setCliBadge,
-    setInputValue,
   } = opts;
 
   const [cliTools, setCliTools] = useState<CliToolItem[]>([]);

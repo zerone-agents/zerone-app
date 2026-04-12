@@ -23,7 +23,7 @@ import {
 import { SpinnerGap, CaretDown, CaretUp } from "@/components/ui/icon";
 import { ProviderIcon } from "./provider-icons";
 import type { VendorPreset, AuthStyle } from "@/lib/provider-catalog";
-import { VENDOR_PRESETS, getPreset } from "@/lib/provider-catalog";
+import { VENDOR_PRESETS } from "@/lib/provider-catalog";
 import type { ApiProvider } from "@/types";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";

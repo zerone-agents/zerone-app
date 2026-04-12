@@ -11,14 +11,11 @@ import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-e
 import { Button } from '@/components/ui/button';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { ToolCallBlock } from './ToolCallBlock';
-import type { TranslationKey } from '@/i18n';
 import type { StreamingBlock } from '@/types';
 
 interface StreamingMessageProps {
   streamingBlocks: StreamingBlock[];
   isStreaming: boolean;
-  sessionId?: string;
-  streamingToolOutput?: string;
   statusText?: string;
   onForceStop?: () => void;
 }
@@ -95,8 +92,6 @@ function StreamingStatusBar({ statusText, onForceStop }: { statusText?: string; 
 export function StreamingMessage({
   streamingBlocks,
   isStreaming,
-  sessionId,
-  streamingToolOutput,
   statusText,
   onForceStop,
 }: StreamingMessageProps) {
@@ -158,7 +153,6 @@ export function StreamingMessage({
                   <ToolCallBlock
                     key={block.id}
                     toolName={block.toolName!}
-                    toolId={block.toolId!}
                     input={JSON.parse(block.content)}
                     status={getToolStatus(block.toolId!)}
                     result={resultBlock?.content}
@@ -166,7 +160,7 @@ export function StreamingMessage({
                 );
               }
               case 'text':
-                return <Fragment key={block.id}>{renderTextBlock(block, isStreaming, t)}</Fragment>;
+                return <Fragment key={block.id}>{renderTextBlock(block, isStreaming)}</Fragment>;
               default:
                 return null;
             }
@@ -188,7 +182,7 @@ export function StreamingMessage({
   );
 }
 
-function renderTextBlock(block: StreamingBlock, isStreaming: boolean, t: (key: TranslationKey) => string): React.ReactNode {
+function renderTextBlock(block: StreamingBlock, isStreaming: boolean): React.ReactNode {
   const content = block.content;
   const blockKey = block.id;
 

@@ -108,7 +108,6 @@ export default function NewChatPage() {
   });
   const [pendingPermission, setPendingPermission] = useState<PermissionRequestEvent | null>(null);
   const [permissionResolved, setPermissionResolved] = useState<'allow' | 'deny' | null>(null);
-  const [streamingToolOutput, setStreamingToolOutput] = useState('');
   const [permissionProfile, setPermissionProfile] = useState<'default' | 'full_access'>('default');
   const [createdSessionId, setCreatedSessionId] = useState<string | undefined>();
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -476,7 +475,6 @@ export default function NewChatPage() {
                 case 'tool_use': {
                   try {
                     const toolData = JSON.parse(event.data);
-                    setStreamingToolOutput('');
                     setStreamingBlocks((prev) => {
                       if (prev.some(b => b.type === 'tool_use' && b.toolId === toolData.id)) return prev;
                       return [...prev, {
@@ -493,7 +491,6 @@ export default function NewChatPage() {
                 case 'tool_result': {
                   try {
                     const resultData = JSON.parse(event.data);
-                    setStreamingToolOutput('');
                     setStreamingBlocks((prev) => {
                       if (prev.some(b => b.type === 'tool_result' && b.toolId === resultData.tool_use_id)) return prev;
                       return [...prev, {
@@ -512,15 +509,10 @@ export default function NewChatPage() {
                     const parsed = JSON.parse(event.data);
                     if (parsed._progress) {
                       setStatusText(`Running ${parsed.tool_name}... (${Math.round(parsed.elapsed_time_seconds)}s)`);
-                      break;
                     }
                   } catch {
-                    // Not JSON — raw stderr output
+                    // Not JSON — ignore raw output
                   }
-                  setStreamingToolOutput((prev) => {
-                    const next = prev + (prev ? '\n' : '') + event.data;
-                    return next.length > 5000 ? next.slice(-5000) : next;
-                  });
                   break;
                 }
                 case 'status': {
@@ -654,7 +646,6 @@ export default function NewChatPage() {
       } finally {
         setIsStreaming(false);
         setStreamingBlocks([]);
-        setStreamingToolOutput('');
         setStatusText(undefined);
         setPendingPermission(null);
         setPermissionResolved(null);
@@ -665,40 +656,6 @@ export default function NewChatPage() {
     },
     [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedEffort, thinkingMode, setPendingApprovalSessionId, t, hasProvider, modelReady]
   );
-
-  const handleCommand = useCallback((command: string) => {
-    switch (command) {
-      case '/help': {
-        const helpMessage: Message = {
-          id: 'cmd-' + Date.now(),
-          session_id: '',
-          role: 'assistant',
-          content: `## Available Commands\n\n- **/help** - Show this help message\n- **/clear** - Clear conversation history\n- **/compact** - Compress conversation context\n- **/cost** - Show token usage statistics\n- **/init** - Initialize CLAUDE.md\n- **/review** - Start code review\n- **/terminal-setup** - Configure terminal\n\n**Tips:**\n- Type \`@\` to mention files\n- Use Shift+Enter for new line\n- Select a project folder to enable file operations`,
-          created_at: new Date().toISOString(),
-          token_usage: null,
-        };
-        setMessages(prev => [...prev, helpMessage]);
-        break;
-      }
-      case '/clear':
-        setMessages([]);
-        break;
-      case '/cost': {
-        const costMessage: Message = {
-          id: 'cmd-' + Date.now(),
-          session_id: '',
-          role: 'assistant',
-          content: `## Token Usage\n\nToken usage tracking is available after sending messages. Check the token count displayed at the bottom of each assistant response.`,
-          created_at: new Date().toISOString(),
-          token_usage: null,
-        };
-        setMessages(prev => [...prev, costMessage]);
-        break;
-      }
-      default:
-        sendFirstMessage(command);
-    }
-  }, [sendFirstMessage]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -716,7 +673,6 @@ export default function NewChatPage() {
           streamingBlocks={streamingBlocks}
           isStreaming={isStreaming}
           sessionId={createdSessionId}
-          streamingToolOutput={streamingToolOutput}
           statusText={statusText}
           onRollback={() => {}}
         />

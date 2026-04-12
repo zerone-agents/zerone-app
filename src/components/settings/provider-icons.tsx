@@ -5,7 +5,6 @@ import Anthropic from '@lobehub/icons/es/Anthropic';
 import Aws from '@lobehub/icons/es/Aws';
 import Bailian from '@lobehub/icons/es/Bailian';
 import Bedrock from '@lobehub/icons/es/Bedrock';
-import Gemini from '@lobehub/icons/es/Gemini';
 import Google from '@lobehub/icons/es/Google';
 import Kimi from '@lobehub/icons/es/Kimi';
 import Minimax from '@lobehub/icons/es/Minimax';

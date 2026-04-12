@@ -12,7 +12,6 @@ type ToolStatus = 'running' | 'success' | 'error' | 'denied';
 
 interface ToolCallBlockProps {
   toolName: string;
-  toolId: string;
   input: unknown;
   status: ToolStatus;
   result?: string;
@@ -87,7 +86,7 @@ function StatusDot({ status }: { status: ToolStatus }) {
   }
 }
 
-export function ToolCallBlock({ toolName, toolId: _toolId, input, status, result }: ToolCallBlockProps) {
+export function ToolCallBlock({ toolName, input, status, result }: ToolCallBlockProps) {
   const category = getToolCategory(toolName);
   const toolIcon = getToolIcon(category);
   const summary = getToolSummary(toolName, input, category);

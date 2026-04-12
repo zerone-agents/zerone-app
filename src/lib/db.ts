@@ -934,7 +934,7 @@ function migrateDb(db: Database.Database): void {
 
   // ── v9: Humanize Provider IDs ──
   {
-    const providers = db.prepare('SELECT id, name, preset_key, is_builtin FROM api_providers').all() as any[];
+    const providers = db.prepare('SELECT id, name, preset_key, is_builtin FROM api_providers').all() as Array<{ id: string; name: string; preset_key: string | null; is_builtin: number }>;
     for (const p of providers) {
       // Only humanize if it looks like a 32-char hex UUID
       const isUuid = /^[0-9a-f]{32}$/.test(p.id);
@@ -942,7 +942,7 @@ function migrateDb(db: Database.Database): void {
 
       const newId = generateProviderId({
         name: p.name,
-        preset_key: p.preset_key,
+        preset_key: p.preset_key ?? undefined,
         is_builtin: p.is_builtin
       });
 
@@ -1432,7 +1432,6 @@ export function updateProvider(id: string, data: UpdateProviderRequest): ApiProv
   const optionsJson = data.options_json ?? existing.options_json;
   const notes = data.notes ?? existing.notes;
   const sortOrder = data.sort_order ?? existing.sort_order;
-  const presetKey = data.preset_key ?? existing.preset_key;
 
   db.prepare(
     `UPDATE api_providers SET name = ?, protocol = ?, base_url = ?, api_key = ?,

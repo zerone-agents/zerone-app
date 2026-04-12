@@ -10,10 +10,8 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-test-'));
 process.env.CLAUDE_GUI_DATA_DIR = tmpDir;
 
 import {
-  getAllProviders,
   getProvider as dbGetProvider,
   createProvider,
-  updateProvider as dbUpdateProvider,
   deleteProvider as dbDeleteProviderInternal,
   setSetting,
   getSetting,
@@ -69,9 +67,9 @@ describe('ProviderService', () => {
 
   describe('getProviders', () => {
     it('returns providers ordered by sort_order', () => {
-      const p1 = createTestProvider({ name: 'Provider A', sort_order: 0 });
-      const p2 = createTestProvider({ name: 'Provider B', sort_order: 2 });
-      const p3 = createTestProvider({ name: 'Provider C', sort_order: 1 });
+      createTestProvider({ name: 'Provider A', sort_order: 0 });
+      createTestProvider({ name: 'Provider B', sort_order: 2 });
+      createTestProvider({ name: 'Provider C', sort_order: 1 });
 
       const providers = getProviders();
       assert.ok(providers.length >= 3, 'should have at least 3 providers');
@@ -140,7 +138,7 @@ describe('ProviderService', () => {
 
     it('auto-heals default when deleted', () => {
       const p1 = createTestProvider({ name: 'P1' });
-      const p2 = createTestProvider({ name: 'P2' });
+      createTestProvider({ name: 'P2' });
       setDefaultProviderId(p1.id);
 
       deleteProvider(p1.id);

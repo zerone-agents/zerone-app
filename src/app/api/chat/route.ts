@@ -2,7 +2,6 @@ import { NextRequest } from 'next/server';
 import { streamChat } from '@/lib/agent-client';
 import { addMessage, getMessages, getSession, updateSessionTitle, updateSdkSessionId, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, acquireSessionLock, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus, syncSdkTasks } from '@/lib/db';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
-import { ensureProviderExists } from '@/lib/provider-service';
 import { notifySessionStart, notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
 import type { SendMessageRequest, SSEEvent, TokenUsage, MessageContentBlock, FileAttachment, AgentStreamOptions } from '@/types';
 import { normalizeAttachmentFilename } from '@/lib/file-utils';
@@ -219,7 +218,7 @@ export async function POST(request: NextRequest) {
       : undefined;
 
     // Load assistant workspace prompt if configured
-    let workspacePrompt = '';
+    const workspacePrompt = '';
     // Append per-request system prompt (e.g. skill injection for image generation)
     let finalSystemPrompt = systemPromptOverride || session.system_prompt || undefined;
     if (systemPromptAppend) {

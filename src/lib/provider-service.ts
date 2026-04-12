@@ -37,7 +37,6 @@ import {
   VENDOR_PRESETS,
   getPreset,
   getDefaultModelsForProvider,
-  type VendorPreset,
 } from './provider-catalog';
 import { getContextWindow } from './model-context';
 
@@ -148,7 +147,6 @@ export function deleteProvider(id: string): boolean {
   if (!provider) return false;
 
   const currentDefaultId = getDefaultProviderId();
-  const globalModel = getSetting('global_default_model');
   const globalModelProvider = getSetting('global_default_model_provider');
 
   const result = dbDeleteProvider(id);

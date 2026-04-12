@@ -82,7 +82,7 @@ export function useSkillsPopover(opts: {
         const data = await res.json();
         const skills = data.skills || [];
         apiSkills = skills
-          .filter((s: { source?: string; loaded?: boolean }) => {
+          .filter(() => {
             return true;
           })
           .map((s: { name: string; description: string; source?: 'global' | 'project' | 'installed' | 'sdk'; kind?: string; installedSource?: string }) => ({

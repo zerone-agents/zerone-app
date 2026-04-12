@@ -29,7 +29,10 @@ export interface McpServerStatus {
 // ── Cache freshness (always stale — capture is disabled) ─────────────────────
 
 /** Always returns false — capability capture is disabled for open-agent-sdk. */
-export function isCacheFresh(_providerId: string = ''): boolean {
+export function isCacheFresh(
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _providerId?: string,
+): boolean {
   return false;
 }
 
@@ -39,28 +42,41 @@ export function isCacheFresh(_providerId: string = ''): boolean {
  * No-op: open-agent-sdk's Agent does not expose capability query methods.
  */
 export async function captureCapabilities(
-  _sessionId: string,
-  _conversation: unknown,
-  _providerId: string = '',
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _sessionId?: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _conversation?: unknown,
 ): Promise<void> {
   // No-op: open-agent-sdk does not support supportedModels() / supportedCommands() / etc.
 }
 
 // ── Cache getters (always empty) ──────────────────────────────────────────────
 
-export function getCachedModels(_providerId: string = ''): ModelInfo[] {
+export function getCachedModels(
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _providerId?: string,
+): ModelInfo[] {
   return [];
 }
 
-export function getCachedCommands(_providerId: string = ''): SlashCommand[] {
+export function getCachedCommands(
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _providerId?: string,
+): SlashCommand[] {
   return [];
 }
 
-export function getCachedAccountInfo(_providerId: string = ''): AccountInfo | null {
+export function getCachedAccountInfo(
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _providerId?: string,
+): AccountInfo | null {
   return null;
 }
 
-export function getCachedMcpStatus(_providerId: string = ''): McpServerStatus[] {
+export function getCachedMcpStatus(
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _providerId?: string,
+): McpServerStatus[] {
   return [];
 }
 
@@ -68,18 +84,26 @@ export function getCachedMcpStatus(_providerId: string = ''): McpServerStatus[] 
 
 const pluginCache = new Map<string, Array<{ name: string; path: string }>>();
 
-export function getCachedPlugins(providerId: string = ''): Array<{ name: string; path: string }> {
-  return pluginCache.get(providerId) ?? [];
+export function getCachedPlugins(
+  providerId?: string,
+): Array<{ name: string; path: string }> {
+  return pluginCache.get(providerId ?? '') ?? [];
 }
 
-export function setCachedPlugins(providerId: string, plugins: Array<{ name: string; path: string }>): void {
-  pluginCache.set(providerId, plugins);
+export function setCachedPlugins(
+  providerId?: string,
+  plugins?: Array<{ name: string; path: string }>,
+): void {
+  pluginCache.set(providerId ?? '', plugins ?? []);
 }
 
 // ── Cache age ─────────────────────────────────────────────────────────────────
 
 /** Always returns Infinity — cache is never populated. */
-export function getCapabilityCacheAge(_providerId: string = ''): number {
+export function getCapabilityCacheAge(
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _providerId?: string,
+): number {
   return Infinity;
 }
 
@@ -90,8 +114,10 @@ export function getCapabilityCacheAge(_providerId: string = ''): number {
  * Signature preserved for call-site compatibility.
  */
 export async function refreshMcpStatus(
-  _sessionId: string,
-  _providerId: string = '',
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _sessionId?: string,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _providerId?: string,
 ): Promise<McpServerStatus[]> {
   return [];
 }

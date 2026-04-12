@@ -85,7 +85,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   // Derive rendering state from snapshot
   const isStreaming = streamSnapshot?.phase === 'active';
   const streamingBlocks = streamSnapshot?.streamingBlocks ?? [];
-  const streamingToolOutput = streamSnapshot?.streamingToolOutput ?? '';
   const statusText = streamSnapshot?.statusText;
   const pendingPermission = streamSnapshot?.pendingPermission ?? null;
   const permissionResolved = streamSnapshot?.permissionResolved ?? null;
@@ -466,7 +465,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         messages={messages}
         streamingBlocks={streamingBlocks}
         isStreaming={isStreaming}
-        streamingToolOutput={streamingToolOutput}
         statusText={statusText}
         onForceStop={stopStreaming}
         hasMore={hasMore}

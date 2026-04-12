@@ -151,7 +151,6 @@ interface MessageListProps {
   messages: Message[];
   streamingBlocks: StreamingBlock[];
   isStreaming: boolean;
-  streamingToolOutput?: string;
   statusText?: string;
   onForceStop?: () => void;
   hasMore?: boolean;
@@ -166,7 +165,6 @@ export function MessageList({
   messages,
   streamingBlocks = [],
   isStreaming,
-  streamingToolOutput,
   statusText,
   onForceStop,
   hasMore,
@@ -246,8 +244,6 @@ export function MessageList({
           <StreamingMessage
             streamingBlocks={streamingBlocks}
             isStreaming={isStreaming}
-            sessionId={sessionId}
-            streamingToolOutput={streamingToolOutput}
             statusText={statusText}
             onForceStop={onForceStop}
           />
