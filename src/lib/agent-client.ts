@@ -334,7 +334,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
         // Check if dangerously_skip_permissions is enabled globally or per-session
         const globalSkip = getSetting('dangerously_skip_permissions') === 'true';
-        const skipPermissions = globalSkip || !!sessionBypassPermissions;
+        const skipPermissions = globalSkip || !!options.bypassPermissions;
 
         const agentOptions: AgentOptions = {
           cwd: resolvedWorkingDirectory.path,

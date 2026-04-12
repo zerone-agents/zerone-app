@@ -36,7 +36,7 @@ function ScrollOnStream({ isStreaming, messageCount }: { isStreaming: boolean; m
   return null;
 }
 
-function ScrollOnStream({ isStreaming, messageCount }: { isStreaming: boolean; messageCount: number }) {
+interface MessageListProps {
   messages: Message[];
   streamingBlocks: StreamingBlock[];
   isStreaming: boolean;
