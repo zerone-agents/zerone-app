@@ -343,7 +343,7 @@ describe('getTokenUsageStats local bucketing', () => {
     `).run(
       'tz-msg-1',
       session.id,
-      JSON.stringify({ input_tokens: 100, output_tokens: 50, cost_usd: 0.001 })
+      JSON.stringify({ input_tokens: 100, output_tokens: 50 })
     );
 
     // Insert another message at UTC 2026-03-09 14:00 (= JST 2026-03-09 23:00)
@@ -353,7 +353,7 @@ describe('getTokenUsageStats local bucketing', () => {
     `).run(
       'tz-msg-2',
       session.id,
-      JSON.stringify({ input_tokens: 200, output_tokens: 100, cost_usd: 0.002 })
+      JSON.stringify({ input_tokens: 200, output_tokens: 100 })
     );
 
     // Pin "now" to March 11 JST so the 2-day window always includes our test data.
@@ -390,7 +390,7 @@ describe('getTokenUsageStats local bucketing', () => {
     `).run(
       'tz-edge-1',
       session.id,
-      JSON.stringify({ input_tokens: 500, output_tokens: 250, cost_usd: 0.005 })
+      JSON.stringify({ input_tokens: 500, output_tokens: 250 })
     );
 
     // Pin "now" to JST March 10 so the window includes our test data.
@@ -433,7 +433,7 @@ describe('getTokenUsageStats DST transition', () => {
     `).run(
       'dst-msg-1',
       session.id,
-      JSON.stringify({ input_tokens: 100, output_tokens: 50, cost_usd: 0.001 })
+      JSON.stringify({ input_tokens: 100, output_tokens: 50 })
     );
 
     // Message AFTER spring-forward: March 8, 11:00 PM EDT = March 9 03:00 UTC
@@ -444,7 +444,7 @@ describe('getTokenUsageStats DST transition', () => {
     `).run(
       'dst-msg-2',
       session.id,
-      JSON.stringify({ input_tokens: 200, output_tokens: 100, cost_usd: 0.002 })
+      JSON.stringify({ input_tokens: 200, output_tokens: 100 })
     );
 
     // Pin "now" to local March 10 EDT so the window includes both test messages.
