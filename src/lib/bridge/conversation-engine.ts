@@ -31,19 +31,16 @@ import { resolveProvider as resolveProviderUnified } from '../provider-resolver'
 import { getSdkResultErrorMessage } from '../error-classifier';
 import crypto from 'crypto';
 
-/** Read MCP server configs from ~/.claude.json and ~/.claude/settings.json */
+/** Read MCP server configs from ~/.yione/settings.json and project .mcp.json */
 function loadMcpServers(): Record<string, MCPServerConfig> | undefined {
   try {
     const readJson = (p: string): Record<string, unknown> => {
       if (!fs.existsSync(p)) return {};
       try { return JSON.parse(fs.readFileSync(p, 'utf-8')); } catch { return {}; }
     };
-    const userConfig = readJson(path.join(os.homedir(), '.claude.json'));
-    const settings = readJson(path.join(os.homedir(), '.claude', 'settings.json'));
-    // Also read project-level .mcp.json
+    const settings = readJson(path.join(os.homedir(), '.yione', 'settings.json'));
     const projectMcp = readJson(path.join(process.cwd(), '.mcp.json'));
     const merged = {
-      ...((userConfig.mcpServers || {}) as Record<string, MCPServerConfig>),
       ...((settings.mcpServers || {}) as Record<string, MCPServerConfig>),
       ...((projectMcp.mcpServers || {}) as Record<string, MCPServerConfig>),
     };

@@ -48,7 +48,6 @@ const zh: Record<TranslationKey, string> = {
   'chatList.threads': '对话列表',
 
   // ── Message list ────────────────────────────────────────────
-  'messageList.claudeChat': 'Agent 对话',
   'messageList.emptyDescription': '开始与 Yi-One 对话。提问、获取代码帮助或探索想法。',
   'messageList.loadEarlier': '加载更早的消息',
   'messageList.loading': '加载中...',
@@ -151,7 +150,7 @@ const zh: Record<TranslationKey, string> = {
   'cli.reset': '重置',
   'cli.settingsSaved': '设置已保存',
   'cli.confirmSaveTitle': '确认保存',
-  'cli.confirmSaveDesc': '这将覆盖您当前的 ~/.claude/settings.json 文件。确定要继续吗？',
+  'cli.confirmSaveDesc': '这将覆盖您当前的 ~/.yione/settings.json 文件。确定要继续吗？',
 
   // ── Settings: Providers ─────────────────────────────────────
   'provider.addProvider': '添加服务商',
@@ -230,10 +229,8 @@ const zh: Record<TranslationKey, string> = {
   'skills.marketplace': '技能市场',
   'skills.installed': '已安装',
   'skills.comingSoon': '即将推出',
-  'skills.commands': '命令',
   'skills.installedCount': '已安装 ({count})',
-  'skills.commandsCount': '命令 ({count})',
-  'skills.noSkillSelected': '选择一个技能或命令以预览',
+  'skills.noSkillSelected': '选择一个技能以预览',
   'skills.filePath': '文件路径',
   'skills.searchPlaceholder': '过滤技能...',
   'skills.searchMarketplace': '搜索技能市场...',

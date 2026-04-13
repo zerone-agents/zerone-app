@@ -375,7 +375,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
         };
 
         // MCP servers: only pass explicitly provided config (e.g. from Yi-One UI).
-        // User-level MCP config from ~/.claude.json and ~/.claude/settings.json
+        // User-level MCP config from ~/.yione/settings.json
         // is now automatically loaded by the SDK via settingSources: ['user', 'project', 'local'].
         if (mcpServers && Object.keys(mcpServers).length > 0) {
           agentOptions.mcpServers = toSdkMcpConfig(mcpServers);
@@ -387,7 +387,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
           agentOptions.thinking = thinking;
           console.log('[agent-client] Set thinking:', agentOptions.thinking);
         }
-        // Always set effort explicitly to prevent user-level ~/.claude/settings.json
+        // Always set effort explicitly to prevent user-level ~/.yione/settings.json
         // from injecting 'high' effort via settingSources inheritance.
         // UI-selected effort takes priority; otherwise default to 'medium'.
         agentOptions.effort = effort || 'medium';

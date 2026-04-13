@@ -14,7 +14,6 @@ export interface SkillItem {
   description: string;
   content: string;
   source: "global" | "project";
-  kind: "agent_skill" | "slash_command";
   filePath: string;
 }
 

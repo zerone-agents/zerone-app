@@ -51,7 +51,6 @@ const en = {
   'chatList.threads': 'Threads',
 
   // ── Message list ────────────────────────────────────────────
-  'messageList.claudeChat': 'Agent Chat',
   'messageList.emptyDescription': 'Start a conversation with Yi-One. Ask questions, get help with code, or explore ideas.',
   'messageList.loadEarlier': 'Load earlier messages',
   'messageList.loading': 'Loading...',
@@ -154,7 +153,7 @@ const en = {
   'cli.reset': 'Reset',
   'cli.settingsSaved': 'Settings saved successfully',
   'cli.confirmSaveTitle': 'Confirm Save',
-  'cli.confirmSaveDesc': 'This will overwrite your current ~/.claude/settings.json file. Are you sure you want to continue?',
+  'cli.confirmSaveDesc': 'This will overwrite your current ~/.yione/settings.json file. Are you sure you want to continue?',
 
   // ── Settings: Providers ─────────────────────────────────────
   'provider.addProvider': 'Add Provider',
@@ -233,10 +232,8 @@ const en = {
   'skills.marketplace': 'Marketplace',
   'skills.installed': 'Installed',
   'skills.comingSoon': 'Coming soon',
-  'skills.commands': 'Commands',
   'skills.installedCount': 'Installed ({count})',
-  'skills.commandsCount': 'Commands ({count})',
-  'skills.noSkillSelected': 'Select a skill or command to preview',
+  'skills.noSkillSelected': 'Select a skill to preview',
   'skills.filePath': 'File path',
   'skills.searchPlaceholder': 'Filter skills...',
   'skills.searchMarketplace': 'Search marketplace...',

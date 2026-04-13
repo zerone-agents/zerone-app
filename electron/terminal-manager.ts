@@ -51,8 +51,8 @@ export class TerminalManager {
       COLUMNS: String(opts.cols),
       LINES: String(opts.rows),
     };
-    // Allow launching Claude Code inside the terminal
-    delete env.CLAUDECODE;
+    // Allow launching Yi-One inside the terminal
+    delete env.YIONE;
 
     const child = spawn(shell, shellArgs, {
       cwd: opts.cwd,

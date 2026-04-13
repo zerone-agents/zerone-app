@@ -45,7 +45,6 @@ export function getExtraPathDirs(): string[] {
     const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
     return [
       path.join(home, '.local', 'bin'),
-      path.join(home, '.claude', 'bin'),
       path.join(home, '.bun', 'bin'),
       path.join(appData, 'npm'),
       path.join(localAppData, 'npm'),
@@ -74,9 +73,8 @@ export type ClaudeInstallType = 'native' | 'homebrew' | 'npm' | 'bun' | 'unknown
 export function classifyClaudePath(binPath: string): ClaudeInstallType {
   const home = os.homedir();
   const normalized = binPath.replace(/\\/g, '/');
-  // Native installer: ~/.local/bin/claude or ~/.claude/bin/claude
+  // Native installer: ~/.local/bin/claude
   if (normalized.includes('/.local/bin/')) return 'native';
-  if (normalized.includes('/.claude/bin/')) return 'native';
   // Bun: ~/.bun/bin/claude
   if (normalized.includes('/.bun/bin/') || normalized.includes('/.bun/install/')) return 'bun';
   // Homebrew: /opt/homebrew/bin or /usr/local/Cellar or homebrew in path
@@ -116,7 +114,6 @@ export function getClaudeCandidatePaths(): string[] {
     // Native first, then bun, then npm paths, then nvm versions
     const baseDirs = [
       path.join(home, '.local', 'bin'),
-      path.join(home, '.claude', 'bin'),
       path.join(home, '.bun', 'bin'),
       path.join(appData, 'npm'),
       path.join(localAppData, 'npm'),
@@ -139,7 +136,6 @@ export function getClaudeCandidatePaths(): string[] {
   
   return [
     path.join(home, '.local', 'bin', 'claude'),      // native installer
-    path.join(home, '.claude', 'bin', 'claude'),      // native alt
     path.join(home, '.bun', 'bin', 'claude'),         // bun global
     '/opt/homebrew/bin/claude',                        // homebrew (Apple Silicon)
     '/usr/local/bin/claude',                           // homebrew (Intel) or npm global

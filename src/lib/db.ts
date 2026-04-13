@@ -44,7 +44,7 @@ import { getLocalDateString, localDayStartAsUTC } from './utils';
 import { VENDOR_PRESETS } from './provider-catalog';
 
 function getDbPath(): string {
-  const dataDir = process.env.CLAUDE_GUI_DATA_DIR || path.join(os.homedir(), '.yione');
+  const dataDir = process.env.YIONE_DATA_DIR || path.join(os.homedir(), '.yione');
   return path.join(dataDir, 'yione.db');
 }
 

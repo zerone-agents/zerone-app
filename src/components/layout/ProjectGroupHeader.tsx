@@ -6,7 +6,6 @@ import {
   CaretRight,
   Plus,
   FolderOpen,
-  UserCircle,
 } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,7 +21,6 @@ interface ProjectGroupHeaderProps {
   displayName: string;
   isCollapsed: boolean;
   isFolderHovered: boolean;
-  isWorkspace: boolean;
   onToggle: () => void;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
@@ -34,7 +32,6 @@ export function ProjectGroupHeader({
   displayName,
   isCollapsed,
   isFolderHovered,
-  isWorkspace,
   onToggle,
   onMouseEnter,
   onMouseLeave,
@@ -67,9 +64,6 @@ export function ProjectGroupHeader({
           <span className="flex-1 truncate text-[13px] font-medium text-sidebar-foreground">
             {displayName}
           </span>
-          {isWorkspace && (
-            <UserCircle size={14} className="shrink-0 text-muted-foreground" />
-          )}
           {/* New chat in project button (on hover) */}
           {workingDirectory !== "" && (
             <Tooltip>

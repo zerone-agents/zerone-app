@@ -8,7 +8,7 @@ import { GeneralSection } from "./GeneralSection";
 import { ProviderManager } from "./ProviderManager";
 import { CliSettingsSection } from "./CliSettingsSection";
 import { UsageStatsSection } from "./UsageStatsSection";
-import { AssistantWorkspaceSection } from "./AssistantWorkspaceSection";
+import { AssistantBetaPlaceholder } from "./AssistantBetaPlaceholder";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 
@@ -103,7 +103,7 @@ export function SettingsLayout() {
           {activeSection === "providers" && <ProviderManager />}
           {activeSection === "cli" && <CliSettingsSection />}
           {activeSection === "usage" && <UsageStatsSection />}
-          {activeSection === "assistant" && <AssistantWorkspaceSection />}
+          {activeSection === "assistant" && <AssistantBetaPlaceholder />}
         </div>
       </div>
     </div>

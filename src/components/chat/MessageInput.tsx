@@ -44,7 +44,6 @@ interface MessageInputProps {
   providerId?: string;
   onProviderModelChange?: (providerId: string, model: string) => void;
   workingDirectory?: string;
-  onAssistantTrigger?: () => void;
   /** Effort selection lifted to parent for inclusion in the stream chain */
   effort?: string;
   onEffortChange?: (effort: string | undefined) => void;
@@ -71,7 +70,6 @@ export function MessageInput({
   providerId,
   onProviderModelChange,
   workingDirectory,
-  onAssistantTrigger,
   effort: effortProp,
   onEffortChange,
   sdkInitMeta,
@@ -180,15 +178,6 @@ export function MessageInput({
   });
 
 
-
-  // Assistant trigger on first focus
-  const assistantTriggerFired = useRef(false);
-  const handleAssistantFocus = useCallback(() => {
-    if (!assistantTriggerFired.current && onAssistantTrigger) {
-      assistantTriggerFired.current = true;
-      onAssistantTrigger();
-    }
-  }, [onAssistantTrigger]);
 
   // Listen for file tree "+" button: insert @filepath into textarea
   useEffect(() => {
@@ -399,7 +388,6 @@ export function MessageInput({
               value={inputValue}
               onChange={(e) => skillsPopover.handleInputChange(e.currentTarget.value)}
               onKeyDown={handleKeyDown}
-              onFocus={handleAssistantFocus}
               disabled={disabled}
               className="min-h-10"
             />

@@ -11,7 +11,6 @@ export interface SkillPreviewItem {
   description: string;
   content: string;
   source: "global" | "project";
-  kind: "agent_skill" | "slash_command";
   filePath: string;
 }
 
@@ -40,11 +39,6 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
         <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-muted text-muted-foreground">
           {skill.source === "global" ? "Global" : "Project"}
         </span>
-        {skill.kind === "agent_skill" && (
-          <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-status-info-muted text-status-info-foreground">
-            Skill
-          </span>
-        )}
         <div className="flex-1" />
         <span className="text-xs text-muted-foreground truncate max-w-[300px]" title={skill.filePath}>
           {skill.filePath}

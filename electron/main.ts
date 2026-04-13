@@ -396,13 +396,12 @@ function getExpandedShellPath(): string {
       path.join(localAppData, 'npm'),
       path.join(home, '.npm-global', 'bin'),
       path.join(home, '.local', 'bin'),
-      path.join(home, '.claude', 'bin'),
     ];
     const allParts = [shellPath, ...winExtra].join(sep).split(sep).filter(Boolean);
     return [...new Set(allParts)].join(sep);
   } else {
     const basePath = `/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`;
-    const raw = `${basePath}:${home}/.npm-global/bin:${home}/.local/bin:${home}/.claude/bin:${shellPath}`;
+    const raw = `${basePath}:${home}/.npm-global/bin:${home}/.local/bin:${shellPath}`;
     const allParts = raw.split(':').filter(Boolean);
     return [...new Set(allParts)].join(':');
   }
@@ -489,7 +488,8 @@ function startServer(port: number): Electron.UtilityProcess {
     ...userShellEnv,
     PORT: String(port),
     HOSTNAME: '127.0.0.1',
-    CLAUDE_GUI_DATA_DIR: path.join(home, '.yione'),
+    YIONE: '1',
+    YIONE_DATA_DIR: path.join(home, '.yione'),
     HOME: home,
     USERPROFILE: home,
     PATH: constructedPath,
