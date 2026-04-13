@@ -369,6 +369,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         markActive();
         stream.toolOutputAccumulated = '';
         stream.accumulatedText = '';
+        stream.accumulatedReasoning = '';
         if (!stream.toolUsesArray.some(t => t.id === tool.id)) {
           stream.toolUsesArray = [...stream.toolUsesArray, tool];
         }

@@ -263,6 +263,10 @@ export async function consumeSSEStream(
           wrappedCallbacks.onReasoning(reasoning);
         } else {
           accumulated = handleSSEEvent(event, accumulated, wrappedCallbacks);
+          if (event.type === 'tool_use') {
+            accumulated = '';
+            reasoning = '';
+          }
         }
       } catch {
         // skip malformed SSE lines
