@@ -115,7 +115,7 @@ export function SessionListItem({
             variant="ghost"
             size="icon"
             className={cn(
-              "absolute inset-0 flex items-center justify-end text-muted-foreground/60 hover:text-destructive transition-opacity h-auto w-auto p-0",
+              "absolute right-0 top-0 flex items-center justify-center text-muted-foreground/60 hover:text-destructive hover:bg-transparent transition-opacity h-4 w-4 p-0",
               (isHovered || isDeleting) ? "opacity-100" : "opacity-0 pointer-events-none"
             )}
             onClick={(e) => onDelete(e, session.id)}
