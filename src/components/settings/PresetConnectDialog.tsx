@@ -208,219 +208,219 @@ export function PresetConnectDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {preset && (
-      <DialogContent className="max-w-[28rem]">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2.5">
-            <ProviderIcon iconKey={preset.iconKey} />
-            {isEdit ? t('provider.editProvider') : t('provider.connect')} {preset.name}
-          </DialogTitle>
-          <DialogDescription>
-            {isZh ? preset.descriptionZh : preset.description}
-          </DialogDescription>
-        </DialogHeader>
+        <DialogContent className="max-w-[28rem]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2.5">
+              <ProviderIcon iconKey={preset.iconKey} />
+              {isEdit ? t('provider.editProvider') : t('provider.connect')} {preset.name}
+            </DialogTitle>
+            <DialogDescription>
+              {isZh ? preset.descriptionZh : preset.description}
+            </DialogDescription>
+          </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4 min-w-0">
-          {hasField("name") && (
-            <div className="space-y-2">
-              <Label className="text-xs text-muted-foreground">{t('provider.name')}</Label>
-              <Input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={preset.name}
-                className="text-sm"
-              />
-            </div>
-          )}
-
-          {hasField("base_url") && (
-            <div className="space-y-2">
-              <Label className="text-xs text-muted-foreground">{t('provider.baseUrl')}</Label>
-              <Input
-                value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
-                placeholder="https://api.example.com"
-                className="text-sm font-mono"
-              />
-            </div>
-          )}
-
-          {hasField("api_key") && !isBuiltinProvider && (
-            <div className="space-y-2">
-              <Label className="text-xs text-muted-foreground">
-                {preset.key === "anthropic-thirdparty"
-                  ? (authStyle === "auth_token" ? "Auth Token" : "API Key")
-                  : preset.fields.find(f => f.key === "api_key")?.label || "API Key"}
-              </Label>
-              <div className="flex gap-2">
-                {preset.key === "anthropic-thirdparty" && (
-                  <Select
-                    value={authStyle}
-                    onValueChange={(v) => {
-                      const newStyle = v as AuthStyle;
-                      setAuthStyle(newStyle);
-                      if (isEdit && editProvider?.api_key) {
-                        if (newStyle !== initialAuthStyle) {
-                          setApiKey("");
-                        } else {
-                          setApiKey(editProvider.api_key);
-                        }
-                      }
-                    }}
-                  >
-                    <SelectTrigger className="w-[130px] shrink-0 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="api_key">API Key</SelectItem>
-                      <SelectItem value="auth_token">Auth Token</SelectItem>
-                    </SelectContent>
-                  </Select>
-                )}
+          <form onSubmit={handleSubmit} className="space-y-4 min-w-0">
+            {hasField("name") && (
+              <div className="space-y-2">
+                <Label className="text-xs text-muted-foreground">{t('provider.name')}</Label>
                 <Input
-                  type="password"
-                  value={apiKey}
-                  onChange={(e) => setApiKey(e.target.value)}
-                  placeholder={authStyle === "auth_token" ? "token-..." : "sk-..."}
-                  className="text-sm font-mono flex-1"
-                  autoFocus
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={preset.name}
+                  className="text-sm"
                 />
               </div>
-              {preset.key !== "anthropic-thirdparty" && (
-                <p className="text-[11px] text-muted-foreground">
-                  Auth: <span className="font-mono">{authStyle === "auth_token" ? "Authorization: Bearer ..." : "X-Api-Key: ..."}</span>
-                </p>
-              )}
-              {preset.key === "anthropic-thirdparty" && baseUrl && (() => {
-                const inferred = inferAuthStyleFromUrl(baseUrl);
-                return inferred && inferred !== authStyle ? (
-                  <p className="text-[11px] text-status-warning-foreground">
-                    {isZh
-                      ? `检测到此 URL 通常使用 ${inferred === 'auth_token' ? 'Auth Token' : 'API Key'} 认证方式`
-                      : `This URL typically uses ${inferred === 'auth_token' ? 'Auth Token' : 'API Key'} authentication`}
-                    {' '}
-                    <Button
-                      variant="link"
-                      className="h-auto p-0 text-[11px] text-status-warning-foreground underline hover:no-underline"
-                      onClick={() => setAuthStyle(inferred)}
+            )}
+
+            {hasField("base_url") && (
+              <div className="space-y-2">
+                <Label className="text-xs text-muted-foreground">{t('provider.baseUrl')}</Label>
+                <Input
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  placeholder="https://api.example.com"
+                  className="text-sm font-mono"
+                />
+              </div>
+            )}
+
+            {hasField("api_key") && !isBuiltinProvider && (
+              <div className="space-y-2">
+                <Label className="text-xs text-muted-foreground">
+                  {preset.key === "anthropic-thirdparty"
+                    ? (authStyle === "auth_token" ? "Auth Token" : "API Key")
+                    : preset.fields.find(f => f.key === "api_key")?.label || "API Key"}
+                </Label>
+                <div className="flex gap-2">
+                  {preset.key === "anthropic-thirdparty" && (
+                    <Select
+                      value={authStyle}
+                      onValueChange={(v) => {
+                        const newStyle = v as AuthStyle;
+                        setAuthStyle(newStyle);
+                        if (isEdit && editProvider?.api_key) {
+                          if (newStyle !== initialAuthStyle) {
+                            setApiKey("");
+                          } else {
+                            setApiKey(editProvider.api_key);
+                          }
+                        }
+                      }}
                     >
-                      {isZh ? '切换' : 'Switch'}
-                    </Button>
-                  </p>
-                ) : null;
-              })()}
-            </div>
-          )}
-
-          {hasField("model_names") && (
-            <div className="space-y-2">
-              <Label className="text-xs text-muted-foreground">{t('provider.modelName' as TranslationKey)}</Label>
-              <Input
-                value={modelName}
-                onChange={(e) => setModelName(e.target.value)}
-                placeholder="ark-code-latest"
-                className="text-sm font-mono"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                {isZh
-                  ? '在服务商控制台配置的模型名称，如 ark-code-latest、doubao-seed-2.0-code'
-                  : 'Model name configured in provider console, e.g. ark-code-latest'}
-              </p>
-            </div>
-          )}
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground h-auto px-0 py-0"
-            onClick={() => setShowAdvanced(!showAdvanced)}
-          >
-            {showAdvanced ? <CaretUp size={12} /> : <CaretDown size={12} />}
-            {t('provider.advancedOptions')}
-          </Button>
-          {showAdvanced && (
-            <div className="space-y-4 border-t border-border/50 pt-3">
-              {hasField("model_mapping") && (
-                <div className="space-y-2">
-                  <Label className="text-xs text-muted-foreground">
-                    {isZh ? '模型名称映射' : 'Model Name Mapping'}
-                  </Label>
-                  <p className="text-[11px] text-muted-foreground leading-relaxed">
-                    {isZh
-                      ? '如果服务商使用不同的模型名称（如 claude-sonnet-4-6），在此映射。留空则使用默认名称（sonnet / opus / haiku）。'
-                      : 'Map model names if the provider uses different IDs (e.g. claude-sonnet-4-6). Leave empty to use defaults (sonnet / opus / haiku).'}
-                  </p>
-                  <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 items-center">
-                    <span className="text-xs text-muted-foreground text-right">Sonnet</span>
-                    <Input
-                      value={mapSonnet}
-                      onChange={(e) => setMapSonnet(e.target.value)}
-                      placeholder="claude-sonnet-4-6"
-                      className="text-sm font-mono h-8"
-                    />
-                    <span className="text-xs text-muted-foreground text-right">Opus</span>
-                    <Input
-                      value={mapOpus}
-                      onChange={(e) => setMapOpus(e.target.value)}
-                      placeholder="claude-opus-4-6"
-                      className="text-sm font-mono h-8"
-                    />
-                    <span className="text-xs text-muted-foreground text-right">Haiku</span>
-                    <Input
-                      value={mapHaiku}
-                      onChange={(e) => setMapHaiku(e.target.value)}
-                      placeholder="claude-haiku-4-5-20251001"
-                      className="text-sm font-mono h-8"
-                    />
-                  </div>
+                      <SelectTrigger className="w-[130px] shrink-0 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="api_key">API Key</SelectItem>
+                        <SelectItem value="auth_token">Auth Token</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
+                  <Input
+                    type="password"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder={authStyle === "auth_token" ? "token-..." : "sk-..."}
+                    className="text-sm font-mono flex-1"
+                    autoFocus
+                  />
                 </div>
-              )}
+                {preset.key !== "anthropic-thirdparty" && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Auth: <span className="font-mono">{authStyle === "auth_token" ? "Authorization: Bearer ..." : "X-Api-Key: ..."}</span>
+                  </p>
+                )}
+                {preset.key === "anthropic-thirdparty" && baseUrl && (() => {
+                  const inferred = inferAuthStyleFromUrl(baseUrl);
+                  return inferred && inferred !== authStyle ? (
+                    <p className="text-[11px] text-status-warning-foreground">
+                      {isZh
+                        ? `检测到此 URL 通常使用 ${inferred === 'auth_token' ? 'Auth Token' : 'API Key'} 认证方式`
+                        : `This URL typically uses ${inferred === 'auth_token' ? 'Auth Token' : 'API Key'} authentication`}
+                      {' '}
+                      <Button
+                        variant="link"
+                        className="h-auto p-0 text-[11px] text-status-warning-foreground underline hover:no-underline"
+                        onClick={() => setAuthStyle(inferred)}
+                      >
+                        {isZh ? '切换' : 'Switch'}
+                      </Button>
+                    </p>
+                  ) : null;
+                })()}
+              </div>
+            )}
 
-              {isEdit && (
-                <>
-                  <div className="space-y-2">
-                    <Label className="text-xs text-muted-foreground">Headers (JSON)</Label>
-                    <Textarea
-                      value={headersJson}
-                      onChange={(e) => setHeadersJson(e.target.value)}
-                      placeholder='{"X-Custom-Header": "value"}'
-                      className="text-sm font-mono min-h-[60px]"
-                      rows={2}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label className="text-xs text-muted-foreground">{t('provider.notes')}</Label>
-                    <Textarea
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder={t('provider.notesPlaceholder')}
-                      className="text-sm"
-                      rows={2}
-                    />
-                  </div>
-                </>
-              )}
-            </div>
-          )}
+            {hasField("model_names") && (
+              <div className="space-y-2">
+                <Label className="text-xs text-muted-foreground">{t('provider.modelName' as TranslationKey)}</Label>
+                <Input
+                  value={modelName}
+                  onChange={(e) => setModelName(e.target.value)}
+                  placeholder="ark-code-latest"
+                  className="text-sm font-mono"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  {isZh
+                    ? '在服务商控制台配置的模型名称，如 ark-code-latest、doubao-seed-2.0-code'
+                    : 'Model name configured in provider console, e.g. ark-code-latest'}
+                </p>
+              </div>
+            )}
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
-
-          <DialogFooter>
             <Button
               type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={saving}
+              variant="ghost"
+              size="sm"
+              className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground h-auto px-0 py-0"
+              onClick={() => setShowAdvanced(!showAdvanced)}
             >
-              {t('common.cancel')}
+              {showAdvanced ? <CaretUp size={12} /> : <CaretDown size={12} />}
+              {t('provider.advancedOptions')}
             </Button>
-            <Button type="submit" disabled={saving} className="gap-2">
-              {saving && <SpinnerGap size={16} className="animate-spin" />}
-              {saving ? t('provider.saving') : isEdit ? t('provider.update') : t('provider.connect')}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
+            {showAdvanced && (
+              <div className="space-y-4 border-t border-border/50 pt-3">
+                {hasField("model_mapping") && (
+                  <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground">
+                      {isZh ? '模型名称映射' : 'Model Name Mapping'}
+                    </Label>
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
+                      {isZh
+                        ? '如果服务商使用不同的模型名称（如 claude-sonnet-4-6），在此映射。留空则使用默认名称（sonnet / opus / haiku）。'
+                        : 'Map model names if the provider uses different IDs (e.g. claude-sonnet-4-6). Leave empty to use defaults (sonnet / opus / haiku).'}
+                    </p>
+                    <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 items-center">
+                      <span className="text-xs text-muted-foreground text-right">Sonnet</span>
+                      <Input
+                        value={mapSonnet}
+                        onChange={(e) => setMapSonnet(e.target.value)}
+                        placeholder="claude-sonnet-4-6"
+                        className="text-sm font-mono h-8"
+                      />
+                      <span className="text-xs text-muted-foreground text-right">Opus</span>
+                      <Input
+                        value={mapOpus}
+                        onChange={(e) => setMapOpus(e.target.value)}
+                        placeholder="claude-opus-4-6"
+                        className="text-sm font-mono h-8"
+                      />
+                      <span className="text-xs text-muted-foreground text-right">Haiku</span>
+                      <Input
+                        value={mapHaiku}
+                        onChange={(e) => setMapHaiku(e.target.value)}
+                        placeholder="claude-haiku-4-5-20251001"
+                        className="text-sm font-mono h-8"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {isEdit && (
+                  <>
+                    <div className="space-y-2">
+                      <Label className="text-xs text-muted-foreground">Headers (JSON)</Label>
+                      <Textarea
+                        value={headersJson}
+                        onChange={(e) => setHeadersJson(e.target.value)}
+                        placeholder='{"X-Custom-Header": "value"}'
+                        className="text-sm font-mono min-h-[60px]"
+                        rows={2}
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label className="text-xs text-muted-foreground">{t('provider.notes')}</Label>
+                      <Textarea
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        placeholder={t('provider.notesPlaceholder')}
+                        className="text-sm"
+                        rows={2}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {error && <p className="text-sm text-destructive">{error}</p>}
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+                disabled={saving}
+              >
+                {t('common.cancel')}
+              </Button>
+              <Button type="submit" disabled={saving} className="gap-2">
+                {saving && <SpinnerGap size={16} className="animate-spin" />}
+                {saving ? t('provider.saving') : isEdit ? t('provider.update') : t('provider.connect')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
       )}
     </Dialog>
   );

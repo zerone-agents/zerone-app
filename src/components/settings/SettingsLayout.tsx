@@ -1,17 +1,16 @@
 "use client";
 
 import { useState, useCallback, useSyncExternalStore } from "react";
-import { type Icon, Gear, UserCircle, Plug } from "@/components/ui/icon";
+import { type Icon, Gear, Plug } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { GeneralSection } from "./GeneralSection";
 import { ProviderManager } from "./ProviderManager";
 import { CliSettingsSection } from "./CliSettingsSection";
-import { AssistantBetaPlaceholder } from "./AssistantBetaPlaceholder";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 
-type Section = "general" | "providers" | "cli" | "assistant";
+type Section = "general" | "providers" | "cli";
 
 interface SidebarItem {
   id: Section;
@@ -23,7 +22,6 @@ const sidebarItems: SidebarItem[] = [
   { id: "general", label: "General", icon: Gear },
   { id: "providers", label: "Providers", icon: Plug },
   // { id: "cli", label: "Claude CLI", icon: Code },
-  { id: "assistant", label: "Assistant", icon: UserCircle },
 ];
 
 function getSectionFromHash(): Section {
@@ -54,7 +52,6 @@ export function SettingsLayout() {
   const settingsLabelKeys: Record<string, TranslationKey> = {
     'General': 'settings.general',
     'Providers': 'settings.providers',
-    'Assistant': 'settings.assistant',
   };
 
   const handleSectionChange = useCallback((section: Section) => {
@@ -99,7 +96,6 @@ export function SettingsLayout() {
           {activeSection === "general" && <GeneralSection />}
           {activeSection === "providers" && <ProviderManager />}
           {activeSection === "cli" && <CliSettingsSection />}
-          {activeSection === "assistant" && <AssistantBetaPlaceholder />}
         </div>
       </div>
     </div>

@@ -237,11 +237,10 @@ export function BridgeSection() {
             </div>
             <div className="flex items-center gap-3">
               <div
-                className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-xs ${
-                  isRunning
+                className={`flex items-center gap-2 rounded-md px-3 py-1.5 text-xs ${isRunning
                     ? "bg-status-success-muted text-status-success-foreground"
                     : "bg-muted text-muted-foreground"
-                }`}
+                  }`}
               >
                 {isRunning ? <CheckCircle size={14} className="shrink-0" /> : <Warning size={14} className="shrink-0" />}
                 {isRunning
@@ -397,11 +396,10 @@ export function BridgeSection() {
                     {adapter.channelType}
                   </span>
                   <div
-                    className={`rounded px-2 py-0.5 text-xs ${
-                      adapter.running
+                    className={`rounded px-2 py-0.5 text-xs ${adapter.running
                         ? "bg-status-success-muted text-status-success-foreground"
                         : "bg-muted text-muted-foreground"
-                    }`}
+                      }`}
                   >
                     {adapter.running
                       ? t("bridge.adapterRunning")
