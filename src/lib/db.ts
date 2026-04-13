@@ -949,6 +949,17 @@ function migrateDb(db: Database.Database): void {
       })();
     }
   }
+
+  // Clean up cost_usd field from historical data (one-time migration)
+  try {
+    const cleanedCount = cleanupCostUsdField();
+    if (cleanedCount > 0) {
+      console.log(`Migration: Cleaned cost_usd from ${cleanedCount} message records`);
+    }
+  } catch (error) {
+    console.warn('Migration failed: cleanup cost_usd field:', error);
+    // Don't throw - allow app to continue running
+  }
 }
 
 // ==========================================
