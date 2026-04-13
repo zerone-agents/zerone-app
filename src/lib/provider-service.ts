@@ -88,7 +88,6 @@ export function getProvider(id: string): ApiProvider | undefined {
 export interface CreateFromPresetInput {
   api_key?: string;
   base_url?: string;
-  env_overrides_json?: string;
   role_models_json?: string;
   options_json?: string;
 }
@@ -113,7 +112,6 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
     base_url: input.base_url || preset.baseUrl,
     api_key: input.api_key || '',
     headers_json: '{}',
-    env_overrides_json: input.env_overrides_json || '{}',
     role_models_json: '{}',
     options_json: input.options_json || '{}',
     notes: preset.description,

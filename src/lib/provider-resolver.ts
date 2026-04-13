@@ -236,5 +236,4 @@ function inferAuthStyleFromProvider(provider: ApiProvider): AuthStyle {
   return 'api_key';
 }
 
-// ApiProvider now includes protocol, headers_json, env_overrides_json, role_models_json
-// directly — no type augmentation needed.
+// ApiProvider now includes protocol, headers_json, role_models_json

@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useUserInfo } from "@/hooks/useUserInfo";
+import { isWebMode, login as webLogin, logout as webLogout } from "@/lib/web-auth";
 import type { TranslationKey } from "@/i18n";
 
 export function UserPopover({ collapsed, textVisible }: { collapsed: boolean; textVisible: boolean }) {
@@ -28,13 +29,23 @@ export function UserPopover({ collapsed, textVisible }: { collapsed: boolean; te
     setTimeout(() => setCopied(false), 2000);
   }, []);
 
-  const handleLogout = useCallback(() => {
-    window.electronAPI?.auth?.logout?.().then(() => refresh());
+  const handleLogout = useCallback(async () => {
     setOpen(false);
+    if (isWebMode) {
+      await webLogout();
+      window.dispatchEvent(new Event('auth-status-changed'));
+      refresh();
+      return;
+    }
+    window.electronAPI?.auth?.logout?.().then(() => refresh());
   }, [refresh]);
 
   const handleLogin = useCallback(async () => {
     setOpen(false);
+    if (isWebMode) {
+      await webLogin();
+      return;
+    }
     await window.electronAPI?.auth?.login?.();
     refresh();
   }, [refresh]);

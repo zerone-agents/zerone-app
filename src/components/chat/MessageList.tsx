@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useEffect } from 'react';
+import Image from 'next/image';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { Button } from '@/components/ui/button';
@@ -88,7 +89,7 @@ export function MessageList({
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-8">
         {/* lint-allow-raw-color: static brand logo */}
-        <img src="/yi-one.png" alt="Yi-One" className="h-16 w-16" />
+        <Image src="/yi-one.png" alt="Yi-One" width={64} height={64} className="h-16 w-16" priority />
         <h1 className="mt-4 text-lg font-semibold">{t('chat.empty.welcome')}</h1>
         <p className="mt-1 text-sm text-muted-foreground">{t('chat.empty.subtitle')}</p>
       </div>

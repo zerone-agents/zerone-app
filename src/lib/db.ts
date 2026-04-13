@@ -150,7 +150,6 @@ function initDb(db: Database.Database): void {
       api_key TEXT NOT NULL DEFAULT '',
       sort_order INTEGER NOT NULL DEFAULT 0,
       headers_json TEXT NOT NULL DEFAULT '{}',
-      env_overrides_json TEXT NOT NULL DEFAULT '',
       role_models_json TEXT NOT NULL DEFAULT '{}',
       options_json TEXT NOT NULL DEFAULT '{}',
       is_builtin INTEGER NOT NULL DEFAULT 0,
@@ -364,8 +363,8 @@ function syncBuiltinProvider(db: Database.Database): void {
   if (!existing) {
     const id = crypto.randomBytes(16).toString('hex');
     db.prepare(
-      `INSERT INTO api_providers (id, name, protocol, base_url, api_key, preset_key, sort_order, headers_json, env_overrides_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO api_providers (id, name, protocol, base_url, api_key, preset_key, sort_order, headers_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       preset.name,
@@ -375,7 +374,6 @@ function syncBuiltinProvider(db: Database.Database): void {
       preset.key,
       0,
       '{}',
-      '',
       '{}',
       '{}',
       1,
@@ -556,9 +554,6 @@ function migrateDb(db: Database.Database): void {
     }
     if (!provColNames.includes('headers_json')) {
       db.exec("ALTER TABLE api_providers ADD COLUMN headers_json TEXT NOT NULL DEFAULT '{}'");
-    }
-    if (!provColNames.includes('env_overrides_json')) {
-      db.exec("ALTER TABLE api_providers ADD COLUMN env_overrides_json TEXT NOT NULL DEFAULT ''");
     }
     if (!provColNames.includes('role_models_json')) {
       db.exec("ALTER TABLE api_providers ADD COLUMN role_models_json TEXT NOT NULL DEFAULT '{}'");
@@ -772,8 +767,8 @@ function migrateDb(db: Database.Database): void {
       const id = crypto.randomBytes(16).toString('hex');
       const now = new Date().toISOString().replace('T', ' ').split('.')[0];
       db.prepare(
-        'INSERT INTO api_providers (id, name, protocol, base_url, api_key, preset_key, sort_order, headers_json, env_overrides_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(id, 'Default', 'anthropic', baseUrlRow?.value || '', tokenRow?.value || '', null, 0, '{}', '', '{}', '{}', 0, 'Migrated from settings', now, now);
+        'INSERT INTO api_providers (id, name, protocol, base_url, api_key, preset_key, sort_order, headers_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(id, 'Default', 'anthropic', baseUrlRow?.value || '', tokenRow?.value || '', null, 0, '{}', '{}', '{}', 0, 'Migrated from settings', now, now);
     }
 // Sync builtin provider from catalog into database
     syncBuiltinProvider(db);
@@ -909,15 +904,6 @@ function migrateDb(db: Database.Database): void {
 
     if (colNames.has('is_active')) {
       if (colNames.has('extra_env')) {
-        const rows = db.prepare('SELECT id, extra_env, env_overrides_json FROM api_providers').all() as {
-          id: string; extra_env: string; env_overrides_json: string | null;
-        }[];
-        const merge = db.prepare('UPDATE api_providers SET env_overrides_json = ? WHERE id = ?');
-        for (const row of rows) {
-          if (!row.env_overrides_json && row.extra_env && row.extra_env !== '{}') {
-            merge.run(row.extra_env, row.id);
-          }
-        }
         db.prepare('ALTER TABLE api_providers DROP COLUMN extra_env').run();
       }
 
@@ -926,6 +912,10 @@ function migrateDb(db: Database.Database): void {
       }
 
       db.prepare('ALTER TABLE api_providers DROP COLUMN is_active').run();
+    }
+
+    if (colNames.has('env_overrides_json')) {
+      db.prepare('ALTER TABLE api_providers DROP COLUMN env_overrides_json').run();
     }
   }
 
@@ -1385,8 +1375,8 @@ export function createProvider(data: CreateProviderRequest): ApiProvider {
   const sortOrder = data.sort_order ?? (maxRow.max_order ?? -1) + 1;
 
   db.prepare(
-    `INSERT INTO api_providers (id, name, protocol, base_url, api_key, sort_order, headers_json, env_overrides_json, role_models_json, options_json, preset_key, is_builtin, notes, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO api_providers (id, name, protocol, base_url, api_key, sort_order, headers_json, role_models_json, options_json, preset_key, is_builtin, notes, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
     data.name || '',
@@ -1395,7 +1385,6 @@ export function createProvider(data: CreateProviderRequest): ApiProvider {
     data.api_key || '',
     sortOrder,
     data.headers_json || '{}',
-    data.env_overrides_json || '',
     data.role_models_json || '{}',
     data.options_json || '{}',
     data.preset_key || null,
@@ -1424,7 +1413,6 @@ export function updateProvider(id: string, data: UpdateProviderRequest): ApiProv
   const baseUrl = data.base_url ?? existing.base_url;
   const apiKey = data.api_key ?? existing.api_key;
   const headersJson = data.headers_json ?? existing.headers_json;
-  const envOverridesJson = data.env_overrides_json ?? existing.env_overrides_json;
   const roleModelsJson = data.role_models_json ?? existing.role_models_json;
   const optionsJson = data.options_json ?? existing.options_json;
   const notes = data.notes ?? existing.notes;
@@ -1432,9 +1420,9 @@ export function updateProvider(id: string, data: UpdateProviderRequest): ApiProv
 
   db.prepare(
     `UPDATE api_providers SET name = ?, protocol = ?, base_url = ?, api_key = ?,
-     headers_json = ?, env_overrides_json = ?, role_models_json = ?, options_json = ?,
+     headers_json = ?, role_models_json = ?, options_json = ?,
      notes = ?, sort_order = ?, updated_at = ? WHERE id = ?`
-  ).run(name, protocol, baseUrl, apiKey, headersJson, envOverridesJson, roleModelsJson, optionsJson, notes, sortOrder, now, id);
+  ).run(name, protocol, baseUrl, apiKey, headersJson, roleModelsJson, optionsJson, notes, sortOrder, now, id);
 
   return getProvider(id);
 }

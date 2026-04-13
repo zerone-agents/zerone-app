@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CaretDown, CaretLeft, CaretRight } from "@/components/ui/icon";
@@ -115,10 +116,13 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
         )}
       >
         {/* lint-allow-raw-color: static brand logo */}
-        <img
+        <Image
           src="/yi-one.png"
           alt="Yi-One"
+          width={28}
+          height={28}
           className="shrink-0 h-7 w-7"
+          priority
         />
         {textVisible && (
           <span className="text-base font-semibold text-sidebar-foreground">

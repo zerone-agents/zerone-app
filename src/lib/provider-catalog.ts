@@ -63,7 +63,6 @@ export interface VendorPreset {
   authStyle: AuthStyle;
   /** Base URL (optional for custom providers) */
   baseUrl: string;
-  /** Default environment overrides (merged into env_overrides_json) */
   /** Default models to seed when creating from this preset */
   defaultModels: CatalogModel[];
   /** Which fields the quick-connect form shows */

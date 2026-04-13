@@ -208,7 +208,6 @@ export interface ApiProvider {
   api_key: string | null;
   sort_order: number;
   headers_json: string | null;
-  env_overrides_json: string | null;
   role_models_json: string | null;
   options_json: string | null;
   notes: string | null;
@@ -255,7 +254,6 @@ export interface CreateProviderRequest {
   api_key?: string;
   sort_order?: number;
   headers_json?: string;
-  env_overrides_json?: string;
   role_models_json?: string;
   options_json?: string;
   notes?: string;
@@ -270,7 +268,6 @@ export interface UpdateProviderRequest {
   api_key?: string;
   sort_order?: number;
   headers_json?: string;
-  env_overrides_json?: string;
   role_models_json?: string;
   options_json?: string;
   notes?: string;

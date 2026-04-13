@@ -37,7 +37,6 @@ export function ProviderForm({
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [envOverridesJson, setEnvOverridesJson] = useState("{}");
   const [notes, setNotes] = useState("");
   const [headersJson, setHeadersJson] = useState("{}");
   const [roleModelsJson, setRoleModelsJson] = useState("{}");
@@ -55,31 +54,22 @@ export function ProviderForm({
       setName(provider.name);
       setBaseUrl(provider.base_url || "");
       setApiKey(provider.api_key || "");
-      setEnvOverridesJson(provider.env_overrides_json || "{}");
       setHeadersJson(provider.headers_json || "{}");
       setRoleModelsJson(provider.role_models_json || "{}");
       setNotes(provider.notes || "");
-      try {
-        const parsed = JSON.parse(provider.env_overrides_json || "{}");
-        const hasHeaders = provider.headers_json && provider.headers_json !== "{}";
-        const hasEnvOverrides = provider.env_overrides_json && provider.env_overrides_json !== "{}";
-        const hasRoleModels = provider.role_models_json && provider.role_models_json !== "{}";
-        setShowAdvanced(Object.keys(parsed).length > 0 || !!hasHeaders || !!hasEnvOverrides || !!hasRoleModels);
-      } catch {
-        setShowAdvanced(true);
-      }
+      const hasHeaders = provider.headers_json && provider.headers_json !== "{}";
+      const hasRoleModels = provider.role_models_json && provider.role_models_json !== "{}";
+      setShowAdvanced(!!hasHeaders || !!hasRoleModels);
     } else if (initialPreset) {
       setName(initialPreset.name);
       setBaseUrl(initialPreset.base_url);
       setApiKey("");
-      setEnvOverridesJson("{}");
       setNotes("");
       setShowAdvanced(false);
     } else {
       setName("");
       setBaseUrl("");
       setApiKey("");
-      setEnvOverridesJson("{}");
       setHeadersJson("{}");
       setRoleModelsJson("{}");
       setNotes("");
@@ -95,7 +85,6 @@ export function ProviderForm({
     }
 
     for (const [label, val] of [
-      ["Extra environment variables", envOverridesJson],
       ["Headers", headersJson],
       ["Role models", roleModelsJson],
     ] as const) {
@@ -116,7 +105,6 @@ export function ProviderForm({
         protocol,
         base_url: baseUrl.trim(),
         api_key: apiKey,
-        env_overrides_json: envOverridesJson.trim() || "{}",
         headers_json: headersJson.trim() || "{}",
         role_models_json: roleModelsJson.trim() || "{}",
         notes: notes.trim(),
@@ -199,20 +187,6 @@ export function ProviderForm({
 
           {showAdvanced && (
             <div className="space-y-4 border-t border-border/50 pt-4">
-              <div className="space-y-2">
-                <Label htmlFor="provider-env-overrides" className="text-xs text-muted-foreground">
-                  {t('provider.extraEnvVars')} (JSON)
-                </Label>
-                <Textarea
-                  id="provider-env-overrides"
-                  placeholder='{"KEY": "value"}'
-                  value={envOverridesJson}
-                  onChange={(e) => setEnvOverridesJson(e.target.value)}
-                  className="font-mono text-sm min-h-[80px]"
-                  rows={3}
-                />
-              </div>
-
               <div className="space-y-2">
                 <Label htmlFor="provider-headers-json" className="text-xs text-muted-foreground">
                   Headers (JSON)
