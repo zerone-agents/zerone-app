@@ -113,6 +113,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [] }: Marketplace
   const hasSkillMarket = installedSkillNames.includes("skill-market");
 
   const filtered = skills
+    .filter((s) => s.frameworks.includes("openagent"))
     .filter((s) => hasSkillMarket || s.name === "skill-market")
     .filter(
       (s) =>
@@ -177,11 +178,9 @@ export function MarketplacePlaceholder({ installedSkillNames = [] }: Marketplace
                               {skill.description}
                             </p>
                           </div>
-                          {installedSkillNames.includes(skill.name) ? (
-                            <Check size={14} className="shrink-0 text-status-success-foreground" />
-                           ) : skill.status === "已验证" ? (
+{installedSkillNames.includes(skill.name) && (
                              <Check size={14} className="shrink-0 text-status-success-foreground" />
-                          ) : null}
+                           )}
                         </div>
                       </TooltipTrigger>
                       <TooltipContent side="right" className="max-w-sm">
@@ -217,18 +216,6 @@ export function MarketplacePlaceholder({ installedSkillNames = [] }: Marketplace
                 </span>
               )}
               <div className="flex-1" />
-              {selected.frameworks.length > 0 && (
-                <div className="flex gap-1 flex-wrap justify-end">
-                  {selected.frameworks.slice(0, 5).map((fw) => (
-                    <span
-                      key={fw}
-                      className="px-1.5 py-0.5 text-[10px] rounded bg-muted text-muted-foreground"
-                    >
-                      {fw}
-                    </span>
-                  ))}
-                </div>
-              )}
               <Button
                 size="sm"
                 variant={isSelectedInstalled ? "outline" : "default"}
