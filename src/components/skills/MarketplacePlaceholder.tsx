@@ -261,7 +261,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [] }: Marketplace
                 <Streamdown
                   className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-6 [&_ol]:pl-6"
                   plugins={streamdownPlugins}
-                  components={{ p: ({ children }: { children?: React.ReactNode }) => <div className="mb-4 leading-relaxed">{children}</div> }}
+                  components={{ p: (props) => <div className="mb-4 leading-relaxed">{props.children}</div> }}
                 >
                   {readme}
                 </Streamdown>

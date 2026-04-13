@@ -237,7 +237,7 @@ export function CliSettingsSection() {
                     />
                   ) : (
                     <Textarea
-                      value={JSON.stringify(value, null, 2)}
+                      value={JSON.stringify(value ?? {}, null, 2)}
                       onChange={(e) => {
                         try {
                           updateField(key, JSON.parse(e.target.value));
