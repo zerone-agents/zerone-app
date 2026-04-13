@@ -125,19 +125,6 @@ const zh: Record<TranslationKey, string> = {
   'settings.modeDark': '深色',
   'settings.modeSystem': '跟随系统',
 
-  // ── Settings: Usage Stats ───────────────────────────────────
-  'usage.totalTokens': '总 Token',
-  'usage.sessions': '会话数',
-  'usage.cacheHitRate': '缓存命中率',
-  'usage.input': '输入',
-  'usage.output': '输出',
-  'usage.cached': '已缓存',
-  'usage.dailyChart': '每日 Token 用量',
-  'usage.loading': '加载中...',
-  'usage.loadError': '加载用量数据失败',
-  'usage.noData': '暂无用量数据',
-  'usage.noDataHint': '开始对话后即可在此查看统计信息。',
-
   // ── Settings: CLI ───────────────────────────────────────────
   'cli.permissions': '权限',
   'cli.permissionsDesc': '配置 Claude CLI 的权限设置',

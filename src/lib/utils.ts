@@ -39,22 +39,6 @@ export function getLocalTzOffsetMinutes(): number {
   return -(new Date().getTimezoneOffset());
 }
 
-/**
- * Get the UTC datetime string for the start of a local calendar day.
- *
- * Used for SQL window boundaries: "give me all rows from local day X onwards".
- * Converts local midnight to its UTC equivalent.
- *
- * @param daysAgo - how many days before today (0 = today)
- * @returns UTC datetime string in "YYYY-MM-DD HH:mm:ss" format for SQLite
- */
-export function localDayStartAsUTC(daysAgo: number = 0, now: Date = new Date()): string {
-  const d = new Date(now);
-  d.setDate(d.getDate() - daysAgo);
-  d.setHours(0, 0, 0, 0); // local midnight
-  return d.toISOString().replace('T', ' ').split('.')[0];
-}
-
 export function parseDBDate(dateStr: string): Date {
   if (!dateStr) return new Date(0);
   // Already has timezone info (ISO with Z or offset) — parse as-is

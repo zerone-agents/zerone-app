@@ -128,19 +128,6 @@ const en = {
   'settings.modeDark': 'Dark',
   'settings.modeSystem': 'System',
 
-  // ── Settings: Usage Stats ───────────────────────────────────
-  'usage.totalTokens': 'Total Tokens',
-  'usage.sessions': 'Sessions',
-  'usage.cacheHitRate': 'Cache Hit Rate',
-  'usage.input': 'In',
-  'usage.output': 'Out',
-  'usage.cached': 'cached',
-  'usage.dailyChart': 'Daily Token Usage',
-  'usage.loading': 'Loading...',
-  'usage.loadError': 'Failed to load usage stats',
-  'usage.noData': 'No usage data yet',
-  'usage.noDataHint': 'Start a conversation to see statistics here.',
-
   // ── Settings: CLI ───────────────────────────────────────────
   'cli.permissions': 'Permissions',
   'cli.permissionsDesc': 'Configure permission settings for Claude CLI',
