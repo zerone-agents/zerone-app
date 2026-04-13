@@ -3,27 +3,26 @@
  *
  * This is the single source of truth for:
  * - Which protocol a vendor uses (anthropic, bedrock, vertex, etc.)
- * - Default env overrides each vendor needs for Claude Code SDK
  * - Default model catalogs (role → upstream model id mapping)
- * - Auth key injection style (ANTHROPIC_API_KEY vs ANTHROPIC_AUTH_TOKEN)
+ * - Auth key injection style (API Key vs Auth Token)
  */
 
 // ── Protocol types ──────────────────────────────────────────────
 
 /**
  * Protocol describes how to talk to a provider's API.
- * This determines which SDK client to instantiate and which env vars to set.
+ * This determines which SDK client to instantiate.
  */
 export type Protocol =
   | 'anthropic'           // Native Anthropic API (official + third-party compatible)
   | 'openai';             // OpenAI-compatible API (future use)
 
 /**
- * How the provider authenticates: which env var to inject the API key into.
+ * How the provider authenticates: which header style to use.
  */
 export type AuthStyle =
-  | 'api_key'             // ANTHROPIC_API_KEY
-  | 'auth_token'          // ANTHROPIC_AUTH_TOKEN
+  | 'api_key'             // X-Api-Key header
+  | 'auth_token'          // Authorization: Bearer header
 
 /**
  * A model entry in the catalog.

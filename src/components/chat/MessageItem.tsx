@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect, useMemo, memo } from 'react';
-import type { Message, TokenUsage, FileAttachment } from '@/types';
+import type { Message, TokenUsage } from '@/types';
 import {
   Message as AIMessage,
   MessageContent,
@@ -14,7 +14,7 @@ import { FileAttachmentDisplay } from './FileAttachmentDisplay';
 import { parseDBDate } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
-import { parseContentBlocks, parseMessageFiles } from './message-parsers';
+import { parseContentBlocks, parseMessageFiles, type ParsedContentBlock } from './message-parsers';
 import { ToolCallBlock } from './ToolCallBlock';
 
 interface MessageItemProps {
@@ -25,6 +25,8 @@ interface MessageItemProps {
   onRegenerate?: () => void;
   canRegenerate?: boolean;
 }
+
+type MergedBlock = ParsedContentBlock | { type: 'tool_call'; id: string; name: string; input: unknown; result?: string; isError?: boolean };
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -206,44 +208,64 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   const [isOverflowing, setIsOverflowing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  const { text, reasoning, tools } = useMemo(() => {
-    const blocks = parseContentBlocks(message.content);
-    const textBlocks = blocks.filter(b => b.type === 'text');
-    const reasoningBlocks = blocks.filter(b => b.type === 'reasoning');
-    const toolUseBlocks = blocks.filter(b => b.type === 'tool_use');
-    const toolResultBlocks = blocks.filter(b => b.type === 'tool_result');
+  const blocks = useMemo(() => parseContentBlocks(message.content), [message.content]);
+
+  const mergedBlocks = useMemo(() => {
+    const result: MergedBlock[] = [];
+    const toolUseIds = new Set(blocks.filter(b => b.type === 'tool_use').map(b => b.id));
     
-    const text = textBlocks.map(b => b.content).join('\n');
-    const reasoning = reasoningBlocks.map(b => b.content).join('\n');
-    
-    const toolMap = new Map<string, { name: string; input: unknown; result?: string; isError?: boolean }>();
-    for (const t of toolUseBlocks) {
-      toolMap.set(t.id, { name: t.name, input: t.input });
-    }
-    for (const r of toolResultBlocks) {
-      const existing = toolMap.get(r.tool_use_id);
-      if (existing) {
-        existing.result = r.content;
-        existing.isError = r.is_error;
+    for (const block of blocks) {
+      if (block.type === 'tool_result') {
+        if (toolUseIds.has(block.tool_use_id)) continue;
+        result.push({
+          type: 'tool_call',
+          id: block.tool_use_id,
+          name: 'orphan_result',
+          input: {},
+          result: block.content,
+          isError: block.is_error,
+        });
+      } else if (block.type === 'tool_use') {
+        const resultBlock = blocks.find(
+          (b): b is { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean } =>
+            b.type === 'tool_result' && b.tool_use_id === block.id
+        );
+        result.push({
+          type: 'tool_call',
+          id: block.id,
+          name: block.name,
+          input: block.input,
+          result: resultBlock?.content,
+          isError: resultBlock?.is_error,
+        });
+      } else {
+        result.push(block);
       }
     }
-    
-    return { text, reasoning, tools: Array.from(toolMap.values()) };
-  }, [message.content]);
+    return result;
+  }, [blocks]);
 
-  const { files, displayText } = useMemo(() => {
-    if (isUser) {
-      const { files, text: textWithoutFiles } = parseMessageFiles(text);
-      return { files, displayText: textWithoutFiles };
-    }
-    return { files: [] as FileAttachment[], displayText: text };
-  }, [text, isUser]);
+  const userTextBlock = useMemo(() => {
+    if (!isUser) return null;
+    const textBlock = blocks.find(b => b.type === 'text');
+    if (!textBlock) return null;
+    const { files, text } = parseMessageFiles(textBlock.content);
+    return { files, text };
+  }, [blocks, isUser]);
+
+  const textForCopy = useMemo(() => {
+    if (isUser) return userTextBlock?.text ?? '';
+    return blocks
+      .filter(b => b.type === 'text')
+      .map(b => b.content)
+      .join('\n');
+  }, [blocks, isUser, userTextBlock]);
 
   useEffect(() => {
     if (isUser && contentRef.current) {
       setIsOverflowing(contentRef.current.scrollHeight > COLLAPSE_HEIGHT);
     }
-  }, [isUser, displayText]);
+  }, [isUser, userTextBlock?.text]);
 
   const tokenUsage = useMemo<TokenUsage | null>(() => {
     if (!message.token_usage) return null;
@@ -266,71 +288,75 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   return (
     <AIMessage from={isUser ? 'user' : 'assistant'}>
       <MessageContent>
-        {isUser && files.length > 0 && (
-          <FileAttachmentDisplay files={files} />
+        {isUser && userTextBlock && userTextBlock.files.length > 0 && (
+          <FileAttachmentDisplay files={userTextBlock.files} />
         )}
 
-        {!isUser && tools.length > 0 && (
-          <div className="space-y-1">
-            {tools.map((tool, i) => (
-              <ToolCallBlock
-                key={`tool-${i}`}
-                toolName={tool.name}
-                input={tool.input}
-                status={tool.isError ? 'error' : 'success'}
-                result={tool.result}
-              />
-            ))}
+        {isUser && userTextBlock && userTextBlock.text && (
+          <div className="relative">
+            <div
+              ref={contentRef}
+              className="text-sm whitespace-pre-wrap break-words transition-[max-height] duration-300 ease-in-out overflow-hidden"
+              style={
+                isOverflowing && !isExpanded
+                  ? { maxHeight: `${COLLAPSE_HEIGHT}px` }
+                  : undefined
+              }
+            >
+              {userTextBlock.text}
+            </div>
+            {isOverflowing && !isExpanded && (
+              <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-secondary to-transparent pointer-events-none" />
+            )}
+            {isOverflowing && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setIsExpanded(!isExpanded)}
+                className="relative z-10 flex items-center gap-1 mt-1 text-xs text-muted-foreground hover:text-foreground h-auto px-1 py-0.5"
+              >
+                {isExpanded ? (
+                  <>
+                    <CaretUp size={12} />
+                    <span>收起</span>
+                  </>
+                ) : (
+                  <>
+                    <CaretDown size={12} />
+                    <span>展开</span>
+                  </>
+                )}
+              </Button>
+            )}
           </div>
         )}
 
-        {!isUser && reasoning && (
-          <Reasoning>
-            <ReasoningTrigger />
-            <ReasoningContent>{reasoning}</ReasoningContent>
-          </Reasoning>
-        )}
-
-        {displayText && (
-          isUser ? (
-            <div className="relative">
-              <div
-                ref={contentRef}
-                className="text-sm whitespace-pre-wrap break-words transition-[max-height] duration-300 ease-in-out overflow-hidden"
-                style={
-                  isOverflowing && !isExpanded
-                    ? { maxHeight: `${COLLAPSE_HEIGHT}px` }
-                    : undefined
-                }
-              >
-                {displayText}
-              </div>
-              {isOverflowing && !isExpanded && (
-                <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-secondary to-transparent pointer-events-none" />
-              )}
-              {isOverflowing && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setIsExpanded(!isExpanded)}
-                  className="relative z-10 flex items-center gap-1 mt-1 text-xs text-muted-foreground hover:text-foreground h-auto px-1 py-0.5"
-                >
-                  {isExpanded ? (
-                    <>
-                      <CaretUp size={12} />
-                      <span>收起</span>
-                    </>
-                  ) : (
-                    <>
-                      <CaretDown size={12} />
-                      <span>展开</span>
-                    </>
-                  )}
-                </Button>
-              )}
-            </div>
-          ) : <AssistantContent displayText={displayText} messageId={message.id} sessionId={sessionId} />
-        )}
+        {!isUser && mergedBlocks.map((block, i) => {
+          if (block.type === 'text') {
+            return <AssistantContent key={`b-${i}`} displayText={block.content} messageId={message.id} sessionId={sessionId} />;
+          }
+          if (block.type === 'reasoning') {
+            return (
+              <Reasoning key={`b-${i}`} duration={block.duration}>
+                <ReasoningTrigger />
+                <ReasoningContent>{block.content}</ReasoningContent>
+              </Reasoning>
+            );
+          }
+          if (block.type === 'tool_call') {
+            const status = block.isError ? 'error' : 'success';
+            return (
+              <ToolCallBlock
+                key={`b-${i}`}
+                toolName={block.name}
+                input={block.input}
+                status={status}
+                result={block.result}
+              />
+            );
+          }
+          return null;
+        })}
       </MessageContent>
 
       <div className={`flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isUser ? 'justify-end' : ''}`}>
@@ -346,7 +372,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
         {!isUser && canRegenerate && onRegenerate && (
           <RegenerateButton onRegenerate={onRegenerate} />
         )}
-        {displayText && <CopyButton text={displayText} />}
+        {textForCopy && <CopyButton text={textForCopy} />}
       </div>
     </AIMessage>
   );

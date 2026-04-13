@@ -62,7 +62,7 @@ npm run electron:dev     # full desktop app
 ## First Launch
 
 1. **Authenticate Claude** -- Run `claude login` in your terminal if you haven't already.
-2. **Configure a Provider** -- If you only use Anthropic via CLI authentication or `ANTHROPIC_API_KEY`, Providers setup is optional. For Bedrock, Vertex, or custom endpoints, go to **Settings > Providers** and add the credentials first.
+2. **Configure a Provider** -- Go to **Settings > Providers** and add your API credentials for Anthropic, Bedrock, Vertex, or custom endpoints.
 3. **Create a conversation** -- Pick a working directory, select a mode (Code / Plan / Ask), and choose a model.
 4. **Set up Assistant Workspace** (optional) -- Go to **Settings > Assistant**, choose a workspace directory, and enable Onboarding. Yi-One creates `soul.md`, `user.md`, `claude.md`, and `memory.md` at the workspace root (state is tracked in the `.assistant/` subdirectory).
 5. **Add MCP servers** (optional) -- Go to the **MCP** page in the sidebar to add and manage MCP servers. Custom skills are managed on the separate **Skills** page.

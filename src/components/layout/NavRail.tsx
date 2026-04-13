@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CaretDown, CaretLeft, CaretRight } from "@/components/ui/icon";
+import { Button } from "@/components/ui/button";
 import {
   Tooltip,
   TooltipContent,
@@ -28,7 +29,6 @@ import type { TranslationKey } from "@/i18n";
 const SIDEBAR_KEY = "yione:sidebar-collapsed";
 
 interface NavRailProps {
-  chatListOpen: boolean;
   onToggleChatList: () => void;
   skipPermissionsActive?: boolean;
 }
@@ -54,7 +54,7 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
+export function NavRail({ onToggleChatList }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -62,13 +62,15 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
   // Collapsed state — expand if current route has sub-items, otherwise collapsed
   const [collapsed, setCollapsed] = useState(() => !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")));
   // Delayed text visibility to avoid layout mess during width transition
-  const [textVisible, setTextVisible] = useState(!collapsed);
+  const [textVisible, setTextVisible] = useState(() => !collapsed);
   useEffect(() => {
-    if (!collapsed) {
+    if (collapsed) {
+      const timer = setTimeout(() => setTextVisible(false), 0);
+      return () => clearTimeout(timer);
+    } else {
       const timer = setTimeout(() => setTextVisible(true), 200);
       return () => clearTimeout(timer);
     }
-    setTextVisible(false);
   }, [collapsed]);
 
   const toggleCollapsed = useCallback(() => {
@@ -97,13 +99,6 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
       router.replace("/skills");
     }
   }, [pathname, router]);
-
-  // Auto-expand tools when a sub-route becomes active
-  useEffect(() => {
-    if (isToolsActive && !toolsExpanded) {
-      setToolsExpanded(true);
-    }
-  }, [isToolsActive, toolsExpanded]);
 
   return (
     <aside
@@ -143,8 +138,8 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
                 : isToolsActive;
 
           const btn = (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
               className={cn(
                 "flex w-full cursor-pointer items-center rounded-md py-3 transition-colors",
                 collapsed ? "justify-center" : "gap-3 px-3",
@@ -191,7 +186,7 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
                   )}
                 </>
               )}
-            </button>
+            </Button>
           );
 
           return (
@@ -246,27 +241,27 @@ export function NavRail({ onToggleChatList, chatListOpen }: NavRailProps) {
         {collapsed ? (
           <Tooltip>
             <TooltipTrigger asChild>
-              <button
-                type="button"
+              <Button
+                variant="ghost"
                 className="flex w-full cursor-pointer items-center justify-center rounded-md py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
                 onClick={toggleCollapsed}
               >
                 <CaretRight size={20} weight="regular" />
-              </button>
+              </Button>
             </TooltipTrigger>
             <TooltipContent side="right">
               {t("nav.expandSidebar")}
             </TooltipContent>
           </Tooltip>
         ) : (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
             className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-3 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
             onClick={toggleCollapsed}
           >
             <CaretLeft size={20} weight="regular" />
             {textVisible && <span>{t("nav.collapseSidebar")}</span>}
-          </button>
+          </Button>
         )}
 
         {/* Avatar */}

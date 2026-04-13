@@ -129,7 +129,7 @@ function handleSSEEvent(
           const errorText = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
           const next = accumulated + '\n\n**Error:** ' + errorText;
           callbacks.onError(next);
-          return { accumulated: next };
+          return next;
         }
       } catch {
         callbacks.onResult(null);

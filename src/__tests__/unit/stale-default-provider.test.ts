@@ -33,7 +33,7 @@ function createTestProvider(name: string, apiKey = 'test-key'): string {
     protocol: 'anthropic',
     base_url: 'https://api.test.com',
     api_key: apiKey,
-    env_overrides_json: '{"ANTHROPIC_API_KEY":""}',
+    env_overrides_json: '{}',
   });
   return provider.id;
 }

@@ -62,7 +62,7 @@ npm run electron:dev     # フルデスクトップアプリ
 ## 初回起動
 
 1. **Claude を認証** -- ターミナルで `claude login` を実行。
-2. **プロバイダーを設定** -- Anthropic のみ使用する場合（CLI 認証または `ANTHROPIC_API_KEY`）、プロバイダー設定は不要。Bedrock、Vertex、カスタムエンドポイントを使用する場合は、先に **設定 > Providers** で認証情報を追加。
+2. **プロバイダーを設定** -- **設定 > Providers** で API 認証情報を追加。Anthropic、Bedrock、Vertex、カスタムエンドポイントをサポート。
 3. **会話を作成** -- 作業ディレクトリ、モード（Code / Plan / Ask）、モデルを選択。
 4. **Assistant Workspace を設定**（任意）-- **設定 > Assistant** でワークスペースディレクトリを選択し、Onboarding を有効化。Yi-One がワークスペースルートに `soul.md`、`user.md`、`claude.md`、`memory.md` を作成（状態は `.assistant/` サブディレクトリに保存）。
 5. **MCP サーバーを追加**（任意）-- サイドバーの **MCP** ページで MCP サーバーを追加・管理。カスタムスキルは **Skills** ページで管理。

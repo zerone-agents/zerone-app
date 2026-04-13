@@ -1,11 +1,10 @@
 'use client';
 
-import { useRef, useEffect, useState, useCallback } from 'react';
+import { useRef, useEffect } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { Button } from '@/components/ui/button';
 import type { Message, StreamingBlock } from '@/types';
-import type { TranslationKey } from '@/i18n';
 import {
   Conversation,
   ConversationContent,

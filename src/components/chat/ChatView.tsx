@@ -318,7 +318,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     });
     window.dispatchEvent(new CustomEvent('session-updated'));
     sendMessageRef.current?.(rawContent, files);
-  }, [isStreaming, messages, sessionId, stopStream]);
+  }, [isStreaming, messages, sessionId]);
 
   const handlePermissionResponse = useCallback(
     async (decision: 'allow' | 'allow_session' | 'deny', updatedInput?: Record<string, unknown>, denyMessage?: string) => {

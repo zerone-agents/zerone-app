@@ -270,7 +270,7 @@ await mutations.createFromPreset(preset.key, {
                       {!provider.is_builtin && (
                         <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
                           {provider.api_key
-                            ? (provider.env_overrides_json?.includes("ANTHROPIC_AUTH_TOKEN") ? "Auth Token" : "API Key")
+                            ? (provider.preset_key && getPreset(provider.preset_key)?.authStyle === "auth_token" ? "Auth Token" : "API Key")
                             : t('provider.configured')}
                         </Badge>
                       )}

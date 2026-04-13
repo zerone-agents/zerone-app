@@ -209,13 +209,7 @@ function buildResolution(
   // Has credentials?
   const hasCredentials = !!(provider.api_key);
 
-  // Settings sources — when a provider is configured, skip 'user' settings
-  // because ~/.claude/settings.json may contain env overrides (ANTHROPIC_BASE_URL,
-  // ANTHROPIC_MODEL, etc.) that would conflict with the provider's configuration.
-  // Still keep 'project' and 'local' so CLAUDE.md etc. continue to work.
-  const settingSources = provider
-    ? ['project', 'local']
-    : ['user', 'project', 'local'];
+  const settingSources = ['user', 'project', 'local'];
 
   // Determine apiType for open-agent-sdk based on protocol
   const apiType: 'anthropic-messages' | 'openai-completions' = 'anthropic-messages';

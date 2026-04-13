@@ -353,10 +353,10 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
     if (!reader) throw new Error('No response stream');
 
     const result = await consumeSSEStream(reader, {
-      onText: (delta) => {
+      onText: (accumulated) => {
         markActive();
-        stream.accumulatedText += delta;
-        updateOrAppendTextBlock(stream, 'text', stream.accumulatedText);
+        stream.accumulatedText = accumulated;
+        updateOrAppendTextBlock(stream, 'text', accumulated);
         emit(stream, 'snapshot-updated');
       },
       onReasoning: (acc) => {

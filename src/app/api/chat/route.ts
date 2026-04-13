@@ -345,6 +345,8 @@ async function collectStreamResponse(
   let errorMessage = '';
   // Dedup layer: skip duplicate tool_result events by tool_use_id
   const seenToolResultIds = new Set<string>();
+  // Track reasoning block timing for duration
+  let reasoningStartTime: number | null = null;
 
   try {
     while (true) {
@@ -359,6 +361,15 @@ async function collectStreamResponse(
             if (event.type === 'permission_request' || event.type === 'tool_output') {
               // Skip permission_request and tool_output events - not saved as message content
             } else if (event.type === 'text') {
+              // Close reasoning block and record duration if needed
+              if (reasoningStartTime !== null) {
+                const lastBlock = contentBlocks[contentBlocks.length - 1];
+                if (lastBlock?.type === 'reasoning') {
+                  (lastBlock as { type: 'reasoning'; reasoning: string; duration?: number }).duration =
+                    Math.ceil((Date.now() - reasoningStartTime) / 1000);
+                }
+                reasoningStartTime = null;
+              }
               currentText += event.data;
             } else if (event.type === 'reasoning') {
               // Flush any accumulated text before reasoning block
@@ -370,9 +381,19 @@ async function collectStreamResponse(
               if (lastBlock?.type === 'reasoning') {
                 (lastBlock as { type: 'reasoning'; reasoning: string }).reasoning += event.data;
               } else {
+                reasoningStartTime = Date.now();
                 contentBlocks.push({ type: 'reasoning', reasoning: event.data });
               }
             } else if (event.type === 'tool_use') {
+              // Close reasoning block and record duration before tool_use
+              if (reasoningStartTime !== null) {
+                const lastBlock = contentBlocks[contentBlocks.length - 1];
+                if (lastBlock?.type === 'reasoning') {
+                  (lastBlock as { type: 'reasoning'; reasoning: string; duration?: number }).duration =
+                    Math.ceil((Date.now() - reasoningStartTime) / 1000);
+                }
+                reasoningStartTime = null;
+              }
               // Flush any accumulated text before the tool use block
               if (currentText.trim()) {
                 contentBlocks.push({ type: 'text', text: currentText });
@@ -467,6 +488,16 @@ async function collectStreamResponse(
           }
         }
       }
+    }
+
+    // Close reasoning block and record duration if still open
+    if (reasoningStartTime !== null) {
+      const lastBlock = contentBlocks[contentBlocks.length - 1];
+      if (lastBlock?.type === 'reasoning') {
+        (lastBlock as { type: 'reasoning'; reasoning: string; duration?: number }).duration =
+          Math.ceil((Date.now() - reasoningStartTime) / 1000);
+      }
+      reasoningStartTime = null;
     }
 
     // Flush any remaining text

@@ -62,7 +62,7 @@ npm run electron:dev     # 完整桌面应用
 ## 首次使用
 
 1. **认证 Claude** -- 如果还没有，先在终端运行 `claude login`。
-2. **配置 Provider** -- 如果只使用 Anthropic（通过 CLI 认证或 `ANTHROPIC_API_KEY`），Provider 配置可跳过。使用 Bedrock、Vertex 或自定义端点时，需要先在 **设置 > Providers** 中添加凭证。
+2. **配置 Provider** -- 前往 **设置 > Providers** 添加 API 凭证，支持 Anthropic、Bedrock、Vertex 或自定义端点。
 3. **创建对话** -- 选择工作目录、交互模式（Code / Plan / Ask）和模型。
 4. **设置 Assistant Workspace**（可选）-- 前往 **设置 > Assistant**，选择工作区目录并开启 Onboarding。Yi-One 会在工作区根目录创建 `soul.md`、`user.md`、`claude.md` 和 `memory.md`（状态跟踪保存在 `.assistant/` 子目录中）。
 5. **添加 MCP 服务器**（可选）-- 在侧边栏的 **MCP** 页面添加和管理 MCP 服务器。自定义技能在单独的 **Skills** 页面管理。

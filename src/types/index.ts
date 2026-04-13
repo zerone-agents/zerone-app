@@ -174,7 +174,7 @@ export interface Message {
 // Structured message content blocks (stored as JSON in messages.content)
 export type MessageContentBlock =
   | { type: 'text'; text: string }
-  | { type: 'reasoning'; reasoning: string }
+  | { type: 'reasoning'; reasoning: string; duration?: number }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
   | { type: 'code'; language: string; code: string };

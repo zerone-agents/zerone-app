@@ -140,7 +140,11 @@ export function StreamingMessage({
             switch (block.type) {
               case 'reasoning':
                 return (
-                  <Reasoning key={block.id} isStreaming={block.isStreaming}>
+                  <Reasoning
+                    key={block.id}
+                    isStreaming={block.isStreaming}
+                    duration={block.durationMs ? Math.ceil(block.durationMs / 1000) : undefined}
+                  >
                     <ReasoningTrigger />
                     <ReasoningContent>{block.content}</ReasoningContent>
                   </Reasoning>

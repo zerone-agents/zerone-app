@@ -3,7 +3,6 @@ import { getSetting, setSetting } from '@/lib/db';
 
 /**
  * Yi-One app-level settings (stored in SQLite, separate from legacy settings).
- * Used for API configuration (ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL, etc.)
  */
 
 const ALLOWED_KEYS = [

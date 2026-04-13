@@ -10,6 +10,7 @@ import {
   Check,
   X,
 } from "@/components/ui/icon";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useUserInfo } from "@/hooks/useUserInfo";
@@ -39,8 +40,8 @@ export function UserPopover({ collapsed, textVisible }: { collapsed: boolean; te
   }, [refresh]);
 
   const trigger = (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       className={cn(
         "flex w-full cursor-pointer items-center rounded-md py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground",
         collapsed ? "justify-center" : "gap-3 px-3",
@@ -68,7 +69,7 @@ export function UserPopover({ collapsed, textVisible }: { collapsed: boolean; te
           {userInfo?.display_name || userInfo?.username || t("auth.login")}
         </span>
       )}
-    </button>
+    </Button>
   );
 
   return (
@@ -114,13 +115,13 @@ function LoggedInPanel({
         }}
       >
         {/* Close button */}
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           className="absolute top-2 right-2 rounded-full p-1 text-white/60 transition-colors hover:bg-white/10 hover:text-white"
           onClick={onClose}
         >
           <X size={16} weight="bold" />
-        </button>
+        </Button>
 
         {/* Avatar */}
         {userInfo.avatar ? (
@@ -165,13 +166,14 @@ function LoggedInPanel({
               <span className="min-w-0 truncate text-[13px] font-medium text-foreground">
                 {userInfo.id || "-"}
               </span>
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="icon-xs"
                 className="shrink-0 text-primary/60 transition-colors hover:text-primary"
                 onClick={() => userInfo.id && onCopy(userInfo.id)}
               >
                 {copied ? <Check size={13} weight="bold" /> : <Copy size={13} />}
-              </button>
+              </Button>
             </div>
           </div>
           <div className="rounded-lg bg-primary/5 px-3 py-2.5">
@@ -267,14 +269,14 @@ function LoggedInPanel({
 
       {/* Logout button */}
       <div className="border-t px-5 py-3">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           className="flex w-full items-center justify-center gap-2 rounded-md py-2 text-sm font-medium text-status-error transition-colors hover:bg-status-error/5"
           onClick={onLogout}
         >
           <SignOut size={15} weight="regular" />
           {t("auth.logout")}
-        </button>
+        </Button>
       </div>
     </div>
   );

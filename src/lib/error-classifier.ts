@@ -88,9 +88,9 @@ const ERROR_PATTERNS: ErrorPattern[] = [
   // ── No credentials ──
   {
     category: 'NO_CREDENTIALS',
-    patterns: ['no api key', 'missing api key', 'ANTHROPIC_API_KEY is not set', 'api key required', 'missing credentials'],
+    patterns: ['no api key', 'missing api key', 'api key required', 'missing credentials'],
     userMessage: (ctx) => `No API credentials found${providerHint(ctx)}.`,
-    actionHint: () => 'Go to Settings → Providers and add your API key, or set the ANTHROPIC_API_KEY environment variable.',
+    actionHint: () => 'Go to Settings → Providers and add your API key.',
     retryable: false,
   },
 

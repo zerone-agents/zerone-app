@@ -56,10 +56,6 @@ import { getSetting, setSetting, createProvider, getAllProviders, deleteProvider
 
 describe('Entry Point Consistency', () => {
   it('no provider with no credentials does not silently fallback', () => {
-    const origKey = process.env.ANTHROPIC_API_KEY;
-    const origToken = process.env.ANTHROPIC_AUTH_TOKEN;
-    delete process.env.ANTHROPIC_API_KEY;
-    delete process.env.ANTHROPIC_AUTH_TOKEN;
     const saved1 = getSetting('default_provider_id');
     const saved2 = getSetting('global_default_model_provider');
     setSetting('default_provider_id', '');
@@ -69,10 +65,6 @@ describe('Entry Point Consistency', () => {
       assert.equal(resolved.provider, undefined);
       assert.equal(resolved.hasCredentials, false);
     } finally {
-      if (origKey !== undefined) process.env.ANTHROPIC_API_KEY = origKey;
-      else delete process.env.ANTHROPIC_API_KEY;
-      if (origToken !== undefined) process.env.ANTHROPIC_AUTH_TOKEN = origToken;
-      else delete process.env.ANTHROPIC_AUTH_TOKEN;
       setSetting('default_provider_id', saved1 || '');
       setSetting('global_default_model_provider', saved2 || '');
     }

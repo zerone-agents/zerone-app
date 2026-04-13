@@ -268,18 +268,6 @@ export function getAllModelGroups(): ProviderModelGroup[] {
       }
     }
 
-    const envOverrides = safeParseJson(provider.env_overrides_json);
-    const anthropicModel = envOverrides.ANTHROPIC_MODEL;
-    if (anthropicModel && typeof anthropicModel === 'string' && anthropicModel !== '') {
-      const exists = models.find(m => m.value === anthropicModel);
-      if (!exists) {
-        models.unshift({
-          value: anthropicModel,
-          label: anthropicModel,
-        });
-      }
-    }
-
     if (models.length > 0) {
       groups.push({
         provider_id: provider.id,

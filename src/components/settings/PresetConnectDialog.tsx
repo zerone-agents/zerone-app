@@ -89,15 +89,8 @@ export function PresetConnectDialog({
       setName(editProvider.name);
       setBaseUrl(editProvider.base_url || "");
       setApiKey(editProvider.api_key || "");
-      try {
-        const env = JSON.parse(editProvider.env_overrides_json || "{}");
-        const detected = "ANTHROPIC_AUTH_TOKEN" in env ? "auth_token" as const : "api_key" as const;
-        setAuthStyle(detected);
-        setInitialAuthStyle(detected);
-      } catch {
-        setAuthStyle("api_key");
-        setInitialAuthStyle("api_key");
-      }
+      setAuthStyle(preset.authStyle === "auth_token" ? "auth_token" : "api_key");
+      setInitialAuthStyle(preset.authStyle === "auth_token" ? "auth_token" : "api_key");
       setHeadersJson(editProvider.headers_json || "{}");
       setEnvOverridesJson(editProvider.env_overrides_json || "");
       setNotes(editProvider.notes || "");
@@ -141,12 +134,11 @@ export function PresetConnectDialog({
     }
   }, [open, preset, isEdit, editProvider]);
 
-  if (!preset) return null;
-
-  const hasField = (key: string) => preset.fields.some(f => f.key === key);
+  const hasField = (key: string) => preset?.fields?.some(f => f.key === key) ?? false;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!preset) return;
     setError(null);
 
     if (isEdit && authStyle !== initialAuthStyle && (!apiKey || apiKey.startsWith("***"))) {
@@ -156,20 +148,7 @@ export function PresetConnectDialog({
       return;
     }
 
-    // env_overrides_json stores non-auth environment variables only
-    // Auth keys (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN) are injected automatically
-    // Auth credentials are injected based on authStyle from preset
-    let finalEnvOverrides = envOverrides;
-    try {
-      const parsed = JSON.parse(envOverrides || "{}");
-      // Remove any auth keys that user might have manually added
-      delete parsed["ANTHROPIC_API_KEY"];
-      delete parsed["ANTHROPIC_AUTH_TOKEN"];
-      delete parsed["ANTHROPIC_BASE_URL"];
-      finalEnvOverrides = Object.keys(parsed).length > 0 ? JSON.stringify(parsed) : "";
-    } catch {
-      // Keep as-is if invalid JSON
-    }
+    const finalEnvOverrides = envOverrides.trim() || "";
 
     let roleModelsJson = (isEdit && editProvider?.role_models_json) ? editProvider.role_models_json : "{}";
 
@@ -242,6 +221,7 @@ export function PresetConnectDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
+      {preset && (
       <DialogContent className="max-w-[28rem]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2.5">
@@ -491,6 +471,7 @@ export function PresetConnectDialog({
           </DialogFooter>
         </form>
       </DialogContent>
+      )}
     </Dialog>
   );
 }
