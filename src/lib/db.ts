@@ -2643,4 +2643,43 @@ function registerShutdownHandlers(): void {
   }
 }
 
+// ==========================================
+// Token Usage Cleanup
+// ==========================================
+
+/**
+ * Remove cost_usd field from historical token_usage data.
+ * Returns count of updated records.
+ */
+export function cleanupCostUsdField(): number {
+  const db = getDb();
+  
+  // Find messages with token_usage containing cost_usd
+  const rows = db.prepare(`
+    SELECT id, token_usage
+    FROM messages
+    WHERE token_usage IS NOT NULL
+      AND json_valid(token_usage) = 1
+      AND json_extract(token_usage, '$.cost_usd') IS NOT NULL
+  `).all() as Array<{ id: string; token_usage: string }>;
+  
+  let updatedCount = 0;
+  
+  for (const row of rows) {
+    try {
+      const usage = JSON.parse(row.token_usage);
+      delete usage.cost_usd;
+      const cleaned = JSON.stringify(usage);
+      
+      db.prepare('UPDATE messages SET token_usage = ? WHERE id = ?').run(cleaned, row.id);
+      updatedCount++;
+    } catch (error) {
+      // Skip invalid JSON, preserve data integrity
+      console.warn(`Failed to cleanup token_usage for message ${row.id}:`, error);
+    }
+  }
+  
+  return updatedCount;
+}
+
 registerShutdownHandlers();
