@@ -2663,23 +2663,35 @@ export function cleanupCostUsdField(): number {
       AND json_extract(token_usage, '$.cost_usd') IS NOT NULL
   `).all() as Array<{ id: string; token_usage: string }>;
   
-  let updatedCount = 0;
-  
-  for (const row of rows) {
-    try {
-      const usage = JSON.parse(row.token_usage);
-      delete usage.cost_usd;
-      const cleaned = JSON.stringify(usage);
-      
-      db.prepare('UPDATE messages SET token_usage = ? WHERE id = ?').run(cleaned, row.id);
-      updatedCount++;
-    } catch (error) {
-      // Skip invalid JSON, preserve data integrity
-      console.warn(`Failed to cleanup token_usage for message ${row.id}:`, error);
-    }
+  if (rows.length === 0) {
+    return 0;
   }
   
-  return updatedCount;
+  const updateStmt = db.prepare('UPDATE messages SET token_usage = ? WHERE id = ?');
+  
+  const cleanup = db.transaction(() => {
+    let updatedCount = 0;
+    for (const row of rows) {
+      try {
+        const usage = JSON.parse(row.token_usage);
+        delete usage.cost_usd;
+        updateStmt.run(JSON.stringify(usage), row.id);
+        updatedCount++;
+      } catch (error) {
+        // Skip invalid JSON, preserve data integrity
+        console.warn(`Failed to cleanup token_usage for message ${row.id}:`, error);
+      }
+    }
+    return updatedCount;
+  });
+  
+  const count = cleanup();
+  
+  if (count > 0) {
+    console.log(`Cleaned cost_usd from ${count} message records`);
+  }
+  
+  return count;
 }
 
 registerShutdownHandlers();
