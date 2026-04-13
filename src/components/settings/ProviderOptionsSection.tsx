@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -10,6 +9,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useTranslation } from "@/hooks/useTranslation";
+import { useProviderMutations } from "@/hooks/useProviderMutations";
+import { useProviderRefresh } from "@/hooks/useProviderContext";
 import type { TranslationKey } from "@/i18n";
 import type { ProviderOptions } from "@/types";
 
@@ -20,14 +21,15 @@ interface ProviderOptionsSectionProps {
 }
 
 /**
- * Per-provider options: thinking mode + 1M context toggle.
+ * Per-provider options: thinking mode toggle.
  * Only rendered when `showThinkingOptions` is true.
  */
 export function ProviderOptionsSection({ providerId, showThinkingOptions = false }: ProviderOptionsSectionProps) {
   const { t } = useTranslation();
+  const triggerRefresh = useProviderRefresh();
+  const { updateOptions } = useProviderMutations(triggerRefresh);
   const [options, setOptions] = useState<ProviderOptions>({
     thinking_mode: 'adaptive',
-    context_1m: false,
   });
   const [loaded, setLoaded] = useState(false);
 
@@ -47,11 +49,7 @@ export function ProviderOptionsSection({ providerId, showThinkingOptions = false
     const updated = { ...options, [key]: value };
     setOptions(updated);
     try {
-      await fetch('/api/providers/options', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ providerId, options: { [key]: value } }),
-      });
+      await updateOptions(providerId, { [key]: value });
     } catch { /* ignore */ }
   };
 
@@ -82,23 +80,6 @@ export function ProviderOptionsSection({ providerId, showThinkingOptions = false
             <SelectItem value="disabled">{t('settings.thinkingDisabled' as TranslationKey)}</SelectItem>
           </SelectContent>
         </Select>
-      </div>
-
-      {/* 1M context */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-medium text-foreground/80">
-            {t('provider.context1m' as TranslationKey)}
-          </p>
-          <p className="text-[10px] text-muted-foreground leading-tight">
-            {t('provider.context1mDesc' as TranslationKey)}
-          </p>
-        </div>
-        <Switch
-          checked={options.context_1m || false}
-          onCheckedChange={(checked) => saveOption('context_1m', checked)}
-          className="scale-[0.85]"
-        />
       </div>
     </div>
   );

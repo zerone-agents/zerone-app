@@ -1,13 +1,9 @@
 import type { DependencyInstaller, DependencyStatus, InstallResult } from './installers/types';
 import { GitInstaller } from './installers/git-installer';
-import { NodeInstaller } from './installers/node-installer';
-import { ClaudeInstaller } from './installers/claude-installer';
 
 export class DependencyManager {
   private installers: DependencyInstaller[] = [
     new GitInstaller(),
-    new NodeInstaller(),
-    new ClaudeInstaller(),
   ];
 
   getInstallers(): DependencyInstaller[] {

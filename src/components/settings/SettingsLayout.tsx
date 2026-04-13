@@ -56,7 +56,6 @@ export function SettingsLayout() {
   const settingsLabelKeys: Record<string, TranslationKey> = {
     'General': 'settings.general',
     'Providers': 'settings.providers',
-    'Claude CLI': 'settings.claudeCli',
     'Usage': 'settings.usage',
     'Assistant': 'settings.assistant',
   };

@@ -1,8 +1,8 @@
-import type { PermissionResult } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseToolResult } from '@codeany/open-agent-sdk';
 import { resolvePermissionRequest as dbResolvePermission } from './db';
 
 interface PendingPermission {
-  resolve: (result: PermissionResult) => void;
+  resolve: (result: CanUseToolResult) => void;
   createdAt: number;
   abortSignal?: AbortSignal;
   toolInput: Record<string, unknown>;
@@ -49,10 +49,10 @@ export function registerPendingPermission(
   id: string,
   toolInput: Record<string, unknown>,
   abortSignal?: AbortSignal,
-): Promise<PermissionResult> {
+): Promise<CanUseToolResult> {
   const map = getMap();
 
-  return new Promise<PermissionResult>((resolve) => {
+  return new Promise<CanUseToolResult>((resolve) => {
     // Per-request independent timer: auto-deny after TIMEOUT_MS
     const timer = setTimeout(() => {
       if (map.has(id)) {
@@ -88,7 +88,7 @@ export function registerPendingPermission(
  */
 export function resolvePendingPermission(
   id: string,
-  result: PermissionResult,
+  result: CanUseToolResult,
 ): boolean {
   const map = getMap();
   const entry = map.get(id);
@@ -104,7 +104,7 @@ export function resolvePendingPermission(
   try {
     const dbStatus = result.behavior === 'allow' ? 'allow' as const : 'deny' as const;
     dbResolvePermission(id, dbStatus, {
-      updatedPermissions: result.behavior === 'allow' ? (result.updatedPermissions as unknown[]) : undefined,
+      // updatedPermissions removed — not available in open-agent-sdk's CanUseToolResult
       updatedInput: result.behavior === 'allow' ? (result.updatedInput as Record<string, unknown>) : undefined,
       message: result.behavior === 'deny' ? result.message : undefined,
     });

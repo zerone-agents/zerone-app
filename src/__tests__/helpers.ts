@@ -16,15 +16,9 @@ export async function goToConversation(page: Page, id: string) {
   await waitForPageReady(page);
 }
 
-/** Navigate to the plugins / skills page. */
-export async function goToPlugins(page: Page) {
-  await page.goto('/plugins');
-  await waitForPageReady(page);
-}
-
 /** Navigate to the MCP management page. */
 export async function goToMCP(page: Page) {
-  await page.goto('/plugins/mcp');
+  await page.goto('/mcp');
   await waitForPageReady(page);
 }
 
@@ -125,11 +119,6 @@ export function navLink(page: Page, label: string): Locator {
 /** Chat session links in the sidebar (links to /chat/[id]). */
 export function sessionLinks(page: Page): Locator {
   return page.locator('aside a[href^="/chat/"]');
-}
-
-/** The search input on the plugins page. */
-export function pluginSearchInput(page: Page): Locator {
-  return page.locator('input[placeholder*="Search skills"]');
 }
 
 /** The "Add Server" button on the MCP page. */

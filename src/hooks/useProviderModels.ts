@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import type { ProviderModelGroup } from '@/types';
+import { useProviderVersion } from './useProviderContext';
 
 // Default Claude model options — used as fallback when API is unavailable
 export const DEFAULT_MODEL_OPTIONS = [
@@ -27,6 +28,7 @@ export function useProviderModels(
   const [defaultProviderId, setDefaultProviderId] = useState<string>('');
   const [globalDefaultModel, setGlobalDefaultModel] = useState<string | undefined>();
   const [globalDefaultProvider, setGlobalDefaultProvider] = useState<string | undefined>();
+  const providerVersion = useProviderVersion();
 
   const fetchAll = useCallback(() => {
     fetch('/api/providers/models')
@@ -54,13 +56,10 @@ export function useProviderModels(
       .catch(() => {});
   }, []);
 
-  // Load on mount and listen for provider changes
+  // Load on mount and re-fetch when provider version changes
   useEffect(() => {
     fetchAll();
-    const handler = () => fetchAll();
-    window.addEventListener('provider-changed', handler);
-    return () => window.removeEventListener('provider-changed', handler);
-  }, [fetchAll]);
+  }, [fetchAll, providerVersion]);
 
   // Derive flat model list for current provider
   // Use globalDefaultProvider as fallback instead of the legacy default_provider_id

@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import { resolvePendingPermission } from '@/lib/permission-registry';
 import { getPermissionRequest } from '@/lib/db';
 import type { PermissionResponseRequest } from '@/types';
-import type { PermissionResult, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
+import type { CanUseToolResult } from '@codeany/open-agent-sdk';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -22,23 +22,26 @@ export async function POST(request: NextRequest) {
     // Validate against DB before resolving in-memory
     const dbRecord = getPermissionRequest(permissionRequestId);
     if (!dbRecord) {
+      console.log('[permission API] request not found:', permissionRequestId);
       return new Response(
         JSON.stringify({ error: 'Permission request not found', code: 'NOT_FOUND' }),
         { status: 404, headers: { 'Content-Type': 'application/json' } },
       );
     }
+    console.log('[permission API] request status:', permissionRequestId, dbRecord.status);
     if (dbRecord.status !== 'pending') {
+      console.log('[permission API] request already resolved:', permissionRequestId, dbRecord.status, dbRecord.message);
       return new Response(
         JSON.stringify({ error: `Permission request already resolved (status: ${dbRecord.status})`, code: 'ALREADY_RESOLVED' }),
         { status: 409, headers: { 'Content-Type': 'application/json' } },
       );
     }
 
-    let result: PermissionResult;
+    let result: CanUseToolResult;
     if (decision.behavior === 'allow') {
       result = {
         behavior: 'allow',
-        updatedPermissions: decision.updatedPermissions as unknown as PermissionUpdate[],
+        // updatedPermissions not available in open-agent-sdk — dropped
         ...(decision.updatedInput ? { updatedInput: decision.updatedInput } : {}),
       };
     } else {

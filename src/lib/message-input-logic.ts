@@ -5,36 +5,22 @@
  * and can be tested directly without any framework setup.
  */
 
-import { BUILT_IN_COMMANDS, COMMAND_PROMPTS } from '@/lib/constants/commands';
-import type { PopoverItem, PopoverMode, CommandBadge, CliBadge } from '@/types';
+import type { PopoverItem, PopoverMode, CliBadge } from '@/types';
 
 // ─── Result types ────────────────────────────────────────────────
 
 export interface InsertResult {
-  action: 'immediate_command' | 'set_badge' | 'insert_file_mention';
-  commandValue?: string;
-  badge?: CommandBadge;
+  action: 'set_badge' | 'insert_file_mention';
+  badge?: { command: string; label: string; description: string };
   newInputValue?: string;
-}
-
-export interface BadgeDispatchResult {
-  prompt: string;
-  displayLabel: string;
 }
 
 export type KeyAction =
   | { type: 'popover_navigate'; direction: 'up' | 'down' }
   | { type: 'popover_select' }
   | { type: 'close_popover' }
-  | { type: 'remove_badge' }
   | { type: 'remove_cli_badge' }
   | { type: 'passthrough' };
-
-export interface DirectSlashResult {
-  action: 'immediate_command' | 'set_badge' | 'unknown_slash_badge' | 'not_slash';
-  commandValue?: string;
-  badge?: CommandBadge;
-}
 
 // ─── Functions ───────────────────────────────────────────────────
 
@@ -58,7 +44,6 @@ export function detectPopoverTrigger(
     };
   }
 
-  // Check for / trigger (only at start of line or after space)
   const slashMatch = beforeCursor.match(/(^|\s)\/([^\s]*)$/);
   if (slashMatch) {
     return {
@@ -95,12 +80,6 @@ export function resolveItemSelection(
   inputValue: string,
   popoverFilter: string,
 ): InsertResult {
-  // Immediate built-in commands
-  if (item.builtIn && item.immediate) {
-    return { action: 'immediate_command', commandValue: item.value };
-  }
-
-  // Non-immediate commands: show as badge
   if (popoverMode === 'skill') {
     return {
       action: 'set_badge',
@@ -108,8 +87,6 @@ export function resolveItemSelection(
         command: item.value,
         label: item.label,
         description: item.description || '',
-        kind: item.kind || 'slash_command',
-        installedSource: item.installedSource,
       },
     };
   }
@@ -123,44 +100,6 @@ export function resolveItemSelection(
     action: 'insert_file_mention',
     newInputValue: before + insertText + after,
   };
-}
-
-/**
- * Badge dispatch logic — what prompt is sent for each badge kind.
- * Used by handleSubmit in MessageInput.
- */
-export function dispatchBadge(badge: CommandBadge, userContent: string): BadgeDispatchResult {
-  switch (badge.kind) {
-    case 'agent_skill': {
-      const displayLabel = userContent
-        ? `/${badge.label} ${userContent}`
-        : `/${badge.label}`;
-      const agentPrompt = userContent
-        ? `Use the ${badge.label} skill. User context: ${userContent}`
-        : `Please use the ${badge.label} skill.`;
-      return { prompt: agentPrompt, displayLabel };
-    }
-    case 'slash_command':
-    case 'sdk_command': {
-      const displayLabel = userContent
-        ? `${badge.command} ${userContent}`
-        : `/${badge.label}`;
-      const slashPrompt = userContent
-        ? `${badge.command} ${userContent}`
-        : badge.command;
-      return { prompt: slashPrompt, displayLabel };
-    }
-    case 'yione_command': {
-      const displayLabel = userContent
-        ? `/${badge.label} ${userContent}`
-        : `/${badge.label}`;
-      const expandedPrompt = COMMAND_PROMPTS[badge.command] || '';
-      const finalPrompt = userContent
-        ? `${expandedPrompt}\n\nUser context: ${userContent}`
-        : expandedPrompt || badge.command;
-      return { prompt: finalPrompt, displayLabel };
-    }
-  }
 }
 
 /**
@@ -198,11 +137,10 @@ export function resolveKeyAction(
     popoverMode: PopoverMode;
     popoverHasItems: boolean;
     inputValue: string;
-    hasBadge: boolean;
     hasCliBadge: boolean;
   },
 ): KeyAction {
-  // Popover navigation (skill/file mode)
+  // Popover navigation (file mode)
   if (state.popoverMode && state.popoverMode !== 'cli' && state.popoverHasItems) {
     if (key === 'ArrowDown') return { type: 'popover_navigate', direction: 'down' };
     if (key === 'ArrowUp') return { type: 'popover_navigate', direction: 'up' };
@@ -215,15 +153,13 @@ export function resolveKeyAction(
     if (key === 'Escape') return { type: 'close_popover' };
   }
 
-  // Backspace removes badge when input is empty
+  // Backspace removes CLI badge when input is empty
   if (key === 'Backspace' && !state.inputValue) {
-    if (state.hasBadge) return { type: 'remove_badge' };
     if (state.hasCliBadge) return { type: 'remove_cli_badge' };
   }
 
-  // Escape removes badge
+  // Escape removes CLI badge
   if (key === 'Escape') {
-    if (state.hasBadge) return { type: 'remove_badge' };
     if (state.hasCliBadge) return { type: 'remove_cli_badge' };
   }
 
@@ -231,49 +167,13 @@ export function resolveKeyAction(
 }
 
 /**
- * Direct slash command detection — when user types "/command" in input and submits.
- * Used by handleSubmit in MessageInput.
- */
-export function resolveDirectSlash(content: string): DirectSlashResult {
-  if (!content.startsWith('/')) return { action: 'not_slash' };
-
-  const cmd = BUILT_IN_COMMANDS.find((c) => c.value === content);
-  if (cmd) {
-    if (cmd.immediate) {
-      return { action: 'immediate_command', commandValue: content };
-    }
-    return {
-      action: 'set_badge',
-      badge: {
-        command: cmd.value,
-        label: cmd.label,
-        description: cmd.description || '',
-        kind: cmd.kind || 'sdk_command',
-      },
-    };
-  }
-
-  const skillName = content.slice(1);
-  if (skillName) {
-    return {
-      action: 'unknown_slash_badge',
-      badge: {
-        command: content,
-        label: skillName,
-        description: '',
-        kind: 'slash_command',
-      },
-    };
-  }
-
-  return { action: 'not_slash' };
-}
-
-/**
  * CLI badge system prompt append generation.
  * Used by handleSubmit in MessageInput.
  */
-export function buildCliAppend(cliBadge: CliBadge | null): string | undefined {
-  if (!cliBadge) return undefined;
-  return `The user wants to use the installed CLI tool "${cliBadge.name}" if appropriate for this task. Prefer using "${cliBadge.name}" when suitable.`;
+export function buildBadgeAppend(badge: CliBadge | null): string | undefined {
+  if (!badge) return undefined;
+  if (badge.type === 'skill') {
+    return `The user wants to use the skill "${badge.name}" for this task.`;
+  }
+  return `The user wants to use the installed CLI tool "${badge.name}" if appropriate for this task. Prefer using "${badge.name}" when suitable.`;
 }

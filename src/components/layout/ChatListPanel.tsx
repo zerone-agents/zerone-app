@@ -4,7 +4,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import {
   MagnifyingGlass,
-  FileArrowDown,
   Plus,
   FolderOpen,
 } from "@/components/ui/icon";
@@ -21,13 +20,10 @@ import { useSplit } from "@/hooks/useSplit";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useNativeFolderPicker } from "@/hooks/useNativeFolderPicker";
 import { showToast } from '@/hooks/useToast';
-import { ConnectionStatus } from "./ConnectionStatus";
-import { ImportSessionDialog } from "./ImportSessionDialog";
 import { SessionListItem, SplitGroupSection } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
 import { useAssistantWorkspace } from "@/hooks/useAssistantWorkspace";
-import { resolveDefaultModel } from "@/lib/resolve-default-model";
 import {
   formatRelativeTime,
   groupSessionsByProject,
@@ -36,6 +32,60 @@ import {
   COLLAPSED_INITIALIZED_KEY,
 } from "./chat-list-utils";
 import type { ChatSession } from "@/types";
+
+async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
+  const fallback = {
+    model: localStorage.getItem('yione:last-model') || '',
+    provider_id: localStorage.getItem('yione:last-provider-id') || '',
+  };
+
+  try {
+    const [modelsRes, globalRes] = await Promise.all([
+      fetch('/api/providers/models'),
+      fetch('/api/providers/options?providerId=__global__'),
+    ]);
+
+    const modelsData = modelsRes.ok ? await modelsRes.json() : null;
+    const globalData = globalRes.ok ? await globalRes.json() : null;
+
+    if (!modelsData?.groups || modelsData.groups.length === 0) return fallback;
+
+    const groups = modelsData.groups as Array<{ provider_id: string; models: Array<{ value: string }> }>;
+    const globalDefaultModel = globalData?.options?.default_model || '';
+    const globalDefaultProvider = globalData?.options?.default_model_provider || '';
+
+    if (globalDefaultModel && globalDefaultProvider) {
+      const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
+      if (targetGroup?.models.some(m => m.value === globalDefaultModel)) {
+        return { model: globalDefaultModel, provider_id: globalDefaultProvider };
+      }
+    }
+
+    if (globalDefaultProvider && !globalDefaultModel) {
+      const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
+      if (targetGroup?.models?.length) {
+        return { model: targetGroup.models[0].value, provider_id: globalDefaultProvider };
+      }
+    }
+
+    const savedProvider = localStorage.getItem('yione:last-provider-id') || '';
+    const savedModel = localStorage.getItem('yione:last-model') || '';
+    const validProvider = groups.find(g => g.provider_id === savedProvider);
+    const resolvedGroup = validProvider || groups[0];
+    const resolvedPid = resolvedGroup?.provider_id || '';
+
+    let model = savedModel;
+    if (resolvedGroup?.models?.length > 0) {
+      if (!savedModel || !resolvedGroup.models.some(m => m.value === savedModel)) {
+        model = resolvedGroup.models[0].value;
+      }
+    }
+
+    return { model, provider_id: resolvedPid };
+  } catch {
+    return fallback;
+  }
+}
 
 interface ChatListPanelProps {
   open: boolean;
@@ -54,7 +104,6 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
   const [hoveredSession, setHoveredSession] = useState<string | null>(null);
   const [deletingSession, setDeletingSession] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
     () => loadCollapsedProjects()
@@ -338,7 +387,6 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
     >
       {/* Header - extra top padding for macOS traffic lights */}
       <div className="flex h-12 shrink-0 items-center justify-between px-3 mt-5">
-        <ConnectionStatus />
       </div>
 
       {/* New Chat + New Project */}
@@ -383,19 +431,6 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
             className="h-8 pl-7 text-xs"
           />
         </div>
-      </div>
-
-      {/* Import CLI Session */}
-      <div className="px-3 pb-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          className="w-full justify-start gap-2 h-7 text-xs text-muted-foreground hover:text-foreground"
-          onClick={() => setImportDialogOpen(true)}
-        >
-          <FileArrowDown size={12} />
-          {t('chatList.importFromCli')}
-        </Button>
       </div>
 
       {/* Session list grouped by project */}
@@ -496,12 +531,6 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
           v{process.env.NEXT_PUBLIC_APP_VERSION}
         </span>
       </div>
-
-      {/* Import CLI Session Dialog */}
-      <ImportSessionDialog
-        open={importDialogOpen}
-        onOpenChange={setImportDialogOpen}
-      />
 
       {/* Folder Picker Dialog */}
       <FolderPicker

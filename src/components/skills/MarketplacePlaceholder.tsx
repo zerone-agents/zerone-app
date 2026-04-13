@@ -113,7 +113,6 @@ export function MarketplacePlaceholder({ installedSkillNames = [] }: Marketplace
   const hasSkillMarket = installedSkillNames.includes("skill-market");
 
   const filtered = skills
-    .filter((s) => s.frameworks.includes("claude"))
     .filter((s) => hasSkillMarket || s.name === "skill-market")
     .filter(
       (s) =>

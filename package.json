@@ -5,14 +5,13 @@
   "private": true,
   "license": "BUSL-1.1",
   "workspaces": [
-    "apps/*",
     "packages/*"
   ],
   "author": {
     "name": "zerone",
     "email": "tohhiyin@gmail.com"
   },
-  "description": "A native desktop GUI client for Claude Code",
+  "description": "A native desktop AI agent client built on open-agent-sdk",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "next dev",
@@ -27,6 +26,7 @@
     "test": "npm run typecheck && npm run test:unit",
     "lint:colors": "! grep -rn --include='*.tsx' --include='*.ts' -E '(bg|text|border)-(green|emerald|red|orange|yellow|amber|blue)-(400|500|600|700)' src/components/ src/app/ --exclude-dir=ui --exclude-dir=ai-elements | grep -v 'lint-allow-raw-color'",
     "prepare": "node -e \"try{require('husky')()}catch(e){}\"",
+    "postinstall": "cd node_modules/@codeany/open-agent-sdk && npx tsc --noEmitOnError false 2>/dev/null || true",
     "electron:dev": "concurrently -k \"next dev\" \"wait-on http://localhost:3000 && electron .\"",
     "electron:build": "npm run build && node scripts/build-electron.mjs",
     "electron:pack": "npm run electron:build && electron-builder --config electron-builder.yml",
@@ -45,7 +45,7 @@
     "@ai-sdk/google": "^3.0.31",
     "@ai-sdk/google-vertex": "^4.0.80",
     "@ai-sdk/openai": "^3.0.34",
-    "@anthropic-ai/claude-agent-sdk": "^0.2.62",
+    "@codeany/open-agent-sdk": "github:Zerone-Agent/open-agent-sdk-typescript",
     "@google/genai": "^1.43.0",
     "@larksuiteoapi/node-sdk": "^1.59.0",
     "@lobehub/icons": "^4.6.0",

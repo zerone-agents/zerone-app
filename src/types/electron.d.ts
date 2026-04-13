@@ -3,19 +3,8 @@
  * Exposed via contextBridge.exposeInMainWorld('electronAPI', ...) in electron/preload.ts.
  */
 
-interface ClaudeInstallDetection {
-  path: string;
-  version: string | null;
-  type: 'native' | 'homebrew' | 'npm' | 'bun' | 'unknown';
-}
-
 interface ElectronInstallAPI {
   checkPrerequisites: () => Promise<{
-    hasClaude: boolean;
-    claudeVersion?: string;
-    claudePath?: string;
-    claudeInstallType?: 'native' | 'homebrew' | 'npm' | 'bun' | 'unknown';
-    otherInstalls?: ClaudeInstallDetection[];
     hasGit?: boolean;
     platform?: string;
   }>;

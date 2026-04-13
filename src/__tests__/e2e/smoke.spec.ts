@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
   goToChat,
-  goToPlugins,
   goToMCP,
   goToSettings,
   collectConsoleErrors,
@@ -44,9 +43,10 @@ test.describe('Smoke @smoke', () => {
     expect(critical).toHaveLength(0);
   });
 
-  test('Plugins page loads @smoke', async ({ page }) => {
+  test('Skills page loads @smoke', async ({ page }) => {
     const errors = collectConsoleErrors(page);
-    await goToPlugins(page);
+    await page.goto('/skills');
+    await waitForPageReady(page);
 
     const title = await page.title();
     expect(title).not.toContain('404');

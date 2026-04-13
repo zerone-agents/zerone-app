@@ -102,50 +102,37 @@ export interface FilePreview {
 // Skill / Command Types
 // ==========================================
 
-export type SkillKind = 'agent_skill' | 'slash_command' | 'sdk_command' | 'yione_command';
-
 // ==========================================
 // Popover / Command Input Types
 // ==========================================
 
 import type { TranslationKey } from '@/i18n';
 import type { ComponentType, SVGAttributes, RefAttributes } from 'react';
+import type { Protocol } from '@/lib/provider-catalog';
 
 /** Generic icon component type — compatible with Phosphor, Lucide, or any SVG icon. */
 export type IconComponent = ComponentType<
   SVGAttributes<SVGSVGElement> & RefAttributes<SVGSVGElement> & { size?: number | string; className?: string }
 >;
 
-/** Shared model for popover items (slash commands, file mentions, skills). */
+/** Shared model for popover items (file mentions, CLI tools). */
 export interface PopoverItem {
   label: string;
   value: string;
   description?: string;
   descriptionKey?: TranslationKey;
-  builtIn?: boolean;
-  immediate?: boolean;
-  installedSource?: 'agents' | 'claude';
-  source?: 'global' | 'project' | 'plugin' | 'installed' | 'sdk';
-  kind?: SkillKind;
+  source?: 'global' | 'project' | 'installed' | 'sdk';
   icon?: IconComponent;
 }
 
 /** Which popover is currently active in the command input. */
 export type PopoverMode = 'file' | 'skill' | 'cli' | null;
 
-/** Active slash-command badge shown above the textarea. */
-export interface CommandBadge {
-  command: string;
-  label: string;
-  description: string;
-  kind: SkillKind;
-  installedSource?: 'agents' | 'claude';
-}
-
-/** Active CLI tool badge shown above the textarea. */
+/** Active badge shown above the textarea (CLI tool or Skill). */
 export interface CliBadge {
   id: string;
   name: string;
+  type: 'cli' | 'skill';
 }
 
 /** A detected CLI tool available for use. */
@@ -187,6 +174,7 @@ export interface Message {
 // Structured message content blocks (stored as JSON in messages.content)
 export type MessageContentBlock =
   | { type: 'text'; text: string }
+  | { type: 'reasoning'; reasoning: string; duration?: number }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
   | { type: 'code'; language: string; code: string };
@@ -215,54 +203,42 @@ export interface Setting {
 export interface ApiProvider {
   id: string;
   name: string;
-  provider_type: string; // legacy: 'anthropic' | 'bedrock' | 'vertex'
-  /** Wire protocol — new field, takes precedence over provider_type for dispatch */
-  protocol: string; // 'anthropic' | 'bedrock' | 'vertex' | 'google' | 'gemini-image'
-  base_url: string;
-  api_key: string;
-  is_active: number; // SQLite boolean: 0 or 1
+  protocol: Protocol;
+  base_url: string | null;
+  api_key: string | null;
   sort_order: number;
-  extra_env: string; // JSON string of Record<string, string> (legacy, prefer env_overrides_json)
-  /** Extra headers to send with API requests — JSON string of Record<string, string> */
-  headers_json: string;
-  /** Environment overrides for Claude Code SDK subprocess — JSON string of Record<string, string> */
-  env_overrides_json: string;
-  /** Semantic model role mapping — JSON string of { default?, reasoning?, small?, haiku?, sonnet?, opus? } */
-  role_models_json: string;
-  /** Per-provider options — JSON string of { thinking_mode?, context_1m? } */
-  options_json: string;
-  notes: string;
-  /** True (1) if this is a built-in provider with a locked API key */
+  headers_json: string | null;
+  role_models_json: string | null;
+  options_json: string | null;
+  notes: string | null;
+  preset_key: string | null;
   is_builtin: number;
   created_at: string;
   updated_at: string;
 }
 
+export interface ProviderModelEntry {
+  value: string;
+  label: string;
+  contextWindow?: number;
+  description?: string;
+  supportsEffort?: boolean;
+  supportedEffortLevels?: string[];
+  supportsAdaptiveThinking?: boolean;
+  capabilities?: Record<string, unknown>;
+  variants?: Record<string, unknown>;
+}
+
 export interface ProviderModelGroup {
   provider_id: string;
   provider_name: string;
-  provider_type: string;
-  /** True if this provider only supports Claude Code SDK wire protocol, not standard Messages API */
-  sdkProxyOnly?: boolean;
-  models: Array<{
-    value: string;           // internal/UI model ID
-    label: string;           // display name
-    upstreamModelId?: string; // actual API model ID (if different from value)
-    contextWindow?: number;
-    description?: string;
-    supportsEffort?: boolean;
-    supportedEffortLevels?: string[];
-    supportsAdaptiveThinking?: boolean;
-    capabilities?: Record<string, unknown>;
-    variants?: Record<string, unknown>;
-  }>;
+  models: ProviderModelEntry[];
 }
 
 export interface ProviderModel {
   id: string;
   provider_id: string;
   model_id: string;
-  upstream_model_id: string;
   display_name: string;
   capabilities_json: string;
   variants_json: string;
@@ -272,42 +248,35 @@ export interface ProviderModel {
 }
 
 export interface CreateProviderRequest {
-  name: string;
-  provider_type?: string;
-  protocol?: string;
+  name?: string;
+  protocol?: Protocol;
   base_url?: string;
   api_key?: string;
-  extra_env?: string;
+  sort_order?: number;
   headers_json?: string;
-  env_overrides_json?: string;
   role_models_json?: string;
   options_json?: string;
   notes?: string;
-  /** Optional preset key to resolve locked API key from VENDOR_PRESETS */
   preset_key?: string;
-  /** Set to 1 for built-in providers */
   is_builtin?: number;
 }
 
 export interface UpdateProviderRequest {
   name?: string;
-  provider_type?: string;
-  protocol?: string;
+  protocol?: Protocol;
   base_url?: string;
   api_key?: string;
-  extra_env?: string;
+  sort_order?: number;
   headers_json?: string;
-  env_overrides_json?: string;
   role_models_json?: string;
   options_json?: string;
   notes?: string;
-  sort_order?: number;
+  preset_key?: string;
 }
 
 /** Provider options stored in options_json (per-provider) or settings (global) */
 export interface ProviderOptions {
   thinking_mode?: 'adaptive' | 'enabled' | 'disabled';
-  context_1m?: boolean;
   /** Global default model ID — used for new sessions */
   default_model?: string;
   /** Global default model's provider ID — which provider the default model belongs to */
@@ -424,10 +393,6 @@ export interface SettingsResponse {
   settings: SettingsMap;
 }
 
-export interface PluginsResponse {
-  plugins: PluginInfo[];
-}
-
 export interface MCPConfigResponse {
   mcpServers: Record<string, MCPServerConfig>;
 }
@@ -459,6 +424,7 @@ export interface TaskResponse {
 
 export type SSEEventType =
   | 'text'               // text content delta
+  | 'reasoning'          // thinking/reasoning content (Claude thinking mode)
   | 'tool_use'           // tool invocation info
   | 'tool_result'        // tool execution result
   | 'tool_output'        // streaming tool output (stderr from SDK process)
@@ -511,24 +477,6 @@ export interface PermissionResponseRequest {
   };
 }
 
-// ==========================================
-// Plugin / MCP Types
-// ==========================================
-
-export interface PluginInfo {
-  name: string;
-  description: string;
-  author?: { name: string; url?: string };
-  path: string;
-  marketplace: string;
-  location: 'plugins' | 'external_plugins';
-  hasCommands: boolean;
-  hasSkills: boolean;
-  hasAgents: boolean;
-  blocked: boolean;
-  enabled: boolean;
-}
-
 export interface MCPServerConfig {
   command?: string;
   args?: string[];
@@ -572,7 +520,6 @@ export const SETTING_KEYS = {
 export type SetupCardStatus = 'not-configured' | 'completed' | 'skipped' | 'needs-fix';
 export interface SetupState {
   completed: boolean;
-  claude: SetupCardStatus;
   provider: SetupCardStatus;
   project: SetupCardStatus;
   defaultProject?: string;
@@ -594,10 +541,10 @@ export interface AssistantWorkspaceState {
 }
 
 export interface AssistantWorkspaceFiles {
+  rules?: string;
   soul?: string;
   memory?: string;
   user?: string;
-  claude?: string;
 }
 
 export interface AssistantWorkspaceFilesV2 extends AssistantWorkspaceFiles {
@@ -754,7 +701,7 @@ export function formatFileSize(bytes: number): string {
 // Classified Error Types (from error-classifier)
 // ==========================================
 
-export type { ClaudeErrorCategory, ClassifiedError } from '@/lib/error-classifier';
+export type { ErrorCategory, ClassifiedError } from '@/lib/error-classifier';
 
 // ==========================================
 // Claude Client Types
@@ -912,6 +859,19 @@ export interface ToolUseInfo {
 export interface ToolResultInfo {
   tool_use_id: string;
   content: string;
+  is_error?: boolean;
+}
+
+export interface StreamingBlock {
+  type: 'text' | 'reasoning' | 'tool_use' | 'tool_result';
+  id: string;
+  content: string;
+  toolName?: string;
+  toolId?: string;
+  isStreaming?: boolean;
+  isError?: boolean;
+  durationMs?: number;
+  _startedAt?: number;
 }
 
 export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped';
@@ -920,6 +880,8 @@ export interface SessionStreamSnapshot {
   sessionId: string;
   phase: StreamPhase;
   streamingContent: string;
+  streamingReasoning: string;
+  streamingBlocks: StreamingBlock[];
   toolUses: ToolUseInfo[];
   toolResults: ToolResultInfo[];
   streamingToolOutput: string;
@@ -942,7 +904,7 @@ export interface StreamEvent {
 
 export type StreamEventListener = (event: StreamEvent) => void;
 
-export interface ClaudeStreamOptions {
+export interface AgentStreamOptions {
   prompt: string;
   sessionId: string;
   sdkSessionId?: string; // SDK session ID for resuming conversations
@@ -979,8 +941,6 @@ export interface ClaudeStreamOptions {
   enableFileCheckpointing?: boolean;
   /** When true, this is an auto-trigger turn (invisible to user) — skip rewind point emission */
   autoTrigger?: boolean;
-  /** Enable 1M context window (beta header: context-1m-2025-08-07) */
-  context1m?: boolean;
   /** Enable generative UI widget guidelines MCP server (default: true) */
   generativeUI?: boolean;
   /** DB message ID of the current user message — used to persist SDK checkpoint UUID for rollback */

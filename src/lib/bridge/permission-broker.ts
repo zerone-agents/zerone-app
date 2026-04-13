@@ -9,7 +9,6 @@
  * 4. When a callback arrives, resolves the permission via the existing registry
  */
 
-import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 import type { ChannelAddress, OutboundMessage } from './types';
 import type { BaseChannelAdapter } from './channel-adapter';
 import { deliver } from './delivery-layer';
@@ -196,17 +195,10 @@ export function handlePermissionCallback(
       break;
 
     case 'allow_session': {
-      // Parse stored suggestions so subsequent same-tool calls auto-approve
-      let updatedPermissions: PermissionUpdate[] | undefined;
-      if (link.suggestions) {
-        try {
-          updatedPermissions = JSON.parse(link.suggestions) as PermissionUpdate[];
-        } catch { /* fall through without updatedPermissions */ }
-      }
-
+      // Note: open-agent-sdk's CanUseToolResult does not support updatedPermissions,
+      // so allow_session behaves the same as allow (no session-level auto-approval).
       resolved = resolvePendingPermission(permissionRequestId, {
         behavior: 'allow',
-        ...(updatedPermissions ? { updatedPermissions } : {}),
       });
       break;
     }

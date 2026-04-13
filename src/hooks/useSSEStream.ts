@@ -1,5 +1,6 @@
 import { useRef, useCallback } from 'react';
 import type { SSEEvent, TokenUsage, PermissionRequestEvent } from '@/types';
+import { getSdkResultErrorMessage } from '@/lib/error-classifier';
 
 interface ToolUseInfo {
   id: string;
@@ -14,6 +15,7 @@ interface ToolResultInfo {
 
 export interface SSECallbacks {
   onText: (accumulated: string) => void;
+  onReasoning: (accumulated: string) => void;
   onToolUse: (tool: ToolUseInfo) => void;
   onToolResult: (result: ToolResultInfo) => void;
   onToolOutput: (data: string) => void;
@@ -30,7 +32,6 @@ export interface SSECallbacks {
     tools?: unknown;
     slash_commands?: unknown;
     skills?: unknown;
-    plugins?: Array<{ name: string; path: string }>;
     mcp_servers?: unknown;
     output_style?: string;
   }) => void;
@@ -101,12 +102,11 @@ function handleSSEEvent(
           return accumulated;
         }
         if (statusData.session_id) {
-          callbacks.onStatus(`Connected (${statusData.requested_model || statusData.model || 'claude'})`);
+          callbacks.onStatus(`Connected (${statusData.requested_model || statusData.model || 'agent'})`);
           callbacks.onInitMeta?.({
             tools: statusData.tools,
             slash_commands: statusData.slash_commands,
             skills: statusData.skills,
-            plugins: statusData.plugins,
             mcp_servers: statusData.mcp_servers,
             output_style: statusData.output_style,
           });
@@ -125,6 +125,12 @@ function handleSSEEvent(
       try {
         const resultData = JSON.parse(event.data);
         callbacks.onResult(resultData.usage || null);
+        if (resultData.is_error && resultData.subtype) {
+          const errorText = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+          const next = accumulated + '\n\n**Error:** ' + errorText;
+          callbacks.onError(next);
+          return next;
+        }
       } catch {
         callbacks.onResult(null);
       }
@@ -219,15 +225,16 @@ function handleSSEEvent(
 
 /**
  * Reads an SSE response body and dispatches parsed events through callbacks.
- * Returns the final accumulated text and token usage.
+ * Returns the final accumulated text, reasoning, and token usage.
  */
 export async function consumeSSEStream(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   callbacks: SSECallbacks,
-): Promise<{ accumulated: string; tokenUsage: TokenUsage | null }> {
+): Promise<{ accumulated: string; reasoning: string; tokenUsage: TokenUsage | null }> {
   const decoder = new TextDecoder();
   let buffer = '';
   let accumulated = '';
+  let reasoning = '';
   let tokenUsage: TokenUsage | null = null;
 
   const wrappedCallbacks: SSECallbacks = {
@@ -251,14 +258,19 @@ export async function consumeSSEStream(
 
       try {
         const event: SSEEvent = JSON.parse(line.slice(6));
-        accumulated = handleSSEEvent(event, accumulated, wrappedCallbacks);
+        if (event.type === 'reasoning') {
+          reasoning += event.data;
+          wrappedCallbacks.onReasoning(reasoning);
+        } else {
+          accumulated = handleSSEEvent(event, accumulated, wrappedCallbacks);
+        }
       } catch {
         // skip malformed SSE lines
       }
     }
   }
 
-  return { accumulated, tokenUsage };
+  return { accumulated, reasoning, tokenUsage };
 }
 
 /**
@@ -278,6 +290,7 @@ export function useSSEStream() {
       // Proxy through ref so callers always hit the latest callbacks
       const proxied: SSECallbacks = {
         onText: (a) => callbacksRef.current?.onText(a),
+        onReasoning: (a) => callbacksRef.current?.onReasoning(a),
         onToolUse: (t) => callbacksRef.current?.onToolUse(t),
         onToolResult: (r) => callbacksRef.current?.onToolResult(r),
         onToolOutput: (d) => callbacksRef.current?.onToolOutput(d),

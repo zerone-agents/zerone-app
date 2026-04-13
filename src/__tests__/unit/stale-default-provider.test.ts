@@ -27,15 +27,12 @@ import { resolveProvider } from '../../lib/provider-resolver';
 
 // ── Helpers ─────────────────────────────────────────────────────
 
-/** Create a minimal test provider and return its ID */
 function createTestProvider(name: string, apiKey = 'test-key'): string {
   const provider = createProvider({
     name,
-    provider_type: 'anthropic',
     protocol: 'anthropic',
     base_url: 'https://api.test.com',
     api_key: apiKey,
-    extra_env: '{"ANTHROPIC_API_KEY":""}',
   });
   return provider.id;
 }
@@ -131,7 +128,7 @@ describe('Stale default_provider_id cleanup', () => {
       deleteProvider(id);
       // Now default_provider_id points to a non-existent provider
 
-      const resolved = resolveProvider({});
+      const resolved = resolveProvider({ skipFallback: true });
 
       // Resolver should NOT have auto-fixed the stale default
       // (that would cause side effects during Doctor diagnostics)
@@ -142,7 +139,7 @@ describe('Stale default_provider_id cleanup', () => {
       const staleId = '__test_nonexistent_id_12345';
       setDefaultProviderId(staleId);
 
-      resolveProvider({});
+      resolveProvider({ skipFallback: true });
 
       // The stale ID should still be there — resolver is read-only
       assert.equal(getDefaultProviderId(), staleId, 'resolver should not modify settings');

@@ -2,12 +2,11 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import type { Message, SSEEvent, SessionResponse, TokenUsage, PermissionRequestEvent, FileAttachment } from '@/types';
+import type { Message, SSEEvent, SessionResponse, TokenUsage, PermissionRequestEvent, FileAttachment, StreamingBlock } from '@/types';
 import { MessageList } from '@/components/chat/MessageList';
 import { MessageInput } from '@/components/chat/MessageInput';
 import { ChatComposerActionBar } from '@/components/chat/ChatComposerActionBar';
 import { ChatPermissionSelector } from '@/components/chat/ChatPermissionSelector';
-import { ImageGenToggle } from '@/components/chat/ImageGenToggle';
 import { PermissionPrompt } from '@/components/chat/PermissionPrompt';
 import { ChatEmptyState } from '@/components/chat/ChatEmptyState';
 import { ErrorBanner } from '@/components/ui/error-banner';
@@ -15,17 +14,59 @@ import { FolderPicker } from '@/components/chat/FolderPicker';
 import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
-import { resolveDefaultModel } from '@/lib/resolve-default-model';
+import { useProviderVersion } from '@/hooks/useProviderContext';
+async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
+  const fallback = {
+    model: localStorage.getItem('yione:last-model') || '',
+    provider_id: localStorage.getItem('yione:last-provider-id') || '',
+  };
 
-interface ToolUseInfo {
-  id: string;
-  name: string;
-  input: unknown;
-}
+  try {
+    const [modelsRes, globalRes] = await Promise.all([
+      fetch('/api/providers/models'),
+      fetch('/api/providers/options?providerId=__global__'),
+    ]);
 
-interface ToolResultInfo {
-  tool_use_id: string;
-  content: string;
+    const modelsData = modelsRes.ok ? await modelsRes.json() : null;
+    const globalData = globalRes.ok ? await globalRes.json() : null;
+
+    if (!modelsData?.groups || modelsData.groups.length === 0) return fallback;
+
+    const groups = modelsData.groups as Array<{ provider_id: string; models: Array<{ value: string }> }>;
+    const globalDefaultModel = globalData?.options?.default_model || '';
+    const globalDefaultProvider = globalData?.options?.default_model_provider || '';
+
+    if (globalDefaultModel && globalDefaultProvider) {
+      const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
+      if (targetGroup?.models.some(m => m.value === globalDefaultModel)) {
+        return { model: globalDefaultModel, provider_id: globalDefaultProvider };
+      }
+    }
+
+    if (globalDefaultProvider && !globalDefaultModel) {
+      const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
+      if (targetGroup?.models?.length) {
+        return { model: targetGroup.models[0].value, provider_id: globalDefaultProvider };
+      }
+    }
+
+    const savedProvider = localStorage.getItem('yione:last-provider-id') || '';
+    const savedModel = localStorage.getItem('yione:last-model') || '';
+    const validProvider = groups.find(g => g.provider_id === savedProvider);
+    const resolvedGroup = validProvider || groups[0];
+    const resolvedPid = resolvedGroup?.provider_id || '';
+
+    let model = savedModel;
+    if (resolvedGroup?.models?.length > 0) {
+      if (!savedModel || !resolvedGroup.models.some(m => m.value === savedModel)) {
+        model = resolvedGroup.models[0].value;
+      }
+    }
+
+    return { model, provider_id: resolvedPid };
+  } catch {
+    return fallback;
+  }
 }
 
 export default function NewChatPage() {
@@ -33,11 +74,10 @@ export default function NewChatPage() {
   const { setPendingApprovalSessionId } = usePanel();
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
+  const providerVersion = useProviderVersion();
   const [messages, setMessages] = useState<Message[]>([]);
-  const [streamingContent, setStreamingContent] = useState('');
+  const [streamingBlocks, setStreamingBlocks] = useState<StreamingBlock[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [toolUses, setToolUses] = useState<ToolUseInfo[]>([]);
-  const [toolResults, setToolResults] = useState<ToolResultInfo[]>([]);
   const [statusText, setStatusText] = useState<string | undefined>();
   const [workingDir, setWorkingDir] = useState('');
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
@@ -68,15 +108,13 @@ export default function NewChatPage() {
   });
   const [pendingPermission, setPendingPermission] = useState<PermissionRequestEvent | null>(null);
   const [permissionResolved, setPermissionResolved] = useState<'allow' | 'deny' | null>(null);
-  const [streamingToolOutput, setStreamingToolOutput] = useState('');
   const [permissionProfile, setPermissionProfile] = useState<'default' | 'full_access'>('default');
   const [createdSessionId, setCreatedSessionId] = useState<string | undefined>();
   const abortControllerRef = useRef<AbortController | null>(null);
   // Effort level — lifted here so the first message includes it
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
-  // Provider options (thinking mode + 1M context)
+  // Provider options (thinking mode)
   const [thinkingMode, setThinkingMode] = useState<string>('adaptive');
-  const [context1m, setContext1m] = useState(false);
 
   // Fetch provider-specific options (with abort to prevent stale responses on fast switch)
   useEffect(() => {
@@ -91,7 +129,6 @@ export default function NewChatPage() {
       .then(data => {
         if (!controller.signal.aborted) {
           setThinkingMode(data?.options?.thinking_mode || 'adaptive');
-          setContext1m(!!data?.options?.context_1m);
         }
       })
       .catch(() => {});
@@ -185,35 +222,29 @@ export default function NewChatPage() {
 
   // Check provider availability — only 'completed' counts, 'skipped' means user deferred but has no real credentials
   useEffect(() => {
-    const checkProvider = () => {
-      // Lock sending while we re-resolve the model/provider
-      setModelReady(false);
-      fetch('/api/setup')
-        .then(r => r.ok ? r.json() : null)
-        .then(data => {
-          if (data) {
-            setHasProvider(data.provider === 'completed');
-          }
-        })
-        .catch(() => {});
+    // Lock sending while we re-resolve the model/provider
+    setModelReady(false);
+    fetch('/api/setup')
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data) {
+          setHasProvider(data.provider === 'completed');
+        }
+      })
+      .catch(() => {});
 
-      resolveDefaultModel().then(({ model, provider_id }) => {
-        setCurrentModel(model);
-        setCurrentProviderId(provider_id);
-        setModelReady(true);
-      }).catch(() => {
-        const savedProviderId = localStorage.getItem('yione:last-provider-id');
-        if (savedProviderId !== null) setCurrentProviderId(savedProviderId);
-        const savedModel = localStorage.getItem('yione:last-model');
-        if (savedModel) setCurrentModel(savedModel);
-        setModelReady(true);
-      });
-    };
-    checkProvider();
-
-    window.addEventListener('provider-changed', checkProvider);
-    return () => window.removeEventListener('provider-changed', checkProvider);
-  }, []);
+    resolveDefaultModel().then(({ model, provider_id }) => {
+      setCurrentModel(model);
+      setCurrentProviderId(provider_id);
+      setModelReady(true);
+    }).catch(() => {
+      const savedProviderId = localStorage.getItem('yione:last-provider-id');
+      if (savedProviderId !== null) setCurrentProviderId(savedProviderId);
+      const savedModel = localStorage.getItem('yione:last-model');
+      if (savedModel) setCurrentModel(savedModel);
+      setModelReady(true);
+    });
+  }, [providerVersion]);
 
   const handleSelectFolder = useCallback(async () => {
     if (isElectron) {
@@ -301,9 +332,7 @@ export default function NewChatPage() {
       }
 
       setIsStreaming(true);
-      setStreamingContent('');
-      setToolUses([]);
-      setToolResults([]);
+      setStreamingBlocks([]);
       setStatusText(undefined);
 
       const controller = new AbortController();
@@ -311,6 +340,7 @@ export default function NewChatPage() {
 
       let sessionId = '';
       let accumulated = '';
+      let reasoningAccumulated = '';
 
       try {
         // Create a new session with working directory + model/provider
@@ -365,9 +395,12 @@ export default function NewChatPage() {
         setMessages([userMessage]);
 
         // Build thinking config from settings
-        const thinkingConfig = thinkingMode && thinkingMode !== 'adaptive'
-          ? { type: thinkingMode }
-          : thinkingMode === 'adaptive' ? { type: 'adaptive' } : undefined;
+        // SDK only supports 'enabled' with budget_tokens, so convert adaptive/enabled
+        const thinkingConfig = thinkingMode === 'enabled' || thinkingMode === 'adaptive'
+          ? { type: 'enabled', budgetTokens: 4000 }
+          : thinkingMode === 'disabled'
+            ? { type: 'disabled' }
+            : undefined;
 
         // Send the message via streaming API
         const response = await fetch('/api/chat', {
@@ -383,7 +416,6 @@ export default function NewChatPage() {
             ...(files && files.length > 0 ? { files } : {}),
             ...(selectedEffort ? { effort: selectedEffort } : {}),
             ...(thinkingConfig ? { thinking: thinkingConfig } : {}),
-            ...(context1m ? { context_1m: true } : {}),
             ...(displayOverride ? { displayOverride } : {}),
           }),
           signal: controller.signal,
@@ -399,6 +431,7 @@ export default function NewChatPage() {
 
         const decoder = new TextDecoder();
         accumulated = '';
+        reasoningAccumulated = '';
         let tokenUsage: TokenUsage | null = null;
         let buffer = '';
 
@@ -419,16 +452,38 @@ export default function NewChatPage() {
               switch (event.type) {
                 case 'text': {
                   accumulated += event.data;
-                  setStreamingContent(accumulated);
+                  setStreamingBlocks((prev) => {
+                    const textBlock = prev.find(b => b.type === 'text' && b.id === 'text-stream');
+                    if (textBlock) {
+                      return prev.map(b => b.id === 'text-stream' ? { ...b, content: accumulated } : b);
+                    }
+                    return [...prev.filter(b => b.type !== 'text'), { type: 'text', id: 'text-stream', content: accumulated, isStreaming: true }];
+                  });
+                  break;
+                }
+                case 'reasoning': {
+                  reasoningAccumulated += event.data;
+                  setStreamingBlocks((prev) => {
+                    const reasoningBlock = prev.find(b => b.type === 'reasoning' && b.id === 'reasoning-stream');
+                    if (reasoningBlock) {
+                      return prev.map(b => b.id === 'reasoning-stream' ? { ...b, content: reasoningAccumulated } : b);
+                    }
+                    return [...prev.filter(b => b.type !== 'reasoning'), { type: 'reasoning', id: 'reasoning-stream', content: reasoningAccumulated, isStreaming: true }];
+                  });
                   break;
                 }
                 case 'tool_use': {
                   try {
                     const toolData = JSON.parse(event.data);
-                    setStreamingToolOutput('');
-                    setToolUses((prev) => {
-                      if (prev.some((t) => t.id === toolData.id)) return prev;
-                      return [...prev, { id: toolData.id, name: toolData.name, input: toolData.input }];
+                    setStreamingBlocks((prev) => {
+                      if (prev.some(b => b.type === 'tool_use' && b.toolId === toolData.id)) return prev;
+                      return [...prev, {
+                        type: 'tool_use',
+                        id: `tool-use-${toolData.id}`,
+                        content: JSON.stringify(toolData.input),
+                        toolName: toolData.name,
+                        toolId: toolData.id,
+                      }];
                     });
                   } catch { /* skip */ }
                   break;
@@ -436,8 +491,16 @@ export default function NewChatPage() {
                 case 'tool_result': {
                   try {
                     const resultData = JSON.parse(event.data);
-                    setStreamingToolOutput('');
-                    setToolResults((prev) => [...prev, { tool_use_id: resultData.tool_use_id, content: resultData.content }]);
+                    setStreamingBlocks((prev) => {
+                      if (prev.some(b => b.type === 'tool_result' && b.toolId === resultData.tool_use_id)) return prev;
+                      return [...prev, {
+                        type: 'tool_result',
+                        id: `tool-result-${resultData.tool_use_id}`,
+                        content: resultData.content,
+                        toolId: resultData.tool_use_id,
+                        isError: resultData.is_error,
+                      }];
+                    });
                   } catch { /* skip */ }
                   break;
                 }
@@ -446,22 +509,17 @@ export default function NewChatPage() {
                     const parsed = JSON.parse(event.data);
                     if (parsed._progress) {
                       setStatusText(`Running ${parsed.tool_name}... (${Math.round(parsed.elapsed_time_seconds)}s)`);
-                      break;
                     }
                   } catch {
-                    // Not JSON — raw stderr output
+                    // Not JSON — ignore raw output
                   }
-                  setStreamingToolOutput((prev) => {
-                    const next = prev + (prev ? '\n' : '') + event.data;
-                    return next.length > 5000 ? next.slice(-5000) : next;
-                  });
                   break;
                 }
                 case 'status': {
                   try {
                     const statusData = JSON.parse(event.data);
                     if (statusData.session_id) {
-                      setStatusText(`Connected (${statusData.model || 'claude'})`);
+                      setStatusText(`Connected (${statusData.model || 'agent'})`);
                       setTimeout(() => setStatusText(undefined), 2000);
                     } else if (statusData.notification) {
                       setStatusText(statusData.message || statusData.title || undefined);
@@ -477,6 +535,18 @@ export default function NewChatPage() {
                   try {
                     const resultData = JSON.parse(event.data);
                     if (resultData.usage) tokenUsage = resultData.usage;
+                    // Handle error result from SDK
+                    if (resultData.is_error) {
+                      const errorMsg = resultData.subtype || 'Unknown error';
+                      accumulated += '\n\n**Error:** ' + errorMsg;
+                      setStreamingBlocks((prev) => {
+                        const textBlock = prev.find(b => b.type === 'text' && b.id === 'text-stream');
+                        if (textBlock) {
+                          return prev.map(b => b.id === 'text-stream' ? { ...b, content: accumulated } : b);
+                        }
+                        return [...prev.filter(b => b.type !== 'text'), { type: 'text', id: 'text-stream', content: accumulated, isStreaming: true }];
+                      });
+                    }
                   } catch { /* skip */ }
                   setStatusText(undefined);
                   break;
@@ -518,7 +588,13 @@ export default function NewChatPage() {
                     errorDisplay = event.data;
                   }
                   accumulated += '\n\n**Error:** ' + errorDisplay;
-                  setStreamingContent(accumulated);
+                  setStreamingBlocks((prev) => {
+                    const textBlock = prev.find(b => b.type === 'text' && b.id === 'text-stream');
+                    if (textBlock) {
+                      return prev.map(b => b.id === 'text-stream' ? { ...b, content: accumulated } : b);
+                    }
+                    return [...prev.filter(b => b.type !== 'text'), { type: 'text', id: 'text-stream', content: accumulated, isStreaming: true }];
+                  });
                   break;
                 }
                 case 'done':
@@ -569,53 +645,17 @@ export default function NewChatPage() {
         }
       } finally {
         setIsStreaming(false);
-        setStreamingContent('');
-        setToolUses([]);
-        setToolResults([]);
-        setStreamingToolOutput('');
+        setStreamingBlocks([]);
         setStatusText(undefined);
         setPendingPermission(null);
         setPermissionResolved(null);
         setPendingApprovalSessionId('');
         abortControllerRef.current = null;
+        reasoningAccumulated = '';
       }
     },
-    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedEffort, thinkingMode, context1m, setPendingApprovalSessionId, t, hasProvider, modelReady]
+    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedEffort, thinkingMode, setPendingApprovalSessionId, t, hasProvider, modelReady]
   );
-
-  const handleCommand = useCallback((command: string) => {
-    switch (command) {
-      case '/help': {
-        const helpMessage: Message = {
-          id: 'cmd-' + Date.now(),
-          session_id: '',
-          role: 'assistant',
-          content: `## Available Commands\n\n- **/help** - Show this help message\n- **/clear** - Clear conversation history\n- **/compact** - Compress conversation context\n- **/cost** - Show token usage statistics\n- **/init** - Initialize CLAUDE.md\n- **/review** - Start code review\n- **/terminal-setup** - Configure terminal\n\n**Tips:**\n- Type \`@\` to mention files\n- Use Shift+Enter for new line\n- Select a project folder to enable file operations`,
-          created_at: new Date().toISOString(),
-          token_usage: null,
-        };
-        setMessages(prev => [...prev, helpMessage]);
-        break;
-      }
-      case '/clear':
-        setMessages([]);
-        break;
-      case '/cost': {
-        const costMessage: Message = {
-          id: 'cmd-' + Date.now(),
-          session_id: '',
-          role: 'assistant',
-          content: `## Token Usage\n\nToken usage tracking is available after sending messages. Check the token count displayed at the bottom of each assistant response.`,
-          created_at: new Date().toISOString(),
-          token_usage: null,
-        };
-        setMessages(prev => [...prev, costMessage]);
-        break;
-      }
-      default:
-        sendFirstMessage(command);
-    }
-  }, [sendFirstMessage]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -630,12 +670,9 @@ export default function NewChatPage() {
       ) : (
         <MessageList
           messages={messages}
-          streamingContent={streamingContent}
+          streamingBlocks={streamingBlocks}
           isStreaming={isStreaming}
           sessionId={createdSessionId}
-          toolUses={toolUses}
-          toolResults={toolResults}
-          streamingToolOutput={streamingToolOutput}
           statusText={statusText}
           onRollback={() => {}}
         />
@@ -655,11 +692,14 @@ export default function NewChatPage() {
         pendingPermission={pendingPermission}
         permissionResolved={permissionResolved}
         onPermissionResponse={handlePermissionResponse}
-        toolUses={toolUses}
+        toolUses={streamingBlocks.filter(b => b.type === 'tool_use').map(b => ({
+          id: b.toolId!,
+          name: b.toolName!,
+          input: JSON.parse(b.content),
+        }))}
       />
       <MessageInput
         onSend={sendFirstMessage}
-        onCommand={handleCommand}
         onStop={stopStreaming}
         disabled={!modelReady}
         isStreaming={isStreaming}
@@ -677,7 +717,6 @@ export default function NewChatPage() {
         onEffortChange={setSelectedEffort}
       />
       <ChatComposerActionBar
-        left={<ImageGenToggle />}
         center={
           <ChatPermissionSelector
             permissionProfile={permissionProfile}

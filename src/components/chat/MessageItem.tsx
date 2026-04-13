@@ -1,33 +1,21 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect, useMemo, memo } from 'react';
-import type { Message, TokenUsage, FileAttachment } from '@/types';
+import type { Message, TokenUsage } from '@/types';
 import {
   Message as AIMessage,
   MessageContent,
   MessageResponse,
 } from '@/components/ai-elements/message';
-import { ToolActionsGroup } from '@/components/ai-elements/tool-actions-group';
+import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { Button } from "@/components/ui/button";
 import { Copy, Check, CaretDown, CaretUp, Rewind, SpinnerGap, ArrowClockwise } from "@/components/ui/icon";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
-import { ImageGenConfirmation } from './ImageGenConfirmation';
-import { ImageGenCard } from './ImageGenCard';
-import { BatchPlanInlinePreview } from './batch-image-gen/BatchPlanInlinePreview';
-import { WidgetRenderer } from './WidgetRenderer';
-import { buildReferenceImages } from '@/lib/image-ref-store';
 import { parseDBDate } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
-import {
-  parseImageGenRequest,
-  parseImageGenResult,
-  parseBatchPlan,
-  parseAllShowWidgets,
-  parseToolBlocks,
-  pairTools,
-  parseMessageFiles,
-} from './message-parsers';
+import { parseContentBlocks, parseMessageFiles, type ParsedContentBlock } from './message-parsers';
+import { ToolCallBlock } from './ToolCallBlock';
 
 interface MessageItemProps {
   message: Message;
@@ -37,6 +25,8 @@ interface MessageItemProps {
   onRegenerate?: () => void;
   canRegenerate?: boolean;
 }
+
+type MergedBlock = ParsedContentBlock | { type: 'tool_call'; id: string; name: string; input: unknown; result?: string; isError?: boolean };
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -218,25 +208,64 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   const [isOverflowing, setIsOverflowing] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  const { text, pairedTools } = useMemo(() => {
-    const { text, tools } = parseToolBlocks(message.content);
-    const pairedTools = pairTools(tools);
-    return { text, pairedTools };
-  }, [message.content]);
+  const blocks = useMemo(() => parseContentBlocks(message.content), [message.content]);
 
-  const { files, displayText } = useMemo(() => {
-    if (isUser) {
-      const { files, text: textWithoutFiles } = parseMessageFiles(text);
-      return { files, displayText: textWithoutFiles };
+  const mergedBlocks = useMemo(() => {
+    const result: MergedBlock[] = [];
+    const toolUseIds = new Set(blocks.filter(b => b.type === 'tool_use').map(b => b.id));
+    
+    for (const block of blocks) {
+      if (block.type === 'tool_result') {
+        if (toolUseIds.has(block.tool_use_id)) continue;
+        result.push({
+          type: 'tool_call',
+          id: block.tool_use_id,
+          name: 'orphan_result',
+          input: {},
+          result: block.content,
+          isError: block.is_error,
+        });
+      } else if (block.type === 'tool_use') {
+        const resultBlock = blocks.find(
+          (b): b is { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean } =>
+            b.type === 'tool_result' && b.tool_use_id === block.id
+        );
+        result.push({
+          type: 'tool_call',
+          id: block.id,
+          name: block.name,
+          input: block.input,
+          result: resultBlock?.content,
+          isError: resultBlock?.is_error,
+        });
+      } else {
+        result.push(block);
+      }
     }
-    return { files: [] as FileAttachment[], displayText: text };
-  }, [text, isUser]);
+    return result;
+  }, [blocks]);
+
+  const userTextBlock = useMemo(() => {
+    if (!isUser) return null;
+    const textBlock = blocks.find(b => b.type === 'text');
+    if (!textBlock) return null;
+    const { files, text } = parseMessageFiles(textBlock.content);
+    return { files, text };
+  }, [blocks, isUser]);
+
+  const textForCopy = useMemo(() => {
+    if (isUser) return userTextBlock?.text ?? '';
+    return blocks
+      .filter(b => b.type === 'text')
+      .map(b => b.content)
+      .join('\n');
+  }, [blocks, isUser, userTextBlock]);
 
   useEffect(() => {
     if (isUser && contentRef.current) {
       setIsOverflowing(contentRef.current.scrollHeight > COLLAPSE_HEIGHT);
     }
-  }, [isUser, displayText]);
+  }, [isUser, userTextBlock?.text]);
 
   const tokenUsage = useMemo<TokenUsage | null>(() => {
     if (!message.token_usage) return null;
@@ -259,62 +288,75 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   return (
     <AIMessage from={isUser ? 'user' : 'assistant'}>
       <MessageContent>
-        {isUser && files.length > 0 && (
-          <FileAttachmentDisplay files={files} />
+        {isUser && userTextBlock && userTextBlock.files.length > 0 && (
+          <FileAttachmentDisplay files={userTextBlock.files} />
         )}
 
-        {!isUser && pairedTools.length > 0 && (
-          <ToolActionsGroup
-            tools={pairedTools.map((tool, i) => ({
-              id: `hist-${i}`,
-              name: tool.name,
-              input: tool.input,
-              result: tool.result,
-              isError: tool.isError,
-            }))}
-          />
-        )}
-
-        {displayText && (
-          isUser ? (
-            <div className="relative">
-              <div
-                ref={contentRef}
-                className="text-sm whitespace-pre-wrap break-words transition-[max-height] duration-300 ease-in-out overflow-hidden"
-                style={
-                  isOverflowing && !isExpanded
-                    ? { maxHeight: `${COLLAPSE_HEIGHT}px` }
-                    : undefined
-                }
-              >
-                {displayText}
-              </div>
-              {isOverflowing && !isExpanded && (
-                <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-secondary to-transparent pointer-events-none" />
-              )}
-              {isOverflowing && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setIsExpanded(!isExpanded)}
-                  className="relative z-10 flex items-center gap-1 mt-1 text-xs text-muted-foreground hover:text-foreground h-auto px-1 py-0.5"
-                >
-                  {isExpanded ? (
-                    <>
-                      <CaretUp size={12} />
-                      <span>收起</span>
-                    </>
-                  ) : (
-                    <>
-                      <CaretDown size={12} />
-                      <span>展开</span>
-                    </>
-                  )}
-                </Button>
-              )}
+        {isUser && userTextBlock && userTextBlock.text && (
+          <div className="relative">
+            <div
+              ref={contentRef}
+              className="text-sm whitespace-pre-wrap break-words transition-[max-height] duration-300 ease-in-out overflow-hidden"
+              style={
+                isOverflowing && !isExpanded
+                  ? { maxHeight: `${COLLAPSE_HEIGHT}px` }
+                  : undefined
+              }
+            >
+              {userTextBlock.text}
             </div>
-          ) : <AssistantContent displayText={displayText} messageId={message.id} sessionId={sessionId} />
+            {isOverflowing && !isExpanded && (
+              <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-secondary to-transparent pointer-events-none" />
+            )}
+            {isOverflowing && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setIsExpanded(!isExpanded)}
+                className="relative z-10 flex items-center gap-1 mt-1 text-xs text-muted-foreground hover:text-foreground h-auto px-1 py-0.5"
+              >
+                {isExpanded ? (
+                  <>
+                    <CaretUp size={12} />
+                    <span>收起</span>
+                  </>
+                ) : (
+                  <>
+                    <CaretDown size={12} />
+                    <span>展开</span>
+                  </>
+                )}
+              </Button>
+            )}
+          </div>
         )}
+
+        {!isUser && mergedBlocks.map((block, i) => {
+          if (block.type === 'text') {
+            return <AssistantContent key={`b-${i}`} displayText={block.content} messageId={message.id} sessionId={sessionId} />;
+          }
+          if (block.type === 'reasoning') {
+            return (
+              <Reasoning key={`b-${i}`} duration={block.duration}>
+                <ReasoningTrigger />
+                <ReasoningContent>{block.content}</ReasoningContent>
+              </Reasoning>
+            );
+          }
+          if (block.type === 'tool_call') {
+            const status = block.isError ? 'error' : 'success';
+            return (
+              <ToolCallBlock
+                key={`b-${i}`}
+                toolName={block.name}
+                input={block.input}
+                status={status}
+                result={block.result}
+              />
+            );
+          }
+          return null;
+        })}
       </MessageContent>
 
       <div className={`flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isUser ? 'justify-end' : ''}`}>
@@ -330,115 +372,15 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
         {!isUser && canRegenerate && onRegenerate && (
           <RegenerateButton onRegenerate={onRegenerate} />
         )}
-        {displayText && <CopyButton text={displayText} />}
+        {textForCopy && <CopyButton text={textForCopy} />}
       </div>
     </AIMessage>
   );
 });
 
-const AssistantContent = memo(function AssistantContent({ displayText, messageId, sessionId }: { displayText: string; messageId: string; sessionId?: string }) {
+const AssistantContent = memo(function AssistantContent({ displayText }: { displayText: string; messageId: string; sessionId?: string }) {
   return useMemo(() => {
-    const widgetSegments = parseAllShowWidgets(displayText);
-    if (widgetSegments.length > 0) {
-      return (
-        <>
-          {widgetSegments.map((seg, i) =>
-            seg.type === 'text'
-              ? <MessageResponse key={`t-${i}`}>{seg.content}</MessageResponse>
-              : <WidgetRenderer key={`w-${i}`} widgetCode={seg.data.widget_code} isStreaming={false} title={seg.data.title} />
-          )}
-        </>
-      );
-    }
-
-    const batchPlanResult = parseBatchPlan(displayText);
-    if (batchPlanResult) {
-      return (
-        <>
-          {batchPlanResult.beforeText && <MessageResponse>{batchPlanResult.beforeText}</MessageResponse>}
-          <BatchPlanInlinePreview plan={batchPlanResult.plan} messageId={messageId} />
-          {batchPlanResult.afterText && <MessageResponse>{batchPlanResult.afterText}</MessageResponse>}
-        </>
-      );
-    }
-
-    const genResult = parseImageGenResult(displayText);
-    if (genResult) {
-      const { result } = genResult;
-      if (result.status === 'generating') {
-        return (
-          <>
-            {genResult.beforeText && <MessageResponse>{genResult.beforeText}</MessageResponse>}
-            <div className="flex items-center gap-2 py-3">
-              <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-              <span className="text-sm text-muted-foreground">Generating image...</span>
-            </div>
-            {genResult.afterText && <MessageResponse>{genResult.afterText}</MessageResponse>}
-          </>
-        );
-      }
-      if (result.status === 'error') {
-        return (
-          <>
-            {genResult.beforeText && <MessageResponse>{genResult.beforeText}</MessageResponse>}
-            <div className="rounded-md border border-red-200 bg-red-50 dark:border-red-800 dark:bg-red-950/30 p-3">
-              <p className="text-sm text-status-error-foreground">{result.error || 'Image generation failed'}</p>
-            </div>
-            {genResult.afterText && <MessageResponse>{genResult.afterText}</MessageResponse>}
-          </>
-        );
-      }
-      if (result.status === 'completed' && result.images && result.images.length > 0) {
-        return (
-          <>
-            {genResult.beforeText && <MessageResponse>{genResult.beforeText}</MessageResponse>}
-            <ImageGenCard
-              images={result.images.map(img => ({
-                data: img.data || '',
-                mimeType: img.mimeType,
-                localPath: img.localPath,
-              }))}
-              prompt={result.prompt}
-              aspectRatio={result.aspectRatio}
-              imageSize={result.resolution}
-              model={result.model}
-            />
-            {genResult.afterText && <MessageResponse>{genResult.afterText}</MessageResponse>}
-          </>
-        );
-      }
-    }
-
-    const parsed = parseImageGenRequest(displayText);
-    if (parsed) {
-      const refs = buildReferenceImages(
-        messageId,
-        sessionId || '',
-        parsed.request.useLastGenerated || false,
-        parsed.request.referenceImages,
-      );
-      return (
-        <>
-          {parsed.beforeText && <MessageResponse>{parsed.beforeText}</MessageResponse>}
-          <ImageGenConfirmation
-            messageId={messageId}
-            sessionId={sessionId}
-            initialPrompt={parsed.request.prompt}
-            initialAspectRatio={parsed.request.aspectRatio}
-            initialResolution={parsed.request.resolution}
-            rawRequestBlock={parsed.rawBlock}
-            referenceImages={refs.length > 0 ? refs : undefined}
-          />
-          {parsed.afterText && <MessageResponse>{parsed.afterText}</MessageResponse>}
-        </>
-      );
-    }
-    const stripped = displayText
-      .replace(/```image-gen-request[\s\S]*?```/g, '')
-      .replace(/```image-gen-result[\s\S]*?```/g, '')
-      .replace(/```batch-plan[\s\S]*?```/g, '')
-      .replace(/```show-widget[\s\S]*?(```|$)/g, '')
-      .trim();
-    return stripped ? <MessageResponse>{stripped}</MessageResponse> : null;
-  }, [displayText, messageId, sessionId]);
+    if (!displayText) return null;
+    return <MessageResponse>{displayText}</MessageResponse>;
+  }, [displayText]);
 });

@@ -17,9 +17,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'No active conversation' }, { status: 404 });
     }
 
-    await conversation.toggleMcpServer(serverName, enabled);
-
-    return NextResponse.json({ success: true });
+    // toggleMcpServer() is not available in open-agent-sdk's Agent class.
+    // MCP connections are managed during agent setup and cannot be hot-toggled.
+    void conversation;
+    return NextResponse.json({ success: false, error: 'MCP hot-toggle is not supported with the current SDK' }, { status: 501 });
   } catch (error) {
     console.error('[mcp/toggle] Failed to toggle MCP server:', error);
     return NextResponse.json({ success: false, error: String(error) }, { status: 500 });

@@ -85,45 +85,13 @@ async function main() {
   }
 
   // =====================================================
-  // Test 3: Plugins filter tabs - check the actual rendered text
+  // Test 3: MCP back button -- it exists in the screenshot as an arrow
   // =====================================================
-  console.log('\n=== Test 3: Plugins filter tabs ===');
+  console.log('\n=== Test 3: MCP back navigation ===');
   {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await context.newPage();
-    await page.goto('http://localhost:3000/plugins', { waitUntil: 'networkidle' });
-    await page.waitForTimeout(500);
-
-    // The tabs render as "All (0)", "Global (0)", "Project (0)" -- not exact match with "All"
-    const allBtn = page.locator('button:has-text("All")');
-    const globalBtn = page.locator('button:has-text("Global")');
-    const projectBtn = page.locator('button:has-text("Project")');
-
-    console.log('All button count:', await allBtn.count());
-    console.log('Global button count:', await globalBtn.count());
-    console.log('Project button count:', await projectBtn.count());
-
-    if (await allBtn.count() > 0) {
-      console.log('All button text:', await allBtn.first().innerText());
-    }
-    if (await globalBtn.count() > 0) {
-      console.log('Global button text:', await globalBtn.first().innerText());
-    }
-    if (await projectBtn.count() > 0) {
-      console.log('Project button text:', await projectBtn.first().innerText());
-    }
-
-    await context.close();
-  }
-
-  // =====================================================
-  // Test 4: MCP back button -- it exists in the screenshot as an arrow
-  // =====================================================
-  console.log('\n=== Test 4: MCP back navigation ===');
-  {
-    const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
-    const page = await context.newPage();
-    await page.goto('http://localhost:3000/plugins/mcp', { waitUntil: 'networkidle' });
+    await page.goto('http://localhost:3000/mcp', { waitUntil: 'networkidle' });
     await page.waitForTimeout(500);
 
     // The back button is visible in the screenshot as a left arrow
@@ -139,10 +107,10 @@ async function main() {
       console.log(`  [${i}] ${tag} text="${text}" aria-label="${ariaLabel}" href="${href}"`);
     }
 
-    // Look for the specific back button (arrow left icon that links to /plugins)
-    const backLink = page.locator('a[href="/plugins"], button').filter({ has: page.locator('svg') });
+    // Look for the specific back button (arrow left icon)
+    const backLink = page.locator('button').filter({ has: page.locator('svg') });
     const backLinkCount = await backLink.count();
-    console.log('Back link (to /plugins) count:', backLinkCount);
+    console.log('Back link count:', backLinkCount);
 
     await context.close();
   }

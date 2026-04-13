@@ -3,27 +3,11 @@ import path from 'path';
 import os from 'os';
 import fs from 'fs';
 import { getSetting, setSetting, getDb } from '@/lib/db';
-import { findClaudeBinary } from '@/lib/platform';
-
 export async function GET() {
   try {
     // Check if setup was already completed
     const completedRaw = getSetting('setup_completed');
     const completed = completedRaw === 'true';
-
-    // Claude status
-    let claude: 'not-configured' | 'completed' | 'skipped' | 'needs-fix' = 'not-configured';
-    const claudeSkipped = getSetting('setup_claude_skipped');
-    if (claudeSkipped === 'true') {
-      claude = 'skipped';
-    } else {
-      try {
-        const binary = findClaudeBinary();
-        claude = binary ? 'completed' : 'not-configured';
-      } catch {
-        claude = 'not-configured';
-      }
-    }
 
     // Provider status — check if any provider is configured in the database
     let provider: 'not-configured' | 'completed' | 'skipped' | 'needs-fix' = 'not-configured';
@@ -61,7 +45,6 @@ export async function GET() {
 
     return NextResponse.json({
       completed,
-      claude,
       provider,
       project,
       defaultProject: defaultProject || undefined,
@@ -81,10 +64,6 @@ export async function PUT(request: NextRequest) {
     }
 
     switch (card) {
-      case 'claude':
-        if (status === 'skipped') setSetting('setup_claude_skipped', 'true');
-        else if (status === 'completed') setSetting('setup_claude_skipped', '');
-        break;
       case 'provider':
         if (status === 'skipped') setSetting('setup_provider_skipped', 'true');
         else if (status === 'completed') setSetting('setup_provider_skipped', '');

@@ -1,38 +1,41 @@
 'use client';
 
 import { useState, createElement } from 'react';
-import { type Icon, File, NotePencil, Terminal, MagnifyingGlass, Wrench, CaretDown, CaretRight, SpinnerGap, CheckCircle, XCircle } from "@/components/ui/icon";
+import { motion, AnimatePresence } from 'motion/react';
+import { type Icon, File, NotePencil, Terminal, MagnifyingGlass, Wrench, SpinnerGap, CheckCircle, XCircle, CaretRight } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { CodeBlock } from '@/components/ai-elements/code-block';
 
-type ToolStatus = 'running' | 'success' | 'error';
+type ToolCategory = 'read' | 'write' | 'bash' | 'search' | 'other';
+type ToolStatus = 'running' | 'success' | 'error' | 'denied';
 
 interface ToolCallBlockProps {
-  name: string;
+  toolName: string;
   input: unknown;
+  status: ToolStatus;
   result?: string;
-  isError?: boolean;
-  status?: ToolStatus;
-  duration?: number;
 }
 
-// Classify tools by name
-function getToolCategory(name: string): 'read' | 'write' | 'bash' | 'search' | 'other' {
+function getToolCategory(name: string): ToolCategory {
   const lower = name.toLowerCase();
   if (lower === 'read' || lower === 'readfile' || lower === 'read_file') return 'read';
-  if (lower === 'write' || lower === 'edit' || lower === 'writefile' || lower === 'write_file'
-    || lower === 'create_file' || lower === 'createfile'
-    || lower === 'notebookedit' || lower === 'notebook_edit') return 'write';
-  if (lower === 'bash' || lower === 'execute' || lower === 'run' || lower === 'shell'
-    || lower === 'execute_command') return 'bash';
-  if (lower === 'search' || lower === 'glob' || lower === 'grep'
-    || lower === 'find_files' || lower === 'search_files'
-    || lower === 'websearch' || lower === 'web_search') return 'search';
+  if (
+    lower === 'write' || lower === 'edit' || lower === 'writefile' ||
+    lower === 'write_file' || lower === 'create_file' || lower === 'createfile'
+  ) return 'write';
+  if (
+    lower === 'bash' || lower === 'execute' || lower === 'run' ||
+    lower === 'shell' || lower === 'execute_command'
+  ) return 'bash';
+  if (
+    lower === 'search' || lower === 'glob' || lower === 'grep' ||
+    lower === 'find_files' || lower === 'search_files'
+  ) return 'search';
   return 'other';
 }
 
-function getToolIcon(category: ReturnType<typeof getToolCategory>): Icon {
+function getToolIcon(category: ToolCategory): Icon {
   switch (category) {
     case 'read': return File;
     case 'write': return NotePencil;
@@ -42,306 +45,116 @@ function getToolIcon(category: ReturnType<typeof getToolCategory>): Icon {
   }
 }
 
-function getToolSummary(name: string, input: unknown, category: ReturnType<typeof getToolCategory>): string {
+function extractFilename(path: string): string {
+  const parts = path.split('/');
+  return parts[parts.length - 1] || path;
+}
+
+function getToolSummary(name: string, input: unknown, category: ToolCategory): string {
   const inp = input as Record<string, unknown> | undefined;
   if (!inp) return name;
 
   switch (category) {
-    case 'read': {
-      const path = (inp.file_path || inp.path || inp.filePath || '') as string;
-      return path ? extractFilename(path) : name;
-    }
+    case 'read':
     case 'write': {
       const path = (inp.file_path || inp.path || inp.filePath || '') as string;
       return path ? extractFilename(path) : name;
     }
     case 'bash': {
       const cmd = (inp.command || inp.cmd || '') as string;
-      if (cmd) {
-        const truncated = cmd.length > 80 ? cmd.slice(0, 77) + '...' : cmd;
-        return truncated;
-      }
+      if (cmd) return cmd.length > 60 ? cmd.slice(0, 57) + '...' : cmd;
       return name;
     }
     case 'search': {
       const pattern = (inp.pattern || inp.query || inp.glob || '') as string;
-      return pattern ? `"${pattern}"` : name;
+      return pattern ? `"${pattern.length > 50 ? pattern.slice(0, 47) + '...' : pattern}"` : name;
     }
     default:
       return name;
   }
 }
 
-function extractFilename(path: string): string {
-  const parts = path.split('/');
-  return parts[parts.length - 1] || path;
-}
-
-function getFilePath(input: unknown): string {
-  const inp = input as Record<string, unknown> | undefined;
-  if (!inp) return '';
-  return (inp.file_path || inp.path || inp.filePath || '') as string;
-}
-
-function StatusIndicator({ status }: { status: ToolStatus }) {
+function StatusDot({ status }: { status: ToolStatus }) {
   switch (status) {
     case 'running':
-      return (
-        <span className="relative flex h-3.5 w-3.5 items-center justify-center">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-30" />
-          <SpinnerGap size={14} className="relative animate-spin text-primary" />
-        </span>
-      );
+      return <SpinnerGap size={14} className="shrink-0 animate-spin text-muted-foreground/50" />;
     case 'success':
-      return <CheckCircle size={14} className="text-status-success-foreground" />;
+      return <CheckCircle size={14} className="shrink-0 text-green-500" />;
     case 'error':
-      return <XCircle size={14} className="text-status-error-foreground" />;
+    case 'denied':
+      return <XCircle size={14} className="shrink-0 text-red-500" />;
   }
 }
 
-// Detect simple diff in Write/Edit tools (old_string/new_string)
-function renderDiff(input: unknown): React.ReactNode | null {
-  const inp = input as Record<string, unknown> | undefined;
-  if (!inp) return null;
-
-  const oldStr = (inp.old_string ?? inp.oldString ?? '') as string;
-  const newStr = (inp.new_string ?? inp.newString ?? '') as string;
-
-  if (!oldStr && !newStr) return null;
-
-  const oldLines = oldStr ? oldStr.split('\n') : [];
-  const newLines = newStr ? newStr.split('\n') : [];
-
-  return (
-    <div className="my-2 rounded-md border border-zinc-700/50 overflow-hidden text-xs font-mono">
-      {oldLines.length > 0 && oldLines.map((line, i) => (
-        <div key={`old-${i}`} className="flex bg-red-950/30 text-red-300">
-          <span className="select-none w-8 text-right pr-2 text-red-400/60 shrink-0">-</span>{/* lint-allow-raw-color */}
-          <span className="px-2 whitespace-pre-wrap break-all">{line}</span>
-        </div>
-      ))}
-      {newLines.length > 0 && newLines.map((line, i) => (
-        <div key={`new-${i}`} className="flex bg-green-950/30 text-green-300">
-          <span className="select-none w-8 text-right pr-2 text-green-400/60 shrink-0">+</span>{/* lint-allow-raw-color */}
-          <span className="px-2 whitespace-pre-wrap break-all">{line}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-export function ToolCallBlock({
-  name,
-  input,
-  result,
-  isError,
-  status = result !== undefined ? (isError ? 'error' : 'success') : 'running',
-  duration,
-}: ToolCallBlockProps) {
-  const [expanded, setExpanded] = useState(false);
-  const category = getToolCategory(name);
+export function ToolCallBlock({ toolName, input, status, result }: ToolCallBlockProps) {
+  const category = getToolCategory(toolName);
   const toolIcon = getToolIcon(category);
-  const summary = getToolSummary(name, input, category);
-  const filePath = getFilePath(input);
+  const summary = getToolSummary(toolName, input, category);
+  const [expanded, setExpanded] = useState(false);
 
-  const renderContent = () => {
-    switch (category) {
-      case 'read': {
-        return (
-          <div className="space-y-2">
-            {filePath && (
-              <div className="text-xs text-muted-foreground font-mono px-1">{filePath}</div>
-            )}
-            {result && (
-              <CodeBlock
-                code={result.slice(0, 5000)}
-                language={guessLanguageFromPath(filePath)}
-                showLineNumbers={true}
-              />
-            )}
-            {!result && status === 'running' && (
-              <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
-                <SpinnerGap size={12} className="animate-spin" />
-                Reading file...
-              </div>
-            )}
-          </div>
-        );
-      }
-
-      case 'write': {
-        const diff = renderDiff(input);
-        const inp = input as Record<string, unknown> | undefined;
-        const content = (inp?.content || inp?.new_source || inp?.new_string || '') as string;
-
-        return (
-          <div className="space-y-2">
-            {filePath && (
-              <div className="text-xs text-muted-foreground font-mono px-1">{filePath}</div>
-            )}
-            {diff}
-            {!diff && content && (
-              <CodeBlock
-                code={content.slice(0, 5000)}
-                language={guessLanguageFromPath(filePath)}
-                showLineNumbers={true}
-              />
-            )}
-            {result && (
-              <div className="text-xs text-muted-foreground px-1 mt-1">{result.slice(0, 500)}</div>
-            )}
-          </div>
-        );
-      }
-
-      case 'bash': {
-        const inp = input as Record<string, unknown> | undefined;
-        const command = (inp?.command || inp?.cmd || '') as string;
-        return (
-          <div className="space-y-2">
-            {command && (
-              <div className="rounded-md bg-black p-3 font-mono text-xs text-zinc-100 overflow-x-auto">
-                <span className="text-green-400 select-none">$ </span>{/* lint-allow-raw-color */}
-                <span className="whitespace-pre-wrap break-all">{command}</span>
-              </div>
-            )}
-            {result && (
-              <div className="rounded-md bg-zinc-950 p-3 font-mono text-xs text-zinc-300 max-h-60 overflow-auto whitespace-pre-wrap break-all">
-                {result.slice(0, 5000)}
-              </div>
-            )}
-            {!result && status === 'running' && (
-              <div className="flex items-center gap-2 py-2 text-xs text-muted-foreground">
-                <SpinnerGap size={12} className="animate-spin" />
-                Executing...
-              </div>
-            )}
-          </div>
-        );
-      }
-
-      case 'search': {
-        const inp = input as Record<string, unknown> | undefined;
-        const pattern = (inp?.pattern || inp?.query || inp?.glob || '') as string;
-        return (
-          <div className="space-y-2">
-            {pattern && (
-              <div className="text-xs font-mono text-muted-foreground px-1">
-                Pattern: <span className="text-foreground">{pattern}</span>
-              </div>
-            )}
-            {result && (
-              <div className="rounded-md bg-muted/50 p-2 font-mono text-xs max-h-60 overflow-auto">
-                {result.split('\n').slice(0, 50).map((line, i) => (
-                  <div key={i} className="py-0.5 text-muted-foreground hover:text-foreground transition-colors">
-                    {line}
-                  </div>
-                ))}
-                {result.split('\n').length > 50 && (
-                  <div className="pt-1 text-zinc-500">... and {result.split('\n').length - 50} more lines</div>
-                )}
-              </div>
-            )}
-          </div>
-        );
-      }
-
-      default: {
-        return (
-          <div className="space-y-2">
-            <div>
-              <div className="text-xs font-medium text-muted-foreground mb-1">Input</div>
-              <pre className="overflow-x-auto whitespace-pre-wrap text-xs font-mono text-muted-foreground bg-muted/50 rounded p-2">
-                {JSON.stringify(input, null, 2)}
-              </pre>
-            </div>
-            {result && (
-              <div>
-                <div className="text-xs font-medium text-muted-foreground mb-1">Output</div>
-                <pre className="overflow-x-auto whitespace-pre-wrap text-xs font-mono text-muted-foreground bg-muted/50 rounded p-2 max-h-60 overflow-auto">
-                  {result.slice(0, 3000)}
-                </pre>
-              </div>
-            )}
-          </div>
-        );
-      }
-    }
-  };
-
-  const statusBorderColor = {
-    running: 'border-primary/70',
-    success: 'border-status-success-border',
-    error: 'border-status-error-border',
-  }[status];
-
-  const statusBgColor = {
-    running: 'bg-primary/[0.03] dark:bg-primary/[0.05]',
-    success: 'bg-transparent',
-    error: 'bg-status-error-muted',
-  }[status];
+  const label = category === 'bash' ? '' : toolName;
 
   return (
-    <div className={cn("my-0.5 border-l-2 rounded-r-md overflow-hidden transition-colors duration-300", statusBorderColor, statusBgColor)}>
+    <div className="w-full">
       <Button
         variant="ghost"
         onClick={() => setExpanded(!expanded)}
         className={cn(
-          "flex w-full items-center gap-2 px-3 py-1 text-left text-sm hover:bg-muted/30 h-auto rounded-none justify-start",
-          expanded && "border-b border-border/30"
+          "flex w-full items-center gap-2 px-2 py-1 min-h-[28px] text-xs hover:bg-muted/30 rounded-sm transition-colors justify-start",
+          status === 'error' && "bg-destructive/5"
         )}
       >
-        {expanded ? (
-          <CaretDown size={12} className="shrink-0 text-muted-foreground" />
-        ) : (
-          <CaretRight size={12} className="shrink-0 text-muted-foreground" />
-        )}
-        {createElement(toolIcon, { size: 14, className: cn(
-          "shrink-0",
-          category === 'read' && "text-primary",
-          category === 'write' && "text-status-warning-foreground",
-          category === 'bash' && "text-status-success-foreground",
-          category === 'search' && "text-primary",
-          category === 'other' && "text-muted-foreground",
-        ) })}
-        <span className="font-mono text-xs truncate flex-1 text-foreground/80">{summary}</span>
-        <div className="flex items-center gap-2 shrink-0 ml-2">
-          {duration !== undefined && (
-            <span className="text-xs text-muted-foreground">{formatDuration(duration)}</span>
+        <CaretRight
+          size={12}
+          className={cn(
+            "shrink-0 text-muted-foreground/60 transition-transform duration-200",
+            expanded && "rotate-90"
           )}
-          <StatusIndicator status={status} />
-        </div>
+        />
+        {createElement(toolIcon, { size: 14, className: "shrink-0 text-muted-foreground" })}
+        {label && (
+          <span className="font-medium text-muted-foreground shrink-0">{label}</span>
+        )}
+        <span className="font-mono text-muted-foreground/60 truncate flex-1">
+          {summary}
+        </span>
+        <StatusDot status={status} />
       </Button>
-      <div className={cn(
-        "grid transition-[grid-template-rows] duration-200 ease-in-out",
-        expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-      )}>
-        <div className="overflow-hidden">
-          <div className="px-3 py-2">
-            {renderContent()}
-          </div>
-        </div>
-      </div>
+
+      <AnimatePresence initial={false}>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0 }}
+            animate={{ height: 'auto' }}
+            exit={{ height: 0 }}
+            transition={{ duration: 0.15, ease: 'easeOut' }}
+            style={{ overflow: 'hidden', transformOrigin: 'top' }}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.12, ease: 'easeOut' }}
+            >
+              <div className={cn(
+                "ml-1.5 mt-0.5 border-l-2 pl-2 py-1",
+                status === 'error' ? "border-destructive/50" : "border-border/50"
+              )}>
+                <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
+                {result && (
+                  <div className="mt-1 pt-1 border-t border-border/30">
+                    <div className="text-xs text-muted-foreground/60 mb-0.5">Result</div>
+                    <CodeBlock
+                      code={result.length > 5000 ? result.slice(0, 5000) + '\n...(truncated)' : result}
+                      language="json"
+                    />
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
-}
-
-function guessLanguageFromPath(path: string): string {
-  if (!path) return 'text';
-  const ext = path.split('.').pop()?.toLowerCase() || '';
-  const map: Record<string, string> = {
-    ts: 'typescript', tsx: 'tsx', js: 'javascript', jsx: 'jsx',
-    py: 'python', rb: 'ruby', go: 'go', rs: 'rust',
-    java: 'java', kt: 'kotlin', swift: 'swift',
-    css: 'css', scss: 'scss', html: 'html',
-    json: 'json', yaml: 'yaml', yml: 'yaml',
-    md: 'markdown', sql: 'sql', sh: 'bash',
-    toml: 'toml', xml: 'xml', c: 'c', cpp: 'cpp', h: 'c',
-  };
-  return map[ext] || 'text';
-}
-
-function formatDuration(ms: number): string {
-  if (ms < 1000) return `${ms}ms`;
-  return `${(ms / 1000).toFixed(1)}s`;
 }

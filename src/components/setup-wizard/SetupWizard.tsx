@@ -112,10 +112,6 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
     setInstallingName(null);
   };
 
-  const incompatibleNode = statuses.find(
-    s => s.name === 'node' && !s.installed && s.version && parseInt(s.version.split('.')[0], 10) < 20
-  );
-
   return (
     <div className="flex flex-col gap-4 p-6 max-w-2xl mx-auto w-full">
       <div className="text-center">
@@ -150,13 +146,7 @@ export function SetupWizard({ onComplete }: SetupWizardProps) {
 
           <InstallProgress logs={logs} />
 
-          {incompatibleNode && !installing && (
-            <div className="bg-status-error-muted text-status-error-foreground rounded-lg p-3 text-sm font-medium text-center">
-              {t('setup.wizard.nodeTooOld', { version: incompatibleNode.version || 'unknown' })}
-            </div>
-          )}
-
-          {hasMissing && !installing && !incompatibleNode && (
+          {hasMissing && !installing && (
             <Button onClick={handleInstall} className="flex-1">
               {t('setup.wizard.installMissing')}
             </Button>

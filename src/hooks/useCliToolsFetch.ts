@@ -19,7 +19,7 @@ export function useCliToolsFetch(opts: {
   locale: string;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   cliSearchRef: React.RefObject<HTMLInputElement | null>;
-  setCliBadge: (badge: { id: string; name: string } | null) => void;
+  setCliBadge: (badge: { id: string; name: string; type: 'cli' | 'skill' } | null) => void;
   setInputValue: (value: string) => void;
 }): UseCliToolsFetchReturn {
   const {
@@ -27,12 +27,9 @@ export function useCliToolsFetch(opts: {
     closePopover,
     setPopoverMode,
     setSelectedIndex,
-    inputValue,
-    locale,
     textareaRef,
     cliSearchRef,
     setCliBadge,
-    setInputValue,
   } = opts;
 
   const [cliTools, setCliTools] = useState<CliToolItem[]>([]);
@@ -115,26 +112,9 @@ export function useCliToolsFetch(opts: {
   const handleCliSelect = useCallback((tool: CliToolItem) => {
     closePopover();
     setCliFilter('');
-
-    if (!inputValue.trim()) {
-      // Empty input: prefill with prompt template
-      const prefix = locale === 'zh'
-        ? `我想用 ${tool.name} 工具完成：`
-        : `I want to use ${tool.name} to: `;
-      setInputValue(prefix);
-      setTimeout(() => {
-        const ta = textareaRef.current;
-        if (ta) {
-          ta.focus();
-          ta.selectionStart = ta.selectionEnd = prefix.length;
-        }
-      }, 0);
-    } else {
-      // Non-empty input: set CLI badge
-      setCliBadge({ id: tool.id, name: tool.name });
-      setTimeout(() => textareaRef.current?.focus(), 0);
-    }
-  }, [inputValue, locale, closePopover, textareaRef, setCliBadge, setInputValue]);
+    setCliBadge({ id: tool.id, name: tool.name, type: 'cli' });
+    setTimeout(() => textareaRef.current?.focus(), 0);
+  }, [closePopover, textareaRef, setCliBadge]);
 
   const handleOpenCliPopover = useCallback(async () => {
     if (popoverMode === 'cli') {

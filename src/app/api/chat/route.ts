@@ -1,10 +1,10 @@
 import { NextRequest } from 'next/server';
-import { streamClaude } from '@/lib/claude-client';
+import { streamChat } from '@/lib/agent-client';
 import { addMessage, getMessages, getSession, updateSessionTitle, updateSdkSessionId, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, acquireSessionLock, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus, syncSdkTasks } from '@/lib/db';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { notifySessionStart, notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
-import { extractCompletion } from '@/lib/onboarding-completion';
-import type { SendMessageRequest, SSEEvent, TokenUsage, MessageContentBlock, FileAttachment, ClaudeStreamOptions } from '@/types';
+import { getSdkResultErrorMessage } from '@/lib/error-classifier';
+import type { SendMessageRequest, SSEEvent, TokenUsage, MessageContentBlock, FileAttachment, AgentStreamOptions } from '@/types';
 import { normalizeAttachmentFilename } from '@/lib/file-utils';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -67,11 +67,13 @@ export async function POST(request: NextRequest) {
   let activeLockId: string | undefined;
 
   try {
-    const body: SendMessageRequest & { files?: FileAttachment[]; toolTimeout?: number; provider_id?: string; systemPromptAppend?: string; autoTrigger?: boolean; thinking?: unknown; effort?: string; enableFileCheckpointing?: boolean; displayOverride?: string; context_1m?: boolean } = await request.json();
-    const { session_id, content, model, files, toolTimeout, provider_id, systemPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride, context_1m } = body;
+    const body: SendMessageRequest & { files?: FileAttachment[]; toolTimeout?: number; provider_id?: string; systemPromptAppend?: string; autoTrigger?: boolean; thinking?: unknown; effort?: string; enableFileCheckpointing?: boolean; displayOverride?: string } = await request.json();
+    const { session_id, content, model, files, toolTimeout, provider_id, systemPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
 
     console.log('[chat API] content length:', content.length, 'first 200 chars:', content.slice(0, 200));
     console.log('[chat API] systemPromptAppend:', systemPromptAppend ? `${systemPromptAppend.length} chars` : 'none');
+    console.log('[chat API] thinking:', thinking);
+    console.log('[chat API] effort:', effort);
 
     if (!session_id || !content) {
       return new Response(JSON.stringify({ error: 'session_id and content are required' }), {
@@ -107,7 +109,7 @@ export async function POST(request: NextRequest) {
       sessionTitle: session.title !== 'New Chat' ? session.title : content.slice(0, 50),
       workingDirectory: session.working_directory,
     };
-    notifySessionStart(telegramNotifyOpts).catch(() => {});
+    notifySessionStart(telegramNotifyOpts).catch(() => { });
 
     // Save user message — persist file metadata so attachments survive page reload
     // Skip saving for autoTrigger messages (invisible system triggers for assistant hooks)
@@ -153,11 +155,26 @@ export async function POST(request: NextRequest) {
 
     // Resolve provider via unified resolver (same logic for chat, bridge, onboarding, etc.)
     const effectiveProviderId = provider_id || session.provider_id || '';
+    console.log('[chat API] Resolving provider:', {
+      effectiveProviderId,
+      sessionProviderId: session.provider_id,
+      requestedModel: model,
+      sessionModel: session.model,
+    });
     const resolved = resolveProviderUnified({
       providerId: effectiveProviderId || undefined,
       sessionProviderId: session.provider_id || undefined,
       model: model || undefined,
       sessionModel: session.model || undefined,
+    });
+    console.log('[chat API] Resolved:', {
+      hasProvider: !!resolved.provider,
+      providerId: resolved.provider?.id,
+      providerName: resolved.provider?.name,
+      protocol: resolved.protocol,
+      apiType: (resolved as { apiType?: string }).apiType,
+      model: resolved.model,
+      hasCredentials: resolved.hasCredentials,
     });
     const resolvedProvider = resolved.provider;
 
@@ -165,9 +182,11 @@ export async function POST(request: NextRequest) {
     if (providerName !== (session.provider_name || '')) {
       updateSessionProvider(session_id, providerName);
     }
-    const persistProviderId = effectiveProviderId || provider_id || '';
-    if (persistProviderId !== (session.provider_id || '')) {
-      updateSessionProviderId(session_id, persistProviderId);
+    // Persist the ACTUALLY resolved provider ID to the session.
+    // This auto-heals sessions that were pointing to deleted providers.
+    const actualProviderId = resolvedProvider?.id || '';
+    if (actualProviderId && actualProviderId !== (session.provider_id || '')) {
+      updateSessionProviderId(session_id, actualProviderId);
     }
 
     // Desktop main chat always uses 'code' mode with acceptEdits permissions.
@@ -187,126 +206,20 @@ export async function POST(request: NextRequest) {
     // reference the on-disk copies instead of writing them again.
     const fileAttachments: FileAttachment[] | undefined = files && files.length > 0
       ? files.map((f, i) => {
-          const meta = fileMeta?.find((m: { id: string }) => m.id === f.id);
-          return {
-            id: f.id || `file-${Date.now()}-${i}`,
-            name: normalizeAttachmentFilename(f.name, f.type),
-            type: f.type,
-            size: f.size,
-            data: (meta?.filePath && !f.type.startsWith('image/')) ? '' : f.data, // Keep base64 for images (needed for vision); clear for non-images (read from disk)
-            filePath: meta?.filePath,
-          };
-        })
+        const meta = fileMeta?.find((m: { id: string }) => m.id === f.id);
+        return {
+          id: f.id || `file-${Date.now()}-${i}`,
+          name: normalizeAttachmentFilename(f.name, f.type),
+          type: f.type,
+          size: f.size,
+          data: (meta?.filePath && !f.type.startsWith('image/')) ? '' : f.data, // Keep base64 for images (needed for vision); clear for non-images (read from disk)
+          filePath: meta?.filePath,
+        };
+      })
       : undefined;
 
     // Load assistant workspace prompt if configured
-    let workspacePrompt = '';
-    let assistantProjectInstructions = '';
-    try {
-      const workspacePath = getSetting('assistant_workspace_path');
-      if (workspacePath) {
-        const { loadWorkspaceFiles, assembleWorkspacePrompt, loadState, needsDailyCheckIn } = await import('@/lib/assistant-workspace');
-
-        // Only inject workspace files for assistant project sessions
-        const sessionWd = session.working_directory || '';
-        const isAssistantProject = sessionWd === workspacePath;
-
-        if (isAssistantProject) {
-          // Incremental reindex BEFORE search so current turn sees latest content
-          try {
-            const { indexWorkspace } = await import('@/lib/workspace-indexer');
-            indexWorkspace(workspacePath);
-          } catch {
-            // indexer not available, skip
-          }
-
-          const files = loadWorkspaceFiles(workspacePath);
-
-          // Retrieval: search workspace index for relevant context
-          let retrievalResults: import('@/types').SearchResult[] | undefined;
-          try {
-            const { searchWorkspace, updateHotset } = await import('@/lib/workspace-retrieval');
-            if (content.length > 10) {
-              retrievalResults = searchWorkspace(workspacePath, content, { limit: 5 });
-              if (retrievalResults.length > 0) {
-                updateHotset(workspacePath, retrievalResults.map(r => r.path));
-              }
-            }
-          } catch {
-            // retrieval module not available, skip
-          }
-
-          workspacePrompt = assembleWorkspacePrompt(files, retrievalResults);
-
-          const state = loadState(workspacePath);
-
-          if (!state.onboardingComplete) {
-            // First-time onboarding: instruct AI to ask onboarding questions
-            assistantProjectInstructions = `<assistant-project-task type="onboarding">
-You are now in the assistant workspace onboarding session. Your task is to interview the user to build their profile.
-
-Ask the following 13 questions ONE AT A TIME. Wait for the user's answer before asking the next question. Be conversational and friendly.
-
-1. How should I address you?
-2. What name should I use for myself?
-3. Do you prefer "concise and direct" or "detailed explanations"?
-4. Do you prefer "minimal interruptions" or "proactive suggestions"?
-5. What are your three hard boundaries?
-6. What are your three most important current goals?
-7. Do you prefer output as "lists", "reports", or "conversation summaries"?
-8. What information may be written to long-term memory?
-9. What information must never be written to long-term memory?
-10. What three things should I do first when entering a project?
-11. How do you organize your materials? (by project / time / topic / mixed)
-12. Where should new information go by default?
-13. How should completed tasks be archived?
-
-After the user answers the LAST question (Q13), you MUST immediately output the completion block below. Do NOT wait for the user to say anything else. Do NOT ask for confirmation. Just output the block right after your response to Q13.
-
-CRITICAL FORMATTING RULES for the completion block:
-- Each value must be a single line (replace any newlines with spaces)
-- Escape all double quotes inside values with backslash: \\"
-- Do NOT use single quotes for JSON keys or values
-- Do NOT add trailing commas
-- The JSON must be on a SINGLE line
-
-\`\`\`onboarding-complete
-{"q1":"answer1","q2":"answer2","q3":"answer3","q4":"answer4","q5":"answer5","q6":"answer6","q7":"answer7","q8":"answer8","q9":"answer9","q10":"answer10","q11":"answer11","q12":"answer12","q13":"answer13"}
-\`\`\`
-
-After outputting the completion block, tell the user that the setup is complete and the system is now initializing their workspace. Keep this message brief and friendly.
-
-Do NOT try to write files yourself. The system will automatically generate soul.md, user.md, claude.md, memory.md, config.json, and taxonomy.json from your collected answers.
-
-Start by greeting the user and asking the first question.
-</assistant-project-task>`;
-          } else if (needsDailyCheckIn(state)) {
-            // Daily check-in: instruct AI to ask 3 quick questions
-            assistantProjectInstructions = `<assistant-project-task type="daily-checkin">
-You are now in the assistant workspace daily check-in session. Ask the user these 3 questions ONE AT A TIME:
-
-1. What did you work on or accomplish today?
-2. Any changes to your current priorities or goals?
-3. Anything you'd like me to remember going forward?
-
-After collecting all 3 answers, output a summary in exactly this format:
-
-\`\`\`checkin-complete
-{"q1":"answer1","q2":"answer2","q3":"answer3"}
-\`\`\`
-
-Do NOT try to write files yourself. The system will automatically write a daily memory entry and update user.md from your collected answers.
-
-Start by greeting the user and asking the first question.
-</assistant-project-task>`;
-          }
-
-        }
-      }
-    } catch (e) {
-      console.warn('[chat API] Failed to load assistant workspace:', e);
-    }
-
+    const workspacePrompt = '';
     // Append per-request system prompt (e.g. skill injection for image generation)
     let finalSystemPrompt = systemPromptOverride || session.system_prompt || undefined;
     if (systemPromptAppend) {
@@ -318,11 +231,6 @@ Start by greeting the user and asking the first question.
       finalSystemPrompt = workspacePrompt + '\n\n' + (finalSystemPrompt || '');
     }
 
-    // Assistant project instructions go after workspace prompt
-    if (assistantProjectInstructions) {
-      finalSystemPrompt = (finalSystemPrompt || '') + '\n\n' + assistantProjectInstructions;
-    }
-
     // Inject available CLI tools context (best-effort, non-blocking)
     try {
       const { buildCliToolsContext } = await import('@/lib/cli-tools-context');
@@ -332,18 +240,6 @@ Start by greeting the user and asking the first question.
       }
     } catch {
       // CLI tools context injection failed — don't block chat
-    }
-
-    // Inject widget (generative UI) system prompt — gated by user setting (default: enabled)
-    const generativeUISetting = getSetting('generative_ui_enabled');
-    const generativeUIEnabled = generativeUISetting !== 'false';
-    if (generativeUIEnabled) {
-      try {
-        const { WIDGET_SYSTEM_PROMPT } = await import('@/lib/widget-guidelines');
-        finalSystemPrompt = (finalSystemPrompt || '') + '\n\n' + WIDGET_SYSTEM_PROMPT;
-      } catch {
-        // Widget prompt injection failed — don't block chat
-      }
     }
 
     // Load recent conversation history from DB as fallback context.
@@ -363,22 +259,21 @@ Start by greeting the user and asking the first question.
     // Stream Claude response, using SDK session ID for resume if available
     console.log('[chat API] streamClaude params:', {
       promptLength: content.length,
-      promptFirst200: content.slice(0, 200),
+      promptFirstFull: content,
       sdkSessionId: session.sdk_session_id || 'none',
       systemPromptLength: finalSystemPrompt?.length || 0,
-      systemPromptFirst200: finalSystemPrompt?.slice(0, 200) || 'none',
+      systemPromptFull: finalSystemPrompt, // Print full system prompt
     });
-    const stream = streamClaude({
+    const stream = streamChat({
       prompt: content,
       sessionId: session_id,
       sdkSessionId: session.sdk_session_id || undefined,
-      model: resolved.upstreamModel || resolved.model || effectiveModel,
+      model: resolved.model || effectiveModel,
       systemPrompt: finalSystemPrompt,
       workingDirectory: session.sdk_cwd || session.working_directory || undefined,
       abortController,
       permissionMode,
       files: fileAttachments,
-      imageAgentMode: !!systemPromptAppend,
       toolTimeoutSeconds: toolTimeout || 300,
       provider: resolvedProvider,
       providerId: effectiveProviderId || undefined,
@@ -386,10 +281,8 @@ Start by greeting the user and asking the first question.
       mcpServers,
       conversationHistory: historyMsgs,
       bypassPermissions: session.permission_profile === 'full_access',
-      thinking: thinking as ClaudeStreamOptions['thinking'],
-      effort: effort as ClaudeStreamOptions['effort'],
-      context1m: context_1m,
-      generativeUI: generativeUIEnabled,
+      thinking: thinking as AgentStreamOptions['thinking'],
+      effort: effort as AgentStreamOptions['effort'],
       enableFileCheckpointing: enableFileCheckpointing ?? true,
       autoTrigger: !!autoTrigger,
       currentUserMessageId: userMessageId,
@@ -443,6 +336,7 @@ async function collectStreamResponse(
   telegramOpts: { sessionId?: string; sessionTitle?: string; workingDirectory?: string },
   onComplete?: () => void,
 ) {
+  console.log('[collectStreamResponse] sessionId:', sessionId);
   const reader = stream.getReader();
   const contentBlocks: MessageContentBlock[] = [];
   let currentText = '';
@@ -451,6 +345,8 @@ async function collectStreamResponse(
   let errorMessage = '';
   // Dedup layer: skip duplicate tool_result events by tool_use_id
   const seenToolResultIds = new Set<string>();
+  // Track reasoning block timing for duration
+  let reasoningStartTime: number | null = null;
 
   try {
     while (true) {
@@ -465,8 +361,39 @@ async function collectStreamResponse(
             if (event.type === 'permission_request' || event.type === 'tool_output') {
               // Skip permission_request and tool_output events - not saved as message content
             } else if (event.type === 'text') {
+              // Close reasoning block and record duration if needed
+              if (reasoningStartTime !== null) {
+                const lastBlock = contentBlocks[contentBlocks.length - 1];
+                if (lastBlock?.type === 'reasoning') {
+                  (lastBlock as { type: 'reasoning'; reasoning: string; duration?: number }).duration =
+                    Math.ceil((Date.now() - reasoningStartTime) / 1000);
+                }
+                reasoningStartTime = null;
+              }
               currentText += event.data;
+            } else if (event.type === 'reasoning') {
+              // Flush any accumulated text before reasoning block
+              if (currentText.trim()) {
+                contentBlocks.push({ type: 'text', text: currentText });
+                currentText = '';
+              }
+              const lastBlock = contentBlocks[contentBlocks.length - 1];
+              if (lastBlock?.type === 'reasoning') {
+                (lastBlock as { type: 'reasoning'; reasoning: string }).reasoning += event.data;
+              } else {
+                reasoningStartTime = Date.now();
+                contentBlocks.push({ type: 'reasoning', reasoning: event.data });
+              }
             } else if (event.type === 'tool_use') {
+              // Close reasoning block and record duration before tool_use
+              if (reasoningStartTime !== null) {
+                const lastBlock = contentBlocks[contentBlocks.length - 1];
+                if (lastBlock?.type === 'reasoning') {
+                  (lastBlock as { type: 'reasoning'; reasoning: string; duration?: number }).duration =
+                    Math.ceil((Date.now() - reasoningStartTime) / 1000);
+                }
+                reasoningStartTime = null;
+              }
               // Flush any accumulated text before the tool use block
               if (currentText.trim()) {
                 contentBlocks.push({ type: 'text', text: currentText });
@@ -540,10 +467,15 @@ async function collectStreamResponse(
                 if (resultData.usage) {
                   tokenUsage = resultData.usage;
                 }
-                if (resultData.is_error) {
+                if (resultData.is_error && resultData.subtype) {
                   hasError = true;
+                  errorMessage = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+                  if (currentText.trim()) {
+                    contentBlocks.push({ type: 'text', text: currentText });
+                    currentText = '';
+                  }
+                  contentBlocks.push({ type: 'text', text: `**Error:** ${errorMessage}` });
                 }
-                // Also capture session_id from result if we missed it from init
                 if (resultData.session_id) {
                   updateSdkSessionId(sessionId, resultData.session_id);
                 }
@@ -558,6 +490,16 @@ async function collectStreamResponse(
       }
     }
 
+    // Close reasoning block and record duration if still open
+    if (reasoningStartTime !== null) {
+      const lastBlock = contentBlocks[contentBlocks.length - 1];
+      if (lastBlock?.type === 'reasoning') {
+        (lastBlock as { type: 'reasoning'; reasoning: string; duration?: number }).duration =
+          Math.ceil((Date.now() - reasoningStartTime) / 1000);
+      }
+      reasoningStartTime = null;
+    }
+
     // Flush any remaining text
     if (currentText.trim()) {
       contentBlocks.push({ type: 'text', text: currentText });
@@ -567,17 +509,17 @@ async function collectStreamResponse(
       // If the message is text-only (no tool calls), store as plain text
       // for backward compatibility with existing message rendering.
       // If it contains tool calls, store as structured JSON.
-      const hasToolBlocks = contentBlocks.some(
-        (b) => b.type === 'tool_use' || b.type === 'tool_result'
+      const hasStructuredBlocks = contentBlocks.some(
+        (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning'
       );
 
-      const content = hasToolBlocks
+      const content = hasStructuredBlocks
         ? JSON.stringify(contentBlocks)
         : contentBlocks
-            .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
-            .map((b) => b.text)
-            .join('')
-            .trim();
+          .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
+          .map((b) => b.text)
+          .join('')
+          .trim();
 
       if (content) {
         addMessage(
@@ -602,39 +544,18 @@ async function collectStreamResponse(
       const content = hasToolBlocks
         ? JSON.stringify(contentBlocks)
         : contentBlocks
-            .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
-            .map((b) => b.text)
-            .join('')
-            .trim();
+          .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
+          .map((b) => b.text)
+          .join('')
+          .trim();
       if (content) {
         addMessage(sessionId, 'assistant', content);
       }
     }
   } finally {
-    // ── Server-side completion detection (reliable path) ──
-    // After persisting the assistant message, check for onboarding/checkin
-    // fences and process them directly on the server. This ensures completion
-    // is captured even if the frontend misses it (page refresh, parse failure, etc.).
-    try {
-      const fullText = contentBlocks
-        .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
-        .map((b) => b.text)
-        .join('');
-      const completion = extractCompletion(fullText);
-      if (completion) {
-        const workspacePath = getSetting('assistant_workspace_path');
-        const session = getSession(sessionId);
-        if (workspacePath && session && session.working_directory === workspacePath) {
-          await processCompletionServerSide(completion, workspacePath, sessionId);
-        }
-      }
-    } catch (e) {
-      console.error('[chat API] Server-side completion detection failed:', e);
-    }
-
     // Telegram notifications: completion or error (fire-and-forget)
     if (hasError) {
-      notifySessionError(errorMessage, telegramOpts).catch(() => {});
+      notifySessionError(errorMessage, telegramOpts).catch(() => { });
     } else {
       // Extract text summary for the completion notification
       const textSummary = contentBlocks
@@ -642,57 +563,8 @@ async function collectStreamResponse(
         .map((b) => b.text)
         .join('')
         .trim();
-      notifySessionComplete(textSummary || undefined, telegramOpts).catch(() => {});
+      notifySessionComplete(textSummary || undefined, telegramOpts).catch(() => { });
     }
     onComplete?.();
-  }
-}
-
-/**
- * Process a detected onboarding/checkin completion on the server side.
- * Calls the shared processor functions directly — no HTTP round-trip needed.
- *
- * Both processors are internally idempotent:
- * - processOnboarding checks state.onboardingComplete
- * - processCheckin checks state.lastCheckInDate === today
- */
-async function processCompletionServerSide(
-  completion: import('@/lib/onboarding-completion').ExtractedCompletion,
-  _workspacePath: string,
-  sessionId: string,
-): Promise<void> {
-  try {
-    if (completion.type === 'onboarding') {
-      const { processOnboarding } = await import('@/lib/onboarding-processor');
-      console.log('[chat API] Server-side onboarding completion detected');
-      await processOnboarding(completion.answers, sessionId);
-      console.log('[chat API] Server-side onboarding completion succeeded');
-    } else if (completion.type === 'checkin') {
-      const { processCheckin } = await import('@/lib/checkin-processor');
-      console.log('[chat API] Server-side checkin completion detected');
-      await processCheckin(completion.answers, sessionId);
-      console.log('[chat API] Server-side checkin completion succeeded');
-    }
-
-    // Clear hookTriggeredSessionId directly (no HTTP needed).
-    // CAS: only clear if we are still the owner — prevents wiping another
-    // tab's legitimate lock when completions arrive out of order.
-    try {
-      const { loadState, saveState } = await import('@/lib/assistant-workspace');
-      const { getSetting: getSettingDirect } = await import('@/lib/db');
-      const wsPath = getSettingDirect('assistant_workspace_path');
-      if (wsPath) {
-        const state = loadState(wsPath);
-        if (state.hookTriggeredSessionId === sessionId || !state.hookTriggeredSessionId) {
-          state.hookTriggeredSessionId = undefined;
-          state.hookTriggeredAt = undefined;
-          saveState(wsPath, state);
-        }
-      }
-    } catch {
-      // Best effort
-    }
-  } catch (e) {
-    console.error(`[chat API] Server-side ${completion.type} processing failed:`, e);
   }
 }

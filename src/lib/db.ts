@@ -4,24 +4,68 @@ import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import type { ChatSession, Message, SettingsMap, TaskItem, TaskStatus, ApiProvider, CreateProviderRequest, UpdateProviderRequest, MediaJob, MediaJobStatus, MediaJobItem, MediaJobItemStatus, MediaContextEvent, BatchConfig } from '@/types';
+
+/**
+ * Slugify a string for use in IDs.
+ */
+function slugify(text: string): string {
+  return text
+    .toString()
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, '-')     // Replace spaces with -
+    .replace(/[^\w-]+/g, '')  // Remove all non-word chars
+    .replace(/--+/g, '-');    // Replace multiple - with single -
+}
+
+/**
+ * Generate a readable provider ID.
+ */
+function generateProviderId(data: CreateProviderRequest): string {
+  // 1. Builtin providers use their preset_key directly
+  if (data.is_builtin && data.preset_key) {
+    return data.preset_key;
+  }
+
+  // 2. Custom providers from preset use preset_key + suffix
+  if (data.preset_key) {
+    const suffix = crypto.randomBytes(2).toString('hex');
+    return `${data.preset_key}-${suffix}`;
+  }
+
+  // 3. Raw custom providers use slugified name + suffix
+  const base = slugify(data.name || 'custom');
+  const suffix = crypto.randomBytes(2).toString('hex');
+  return `${base}-${suffix}`;
+}
+
 import type { ChannelType, ChannelBinding } from './bridge/types';
 import { getLocalDateString, localDayStartAsUTC } from './utils';
 import { VENDOR_PRESETS } from './provider-catalog';
 
-const dataDir = process.env.CLAUDE_GUI_DATA_DIR || path.join(os.homedir(), '.yione');
-const DB_PATH = path.join(dataDir, 'yione.db');
+function getDbPath(): string {
+  const dataDir = process.env.CLAUDE_GUI_DATA_DIR || path.join(os.homedir(), '.yione');
+  return path.join(dataDir, 'yione.db');
+}
 
 let db: Database.Database | null = null;
+let dbPath: string | null = null;
 
 export function getDb(): Database.Database {
+  const currentPath = getDbPath();
+  // If path changed or db not initialized, close existing and reopen
+  if (db && dbPath !== currentPath) {
+    closeDb();
+  }
   if (!db) {
-    const dir = path.dirname(DB_PATH);
+    dbPath = currentPath;
+    const dir = path.dirname(dbPath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
 
     // Migrate from old locations if the new DB doesn't exist yet
-    if (!fs.existsSync(DB_PATH)) {
+    if (!fs.existsSync(dbPath)) {
       const home = os.homedir();
       const oldPaths = [
         // Old Electron userData paths (app.getPath('userData'))
@@ -37,10 +81,10 @@ export function getDb(): Database.Database {
       for (const oldPath of oldPaths) {
         if (fs.existsSync(oldPath)) {
           try {
-            fs.copyFileSync(oldPath, DB_PATH);
+            fs.copyFileSync(oldPath, dbPath);
             // Also copy WAL/SHM if they exist
-            if (fs.existsSync(oldPath + '-wal')) fs.copyFileSync(oldPath + '-wal', DB_PATH + '-wal');
-            if (fs.existsSync(oldPath + '-shm')) fs.copyFileSync(oldPath + '-shm', DB_PATH + '-shm');
+            if (fs.existsSync(oldPath + '-wal')) fs.copyFileSync(oldPath + '-wal', dbPath + '-wal');
+            if (fs.existsSync(oldPath + '-shm')) fs.copyFileSync(oldPath + '-shm', dbPath + '-shm');
             console.log(`[db] Migrated database from ${oldPath}`);
             break;
           } catch (err) {
@@ -50,7 +94,7 @@ export function getDb(): Database.Database {
       }
     }
 
-    db = new Database(DB_PATH);
+    db = new Database(dbPath);
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
     initDb(db);
@@ -101,12 +145,14 @@ function initDb(db: Database.Database): void {
     CREATE TABLE IF NOT EXISTS api_providers (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
-      provider_type TEXT NOT NULL DEFAULT 'anthropic',
+      protocol TEXT NOT NULL DEFAULT '',
       base_url TEXT NOT NULL DEFAULT '',
       api_key TEXT NOT NULL DEFAULT '',
-      is_active INTEGER NOT NULL DEFAULT 0,
       sort_order INTEGER NOT NULL DEFAULT 0,
-      extra_env TEXT NOT NULL DEFAULT '{}',
+      headers_json TEXT NOT NULL DEFAULT '{}',
+      role_models_json TEXT NOT NULL DEFAULT '{}',
+      options_json TEXT NOT NULL DEFAULT '{}',
+      is_builtin INTEGER NOT NULL DEFAULT 0,
       notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -312,27 +358,24 @@ function syncBuiltinProvider(db: Database.Database): void {
 
   const existing = db.prepare('SELECT * FROM api_providers WHERE is_builtin = 1').get() as ApiProvider | undefined;
 
-  const canonicalRoleModels = JSON.stringify(preset.defaultRoleModels ?? {});
-  const canonicalEnvOverrides = JSON.stringify(preset.defaultEnvOverrides ?? {});
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
 
   if (!existing) {
     const id = crypto.randomBytes(16).toString('hex');
     db.prepare(
-      `INSERT INTO api_providers (id, name, provider_type, protocol, base_url, api_key, is_active, sort_order, extra_env, env_overrides_json, role_models_json, is_builtin, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO api_providers (id, name, protocol, base_url, api_key, preset_key, sort_order, headers_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       preset.name,
-      'anthropic',
       preset.protocol,
       preset.baseUrl,
       preset.lockedApiKey || '',
-      1,
+      preset.key,
       0,
       '{}',
-      canonicalEnvOverrides,
-      canonicalRoleModels,
+      '{}',
+      '{}',
       1,
       'Built-in free plan',
       now,
@@ -346,21 +389,19 @@ function syncBuiltinProvider(db: Database.Database): void {
     existing.protocol !== preset.protocol ||
     existing.base_url !== preset.baseUrl ||
     existing.api_key !== (preset.lockedApiKey || '') ||
-    existing.role_models_json !== canonicalRoleModels ||
-    existing.env_overrides_json !== canonicalEnvOverrides;
+    existing.preset_key !== preset.key;
 
   if (needsUpdate) {
     db.prepare(
       `UPDATE api_providers
-       SET name = ?, protocol = ?, base_url = ?, api_key = ?, role_models_json = ?, env_overrides_json = ?, updated_at = ?
+       SET name = ?, protocol = ?, base_url = ?, api_key = ?, preset_key = ?, updated_at = ?
        WHERE id = ?`
     ).run(
       preset.name,
       preset.protocol,
       preset.baseUrl,
       preset.lockedApiKey || '',
-      canonicalRoleModels,
-      canonicalEnvOverrides,
+      preset.key,
       now,
       existing.id,
     );
@@ -423,17 +464,6 @@ function migrateDb(db: Database.Database): void {
   }
   db.exec("CREATE INDEX IF NOT EXISTS idx_sessions_runtime_status ON chat_sessions(runtime_status)");
 
-  // Migrate is_active provider to default_provider_id setting
-  const defaultProviderSetting = db.prepare("SELECT value FROM settings WHERE key = 'default_provider_id'").get() as { value: string } | undefined;
-  if (!defaultProviderSetting) {
-    const activeProvider = db.prepare('SELECT id FROM api_providers WHERE is_active = 1 LIMIT 1').get() as { id: string } | undefined;
-    if (activeProvider) {
-      db.prepare(
-        "INSERT INTO settings (key, value) VALUES ('default_provider_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-      ).run(activeProvider.id);
-    }
-  }
-
   const msgColumns = db.prepare("PRAGMA table_info(messages)").all() as { name: string }[];
   const msgColNames = msgColumns.map(c => c.name);
 
@@ -491,18 +521,39 @@ function migrateDb(db: Database.Database): void {
     );
   `);
 
-  // Add new provider fields (protocol, headers, env_overrides, role_models)
+  // Add missing provider columns — covers all versions of the table schema.
+  // Each check is idempotent: ALTER TABLE is only run when the column is absent.
   {
     const providerCols = db.prepare("PRAGMA table_info(api_providers)").all() as { name: string }[];
     const provColNames = providerCols.map(c => c.name);
+    // Core columns that may be missing in very old databases
+    if (!provColNames.includes('provider_type')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN provider_type TEXT NOT NULL DEFAULT 'anthropic'");
+    }
+    if (!provColNames.includes('is_active')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN is_active INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!provColNames.includes('sort_order')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0");
+    }
+    if (!provColNames.includes('extra_env')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN extra_env TEXT NOT NULL DEFAULT '{}'");
+    }
+    if (!provColNames.includes('notes')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN notes TEXT NOT NULL DEFAULT ''");
+    }
+    if (!provColNames.includes('created_at')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN created_at TEXT NOT NULL DEFAULT (datetime('now'))");
+    }
+    if (!provColNames.includes('updated_at')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN updated_at TEXT NOT NULL DEFAULT (datetime('now'))");
+    }
+    // Newer columns added in subsequent migrations
     if (!provColNames.includes('protocol')) {
       db.exec("ALTER TABLE api_providers ADD COLUMN protocol TEXT NOT NULL DEFAULT ''");
     }
     if (!provColNames.includes('headers_json')) {
       db.exec("ALTER TABLE api_providers ADD COLUMN headers_json TEXT NOT NULL DEFAULT '{}'");
-    }
-    if (!provColNames.includes('env_overrides_json')) {
-      db.exec("ALTER TABLE api_providers ADD COLUMN env_overrides_json TEXT NOT NULL DEFAULT ''");
     }
     if (!provColNames.includes('role_models_json')) {
       db.exec("ALTER TABLE api_providers ADD COLUMN role_models_json TEXT NOT NULL DEFAULT '{}'");
@@ -521,7 +572,6 @@ function migrateDb(db: Database.Database): void {
       id TEXT PRIMARY KEY,
       provider_id TEXT NOT NULL,
       model_id TEXT NOT NULL,
-      upstream_model_id TEXT NOT NULL DEFAULT '',
       display_name TEXT NOT NULL DEFAULT '',
       capabilities_json TEXT NOT NULL DEFAULT '{}',
       variants_json TEXT NOT NULL DEFAULT '{}',
@@ -699,6 +749,15 @@ function migrateDb(db: Database.Database): void {
     WHERE status = 'pending'
   `);
 
+  // ── v8: Add preset_key column BEFORE using it in migrations below ──
+  {
+    const cols = db.prepare("PRAGMA table_info(api_providers)").all() as { name: string }[];
+    const colNames = cols.map(c => c.name);
+    if (!colNames.includes('preset_key')) {
+      db.exec("ALTER TABLE api_providers ADD COLUMN preset_key TEXT");
+    }
+  }
+
   // Migrate existing settings to a default provider if api_providers is empty
   const providerCount = db.prepare('SELECT COUNT(*) as count FROM api_providers').get() as { count: number };
   if (providerCount.count === 0) {
@@ -708,10 +767,10 @@ function migrateDb(db: Database.Database): void {
       const id = crypto.randomBytes(16).toString('hex');
       const now = new Date().toISOString().replace('T', ' ').split('.')[0];
       db.prepare(
-        'INSERT INTO api_providers (id, name, provider_type, base_url, api_key, is_active, sort_order, extra_env, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).run(id, 'Default', 'anthropic', baseUrlRow?.value || '', tokenRow?.value || '', 1, 0, '{}', 'Migrated from settings', now, now);
+        'INSERT INTO api_providers (id, name, protocol, base_url, api_key, preset_key, sort_order, headers_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(id, 'Default', 'anthropic', baseUrlRow?.value || '', tokenRow?.value || '', null, 0, '{}', '{}', '{}', 0, 'Migrated from settings', now, now);
     }
-    // Sync builtin provider from catalog into database
+// Sync builtin provider from catalog into database
     syncBuiltinProvider(db);
   }
 
@@ -837,6 +896,59 @@ function migrateDb(db: Database.Database): void {
       PRIMARY KEY(account_id, peer_user_id)
     );
   `);
+
+  // ── v7: Remove legacy provider columns ──
+  {
+    const cols = db.prepare("PRAGMA table_info(api_providers)").all() as { name: string }[];
+    const colNames = new Set(cols.map(c => c.name));
+
+    if (colNames.has('is_active')) {
+      if (colNames.has('extra_env')) {
+        db.prepare('ALTER TABLE api_providers DROP COLUMN extra_env').run();
+      }
+
+      if (colNames.has('provider_type')) {
+        db.prepare('ALTER TABLE api_providers DROP COLUMN provider_type').run();
+      }
+
+      db.prepare('ALTER TABLE api_providers DROP COLUMN is_active').run();
+    }
+
+    if (colNames.has('env_overrides_json')) {
+      db.prepare('ALTER TABLE api_providers DROP COLUMN env_overrides_json').run();
+    }
+  }
+
+  // ── v9: Humanize Provider IDs ──
+  {
+    const providers = db.prepare('SELECT id, name, preset_key, is_builtin FROM api_providers').all() as Array<{ id: string; name: string; preset_key: string | null; is_builtin: number }>;
+    for (const p of providers) {
+      // Only humanize if it looks like a 32-char hex UUID
+      const isUuid = /^[0-9a-f]{32}$/.test(p.id);
+      if (!isUuid) continue;
+
+      const newId = generateProviderId({
+        name: p.name,
+        preset_key: p.preset_key ?? undefined,
+        is_builtin: p.is_builtin
+      });
+
+      // Avoid collision if newId already exists (unlikely with suffix)
+      const exists = db.prepare('SELECT 1 FROM api_providers WHERE id = ?').get(newId);
+      if (exists && newId !== p.id) continue;
+
+      db.transaction(() => {
+        // Update main table
+        db.prepare('UPDATE api_providers SET id = ? WHERE id = ?').run(newId, p.id);
+        // Update referencing tables
+        db.prepare('UPDATE chat_sessions SET provider_id = ? WHERE provider_id = ?').run(newId, p.id);
+        db.prepare('UPDATE provider_models SET provider_id = ? WHERE provider_id = ?').run(newId, p.id);
+        // Update settings
+        db.prepare("UPDATE settings SET value = ? WHERE key = 'global_default_model_provider' AND value = ?").run(newId, p.id);
+        db.prepare("UPDATE settings SET value = ? WHERE key = 'default_provider_id' AND value = ?").run(newId, p.id);
+      })();
+    }
+  }
 }
 
 // ==========================================
@@ -1023,6 +1135,15 @@ export function updateMessageContent(messageId: string, content: string): number
   const db = getDb();
   const result = db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, messageId);
   return result.changes;
+}
+
+export function updateLatestAssistantMessage(sessionId: string, content: string): number {
+  const db = getDb();
+  const latest = db.prepare(
+    "SELECT id FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1"
+  ).get(sessionId) as { id: string } | undefined;
+  if (!latest) return 0;
+  return db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, latest.id).changes;
 }
 
 /**
@@ -1245,37 +1366,28 @@ export function getProvider(id: string): ApiProvider | undefined {
   return db.prepare('SELECT * FROM api_providers WHERE id = ?').get(id) as ApiProvider | undefined;
 }
 
-export function getActiveProvider(): ApiProvider | undefined {
-  const db = getDb();
-  return db.prepare('SELECT * FROM api_providers WHERE is_active = 1 LIMIT 1').get() as ApiProvider | undefined;
-}
-
 export function createProvider(data: CreateProviderRequest): ApiProvider {
   const db = getDb();
-  const id = crypto.randomBytes(16).toString('hex');
+  const id = generateProviderId(data);
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
 
-  // Get max sort_order to append at end
   const maxRow = db.prepare('SELECT MAX(sort_order) as max_order FROM api_providers').get() as { max_order: number | null };
-  const sortOrder = (maxRow.max_order ?? -1) + 1;
+  const sortOrder = data.sort_order ?? (maxRow.max_order ?? -1) + 1;
 
   db.prepare(
-    `INSERT INTO api_providers (id, name, provider_type, protocol, base_url, api_key, is_active, sort_order, extra_env, headers_json, env_overrides_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO api_providers (id, name, protocol, base_url, api_key, sort_order, headers_json, role_models_json, options_json, preset_key, is_builtin, notes, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     id,
-    data.name,
-    data.provider_type || 'anthropic',
+    data.name || '',
     data.protocol || '',
     data.base_url || '',
     data.api_key || '',
-    0,
     sortOrder,
-    data.extra_env || '{}',
     data.headers_json || '{}',
-    data.env_overrides_json || '',
     data.role_models_json || '{}',
     data.options_json || '{}',
+    data.preset_key || null,
     data.is_builtin || 0,
     data.notes || '',
     now,
@@ -1290,7 +1402,6 @@ export function updateProvider(id: string, data: UpdateProviderRequest): ApiProv
   const existing = getProvider(id);
   if (!existing) return undefined;
 
-  // Lock API key and base_url for built-in providers
   if (existing.is_builtin) {
     delete data.api_key;
     delete data.base_url;
@@ -1298,23 +1409,20 @@ export function updateProvider(id: string, data: UpdateProviderRequest): ApiProv
 
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
   const name = data.name ?? existing.name;
-  const providerType = data.provider_type ?? existing.provider_type;
   const protocol = data.protocol ?? existing.protocol;
   const baseUrl = data.base_url ?? existing.base_url;
   const apiKey = data.api_key ?? existing.api_key;
-  const extraEnv = data.extra_env ?? existing.extra_env;
   const headersJson = data.headers_json ?? existing.headers_json;
-  const envOverridesJson = data.env_overrides_json ?? existing.env_overrides_json;
   const roleModelsJson = data.role_models_json ?? existing.role_models_json;
   const optionsJson = data.options_json ?? existing.options_json;
   const notes = data.notes ?? existing.notes;
   const sortOrder = data.sort_order ?? existing.sort_order;
 
   db.prepare(
-    `UPDATE api_providers SET name = ?, provider_type = ?, protocol = ?, base_url = ?, api_key = ?,
-     extra_env = ?, headers_json = ?, env_overrides_json = ?, role_models_json = ?, options_json = ?,
+    `UPDATE api_providers SET name = ?, protocol = ?, base_url = ?, api_key = ?,
+     headers_json = ?, role_models_json = ?, options_json = ?,
      notes = ?, sort_order = ?, updated_at = ? WHERE id = ?`
-  ).run(name, providerType, protocol, baseUrl, apiKey, extraEnv, headersJson, envOverridesJson, roleModelsJson, optionsJson, notes, sortOrder, now, id);
+  ).run(name, protocol, baseUrl, apiKey, headersJson, roleModelsJson, optionsJson, notes, sortOrder, now, id);
 
   return getProvider(id);
 }
@@ -1380,7 +1488,6 @@ export function getModelsForProvider(providerId: string): import('@/types').Prov
 export function upsertProviderModel(data: {
   provider_id: string;
   model_id: string;
-  upstream_model_id?: string;
   display_name?: string;
   capabilities_json?: string;
   variants_json?: string;
@@ -1391,10 +1498,9 @@ export function upsertProviderModel(data: {
   const id = crypto.randomBytes(16).toString('hex');
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
   db.prepare(
-    `INSERT INTO provider_models (id, provider_id, model_id, upstream_model_id, display_name, capabilities_json, variants_json, sort_order, enabled, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO provider_models (id, provider_id, model_id, display_name, capabilities_json, variants_json, sort_order, enabled, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(provider_id, model_id) DO UPDATE SET
-       upstream_model_id = excluded.upstream_model_id,
        display_name = excluded.display_name,
        capabilities_json = excluded.capabilities_json,
        variants_json = excluded.variants_json,
@@ -1404,7 +1510,6 @@ export function upsertProviderModel(data: {
     id,
     data.provider_id,
     data.model_id,
-    data.upstream_model_id || '',
     data.display_name || '',
     data.capabilities_json || '{}',
     data.variants_json || '{}',
@@ -1418,24 +1523,6 @@ export function deleteProviderModel(providerId: string, modelId: string): boolea
   const db = getDb();
   const result = db.prepare('DELETE FROM provider_models WHERE provider_id = ? AND model_id = ?').run(providerId, modelId);
   return result.changes > 0;
-}
-
-export function activateProvider(id: string): boolean {
-  const db = getDb();
-  const existing = getProvider(id);
-  if (!existing) return false;
-
-  const transaction = db.transaction(() => {
-    db.prepare('UPDATE api_providers SET is_active = 0').run();
-    db.prepare('UPDATE api_providers SET is_active = 1 WHERE id = ?').run(id);
-  });
-  transaction();
-  return true;
-}
-
-export function deactivateAllProviders(): void {
-  const db = getDb();
-  db.prepare('UPDATE api_providers SET is_active = 0').run();
 }
 
 // ==========================================
@@ -2511,6 +2598,7 @@ export function closeDb(): void {
       console.warn('[db] Error closing database:', err);
     }
     db = null;
+    dbPath = null;
   }
 }
 

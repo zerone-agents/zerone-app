@@ -1,7 +1,7 @@
 /**
  * Conversation Engine — processes inbound IM messages through Claude.
  *
- * Takes a ChannelBinding + inbound message, calls streamClaude(),
+ * Takes a ChannelBinding + inbound message, calls streamChat(),
  * consumes the SSE stream server-side, saves messages to DB,
  * and returns the response text for delivery.
  */
@@ -11,7 +11,7 @@ import path from 'path';
 import os from 'os';
 import type { ChannelBinding } from './types';
 import type { SSEEvent, TokenUsage, MessageContentBlock, FileAttachment, MCPServerConfig } from '@/types';
-import { streamClaude } from '../claude-client';
+import { streamChat } from '../agent-client';
 import {
   addMessage,
   getMessages,
@@ -21,11 +21,14 @@ import {
   setSessionRuntimeStatus,
   updateSdkSessionId,
   updateSessionModel,
+  updateSessionProvider,
+  updateSessionProviderId,
   syncSdkTasks,
   getSession,
   getSetting,
 } from '../db';
 import { resolveProvider as resolveProviderUnified } from '../provider-resolver';
+import { getSdkResultErrorMessage } from '../error-classifier';
 import crypto from 'crypto';
 
 /** Read MCP server configs from ~/.claude.json and ~/.claude/settings.json */
@@ -206,8 +209,18 @@ export async function processMessage(
     });
     const resolvedProvider = resolved.provider;
 
+    // Persist actually resolved provider info to session
+    const providerName = resolvedProvider?.name || '';
+    if (providerName && providerName !== (session?.provider_name || '')) {
+      updateSessionProvider(sessionId, providerName);
+    }
+    const actualProviderId = resolvedProvider?.id || '';
+    if (actualProviderId && actualProviderId !== (session?.provider_id || '')) {
+      updateSessionProviderId(sessionId, actualProviderId);
+    }
+
     // Use upstream model from unified resolver (same chain as chat route)
-    const effectiveModel = resolved.upstreamModel || resolved.model || binding.model || session?.model || getSetting('default_model') || undefined;
+    const effectiveModel = resolved.model || binding.model || session?.model || getSetting('default_model') || undefined;
 
     // Permission mode from binding mode
     let permissionMode: string;
@@ -257,7 +270,7 @@ export async function processMessage(
       console.log(`[conversation-engine] CWD changed from "${originalCwd}" to "${effectiveCwd}", clearing sdkSessionId`);
     }
 
-    const stream = streamClaude({
+    const stream = streamChat({
       prompt: text,
       sessionId,
       sdkSessionId: effectiveSdkSessionId,
@@ -442,7 +455,10 @@ async function consumeStream(
             try {
               const resultData = JSON.parse(event.data);
               if (resultData.usage) tokenUsage = resultData.usage;
-              if (resultData.is_error) hasError = true;
+              if (resultData.is_error && resultData.subtype) {
+                hasError = true;
+                errorMessage = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+              }
               if (resultData.session_id) {
                 capturedSdkSessionId = resultData.session_id;
                 updateSdkSessionId(sessionId, resultData.session_id);
@@ -463,16 +479,16 @@ async function consumeStream(
 
     // Save assistant message
     if (contentBlocks.length > 0) {
-      const hasToolBlocks = contentBlocks.some(
-        (b) => b.type === 'tool_use' || b.type === 'tool_result'
+      const hasStructuredBlocks = contentBlocks.some(
+        (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning'
       );
-      const content = hasToolBlocks
+      const content = hasStructuredBlocks
         ? JSON.stringify(contentBlocks)
         : contentBlocks
-            .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
-            .map((b) => b.text)
-            .join('\n\n')
-            .trim();
+          .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
+          .map((b) => b.text)
+          .join('\n\n')
+          .trim();
 
       if (content) {
         addMessage(sessionId, 'assistant', content, tokenUsage ? JSON.stringify(tokenUsage) : null);
@@ -500,16 +516,16 @@ async function consumeStream(
       contentBlocks.push({ type: 'text', text: currentText });
     }
     if (contentBlocks.length > 0) {
-      const hasToolBlocks = contentBlocks.some(
-        (b) => b.type === 'tool_use' || b.type === 'tool_result'
+      const hasStructuredBlocks = contentBlocks.some(
+        (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning'
       );
-      const content = hasToolBlocks
+      const content = hasStructuredBlocks
         ? JSON.stringify(contentBlocks)
         : contentBlocks
-            .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
-            .map((b) => b.text)
-            .join('\n\n')
-            .trim();
+          .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
+          .map((b) => b.text)
+          .join('\n\n')
+          .trim();
       if (content) {
         addMessage(sessionId, 'assistant', content);
       }

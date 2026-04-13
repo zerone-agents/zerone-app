@@ -8,14 +8,11 @@ import { MessageInput } from './MessageInput';
 import { ChatComposerActionBar } from './ChatComposerActionBar';
 import { ChatPermissionSelector } from './ChatPermissionSelector';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
-import { ImageGenToggle } from './ImageGenToggle';
 import { Button } from '@/components/ui/button';
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { PermissionPrompt } from './PermissionPrompt';
-import { BatchExecutionDashboard, BatchContextSync } from './batch-image-gen';
 import { setLastGeneratedImages, loadLastGenerated } from '@/lib/image-ref-store';
-import { useChatCommands } from '@/hooks/useChatCommands';
 import { useAssistantTrigger } from '@/hooks/useAssistantTrigger';
 import { useStreamSubscription } from '@/hooks/useStreamSubscription';
 import { useDraft } from '@/hooks/useDraft';
@@ -55,7 +52,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   const [currentProviderId, setCurrentProviderId] = useState(() => providerId || (typeof window !== 'undefined' ? localStorage.getItem('yione:last-provider-id') : null) || '');
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
   const [thinkingMode, setThinkingMode] = useState<string>('adaptive');
-  const [context1m, setContext1m] = useState(false);
 
   // Sync model/provider when session data loads
   useEffect(() => { if (modelName) setCurrentModel(modelName); }, [modelName]);
@@ -71,7 +67,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       .then(data => {
         if (!controller.signal.aborted) {
           setThinkingMode(data?.options?.thinking_mode || 'adaptive');
-          setContext1m(!!data?.options?.context_1m);
         }
       })
       .catch(() => {});
@@ -89,10 +84,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   // Derive rendering state from snapshot
   const isStreaming = streamSnapshot?.phase === 'active';
-  const streamingContent = streamSnapshot?.streamingContent ?? '';
-  const toolUses = streamSnapshot?.toolUses ?? [];
-  const toolResults = streamSnapshot?.toolResults ?? [];
-  const streamingToolOutput = streamSnapshot?.streamingToolOutput ?? '';
+  const streamingBlocks = streamSnapshot?.streamingBlocks ?? [];
   const statusText = streamSnapshot?.statusText;
   const pendingPermission = streamSnapshot?.pendingPermission ?? null;
   const permissionResolved = streamSnapshot?.permissionResolved ?? null;
@@ -151,9 +143,11 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   useEffect(() => { setHasMore(initialHasMore); }, [initialHasMore]);
 
-  const buildThinkingConfig = useCallback((): { type: string } | undefined => {
-    if (!thinkingMode || thinkingMode === 'adaptive') return { type: 'adaptive' };
-    if (thinkingMode === 'enabled') return { type: 'enabled' };
+  const buildThinkingConfig = useCallback((): { type: string; budgetTokens?: number } | undefined => {
+    // SDK only supports 'enabled' with budget_tokens, so convert adaptive/enabled
+    if (thinkingMode === 'enabled' || thinkingMode === 'adaptive') {
+      return { type: 'enabled', budgetTokens: 4000 };
+    }
     if (thinkingMode === 'disabled') return { type: 'disabled' };
     return undefined;
   }, [thinkingMode]);
@@ -324,7 +318,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     });
     window.dispatchEvent(new CustomEvent('session-updated'));
     sendMessageRef.current?.(rawContent, files);
-  }, [isStreaming, messages, sessionId, stopStream]);
+  }, [isStreaming, messages, sessionId]);
 
   const handlePermissionResponse = useCallback(
     async (decision: 'allow' | 'allow_session' | 'deny', updatedInput?: Record<string, unknown>, denyMessage?: string) => {
@@ -377,7 +371,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         pendingImageNotices: notices,
         effort: selectedEffort,
         thinking: buildThinkingConfig(),
-        context1m,
         displayOverride,
         onModeChanged: (sdkMode) => {
           const uiMode = sdkMode === 'plan' ? 'plan' : 'code';
@@ -392,7 +385,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         },
       });
     },
-    [sessionId, isStreaming, mode, currentModel, currentProviderId, selectedEffort, context1m, buildThinkingConfig, handleModeChange]
+    [sessionId, isStreaming, mode, currentModel, currentProviderId, selectedEffort, buildThinkingConfig, handleModeChange]
   );
 
   sendMessageRef.current = sendMessage;
@@ -423,7 +416,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     };
   }, []);
 
-  const handleCommand = useChatCommands({ sessionId, messages, setMessages, sendMessage });
 
   // Listen for image generation completion
   useEffect(() => {
@@ -471,11 +463,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       )}
       <MessageList
         messages={messages}
-        streamingContent={streamingContent}
+        streamingBlocks={streamingBlocks}
         isStreaming={isStreaming}
-        toolUses={toolUses}
-        toolResults={toolResults}
-        streamingToolOutput={streamingToolOutput}
         statusText={statusText}
         onForceStop={stopStreaming}
         hasMore={hasMore}
@@ -490,17 +479,16 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         pendingPermission={pendingPermission}
         permissionResolved={permissionResolved}
         onPermissionResponse={handlePermissionResponse}
-        toolUses={toolUses}
+        toolUses={streamingBlocks.filter(b => b.type === 'tool_use').map(b => ({
+          id: b.toolId!,
+          name: b.toolName!,
+          input: JSON.parse(b.content),
+        }))}
         permissionProfile={permissionProfile}
       />
-      {/* Batch image generation panels */}
-      <BatchExecutionDashboard />
-      <BatchContextSync />
-
       <MessageInput
         key={sessionId}
         onSend={sendMessage}
-        onCommand={handleCommand}
         onStop={stopStreaming}
         disabled={false}
         isStreaming={isStreaming}
@@ -520,7 +508,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onDraftSave={updateDraft}
       />
       <ChatComposerActionBar
-        left={<ImageGenToggle />}
+        left={null}
         center={
           <ChatPermissionSelector
             sessionId={sessionId}

@@ -51,29 +51,18 @@ const en = {
   'chatList.threads': 'Threads',
 
   // ── Message list ────────────────────────────────────────────
-  'messageList.claudeChat': 'Yi-One Chat',
+  'messageList.claudeChat': 'Agent Chat',
   'messageList.emptyDescription': 'Start a conversation with Yi-One. Ask questions, get help with code, or explore ideas.',
   'messageList.loadEarlier': 'Load earlier messages',
   'messageList.loading': 'Loading...',
 
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': 'Attach files',
-  'messageInput.helpDesc': 'Show available commands and tips',
-  'messageInput.clearDesc': 'Clear conversation history',
-  'messageInput.costDesc': 'Show token usage statistics',
-  'messageInput.compactDesc': 'Compress conversation context',
-  'messageInput.initDesc': 'Initialize CLAUDE.md for project',
-  'messageInput.reviewDesc': 'Review code quality',
-  'messageInput.terminalSetupDesc': 'Configure terminal settings',
-  'messageInput.memoryDesc': 'Edit project memory file',
   // 'messageInput.modeCode': 'Code', // Reserved: mode UI removed in latency remediation
   // 'messageInput.modePlan': 'Plan', // Reserved: mode UI removed in latency remediation
-  'messageInput.aiSuggested': 'AI Suggested',
 
   // ── Streaming message ───────────────────────────────────────
   'streaming.thinking': 'Thinking...',
-  'streaming.thinkingDeep': 'Thinking deeply...',
-  'streaming.preparing': 'Preparing response...',
   'streaming.generating': 'Generating',
   'streaming.allowForSession': 'Allow for Session',
   'streaming.allowed': 'Allowed',
@@ -87,7 +76,7 @@ const en = {
   'settings.description': 'Manage Yi-One settings',
   'settings.general': 'General',
   'settings.providers': 'Providers',
-  'settings.claudeCli': 'Claude CLI',
+
   'settings.yione': 'Yi-One',
   'settings.version': 'Version {version}',
   'settings.softwareUpdate': 'Software Update',
@@ -109,8 +98,6 @@ const en = {
   'settings.autoApproveTrustWarning': 'Only enable this if you fully trust the task at hand. This setting applies to all new chat sessions.',
   'settings.cancel': 'Cancel',
   'settings.enableAutoApprove': 'Enable Auto-approve',
-  'settings.generativeUITitle': 'Generative UI',
-  'settings.generativeUIDesc': 'Enable interactive visualizations (charts, diagrams, mockups) in chat responses. Disabling saves tokens but removes visual generation capability.',
   'settings.language': 'Language',
   'settings.languageDesc': 'Choose the display language for the interface',
   'settings.closeBehavior': 'Close Behavior',
@@ -192,8 +179,6 @@ const en = {
   'provider.advancedOptions': 'Advanced Options',
   'provider.extraEnvVars': 'Extra Environment Variables',
   'provider.notes': 'Notes',
-  'provider.context1m': '1M Context Window',
-  'provider.context1mDesc': 'Enable 1M token context for Opus 4.6 and Sonnet 4.6 (beta, higher pricing above 200K)',
   'provider.notesPlaceholder': 'Optional notes about this provider...',
   'provider.saving': 'Saving...',
   'provider.update': 'Update',
@@ -264,7 +249,7 @@ const en = {
   'skills.updateSkillDesc': 'Update "{name}" from Zerone Skill Market?',
   'skills.installPrompt': 'Use skill-market to install {name}',
   'skills.updatePrompt': 'Use skill-market to update {name}',
-  'skills.installSkillMarketPrompt': 'Visit https://api.zerone.market/api/skills/skill-market/install?framework=claude&lang=en and follow the guide to install',
+  'skills.installSkillMarketPrompt': 'Visit https://api.zerone.market/api/skills/skill-market/install and follow the guide to install',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': 'Add Server',
@@ -361,12 +346,8 @@ const en = {
   'install.git.macOSTutorial': 'Automatic Git installation is not supported on macOS. Please open your macOS Terminal application, type the command `git`, and press Enter. This will trigger the Apple Command Line Tools installation. Once finished, return here and retry.',
 
   // ── Node.js installer ───────────────────────────────────────
-  'install.node.checking': 'Running node --version to check installation...',
   'install.node.detected': 'Detected version: {version}',
   'install.node.checkFailed': 'checkInstalled failed: {err}',
-  'install.node.unsupportedVersion': 'Unsupported version detected: v{version}. Please uninstall your current Node.js, restart the app, and try again.',
-  'install.node.installing': 'Installing Node.js...',
-  'install.node.installFailed': 'Node.js installation failed: {err}',
   'install.node.packageMissing': 'Node.js package not found: {path}',
   'install.node.downloading': 'Downloading Node.js package...',
   'install.node.downloadComplete': 'Node.js download complete',
@@ -391,8 +372,6 @@ const en = {
   'install.git.unsupportedPlatform': 'Unsupported platform: {platform}',
 
   // ── Claude installer ─────────────────────────────────────────
-  'install.claude.installing': 'Installing Claude CLI via npm mirror...',
-  'install.claude.installFailed': 'Installation failed: {err}',
 
   // ── Setup Wizard ─────────────────────────────────────────────
   'setup.wizard.title': 'Dependency Check',
@@ -404,7 +383,7 @@ const en = {
   'setup.wizard.installed': 'Installed',
   'setup.wizard.notInstalled': 'Not Installed',
   'setup.wizard.enterMain': 'Enter Main UI',
-  'setup.wizard.nodeTooOld': 'Your Node.js version is too old ({version}). We require v20 or above. Please manually uninstall the current Node.js from your system, then restart this application to continue.',
+
 
   // ── Task list ───────────────────────────────────────────────
   'tasks.all': 'All',
@@ -523,40 +502,9 @@ const en = {
   'batchImageGen.aspectRatio': 'Ratio',
   'batchImageGen.imageSize': 'Size',
 
-  // ── Gallery ─────────────────────────────────────────────────
-  'gallery.title': 'Gallery',
-  'gallery.empty': 'No images generated yet',
-  'gallery.emptyHint': 'Generate images in chat to see them here.',
-  'gallery.filterByTag': 'Filter by tag',
-  'gallery.dateFrom': 'From',
-  'gallery.dateTo': 'To',
-  'gallery.sortNewest': 'Newest first',
-  'gallery.sortOldest': 'Oldest first',
-  'gallery.newestFirst': 'Newest first',
-  'gallery.oldestFirst': 'Oldest first',
-  'gallery.filters': 'Filters',
-  'gallery.clearFilters': 'Clear filters',
-  'gallery.loadMore': 'Load more',
-  'gallery.openChat': 'Open Chat',
-  'gallery.delete': 'Delete',
-  'gallery.confirmDelete': 'Confirm delete?',
-  'gallery.deleteConfirm': 'Delete this image? This cannot be undone.',
-  'gallery.tags': 'Tags',
-  'gallery.addTag': 'Add tag',
-  'gallery.newTag': 'New tag name',
-  'gallery.newTagPlaceholder': 'New tag name...',
-  'gallery.cancel': 'Cancel',
-  'gallery.removeTag': 'Remove tag',
-  'gallery.noTags': 'No tags',
-  'gallery.generatedAt': 'Generated at',
-  'gallery.viewDetails': 'View details',
-  'gallery.imageDetail': 'Image Detail',
-  'gallery.prompt': 'Prompt',
-  'gallery.download': 'Download',
-  'gallery.favorites': 'Favorites',
-  'gallery.favoritesOnly': 'Favorites',
-  'gallery.addToFavorites': 'Add to favorites',
-  'gallery.removeFromFavorites': 'Remove from favorites',
+  // ── Badge ─────────────────────────────────────────────────────
+  'badge.cli': 'CLI: {name}',
+  'badge.skill': 'Skill: {name}',
 
   // ── Provider: Gemini Image ──────────────────────────────────
   'provider.chatProviders': 'Chat Providers',
@@ -977,8 +925,8 @@ const en = {
   'assistant.workspaceInvalid': 'Configured workspace path is invalid',
 
   // ── Composer ──────────────────────────────────────────────
-  'composer.slashCommand': 'Commands',
-  'composer.slashCommandTooltip': 'Insert slash command',
+  'composer.slashCommand': 'Skills',
+  'composer.slashCommandTooltip': 'Browse skills',
   'composer.manageSkills': 'Manage skills',
   'composer.searchModels': 'Search models...',
   'composer.manageProviders': 'Manage providers',
@@ -1193,14 +1141,6 @@ const en = {
   'error.retry': 'Retry',
   'error.selectDirectory': 'Select Directory',
   'error.openSetup': 'Open Setup',
-
-  // ── Widget (Generative UI) ────────────────────────────────
-  'widget.loading': 'Rendering widget...',
-  'widget.streaming': 'Rendering visualization',
-  'widget.addingInteractivity': 'Adding interactivity to visualization...',
-  'widget.error': 'Widget render error',
-  'widget.showCode': 'Show code',
-  'widget.hideCode': 'Hide code',
 
   // ── Auth ────────────────────────────────────────────────────
   'auth.logout': 'Logout',

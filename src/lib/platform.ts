@@ -1,10 +1,7 @@
-import { execFileSync, execFile } from 'child_process';
+import { execFileSync } from 'child_process';
 import fs from 'fs';
-import { promisify } from 'util';
 import os from 'os';
 import path from 'path';
-
-const execFileAsync = promisify(execFile);
 
 export const isWindows = process.platform === 'win32';
 export const isMac = process.platform === 'darwin';
@@ -30,15 +27,16 @@ function getNvmVersionBinDirs(): string[] {
 }
 
 /**
- * Whether the given binary path requires shell execution.
- * On Windows, .cmd/.bat files cannot be executed directly by execFileSync.
+ * Check if a file needs shell execution (Windows .cmd/.bat files).
  */
-function needsShell(binPath: string): boolean {
-  return isWindows && /\.(cmd|bat)$/i.test(binPath);
+function needsShell(filePath: string): boolean {
+  if (!isWindows) return false;
+  const ext = path.extname(filePath).toLowerCase();
+  return ext === '.cmd' || ext === '.bat';
 }
 
 /**
- * Extra PATH directories to search for Claude CLI and other tools.
+ * Extra PATH directories to search for tools.
  */
 export function getExtraPathDirs(): string[] {
   const home = os.homedir();
@@ -58,8 +56,6 @@ export function getExtraPathDirs(): string[] {
   }
   return [
     path.join(home, '.local', 'bin'),
-    path.join(home, '.claude', 'bin'),
-    path.join(home, '.bun', 'bin'),
     '/usr/local/bin',
     '/opt/homebrew/bin',
     '/usr/bin',
@@ -238,109 +234,6 @@ export function getExpandedPath(): string {
     }
   }
   return parts.join(path.delimiter);
-}
-
-// TTL cache for findClaudeBinary to avoid repeated filesystem probes.
-// Only caches "found" results; "not found" is never cached so a fresh
-// install is detected immediately on the next check.
-let _cachedBinaryPath: string | undefined | null = null; // null = not cached
-let _cachedBinaryTimestamp = 0;
-const BINARY_CACHE_TTL = 60_000; // 60 seconds
-
-/**
- * Invalidate all cached binary paths.
- * Must be called after a new installation so that subsequent SDK calls
- * pick up the freshly-installed binary instead of a stale npm/bun path.
- */
-export function invalidateClaudePathCache(): void {
-  _cachedBinaryPath = null;
-  _cachedBinaryTimestamp = 0;
-}
-
-/**
- * Find and validate the Claude CLI binary.
- * Positive results are cached for 60s; negative results are never cached.
- */
-export function findClaudeBinary(): string | undefined {
-  const now = Date.now();
-  if (_cachedBinaryPath !== null && now - _cachedBinaryTimestamp < BINARY_CACHE_TTL) {
-    return _cachedBinaryPath;
-  }
-
-  const found = _findClaudeBinaryUncached();
-  if (found) {
-    _cachedBinaryPath = found;
-    _cachedBinaryTimestamp = now;
-  } else {
-    // Don't cache "not found" — user may install CLI any moment
-    _cachedBinaryPath = null;
-  }
-  return found;
-}
-
-function _findClaudeBinaryUncached(): string | undefined {
-  // Try known candidate paths first
-  for (const p of getClaudeCandidatePaths()) {
-    try {
-      execFileSync(p, ['--version'], {
-        timeout: 3000,
-        stdio: 'pipe',
-        shell: needsShell(p),
-      });
-      return p;
-    } catch {
-      // not found, try next
-    }
-  }
-
-  // Fallback: use `where` (Windows) or `which` (Unix) with expanded PATH
-  try {
-    const cmd = isWindows ? 'where' : '/usr/bin/which';
-    const args = isWindows ? ['claude'] : ['claude'];
-    const result = execFileSync(cmd, args, {
-      timeout: 3000,
-      stdio: 'pipe',
-      env: { ...process.env, PATH: getExpandedPath() },
-      shell: isWindows,
-    });
-    // where.exe may return multiple lines; try each with --version validation
-    const lines = result.toString().trim().split(/\r?\n/);
-    for (const line of lines) {
-      const candidate = line.trim();
-      if (!candidate) continue;
-      try {
-        execFileSync(candidate, ['--version'], {
-          timeout: 3000,
-          stdio: 'pipe',
-          shell: needsShell(candidate),
-        });
-        return candidate;
-      } catch {
-        continue;
-      }
-    }
-  } catch {
-    // not found
-  }
-
-  return undefined;
-}
-
-/**
- * Execute claude --version and return the version string.
- * Handles .cmd shell execution on Windows.
- */
-export async function getClaudeVersion(claudePath: string): Promise<string | null> {
-  try {
-    const { stdout } = await execFileAsync(claudePath, ['--version'], {
-      timeout: 5000,
-      env: { ...process.env, PATH: getExpandedPath() },
-      shell: needsShell(claudePath),
-    });
-    return stdout.trim() || null;
-  } catch {
-    return null;
-  }
 }
 
 /**

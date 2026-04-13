@@ -1,7 +1,6 @@
 import { test, expect } from '@playwright/test';
 import {
   goToChat,
-  goToPlugins,
   goToSettings,
   sidebar,
   sidebarToggle,
@@ -27,7 +26,6 @@ test.describe('Layout', () => {
     test('sidebar has navigation items', async ({ page }) => {
       await goToChat(page);
       await expect(navLink(page, 'Chat')).toBeVisible();
-      await expect(navLink(page, 'Plugins')).toBeVisible();
       await expect(navLink(page, 'MCP Servers')).toBeVisible();
       await expect(navLink(page, 'Settings')).toBeVisible();
     });
@@ -139,10 +137,11 @@ test.describe('Layout', () => {
       expect(classes).toContain('bg-sidebar-accent');
     });
 
-    test('Plugins nav is highlighted on /plugins', async ({ page }) => {
-      await goToPlugins(page);
-      const pluginsNav = navLink(page, 'Plugins');
-      const classes = await pluginsNav.getAttribute('class');
+    test('Skills nav is highlighted on /skills', async ({ page }) => {
+      await page.goto('/skills');
+      await waitForPageReady(page);
+      const skillsNav = navLink(page, 'Skills');
+      const classes = await skillsNav.getAttribute('class');
       expect(classes).toContain('bg-sidebar-accent');
     });
 
@@ -156,15 +155,14 @@ test.describe('Layout', () => {
     test('navigating via sidebar updates highlight', async ({ page }) => {
       await goToChat(page);
 
-      // Navigate to Plugins via sidebar nav
-      await page.locator('aside nav a').filter({ hasText: /^Plugins$/ }).click();
+      // Navigate to Skills via sidebar nav
+      await page.locator('aside nav a').filter({ hasText: /^Skills$/ }).click();
       await waitForPageReady(page);
 
-      // Plugins should have the active accent class (not just hover:)
-      const pluginsLink = page.locator('aside nav a').filter({ hasText: /^Plugins$/ });
-      const pluginsClasses = await pluginsLink.getAttribute('class') || '';
-      // Active link has "bg-sidebar-accent text-sidebar-accent-foreground" (without hover: prefix)
-      expect(pluginsClasses).toContain('text-sidebar-accent-foreground');
+      // Skills should have the active accent class
+      const skillsLink = page.locator('aside nav a').filter({ hasText: /^Skills$/ });
+      const skillsClasses = await skillsLink.getAttribute('class') || '';
+      expect(skillsClasses).toContain('text-sidebar-accent-foreground');
 
       // Chat should NOT have the active foreground class
       const chatLink = page.locator('aside nav a').filter({ hasText: /^Chat$/ });
@@ -179,9 +177,10 @@ test.describe('Layout', () => {
       await expect(page.locator('header h1:has-text("Chat")')).toBeVisible();
     });
 
-    test('header shows "Plugins" title on /plugins', async ({ page }) => {
-      await goToPlugins(page);
-      await expect(page.locator('header h1:has-text("Plugins")')).toBeVisible();
+    test('header shows "Skills" title on /skills', async ({ page }) => {
+      await page.goto('/skills');
+      await waitForPageReady(page);
+      await expect(page.locator('header h1:has-text("Skills")')).toBeVisible();
     });
 
     test('header shows "Settings" title on /settings', async ({ page }) => {
@@ -189,8 +188,8 @@ test.describe('Layout', () => {
       await expect(page.locator('header h1:has-text("Settings")')).toBeVisible();
     });
 
-    test('header shows "MCP Servers" title on /plugins/mcp', async ({ page }) => {
-      await page.goto('/plugins/mcp');
+    test('header shows "MCP Servers" title on /mcp', async ({ page }) => {
+      await page.goto('/mcp');
       await waitForPageReady(page);
       await expect(
         page.locator('header h1:has-text("MCP Servers")')
@@ -299,7 +298,8 @@ test.describe('Layout', () => {
       await goToSettings(page);
       await expect(rightPanel(page)).toBeHidden();
 
-      await goToPlugins(page);
+      await page.goto('/skills');
+      await waitForPageReady(page);
       await expect(rightPanel(page)).toBeHidden();
     });
 

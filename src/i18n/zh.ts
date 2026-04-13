@@ -48,29 +48,18 @@ const zh: Record<TranslationKey, string> = {
   'chatList.threads': '对话列表',
 
   // ── Message list ────────────────────────────────────────────
-  'messageList.claudeChat': 'Yi-One 对话',
+  'messageList.claudeChat': 'Agent 对话',
   'messageList.emptyDescription': '开始与 Yi-One 对话。提问、获取代码帮助或探索想法。',
   'messageList.loadEarlier': '加载更早的消息',
   'messageList.loading': '加载中...',
 
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': '附加文件',
-  'messageInput.helpDesc': '显示可用命令和提示',
-  'messageInput.clearDesc': '清除对话历史',
-  'messageInput.costDesc': '显示 Token 用量统计',
-  'messageInput.compactDesc': '压缩对话上下文',
-  'messageInput.initDesc': '初始化项目 CLAUDE.md',
-  'messageInput.reviewDesc': '审查代码质量',
-  'messageInput.terminalSetupDesc': '配置终端设置',
-  'messageInput.memoryDesc': '编辑项目记忆文件',
   // 'messageInput.modeCode': '代码', // Reserved: mode UI removed in latency remediation
   // 'messageInput.modePlan': '计划', // Reserved: mode UI removed in latency remediation
-  'messageInput.aiSuggested': 'AI 推荐',
 
   // ── Streaming message ───────────────────────────────────────
   'streaming.thinking': '思考中...',
-  'streaming.thinkingDeep': '深度思考中...',
-  'streaming.preparing': '组织回复中...',
   'streaming.generating': '生成中',
   'streaming.allowForSession': '本次会话允许',
   'streaming.allowed': '已允许',
@@ -84,7 +73,7 @@ const zh: Record<TranslationKey, string> = {
   'settings.description': '管理 Yi-One 设置',
   'settings.general': '通用',
   'settings.providers': '服务商',
-  'settings.claudeCli': 'Claude CLI',
+
   'settings.yione': 'Yi-One',
   'settings.version': '版本 {version}',
   'settings.softwareUpdate': '软件更新',
@@ -106,8 +95,6 @@ const zh: Record<TranslationKey, string> = {
   'settings.autoApproveTrustWarning': '仅在您完全信任当前任务时才启用此选项。此设置适用于所有新的聊天会话。',
   'settings.cancel': '取消',
   'settings.enableAutoApprove': '启用自动批准',
-  'settings.generativeUITitle': '生成式 UI',
-  'settings.generativeUIDesc': '启用聊天中的交互式可视化功能（图表、流程图、原型图等）。关闭后可节省 token，但将无法生成可视化内容。',
   'settings.language': '语言',
   'settings.languageDesc': '选择界面显示语言',
   'settings.closeBehavior': '关闭行为',
@@ -188,8 +175,6 @@ const zh: Record<TranslationKey, string> = {
   'provider.modelName': '模型名称',
   'provider.advancedOptions': '高级选项',
   'provider.extraEnvVars': '额外环境变量',
-  'provider.context1m': '1M 上下文窗口',
-  'provider.context1mDesc': '为 Opus 4.6 和 Sonnet 4.6 启用 100 万 token 上下文（测试版，超过 200K 部分价格更高）',
   'provider.notes': '备注',
   'provider.notesPlaceholder': '关于此服务商的可选备注...',
   'provider.saving': '保存中...',
@@ -261,7 +246,7 @@ const zh: Record<TranslationKey, string> = {
   'skills.updateSkillDesc': '从 Zerone 技能市场更新 "{name}"？',
   'skills.installPrompt': '使用 skill-market 安装 {name}',
   'skills.updatePrompt': '使用 skill-market 更新 {name}',
-  'skills.installSkillMarketPrompt': '访问 https://api.zerone.market/api/skills/skill-market/install?framework=claude&lang=zh，并根据教程安装',
+  'skills.installSkillMarketPrompt': '访问 https://api.zerone.market/api/skills/skill-market/install 并根据教程安装',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': '添加服务器',
@@ -358,12 +343,8 @@ const zh: Record<TranslationKey, string> = {
   'install.git.macOSTutorial': '我们无法在 Mac 上自动安装 Git。请打开系统的“终端(Terminal)”应用，输入命令 `git` 并回车。系统会弹窗提示安装“命令行开发者工具”，请按提示完成。安装完毕后，请返回此处重新检测。',
 
   // ── Node.js installer ───────────────────────────────────────
-  'install.node.checking': '正在运行 node --version 检查安装...',
   'install.node.detected': '检测到版本: {version}',
   'install.node.checkFailed': 'checkInstalled 失败: {err}',
-  'install.node.unsupportedVersion': '检测到不受支持的版本: v{version}。请卸载当前的 Node.js，重启应用后重试。',
-  'install.node.installing': '正在安装 Node.js...',
-  'install.node.installFailed': 'Node.js 安装失败: {err}',
   'install.node.packageMissing': 'Node.js 安装包不存在: {path}',
   'install.node.downloading': '正在下载 Node.js 安装包...',
   'install.node.downloadComplete': 'Node.js 下载完成',
@@ -388,8 +369,6 @@ const zh: Record<TranslationKey, string> = {
   'install.git.unsupportedPlatform': '不支持的平台: {platform}',
 
   // ── Claude installer ─────────────────────────────────────────
-  'install.claude.installing': '通过 npm 淘宝镜像安装 Claude CLI...',
-  'install.claude.installFailed': '安装失败: {err}',
 
   // ── Setup Wizard ─────────────────────────────────────────────
   'setup.wizard.title': 'Yi-One 依赖检查',
@@ -401,7 +380,7 @@ const zh: Record<TranslationKey, string> = {
   'setup.wizard.installed': '已安装',
   'setup.wizard.notInstalled': '未安装',
   'setup.wizard.enterMain': '进入主界面',
-  'setup.wizard.nodeTooOld': '本机已安装的 Node.js 版本过低 ({version})，本产品需依赖 v20 及以上版本。请自行为系统卸载当前的 Node.js 后，重启本应用继续。',
+
 
   // ── Task list ───────────────────────────────────────────────
   'tasks.all': '全部',
@@ -520,40 +499,9 @@ const zh: Record<TranslationKey, string> = {
   'batchImageGen.aspectRatio': '比例',
   'batchImageGen.imageSize': '尺寸',
 
-  // ── Gallery ─────────────────────────────────────────────────
-  'gallery.title': '素材库',
-  'gallery.empty': '暂无生成的图片',
-  'gallery.emptyHint': '在对话中生成图片后即可在此查看。',
-  'gallery.filterByTag': '按标签筛选',
-  'gallery.dateFrom': '开始日期',
-  'gallery.dateTo': '结束日期',
-  'gallery.sortNewest': '最新优先',
-  'gallery.sortOldest': '最早优先',
-  'gallery.newestFirst': '最新优先',
-  'gallery.oldestFirst': '最早优先',
-  'gallery.filters': '筛选',
-  'gallery.clearFilters': '清除筛选',
-  'gallery.loadMore': '加载更多',
-  'gallery.openChat': '打开对话',
-  'gallery.delete': '删除',
-  'gallery.confirmDelete': '确认删除？',
-  'gallery.deleteConfirm': '确定删除这张图片？此操作无法撤销。',
-  'gallery.tags': '标签',
-  'gallery.addTag': '添加标签',
-  'gallery.newTag': '新标签名称',
-  'gallery.newTagPlaceholder': '新标签名称...',
-  'gallery.cancel': '取消',
-  'gallery.removeTag': '移除标签',
-  'gallery.noTags': '暂无标签',
-  'gallery.generatedAt': '生成时间',
-  'gallery.viewDetails': '查看详情',
-  'gallery.imageDetail': '图片详情',
-  'gallery.prompt': '提示词',
-  'gallery.download': '下载',
-  'gallery.favorites': '收藏',
-  'gallery.favoritesOnly': '只看收藏',
-  'gallery.addToFavorites': '添加到收藏',
-  'gallery.removeFromFavorites': '取消收藏',
+  // ── Badge ─────────────────────────────────────────────────────
+  'badge.cli': 'CLI: {name}',
+  'badge.skill': '技能: {name}',
 
   // ── Provider: Gemini Image ──────────────────────────────────
   'provider.chatProviders': '聊天服务商',
@@ -974,8 +922,8 @@ const zh: Record<TranslationKey, string> = {
   'assistant.workspaceInvalid': '已配置的工作区路径无效',
 
   // ── Composer ──────────────────────────────────────────────
-  'composer.slashCommand': '命令',
-  'composer.slashCommandTooltip': '插入斜杠命令',
+  'composer.slashCommand': '技能',
+  'composer.slashCommandTooltip': '浏览技能',
   'composer.manageSkills': '管理技能',
   'composer.searchModels': '搜索模型...',
   'composer.manageProviders': '管理服务商',
@@ -1190,14 +1138,6 @@ const zh: Record<TranslationKey, string> = {
   'error.retry': '重试',
   'error.selectDirectory': '选择目录',
   'error.openSetup': '打开设置',
-
-  // ── Widget (Generative UI) ────────────────────────────────
-  'widget.loading': '渲染组件中...',
-  'widget.streaming': '正在渲染可视化',
-  'widget.addingInteractivity': '正在为可视化添加交互动画...',
-  'widget.error': '组件渲染错误',
-  'widget.showCode': '显示代码',
-  'widget.hideCode': '隐藏代码',
 
   // ── Auth ────────────────────────────────────────────────────
   'auth.logout': '退出登录',

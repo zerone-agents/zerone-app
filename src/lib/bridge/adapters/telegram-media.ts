@@ -3,7 +3,7 @@
  *
  * Handles photo[] size selection, file download via Bot API, base64 conversion,
  * and document-type image validation. Produces FileAttachment objects that plug
- * directly into the existing streamClaude vision pipeline.
+ * directly into the existing streamChat vision pipeline.
  */
 
 import type { FileAttachment } from '@/types';

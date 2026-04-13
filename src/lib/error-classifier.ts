@@ -1,14 +1,13 @@
 /**
- * Error Classifier — structured error categorization for Claude Code process errors.
+ * Error Classifier — structured error categorization for Agent SDK process errors.
  *
- * Replaces the ad-hoc if/else chain in claude-client.ts with a pattern-matching
+ * Replaces the ad-hoc if/else chain in agent-client.ts with a pattern-matching
  * classifier that produces actionable, user-facing error messages.
  */
 
 // ── Error categories ────────────────────────────────────────────
 
-export type ClaudeErrorCategory =
-  | 'CLI_NOT_FOUND'
+export type ErrorCategory =
   | 'NO_CREDENTIALS'
   | 'AUTH_REJECTED'
   | 'AUTH_FORBIDDEN'
@@ -18,9 +17,6 @@ export type ClaudeErrorCategory =
   | 'ENDPOINT_NOT_FOUND'
   | 'MODEL_NOT_AVAILABLE'
   | 'CONTEXT_TOO_LONG'
-  | 'UNSUPPORTED_FEATURE'
-  | 'CLI_VERSION_TOO_OLD'
-  | 'CLI_INSTALL_CONFLICT'
   | 'MISSING_GIT_BASH'
   | 'RESUME_FAILED'
   | 'SESSION_STATE_ERROR'
@@ -29,7 +25,7 @@ export type ClaudeErrorCategory =
   | 'UNKNOWN';
 
 export interface ClassifiedError {
-  category: ClaudeErrorCategory;
+  category: ErrorCategory;
   /** User-facing message explaining what went wrong */
   userMessage: string;
   /** Actionable hint telling the user how to fix it */
@@ -59,8 +55,6 @@ export interface ErrorContext {
   hasImages?: boolean;
   /** Whether thinking mode was enabled */
   thinkingEnabled?: boolean;
-  /** Whether 1M context was enabled */
-  context1mEnabled?: boolean;
   /** Whether effort was set */
   effortSet?: boolean;
 }
@@ -68,7 +62,7 @@ export interface ErrorContext {
 // ── Pattern definitions ─────────────────────────────────────────
 
 interface ErrorPattern {
-  category: ClaudeErrorCategory;
+  category: ErrorCategory;
   /** Patterns to match against error message + stderr */
   patterns: Array<string | RegExp>;
   /** Match against error code (ENOENT, ECONNREFUSED, etc.) */
@@ -82,16 +76,6 @@ const providerHint = (ctx: ErrorContext) =>
   ctx.providerName ? ` (Provider: ${ctx.providerName})` : '';
 
 const ERROR_PATTERNS: ErrorPattern[] = [
-  // ── CLI not found ──
-  {
-    category: 'CLI_NOT_FOUND',
-    patterns: ['ENOENT', 'spawn', 'not found', 'No such file'],
-    codes: ['ENOENT'],
-    userMessage: () => 'Claude Code CLI not found.',
-    actionHint: () => 'Please install Claude Code CLI and ensure it is available in your PATH. Run: npm install -g @anthropic-ai/claude-code',
-    retryable: false,
-  },
-
   // ── Missing Git Bash (Windows) ──
   {
     category: 'MISSING_GIT_BASH',
@@ -104,9 +88,9 @@ const ERROR_PATTERNS: ErrorPattern[] = [
   // ── No credentials ──
   {
     category: 'NO_CREDENTIALS',
-    patterns: ['no api key', 'missing api key', 'ANTHROPIC_API_KEY is not set', 'api key required', 'missing credentials'],
+    patterns: ['no api key', 'missing api key', 'api key required', 'missing credentials'],
     userMessage: (ctx) => `No API credentials found${providerHint(ctx)}.`,
-    actionHint: () => 'Go to Settings → Providers and add your API key, or set the ANTHROPIC_API_KEY environment variable.',
+    actionHint: () => 'Go to Settings → Providers and add your API key.',
     retryable: false,
   },
 
@@ -161,24 +145,6 @@ const ERROR_PATTERNS: ErrorPattern[] = [
     patterns: ['context_length', 'context window', 'too many tokens', 'max_tokens', 'prompt is too long'],
     userMessage: () => 'Conversation context is too long.',
     actionHint: () => 'Try starting a new conversation or use /compact to compress the context.',
-    retryable: false,
-  },
-
-  // ── Unsupported feature (unknown option) ──
-  {
-    category: 'UNSUPPORTED_FEATURE',
-    patterns: ['unknown option', 'unrecognized option', 'not supported', 'invalid option', 'unexpected argument'],
-    userMessage: () => 'Your Claude Code CLI version does not support a requested feature.',
-    actionHint: () => 'Update Claude Code CLI to the latest version: npm update -g @anthropic-ai/claude-code',
-    retryable: false,
-  },
-
-  // ── CLI version too old ──
-  {
-    category: 'CLI_VERSION_TOO_OLD',
-    patterns: ['version', 'upgrade required', 'minimum version'],
-    userMessage: () => 'Your Claude Code CLI version is too old.',
-    actionHint: () => 'Update to the latest version: npm update -g @anthropic-ai/claude-code',
     retryable: false,
   },
 
@@ -254,8 +220,7 @@ const ERROR_PATTERNS: ErrorPattern[] = [
       hints.push('Network connectivity issues');
       if (ctx.hasImages) hints.push('Provider may not support image/vision input');
       if (ctx.thinkingEnabled) hints.push('Thinking mode may not be supported');
-      if (ctx.context1mEnabled) hints.push('1M context may not be supported');
-      return `Claude Code process exited with an error${providerHint(ctx)}. Common causes:\n• ${hints.join('\n• ')}`;
+      return `Agent SDK process exited with an error${providerHint(ctx)}. Common causes:\n• ${hints.join('\n• ')}`;
     },
     actionHint: () => 'Check your API key and provider settings. Run Provider Doctor in Settings for detailed diagnostics.',
     retryable: false,
@@ -273,7 +238,7 @@ const SESSION_RELATED_KEYWORDS = [
 // ── Classifier ──────────────────────────────────────────────────
 
 /**
- * Classify an error from the Claude Code process into a structured error
+ * Classify an error from the Agent SDK process into a structured error
  * with user-facing message and actionable hints.
  */
 export function classifyError(ctx: ErrorContext): ClassifiedError {
@@ -385,4 +350,20 @@ export function serializeClassifiedError(err: ClassifiedError): string {
     details: err.details,
     rawMessage: err.rawMessage,
   });
+}
+
+/**
+ * Map SDK result subtype to user-friendly error message.
+ * Used when the SDK returns is_error=true with a subtype like 'error_max_turns'.
+ */
+export function getSdkResultErrorMessage(subtype: string, numTurns?: number, maxBudgetUsd?: number): string {
+  const errorMap: Record<string, string> = {
+    'error_max_turns': `Maximum turns (${numTurns || 10}) reached. The conversation was stopped to prevent runaway execution.`,
+    'error_max_budget_usd': `Budget limit ($${maxBudgetUsd || 0}) reached. The conversation was stopped.`,
+    'error_during_execution': 'An error occurred during execution.',
+    'error_tool_execution': 'Tool execution failed.',
+    'error_permission_denied': 'Permission was denied.',
+    'error_canceled': 'Conversation was canceled.',
+  };
+  return errorMap[subtype] || `Conversation error: ${subtype}`;
 }
