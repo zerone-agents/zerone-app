@@ -1,129 +1,25 @@
 /**
  * Authentication module for browser-based OAuth 2.0 login.
  * Opens the system browser for login, receives the callback via
- * a local temporary HTTP server on a random port.
+ * the yi-one:// custom protocol scheme.
  */
 
-import http from 'node:http';
-import net from 'node:net';
 import { shell } from 'electron';
 import { getBackendUrl, getLoginWindowUrl } from './config';
 import type { AuthResponse } from '../src/types';
 
-let authServer: http.Server | null = null;
 let loginTimeout: ReturnType<typeof setTimeout> | null = null;
-let currentReject: ((reason?: Error) => void) | null = null;
+let oauthResolve: ((result: AuthResponse | null) => void) | null = null;
 
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const CALLBACK_PATH = '/auth/callback';
-
-function getAvailablePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      const addr = server.address();
-      if (addr && typeof addr === 'object') {
-        const port = addr.port;
-        server.close(() => resolve(port));
-      } else {
-        server.close(() => reject(new Error('Failed to get port')));
-      }
-    });
-  });
-}
-
-function createSuccessHtml(): string {
-  const bg = '#0a0a0a';
-  const fg = '#e5e5e5';
-  const accent = '#22c55e';
-  return `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    height: 100vh; display: flex; align-items: center; justify-content: center;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: ${bg}; color: ${fg};
-  }
-  .container { text-align: center; }
-  .icon { font-size: 48px; margin-bottom: 16px; color: ${accent}; }
-  h1 { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
-  p { font-size: 14px; opacity: 0.6; }
-</style>
-</head>
-<body>
-<div class="container">
-  <div class="icon">&#10003;</div>
-  <h1>Login Successful</h1>
-  <p id="countdown">This window will close in 3 seconds...</p>
-</div>
-<script>
-var t = 3;
-var el = document.getElementById('countdown');
-var iv = setInterval(function(){
-  t--;
-  if(t > 0){ el.textContent = 'This window will close in ' + t + ' seconds...'; }
-  else { clearInterval(iv); el.textContent = 'Closing...'; try { window.close(); } catch(e) {} }
-}, 1000);
-</script>
-</body>
-</html>`;
-}
-
-function createErrorHtml(message: string): string {
-  const bg = '#0a0a0a';
-  const fg = '#e5e5e5';
-  const accent = '#ef4444';
-  return `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body {
-    height: 100vh; display: flex; align-items: center; justify-content: center;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: ${bg}; color: ${fg};
-  }
-  .container { text-align: center; max-width: 400px; padding: 24px; }
-  .icon { font-size: 48px; margin-bottom: 16px; color: ${accent}; }
-  h1 { font-size: 20px; font-weight: 600; margin-bottom: 8px; }
-  p { font-size: 14px; opacity: 0.6; line-height: 1.5; }
-</style>
-</head>
-<body>
-<div class="container">
-  <div class="icon">&#10007;</div>
-  <h1>Login Failed</h1>
-  <p>${message}</p>
-</div>
-</body>
-</html>`;
-}
 
 function cleanup(): void {
   if (loginTimeout) {
     clearTimeout(loginTimeout);
     loginTimeout = null;
   }
-  if (authServer) {
-    try {
-      authServer.close();
-    } catch {
-      // already closed
-    }
-    authServer = null;
-  }
-  currentReject = null;
-}
-
-function respondHtml(res: http.ServerResponse, statusCode: number, html: string): void {
-  res.writeHead(statusCode, { 'Content-Type': 'text/html; charset=utf-8' });
-  res.end(html);
+  oauthResolve = null;
 }
 
 async function exchangeCodeForToken(code: string, state: string): Promise<AuthResponse | null> {
@@ -187,19 +83,48 @@ async function exchangeCodeForToken(code: string, state: string): Promise<AuthRe
   }
 }
 
+export function resolveOAuthCallback(code: string, state: string): void {
+  if (!oauthResolve) {
+    console.warn('[auth-window] Received OAuth callback but no pending login');
+    return;
+  }
+
+  const resolve = oauthResolve;
+  oauthResolve = null;
+
+  if (loginTimeout) {
+    clearTimeout(loginTimeout);
+    loginTimeout = null;
+  }
+
+  console.log('[auth-window] Received code from protocol callback, exchanging for token...');
+
+  (async () => {
+    const authResponse = await exchangeCodeForToken(code, state);
+
+    if (!authResponse || !authResponse.success || !authResponse.data) {
+      console.error('[auth-window] Token exchange returned no valid response');
+      resolve(null);
+      return;
+    }
+
+    const username = authResponse.data.user?.username || authResponse.data.user?.display_name || '';
+    console.log('[auth-window] Login successful, user:', username);
+    resolve(authResponse);
+  })();
+}
+
 export async function performOAuthLogin(): Promise<AuthResponse | null> {
   cancelLogin();
 
   try {
-    const port = await getAvailablePort();
-    const redirectUri = `http://127.0.0.1:${port}${CALLBACK_PATH}`;
-    const loginUrl = getLoginWindowUrl(redirectUri);
+    const loginUrl = getLoginWindowUrl();
 
     console.log('[auth-window] Login URL:', loginUrl);
-    console.log('[auth-window] Callback will redirect to:', redirectUri);
+      console.log('[auth-window] Callback will be received via yi-one:// protocol');
 
-    return await new Promise<AuthResponse | null>((resolve, reject) => {
-      currentReject = reject;
+    return await new Promise<AuthResponse | null>((resolve) => {
+      oauthResolve = resolve;
 
       loginTimeout = setTimeout(() => {
         console.log('[auth-window] Login timed out after', LOGIN_TIMEOUT_MS / 1000, 'seconds');
@@ -207,58 +132,10 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
         resolve(null);
       }, LOGIN_TIMEOUT_MS);
 
-      authServer = http.createServer(async (req, res) => {
-        const url = new URL(req.url || '/', `http://127.0.0.1:${port}`);
-
-        if (url.pathname !== CALLBACK_PATH) {
-          respondHtml(res, 404, createErrorHtml('Not found'));
-          return;
-        }
-
-        const code = url.searchParams.get('code');
-        const state = url.searchParams.get('state');
-
-        if (!code) {
-          console.error('[auth-window] No code parameter in callback');
-          respondHtml(res, 400, createErrorHtml('Missing authorization code'));
-          cleanup();
-          resolve(null);
-          return;
-        }
-
-        console.log('[auth-window] Received code, exchanging for token...');
-
-        const authResponse = await exchangeCodeForToken(code, state || '');
-
-        if (!authResponse || !authResponse.success || !authResponse.data) {
-          console.error('[auth-window] Token exchange returned no valid response');
-          respondHtml(res, 500, createErrorHtml('Failed to exchange authorization code'));
-          cleanup();
-          resolve(null);
-          return;
-        }
-
-        const username = authResponse.data.user?.username || authResponse.data.user?.display_name || '';
-        console.log('[auth-window] Login successful, user:', username);
-
-        respondHtml(res, 200, createSuccessHtml());
-        cleanup();
-        resolve(authResponse);
-      });
-
-      authServer.on('error', (err) => {
-        console.error('[auth-window] Server error:', err);
+      shell.openExternal(loginUrl).catch((err) => {
+        console.error('[auth-window] Failed to open browser:', err);
         cleanup();
         resolve(null);
-      });
-
-      authServer.listen(port, '127.0.0.1', () => {
-        console.log('[auth-window] Temporary server listening on port', port);
-        shell.openExternal(loginUrl).catch((err) => {
-          console.error('[auth-window] Failed to open browser:', err);
-          cleanup();
-          resolve(null);
-        });
       });
     });
   } catch (err) {
@@ -269,15 +146,8 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
 }
 
 export function cancelLogin(): void {
-  if (currentReject) {
-    try {
-      currentReject(new Error('Login cancelled'));
-    } catch {
-      // Promise already settled
-    }
-  }
   cleanup();
-  console.log('[auth-window] Login cancelled, server closed');
+  console.log('[auth-window] Login cancelled');
 }
 
 export function closeAuthWindowIfOpen(): void {

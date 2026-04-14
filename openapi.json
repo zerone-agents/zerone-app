@@ -22,14 +22,6 @@
         "description": "重定向到Casdoor登录页",
         "parameters": [
           {
-            "name": "redirect_uri",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "回调地址"
-          },
-          {
             "name": "tenant",
             "in": "query",
             "schema": {
