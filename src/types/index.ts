@@ -453,6 +453,8 @@ export interface PermissionSuggestion {
   destination?: string;
 }
 
+export type PermissionDecision = 'allow' | 'allow_session' | 'deny';
+
 export interface PermissionRequestEvent {
   permissionRequestId: string;
   toolName: string;
