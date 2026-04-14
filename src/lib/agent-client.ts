@@ -11,13 +11,13 @@ import type {
   McpServerConfig,
   ContentBlockParam,
 } from '@codeany/open-agent-sdk';
-import type { AgentStreamOptions, SSEEvent, TokenUsage, MCPServerConfig, PermissionRequestEvent, FileAttachment } from '@/types';
+import type { AgentStreamOptions, SSEEvent, TokenUsage, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { DEFAULT_SYSTEM_PROMPT } from '@/constants/systemPrompt';
-import { registerPendingPermission } from './permission-registry';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
-import { getSetting, updateSdkSessionId, createPermissionRequest } from './db';
+import { getSetting, updateSdkSessionId } from './db';
+import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { resolveForClaudeCode } from './provider-resolver';
 import { findGitBash } from './platform';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
@@ -435,80 +435,36 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           agentOptions.resume = sdkSessionId;
         }
 
-        // Permission handler: sends SSE event and waits for user response.
-        // Note: open-agent-sdk's CanUseToolFn receives (tool, input) only.
-        // opts fields (suggestions, decisionReason, blockedPath, toolUseID, signal)
-        // are not available and set to undefined.
-        agentOptions.canUseTool = async (tool, input) => {
-          const toolName = tool.name;
-          const permissionRequestId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-
-          const permEvent: PermissionRequestEvent = {
-            permissionRequestId,
-            toolName,
-            toolInput: input as Record<string, unknown>,
-            suggestions: undefined,
-            decisionReason: undefined,
-            blockedPath: undefined,
-            toolUseId: '',
-            description: undefined,
-          };
-
-          // Persist permission request to DB for audit/recovery
-          const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
-          try {
-            createPermissionRequest({
-              id: permissionRequestId,
-              sessionId,
-              sdkSessionId: sdkSessionId || '',
-              toolName,
-              toolInput: JSON.stringify(input),
-              decisionReason: '',
-              expiresAt,
-            });
-          } catch (e) {
-            console.warn('[agent-client] Failed to persist permission request to DB:', e);
-          }
-
-          // Send permission_request SSE event to the client
-          controller.enqueue(formatSSE({
-            type: 'permission_request',
-            data: JSON.stringify(permEvent),
-          }));
-
-          // Notify via Telegram (fire-and-forget)
-          notifyPermissionRequest(toolName, input as Record<string, unknown>, telegramOpts).catch(() => { });
-
-          // Notify runtime status change
-          onRuntimeStatusChange?.('waiting_permission');
-
-          // Wait for user response (resolved by POST /api/chat/permission)
-          // Store original input so registry can inject updatedInput on allow
-          const result = await registerPendingPermission(
-            permissionRequestId,
-            input as Record<string, unknown>,
-            abortController?.signal,
-          );
-
-          // Restore runtime status after permission resolved
-          onRuntimeStatusChange?.('running');
-
-          // Convert InternalCanUseToolResult to CanUseToolResult for SDK
-          if (result.behavior === 'allow_session') {
-            return { behavior: 'allow', updatedInput: result.updatedInput };
-          }
-          if (result.behavior === 'allow') {
-            return { behavior: 'allow', updatedInput: result.updatedInput };
-          }
-          return { behavior: 'deny', message: result.message };
-        };
-
         // Telegram notification context for hooks
         const telegramOpts = {
           sessionId,
           sessionTitle: undefined as string | undefined,
           workingDirectory: resolvedWorkingDirectory.path,
         };
+
+        // Permission handler: sends SSE event and waits for user response.
+        // Uses createCanUseToolHandler for risk-level checking, path validation,
+        // and session-level approval caching.
+        agentOptions.canUseTool = createCanUseToolHandler({
+          sessionId,
+          workingDir: resolvedWorkingDirectory.path,
+          sendSSE: (event) => {
+            controller.enqueue(formatSSE({
+              type: 'permission_request',
+              data: JSON.stringify(event),
+            }));
+          },
+          abortSignal: abortController?.signal,
+          onWaitingPermission: () => {
+            onRuntimeStatusChange?.('waiting_permission');
+          },
+          onPermissionResolved: () => {
+            onRuntimeStatusChange?.('running');
+          },
+          notifyPermissionRequest: (toolName, input) => {
+            notifyPermissionRequest(toolName, input, telegramOpts).catch(() => { });
+          },
+        });
 
         // No agentOptions.hooks — open-agent-sdk is in-process; no subprocess stderr.
 
@@ -907,6 +863,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         controller.close();
       } finally {
         unregisterConversation(sessionId);
+        SessionApprovedRegistry.clear(sessionId);
         // Close agent (flushes MCP connections, persists session if configured)
         sdkAgent?.close().catch(() => { });
       }

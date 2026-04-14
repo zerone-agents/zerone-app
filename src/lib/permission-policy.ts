@@ -107,6 +107,9 @@ interface CanUseToolHandlerOptions {
   workingDir: string;
   sendSSE: (event: PermissionRequestEvent) => void;
   abortSignal?: AbortSignal;
+  onWaitingPermission?: () => void;
+  onPermissionResolved?: () => void;
+  notifyPermissionRequest?: (toolName: string, input: Record<string, unknown>) => void;
 }
 
 export function createCanUseToolHandler(
@@ -157,11 +160,16 @@ export function createCanUseToolHandler(
     
     options.sendSSE(permEvent);
     
+    options.onWaitingPermission?.();
+    options.notifyPermissionRequest?.(toolName, input as Record<string, unknown>);
+    
     const result = await registerPendingPermission(
       permissionRequestId,
       input as Record<string, unknown>,
       options.abortSignal,
     );
+    
+    options.onPermissionResolved?.();
     
     if (result.behavior === 'allow_session') {
       SessionApprovedRegistry.approve(options.sessionId, riskLevel);
