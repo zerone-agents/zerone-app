@@ -13,7 +13,7 @@ import type { ChannelAddress, OutboundMessage } from './types';
 import type { BaseChannelAdapter } from './channel-adapter';
 import { deliver } from './delivery-layer';
 import { insertPermissionLink, getPermissionLink, markPermissionLinkResolved, getSession, getDb } from '../db';
-import { resolvePendingPermission, type InternalCanUseToolResult } from '../permission-registry';
+import { resolvePendingPermission } from '../permission-registry';
 import { SessionApprovedRegistry, getRiskLevel } from '../permission-policy';
 import { escapeHtml } from './adapters/telegram-utils';
 

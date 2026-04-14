@@ -1,4 +1,4 @@
-import type { CanUseToolResult, PermissionBehavior } from '@codeany/open-agent-sdk';
+import type { PermissionBehavior } from '@codeany/open-agent-sdk';
 import { resolvePermissionRequest as dbResolvePermission } from './db';
 
 export type InternalPermissionBehavior = PermissionBehavior | 'allow_session';

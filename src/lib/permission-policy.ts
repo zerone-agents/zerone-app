@@ -63,6 +63,11 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
     ? normalizedPath
     : path.resolve(workingDir, normalizedPath);
   
+  const openagentDir = path.join(os.homedir(), '.openagent');
+  if (absolutePath.startsWith(openagentDir + path.sep) || absolutePath === openagentDir) {
+    return true;
+  }
+  
   const absoluteWorkingDir = path.resolve(workingDir);
   
   return absolutePath.startsWith(absoluteWorkingDir + path.sep) || absolutePath === absoluteWorkingDir;
@@ -118,6 +123,10 @@ export function createCanUseToolHandler(
   return async (tool, input) => {
     const toolName = tool.name;
     const riskLevel = getRiskLevel(toolName);
+    
+    if (riskLevel === 'low') {
+      return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
+    }
     
     const pathStr = extractPathFromInput(toolName, input);
     const pathOutsideWorkspace = pathStr && !isPathInWorkspace(pathStr, options.workingDir);

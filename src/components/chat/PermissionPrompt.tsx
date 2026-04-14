@@ -465,16 +465,6 @@ export function PermissionPrompt({
         >
           <ConfirmationTitle>
             <span className="font-medium">{pendingPermission.toolName}</span>
-            {pendingPermission.riskLevel === 'high' && (
-              <span className="ml-2 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-status-error-muted text-status-error-foreground">
-                High Risk
-              </span>
-            )}
-            {pendingPermission.riskLevel === 'medium' && (
-              <span className="ml-2 inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-status-warning-muted text-status-warning-foreground">
-                Medium Risk
-              </span>
-            )}
             {pendingPermission.decisionReason && (
               <span className="text-muted-foreground ml-2">
                 — {pendingPermission.decisionReason}

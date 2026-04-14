@@ -780,7 +780,7 @@ export async function respondToPermission(
       body: JSON.stringify(body),
     });
   } catch {
-    // Best effort
+    // Best effort - network errors are ignored
   }
 
   // Clear permission state after delay (only if no new request arrived)

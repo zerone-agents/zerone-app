@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Folder, DotOutline, ArrowRight, Plus } from "@/components/ui/icon";
+import { Folder, DotOutline, ArrowRight } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useRouter } from "next/navigation";
