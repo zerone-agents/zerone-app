@@ -804,6 +804,9 @@ const en = {
   'permission.fullAccess': 'Full Access',
   'permission.fullAccessWarning': 'Full Access mode will automatically approve all permission requests without confirmation. This includes file writes, shell commands, and network requests. Only enable this if you fully trust the current task.',
   'permission.sessionPermission': 'Chat Permission',
+  'permission.highRisk': 'High Risk',
+  'permission.mediumRisk': 'Medium Risk',
+  'permission.pathOutsideWorkspace': 'Path outside workspace',
 
   // ── Context Usage ─────────────────────────────────────────
   'context.usage': 'Context Usage',

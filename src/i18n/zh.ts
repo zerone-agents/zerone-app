@@ -801,6 +801,9 @@ const zh: Record<TranslationKey, string> = {
   'permission.fullAccess': '完全访问',
   'permission.fullAccessWarning': '完全访问模式将自动批准此对话的所有权限请求，包括文件写入、命令执行等潜在危险操作。确定要开启吗？',
   'permission.sessionPermission': '对话权限',
+  'permission.highRisk': '高风险',
+  'permission.mediumRisk': '中风险',
+  'permission.pathOutsideWorkspace': '路径位于工作区外',
 
   // ── Context Usage ─────────────────────────────────────────
   'context.usage': '上下文占用',
