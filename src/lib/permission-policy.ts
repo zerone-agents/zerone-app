@@ -64,3 +64,37 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
   
   return absolutePath.startsWith(absoluteWorkingDir + path.sep) || absolutePath === absoluteWorkingDir;
 }
+
+const GLOBAL_KEY_PREFIX = '__yione_session_approved__';
+
+class SessionApprovedRegistryImpl {
+  private getKey(sessionId: string): string {
+    return `${GLOBAL_KEY_PREFIX}${sessionId}`;
+  }
+  
+  get(sessionId: string): Set<RiskLevel> {
+    const key = this.getKey(sessionId);
+    const existing = (globalThis as Record<string, unknown>)[key];
+    if (!existing || !(existing instanceof Set)) {
+      const newSet = new Set<RiskLevel>();
+      (globalThis as Record<string, unknown>)[key] = newSet;
+      return newSet;
+    }
+    return existing as Set<RiskLevel>;
+  }
+  
+  approve(sessionId: string, riskLevel: RiskLevel): void {
+    this.get(sessionId).add(riskLevel);
+  }
+  
+  isApproved(sessionId: string, riskLevel: RiskLevel): boolean {
+    return this.get(sessionId).has(riskLevel);
+  }
+  
+  clear(sessionId: string): void {
+    const key = this.getKey(sessionId);
+    (globalThis as Record<string, unknown>)[key] = undefined;
+  }
+}
+
+export const SessionApprovedRegistry = new SessionApprovedRegistryImpl();
