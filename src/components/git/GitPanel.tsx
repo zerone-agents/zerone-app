@@ -13,7 +13,7 @@ import { GitCommitDetailDialog } from "./GitCommitDetailDialog";
 
 
 export function GitPanel() {
-  const { workingDirectory, sessionId } = usePanel();
+  const { workingDirectory } = usePanel();
   const { t } = useTranslation();
   const { status, refresh } = useGitStatus(workingDirectory);
 
@@ -39,8 +39,6 @@ export function GitPanel() {
     }
     refresh();
   }, [workingDirectory, refresh]);
-
-  const repoName = workingDirectory.split('/').pop() || '';
 
   if (!status?.isRepo) {
     return (

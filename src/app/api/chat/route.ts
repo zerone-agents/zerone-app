@@ -4,7 +4,7 @@ import { addMessage, getMessages, getSession, updateSessionTitle, updateSdkSessi
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { notifySessionStart, notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
 import { getSdkResultErrorMessage } from '@/lib/error-classifier';
-import type { SendMessageRequest, SSEEvent, TokenUsage, MessageContentBlock, FileAttachment, AgentStreamOptions } from '@/types';
+import type { SendMessageRequest, SSEEvent, MessageContentBlock, FileAttachment, AgentStreamOptions } from '@/types';
 import { normalizeAttachmentFilename } from '@/lib/file-utils';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -330,7 +330,6 @@ async function collectStreamResponse(
   const reader = stream.getReader();
   const contentBlocks: MessageContentBlock[] = [];
   let currentText = '';
-  let tokenUsage: TokenUsage | null = null;
   let hasError = false;
   let errorMessage = '';
   // Dedup layer: skip duplicate tool_result events by tool_use_id
@@ -454,9 +453,6 @@ async function collectStreamResponse(
             } else if (event.type === 'result') {
               try {
                 const resultData = JSON.parse(event.data);
-                if (resultData.usage) {
-                  tokenUsage = resultData.usage;
-                }
                 if (resultData.is_error && resultData.subtype) {
                   hasError = true;
                   errorMessage = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
@@ -516,7 +512,6 @@ async function collectStreamResponse(
           sessionId,
           'assistant',
           content,
-          tokenUsage ? JSON.stringify(tokenUsage) : null,
         );
       }
     }

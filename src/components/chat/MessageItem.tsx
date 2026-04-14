@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect, useMemo, memo } from 'react';
-import type { Message, TokenUsage } from '@/types';
+import type { Message } from '@/types';
 import {
   Message as AIMessage,
   MessageContent,
@@ -181,20 +181,6 @@ function RegenerateButton({ onRegenerate, disabled }: { onRegenerate: () => void
   );
 }
 
-function TokenUsageDisplay({ usage }: { usage: TokenUsage }) {
-  const totalTokens = usage.input_tokens + usage.output_tokens;
-
-  return (
-    <span className="group/tokens relative cursor-default text-xs text-muted-foreground/50">
-      <span>{totalTokens.toLocaleString()} tokens</span>
-      <span className="pointer-events-none absolute bottom-full left-0 mb-1.5 whitespace-nowrap rounded-md bg-popover px-2.5 py-1.5 text-[11px] text-popover-foreground shadow-md border border-border/50 opacity-0 group-hover/tokens:opacity-100 transition-opacity duration-150 z-50">
-        In: {usage.input_tokens.toLocaleString()} · Out: {usage.output_tokens.toLocaleString()}
-        {usage.cache_read_input_tokens ? ` · Cache: ${usage.cache_read_input_tokens.toLocaleString()}` : ''}
-      </span>
-    </span>
-  );
-}
-
 const COLLAPSE_HEIGHT = 300;
 
 export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback, onRegenerate, canRegenerate }: MessageItemProps) {
@@ -263,15 +249,6 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
     }
   }, [isUser, userTextBlock?.text]);
 
-  const tokenUsage = useMemo<TokenUsage | null>(() => {
-    if (!message.token_usage) return null;
-    try {
-      return JSON.parse(message.token_usage);
-    } catch {
-      return null;
-    }
-  }, [message.token_usage]);
-
   if (isUser && message.content.startsWith('[__IMAGE_GEN_NOTICE__')) {
     return null;
   }
@@ -333,7 +310,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
           }
           if (block.type === 'reasoning') {
             return (
-              <Reasoning key={`b-${i}`} duration={block.duration}>
+              <Reasoning key={`b-${i}`}>
                 <ReasoningTrigger />
                 <ReasoningContent>{block.content}</ReasoningContent>
               </Reasoning>
@@ -357,7 +334,6 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
 
       <div className={`flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isUser ? 'justify-end' : ''}`}>
         {!isUser && <span className="text-xs text-muted-foreground/50">{timestamp}</span>}
-        {!isUser && tokenUsage && <TokenUsageDisplay usage={tokenUsage} />}
         {isUser && canRollback && sessionId && onRollback && message._rowid && (
           <RollbackButton
             sessionId={sessionId}

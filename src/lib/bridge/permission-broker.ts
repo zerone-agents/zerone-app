@@ -14,6 +14,7 @@ import type { BaseChannelAdapter } from './channel-adapter';
 import { deliver } from './delivery-layer';
 import { insertPermissionLink, getPermissionLink, markPermissionLinkResolved, getSession, getDb } from '../db';
 import { resolvePendingPermission } from '../permission-registry';
+import { SessionApprovedRegistry, getRiskLevel } from '../permission-policy';
 import { escapeHtml } from './adapters/telegram-utils';
 
 /**
@@ -195,10 +196,21 @@ export function handlePermissionCallback(
       break;
 
     case 'allow_session': {
-      // Note: open-agent-sdk's CanUseToolResult does not support updatedPermissions,
-      // so allow_session behaves the same as allow (no session-level auto-approval).
+      const permRequest = getDb().prepare(
+        'SELECT session_id, tool_name FROM permission_requests WHERE id = ?'
+      ).get(permissionRequestId) as { session_id: string; tool_name: string } | undefined;
+      
+      if (permRequest) {
+        const session = getSession(permRequest.session_id);
+        if (session) {
+          const riskLevel = getRiskLevel(permRequest.tool_name);
+          SessionApprovedRegistry.approve(permRequest.session_id, riskLevel);
+          console.log('[permission-broker] Session-level approval cached:', permRequest.session_id, riskLevel);
+        }
+      }
+      
       resolved = resolvePendingPermission(permissionRequestId, {
-        behavior: 'allow',
+        behavior: 'allow_session',
       });
       break;
     }

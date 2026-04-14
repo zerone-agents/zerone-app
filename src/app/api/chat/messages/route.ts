@@ -11,11 +11,10 @@ export const runtime = 'nodejs';
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { session_id, role, content, token_usage } = body as {
+    const { session_id, role, content } = body as {
       session_id: string;
       role: 'user' | 'assistant';
       content: string;
-      token_usage?: string;
     };
 
     if (!session_id || !role || !content) {
@@ -30,7 +29,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
 
-    const message = addMessage(session_id, role, content, token_usage ?? null);
+    const message = addMessage(session_id, role, content);
     return NextResponse.json({ message });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to save message';

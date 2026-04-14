@@ -166,7 +166,6 @@ export interface Message {
   role: 'user' | 'assistant';
   content: string; // JSON string of MessageContentBlock[] for structured content
   created_at: string;
-  token_usage: string | null; // JSON string of TokenUsage
   sdk_checkpoint_uuid?: string | null; // Claude SDK checkpoint UUID for file rollback
   _rowid?: number; // SQLite rowid, used for cursor pagination
 }
@@ -289,17 +288,6 @@ export interface ProvidersResponse {
 
 export interface ProviderResponse {
   provider: ApiProvider;
-}
-
-// ==========================================
-// Token Usage
-// ==========================================
-
-export interface TokenUsage {
-  input_tokens: number;
-  output_tokens: number;
-  cache_read_input_tokens?: number;
-  cache_creation_input_tokens?: number;
 }
 
 // ==========================================
@@ -453,10 +441,14 @@ export interface PermissionSuggestion {
   destination?: string;
 }
 
+export type PermissionDecision = 'allow' | 'allow_session' | 'deny';
+
 export interface PermissionRequestEvent {
   permissionRequestId: string;
   toolName: string;
   toolInput: Record<string, unknown>;
+  riskLevel?: 'high' | 'medium' | 'low';
+  pathOutside?: { path: string; workspace: string };
   suggestions?: PermissionSuggestion[];
   decisionReason?: string;
   blockedPath?: string;
@@ -467,7 +459,7 @@ export interface PermissionRequestEvent {
 export interface PermissionResponseRequest {
   permissionRequestId: string;
   decision: {
-    behavior: 'allow';
+    behavior: 'allow' | 'allow_session';
     updatedPermissions?: PermissionSuggestion[];
     updatedInput?: Record<string, unknown>;
   } | {
@@ -750,7 +742,6 @@ export interface SessionStreamSnapshot {
   statusText: string | undefined;
   pendingPermission: PermissionRequestEvent | null;
   permissionResolved: 'allow' | 'deny' | null;
-  tokenUsage: TokenUsage | null;
   startedAt: number;
   completedAt: number | null;
   error: string | null;

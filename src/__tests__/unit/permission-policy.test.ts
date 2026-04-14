@@ -1,0 +1,212 @@
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'path';
+import os from 'os';
+import {
+  getRiskLevel,
+  extractPathFromInput,
+  isPathInWorkspace,
+  SessionApprovedRegistry,
+  TOOL_RISK_LEVELS,
+} from '../../lib/permission-policy';
+
+describe('permission-policy', () => {
+  describe('getRiskLevel', () => {
+    it('returns "high" for high-risk tools', () => {
+      for (const tool of TOOL_RISK_LEVELS.high) {
+        assert.equal(getRiskLevel(tool), 'high', `${tool} should be high risk`);
+      }
+    });
+
+    it('returns "medium" for medium-risk tools', () => {
+      for (const tool of TOOL_RISK_LEVELS.medium) {
+        assert.equal(getRiskLevel(tool), 'medium', `${tool} should be medium risk`);
+      }
+    });
+
+    it('returns "low" for low-risk tools', () => {
+      for (const tool of TOOL_RISK_LEVELS.low) {
+        assert.equal(getRiskLevel(tool), 'low', `${tool} should be low risk`);
+      }
+    });
+
+    it('returns "low" for unknown tools', () => {
+      assert.equal(getRiskLevel('UnknownTool'), 'low');
+      assert.equal(getRiskLevel('SomeRandomTool'), 'low');
+    });
+  });
+
+  describe('extractPathFromInput', () => {
+    it('extracts file_path from input', () => {
+      const result = extractPathFromInput('Read', { file_path: '/home/user/file.txt' });
+      assert.equal(result, '/home/user/file.txt');
+    });
+
+    it('extracts path from input', () => {
+      const result = extractPathFromInput('Glob', { path: '/home/user/src' });
+      assert.equal(result, '/home/user/src');
+    });
+
+    it('prioritizes file_path over path', () => {
+      const result = extractPathFromInput('Read', {
+        file_path: '/first/path',
+        path: '/second/path',
+      });
+      assert.equal(result, '/first/path');
+    });
+
+    it('extracts notebook_path for NotebookEdit', () => {
+      const result = extractPathFromInput('NotebookEdit', {
+        notebook_path: '/home/user/notebook.ipynb',
+      });
+      assert.equal(result, '/home/user/notebook.ipynb');
+    });
+
+    it('extracts root_path for LSP', () => {
+      const result = extractPathFromInput('LSP', {
+        root_path: '/home/user/project',
+      });
+      assert.equal(result, '/home/user/project');
+    });
+
+    it('extracts path from Bash command with ~/ prefix', () => {
+      const result = extractPathFromInput('Bash', {
+        command: 'cat ~/Documents/file.txt',
+      });
+      assert.ok(result?.startsWith('~/') || result?.startsWith('/'), 'Should extract path');
+    });
+
+    it('extracts path from Bash command with ./ prefix', () => {
+      const result = extractPathFromInput('Bash', {
+        command: 'ls ./src',
+      });
+      assert.equal(result, './src');
+    });
+
+    it('extracts path from Bash command with / prefix', () => {
+      const result = extractPathFromInput('Bash', {
+        command: 'ls /usr/local/bin',
+      });
+      assert.equal(result, '/usr/local/bin');
+    });
+
+    it('returns null when no path found', () => {
+      assert.equal(extractPathFromInput('Read', {}), null);
+      assert.equal(extractPathFromInput('Read', { other_field: 'value' }), null);
+      assert.equal(extractPathFromInput('Bash', { command: 'echo hello' }), null);
+    });
+
+    it('returns null for non-string path values', () => {
+      assert.equal(extractPathFromInput('Read', { file_path: 123 }), null);
+      assert.equal(extractPathFromInput('Read', { path: null }), null);
+      assert.equal(extractPathFromInput('Read', { file_path: undefined }), null);
+    });
+  });
+
+  describe('isPathInWorkspace', () => {
+    const workingDir = '/home/user/project';
+
+    it('returns true for path inside workspace', () => {
+      assert.equal(isPathInWorkspace('/home/user/project/src', workingDir), true);
+      assert.equal(isPathInWorkspace('/home/user/project/src/index.ts', workingDir), true);
+    });
+
+    it('returns true for path equal to workspace', () => {
+      assert.equal(isPathInWorkspace('/home/user/project', workingDir), true);
+    });
+
+    it('returns false for path outside workspace', () => {
+      assert.equal(isPathInWorkspace('/home/user/other', workingDir), false);
+      assert.equal(isPathInWorkspace('/etc/passwd', workingDir), false);
+    });
+
+    it('returns false for path that starts with workspace but is outside', () => {
+      assert.equal(isPathInWorkspace('/home/user/project-other', workingDir), false);
+    });
+
+    it('handles relative paths', () => {
+      assert.equal(isPathInWorkspace('./src', workingDir), true);
+      assert.equal(isPathInWorkspace('src/index.ts', workingDir), true);
+    });
+
+    it('handles ~ (home directory) expansion', () => {
+      const homeDir = os.homedir();
+      const workspaceInHome = path.join(homeDir, 'project');
+      assert.equal(isPathInWorkspace('~/project/src', workspaceInHome), true);
+      assert.equal(isPathInWorkspace('~/other', workspaceInHome), false);
+    });
+
+    it('returns false for empty inputs', () => {
+      assert.equal(isPathInWorkspace('', workingDir), false);
+      assert.equal(isPathInWorkspace('/some/path', ''), false);
+      assert.equal(isPathInWorkspace('', ''), false);
+    });
+
+    it('returns true for ~/.openagent directory regardless of workspace', () => {
+      const homeDir = os.homedir();
+      const openagentDir = path.join(homeDir, '.openagent');
+      assert.equal(isPathInWorkspace('~/.openagent', workingDir), true);
+      assert.equal(isPathInWorkspace('~/.openagent/sessions', workingDir), true);
+      assert.equal(isPathInWorkspace(path.join(openagentDir, 'config.json'), workingDir), true);
+    });
+  });
+
+  describe('SessionApprovedRegistry', () => {
+    const testSessionId = 'test-session-123';
+
+    beforeEach(() => {
+      SessionApprovedRegistry.clear(testSessionId);
+    });
+
+    afterEach(() => {
+      SessionApprovedRegistry.clear(testSessionId);
+    });
+
+    it('starts with no approvals', () => {
+      assert.equal(SessionApprovedRegistry.isApproved(testSessionId, 'high'), false);
+      assert.equal(SessionApprovedRegistry.isApproved(testSessionId, 'medium'), false);
+      assert.equal(SessionApprovedRegistry.isApproved(testSessionId, 'low'), false);
+    });
+
+    it('approve adds risk level', () => {
+      SessionApprovedRegistry.approve(testSessionId, 'high');
+      assert.equal(SessionApprovedRegistry.isApproved(testSessionId, 'high'), true);
+      assert.equal(SessionApprovedRegistry.isApproved(testSessionId, 'medium'), false);
+    });
+
+    it('supports multiple risk levels', () => {
+      SessionApprovedRegistry.approve(testSessionId, 'high');
+      SessionApprovedRegistry.approve(testSessionId, 'low');
+      assert.equal(SessionApprovedRegistry.isApproved(testSessionId, 'high'), true);
+      assert.equal(SessionApprovedRegistry.isApproved(testSessionId, 'low'), true);
+      assert.equal(SessionApprovedRegistry.isApproved(testSessionId, 'medium'), false);
+    });
+
+    it('clear removes all approvals', () => {
+      SessionApprovedRegistry.approve(testSessionId, 'high');
+      SessionApprovedRegistry.approve(testSessionId, 'low');
+      SessionApprovedRegistry.clear(testSessionId);
+      assert.equal(SessionApprovedRegistry.isApproved(testSessionId, 'high'), false);
+      assert.equal(SessionApprovedRegistry.isApproved(testSessionId, 'low'), false);
+    });
+
+    it('isolates approvals between sessions', () => {
+      const session1 = 'session-1';
+      const session2 = 'session-2';
+
+      SessionApprovedRegistry.approve(session1, 'high');
+      assert.equal(SessionApprovedRegistry.isApproved(session1, 'high'), true);
+      assert.equal(SessionApprovedRegistry.isApproved(session2, 'high'), false);
+
+      SessionApprovedRegistry.clear(session1);
+      SessionApprovedRegistry.clear(session2);
+    });
+
+    it('get returns same set for same session', () => {
+      const set1 = SessionApprovedRegistry.get(testSessionId);
+      set1.add('high');
+      const set2 = SessionApprovedRegistry.get(testSessionId);
+      assert.equal(set2.has('high'), true, 'Set should persist across get calls');
+    });
+  });
+});

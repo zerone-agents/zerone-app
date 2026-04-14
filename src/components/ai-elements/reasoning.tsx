@@ -26,13 +26,13 @@ import {
 } from "react";
 import { Streamdown } from "streamdown";
 
+import { useTranslation } from "@/hooks/useTranslation";
 import { Shimmer } from "./shimmer";
 
 interface ReasoningContextValue {
   isStreaming: boolean;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
-  duration: number | undefined;
 }
 
 const ReasoningContext = createContext<ReasoningContextValue | null>(null);
@@ -50,11 +50,9 @@ export type ReasoningProps = ComponentProps<typeof Collapsible> & {
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
-  duration?: number;
 };
 
 const AUTO_CLOSE_DELAY = 1000;
-const MS_IN_S = 1000;
 
 export const Reasoning = memo(
   ({
@@ -63,7 +61,6 @@ export const Reasoning = memo(
     open,
     defaultOpen,
     onOpenChange,
-    duration: durationProp,
     children,
     ...props
   }: ReasoningProps) => {
@@ -76,27 +73,9 @@ export const Reasoning = memo(
       onChange: onOpenChange,
       prop: open,
     });
-    const [duration, setDuration] = useControllableState<number | undefined>({
-      defaultProp: undefined,
-      prop: durationProp,
-    });
 
     const hasEverStreamedRef = useRef(isStreaming);
     const [hasAutoClosed, setHasAutoClosed] = useState(false);
-    const startTimeRef = useRef<number | null>(null);
-
-    // Track when streaming starts and compute duration
-    useEffect(() => {
-      if (isStreaming) {
-        hasEverStreamedRef.current = true;
-        if (startTimeRef.current === null) {
-          startTimeRef.current = Date.now();
-        }
-      } else if (startTimeRef.current !== null) {
-        setDuration(Math.ceil((Date.now() - startTimeRef.current) / MS_IN_S));
-        startTimeRef.current = null;
-      }
-    }, [isStreaming, setDuration]);
 
     // Auto-open when streaming starts (unless explicitly closed)
     useEffect(() => {
@@ -130,8 +109,8 @@ export const Reasoning = memo(
     );
 
     const contextValue = useMemo(
-      () => ({ duration, isOpen, isStreaming, setIsOpen }),
-      [duration, isOpen, isStreaming, setIsOpen]
+      () => ({ isOpen, isStreaming, setIsOpen }),
+      [isOpen, isStreaming, setIsOpen]
     );
 
     return (
@@ -152,27 +131,27 @@ export const Reasoning = memo(
 export type ReasoningTriggerProps = ComponentProps<
   typeof CollapsibleTrigger
 > & {
-  getThinkingMessage?: (isStreaming: boolean, duration?: number) => ReactNode;
-};
-
-const defaultGetThinkingMessage = (isStreaming: boolean, duration?: number) => {
-  if (isStreaming || duration === 0) {
-    return <Shimmer duration={1}>Thinking...</Shimmer>;
-  }
-  if (duration === undefined) {
-    return <p>Thought for a few seconds</p>;
-  }
-  return <p>Thought for {duration} seconds</p>;
+  getThinkingMessage?: (isStreaming: boolean) => ReactNode;
 };
 
 export const ReasoningTrigger = memo(
   ({
     className,
     children,
-    getThinkingMessage = defaultGetThinkingMessage,
+    getThinkingMessage,
     ...props
   }: ReasoningTriggerProps) => {
-    const { isStreaming, isOpen, duration } = useReasoning();
+    const { t } = useTranslation();
+    const { isStreaming, isOpen } = useReasoning();
+
+    const defaultGetThinkingMessage = (streaming: boolean) => {
+      if (streaming) {
+        return <Shimmer>{t("reasoning.thinking")}</Shimmer>;
+      }
+      return <p>{t("reasoning.thought")}</p>;
+    };
+
+    const resolvedGetThinkingMessage = getThinkingMessage ?? defaultGetThinkingMessage;
 
     return (
       <CollapsibleTrigger
@@ -185,7 +164,7 @@ export const ReasoningTrigger = memo(
         {children ?? (
           <>
             <Brain className="size-4" />
-            {getThinkingMessage(isStreaming, duration)}
+            {resolvedGetThinkingMessage(isStreaming)}
             <CaretDown
               className={cn(
                 "size-4 transition-transform",

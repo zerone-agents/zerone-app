@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import type { Message, SSEEvent, SessionResponse, TokenUsage, PermissionRequestEvent, FileAttachment, StreamingBlock } from '@/types';
+import type { Message, SSEEvent, SessionResponse, PermissionRequestEvent, FileAttachment, StreamingBlock } from '@/types';
 import { MessageList } from '@/components/chat/MessageList';
 import { MessageInput } from '@/components/chat/MessageInput';
 import { ChatComposerActionBar } from '@/components/chat/ChatComposerActionBar';
@@ -390,7 +390,6 @@ export default function NewChatPage() {
           role: 'user',
           content: displayContent,
           created_at: new Date().toISOString(),
-          token_usage: null,
         };
         setMessages([userMessage]);
 
@@ -432,7 +431,6 @@ export default function NewChatPage() {
         const decoder = new TextDecoder();
         accumulated = '';
         reasoningAccumulated = '';
-        let tokenUsage: TokenUsage | null = null;
         let buffer = '';
 
         while (true) {
@@ -534,7 +532,6 @@ export default function NewChatPage() {
                 case 'result': {
                   try {
                     const resultData = JSON.parse(event.data);
-                    if (resultData.usage) tokenUsage = resultData.usage;
                     // Handle error result from SDK
                     if (resultData.is_error) {
                       const errorMsg = resultData.subtype || 'Unknown error';
@@ -614,7 +611,6 @@ export default function NewChatPage() {
             role: 'assistant',
             content: accumulated.trim(),
             created_at: new Date().toISOString(),
-            token_usage: tokenUsage ? JSON.stringify(tokenUsage) : null,
           };
           setMessages((prev) => [...prev, assistantMessage]);
         }
@@ -632,7 +628,6 @@ export default function NewChatPage() {
               role: 'assistant',
               content: partial + '\n\n*(generation stopped)*',
               created_at: new Date().toISOString(),
-              token_usage: null,
             };
             setMessages((prev) => [...prev, assistantMessage]);
           }

@@ -328,9 +328,10 @@ const safeCode: typeof _codePlugin = {
   ..._codePlugin,
   highlight(params, callback) {
     if (!_codePlugin.supportsLanguage(params.language)) {
-      return null; // Let Streamdown render as plain text
+      return null;
     }
-    return _codePlugin.highlight(params, callback);
+    const trimmedCode = params.code.endsWith('\n') ? params.code.slice(0, -1) : params.code;
+    return _codePlugin.highlight({ ...params, code: trimmedCode }, callback);
   },
 };
 const streamdownPlugins = { cjk, code: safeCode, math, mermaid };

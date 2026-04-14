@@ -1,8 +1,16 @@
-import type { CanUseToolResult } from '@codeany/open-agent-sdk';
+import type { PermissionBehavior } from '@codeany/open-agent-sdk';
 import { resolvePermissionRequest as dbResolvePermission } from './db';
 
+export type InternalPermissionBehavior = PermissionBehavior | 'allow_session';
+
+export interface InternalCanUseToolResult {
+  behavior: InternalPermissionBehavior;
+  updatedInput?: Record<string, unknown>;
+  message?: string;
+}
+
 interface PendingPermission {
-  resolve: (result: CanUseToolResult) => void;
+  resolve: (result: InternalCanUseToolResult) => void;
   createdAt: number;
   abortSignal?: AbortSignal;
   toolInput: Record<string, unknown>;
@@ -49,11 +57,10 @@ export function registerPendingPermission(
   id: string,
   toolInput: Record<string, unknown>,
   abortSignal?: AbortSignal,
-): Promise<CanUseToolResult> {
+): Promise<InternalCanUseToolResult> {
   const map = getMap();
 
-  return new Promise<CanUseToolResult>((resolve) => {
-    // Per-request independent timer: auto-deny after TIMEOUT_MS
+  return new Promise<InternalCanUseToolResult>((resolve) => {
     const timer = setTimeout(() => {
       if (map.has(id)) {
         console.warn(`[permission-registry] Permission request ${id} timed out after ${TIMEOUT_MS / 1000}s`);
@@ -62,7 +69,6 @@ export function registerPendingPermission(
         try {
           dbResolvePermission(id, 'timeout', { message: 'Permission request timed out' });
         } catch {
-          // DB write failure should not affect in-memory path
         }
       }
     }, TIMEOUT_MS);
@@ -75,7 +81,6 @@ export function registerPendingPermission(
       timer,
     });
 
-    // Auto-deny if the abort signal fires (client disconnect / stop button)
     if (abortSignal) {
       abortSignal.addEventListener('abort', () => denyAndRemove(id, 'Request aborted'), { once: true });
     }
@@ -88,7 +93,7 @@ export function registerPendingPermission(
  */
 export function resolvePendingPermission(
   id: string,
-  result: CanUseToolResult,
+  result: InternalCanUseToolResult,
 ): boolean {
   const map = getMap();
   const entry = map.get(id);
@@ -96,20 +101,18 @@ export function resolvePendingPermission(
 
   clearTimeout(entry.timer);
 
-  if (result.behavior === 'allow' && !result.updatedInput) {
+  if ((result.behavior === 'allow' || result.behavior === 'allow_session') && !result.updatedInput) {
     result = { ...result, updatedInput: entry.toolInput };
   }
 
-  // Dual-write: persist to DB before resolving in-memory
+  const effectiveBehavior = result.behavior === 'allow_session' ? 'allow' : result.behavior;
   try {
-    const dbStatus = result.behavior === 'allow' ? 'allow' as const : 'deny' as const;
+    const dbStatus = effectiveBehavior === 'allow' ? 'allow' as const : 'deny' as const;
     dbResolvePermission(id, dbStatus, {
-      // updatedPermissions removed — not available in open-agent-sdk's CanUseToolResult
-      updatedInput: result.behavior === 'allow' ? (result.updatedInput as Record<string, unknown>) : undefined,
-      message: result.behavior === 'deny' ? result.message : undefined,
+      updatedInput: effectiveBehavior === 'allow' ? (result.updatedInput as Record<string, unknown>) : undefined,
+      message: effectiveBehavior === 'deny' ? result.message : undefined,
     });
   } catch {
-    // DB write failure should not affect in-memory path
   }
 
   entry.resolve(result);

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, Fragment } from 'react';
+import { Fragment } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   Message as AIMessage,
@@ -29,32 +29,10 @@ function ThinkingPhaseLabel() {
   return <Shimmer>{t('streaming.thinking')}</Shimmer>;
 }
 
-function ElapsedTimer() {
-  const [elapsed, setElapsed] = useState(0);
-  const startRef = useRef(0);
-
-  useEffect(() => {
-    startRef.current = Date.now();
-    const interval = setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startRef.current) / 1000));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const mins = Math.floor(elapsed / 60);
-  const secs = elapsed % 60;
-
-  return (
-    <span className="tabular-nums">
-      {mins > 0 ? `${mins}m ${secs}s` : `${secs}s`}
-    </span>
-  );
-}
-
 function StreamingStatusBar({ statusText, onForceStop }: { statusText?: string; onForceStop?: () => void }) {
-  const displayText = statusText || 'Thinking';
+  const { t } = useTranslation();
+  const displayText = statusText || t('streaming.thinking').replace('...', '');
 
-  // Parse elapsed seconds from statusText like "Running bash... (45s)"
   const elapsedMatch = statusText?.match(/\((\d+)s\)/);
   const toolElapsed = elapsedMatch ? parseInt(elapsedMatch[1], 10) : 0;
   const isWarning = toolElapsed >= 60;
@@ -67,14 +45,12 @@ function StreamingStatusBar({ statusText, onForceStop }: { statusText?: string; 
           <Shimmer duration={1.5}>{displayText}</Shimmer>
         </span>
         {isWarning && !isCritical && (
-          <span className="text-status-warning-foreground text-[10px]">Running longer than usual</span>
+          <span className="text-status-warning-foreground text-[10px]">{t('streaming.runningLonger')}</span>
         )}
         {isCritical && (
-          <span className="text-status-error-foreground text-[10px]">Tool may be stuck</span>
+          <span className="text-status-error-foreground text-[10px]">{t('streaming.toolMayBeStuck')}</span>
         )}
       </div>
-      <span className="text-muted-foreground/50">|</span>
-      <ElapsedTimer />
       {isCritical && onForceStop && (
         <Button
           variant="outline"
@@ -82,7 +58,7 @@ function StreamingStatusBar({ statusText, onForceStop }: { statusText?: string; 
           onClick={onForceStop}
           className="ml-auto border-status-error-border bg-status-error-muted text-[10px] font-medium text-status-error-foreground hover:bg-status-error-muted"
         >
-          Force stop
+          {t('streaming.forceStop')}
         </Button>
       )}
     </div>
@@ -116,7 +92,7 @@ export function StreamingMessage({
     );
     if (runningTools.length === 0) {
       if (streamingBlocks.some(b => b.type === 'tool_use')) {
-        return 'Generating response...';
+        return t('streaming.generatingResponse');
       }
       return undefined;
     }
@@ -128,7 +104,7 @@ export function StreamingMessage({
     }
     if (input.file_path) return `${last.toolName}: ${String(input.file_path)}`;
     if (input.path) return `${last.toolName}: ${String(input.path)}`;
-    return `Running ${last.toolName}...`;
+    return t('streaming.runningTool', { tool: last.toolName ?? 'tool' });
   };
 
   return (
@@ -143,7 +119,6 @@ export function StreamingMessage({
                   <Reasoning
                     key={block.id}
                     isStreaming={block.isStreaming}
-                    duration={block.durationMs ? Math.ceil(block.durationMs / 1000) : undefined}
                   >
                     <ReasoningTrigger />
                     <ReasoningContent>{block.content}</ReasoningContent>
