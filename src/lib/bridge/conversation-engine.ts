@@ -272,7 +272,7 @@ export async function processMessage(
       sessionId,
       sdkSessionId: effectiveSdkSessionId,
       model: effectiveModel,
-      systemPrompt: session?.system_prompt || undefined,
+      appendSystemPrompt: session?.system_prompt || undefined,
       workingDirectory: effectiveCwd,
       abortController,
       permissionMode,

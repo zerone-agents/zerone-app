@@ -367,19 +367,3 @@ export async function getWorktrees(cwd: string): Promise<GitWorktree[]> {
 
   return worktrees;
 }
-
-export function sanitizeBranchForPath(branch: string): string {
-  return branch.replace(/[^a-zA-Z0-9._-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
-}
-
-export async function deriveWorktree(cwd: string, branch: string, targetPath: string): Promise<string> {
-  // Validate branch name
-  if (!/^[\w.\-/]+$/.test(branch)) {
-    throw new Error(`Invalid branch name: ${branch}`);
-  }
-
-  // Create the worktree
-  await runGit(['worktree', 'add', '-b', branch, targetPath], { cwd, timeoutMs: 30000 });
-
-  return targetPath;
-}

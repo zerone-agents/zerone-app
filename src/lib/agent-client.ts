@@ -222,7 +222,7 @@ export async function generateTextViaSdk(params: {
     settingSources: resolved.settingSources as AgentOptions['settingSources'],
     systemPrompt: params.system,
     maxTurns: 1,
-apiKey: resolved.provider?.api_key ?? undefined,
+    apiKey: resolved.provider?.api_key ?? undefined,
     baseURL: resolved.provider?.base_url ?? undefined,
     apiType: resolved.apiType,
   };
@@ -266,7 +266,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
     sessionId,
     sdkSessionId,
     model,
-    systemPrompt,
+    appendSystemPrompt,
     workingDirectory,
     mcpServers,
     abortController,
@@ -343,7 +343,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             ? 'bypassPermissions'
             : ((permissionMode as AgentOptions['permissionMode']) || 'auto'),
           settingSources: resolved.settingSources as AgentOptions['settingSources'],
-apiKey: resolved.provider?.api_key ?? undefined,
+          apiKey: resolved.provider?.api_key ?? undefined,
           baseURL: resolved.provider?.base_url ?? undefined,
           apiType: resolved.apiType,
           model: model || resolved.model,
@@ -358,21 +358,16 @@ apiKey: resolved.provider?.api_key ?? undefined,
           baseURL: agentOptions.baseURL,
           apiType: agentOptions.apiType,
           model: agentOptions.model,
-          hasSystemPrompt: !!systemPrompt,
+          appendSystemPrompt: !!appendSystemPrompt,
           thinking: agentOptions.thinking,
           effort: agentOptions.effort,
           settingSources: agentOptions.settingSources,
         });
 
-        // Always apply system prompt: use provided value or fall back to default
-        const effectiveSystemPrompt = systemPrompt || DEFAULT_SYSTEM_PROMPT;
         // Use preset append mode to keep Claude Code's default system prompt
         // (which includes skills, working directory awareness, etc.)
-        agentOptions.systemPrompt = {
-          type: 'preset',
-          preset: 'default',
-          append: effectiveSystemPrompt,
-        };
+        agentOptions.systemPrompt = DEFAULT_SYSTEM_PROMPT
+        agentOptions.appendSystemPrompt = appendSystemPrompt
 
         // MCP servers: only pass explicitly provided config (e.g. from Yi-One UI).
         // User-level MCP config from ~/.yione/settings.json
@@ -672,7 +667,7 @@ apiKey: resolved.provider?.api_key ?? undefined,
                 }),
               }));
 
-// Deferred TodoWrite sync: only emit task_update after successful execution
+              // Deferred TodoWrite sync: only emit task_update after successful execution
               if (pendingTodoWrites.has(tool_use_id)) {
                 const todos = pendingTodoWrites.get(tool_use_id)!;
                 pendingTodoWrites.delete(tool_use_id);

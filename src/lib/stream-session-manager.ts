@@ -51,7 +51,7 @@ export interface StartStreamParams {
   model: string;
   providerId: string;
   files?: FileAttachment[];
-  systemPromptAppend?: string;
+  userPromptAppend?: string;
   pendingImageNotices?: string[];
   /** When true, backend skips saving user message and title update (assistant auto-trigger) */
   autoTrigger?: boolean;
@@ -218,13 +218,13 @@ function insertToolResultBlock(stream: ActiveStream, result: ToolResultInfo): vo
     b => b.toolId === result.tool_use_id && b.type === 'tool_result'
   );
   if (exists) return;
-  
+
   const toolUseIdx = stream.streamingBlocksArray.findIndex(
     b => b.toolId === result.tool_use_id && b.type === 'tool_use'
   );
-  
+
   console.log('[insertToolResultBlock] result.tool_use_id:', result.tool_use_id, 'toolUseIdx:', toolUseIdx, 'blocks:', stream.streamingBlocksArray.map(b => ({ type: b.type, toolId: b.toolId, isStreaming: b.isStreaming })));
-  
+
   if (toolUseIdx !== -1) {
     const newBlocks = [...stream.streamingBlocksArray];
     newBlocks[toolUseIdx] = { ...newBlocks[toolUseIdx], isStreaming: false };
@@ -302,7 +302,7 @@ export function startStream(params: StartStreamParams): void {
   emit(stream, 'phase-changed');
 
   // Run the stream in background (non-blocking)
-  runStream(stream, params).catch(() => {});
+  runStream(stream, params).catch(() => { });
 }
 
 async function runStream(stream: ActiveStream, params: StartStreamParams): Promise<void> {
@@ -335,7 +335,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         model: params.model,
         provider_id: params.providerId,
         ...(params.files && params.files.length > 0 ? { files: params.files } : {}),
-        ...(params.systemPromptAppend ? { systemPromptAppend: params.systemPromptAppend } : {}),
+        ...(params.userPromptAppend ? { userPromptAppend: params.userPromptAppend } : {}),
         ...(params.autoTrigger ? { autoTrigger: true } : {}),
         ...(params.effort ? { effort: params.effort } : {}),
         ...(params.thinking ? { thinking: params.thinking } : {}),
@@ -582,7 +582,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ sdk_session_id: '' }),
-        }).catch(() => {});
+        }).catch(() => { });
         scheduleGC(stream);
       } else if (stream.toolTimeoutInfo) {
         // Tool timeout — auto-retry
@@ -758,12 +758,12 @@ export async function respondToPermission(
     decision: decision === 'deny'
       ? { behavior: 'deny' as const, message: denyMessage || 'User denied permission' }
       : {
-          behavior: 'allow' as const,
-          ...(decision === 'allow_session' && perm.suggestions
-            ? { updatedPermissions: perm.suggestions }
-            : {}),
-          ...(updatedInput ? { updatedInput } : {}),
-        },
+        behavior: 'allow' as const,
+        ...(decision === 'allow_session' && perm.suggestions
+          ? { updatedPermissions: perm.suggestions }
+          : {}),
+        ...(updatedInput ? { updatedInput } : {}),
+      },
   };
 
   // Update snapshot immediately

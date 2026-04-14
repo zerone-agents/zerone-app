@@ -771,7 +771,7 @@ export interface AgentStreamOptions {
   sessionId: string;
   sdkSessionId?: string; // SDK session ID for resuming conversations
   model?: string;
-  systemPrompt?: string;
+  appendSystemPrompt?: string;
   workingDirectory?: string;
   mcpServers?: Record<string, MCPServerConfig>;
   abortController?: AbortController;

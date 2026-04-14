@@ -62,7 +62,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
           setThinkingMode(data?.options?.thinking_mode || 'adaptive');
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => controller.abort();
   }, [currentProviderId]);
   useEffect(() => { if (initialPermissionProfile) setPermissionProfile(initialPermissionProfile); }, [initialPermissionProfile]);
@@ -113,7 +113,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, provider_id: newProviderId }),
-    }).catch(() => {});
+    }).catch(() => { });
   }, [sessionId]);
 
   // ── Extracted hooks ──
@@ -186,7 +186,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
           setMessages(data.messages);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     window.dispatchEvent(new CustomEvent('session-updated'));
     if (promptToRestore) {
       window.dispatchEvent(new CustomEvent('restore-input', { detail: promptToRestore }));
@@ -247,7 +247,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   );
 
   const sendMessage = useCallback(
-    async (content: string, files?: FileAttachment[], systemPromptAppend?: string, displayOverride?: string) => {
+    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => {
       if (isStreaming) return;
 
       const displayUserContent = displayOverride || content;
@@ -285,7 +285,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         model: currentModel,
         providerId: currentProviderId,
         files,
-        systemPromptAppend,
+        userPromptAppend,
         pendingImageNotices: notices,
         effort: selectedEffort,
         thinking: buildThinkingConfig(),
@@ -357,7 +357,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ session_id: sessionId, role: 'user', content: dbNotice }),
-      }).catch(() => {});
+      }).catch(() => { });
     };
     window.addEventListener('image-gen-completed', handler);
     return () => window.removeEventListener('image-gen-completed', handler);

@@ -9,10 +9,9 @@ import type { GitWorktree } from "@/types";
 
 interface GitWorktreeSectionProps {
   cwd: string;
-  onDeriveWorktree: () => void;
 }
 
-export function GitWorktreeSection({ cwd, onDeriveWorktree }: GitWorktreeSectionProps) {
+export function GitWorktreeSection({ cwd }: GitWorktreeSectionProps) {
   const { t } = useTranslation();
   const router = useRouter();
   const [worktrees, setWorktrees] = useState<GitWorktree[]>([]);
@@ -113,17 +112,6 @@ export function GitWorktreeSection({ cwd, onDeriveWorktree }: GitWorktreeSection
         );
       })}
 
-      <div className="px-3 pt-1">
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full text-xs"
-          onClick={onDeriveWorktree}
-        >
-          <Plus size={14} className="mr-1.5" />
-          {t('git.deriveWorktree')}
-        </Button>
-      </div>
     </div>
   );
 }

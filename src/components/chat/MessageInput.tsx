@@ -31,10 +31,10 @@ import { useProviderModels } from '@/hooks/useProviderModels';
 import { useCommandBadge } from '@/hooks/useCommandBadge';
 import { useCliToolsFetch } from '@/hooks/useCliToolsFetch';
 import { useSkillsPopover } from '@/hooks/useSkillsPopover';
-  import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
+import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
 
 interface MessageInputProps {
-  onSend: (content: string, files?: FileAttachment[], systemPromptAppend?: string, displayOverride?: string) => void;
+  onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => void;
   onStop?: () => void;
   disabled?: boolean;
   isStreaming?: boolean;
@@ -240,7 +240,7 @@ export function MessageInput({
 
     if ((!content && !hasFiles && !cliBadge) || disabled || isStreaming) return;
 
-    // If CLI badge is active, inject systemPromptAppend to guide model
+    // If CLI badge is active, inject userPromptAppend to guide model
     const badgeAppend = buildBadgeAppend(cliBadge);
     if (cliBadge) setCliBadge(null);
 
