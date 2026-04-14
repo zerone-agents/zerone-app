@@ -24,3 +24,41 @@ export function getRiskLevel(toolName: string): RiskLevel {
   if (TOOL_RISK_LEVELS.medium.includes(toolName as typeof TOOL_RISK_LEVELS.medium[number])) return 'medium';
   return 'low';
 }
+
+export function extractPathFromInput(toolName: string, input: unknown): string | null {
+  const inp = input as Record<string, unknown>;
+  
+  if (inp.file_path && typeof inp.file_path === 'string') return inp.file_path;
+  if (inp.path && typeof inp.path === 'string') return inp.path;
+  
+  if (toolName === 'NotebookEdit' && inp.notebook_path && typeof inp.notebook_path === 'string') {
+    return inp.notebook_path;
+  }
+  if (toolName === 'LSP' && inp.root_path && typeof inp.root_path === 'string') {
+    return inp.root_path;
+  }
+  if (toolName === 'Bash' && inp.command && typeof inp.command === 'string') {
+    const cmd = inp.command;
+    const match = cmd.match(/(?:~\/|\.\/|\/)[\w\/.\-]+/);
+    return match ? match[0] : null;
+  }
+  
+  return null;
+}
+
+export function isPathInWorkspace(pathStr: string, workingDir: string): boolean {
+  if (!pathStr || !workingDir) return true;
+  
+  let normalizedPath = pathStr;
+  if (pathStr.startsWith('~')) {
+    normalizedPath = pathStr.replace('~', os.homedir());
+  }
+  
+  const absolutePath = path.isAbsolute(normalizedPath)
+    ? normalizedPath
+    : path.resolve(workingDir, normalizedPath);
+  
+  const absoluteWorkingDir = path.resolve(workingDir);
+  
+  return absolutePath.startsWith(absoluteWorkingDir);
+}
