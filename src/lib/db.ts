@@ -769,7 +769,7 @@ function migrateDb(db: Database.Database): void {
         'INSERT INTO api_providers (id, name, protocol, base_url, api_key, preset_key, sort_order, headers_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       ).run(id, 'Default', 'anthropic', baseUrlRow?.value || '', tokenRow?.value || '', null, 0, '{}', '{}', '{}', 0, 'Migrated from settings', now, now);
     }
-// Sync builtin provider from catalog into database
+    // Sync builtin provider from catalog into database
     syncBuiltinProvider(db);
   }
 
@@ -988,7 +988,7 @@ export function getSession(id: string): ChatSession | undefined {
 export function createSession(
   title?: string,
   model?: string,
-  systemPrompt?: string,
+  appendSystemPrompt?: string,
   workingDirectory?: string,
   mode?: string,
   providerId?: string,
@@ -1002,7 +1002,7 @@ export function createSession(
 
   db.prepare(
     'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(id, title || 'New Chat', now, now, model || '', systemPrompt || '', wd, '', projectName, 'active', mode || 'code', wd, providerId || '', permissionProfile || 'default');
+  ).run(id, title || 'New Chat', now, now, model || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', wd, providerId || '', permissionProfile || 'default');
 
   return getSession(id)!;
 }
@@ -2564,7 +2564,7 @@ function registerShutdownHandlers(): void {
  */
 export function cleanupCostUsdField(): number {
   const db = getDb();
-  
+
   // Find messages with token_usage containing cost_usd
   const rows = db.prepare(`
     SELECT id, token_usage
@@ -2573,13 +2573,13 @@ export function cleanupCostUsdField(): number {
       AND json_valid(token_usage) = 1
       AND json_extract(token_usage, '$.cost_usd') IS NOT NULL
   `).all() as Array<{ id: string; token_usage: string }>;
-  
+
   if (rows.length === 0) {
     return 0;
   }
-  
+
   const updateStmt = db.prepare('UPDATE messages SET token_usage = ? WHERE id = ?');
-  
+
   const cleanup = db.transaction(() => {
     let updatedCount = 0;
     for (const row of rows) {
@@ -2595,13 +2595,13 @@ export function cleanupCostUsdField(): number {
     }
     return updatedCount;
   });
-  
+
   const count = cleanup();
-  
+
   if (count > 0) {
     console.log(`Cleaned cost_usd from ${count} message records`);
   }
-  
+
   return count;
 }
 

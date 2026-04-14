@@ -10,7 +10,7 @@ import { GitBranchSelector } from "./GitBranchSelector";
 import { GitHistorySection } from "./GitHistorySection";
 import { GitWorktreeSection } from "./GitWorktreeSection";
 import { GitCommitDetailDialog } from "./GitCommitDetailDialog";
-import { DeriveWorktreeDialog } from "./DeriveWorktreeDialog";
+
 
 export function GitPanel() {
   const { workingDirectory, sessionId } = usePanel();
@@ -25,7 +25,7 @@ export function GitPanel() {
 
   // Dialogs
   const [commitDetailSha, setCommitDetailSha] = useState<string | null>(null);
-  const [showDeriveDialog, setShowDeriveDialog] = useState(false);
+
 
   const handleCheckout = useCallback(async (branch: string) => {
     const res = await fetch('/api/git/checkout', {
@@ -95,7 +95,6 @@ export function GitPanel() {
       >
         <GitWorktreeSection
           cwd={workingDirectory}
-          onDeriveWorktree={() => setShowDeriveDialog(true)}
         />
       </CollapsibleSection>
 
@@ -105,14 +104,6 @@ export function GitPanel() {
           cwd={workingDirectory}
           sha={commitDetailSha}
           onClose={() => setCommitDetailSha(null)}
-        />
-      )}
-      {showDeriveDialog && (
-        <DeriveWorktreeDialog
-          cwd={workingDirectory}
-          repoName={repoName}
-          sessionId={sessionId}
-          onClose={() => setShowDeriveDialog(false)}
         />
       )}
     </div>

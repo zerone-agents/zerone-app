@@ -131,7 +131,7 @@ export default function NewChatPage() {
           setThinkingMode(data?.options?.thinking_mode || 'adaptive');
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => controller.abort();
   }, [currentProviderId]);
 
@@ -217,7 +217,7 @@ export default function NewChatPage() {
     fetch('/api/setup/recent-projects')
       .then(r => r.ok ? r.json() : { projects: [] })
       .then(data => setRecentProjects(data.projects || []))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   // Check provider availability — only 'completed' counts, 'skipped' means user deferred but has no real credentials
@@ -231,7 +231,7 @@ export default function NewChatPage() {
           setHasProvider(data.provider === 'completed');
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     resolveDefaultModel().then(({ model, provider_id }) => {
       setCurrentModel(model);
@@ -282,12 +282,12 @@ export default function NewChatPage() {
       decision: decision === 'deny'
         ? { behavior: 'deny', message: denyMessage || 'User denied permission' }
         : {
-            behavior: 'allow',
-            ...(updatedInput ? { updatedInput } : {}),
-            ...(decision === 'allow_session' && pendingPermission.suggestions
-              ? { updatedPermissions: pendingPermission.suggestions }
-              : {}),
-          },
+          behavior: 'allow',
+          ...(updatedInput ? { updatedInput } : {}),
+          ...(decision === 'allow_session' && pendingPermission.suggestions
+            ? { updatedPermissions: pendingPermission.suggestions }
+            : {}),
+        },
     };
 
     setPermissionResolved(decision === 'deny' ? 'deny' : 'allow');
@@ -310,7 +310,7 @@ export default function NewChatPage() {
   }, [pendingPermission, setPendingApprovalSessionId]);
 
   const sendFirstMessage = useCallback(
-    async (content: string, files?: FileAttachment[], systemPromptAppend?: string, displayOverride?: string) => {
+    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => {
       if (isStreaming) return;
 
       // Wait for model/provider to be resolved from the global default before allowing send
@@ -412,7 +412,7 @@ export default function NewChatPage() {
             mode,
             model: currentModel,
             provider_id: currentProviderId,
-            ...(systemPromptAppend ? { systemPromptAppend } : {}),
+            ...(userPromptAppend ? { userPromptAppend } : {}),
             ...(files && files.length > 0 ? { files } : {}),
             ...(selectedEffort ? { effort: selectedEffort } : {}),
             ...(thinkingConfig ? { thinking: thinkingConfig } : {}),
@@ -674,7 +674,7 @@ export default function NewChatPage() {
           isStreaming={isStreaming}
           sessionId={createdSessionId}
           statusText={statusText}
-          onRollback={() => {}}
+          onRollback={() => { }}
         />
       )}
       {errorBanner && (

@@ -232,7 +232,7 @@ const en = {
   'skills.updateSkillDesc': 'Update "{name}" from Zerone Skill Market?',
   'skills.installPrompt': 'Use skill-market to install {name}',
   'skills.updatePrompt': 'Use skill-market to update {name}',
-  'skills.installSkillMarketPrompt': 'Visit https://api.zerone.market/api/skills/skill-market/install and follow the guide to install',
+  'skills.installSkillMarketPrompt': 'Visit https://api.zerone.market/api/skills/skill-market/install?framework=openagent&lang=en and follow the guide to install',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': 'Add Server',

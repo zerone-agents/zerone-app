@@ -393,8 +393,8 @@ if (workspacePath) {
 }
 // Append per-request system prompt...
 let finalSystemPrompt = systemPromptOverride || session.system_prompt || undefined;
-if (systemPromptAppend) {
-  finalSystemPrompt = (finalSystemPrompt || '') + '\n\n' + systemPromptAppend;
+if (userPromptAppend) {
+  finalSystemPrompt = (finalSystemPrompt || '') + '\n\n' + userPromptAppend;
 }
 
 // Workspace prompt goes first (base personality), session prompt after (task override)
@@ -406,8 +406,8 @@ if (workspacePrompt) {
 改为简化版本（保留 systemPrompt 处理但移除 workspace 相关）:
 ```tsx
 let finalSystemPrompt = systemPromptOverride || session.system_prompt || undefined;
-if (systemPromptAppend) {
-  finalSystemPrompt = (finalSystemPrompt || '') + '\n\n' + systemPromptAppend;
+if (userPromptAppend) {
+  finalSystemPrompt = (finalSystemPrompt || '') + '\n\n' + userPromptAppend;
 }
 ```
 

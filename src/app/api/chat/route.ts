@@ -64,11 +64,11 @@ export async function POST(request: NextRequest) {
   let activeLockId: string | undefined;
 
   try {
-    const body: SendMessageRequest & { files?: FileAttachment[]; toolTimeout?: number; provider_id?: string; systemPromptAppend?: string; autoTrigger?: boolean; thinking?: unknown; effort?: string; enableFileCheckpointing?: boolean; displayOverride?: string } = await request.json();
-    const { session_id, content, model, files, toolTimeout, provider_id, systemPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
+    const body: SendMessageRequest & { files?: FileAttachment[]; toolTimeout?: number; provider_id?: string; userPromptAppend?: string; autoTrigger?: boolean; thinking?: unknown; effort?: string; enableFileCheckpointing?: boolean; displayOverride?: string } = await request.json();
+    const { session_id, content, model, files, toolTimeout, provider_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
 
     console.log('[chat API] content length:', content.length, 'first 200 chars:', content.slice(0, 200));
-    console.log('[chat API] systemPromptAppend:', systemPromptAppend ? `${systemPromptAppend.length} chars` : 'none');
+    console.log('[chat API] userPromptAppend:', userPromptAppend ? `${userPromptAppend.length} chars` : 'none');
     console.log('[chat API] thinking:', thinking);
     console.log('[chat API] effort:', effort);
 
@@ -189,7 +189,6 @@ export async function POST(request: NextRequest) {
     // Desktop main chat always uses 'code' mode with acceptEdits permissions.
     // Bridge sessions may override mode via conversation-engine independently.
     const permissionMode = 'acceptEdits';
-    const systemPromptOverride: string | undefined = undefined;
 
     const abortController = new AbortController();
 
@@ -215,21 +214,22 @@ export async function POST(request: NextRequest) {
       })
       : undefined;
 
-    // Append per-request system prompt (e.g. skill injection for image generation)
-    let finalSystemPrompt = systemPromptOverride || session.system_prompt || undefined;
-    if (systemPromptAppend) {
-      finalSystemPrompt = (finalSystemPrompt || '') + '\n\n' + systemPromptAppend;
-    }
+    // Load session system prompt
+    let finalSystemPrompt = '';
 
     // Inject available CLI tools context (best-effort, non-blocking)
     try {
       const { buildCliToolsContext } = await import('@/lib/cli-tools-context');
       const cliToolsCtx = await buildCliToolsContext();
-      if (cliToolsCtx) {
-        finalSystemPrompt = (finalSystemPrompt || '') + '\n\n' + cliToolsCtx;
-      }
+      finalSystemPrompt = (cliToolsCtx || '');
     } catch {
       // CLI tools context injection failed — don't block chat
+    }
+
+    // Append per-request instructions (e.g. skill injection) to the user prompt instead of system prompt
+    let finalPrompt = content;
+    if (userPromptAppend) {
+      finalPrompt = userPromptAppend + '\n\n' + content;
     }
 
     // Load recent conversation history from DB as fallback context.
@@ -248,18 +248,18 @@ export async function POST(request: NextRequest) {
 
     // Stream Claude response, using SDK session ID for resume if available
     console.log('[chat API] streamClaude params:', {
-      promptLength: content.length,
-      promptFirstFull: content,
+      promptLength: finalPrompt.length,
+      promptFirstFull: finalPrompt,
       sdkSessionId: session.sdk_session_id || 'none',
-      systemPromptLength: finalSystemPrompt?.length || 0,
-      systemPromptFull: finalSystemPrompt, // Print full system prompt
+      appendSystemPromptLength: finalSystemPrompt?.length || 0,
+      appendSystemPromptFull: finalSystemPrompt, // Print full system prompt
     });
     const stream = streamChat({
-      prompt: content,
+      prompt: finalPrompt,
       sessionId: session_id,
       sdkSessionId: session.sdk_session_id || undefined,
       model: resolved.model || effectiveModel,
-      systemPrompt: finalSystemPrompt,
+      appendSystemPrompt: finalSystemPrompt,
       workingDirectory: session.sdk_cwd || session.working_directory || undefined,
       abortController,
       permissionMode,
