@@ -60,5 +60,5 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
   
   const absoluteWorkingDir = path.resolve(workingDir);
   
-  return absolutePath.startsWith(absoluteWorkingDir);
+  return absolutePath.startsWith(absoluteWorkingDir + path.sep) || absolutePath === absoluteWorkingDir;
 }
