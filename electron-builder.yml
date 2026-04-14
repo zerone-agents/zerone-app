@@ -1,6 +1,10 @@
 appId: com.yione.app
 productName: Yi-One
 npmRebuild: false
+protocols:
+  - name: Yi-One Auth
+    schemes:
+      - yi-one
 publish:
   provider: generic
   url: https://yione-1347074397.cos.ap-shanghai.myqcloud.com/updates

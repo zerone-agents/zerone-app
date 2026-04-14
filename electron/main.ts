@@ -6,6 +6,7 @@ import net from 'net';
 import os from 'os';
 import { TerminalManager } from './terminal-manager';
 import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
+import { resolveOAuthCallback } from './auth-window';
 import { closeDb } from '../src/lib/db';
 import { t } from './i18n';
 import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
@@ -701,6 +702,54 @@ function createWindow(url?: string) {
     mainWindow = null;
   });
 }
+
+// ── Single instance lock ──
+
+const gotTheLock = app.requestSingleInstanceLock();
+if (!gotTheLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_event, commandLine) => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+    const url = commandLine.find((arg: string) => arg.startsWith('yi-one://'));
+    if (url) {
+      handleProtocolUrl(url);
+    }
+  });
+}
+
+function handleProtocolUrl(url: string): void {
+  console.log('[main] Received protocol URL:', url);
+  if (!url.startsWith('yi-one://auth/callback')) return;
+  try {
+    const parsed = new URL(url);
+    const code = parsed.searchParams.get('code');
+    const state = parsed.searchParams.get('state');
+    if (code) {
+      resolveOAuthCallback(code, state || '');
+    }
+  } catch (err) {
+    console.error('[main] Failed to parse protocol URL:', err);
+  }
+}
+
+// ── Protocol registration ──
+
+if (process.platform === 'win32') {
+  app.setAsDefaultProtocolClient('yi-one');
+} else if (process.platform === 'darwin') {
+  app.setAsDefaultProtocolClient('yi-one');
+}
+
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  handleProtocolUrl(url);
+});
+
+// ── App ready ──
 
 app.whenReady().then(async () => {
   // Load user's full shell environment (API keys, PATH, etc.)
