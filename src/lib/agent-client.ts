@@ -13,6 +13,7 @@ import type {
 } from '@codeany/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent, TokenUsage, MCPServerConfig, PermissionRequestEvent, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
+import { DEFAULT_SYSTEM_PROMPT } from '@/constants/systemPrompt';
 import { registerPendingPermission } from './permission-registry';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
@@ -363,15 +364,15 @@ apiKey: resolved.provider?.api_key ?? undefined,
           settingSources: agentOptions.settingSources,
         });
 
-        if (systemPrompt) {
-          // Use preset append mode to keep Claude Code's default system prompt
-          // (which includes skills, working directory awareness, etc.)
-          agentOptions.systemPrompt = {
-            type: 'preset',
-            preset: 'default',
-            append: systemPrompt,
-          };
-        }
+        // Always apply system prompt: use provided value or fall back to default
+        const effectiveSystemPrompt = systemPrompt || DEFAULT_SYSTEM_PROMPT;
+        // Use preset append mode to keep Claude Code's default system prompt
+        // (which includes skills, working directory awareness, etc.)
+        agentOptions.systemPrompt = {
+          type: 'preset',
+          preset: 'default',
+          append: effectiveSystemPrompt,
+        };
 
         // MCP servers: only pass explicitly provided config (e.g. from Yi-One UI).
         // User-level MCP config from ~/.claude.json and ~/.claude/settings.json
