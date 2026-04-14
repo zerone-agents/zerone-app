@@ -124,7 +124,7 @@ const LineSpan = ({
 }) => (
   <span className={showLineNumbers ? LINE_NUMBER_CLASSES : "block"}>
     {keyedLine.tokens.length === 0
-      ? "\n"
+      ? "\u00A0"
       : keyedLine.tokens.map(({ token, key }) => (
           <TokenSpan key={key} token={token} />
         ))}
@@ -211,20 +211,23 @@ const getHighlighter = (
 };
 
 // Create raw tokens for immediate display while highlighting loads
-const createRawTokens = (code: string): TokenizedCode => ({
-  bg: "transparent",
-  fg: "inherit",
-  tokens: code.split("\n").map((line) =>
-    line === ""
-      ? []
-      : [
-          {
-            color: "inherit",
-            content: line,
-          } as ThemedToken,
-        ]
-  ),
-});
+const createRawTokens = (code: string): TokenizedCode => {
+  const trimmedCode = code.endsWith('\n') ? code.slice(0, -1) : code;
+  return {
+    bg: "transparent",
+    fg: "inherit",
+    tokens: trimmedCode.split("\n").map((line) =>
+      line === ""
+        ? []
+        : [
+            {
+              color: "inherit",
+              content: line,
+            } as ThemedToken,
+          ]
+    ),
+  };
+};
 
 // Synchronous highlight with callback for async results
 export const highlightCode = (
