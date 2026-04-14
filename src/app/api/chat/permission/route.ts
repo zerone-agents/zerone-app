@@ -1,8 +1,9 @@
 import { NextRequest } from 'next/server';
 import { resolvePendingPermission } from '@/lib/permission-registry';
-import { getPermissionRequest } from '@/lib/db';
+import { getPermissionRequest, getSession } from '@/lib/db';
+import { SessionApprovedRegistry, getRiskLevel } from '@/lib/permission-policy';
 import type { PermissionResponseRequest } from '@/types';
-import type { CanUseToolResult } from '@codeany/open-agent-sdk';
+import type { InternalCanUseToolResult } from '@/lib/permission-registry';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -37,18 +38,26 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let result: CanUseToolResult;
-    if (decision.behavior === 'allow') {
-      result = {
-        behavior: 'allow',
-        // updatedPermissions not available in open-agent-sdk — dropped
-        ...(decision.updatedInput ? { updatedInput: decision.updatedInput } : {}),
-      };
-    } else {
+    let result: InternalCanUseToolResult;
+    if (decision.behavior === 'deny') {
       result = {
         behavior: 'deny',
         message: decision.message || 'User denied permission',
       };
+    } else {
+      result = {
+        behavior: decision.behavior,
+        ...(decision.updatedInput ? { updatedInput: decision.updatedInput } : {}),
+      };
+
+      if (decision.behavior === 'allow_session') {
+        const session = getSession(dbRecord.session_id);
+        if (session) {
+          const riskLevel = getRiskLevel(dbRecord.tool_name);
+          SessionApprovedRegistry.approve(dbRecord.session_id, riskLevel);
+          console.log('[permission API] Session-level approval cached:', dbRecord.session_id, riskLevel);
+        }
+      }
     }
 
     const found = resolvePendingPermission(permissionRequestId, result);

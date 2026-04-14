@@ -1,6 +1,9 @@
 import path from 'path';
 import os from 'os';
 import type { CanUseToolResult } from '@codeany/open-agent-sdk';
+import { registerPendingPermission } from './permission-registry';
+import { createPermissionRequest } from './db';
+import type { PermissionRequestEvent } from '@/types';
 
 export const TOOL_RISK_LEVELS = {
   high: ['Write', 'Edit', 'Bash', 'Agent', 'CronCreate', 'RemoteTrigger'],
@@ -98,3 +101,77 @@ class SessionApprovedRegistryImpl {
 }
 
 export const SessionApprovedRegistry = new SessionApprovedRegistryImpl();
+
+interface CanUseToolHandlerOptions {
+  sessionId: string;
+  workingDir: string;
+  sendSSE: (event: PermissionRequestEvent) => void;
+  abortSignal?: AbortSignal;
+}
+
+export function createCanUseToolHandler(
+  options: CanUseToolHandlerOptions,
+): (tool: { name: string }, input: unknown) => Promise<CanUseToolResult> {
+  return async (tool, input) => {
+    const toolName = tool.name;
+    const riskLevel = getRiskLevel(toolName);
+    
+    const pathStr = extractPathFromInput(toolName, input);
+    const pathOutsideWorkspace = pathStr && !isPathInWorkspace(pathStr, options.workingDir);
+    
+    if (!pathOutsideWorkspace && SessionApprovedRegistry.isApproved(options.sessionId, riskLevel)) {
+      return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
+    }
+    
+    const permissionRequestId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    
+    const permEvent: PermissionRequestEvent = {
+      permissionRequestId,
+      toolName,
+      toolInput: input as Record<string, unknown>,
+      riskLevel,
+      pathOutside: pathOutsideWorkspace
+        ? { path: pathStr!, workspace: options.workingDir }
+        : undefined,
+      suggestions: undefined,
+      decisionReason: undefined,
+      blockedPath: undefined,
+      toolUseId: '',
+      description: undefined,
+    };
+    
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
+    try {
+      createPermissionRequest({
+        id: permissionRequestId,
+        sessionId: options.sessionId,
+        sdkSessionId: '',
+        toolName,
+        toolInput: JSON.stringify(input),
+        decisionReason: '',
+        expiresAt,
+      });
+    } catch (e) {
+      console.warn('[permission-policy] Failed to persist permission request:', e);
+    }
+    
+    options.sendSSE(permEvent);
+    
+    const result = await registerPendingPermission(
+      permissionRequestId,
+      input as Record<string, unknown>,
+      options.abortSignal,
+    );
+    
+    if (result.behavior === 'allow_session') {
+      SessionApprovedRegistry.approve(options.sessionId, riskLevel);
+      return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
+    }
+    
+    if (result.behavior === 'allow') {
+      return { behavior: 'allow', updatedInput: result.updatedInput };
+    }
+    
+    return { behavior: 'deny', message: result.message };
+  };
+}

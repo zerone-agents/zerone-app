@@ -493,7 +493,14 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           // Restore runtime status after permission resolved
           onRuntimeStatusChange?.('running');
 
-          return result;
+          // Convert InternalCanUseToolResult to CanUseToolResult for SDK
+          if (result.behavior === 'allow_session') {
+            return { behavior: 'allow', updatedInput: result.updatedInput };
+          }
+          if (result.behavior === 'allow') {
+            return { behavior: 'allow', updatedInput: result.updatedInput };
+          }
+          return { behavior: 'deny', message: result.message };
         };
 
         // Telegram notification context for hooks

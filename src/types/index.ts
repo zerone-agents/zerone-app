@@ -459,6 +459,8 @@ export interface PermissionRequestEvent {
   permissionRequestId: string;
   toolName: string;
   toolInput: Record<string, unknown>;
+  riskLevel?: 'high' | 'medium' | 'low';
+  pathOutside?: { path: string; workspace: string };
   suggestions?: PermissionSuggestion[];
   decisionReason?: string;
   blockedPath?: string;
@@ -469,7 +471,7 @@ export interface PermissionRequestEvent {
 export interface PermissionResponseRequest {
   permissionRequestId: string;
   decision: {
-    behavior: 'allow';
+    behavior: 'allow' | 'allow_session';
     updatedPermissions?: PermissionSuggestion[];
     updatedInput?: Record<string, unknown>;
   } | {
