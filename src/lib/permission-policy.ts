@@ -39,6 +39,8 @@ export function extractPathFromInput(toolName: string, input: unknown): string |
   }
   if (toolName === 'Bash' && inp.command && typeof inp.command === 'string') {
     const cmd = inp.command;
+    // Simple heuristic: matches paths starting with ~/, ./, or /. May produce false positives
+    // (e.g., paths in quoted strings like `echo "save to ~/backup"`). Acceptable tradeoff for now.
     const match = cmd.match(/(?:~\/|\.\/|\/)[\w\/.\-]+/);
     return match ? match[0] : null;
   }
@@ -47,7 +49,7 @@ export function extractPathFromInput(toolName: string, input: unknown): string |
 }
 
 export function isPathInWorkspace(pathStr: string, workingDir: string): boolean {
-  if (!pathStr || !workingDir) return true;
+  if (!pathStr || !workingDir) return false;
   
   let normalizedPath = pathStr;
   if (pathStr.startsWith('~')) {
