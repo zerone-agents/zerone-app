@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, Fragment } from 'react';
+import { Fragment } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   Message as AIMessage,
@@ -29,28 +29,6 @@ function ThinkingPhaseLabel() {
   return <Shimmer>{t('streaming.thinking')}</Shimmer>;
 }
 
-function ElapsedTimer() {
-  const [elapsed, setElapsed] = useState(0);
-  const startRef = useRef(0);
-
-  useEffect(() => {
-    startRef.current = Date.now();
-    const interval = setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startRef.current) / 1000));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const mins = Math.floor(elapsed / 60);
-  const secs = elapsed % 60;
-
-  return (
-    <span className="tabular-nums">
-      {mins > 0 ? `${mins}m ${secs}s` : `${secs}s`}
-    </span>
-  );
-}
-
 function StreamingStatusBar({ statusText, onForceStop }: { statusText?: string; onForceStop?: () => void }) {
   const displayText = statusText || 'Thinking';
 
@@ -73,8 +51,6 @@ function StreamingStatusBar({ statusText, onForceStop }: { statusText?: string; 
           <span className="text-status-error-foreground text-[10px]">Tool may be stuck</span>
         )}
       </div>
-      <span className="text-muted-foreground/50">|</span>
-      <ElapsedTimer />
       {isCritical && onForceStop && (
         <Button
           variant="outline"
@@ -143,7 +119,6 @@ export function StreamingMessage({
                   <Reasoning
                     key={block.id}
                     isStreaming={block.isStreaming}
-                    duration={block.durationMs ? Math.ceil(block.durationMs / 1000) : undefined}
                   >
                     <ReasoningTrigger />
                     <ReasoningContent>{block.content}</ReasoningContent>

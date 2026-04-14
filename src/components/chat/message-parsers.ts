@@ -2,7 +2,7 @@ import type { FileAttachment } from '@/types';
 
 export type ParsedContentBlock =
   | { type: 'text'; content: string }
-  | { type: 'reasoning'; content: string; duration?: number }
+  | { type: 'reasoning'; content: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean };
 
@@ -16,7 +16,6 @@ export function parseContentBlocks(content: string): ParsedContentBlock[] {
       type: string;
       text?: string;
       reasoning?: string;
-      duration?: number;
       id?: string;
       name?: string;
       input?: unknown;
@@ -30,7 +29,7 @@ export function parseContentBlocks(content: string): ParsedContentBlock[] {
       if (block.type === 'text' && block.text) {
         result.push({ type: 'text', content: block.text });
       } else if (block.type === 'reasoning' && block.reasoning) {
-        result.push({ type: 'reasoning', content: block.reasoning, duration: block.duration });
+        result.push({ type: 'reasoning', content: block.reasoning });
       } else if (block.type === 'tool_use' && block.id && block.name) {
         result.push({ type: 'tool_use', id: block.id, name: block.name, input: block.input ?? {} });
       } else if (block.type === 'tool_result' && block.tool_use_id) {

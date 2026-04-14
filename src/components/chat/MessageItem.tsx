@@ -310,7 +310,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
           }
           if (block.type === 'reasoning') {
             return (
-              <Reasoning key={`b-${i}`} duration={block.duration}>
+              <Reasoning key={`b-${i}`}>
                 <ReasoningTrigger />
                 <ReasoningContent>{block.content}</ReasoningContent>
               </Reasoning>
