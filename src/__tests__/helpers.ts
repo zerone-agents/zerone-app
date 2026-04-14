@@ -366,11 +366,6 @@ export function assistantAvatar(page: Page): Locator {
   return page.locator('.bg-primary.rounded-full:has(svg.lucide-bot)');
 }
 
-/** Token usage display container. */
-export function tokenUsageDisplay(page: Page): Locator {
-  return page.locator('.flex.flex-wrap.gap-3:has(span:has-text("In:"))');
-}
-
 // ---------------------------------------------------------------------------
 // Assertion helpers
 // ---------------------------------------------------------------------------

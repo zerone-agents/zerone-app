@@ -11,7 +11,7 @@ import type {
   McpServerConfig,
   ContentBlockParam,
 } from '@codeany/open-agent-sdk';
-import type { AgentStreamOptions, SSEEvent, TokenUsage, MCPServerConfig, FileAttachment } from '@/types';
+import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { DEFAULT_SYSTEM_PROMPT } from '@/constants/systemPrompt';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
@@ -103,19 +103,6 @@ function toSdkMcpConfig(
  */
 function formatSSE(event: SSEEvent): string {
   return `data: ${JSON.stringify(event)}\n\n`;
-}
-
-/**
- * Extract token usage from an SDK result message
- */
-function extractTokenUsage(msg: SDKResultMessage): TokenUsage | null {
-  if (!msg.usage) return null;
-  return {
-    input_tokens: msg.usage.input_tokens,
-    output_tokens: msg.usage.output_tokens,
-    cache_read_input_tokens: msg.usage.cache_read_input_tokens ?? 0,
-    cache_creation_input_tokens: msg.usage.cache_creation_input_tokens ?? 0,
-  };
 }
 
 /**
@@ -557,7 +544,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           finalPrompt as unknown as string,  // cast: engine accepts string | any[] for image content
         );
 
-        let tokenUsage: TokenUsage | null = null;
         const pendingTodoWrites = new Map<string, Array<{ content: string; status: string; activeForm?: string }>>();
         for await (const message of conversation) {
           if (abortController?.signal.aborted) {
@@ -734,7 +720,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 resultPreview: resultMsg.result?.slice(0, 100),
                 resultKeys: Object.keys(resultMsg),
               });
-              tokenUsage = extractTokenUsage(resultMsg);
               controller.enqueue(formatSSE({
                 type: 'result',
                 data: JSON.stringify({
@@ -742,7 +727,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                   is_error: resultMsg.is_error,
                   num_turns: resultMsg.num_turns,
                   duration_ms: resultMsg.duration_ms,
-                  usage: tokenUsage,
                   session_id: resultMsg.session_id,
                 }),
               }));

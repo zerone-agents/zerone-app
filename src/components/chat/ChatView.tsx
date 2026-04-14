@@ -7,7 +7,6 @@ import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { ChatComposerActionBar } from './ChatComposerActionBar';
 import { ChatPermissionSelector } from './ChatPermissionSelector';
-import { ContextUsageIndicator } from './ContextUsageIndicator';
 import { usePanel } from '@/hooks/usePanel';
 import { PermissionPrompt } from './PermissionPrompt';
 import { setLastGeneratedImages, loadLastGenerated } from '@/lib/image-ref-store';
@@ -269,7 +268,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         role: 'user',
         content: displayContent,
         created_at: new Date().toISOString(),
-        token_usage: null,
       };
       setMessages((prev) => [...prev, userMessage]);
 
@@ -417,12 +415,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             sessionId={sessionId}
             permissionProfile={permissionProfile}
             onPermissionChange={setPermissionProfile}
-          />
-        }
-        right={
-          <ContextUsageIndicator
-            messages={messages}
-            modelName={currentModel}
           />
         }
       />

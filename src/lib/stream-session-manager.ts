@@ -110,7 +110,6 @@ function buildSnapshot(stream: ActiveStream): SessionStreamSnapshot {
     statusText: stream.snapshot.statusText,
     pendingPermission: stream.snapshot.pendingPermission,
     permissionResolved: stream.snapshot.permissionResolved,
-    tokenUsage: stream.snapshot.tokenUsage,
     startedAt: stream.snapshot.startedAt,
     completedAt: stream.snapshot.completedAt,
     error: stream.snapshot.error,
@@ -278,7 +277,6 @@ export function startStream(params: StartStreamParams): void {
       statusText: undefined,
       pendingPermission: null,
       permissionResolved: null,
-      tokenUsage: null,
       startedAt: Date.now(),
       completedAt: null,
       error: null,
@@ -420,10 +418,6 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           emit(stream, 'snapshot-updated');
         }
       },
-      onResult: (usage) => {
-        markActive();
-        stream.snapshot = { ...stream.snapshot, tokenUsage: usage };
-      },
       onPermissionRequest: (permData) => {
         markActive();
         stream.snapshot = {
@@ -529,7 +523,6 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       ...buildSnapshot(stream),
       phase: 'completed',
       completedAt: Date.now(),
-      tokenUsage: result.tokenUsage,
       finalMessageContent: messageContent || null,
       statusText: undefined,
       pendingPermission: null,

@@ -120,7 +120,6 @@ function initDb(db: Database.Database): void {
       role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
       content TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      token_usage TEXT,
       FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
     );
 
@@ -465,10 +464,6 @@ function migrateDb(db: Database.Database): void {
 
   const msgColumns = db.prepare("PRAGMA table_info(messages)").all() as { name: string }[];
   const msgColNames = msgColumns.map(c => c.name);
-
-  if (!msgColNames.includes('token_usage')) {
-    db.exec("ALTER TABLE messages ADD COLUMN token_usage TEXT");
-  }
 
   if (!msgColNames.includes('sdk_checkpoint_uuid')) {
     db.exec("ALTER TABLE messages ADD COLUMN sdk_checkpoint_uuid TEXT");
@@ -948,17 +943,6 @@ function migrateDb(db: Database.Database): void {
       })();
     }
   }
-
-  // Clean up cost_usd field from historical data (one-time migration)
-  try {
-    const cleanedCount = cleanupCostUsdField();
-    if (cleanedCount > 0) {
-      console.log(`Migration: Cleaned cost_usd from ${cleanedCount} message records`);
-    }
-  } catch (error) {
-    console.warn('Migration failed: cleanup cost_usd field:', error);
-    // Don't throw - allow app to continue running
-  }
 }
 
 // ==========================================
@@ -1126,15 +1110,14 @@ export function addMessage(
   sessionId: string,
   role: 'user' | 'assistant',
   content: string,
-  tokenUsage?: string | null,
 ): Message {
   const db = getDb();
   const id = crypto.randomBytes(16).toString('hex');
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
 
   db.prepare(
-    'INSERT INTO messages (id, session_id, role, content, created_at, token_usage) VALUES (?, ?, ?, ?, ?, ?)'
-  ).run(id, sessionId, role, content, now, tokenUsage || null);
+    'INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(id, sessionId, role, content, now);
 
   updateSessionTimestamp(sessionId);
 
@@ -2557,52 +2540,5 @@ function registerShutdownHandlers(): void {
 // ==========================================
 // Token Usage Cleanup
 // ==========================================
-
-/**
- * Remove cost_usd field from historical token_usage data.
- * Returns count of updated records.
- */
-export function cleanupCostUsdField(): number {
-  const db = getDb();
-
-  // Find messages with token_usage containing cost_usd
-  const rows = db.prepare(`
-    SELECT id, token_usage
-    FROM messages
-    WHERE token_usage IS NOT NULL
-      AND json_valid(token_usage) = 1
-      AND json_extract(token_usage, '$.cost_usd') IS NOT NULL
-  `).all() as Array<{ id: string; token_usage: string }>;
-
-  if (rows.length === 0) {
-    return 0;
-  }
-
-  const updateStmt = db.prepare('UPDATE messages SET token_usage = ? WHERE id = ?');
-
-  const cleanup = db.transaction(() => {
-    let updatedCount = 0;
-    for (const row of rows) {
-      try {
-        const usage = JSON.parse(row.token_usage);
-        delete usage.cost_usd;
-        updateStmt.run(JSON.stringify(usage), row.id);
-        updatedCount++;
-      } catch (error) {
-        // Skip invalid JSON, preserve data integrity
-        console.warn(`Failed to cleanup token_usage for message ${row.id}:`, error);
-      }
-    }
-    return updatedCount;
-  });
-
-  const count = cleanup();
-
-  if (count > 0) {
-    console.log(`Cleaned cost_usd from ${count} message records`);
-  }
-
-  return count;
-}
 
 registerShutdownHandlers();

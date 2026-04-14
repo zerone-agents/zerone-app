@@ -166,7 +166,6 @@ export interface Message {
   role: 'user' | 'assistant';
   content: string; // JSON string of MessageContentBlock[] for structured content
   created_at: string;
-  token_usage: string | null; // JSON string of TokenUsage
   sdk_checkpoint_uuid?: string | null; // Claude SDK checkpoint UUID for file rollback
   _rowid?: number; // SQLite rowid, used for cursor pagination
 }
@@ -289,17 +288,6 @@ export interface ProvidersResponse {
 
 export interface ProviderResponse {
   provider: ApiProvider;
-}
-
-// ==========================================
-// Token Usage
-// ==========================================
-
-export interface TokenUsage {
-  input_tokens: number;
-  output_tokens: number;
-  cache_read_input_tokens?: number;
-  cache_creation_input_tokens?: number;
 }
 
 // ==========================================
@@ -754,7 +742,6 @@ export interface SessionStreamSnapshot {
   statusText: string | undefined;
   pendingPermission: PermissionRequestEvent | null;
   permissionResolved: 'allow' | 'deny' | null;
-  tokenUsage: TokenUsage | null;
   startedAt: number;
   completedAt: number | null;
   error: string | null;

@@ -51,7 +51,6 @@ export function useStreamSubscription({
                     role: 'assistant',
                     content: finalContent,
                     created_at: new Date().toISOString(),
-                    token_usage: null,
                   };
                   transferPendingToMessage(errorMsg.id);
                   setMessages((prev) => [...prev, errorMsg]);
@@ -61,14 +60,13 @@ export function useStreamSubscription({
           })
           .catch(() => {
             // Fallback: append locally if DB fetch fails
-            const assistantMessage: Message = {
-              id: 'temp-assistant-' + Date.now(),
-              session_id: sessionId,
-              role: 'assistant',
-              content: existing.finalMessageContent!,
-              created_at: new Date().toISOString(),
-              token_usage: existing.tokenUsage ? JSON.stringify(existing.tokenUsage) : null,
-            };
+const assistantMessage: Message = {
+             id: 'temp-assistant-' + Date.now(),
+             session_id: sessionId,
+             role: 'assistant',
+             content: existing.finalMessageContent!,
+             created_at: new Date().toISOString(),
+           };
             transferPendingToMessage(assistantMessage.id);
             setMessages((prev) => [...prev, assistantMessage]);
           });
@@ -114,7 +112,6 @@ export function useStreamSubscription({
                     role: 'assistant',
                     content: finalContent,
                     created_at: new Date().toISOString(),
-                    token_usage: null,
                   };
                   transferPendingToMessage(errorMsg.id);
                   setMessages((prev) => [...prev, errorMsg]);
@@ -126,14 +123,13 @@ export function useStreamSubscription({
             // Fallback: append locally if DB fetch fails
             const finalContent = event.snapshot.finalMessageContent;
             if (finalContent) {
-              const assistantMessage: Message = {
-                id: 'temp-assistant-' + Date.now(),
-                session_id: sessionId,
-                role: 'assistant',
-                content: finalContent,
-                created_at: new Date().toISOString(),
-                token_usage: event.snapshot.tokenUsage ? JSON.stringify(event.snapshot.tokenUsage) : null,
-              };
+const assistantMessage: Message = {
+                 id: 'temp-assistant-' + Date.now(),
+                 session_id: sessionId,
+                 role: 'assistant',
+                 content: finalContent,
+                 created_at: new Date().toISOString(),
+               };
               transferPendingToMessage(assistantMessage.id);
               setMessages((prev) => [...prev, assistantMessage]);
             }

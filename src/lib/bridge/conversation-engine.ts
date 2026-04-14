@@ -10,7 +10,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import type { ChannelBinding } from './types';
-import type { SSEEvent, TokenUsage, MessageContentBlock, FileAttachment, MCPServerConfig } from '@/types';
+import type { SSEEvent, MessageContentBlock, FileAttachment, MCPServerConfig } from '@/types';
 import { streamChat } from '../agent-client';
 import {
   addMessage,
@@ -104,7 +104,6 @@ export type OnToolEvent = (event: { type: 'tool_use'; id: string; name: string }
 
 export interface ConversationResult {
   responseText: string;
-  tokenUsage: TokenUsage | null;
   hasError: boolean;
   errorMessage: string;
   /** Permission request events that were forwarded during streaming */
@@ -145,7 +144,6 @@ export async function processMessage(
   if (!lockAcquired) {
     return {
       responseText: '',
-      tokenUsage: null,
       hasError: true,
       errorMessage: 'Session is busy processing another request',
       permissionRequests: [],
@@ -314,7 +312,6 @@ async function consumeStream(
   let currentText = '';
   /** Monotonically accumulated text for streaming preview — never resets on tool_use. */
   let previewText = '';
-  let tokenUsage: TokenUsage | null = null;
   let hasError = false;
   let errorMessage = '';
   const seenToolResultIds = new Set<string>();
@@ -451,7 +448,6 @@ async function consumeStream(
           case 'result': {
             try {
               const resultData = JSON.parse(event.data);
-              if (resultData.usage) tokenUsage = resultData.usage;
               if (resultData.is_error && resultData.subtype) {
                 hasError = true;
                 errorMessage = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
@@ -488,7 +484,7 @@ async function consumeStream(
           .trim();
 
       if (content) {
-        addMessage(sessionId, 'assistant', content, tokenUsage ? JSON.stringify(tokenUsage) : null);
+        addMessage(sessionId, 'assistant', content);
       }
     }
 
@@ -501,7 +497,6 @@ async function consumeStream(
 
     return {
       responseText,
-      tokenUsage,
       hasError,
       errorMessage,
       permissionRequests,
@@ -533,7 +528,6 @@ async function consumeStream(
 
     return {
       responseText: '',
-      tokenUsage,
       hasError: true,
       errorMessage: isAbort ? 'Task stopped by user' : (e instanceof Error ? e.message : 'Stream consumption error'),
       permissionRequests,

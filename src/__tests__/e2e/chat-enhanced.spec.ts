@@ -9,7 +9,6 @@ import {
   toolBlocks,
   toolCallLabels,
   toolResultLabels,
-  tokenUsageDisplay,
   waitForStreamingEnd,
   collectConsoleErrors,
   filterCriticalErrors,
@@ -171,23 +170,6 @@ test.describe('Chat UI Enhanced (V2)', () => {
       // V2 uses rounded-2xl instead of rounded-xl
       const wrapper = page.locator('.rounded-2xl.border:has(textarea)');
       await expect(wrapper).toBeVisible();
-    });
-  });
-
-  test.describe('Token Usage Display', () => {
-    test('token usage shows input/output counts after response', async ({ page }) => {
-      await goToChat(page);
-      await sendMessage(page, 'Say hello');
-
-      // Wait for response to complete
-      await waitForStreamingEnd(page);
-      await page.waitForTimeout(1000);
-
-      // Token usage may be displayed if the response includes token_usage data
-      const usage = tokenUsageDisplay(page);
-      const count = await usage.count();
-      // Token usage display is conditional on API response including usage data
-      expect(count).toBeGreaterThanOrEqual(0);
     });
   });
 
