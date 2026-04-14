@@ -1,18 +1,16 @@
 "use client";
 
 import { useState, useCallback, useSyncExternalStore } from "react";
-import { type Icon, Gear, UserCircle, Plug, ChartBar } from "@/components/ui/icon";
+import { type Icon, Gear, Plug } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { GeneralSection } from "./GeneralSection";
 import { ProviderManager } from "./ProviderManager";
 import { CliSettingsSection } from "./CliSettingsSection";
-import { UsageStatsSection } from "./UsageStatsSection";
-import { AssistantWorkspaceSection } from "./AssistantWorkspaceSection";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 
-type Section = "general" | "providers" | "cli" | "usage" | "assistant";
+type Section = "general" | "providers" | "cli";
 
 interface SidebarItem {
   id: Section;
@@ -24,8 +22,6 @@ const sidebarItems: SidebarItem[] = [
   { id: "general", label: "General", icon: Gear },
   { id: "providers", label: "Providers", icon: Plug },
   // { id: "cli", label: "Claude CLI", icon: Code },
-  { id: "usage", label: "Usage", icon: ChartBar },
-  { id: "assistant", label: "Assistant", icon: UserCircle },
 ];
 
 function getSectionFromHash(): Section {
@@ -56,8 +52,6 @@ export function SettingsLayout() {
   const settingsLabelKeys: Record<string, TranslationKey> = {
     'General': 'settings.general',
     'Providers': 'settings.providers',
-    'Usage': 'settings.usage',
-    'Assistant': 'settings.assistant',
   };
 
   const handleSectionChange = useCallback((section: Section) => {
@@ -102,8 +96,6 @@ export function SettingsLayout() {
           {activeSection === "general" && <GeneralSection />}
           {activeSection === "providers" && <ProviderManager />}
           {activeSection === "cli" && <CliSettingsSection />}
-          {activeSection === "usage" && <UsageStatsSection />}
-          {activeSection === "assistant" && <AssistantWorkspaceSection />}
         </div>
       </div>
     </div>

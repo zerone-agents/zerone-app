@@ -189,25 +189,16 @@ export function McpManager() {
   async function handleJsonSave(jsonStr: string) {
     try {
       const parsed = JSON.parse(jsonStr) as Record<string, MCPServer>;
-      // JSON editor only manages settings.json servers.
-      // Merge back: keep claude.json servers untouched, replace settings.json servers.
-      const claudeJsonServers: Record<string, MCPServerWithSource> = {};
-      for (const [name, server] of Object.entries(servers)) {
-        if (server._source === 'claude.json') {
-          claudeJsonServers[name] = server;
-        }
-      }
       const settingsServers: Record<string, MCPServerWithSource> = {};
       for (const [name, server] of Object.entries(parsed)) {
         settingsServers[name] = { ...server, _source: 'settings.json' };
       }
-      const merged = { ...claudeJsonServers, ...settingsServers };
       await fetch("/api/plugins/mcp", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mcpServers: merged }),
+        body: JSON.stringify({ mcpServers: settingsServers }),
       });
-      setServers(merged);
+      setServers(settingsServers);
     } catch (err) {
       console.error("Failed to save MCP config:", err);
     }
@@ -274,17 +265,16 @@ export function McpManager() {
         </TabsContent>
 
         <TabsContent value="json" className="mt-4">
-          {Object.values(servers).some(s => s._source === 'claude.json') && (
+          {Object.values(servers).some(s => s._source === 'project') && (
             <p className="text-xs text-muted-foreground mb-2">
-              Servers from ~/.claude.json are managed by Claude CLI and not shown here.
-              Use the list tab to edit or delete them.
+              Servers from .mcp.json are read-only. Use the list tab to toggle them.
             </p>
           )}
           <ConfigEditor
             value={JSON.stringify(
               Object.fromEntries(
                 Object.entries(servers)
-                  .filter(([, v]) => v._source !== 'claude.json')
+                  .filter(([, v]) => v._source !== 'project')
                   .map(([k, v]) => {
                     const { _source: _unused, ...rest } = v; // eslint-disable-line @typescript-eslint/no-unused-vars
                     return [k, rest];

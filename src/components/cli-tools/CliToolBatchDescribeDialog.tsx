@@ -321,15 +321,15 @@ export function CliToolBatchDescribeDialog({
                 {t('cliTools.cancel')}
               </Button>
               {providerGroups.length > 0 && (
-              <Button
-                size="sm"
-                onClick={handleStart}
-                disabled={!selectedModel || toolsToProcessCount === 0}
-                className="gap-1.5"
-              >
-                <Sparkle size={14} />
-                {t('cliTools.batchStart')}
-              </Button>
+                <Button
+                  size="sm"
+                  onClick={handleStart}
+                  disabled={!selectedModel || toolsToProcessCount === 0}
+                  className="gap-1.5"
+                >
+                  <Sparkle size={14} />
+                  {t('cliTools.batchStart')}
+                </Button>
               )}
             </>
           )}

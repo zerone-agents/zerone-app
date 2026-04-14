@@ -1,19 +1,16 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import type { Message, MessagesResponse, FileAttachment, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { ChatComposerActionBar } from './ChatComposerActionBar';
 import { ChatPermissionSelector } from './ChatPermissionSelector';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
-import { Button } from '@/components/ui/button';
 import { usePanel } from '@/hooks/usePanel';
-import { useTranslation } from '@/hooks/useTranslation';
 import { PermissionPrompt } from './PermissionPrompt';
 import { setLastGeneratedImages, loadLastGenerated } from '@/lib/image-ref-store';
-import { useAssistantTrigger } from '@/hooks/useAssistantTrigger';
 import { useStreamSubscription } from '@/hooks/useStreamSubscription';
 import { useDraft } from '@/hooks/useDraft';
 import {
@@ -34,16 +31,12 @@ interface ChatViewProps {
 
 export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile }: ChatViewProps) {
   const { setStreamingSessionId, workingDirectory, setPendingApprovalSessionId } = usePanel();
-  const { t } = useTranslation();
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
-  const router = useRouter();
   const searchParams = useSearchParams();
   const prefill = searchParams.get('prefill') || undefined;
   const [messages, setMessages] = useState<Message[]>(initialMessages);
   const [permissionProfile, setPermissionProfile] = useState<'default' | 'full_access'>(initialPermissionProfile || 'default');
 
-  // Workspace mismatch banner state
-  const [workspaceMismatchPath, setWorkspaceMismatchPath] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [loadingMore, setLoadingMore] = useState(false);
   const loadingMoreRef = useRef(false);
@@ -151,81 +144,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     if (thinkingMode === 'disabled') return { type: 'disabled' };
     return undefined;
   }, [thinkingMode]);
-
-  const checkAssistantTrigger = useAssistantTrigger({
-    sessionId,
-    workingDirectory,
-    isStreaming,
-    mode,
-    currentModel,
-    currentProviderId,
-    initialMessages,
-    handleModeChange,
-    buildThinkingConfig,
-    sendMessageRef,
-    initMetaRef,
-  });
-
-  // Detect workspace mismatch
-  useEffect(() => {
-    if (!workingDirectory) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch('/api/settings/workspace');
-        if (!res.ok || cancelled) return;
-        const data = await res.json();
-        if (cancelled) return;
-
-        if (data.path && workingDirectory !== data.path) {
-          const inspectRes = await fetch(`/api/workspace/inspect?path=${encodeURIComponent(workingDirectory)}`);
-          if (!inspectRes.ok || cancelled) return;
-          const inspectData = await inspectRes.json();
-          if (inspectData.hasAssistantData) {
-            setWorkspaceMismatchPath(data.path);
-          } else {
-            setWorkspaceMismatchPath(null);
-          }
-        } else {
-          setWorkspaceMismatchPath(null);
-        }
-      } catch {
-        // ignore
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [workingDirectory]);
-
-  // Listen for workspace-switched events
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (detail?.newPath && workingDirectory && workingDirectory === detail.oldPath) {
-        setWorkspaceMismatchPath(detail.newPath);
-      }
-    };
-    window.addEventListener('assistant-workspace-switched', handler);
-    return () => window.removeEventListener('assistant-workspace-switched', handler);
-  }, [workingDirectory]);
-
-  const handleOpenNewAssistant = useCallback(async () => {
-    try {
-      const model = typeof window !== 'undefined' ? localStorage.getItem('yione:last-model') || '' : '';
-      const provider_id = typeof window !== 'undefined' ? localStorage.getItem('yione:last-provider-id') || '' : '';
-      const res = await fetch('/api/workspace/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mode: 'checkin', model, provider_id }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        window.dispatchEvent(new CustomEvent('session-created'));
-        router.push(`/chat/${data.session.id}`);
-      }
-    } catch (e) {
-      console.error('[ChatView] Failed to open assistant session:', e);
-    }
-  }, [router]);
 
   const loadEarlierMessages = useCallback(async () => {
     if (loadingMoreRef.current || !hasMore || messages.length === 0) return;
@@ -447,20 +365,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* Workspace mismatch banner */}
-      {workspaceMismatchPath && (
-        <div className="flex items-center justify-between gap-3 border-b border-status-warning/30 bg-status-warning-muted px-4 py-2">
-          <span className="text-xs text-status-warning-foreground">
-            {t('assistant.switchedBanner', { path: workspaceMismatchPath })}
-          </span>
-          <Button
-            onClick={handleOpenNewAssistant}
-            className="shrink-0 rounded-md bg-status-warning px-3 py-1 text-xs font-medium text-white hover:bg-status-warning/80 transition-colors"
-          >
-            {t('assistant.openNewAssistant')}
-          </Button>
-        </div>
-      )}
       <MessageList
         messages={messages}
         streamingBlocks={streamingBlocks}
@@ -498,7 +402,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         providerId={currentProviderId}
         onProviderModelChange={handleProviderModelChange}
         workingDirectory={workingDirectory}
-        onAssistantTrigger={checkAssistantTrigger}
         effort={selectedEffort}
         onEffortChange={setSelectedEffort}
         sdkInitMeta={initMetaRef.current}

@@ -18,7 +18,7 @@ import fs from 'fs';
 
 // Set a temp data dir before importing db module
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-db-test-'));
-process.env.CLAUDE_GUI_DATA_DIR = tmpDir;
+process.env.YIONE_DATA_DIR = tmpDir;
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { getDb, closeDb, createSession, getSession } = require('../../lib/db') as typeof import('../../lib/db');

@@ -56,9 +56,6 @@ export function SkillsManager() {
       s.description.toLowerCase().includes(search.toLowerCase())
   );
 
-  const installedSkills = filtered.filter((s) => s.kind === "agent_skill");
-  const commands = filtered.filter((s) => s.kind === "slash_command");
-
   if (loading) {
     return (
       <div className="flex h-64 items-center justify-center">
@@ -154,12 +151,12 @@ export function SkillsManager() {
             </div>
             <div className="flex-1 overflow-y-auto min-h-0">
               <div className="p-1">
-                {installedSkills.length > 0 && (
+                {filtered.length > 0 ? (
                   <div className="mb-1">
                     <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
-                      {t('skills.installedCount', { count: installedSkills.length })}
+                      {t('skills.installedCount', { count: filtered.length })}
                     </span>
-                    {installedSkills.map((skill) => (
+                    {filtered.map((skill) => (
                       <SkillListItem
                         key={skill.filePath}
                         skill={skill}
@@ -168,23 +165,7 @@ export function SkillsManager() {
                       />
                     ))}
                   </div>
-                )}
-                {commands.length > 0 && (
-                  <div className="mb-1">
-                    <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
-                      {t('skills.commandsCount', { count: commands.length })}
-                    </span>
-                    {commands.map((skill) => (
-                      <SkillListItem
-                        key={skill.filePath}
-                        skill={skill}
-                        selected={selected?.filePath === skill.filePath}
-                        onSelect={() => setSelected(skill)}
-                      />
-                    ))}
-                  </div>
-                )}
-                {filtered.length === 0 && (
+                ) : (
                   <div className="flex flex-col items-center gap-2 py-8 text-muted-foreground">
                     <Lightning size={32} className="opacity-40" />
                     <p className="text-xs">

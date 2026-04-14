@@ -23,7 +23,6 @@ import { showToast } from '@/hooks/useToast';
 import { SessionListItem, SplitGroupSection } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
-import { useAssistantWorkspace } from "@/hooks/useAssistantWorkspace";
 import {
   formatRelativeTime,
   groupSessionsByProject,
@@ -110,7 +109,6 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
   );
   const [hoveredFolder, setHoveredFolder] = useState<string | null>(null);
   const [creatingChat, setCreatingChat] = useState(false);
-  const { workspacePath } = useAssistantWorkspace();
 
   const handleFolderSelect = useCallback(async (path: string) => {
     try {
@@ -477,7 +475,6 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
                     displayName={group.displayName}
                     isCollapsed={isCollapsed}
                     isFolderHovered={isFolderHovered}
-                    isWorkspace={!!(workspacePath && group.workingDirectory === workspacePath)}
                     onToggle={() => toggleProject(group.workingDirectory)}
                     onMouseEnter={() => setHoveredFolder(group.workingDirectory)}
                     onMouseLeave={() => setHoveredFolder(null)}

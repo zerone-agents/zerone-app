@@ -156,17 +156,17 @@ export function McpServerEditor({
 
     const server: MCPServer = serverType === 'stdio'
       ? {
-          command: command.trim(),
-          ...(serverArgs.length > 0 ? { args: serverArgs } : {}),
-          ...(env ? { env } : {}),
-        }
+        command: command.trim(),
+        ...(serverArgs.length > 0 ? { args: serverArgs } : {}),
+        ...(env ? { env } : {}),
+      }
       : {
-          type: serverType,
-          ...(url ? { url: url.trim() } : {}),
-          ...(serverArgs.length > 0 ? { args: serverArgs } : {}),
-          ...(env ? { env } : {}),
-          ...(headers ? { headers } : {}),
-        };
+        type: serverType,
+        ...(url ? { url: url.trim() } : {}),
+        ...(serverArgs.length > 0 ? { args: serverArgs } : {}),
+        ...(env ? { env } : {}),
+        ...(headers ? { headers } : {}),
+      };
 
     onSave(name.trim(), server);
     onOpenChange(false);

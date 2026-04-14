@@ -5,12 +5,7 @@ import os from 'os';
 import type { MCPServerConfig, ErrorResponse, SuccessResponse } from '@/types';
 
 function getSettingsPath(): string {
-  return path.join(os.homedir(), '.claude', 'settings.json');
-}
-
-// ~/.claude.json — Claude CLI stores user-scoped MCP servers here
-function getUserConfigPath(): string {
-  return path.join(os.homedir(), '.claude.json');
+  return path.join(os.homedir(), '.yione', 'settings.json');
 }
 
 function readJsonFile(filePath: string): Record<string, unknown> {
@@ -38,34 +33,18 @@ export async function DELETE(
     const { name } = await params;
     const serverName = decodeURIComponent(name);
 
-    let deleted = false;
-
-    // Try deleting from ~/.claude/settings.json
     const settings = readJsonFile(getSettingsPath());
     const settingsServers = (settings.mcpServers || {}) as Record<string, MCPServerConfig>;
-    if (settingsServers[serverName]) {
-      delete settingsServers[serverName];
-      settings.mcpServers = settingsServers;
-      writeJsonFile(getSettingsPath(), settings);
-      deleted = true;
-    }
-
-    // Also try deleting from ~/.claude.json
-    const userConfig = readJsonFile(getUserConfigPath());
-    const userServers = (userConfig.mcpServers || {}) as Record<string, MCPServerConfig>;
-    if (userServers[serverName]) {
-      delete userServers[serverName];
-      userConfig.mcpServers = userServers;
-      writeJsonFile(getUserConfigPath(), userConfig);
-      deleted = true;
-    }
-
-    if (!deleted) {
+    if (!settingsServers[serverName]) {
       return NextResponse.json(
         { error: `MCP server "${serverName}" not found` },
         { status: 404 }
       );
     }
+
+    delete settingsServers[serverName];
+    settings.mcpServers = settingsServers;
+    writeJsonFile(getSettingsPath(), settings);
 
     return NextResponse.json({ success: true });
   } catch (error) {
