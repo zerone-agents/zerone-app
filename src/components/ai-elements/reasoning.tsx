@@ -26,6 +26,7 @@ import {
 } from "react";
 import { Streamdown } from "streamdown";
 
+import { useTranslation } from "@/hooks/useTranslation";
 import { Shimmer } from "./shimmer";
 
 interface ReasoningContextValue {
@@ -133,21 +134,24 @@ export type ReasoningTriggerProps = ComponentProps<
   getThinkingMessage?: (isStreaming: boolean) => ReactNode;
 };
 
-const defaultGetThinkingMessage = (isStreaming: boolean) => {
-  if (isStreaming) {
-    return <Shimmer duration={1}>Thinking...</Shimmer>;
-  }
-  return <p>Thought for a few seconds</p>;
-};
-
 export const ReasoningTrigger = memo(
   ({
     className,
     children,
-    getThinkingMessage = defaultGetThinkingMessage,
+    getThinkingMessage,
     ...props
   }: ReasoningTriggerProps) => {
+    const { t } = useTranslation();
     const { isStreaming, isOpen } = useReasoning();
+
+    const defaultGetThinkingMessage = (streaming: boolean) => {
+      if (streaming) {
+        return <Shimmer>{t("reasoning.thinking")}</Shimmer>;
+      }
+      return <p>{t("reasoning.thought")}</p>;
+    };
+
+    const resolvedGetThinkingMessage = getThinkingMessage ?? defaultGetThinkingMessage;
 
     return (
       <CollapsibleTrigger
@@ -160,7 +164,7 @@ export const ReasoningTrigger = memo(
         {children ?? (
           <>
             <Brain className="size-4" />
-            {getThinkingMessage(isStreaming)}
+            {resolvedGetThinkingMessage(isStreaming)}
             <CaretDown
               className={cn(
                 "size-4 transition-transform",
