@@ -54,6 +54,11 @@ const zh: Record<TranslationKey, string> = {
   'streaming.allowForSession': '本次会话允许',
   'streaming.allowed': '已允许',
   'streaming.denied': '已拒绝',
+  'streaming.generatingResponse': '正在生成回复...',
+  'streaming.runningTool': '正在运行 {tool}...',
+  'streaming.runningLonger': '运行时间过长',
+  'streaming.toolMayBeStuck': '工具可能卡住',
+  'streaming.forceStop': '强制停止',
 
   // ── Reasoning (extended thinking) ───────────────────────────────
   'reasoning.thinking': '思考中...',

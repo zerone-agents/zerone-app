@@ -42,10 +42,10 @@ export function extractPathFromInput(toolName: string, input: unknown): string |
   }
   if (toolName === 'Bash' && inp.command && typeof inp.command === 'string') {
     const cmd = inp.command;
-    // Simple heuristic: matches paths starting with ~/, ./, or /. May produce false positives
-    // (e.g., paths in quoted strings like `echo "save to ~/backup"`). Acceptable tradeoff for now.
-    const match = cmd.match(/(?:~\/|\.\/|\/)[\w\/.\-]+/);
-    return match ? match[0] : null;
+    // Match standalone path arguments: either at start/after space/after quote,
+    // followed by ~/ or ./ or /, then path chars, ending at space/quote/EOL
+    const match = cmd.match(/(?:^|[\s'"`])((?:~\/|\.\/|\/)[\w\/.\-]+)/);
+    return match ? match[1] : null;
   }
   
   return null;

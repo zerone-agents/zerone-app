@@ -57,6 +57,11 @@ const en = {
   'streaming.allowForSession': 'Allow for Session',
   'streaming.allowed': 'Allowed',
   'streaming.denied': 'Denied',
+  'streaming.generatingResponse': 'Generating response...',
+  'streaming.runningTool': 'Running {tool}...',
+  'streaming.runningLonger': 'Running longer than usual',
+  'streaming.toolMayBeStuck': 'Tool may be stuck',
+  'streaming.forceStop': 'Force stop',
 
   // ── Reasoning (extended thinking) ───────────────────────────────
   'reasoning.thinking': 'Thinking...',
