@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -20,7 +19,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { SpinnerGap, CaretDown, CaretUp } from "@/components/ui/icon";
+import { SpinnerGap } from "@/components/ui/icon";
 import { ProviderIcon } from "./provider-icons";
 import type { VendorPreset, AuthStyle } from "@/lib/provider-catalog";
 import { VENDOR_PRESETS } from "@/lib/provider-catalog";
@@ -68,12 +67,6 @@ export function PresetConnectDialog({
   const [modelName, setModelName] = useState("");
   const [authStyle, setAuthStyle] = useState<AuthStyle>("api_key");
   const [initialAuthStyle, setInitialAuthStyle] = useState<AuthStyle>("api_key");
-  const [headersJson, setHeadersJson] = useState("{}");
-  const [notes, setNotes] = useState("");
-  const [mapSonnet, setMapSonnet] = useState("");
-  const [mapOpus, setMapOpus] = useState("");
-  const [mapHaiku, setMapHaiku] = useState("");
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const [customModels, setCustomModels] = useState<string[]>([]);
   const showModelCatalog = preset?.key === 'glm-cn' || preset?.key === 'bailian' || preset?.key === 'anthropic-thirdparty' || preset?.key === 'openai-thirdparty';
   const [error, setError] = useState<string | null>(null);
@@ -93,29 +86,12 @@ export function PresetConnectDialog({
       setApiKey(editProvider.api_key || "");
       setAuthStyle(preset.authStyle === "auth_token" ? "auth_token" : "api_key");
       setInitialAuthStyle(preset.authStyle === "auth_token" ? "auth_token" : "api_key");
-      setHeadersJson(editProvider.headers_json || "{}");
-      setNotes(editProvider.notes || "");
       try {
         const rm = JSON.parse(editProvider.role_models_json || "{}");
         setModelName(rm.default || "");
-        setMapSonnet(rm.sonnet || "");
-        setMapOpus(rm.opus || "");
-        setMapHaiku(rm.haiku || "");
       } catch {
         setModelName("");
-        setMapSonnet("");
-        setMapOpus("");
-        setMapHaiku("");
       }
-      const hasModelMapping = (() => {
-        try {
-          const rm = JSON.parse(editProvider.role_models_json || "{}");
-          return !!(rm.sonnet || rm.opus || rm.haiku);
-        } catch { return false; }
-      })();
-      const hasHeaders = editProvider.headers_json && editProvider.headers_json !== "{}";
-      const hasNotes = !!editProvider.notes;
-      setShowAdvanced(hasModelMapping || !!hasHeaders || hasNotes);
       setCustomModels(initialCustomModels ?? []);
     } else {
       setApiKey("");
@@ -124,12 +100,6 @@ export function PresetConnectDialog({
       setModelName("");
       setAuthStyle(preset.authStyle === "auth_token" ? "auth_token" : "api_key");
       setInitialAuthStyle(preset.authStyle === "auth_token" ? "auth_token" : "api_key");
-      setMapSonnet("");
-      setMapOpus("");
-      setMapHaiku("");
-      setHeadersJson("{}");
-      setNotes("");
-      setShowAdvanced(false);
       setCustomModels([]);
     }
   }, [open, preset, isEdit, editProvider, initialCustomModels]);
@@ -150,31 +120,6 @@ export function PresetConnectDialog({
 
     let roleModelsJson = (isEdit && editProvider?.role_models_json) ? editProvider.role_models_json : "{}";
 
-    if (hasField("model_mapping")) {
-      const hasAny = mapSonnet.trim() || mapOpus.trim() || mapHaiku.trim();
-      if (hasAny) {
-        if (!mapSonnet.trim() || !mapOpus.trim() || !mapHaiku.trim()) {
-          setError(isZh
-            ? '模型映射需要同时填写 Sonnet、Opus、Haiku 三个模型名称'
-            : 'Model mapping requires all 3 model names (Sonnet, Opus, Haiku)');
-          return;
-        }
-        const existing = (() => { try { return JSON.parse(roleModelsJson); } catch { return {}; } })();
-        roleModelsJson = JSON.stringify({
-          ...existing,
-          sonnet: mapSonnet.trim(),
-          opus: mapOpus.trim(),
-          haiku: mapHaiku.trim(),
-        });
-      } else {
-        const existing = (() => { try { return JSON.parse(roleModelsJson); } catch { return {}; } })();
-        delete existing.sonnet;
-        delete existing.opus;
-        delete existing.haiku;
-        roleModelsJson = JSON.stringify(existing);
-      }
-    }
-
     if (hasField("model_names")) {
       const existing = (() => { try { return JSON.parse(roleModelsJson); } catch { return {}; } })();
       if (modelName.trim()) {
@@ -182,13 +127,6 @@ export function PresetConnectDialog({
       } else {
         delete existing.default;
         roleModelsJson = JSON.stringify(existing);
-      }
-    }
-
-    if (isEdit && headersJson.trim()) {
-      try { JSON.parse(headersJson.trim()); } catch {
-        setError("Headers must be valid JSON");
-        return;
       }
     }
 
@@ -207,8 +145,6 @@ export function PresetConnectDialog({
         base_url: baseUrl.trim(),
         api_key: apiKey,
         role_models_json: finalRoleModelsJson,
-        headers_json: isEdit ? headersJson.trim() || "{}" : undefined,
-        notes: isEdit ? notes.trim() : "",
         ...(showModelCatalog && customModels.length > 0 ? { custom_models: customModels } : {}),
       });
       onOpenChange(false);
@@ -396,83 +332,6 @@ export function PresetConnectDialog({
                     + {t('provider.addCustomModel' as TranslationKey)}
                   </Button>
                 </div>
-              </div>
-            )}
-
-            {!showModelCatalog && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground h-auto px-0 py-0"
-                onClick={() => setShowAdvanced(!showAdvanced)}
-              >
-                {showAdvanced ? <CaretUp size={12} /> : <CaretDown size={12} />}
-                {t('provider.advancedOptions')}
-              </Button>
-            )}
-            {showAdvanced && (
-              <div className="space-y-4 border-t border-border/50 pt-3">
-                {hasField("model_mapping") && (
-                  <div className="space-y-2">
-                    <Label className="text-xs text-muted-foreground">
-                      {isZh ? '模型名称映射' : 'Model Name Mapping'}
-                    </Label>
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">
-                      {isZh
-                        ? '如果服务商使用不同的模型名称（如 claude-sonnet-4-6），在此映射。留空则使用默认名称（sonnet / opus / haiku）。'
-                        : 'Map model names if the provider uses different IDs (e.g. claude-sonnet-4-6). Leave empty to use defaults (sonnet / opus / haiku).'}
-                    </p>
-                    <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 items-center">
-                      <span className="text-xs text-muted-foreground text-right">Sonnet</span>
-                      <Input
-                        value={mapSonnet}
-                        onChange={(e) => setMapSonnet(e.target.value)}
-                        placeholder="claude-sonnet-4-6"
-                        className="text-sm font-mono h-8"
-                      />
-                      <span className="text-xs text-muted-foreground text-right">Opus</span>
-                      <Input
-                        value={mapOpus}
-                        onChange={(e) => setMapOpus(e.target.value)}
-                        placeholder="claude-opus-4-6"
-                        className="text-sm font-mono h-8"
-                      />
-                      <span className="text-xs text-muted-foreground text-right">Haiku</span>
-                      <Input
-                        value={mapHaiku}
-                        onChange={(e) => setMapHaiku(e.target.value)}
-                        placeholder="claude-haiku-4-5-20251001"
-                        className="text-sm font-mono h-8"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {isEdit && !showModelCatalog && (
-                  <>
-                    <div className="space-y-2">
-                      <Label className="text-xs text-muted-foreground">Headers (JSON)</Label>
-                      <Textarea
-                        value={headersJson}
-                        onChange={(e) => setHeadersJson(e.target.value)}
-                        placeholder='{"X-Custom-Header": "value"}'
-                        className="text-sm font-mono min-h-[60px]"
-                        rows={2}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label className="text-xs text-muted-foreground">{t('provider.notes')}</Label>
-                      <Textarea
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        placeholder={t('provider.notesPlaceholder')}
-                        className="text-sm"
-                        rows={2}
-                      />
-                    </div>
-                  </>
-                )}
               </div>
             )}
 
