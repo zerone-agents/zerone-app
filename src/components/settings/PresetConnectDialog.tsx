@@ -75,7 +75,7 @@ export function PresetConnectDialog({
   const [mapHaiku, setMapHaiku] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [customModels, setCustomModels] = useState<string[]>([]);
-  const showModelCatalog = preset?.key === 'glm-cn' || preset?.key === 'bailian';
+  const showModelCatalog = preset?.key === 'glm-cn' || preset?.key === 'bailian' || preset?.key === 'anthropic-thirdparty';
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { t } = useTranslation();
@@ -234,7 +234,7 @@ export function PresetConnectDialog({
           </DialogHeader>
 
           <form onSubmit={handleSubmit} className="space-y-4 min-w-0">
-            {hasField("name") && (isEdit || !showModelCatalog) && (
+            {hasField("name") && (isEdit || preset?.key === 'anthropic-thirdparty') && (
               <div className="space-y-2">
                 <Label className="text-xs text-muted-foreground">{t('provider.name')}</Label>
                 <Input

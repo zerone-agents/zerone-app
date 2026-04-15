@@ -113,8 +113,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { key: 'name', label: 'Name', labelZh: '名称', type: 'text', required: true },
       { key: 'base_url', label: 'Base URL', labelZh: '基础 URL', type: 'text', placeholder: 'https://api.example.com', placeholderZh: 'https://api.example.com' },
       { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
-      { key: 'model_names', label: 'Model Name', labelZh: '模型名称', type: 'text' },
-      { key: 'model_mapping', label: 'Model Mapping', labelZh: '模型映射', type: 'text' },
     ],
     iconKey: 'anthropic',
   },
