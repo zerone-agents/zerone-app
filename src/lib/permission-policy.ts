@@ -6,8 +6,9 @@ import { createPermissionRequest } from './db';
 import type { PermissionRequestEvent } from '@/types';
 
 export const TOOL_RISK_LEVELS = {
-  high: ['Write', 'Edit', 'Bash', 'Agent', 'CronCreate', 'RemoteTrigger'],
+  high: ['Write', 'Edit', 'Agent', 'CronCreate', 'CronDelete', 'RemoteTrigger'],
   medium: [
+    'Bash',
     'EnterWorktree', 'ExitWorktree',
     'TeamCreate', 'TeamDelete',
     'NotebookEdit', 'Config', 'SendMessage',
@@ -16,7 +17,7 @@ export const TOOL_RISK_LEVELS = {
     'Read', 'Glob', 'Grep', 'LSP', 'Skill', 'TodoWrite',
     'WebFetch', 'WebSearch', 'ListMcpResource', 'ReadMcpResource',
     'ToolSearch', 'TaskCreate', 'TaskList', 'TaskUpdate', 'TaskGet',
-    'TaskStop', 'TaskOutput', 'AskUserQuestion', 'CronList', 'CronDelete',
+    'TaskStop', 'TaskOutput', 'AskUserQuestion', 'CronList',
   ],
 } as const;
 
@@ -30,10 +31,10 @@ export function getRiskLevel(toolName: string): RiskLevel {
 
 export function extractPathFromInput(toolName: string, input: unknown): string | null {
   const inp = input as Record<string, unknown>;
-  
+
   if (inp.file_path && typeof inp.file_path === 'string') return inp.file_path;
   if (inp.path && typeof inp.path === 'string') return inp.path;
-  
+
   if (toolName === 'NotebookEdit' && inp.notebook_path && typeof inp.notebook_path === 'string') {
     return inp.notebook_path;
   }
@@ -47,29 +48,29 @@ export function extractPathFromInput(toolName: string, input: unknown): string |
     const match = cmd.match(/(?:^|[\s'"`])((?:~\/|\.\/|\/)[\w\/.\-]+)/);
     return match ? match[1] : null;
   }
-  
+
   return null;
 }
 
 export function isPathInWorkspace(pathStr: string, workingDir: string): boolean {
   if (!pathStr || !workingDir) return false;
-  
+
   let normalizedPath = pathStr;
   if (pathStr.startsWith('~')) {
     normalizedPath = pathStr.replace('~', os.homedir());
   }
-  
+
   const absolutePath = path.isAbsolute(normalizedPath)
     ? normalizedPath
     : path.resolve(workingDir, normalizedPath);
-  
+
   const openagentDir = path.join(os.homedir(), '.openagent');
   if (absolutePath.startsWith(openagentDir + path.sep) || absolutePath === openagentDir) {
     return true;
   }
-  
+
   const absoluteWorkingDir = path.resolve(workingDir);
-  
+
   return absolutePath.startsWith(absoluteWorkingDir + path.sep) || absolutePath === absoluteWorkingDir;
 }
 
@@ -79,7 +80,7 @@ class SessionApprovedRegistryImpl {
   private getKey(sessionId: string): string {
     return `${GLOBAL_KEY_PREFIX}${sessionId}`;
   }
-  
+
   get(sessionId: string): Set<RiskLevel> {
     const key = this.getKey(sessionId);
     const existing = (globalThis as Record<string, unknown>)[key];
@@ -90,15 +91,15 @@ class SessionApprovedRegistryImpl {
     }
     return existing as Set<RiskLevel>;
   }
-  
+
   approve(sessionId: string, riskLevel: RiskLevel): void {
     this.get(sessionId).add(riskLevel);
   }
-  
+
   isApproved(sessionId: string, riskLevel: RiskLevel): boolean {
     return this.get(sessionId).has(riskLevel);
   }
-  
+
   clear(sessionId: string): void {
     const key = this.getKey(sessionId);
     (globalThis as Record<string, unknown>)[key] = undefined;
@@ -123,20 +124,20 @@ export function createCanUseToolHandler(
   return async (tool, input) => {
     const toolName = tool.name;
     const riskLevel = getRiskLevel(toolName);
-    
+
     if (riskLevel === 'low') {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
-    
+
     const pathStr = extractPathFromInput(toolName, input);
     const pathOutsideWorkspace = pathStr && !isPathInWorkspace(pathStr, options.workingDir);
-    
+
     if (!pathOutsideWorkspace && SessionApprovedRegistry.isApproved(options.sessionId, riskLevel)) {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
-    
+
     const permissionRequestId = `perm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    
+
     const permEvent: PermissionRequestEvent = {
       permissionRequestId,
       toolName,
@@ -151,7 +152,7 @@ export function createCanUseToolHandler(
       toolUseId: '',
       description: undefined,
     };
-    
+
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
     try {
       createPermissionRequest({
@@ -166,29 +167,29 @@ export function createCanUseToolHandler(
     } catch (e) {
       console.warn('[permission-policy] Failed to persist permission request:', e);
     }
-    
+
     options.sendSSE(permEvent);
-    
+
     options.onWaitingPermission?.();
     options.notifyPermissionRequest?.(toolName, input as Record<string, unknown>);
-    
+
     const result = await registerPendingPermission(
       permissionRequestId,
       input as Record<string, unknown>,
       options.abortSignal,
     );
-    
+
     options.onPermissionResolved?.();
-    
+
     if (result.behavior === 'allow_session') {
       SessionApprovedRegistry.approve(options.sessionId, riskLevel);
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
-    
+
     if (result.behavior === 'allow') {
       return { behavior: 'allow', updatedInput: result.updatedInput };
     }
-    
+
     return { behavior: 'deny', message: result.message };
   };
 }
