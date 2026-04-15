@@ -271,7 +271,7 @@ export async function POST(request: NextRequest) {
       mcpServers,
       conversationHistory: historyMsgs,
       bypassPermissions: session.permission_profile === 'full_access',
-      thinking: thinking as AgentStreamOptions['thinking'],
+      thinking: (thinking ?? 'adaptive') as AgentStreamOptions['thinking'],
       effort: effort as AgentStreamOptions['effort'],
       enableFileCheckpointing: enableFileCheckpointing ?? true,
       autoTrigger: !!autoTrigger,
