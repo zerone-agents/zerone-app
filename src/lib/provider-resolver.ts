@@ -212,7 +212,7 @@ function buildResolution(
   const settingSources = ['user', 'project', 'local'];
 
   // Determine apiType for open-agent-sdk based on protocol
-  const apiType: 'anthropic-messages' | 'openai-completions' = 'anthropic-messages';
+  const apiType: 'anthropic-messages' | 'openai-completions' = protocol === 'openai' ? 'openai-completions' : 'anthropic-messages';
 
   return {
     provider,
@@ -233,6 +233,7 @@ function inferAuthStyleFromProvider(provider: ApiProvider): AuthStyle {
     const preset = getPreset(provider.preset_key);
     if (preset) return preset.authStyle;
   }
+  if ((provider.protocol as Protocol) === 'openai') return 'auth_token';
   return 'api_key';
 }
 

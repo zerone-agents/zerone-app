@@ -303,3 +303,75 @@ describe('Global Default Model', () => {
     }
   });
 });
+
+describe('OpenAI Protocol Resolution', () => {
+  let savedModel: string | null | undefined;
+  let savedProvider: string | null | undefined;
+
+  const setup = () => {
+    savedModel = getSetting('global_default_model');
+    savedProvider = getSetting('global_default_model_provider');
+    setSetting('builtin_provider_dismissed', '1');
+    for (const p of getAllProviders()) deleteProvider(p.id);
+  };
+  const teardown = () => {
+    setSetting('global_default_model', savedModel || '');
+    setSetting('global_default_model_provider', savedProvider || '');
+  };
+
+  it('resolves openai protocol to openai-completions apiType', () => {
+    setup();
+    const provider = createProvider({
+      name: '__test_openai__',
+      protocol: 'openai',
+      base_url: 'https://api.deepseek.com/v1',
+      api_key: 'sk-test-key',
+      preset_key: 'openai-thirdparty',
+    });
+    try {
+      const resolved = resolveProvider({ providerId: provider.id });
+      assert.equal(resolved.apiType, 'openai-completions');
+      assert.equal(resolved.protocol, 'openai');
+      assert.equal(resolved.authStyle, 'auth_token');
+    } finally {
+      deleteProvider(provider.id);
+      teardown();
+    }
+  });
+
+  it('resolves anthropic protocol to anthropic-messages apiType', () => {
+    setup();
+    const provider = createProvider({
+      name: '__test_anthropic__',
+      protocol: 'anthropic',
+      base_url: 'https://api.anthropic.com',
+      api_key: 'sk-ant-test',
+    });
+    try {
+      const resolved = resolveProvider({ providerId: provider.id });
+      assert.equal(resolved.apiType, 'anthropic-messages');
+      assert.equal(resolved.protocol, 'anthropic');
+    } finally {
+      deleteProvider(provider.id);
+      teardown();
+    }
+  });
+
+  it('openai provider without preset_key defaults to auth_token authStyle', () => {
+    setup();
+    const provider = createProvider({
+      name: '__test_openai_custom__',
+      protocol: 'openai',
+      base_url: 'https://custom.api.com/v1',
+      api_key: 'test-key',
+    });
+    try {
+      const resolved = resolveProvider({ providerId: provider.id });
+      assert.equal(resolved.apiType, 'openai-completions');
+      assert.equal(resolved.authStyle, 'auth_token');
+    } finally {
+      deleteProvider(provider.id);
+      teardown();
+    }
+  });
+});
