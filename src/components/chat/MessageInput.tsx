@@ -470,10 +470,6 @@ export function MessageInput({
         </div>
       </div>
 
-      {/* AI Generated Disclaimer */}
-      <div className="text-center pb-1 pt-1">
-        <span className="text-xs text-muted-foreground">内容由AI生成，请仔细甄别</span>
-      </div>
     </div>
   );
 }

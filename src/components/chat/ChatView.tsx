@@ -413,7 +413,9 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       />
       <ChatComposerActionBar
         left={null}
-        center={null}
+        center={
+          <span className="text-xs text-muted-foreground">内容由AI生成，请仔细甄别</span>
+        }
         right={
           <ContextUsageIndicator
             messages={messages}
