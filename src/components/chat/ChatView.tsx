@@ -5,8 +5,6 @@ import { useSearchParams } from 'next/navigation';
 import type { Message, MessagesResponse, FileAttachment, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
-import { ChatComposerActionBar } from './ChatComposerActionBar';
-import { ChatPermissionSelector } from './ChatPermissionSelector';
 import { usePanel } from '@/hooks/usePanel';
 import { PermissionPrompt } from './PermissionPrompt';
 import { setLastGeneratedImages, loadLastGenerated } from '@/lib/image-ref-store';
@@ -383,16 +381,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onDraftSave={updateDraft}
         permissionProfile={permissionProfile}
         onPermissionChange={setPermissionProfile}
-      />
-      <ChatComposerActionBar
-        left={null}
-        center={
-          <ChatPermissionSelector
-            sessionId={sessionId}
-            permissionProfile={permissionProfile}
-            onPermissionChange={setPermissionProfile}
-          />
-        }
       />
     </div>
   );

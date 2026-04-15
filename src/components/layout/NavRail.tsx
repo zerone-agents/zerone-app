@@ -4,7 +4,7 @@ import { useState, useCallback, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CaretDown, CaretLeft, CaretRight } from "@/components/ui/icon";
+import { CaretDown, CaretLeft } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
