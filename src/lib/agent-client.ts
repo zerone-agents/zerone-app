@@ -366,7 +366,11 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         // Pass through SDK-specific options from ClaudeStreamOptions
         console.log('[agent-client] Before setting thinking:', { thinking, hasThinking: !!thinking });
         if (thinking) {
-          agentOptions.thinking = thinking;
+          if (typeof thinking === 'object' && thinking.type === 'adaptive' && resolved.apiType === 'anthropic-messages') {
+            agentOptions.thinking = { type: 'enabled', budgetTokens: 4000 };
+          } else {
+            agentOptions.thinking = thinking;
+          }
           console.log('[agent-client] Set thinking:', agentOptions.thinking);
         }
         // Always set effort explicitly to prevent user-level ~/.yione/settings.json

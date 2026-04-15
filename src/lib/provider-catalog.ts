@@ -111,7 +111,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
 
   {
     key: 'openai-thirdparty',
-    name: 'OpenAI Compatible API',
+    name: 'OpenAI Compatible API (Beta)',
     descriptionKey: 'provider.preset.openai-thirdparty.description',
     protocol: 'openai',
     authStyle: 'auth_token',
