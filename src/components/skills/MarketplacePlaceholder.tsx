@@ -10,10 +10,10 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { cn } from "@/lib/utils";
 import { Streamdown } from "streamdown";
 import { cjk } from "@streamdown/cjk";
-import { code } from "@streamdown/code";
+import { safeCode } from "@/lib/streamdown-code";
 import { InstallSkillDialog } from "./InstallSkillDialog";
 
-const streamdownPlugins = { cjk, code };
+const streamdownPlugins = { cjk, code: safeCode };
 
 interface MarketplaceSkill {
   name: string;
