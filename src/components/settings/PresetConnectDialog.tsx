@@ -365,16 +365,59 @@ export function PresetConnectDialog({
               </div>
             )}
 
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground h-auto px-0 py-0"
-              onClick={() => setShowAdvanced(!showAdvanced)}
-            >
-              {showAdvanced ? <CaretUp size={12} /> : <CaretDown size={12} />}
-              {t('provider.advancedOptions')}
-            </Button>
+            {showModelCatalog && (
+              <div className="space-y-2">
+                <Label className="text-xs text-muted-foreground">{t('provider.customModels' as TranslationKey)}</Label>
+                <div className="space-y-2">
+                  {customModels.map((model, idx) => (
+                    <div key={idx} className="flex items-center gap-2">
+                      <Input
+                        value={model}
+                        onChange={(e) => {
+                          const next = [...customModels];
+                          next[idx] = e.target.value;
+                          setCustomModels(next);
+                        }}
+                        placeholder={t('provider.customModelPlaceholder' as TranslationKey)}
+                        className="text-sm font-mono h-8"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => {
+                          setCustomModels(customModels.filter((_, i) => i !== idx));
+                        }}
+                      >
+                        <span className="text-xs text-muted-foreground">&#x2715;</span>
+                      </Button>
+                    </div>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    className="text-xs text-muted-foreground"
+                    onClick={() => setCustomModels([...customModels, ''])}
+                  >
+                    + {t('provider.addCustomModel' as TranslationKey)}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {!showModelCatalog && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground h-auto px-0 py-0"
+                onClick={() => setShowAdvanced(!showAdvanced)}
+              >
+                {showAdvanced ? <CaretUp size={12} /> : <CaretDown size={12} />}
+                {t('provider.advancedOptions')}
+              </Button>
+            )}
             {showAdvanced && (
               <div className="space-y-4 border-t border-border/50 pt-3">
                 {hasField("model_mapping") && (
@@ -413,48 +456,7 @@ export function PresetConnectDialog({
                   </div>
                 )}
 
-                {showModelCatalog && (
-                  <div className="space-y-2">
-                    <Label className="text-xs text-muted-foreground">{t('provider.customModels' as TranslationKey)}</Label>
-                    <div className="space-y-2">
-                      {customModels.map((model, idx) => (
-                        <div key={idx} className="flex items-center gap-2">
-                          <Input
-                            value={model}
-                            onChange={(e) => {
-                              const next = [...customModels];
-                              next[idx] = e.target.value;
-                              setCustomModels(next);
-                            }}
-                            placeholder={t('provider.customModelPlaceholder' as TranslationKey)}
-                            className="text-sm font-mono h-8"
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            onClick={() => {
-                              setCustomModels(customModels.filter((_, i) => i !== idx));
-                            }}
-                          >
-                            <span className="text-xs text-muted-foreground">&#x2715;</span>
-                          </Button>
-                        </div>
-                      ))}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="xs"
-                        className="text-xs text-muted-foreground"
-                        onClick={() => setCustomModels([...customModels, ''])}
-                      >
-                        + {t('provider.addCustomModel' as TranslationKey)}
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {isEdit && (
+                {isEdit && !showModelCatalog && (
                   <>
                     <div className="space-y-2">
                       <Label className="text-xs text-muted-foreground">Headers (JSON)</Label>
