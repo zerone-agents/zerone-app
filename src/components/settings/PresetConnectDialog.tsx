@@ -234,7 +234,7 @@ export function PresetConnectDialog({
           </DialogHeader>
 
           <form onSubmit={handleSubmit} className="space-y-4 min-w-0">
-            {hasField("name") && (
+            {hasField("name") && (isEdit || !showModelCatalog) && (
               <div className="space-y-2">
                 <Label className="text-xs text-muted-foreground">{t('provider.name')}</Label>
                 <Input

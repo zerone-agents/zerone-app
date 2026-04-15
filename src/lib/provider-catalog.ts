@@ -136,6 +136,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'GLM-5.1', displayName: 'GLM-5.1' },
     ],
     fields: [
+      { key: 'name', label: 'Name', labelZh: '名称', type: 'text', required: false },
       { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
     ],
     iconKey: 'zhipu',
@@ -160,6 +161,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'MiniMax-M2.5', displayName: 'MiniMax-M2.5' },
     ],
     fields: [
+      { key: 'name', label: 'Name', labelZh: '名称', type: 'text', required: false },
       { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
     ],
     iconKey: 'bailian',
