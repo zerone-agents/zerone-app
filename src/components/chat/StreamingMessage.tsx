@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, Fragment } from 'react';
+import { useState, useEffect, useRef, Fragment, memo } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   Message as AIMessage,
@@ -29,16 +29,22 @@ function ThinkingPhaseLabel() {
   return <Shimmer>{t('streaming.thinking')}</Shimmer>;
 }
 
-function ElapsedTimer() {
+const ElapsedTimer = memo(function ElapsedTimer() {
   const [elapsed, setElapsed] = useState(0);
   const startRef = useRef(0);
+  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
     startRef.current = Date.now();
-    const interval = setInterval(() => {
+    intervalRef.current = setInterval(() => {
       setElapsed(Math.floor((Date.now() - startRef.current) / 1000));
     }, 1000);
-    return () => clearInterval(interval);
+    return () => {
+      if (intervalRef.current) {
+        clearInterval(intervalRef.current);
+        intervalRef.current = null;
+      }
+    };
   }, []);
 
   const mins = Math.floor(elapsed / 60);
@@ -49,7 +55,7 @@ function ElapsedTimer() {
       {mins > 0 ? `${mins}m ${secs}s` : `${secs}s`}
     </span>
   );
-}
+});
 
 function StreamingStatusBar({ statusText, onForceStop }: { statusText?: string; onForceStop?: () => void }) {
   const displayText = statusText || 'Thinking';

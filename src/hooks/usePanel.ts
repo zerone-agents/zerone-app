@@ -7,6 +7,10 @@ export type PanelContent = "files" | "tasks";
 export type PreviewViewMode = "source" | "rendered";
 
 export interface PanelContextValue {
+  // --- Chat list panel state ---
+  chatListOpen: boolean;
+  setChatListOpen: (open: boolean) => void;
+
   // --- New independent panel states ---
   fileTreeOpen: boolean;
   setFileTreeOpen: (open: boolean) => void;

@@ -928,6 +928,8 @@ const en = {
   'topBar.commit': 'Commit All',
   'topBar.push': 'Push',
   'topBar.terminal': 'Terminal',
+  'topBar.collapseChatList': 'Collapse',
+  'topBar.expandChatList': 'Expand',
 
   // ── Git ───────────────────────────────────────────────────────
   'git.title': 'Git',

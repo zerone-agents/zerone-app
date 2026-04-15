@@ -925,6 +925,8 @@ const zh: Record<TranslationKey, string> = {
   'topBar.commit': '提交全部',
   'topBar.push': '推送',
   'topBar.terminal': '终端',
+  'topBar.collapseChatList': '收起',
+  'topBar.expandChatList': '展开',
 
   // ── Git ───────────────────────────────────────────────────────
   'git.title': 'Git',
