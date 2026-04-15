@@ -13,8 +13,7 @@ describe('Provider Catalog', () => {
         assert.ok(preset.key, `Preset missing key`);
         assert.ok(preset.name, `Preset ${preset.key} missing name`);
         assert.ok(preset.protocol, `Preset ${preset.key} missing protocol`);
-        assert.ok(preset.description, `Preset ${preset.key} missing description`);
-        assert.ok(preset.descriptionZh, `Preset ${preset.key} missing descriptionZh`);
+        assert.ok(preset.descriptionKey, `Preset ${preset.key} missing descriptionKey`);
         assert.ok(preset.authStyle, `Preset ${preset.key} missing authStyle`);
         assert.ok(Array.isArray(preset.fields), `Preset ${preset.key} fields not array`);
         assert.ok(preset.iconKey, `Preset ${preset.key} missing iconKey`);

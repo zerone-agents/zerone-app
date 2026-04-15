@@ -163,6 +163,15 @@ const en = {
   'provider.addCustomModel': 'Add Custom Model',
   'provider.customModelPlaceholder': 'model-id',
 
+  'provider.preset.yione-working-plan.description': 'Yi-One Working Plan — free (built-in)',
+  'provider.preset.anthropic-thirdparty.description': 'Anthropic-compatible API — provide URL and Key',
+  'provider.preset.openai-thirdparty.description': 'OpenAI-compatible API — provide URL and Key',
+  'provider.preset.glm-cn.description': 'Zhipu GLM Code Plan — China region',
+  'provider.preset.bailian.description': 'Aliyun Bailian Coding Plan — Qwen, GLM, Kimi, MiniMax',
+  'provider.field.name': 'Name',
+  'provider.field.base_url': 'Base URL',
+  'provider.field.api_key': 'API Key',
+
   // ── Right panel / Files ─────────────────────────────────────
   'panel.files': 'Files',
   'panel.closePanel': 'Close panel',

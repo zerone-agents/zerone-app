@@ -160,6 +160,15 @@ const zh: Record<TranslationKey, string> = {
   'provider.addCustomModel': '添加自定义模型',
   'provider.customModelPlaceholder': '模型 ID',
 
+  'provider.preset.yione-working-plan.description': 'Yi-One Working Plan — 限免（内置）',
+  'provider.preset.anthropic-thirdparty.description': 'Anthropic 兼容 API — 填写地址和密钥',
+  'provider.preset.openai-thirdparty.description': 'OpenAI 兼容 API — 填写地址和密钥',
+  'provider.preset.glm-cn.description': '智谱 GLM 编程套餐 — 中国区',
+  'provider.preset.bailian.description': '阿里云百炼 Coding Plan — 通义千问、GLM、Kimi、MiniMax',
+  'provider.field.name': '名称',
+  'provider.field.base_url': '基础 URL',
+  'provider.field.api_key': 'API 密钥',
+
   // ── Right panel / Files ─────────────────────────────────────
   'panel.files': '文件',
   'panel.closePanel': '关闭面板',

@@ -209,7 +209,7 @@ export function PresetConnectDialog({
               {isEdit ? t('provider.editProvider') : t('provider.connect')} {preset.name}
             </DialogTitle>
             <DialogDescription>
-              {isZh ? preset.descriptionZh : preset.description}
+              {t(preset.descriptionKey as TranslationKey)}
             </DialogDescription>
           </DialogHeader>
 
@@ -243,7 +243,7 @@ export function PresetConnectDialog({
                 <Label className="text-xs text-muted-foreground">
                   {preset.key === "anthropic-thirdparty"
                     ? (authStyle === "auth_token" ? "Auth Token" : "API Key")
-                    : preset.fields.find(f => f.key === "api_key")?.label || "API Key"}
+                    : t((preset.fields.find(f => f.key === "api_key")?.labelKey ?? 'provider.field.api_key') as TranslationKey)}
                 </Label>
                 <div className="flex gap-2">
                   {preset.key === "anthropic-thirdparty" && (

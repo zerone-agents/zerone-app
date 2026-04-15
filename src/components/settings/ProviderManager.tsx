@@ -43,7 +43,7 @@ export function ProviderManager() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { t } = useTranslation();
-  const isZh = t('nav.chats') === '对话';
+
   const triggerRefresh = useProviderRefresh();
   const providerVersion = useProviderVersion();
 
@@ -336,7 +336,7 @@ await mutations.createFromPreset(preset.key, {
                   <div className="flex-1 min-w-0">
                     <span className="text-sm font-medium">{preset.name}</span>
                     <p className="text-xs text-muted-foreground truncate">
-                      {isZh ? preset.descriptionZh : preset.description}
+                      {t(preset.descriptionKey as TranslationKey)}
                     </p>
                   </div>
                   <Button
@@ -368,7 +368,7 @@ await mutations.createFromPreset(preset.key, {
                   <div className="flex-1 min-w-0">
                     <span className="text-sm font-medium">{preset.name}</span>
                     <p className="text-xs text-muted-foreground truncate">
-                      {isZh ? preset.descriptionZh : preset.description}
+                      {t(preset.descriptionKey as TranslationKey)}
                     </p>
                   </div>
                   <Button
