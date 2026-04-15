@@ -38,11 +38,9 @@ export interface CatalogModel {
 
 export interface PresetField {
   key: string;
-  label: string;
-  labelZh: string;
+  labelKey: string;
   type: 'text' | 'password' | 'select';
-  placeholder?: string;
-  placeholderZh?: string;
+  placeholderKey?: string;
   required?: boolean;
   secret?: boolean;
   options?: { label: string; value: string }[];
@@ -53,10 +51,8 @@ export interface VendorPreset {
   key: string;
   /** Display name */
   name: string;
-  /** Description */
-  description: string;
-  /** Chinese description */
-  descriptionZh: string;
+  /** i18n key for description */
+  descriptionKey: string;
   /** Wire protocol */
   protocol: Protocol;
   /** Auth style */
@@ -69,7 +65,6 @@ export interface VendorPreset {
   fields: PresetField[];
   /** Icon key for UI */
   iconKey: string;
-  /** SDK proxy only (no direct Messages API access) */
   /** Built-in provider (free tier, locked API key) */
   builtin?: boolean;
   /** Locked API key for built-in providers */
@@ -83,8 +78,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
   {
     key: 'yione-working-plan',
     name: 'Yi-One Working Plan',
-    description: 'Yi-One Working Plan — free (built-in)',
-    descriptionZh: 'Yi-One Working Plan — 限免（内置）',
+    descriptionKey: 'provider.preset.yione-working-plan.description',
     protocol: 'anthropic',
     authStyle: 'api_key',
     baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
@@ -99,32 +93,42 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     lockedApiKey: 'sk-sp-8544739171de4ad9afb61fc0192762d4',
   },
 
-  // ── Anthropic Compatible (generic) ──
   {
     key: 'anthropic-thirdparty',
     name: 'Anthropic Compatible API',
-    description: 'Anthropic-compatible API — provide URL and Key',
-    descriptionZh: 'Anthropic 兼容 API — 填写地址和密钥',
+    descriptionKey: 'provider.preset.anthropic-thirdparty.description',
     protocol: 'anthropic',
     authStyle: 'api_key',
     baseUrl: '',
     defaultModels: [],
     fields: [
-      { key: 'name', label: 'Name', labelZh: '名称', type: 'text', required: true },
-      { key: 'base_url', label: 'Base URL', labelZh: '基础 URL', type: 'text', placeholder: 'https://api.example.com', placeholderZh: 'https://api.example.com' },
-      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
-      { key: 'model_names', label: 'Model Name', labelZh: '模型名称', type: 'text' },
-      { key: 'model_mapping', label: 'Model Mapping', labelZh: '模型映射', type: 'text' },
+      { key: 'name', labelKey: 'provider.field.name', type: 'text', required: true },
+      { key: 'base_url', labelKey: 'provider.field.base_url', type: 'text', required: true },
+      { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
     ],
     iconKey: 'anthropic',
   },
 
-  // ── Zhipu GLM (China) ──
+  {
+    key: 'openai-thirdparty',
+    name: 'OpenAI Compatible API (Beta)',
+    descriptionKey: 'provider.preset.openai-thirdparty.description',
+    protocol: 'openai',
+    authStyle: 'auth_token',
+    baseUrl: '',
+    defaultModels: [],
+    fields: [
+      { key: 'name', labelKey: 'provider.field.name', type: 'text', required: true },
+      { key: 'base_url', labelKey: 'provider.field.base_url', type: 'text', required: true },
+      { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
+    ],
+    iconKey: 'openai',
+  },
+
   {
     key: 'glm-cn',
     name: 'GLM (CN)',
-    description: 'Zhipu GLM Code Plan — China region',
-    descriptionZh: '智谱 GLM 编程套餐 — 中国区',
+    descriptionKey: 'provider.preset.glm-cn.description',
     protocol: 'anthropic',
     authStyle: 'api_key',
     baseUrl: 'https://open.bigmodel.cn/api/anthropic',
@@ -136,17 +140,15 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'GLM-5.1', displayName: 'GLM-5.1' },
     ],
     fields: [
-      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+      { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
     ],
     iconKey: 'zhipu',
   },
 
-  // ── Aliyun Bailian ──
   {
     key: 'bailian',
     name: 'Aliyun Bailian',
-    description: 'Aliyun Bailian Coding Plan — Qwen, GLM, Kimi, MiniMax',
-    descriptionZh: '阿里云百炼 Coding Plan — 通义千问、GLM、Kimi、MiniMax',
+    descriptionKey: 'provider.preset.bailian.description',
     protocol: 'anthropic',
     authStyle: 'api_key',
     baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
@@ -160,7 +162,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'MiniMax-M2.5', displayName: 'MiniMax-M2.5' },
     ],
     fields: [
-      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+      { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
     ],
     iconKey: 'bailian',
   },
@@ -194,5 +196,6 @@ export function getIconKeyForProvider(presetKey: string | null | undefined, name
   if (lower.includes('volcengine')) return 'volcengine';
   if (lower.includes('bailian') || lower.includes('aliyun')) return 'bailian';
   if (lower.includes('xiaomi') || lower.includes('mimo')) return 'xiaomi';
+  if (lower.includes('openai')) return 'openai';
   return 'default';
 }

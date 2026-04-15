@@ -10,7 +10,6 @@ const ALLOWED_KEYS = [
   'anthropic_base_url',
   'dangerously_skip_permissions',
   'locale',
-  'thinking_mode',
   'theme',
   'theme_family',
 ];

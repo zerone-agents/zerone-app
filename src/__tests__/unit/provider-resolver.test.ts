@@ -13,8 +13,7 @@ describe('Provider Catalog', () => {
         assert.ok(preset.key, `Preset missing key`);
         assert.ok(preset.name, `Preset ${preset.key} missing name`);
         assert.ok(preset.protocol, `Preset ${preset.key} missing protocol`);
-        assert.ok(preset.description, `Preset ${preset.key} missing description`);
-        assert.ok(preset.descriptionZh, `Preset ${preset.key} missing descriptionZh`);
+        assert.ok(preset.descriptionKey, `Preset ${preset.key} missing descriptionKey`);
         assert.ok(preset.authStyle, `Preset ${preset.key} missing authStyle`);
         assert.ok(Array.isArray(preset.fields), `Preset ${preset.key} fields not array`);
         assert.ok(preset.iconKey, `Preset ${preset.key} missing iconKey`);
@@ -47,6 +46,16 @@ describe('Provider Catalog', () => {
       const preset = VENDOR_PRESETS.find(p => p.key === 'anthropic-thirdparty');
       assert.ok(preset, 'anthropic-thirdparty preset not found');
       assert.equal(preset.protocol, 'anthropic');
+    });
+
+    it('openai-thirdparty preset uses openai protocol', () => {
+      const preset = VENDOR_PRESETS.find(p => p.key === 'openai-thirdparty');
+      assert.ok(preset, 'openai-thirdparty preset not found');
+      assert.equal(preset.protocol, 'openai');
+      assert.equal(preset.authStyle, 'auth_token');
+      assert.equal(preset.iconKey, 'openai');
+      assert.equal(preset.defaultModels.length, 0);
+      assert.ok(preset.fields.length >= 2, 'should have at least name and api_key fields');
     });
   });
 });
@@ -287,6 +296,78 @@ describe('Global Default Model', () => {
       const resolved = resolveProvider({ providerId: provider.id, sessionModel: 'session-pick' });
       assert.equal(resolved.model, 'session-pick',
         'session model should take priority over global default');
+    } finally {
+      deleteProvider(provider.id);
+      teardown();
+    }
+  });
+});
+
+describe('OpenAI Protocol Resolution', () => {
+  let savedModel: string | null | undefined;
+  let savedProvider: string | null | undefined;
+
+  const setup = () => {
+    savedModel = getSetting('global_default_model');
+    savedProvider = getSetting('global_default_model_provider');
+    setSetting('builtin_provider_dismissed', '1');
+    for (const p of getAllProviders()) deleteProvider(p.id);
+  };
+  const teardown = () => {
+    setSetting('global_default_model', savedModel || '');
+    setSetting('global_default_model_provider', savedProvider || '');
+  };
+
+  it('resolves openai protocol to openai-completions apiType', () => {
+    setup();
+    const provider = createProvider({
+      name: '__test_openai__',
+      protocol: 'openai',
+      base_url: 'https://api.deepseek.com/v1',
+      api_key: 'sk-test-key',
+      preset_key: 'openai-thirdparty',
+    });
+    try {
+      const resolved = resolveProvider({ providerId: provider.id });
+      assert.equal(resolved.apiType, 'openai-completions');
+      assert.equal(resolved.protocol, 'openai');
+      assert.equal(resolved.authStyle, 'auth_token');
+    } finally {
+      deleteProvider(provider.id);
+      teardown();
+    }
+  });
+
+  it('resolves anthropic protocol to anthropic-messages apiType', () => {
+    setup();
+    const provider = createProvider({
+      name: '__test_anthropic__',
+      protocol: 'anthropic',
+      base_url: 'https://api.anthropic.com',
+      api_key: 'sk-ant-test',
+    });
+    try {
+      const resolved = resolveProvider({ providerId: provider.id });
+      assert.equal(resolved.apiType, 'anthropic-messages');
+      assert.equal(resolved.protocol, 'anthropic');
+    } finally {
+      deleteProvider(provider.id);
+      teardown();
+    }
+  });
+
+  it('openai provider without preset_key defaults to auth_token authStyle', () => {
+    setup();
+    const provider = createProvider({
+      name: '__test_openai_custom__',
+      protocol: 'openai',
+      base_url: 'https://custom.api.com/v1',
+      api_key: 'test-key',
+    });
+    try {
+      const resolved = resolveProvider({ providerId: provider.id });
+      assert.equal(resolved.apiType, 'openai-completions');
+      assert.equal(resolved.authStyle, 'auth_token');
     } finally {
       deleteProvider(provider.id);
       teardown();

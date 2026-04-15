@@ -9,6 +9,7 @@ import Google from '@lobehub/icons/es/Google';
 import Kimi from '@lobehub/icons/es/Kimi';
 import Minimax from '@lobehub/icons/es/Minimax';
 import Volcengine from '@lobehub/icons/es/Volcengine';
+import OpenAI from '@lobehub/icons/es/OpenAI';
 import XiaomiMiMo from '@lobehub/icons/es/XiaomiMiMo';
 import Zhipu from '@lobehub/icons/es/Zhipu';
 import type { ComponentType } from 'react';
@@ -24,6 +25,7 @@ const ICON_MAP: Record<string, ComponentType<{ size?: number; className?: string
   volcengine: Volcengine,
   bailian: Bailian,
   xiaomi: XiaomiMiMo,
+  openai: OpenAI,
   default: HardDrives,
 };
 

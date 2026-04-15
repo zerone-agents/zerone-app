@@ -271,11 +271,11 @@ export interface UpdateProviderRequest {
   options_json?: string;
   notes?: string;
   preset_key?: string;
+  custom_models?: string[];
 }
 
 /** Provider options stored in options_json (per-provider) or settings (global) */
 export interface ProviderOptions {
-  thinking_mode?: 'adaptive' | 'enabled' | 'disabled';
   /** Global default model ID — used for new sessions */
   default_model?: string;
   /** Global default model's provider ID — which provider the default model belongs to */

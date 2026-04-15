@@ -32,6 +32,7 @@ import {
   setProviderOptions,
   getModelsForProvider,
   upsertProviderModel,
+  deleteProviderModel,
 } from './db';
 import {
   VENDOR_PRESETS,
@@ -90,6 +91,7 @@ export interface CreateFromPresetInput {
   base_url?: string;
   role_models_json?: string;
   options_json?: string;
+  custom_models?: string[];
 }
 
 export function createFromPreset(presetKey: string, input: CreateFromPresetInput = {}): ApiProvider {
@@ -112,9 +114,9 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
     base_url: input.base_url || preset.baseUrl,
     api_key: input.api_key || '',
     headers_json: '{}',
-    role_models_json: '{}',
+    role_models_json: input.role_models_json || '{}',
     options_json: input.options_json || '{}',
-    notes: preset.description,
+    notes: preset.descriptionKey,
     preset_key: presetKey,
     is_builtin: 0,
   };
@@ -123,6 +125,20 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
 
   if (preset.defaultModels.length > 0) {
     seedDefaultModels(provider.id, preset.defaultModels);
+  }
+
+  if (input.custom_models && input.custom_models.length > 0) {
+    const startOrder = preset.defaultModels.length;
+    for (let i = 0; i < input.custom_models.length; i++) {
+      const modelId = input.custom_models[i].trim();
+      if (!modelId) continue;
+      upsertProviderModel({
+        provider_id: provider.id,
+        model_id: modelId,
+        display_name: modelId,
+        sort_order: startOrder + i,
+      });
+    }
   }
 
   return provider;
@@ -135,7 +151,35 @@ export function createCustom(input: CreateProviderRequest): ApiProvider {
 // ── Update ──────────────────────────────────────────────────────────
 
 export function updateProvider(id: string, data: UpdateProviderRequest): ApiProvider | undefined {
-  return dbUpdateProvider(id, data);
+  const result = dbUpdateProvider(id, data);
+
+  if (result && data.custom_models !== undefined) {
+    const preset = result.preset_key ? getPreset(result.preset_key) : null;
+    const presetModelIds = new Set(preset?.defaultModels.map(m => m.modelId) ?? []);
+
+    // Remove custom models that are no longer in the list
+    const existing = getModelsForProvider(id);
+    for (const m of existing) {
+      if (!presetModelIds.has(m.model_id) && !data.custom_models.includes(m.model_id)) {
+        deleteProviderModel(id, m.model_id);
+      }
+    }
+
+    // Upsert new custom models
+    const startOrder = preset?.defaultModels.length ?? 0;
+    data.custom_models.forEach((modelId, i) => {
+      const trimmed = modelId.trim();
+      if (!trimmed) return;
+      upsertProviderModel({
+        provider_id: id,
+        model_id: trimmed,
+        display_name: trimmed,
+        sort_order: startOrder + i,
+      });
+    });
+  }
+
+  return result;
 }
 
 // ── Delete (with auto-heal) ────────────────────────────────────────

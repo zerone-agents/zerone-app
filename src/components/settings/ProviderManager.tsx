@@ -28,7 +28,6 @@ import { useProviderRefresh, useProviderVersion } from "@/hooks/useProviderConte
 import type { ApiProvider, ProviderModelGroup } from "@/types";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
-import { ProviderOptionsSection } from "./ProviderOptionsSection";
 import {
   Select,
   SelectContent,
@@ -44,7 +43,7 @@ export function ProviderManager() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { t } = useTranslation();
-  const isZh = t('nav.chats') === '对话';
+
   const triggerRefresh = useProviderRefresh();
   const providerVersion = useProviderVersion();
 
@@ -54,6 +53,7 @@ export function ProviderManager() {
   const [connectPreset, setConnectPreset] = useState<VendorPreset | null>(null);
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
   const [presetEditProvider, setPresetEditProvider] = useState<ApiProvider | null>(null);
+  const [editInitialCustomModels, setEditInitialCustomModels] = useState<string[]>([]);
 
   const [deleteTarget, setDeleteTarget] = useState<ApiProvider | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -108,6 +108,12 @@ export function ProviderManager() {
   const handleEdit = (provider: ApiProvider) => {
     const matchedPreset = provider.preset_key ? getPreset(provider.preset_key) : undefined;
     if (matchedPreset) {
+      const presetModelIds = new Set(matchedPreset.defaultModels.map(m => m.modelId));
+      const group = providerGroups.find(g => g.provider_id === provider.id);
+      const customModels = group
+        ? group.models.filter(m => !presetModelIds.has(m.value)).map(m => m.value)
+        : [];
+      setEditInitialCustomModels(customModels);
       setEditingProvider(null);
       setConnectPreset(matchedPreset);
       setPresetEditProvider(provider);
@@ -277,14 +283,16 @@ await mutations.createFromPreset(preset.key, {
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      title="Edit"
-                      onClick={() => handleEdit(provider)}
-                    >
-                      <PencilSimple size={12} />
-                    </Button>
+                    {!provider.is_builtin && (
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        title="Edit"
+                        onClick={() => handleEdit(provider)}
+                      >
+                        <PencilSimple size={12} />
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
                       size="xs"
@@ -295,12 +303,6 @@ await mutations.createFromPreset(preset.key, {
                     </Button>
                   </div>
                 </div>
-                {provider.base_url === 'https://api.anthropic.com' && (
-                  <ProviderOptionsSection
-                    providerId={provider.id}
-                    showThinkingOptions
-                  />
-                )}
               </div>
             ))
           ) : (
@@ -334,7 +336,7 @@ await mutations.createFromPreset(preset.key, {
                   <div className="flex-1 min-w-0">
                     <span className="text-sm font-medium">{preset.name}</span>
                     <p className="text-xs text-muted-foreground truncate">
-                      {isZh ? preset.descriptionZh : preset.description}
+                      {t(preset.descriptionKey as TranslationKey)}
                     </p>
                   </div>
                   <Button
@@ -366,7 +368,7 @@ await mutations.createFromPreset(preset.key, {
                   <div className="flex-1 min-w-0">
                     <span className="text-sm font-medium">{preset.name}</span>
                     <p className="text-xs text-muted-foreground truncate">
-                      {isZh ? preset.descriptionZh : preset.description}
+                      {t(preset.descriptionKey as TranslationKey)}
                     </p>
                   </div>
                   <Button
@@ -402,6 +404,7 @@ await mutations.createFromPreset(preset.key, {
         }}
         onSave={presetEditProvider ? handleEditSave : handlePresetAdd}
         editProvider={presetEditProvider}
+        initialCustomModels={editInitialCustomModels}
       />
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>

@@ -227,16 +227,16 @@ describe('ProviderService', () => {
     });
 
     it('getOptions returns provider options', () => {
-      const provider = createTestProvider({ options_json: '{"thinking_mode":"adaptive"}' });
+      const provider = createTestProvider({ options_json: '{"default_model":"test-model"}' });
       const options = getOptions(provider.id);
-      assert.equal(options.thinking_mode, 'adaptive');
+      assert.equal(options.default_model, 'test-model');
     });
 
     it('setOptions updates provider options', () => {
       const provider = createTestProvider();
-      setOptions(provider.id, { thinking_mode: 'enabled' });
+      setOptions(provider.id, { default_model: 'updated-model' });
       const options = getOptions(provider.id);
-      assert.equal(options.thinking_mode, 'enabled');
+      assert.equal(options.default_model, 'updated-model');
     });
   });
 

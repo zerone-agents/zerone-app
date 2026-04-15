@@ -113,27 +113,6 @@ export default function NewChatPage() {
   const abortControllerRef = useRef<AbortController | null>(null);
   // Effort level — lifted here so the first message includes it
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
-  // Provider options (thinking mode)
-  const [thinkingMode, setThinkingMode] = useState<string>('adaptive');
-
-  // Fetch provider-specific options (with abort to prevent stale responses on fast switch)
-  useEffect(() => {
-    const pid = currentProviderId;
-    const controller = new AbortController();
-    if (!pid) {
-      setModelReady(true);
-      return () => controller.abort();
-    }
-    fetch(`/api/providers/options?providerId=${encodeURIComponent(pid)}`, { signal: controller.signal })
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (!controller.signal.aborted) {
-          setThinkingMode(data?.options?.thinking_mode || 'adaptive');
-        }
-      })
-      .catch(() => { });
-    return () => controller.abort();
-  }, [currentProviderId]);
 
   // Validate restored model/provider against actual available providers/models.
   // For NEW conversations, the global default model takes priority
@@ -393,14 +372,6 @@ export default function NewChatPage() {
         };
         setMessages([userMessage]);
 
-        // Build thinking config from settings
-        // SDK only supports 'enabled' with budget_tokens, so convert adaptive/enabled
-        const thinkingConfig = thinkingMode === 'enabled' || thinkingMode === 'adaptive'
-          ? { type: 'enabled', budgetTokens: 4000 }
-          : thinkingMode === 'disabled'
-            ? { type: 'disabled' }
-            : undefined;
-
         // Send the message via streaming API
         const response = await fetch('/api/chat', {
           method: 'POST',
@@ -414,7 +385,6 @@ export default function NewChatPage() {
             ...(userPromptAppend ? { userPromptAppend } : {}),
             ...(files && files.length > 0 ? { files } : {}),
             ...(selectedEffort ? { effort: selectedEffort } : {}),
-            ...(thinkingConfig ? { thinking: thinkingConfig } : {}),
             ...(displayOverride ? { displayOverride } : {}),
           }),
           signal: controller.signal,
@@ -649,7 +619,7 @@ export default function NewChatPage() {
         reasoningAccumulated = '';
       }
     },
-    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedEffort, thinkingMode, setPendingApprovalSessionId, t, hasProvider, modelReady]
+    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedEffort, setPendingApprovalSessionId, t, hasProvider, modelReady]
   );
 
   return (

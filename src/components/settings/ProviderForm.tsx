@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -13,7 +12,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { SpinnerGap, CaretDown, CaretUp } from "@/components/ui/icon";
+import { SpinnerGap } from "@/components/ui/icon";
 import type { ApiProvider } from "@/types";
 import { useTranslation } from "@/hooks/useTranslation";
 
@@ -37,12 +36,8 @@ export function ProviderForm({
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [notes, setNotes] = useState("");
-  const [headersJson, setHeadersJson] = useState("{}");
-  const [roleModelsJson, setRoleModelsJson] = useState("{}");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showAdvanced, setShowAdvanced] = useState(false);
   const { t } = useTranslation();
 
   useEffect(() => {
@@ -54,26 +49,14 @@ export function ProviderForm({
       setName(provider.name);
       setBaseUrl(provider.base_url || "");
       setApiKey(provider.api_key || "");
-      setHeadersJson(provider.headers_json || "{}");
-      setRoleModelsJson(provider.role_models_json || "{}");
-      setNotes(provider.notes || "");
-      const hasHeaders = provider.headers_json && provider.headers_json !== "{}";
-      const hasRoleModels = provider.role_models_json && provider.role_models_json !== "{}";
-      setShowAdvanced(!!hasHeaders || !!hasRoleModels);
     } else if (initialPreset) {
       setName(initialPreset.name);
       setBaseUrl(initialPreset.base_url);
       setApiKey("");
-      setNotes("");
-      setShowAdvanced(false);
     } else {
       setName("");
       setBaseUrl("");
       setApiKey("");
-      setHeadersJson("{}");
-      setRoleModelsJson("{}");
-      setNotes("");
-      setShowAdvanced(false);
     }
   }, [open, mode, provider, initialPreset]);
 
@@ -82,18 +65,6 @@ export function ProviderForm({
     if (!name.trim()) {
       setError("Name is required");
       return;
-    }
-
-    for (const [label, val] of [
-      ["Headers", headersJson],
-      ["Role models", roleModelsJson],
-    ] as const) {
-      if (val && val.trim()) {
-        try { JSON.parse(val); } catch {
-          setError(`${label} must be valid JSON`);
-          return;
-        }
-      }
     }
 
     setSaving(true);
@@ -105,9 +76,6 @@ export function ProviderForm({
         protocol,
         base_url: baseUrl.trim(),
         api_key: apiKey,
-        headers_json: headersJson.trim() || "{}",
-        role_models_json: roleModelsJson.trim() || "{}",
-        notes: notes.trim(),
       });
       onOpenChange(false);
     } catch (err) {
@@ -173,63 +141,6 @@ export function ProviderForm({
               className="font-mono text-sm"
             />
           </div>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="gap-1.5 text-xs text-muted-foreground hover:text-foreground px-0 h-auto"
-            onClick={() => setShowAdvanced(!showAdvanced)}
-          >
-            {showAdvanced ? <CaretUp size={12} /> : <CaretDown size={12} />}
-            {t('provider.advancedOptions')}
-          </Button>
-
-          {showAdvanced && (
-            <div className="space-y-4 border-t border-border/50 pt-4">
-              <div className="space-y-2">
-                <Label htmlFor="provider-headers-json" className="text-xs text-muted-foreground">
-                  Headers (JSON)
-                </Label>
-                <Textarea
-                  id="provider-headers-json"
-                  placeholder='{"X-Custom-Header": "value"}'
-                  value={headersJson}
-                  onChange={(e) => setHeadersJson(e.target.value)}
-                  className="font-mono text-sm min-h-[60px]"
-                  rows={2}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="provider-role-models" className="text-xs text-muted-foreground">
-                  Role Models (JSON)
-                </Label>
-                <Textarea
-                  id="provider-role-models"
-                  placeholder='{"default": "sonnet", "reasoning": "opus", "small": "haiku"}'
-                  value={roleModelsJson}
-                  onChange={(e) => setRoleModelsJson(e.target.value)}
-                  className="font-mono text-sm min-h-[60px]"
-                  rows={2}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="provider-notes" className="text-xs text-muted-foreground">
-                  {t('provider.notes')}
-                </Label>
-                <Textarea
-                  id="provider-notes"
-                  placeholder={t('provider.notesPlaceholder')}
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  className="text-sm"
-                  rows={2}
-                />
-              </div>
-            </div>
-          )}
 
           {error && (
             <p className="text-sm text-destructive">{error}</p>

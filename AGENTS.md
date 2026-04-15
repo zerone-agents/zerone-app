@@ -1,62 +1,55 @@
 # AGENTS.md
 
-Yi-One — Codex 的桌面 GUI 客户端，基于 Electron + Next.js。
+Yi-One — unified desktop client for Claude Code. Electron 40 + Next.js 16 (App Router) + React 19 + better-sqlite3.
 
-> 极速架构概览见 [ARCHITECTURE.md](./ARCHITECTURE.md)，本文件只包含规则和流程。
+> Architecture: [ARCHITECTURE.md](./ARCHITECTURE.md). This file = rules + workflows only.
 
-## Build/Lint/Test 命令
+## Build/Lint/Test
 
 ```bash
-npm run dev          # 启动开发服务器 (http://localhost:3000)
-npm run build        # 生产构建
-npm run lint         # ESLint 检查
-npm run lint:colors  # 检查业务组件裸状态色（green/red/yellow/blue-{400-700}）
-npm run typecheck    # TypeScript 类型检查
+npm run dev          # Dev server (http://localhost:3000)
+npm run build        # Production build (Next.js standalone output)
+npm run lint         # ESLint
+npm run lint:colors  # Grep-based raw status-color check in business components
+npm run typecheck    # tsc --noEmit
 
-# 测试命令
-npm run test                    # typecheck + 单元测试 (~4s)
-npm run test:unit               # 仅单元测试
-npm run test:smoke              # 冒烟测试 (~15s, 需要 dev server)
-npm run test:e2e                # 完整 E2E (~60s+, 需要 dev server)
-npm run test:visual             # 视觉回归测试
+# Tests
+npm run test                    # typecheck + unit tests (~4s)
+npm run test:unit               # Unit tests only (tsx --test)
+npm run test:smoke              # Smoke (@smoke tag, ~15s, needs dev server)
+npm run test:e2e                # Full E2E (~60s+, needs dev server)
+npm run test:visual             # Visual regression (@visual tag)
 
-# 运行单个单元测试
+# Single test
 npx tsx --test src/__tests__/unit/provider-resolver.test.ts
-
-# 运行单个 E2E 测试
 npx playwright test --grep "test name pattern"
-npx playwright test src/__tests__/e2e/example.spec.ts
 
-# Electron 相关
-npm run electron:dev            # 启动 Electron 开发模式
-npm run electron:pack           # 打包 Electron 应用
+# Electron
+npm run electron:dev            # next dev + electron (concurrently)
+npm run electron:pack           # build → esbuild electron → electron-builder
 ```
 
-## 开发纪律
+## Gotchas
 
-**提交前必须测试：**
-- 每次提交前在开发环境充分测试所有改动，确认无回归
-- UI 改动需实际启动应用验证（`npm run dev` 或 `npm run electron:dev`）
-- 构建/打包改动需完整执行一次打包流程验证
+- **postinstall compiles the SDK**: `npm install` runs `tsc` inside `node_modules/@codeany/open-agent-sdk` (GitHub dep, not npm). Failures are silenced.
+- **Electron code is compiled separately**: `electron/*.ts` has its own tsconfig (`ES2020 / commonjs`), built by `scripts/build-electron.mjs` via esbuild → `dist-electron/`. The main tsconfig excludes `electron/`.
+- **`workspaces: ["packages/*"]`** exists in package.json but no packages are present. `apps/site/` is dormant. Safe to ignore.
+- **No CI config** (no `.gitlab-ci.yml` / `.github/workflows`). Release builds run locally via scripts in `scripts/`.
+- **Themes** in `themes/*.json` are bundled via electron-builder `extraResources`.
+- **SDK source**: `@codeany/open-agent-sdk` → `github:Zerone-Agent/open-agent-sdk-typescript`.
 
-**新增功能必须调研：**
-- 涉及 Electron API 需确认目标版本支持情况
-- 涉及第三方库需确认与现有依赖的兼容性
-- 涉及 Codex SDK 需确认 SDK 实际支持的功能
+## Dev Discipline
 
-**Worktree 隔离规则：**
-- Worktree 内的改动只能在该 Worktree 内提交
-- 严格禁止跨 Worktree 提交
-- 严格禁止 `git push`，除非用户主动提出
-- 端口隔离：Worktree dev server 用非默认端口（如 `PORT=3001`）
+**Worktree isolation:**
+- Changes in a worktree must be committed in that worktree only
+- Never `git push` unless user explicitly asks
+- Port isolation: worktree dev servers use non-default port (e.g. `PORT=3001`)
 
-**Commit 信息规范：**
-- 标题行用 conventional commits 格式（feat/fix/refactor/chore）
-- body 按文件或功能分组，说明改了什么、为什么改、影响范围
+**Commit format:** Conventional commits (feat/fix/refactor/chore). Body grouped by file/function.
 
 ## 代码风格
 
-**Import 顺序（严格遵守）：**
+**Import order (strict):**
 ```typescript
 // 1. 'use client' 指令（如需要）
 'use client';
@@ -74,27 +67,27 @@ import { cn } from '@/lib/utils';
 import type { Message } from '@/types';
 ```
 
-**命名约定：**
-- 组件：PascalCase (`MessageList.tsx`)
-- 文件：组件用 PascalCase，lib/hooks 用 kebab-case (`provider-resolver.ts`)
-- Hook：camelCase + `use` 前缀 (`useTranslation`)
-- 类型接口：PascalCase (`ChatSession`, `FileTreeNode`)
-- 常量：UPPER_SNAKE_CASE (`VENDOR_PRESETS`) 或 camelCase（内部常量）
-- 函数：camelCase (`getLocalDateString`, `parseDBDate`)
+**Naming conventions:**
+- Components: PascalCase (`MessageList.tsx`)
+- Files: PascalCase for components, kebab-case for lib/hooks (`provider-resolver.ts`)
+- Hooks: camelCase + `use` prefix (`useTranslation`)
+- Types: PascalCase (`ChatSession`, `FileTreeNode`)
+- Constants: UPPER_SNAKE_CASE (`VENDOR_PRESETS`) or camelCase (internal)
+- Functions: camelCase (`getLocalDateString`, `parseDBDate`)
 
-**TypeScript 规范：**
-- 严格模式 (`"strict": true`)
-- 类型导入必须用 `import type { X } from '@/types'`
-- 避免 `any`；必要时用 `unknown` + 类型守卫
-- 组件 props 必须定义类型接口
-- 函数返回类型可省略（TS 推断）
+**TypeScript rules:**
+- Strict mode (`"strict": true`)
+- Type imports must use `import type { X } from '@/types'`
+- Avoid `any`; use `unknown` + type guards when needed
+- Component props must have typed interfaces
+- Return types can be omitted (TS inference)
 
-**样式规范：**
-- Tailwind CSS + `cn()` 合并类名
-- 语义化状态色：`--status-success/warning/error/info-*`
-- 裸色需加 `// lint-allow-raw-color` 注释
+**Styling:**
+- Tailwind CSS + `cn()` for class merging
+- Semantic status colors: `--status-success/warning/error/info-*`
+- Raw colors need `// lint-allow-raw-color` comment
 
-**组件分层（严格遵守）：**
+**Component layering (strict):**
 ```
 src/components/ui/          → 纯 primitives（Button, Input, Select…）
 src/components/patterns/    → 复用展示模式（禁止导入 @/hooks/* 和 @/lib/*，仅可用 @/lib/utils 的 cn）
@@ -102,24 +95,24 @@ src/components/{feature}/   → 组合 hooks + patterns + 业务状态
 src/app/                    → 页面装配
 ```
 
-**ESLint 治理规则（eslint.config.mjs）：**
-- 业务组件禁止原生 `<button/input/select/textarea>` → 用 `@/components/ui/*`
-- 项目禁止 `lucide-react` → 用 `@phosphor-icons/react`
-- 业务组件禁止直接导入 `@phosphor-icons/react` → 用 `@/components/ui/icon`
-- patterns/ 层禁止导入 `@/hooks/*` 和 `@/lib/*`（仅 `@/lib/utils` 的 cn）
-- 业务组件文件不超过 500 行（ui/ 和 ai-elements/ 豁免）
+**ESLint governance (eslint.config.mjs):**
+- Business components: no native `<button/input/select/textarea>` → use `@/components/ui/*`
+- Project-wide: no `lucide-react` → use `@phosphor-icons/react`
+- Business components: no direct `@phosphor-icons/react` → use `@/components/ui/icon`
+- `patterns/` layer: no `@/hooks/*` or `@/lib/*` (only `cn` from `@/lib/utils`)
+- Business component files: max 500 lines (ui/ and ai-elements/ exempt)
 
-**错误处理：**
-- API 路由必须有 try-catch，返回适当的 JSON 错误响应
-- 组件异步操作用 try-catch，禁止静默失败
-- 错误分类见 `src/lib/error-classifier.ts`（16 类结构化错误）
+**Error handling:**
+- API routes must have try-catch, return proper JSON error responses
+- Component async ops use try-catch, no silent failures
+- Error classification: `src/lib/error-classifier.ts` (16 structured error categories)
 
-**注释风格：**
-- 稀疏注释，仅在公共 API 需要时添加 JSDoc
-- 内部实现不写注释，靠代码自解释
-- 分隔注释用 `// ── Section ──`
+**Comment style:**
+- Sparse comments; JSDoc only for public API
+- Internal code is self-documenting
+- Section dividers: `// ── Section ──`
 
-**文件组织：**
+**File organization:**
 ```
 src/types/index.ts     → 所有业务类型
 src/lib/               → 核心业务逻辑（无 React 依赖）
@@ -128,44 +121,36 @@ src/components/ui/     → Radix 基础组件
 src/components/patterns/ → 纯展示组件
 ```
 
-**单元测试：**
-- 用 `node:test` + `node:assert/strict`（不使用 Jest）
-- 测试文件放 `src/__tests__/unit/*.test.ts`
-- 导入路径用相对路径：`import { foo } from '../../lib/foo'`
+**Unit tests:**
+- Use `node:test` + `node:assert/strict` (not Jest)
+- Test files in `src/__tests__/unit/*.test.ts`
+- Import paths must be relative: `import { foo } from '../../lib/foo'`
 
-## 改动自查清单
+## Self-check before commit
 
-提交前确认：
-1. i18n — 是否需同步 `src/i18n/en.ts` 和 `zh.ts`
-2. 数据库 — 是否需在 `src/lib/db.ts` 更新 schema
-3. 类型 — 是否需更新 `src/types/index.ts`
-4. 文档 — 是否需更新 `docs/handover/` 交接文档
+**Pre-commit hook** (`.husky/pre-commit`) runs: `lint-staged` → `tsc --noEmit` → `tsx --test`. Note: `lint:colors` is NOT in the hook; run it manually when changing colors.
 
-## 自检命令
+Additional checks for specific change types:
+- **UI changes**: run `npm run test:smoke` (~15s, needs dev server)
+- **i18n**: sync `src/i18n/en.ts` and `zh.ts`
+- **DB schema**: update `src/lib/db.ts`
+- **Types**: update `src/types/index.ts`
+- **Docs**: update `docs/handover/` if architecture changed
 
-**pre-commit hook 自动执行：**
-- `npm run test` — typecheck + 单元测试（~4s）
-- `npm run lint` — ESLint 检查
-- `npm run lint:colors` — 裸色检查
+## Release
 
-**UI 改动额外执行：**
-- `npm run test:smoke` — 冒烟测试（~15s，需 dev server）
+**Flow:** Update package.json version → `npm install` → commit & push → `git tag v{version} && git push origin v{version}` → build locally or via scripts.
 
-## 发版
+**Discipline:** Never push or tag without explicit user instruction.
 
-**流程：** 更新 package.json version → `npm install` → 提交推送 → `git tag v{版本号} && git push origin v{版本号}` → CI 自动构建
+**Build:** macOS DMG (arm64 + x64), Windows NSIS, Linux (AppImage/deb/rpm). Clean before build: `rm -rf release/ .next/ dist-electron/`.
 
-**纪律：** 禁止自动发版。`git push` + `git tag` 必须等用户明确指示
+## Docs index
 
-**构建：** macOS DMG（arm64 + x64），Windows NSIS。构建前清理 `rm -rf release/ .next/`
-
-## 文档索引
-
-| 文档 | 路径 | 内容 |
-|------|------|------|
-| 架构 | [ARCHITECTURE.md](./ARCHITECTURE.md) | 目录结构、数据流、技术栈 |
-| Bridge | `docs/handover/bridge-system.md` | IM 集成架构 |
-| Agent 工具 | `docs/handover/agent-tooling-todo-bridge.md` | SDK 工具调用 |
-| 技术债务 | `docs/exec-plans/tech-debt-tracker.md` | 已知债务清单 |
-
-**检索前先读对应目录的 README.md；增删文件后更新索引。**
+| Doc | Path | Content |
+|-----|------|---------|
+| Architecture | [ARCHITECTURE.md](./ARCHITECTURE.md) | Dir structure, data flow, tech stack |
+| Bridge | `docs/handover/bridge-system.md` | IM integration architecture |
+| Bridge module | `src/lib/bridge/CLAUDE.md` | Bridge-specific conventions |
+| Agent tools | `docs/handover/agent-tooling-todo-bridge.md` | SDK tool calls |
+| Tech debt | `docs/exec-plans/tech-debt-tracker.md` | Known debt list |
