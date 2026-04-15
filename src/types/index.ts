@@ -271,6 +271,7 @@ export interface UpdateProviderRequest {
   options_json?: string;
   notes?: string;
   preset_key?: string;
+  custom_models?: string[];
 }
 
 /** Provider options stored in options_json (per-provider) or settings (global) */

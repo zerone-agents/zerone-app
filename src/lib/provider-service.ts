@@ -32,6 +32,7 @@ import {
   setProviderOptions,
   getModelsForProvider,
   upsertProviderModel,
+  deleteProviderModel,
 } from './db';
 import {
   VENDOR_PRESETS,
@@ -150,7 +151,35 @@ export function createCustom(input: CreateProviderRequest): ApiProvider {
 // ── Update ──────────────────────────────────────────────────────────
 
 export function updateProvider(id: string, data: UpdateProviderRequest): ApiProvider | undefined {
-  return dbUpdateProvider(id, data);
+  const result = dbUpdateProvider(id, data);
+
+  if (result && data.custom_models !== undefined) {
+    const preset = result.preset_key ? getPreset(result.preset_key) : null;
+    const presetModelIds = new Set(preset?.defaultModels.map(m => m.modelId) ?? []);
+
+    // Remove custom models that are no longer in the list
+    const existing = getModelsForProvider(id);
+    for (const m of existing) {
+      if (!presetModelIds.has(m.model_id) && !data.custom_models.includes(m.model_id)) {
+        deleteProviderModel(id, m.model_id);
+      }
+    }
+
+    // Upsert new custom models
+    const startOrder = preset?.defaultModels.length ?? 0;
+    data.custom_models.forEach((modelId, i) => {
+      const trimmed = modelId.trim();
+      if (!trimmed) return;
+      upsertProviderModel({
+        provider_id: id,
+        model_id: trimmed,
+        display_name: trimmed,
+        sort_order: startOrder + i,
+      });
+    });
+  }
+
+  return result;
 }
 
 // ── Delete (with auto-heal) ────────────────────────────────────────
