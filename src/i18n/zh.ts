@@ -153,6 +153,10 @@ const zh: Record<TranslationKey, string> = {
   'provider.addProviderSection': '添加提供商',
   'provider.addProviderDesc': '选择要连接的提供商。大多数预设只需填写 API 密钥。',
   'provider.defaultProviders': '默认服务商',
+  'provider.presetModels': '预设模型',
+  'provider.customModels': '自定义模型',
+  'provider.addCustomModel': '添加自定义模型',
+  'provider.customModelPlaceholder': '模型 ID',
 
   // ── Right panel / Files ─────────────────────────────────────
   'panel.files': '文件',

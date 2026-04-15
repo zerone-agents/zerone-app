@@ -72,6 +72,8 @@ export function PresetConnectDialog({
   const [mapOpus, setMapOpus] = useState("");
   const [mapHaiku, setMapHaiku] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [customModels, setCustomModels] = useState<string[]>([]);
+  const showModelCatalog = preset?.key === 'glm-cn' || preset?.key === 'bailian';
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { t } = useTranslation();
@@ -111,7 +113,17 @@ export function PresetConnectDialog({
       })();
       const hasHeaders = editProvider.headers_json && editProvider.headers_json !== "{}";
       const hasNotes = !!editProvider.notes;
-      setShowAdvanced(hasModelMapping || !!hasHeaders || hasNotes);
+      const existingCustomModels = (() => {
+        try {
+          const parsed = JSON.parse(editProvider.role_models_json || '{}');
+          if (parsed._custom_models && Array.isArray(parsed._custom_models)) {
+            return parsed._custom_models.filter((m: unknown) => typeof m === 'string');
+          }
+          return [];
+        } catch { return []; }
+      })();
+      setShowAdvanced(hasModelMapping || !!hasHeaders || hasNotes || existingCustomModels.length > 0);
+      setCustomModels(existingCustomModels);
     } else {
       setApiKey("");
       setBaseUrl(preset.baseUrl);
@@ -125,6 +137,7 @@ export function PresetConnectDialog({
       setHeadersJson("{}");
       setNotes("");
       setShowAdvanced(false);
+      setCustomModels([]);
     }
   }, [open, preset, isEdit, editProvider]);
 
@@ -188,14 +201,22 @@ export function PresetConnectDialog({
 
     setSaving(true);
     try {
+      const finalRoleModelsJson = showModelCatalog && customModels.length > 0
+        ? (() => {
+            const existing = (() => { try { return JSON.parse(roleModelsJson); } catch { return {}; } })();
+            return JSON.stringify({ ...existing, _custom_models: customModels });
+          })()
+        : roleModelsJson;
+
       await onSave({
         name: name.trim() || preset.name,
         protocol: preset.protocol,
         base_url: baseUrl.trim(),
         api_key: apiKey,
-        role_models_json: roleModelsJson,
+        role_models_json: finalRoleModelsJson,
         headers_json: isEdit ? headersJson.trim() || "{}" : undefined,
         notes: isEdit ? notes.trim() : "",
+        ...(showModelCatalog && customModels.length > 0 ? { custom_models: customModels } : {}),
       });
       onOpenChange(false);
     } catch (err) {
@@ -328,6 +349,22 @@ export function PresetConnectDialog({
               </div>
             )}
 
+            {showModelCatalog && preset.defaultModels.length > 0 && (
+              <div className="space-y-2">
+                <Label className="text-xs text-muted-foreground">{t('provider.presetModels' as TranslationKey)}</Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {preset.defaultModels.map(m => (
+                    <span
+                      key={m.modelId}
+                      className="inline-flex items-center rounded-md bg-muted px-2 py-1 text-xs font-medium"
+                    >
+                      {m.displayName}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <Button
               type="button"
               variant="ghost"
@@ -372,6 +409,47 @@ export function PresetConnectDialog({
                         placeholder="claude-haiku-4-5-20251001"
                         className="text-sm font-mono h-8"
                       />
+                    </div>
+                  </div>
+                )}
+
+                {showModelCatalog && (
+                  <div className="space-y-2">
+                    <Label className="text-xs text-muted-foreground">{t('provider.customModels' as TranslationKey)}</Label>
+                    <div className="space-y-2">
+                      {customModels.map((model, idx) => (
+                        <div key={idx} className="flex items-center gap-2">
+                          <Input
+                            value={model}
+                            onChange={(e) => {
+                              const next = [...customModels];
+                              next[idx] = e.target.value;
+                              setCustomModels(next);
+                            }}
+                            placeholder={t('provider.customModelPlaceholder' as TranslationKey)}
+                            className="text-sm font-mono h-8"
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            onClick={() => {
+                              setCustomModels(customModels.filter((_, i) => i !== idx));
+                            }}
+                          >
+                            <span className="text-xs text-muted-foreground">&#x2715;</span>
+                          </Button>
+                        </div>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        className="text-xs text-muted-foreground"
+                        onClick={() => setCustomModels([...customModels, ''])}
+                      >
+                        + {t('provider.addCustomModel' as TranslationKey)}
+                      </Button>
                     </div>
                   </div>
                 )}

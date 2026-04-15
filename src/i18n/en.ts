@@ -156,6 +156,10 @@ const en = {
   'provider.addProviderSection': 'Add Provider',
   'provider.addProviderDesc': 'Select a provider to connect. Most presets only require an API key.',
   'provider.defaultProviders': 'Default Providers',
+  'provider.presetModels': 'Preset Models',
+  'provider.customModels': 'Custom Models',
+  'provider.addCustomModel': 'Add Custom Model',
+  'provider.customModelPlaceholder': 'model-id',
 
   // ── Right panel / Files ─────────────────────────────────────
   'panel.files': 'Files',

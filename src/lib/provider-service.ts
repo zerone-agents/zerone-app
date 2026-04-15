@@ -90,6 +90,7 @@ export interface CreateFromPresetInput {
   base_url?: string;
   role_models_json?: string;
   options_json?: string;
+  custom_models?: string[];
 }
 
 export function createFromPreset(presetKey: string, input: CreateFromPresetInput = {}): ApiProvider {
@@ -123,6 +124,20 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
 
   if (preset.defaultModels.length > 0) {
     seedDefaultModels(provider.id, preset.defaultModels);
+  }
+
+  if (input.custom_models && input.custom_models.length > 0) {
+    const startOrder = preset.defaultModels.length;
+    for (let i = 0; i < input.custom_models.length; i++) {
+      const modelId = input.custom_models[i].trim();
+      if (!modelId) continue;
+      upsertProviderModel({
+        provider_id: provider.id,
+        model_id: modelId,
+        display_name: modelId,
+        sort_order: startOrder + i,
+      });
+    }
   }
 
   return provider;
