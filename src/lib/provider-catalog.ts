@@ -111,8 +111,8 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     defaultModels: [],
     fields: [
       { key: 'name', label: 'Name', labelZh: '名称', type: 'text', required: true },
-      { key: 'base_url', label: 'Base URL', labelZh: '基础 URL', type: 'text', placeholder: 'https://api.example.com', placeholderZh: 'https://api.example.com' },
-      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+      { key: 'base_url', label: 'Base URL', labelZh: '基础 URL', type: 'text', required: true },
+      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: false, secret: true },
     ],
     iconKey: 'anthropic',
   },
@@ -129,8 +129,8 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     defaultModels: [],
     fields: [
       { key: 'name', label: 'Name', labelZh: '名称', type: 'text', required: true },
-      { key: 'base_url', label: 'Base URL', labelZh: '基础 URL', type: 'text', placeholder: 'https://api.openai.com/v1', placeholderZh: 'https://api.openai.com/v1' },
-      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+      { key: 'base_url', label: 'Base URL', labelZh: '基础 URL', type: 'text', required: true },
+      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: false, secret: true },
     ],
     iconKey: 'openai',
   },
@@ -152,8 +152,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'GLM-5.1', displayName: 'GLM-5.1' },
     ],
     fields: [
-      { key: 'name', label: 'Name', labelZh: '名称', type: 'text', required: false },
-      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: false, secret: true },
     ],
     iconKey: 'zhipu',
   },
@@ -177,8 +176,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'MiniMax-M2.5', displayName: 'MiniMax-M2.5' },
     ],
     fields: [
-      { key: 'name', label: 'Name', labelZh: '名称', type: 'text', required: false },
-      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: false, secret: true },
     ],
     iconKey: 'bailian',
   },

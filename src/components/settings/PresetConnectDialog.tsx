@@ -71,6 +71,8 @@ export function PresetConnectDialog({
   const showModelCatalog = preset?.key === 'glm-cn' || preset?.key === 'bailian' || preset?.key === 'anthropic-thirdparty' || preset?.key === 'openai-thirdparty';
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
+  const [testError, setTestError] = useState<string | null>(null);
   const { t } = useTranslation();
   const isZh = t('nav.chats') === '对话';
   const isBuiltinProvider = isEdit && editProvider?.is_builtin === 1;
@@ -79,6 +81,8 @@ export function PresetConnectDialog({
     if (!open || !preset) return;
     setError(null);
     setSaving(false);
+    setTestStatus('idle');
+    setTestError(null);
 
     if (isEdit && editProvider) {
       setName(editProvider.name);
@@ -105,6 +109,46 @@ export function PresetConnectDialog({
   }, [open, preset, isEdit, editProvider, initialCustomModels]);
 
   const hasField = (key: string) => preset?.fields?.some(f => f.key === key) ?? false;
+
+  const handleTest = async () => {
+    if (!preset) return;
+    setTestError(null);
+
+    for (const field of preset.fields) {
+      if (field.required) {
+        const value = field.key === 'name' ? name : field.key === 'base_url' ? baseUrl : field.key === 'api_key' ? apiKey : '';
+        if (!value.trim()) {
+          setTestStatus('error');
+          setTestError(t('provider.testRequired' as TranslationKey));
+          return;
+        }
+      }
+    }
+
+    setTestStatus('testing');
+    try {
+      const res = await fetch('/api/providers/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          preset_key: preset.key,
+          base_url: baseUrl.trim() || preset.baseUrl,
+          api_key: apiKey,
+          model: preset.defaultModels[0]?.modelId,
+        }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        setTestStatus('success');
+      } else {
+        setTestStatus('error');
+        setTestError(data.error || t('provider.testFailed' as TranslationKey));
+      }
+    } catch (err) {
+      setTestStatus('error');
+      setTestError(err instanceof Error ? err.message : 'Network error');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -346,11 +390,33 @@ export function PresetConnectDialog({
               >
                 {t('common.cancel')}
               </Button>
-              <Button type="submit" disabled={saving} className="gap-2">
+              {!isEdit && !preset?.builtin && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleTest}
+                  disabled={testStatus === 'testing' || saving}
+                  className="gap-2"
+                >
+                  {testStatus === 'testing' && <SpinnerGap size={16} className="animate-spin" />}
+                  {testStatus === 'testing' ? t('provider.testing' as TranslationKey) : t('provider.test' as TranslationKey)}
+                </Button>
+              )}
+              <Button
+                type="submit"
+                disabled={saving || (!isEdit && !preset?.builtin && testStatus !== 'success')}
+                className="gap-2"
+              >
                 {saving && <SpinnerGap size={16} className="animate-spin" />}
                 {saving ? t('provider.saving') : isEdit ? t('provider.update') : t('provider.connect')}
               </Button>
             </DialogFooter>
+            {testError && (
+              <p className="text-sm text-destructive">{testError}</p>
+            )}
+            {testStatus === 'success' && (
+              <p className="text-sm" style={{ color: 'var(--status-success-foreground)' }}>{t('provider.testSuccess' as TranslationKey)}</p>
+            )}
           </form>
         </DialogContent>
       )}
