@@ -302,7 +302,7 @@ await mutations.createFromPreset(preset.key, {
                     </Button>
                   </div>
                 </div>
-                {provider.base_url === 'https://api.anthropic.com' && (
+                {provider.api_key && (
                   <ProviderOptionsSection
                     providerId={provider.id}
                     showThinkingOptions

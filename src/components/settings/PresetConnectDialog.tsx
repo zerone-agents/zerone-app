@@ -75,7 +75,7 @@ export function PresetConnectDialog({
   const [mapHaiku, setMapHaiku] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [customModels, setCustomModels] = useState<string[]>([]);
-  const showModelCatalog = preset?.key === 'glm-cn' || preset?.key === 'bailian' || preset?.key === 'anthropic-thirdparty';
+  const showModelCatalog = preset?.key === 'glm-cn' || preset?.key === 'bailian' || preset?.key === 'anthropic-thirdparty' || preset?.key === 'openai-thirdparty';
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const { t } = useTranslation();
