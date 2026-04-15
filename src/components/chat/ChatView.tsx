@@ -43,27 +43,11 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   const [currentModel, setCurrentModel] = useState(() => modelName || (typeof window !== 'undefined' ? localStorage.getItem('yione:last-model') : null) || 'sonnet');
   const [currentProviderId, setCurrentProviderId] = useState(() => providerId || (typeof window !== 'undefined' ? localStorage.getItem('yione:last-provider-id') : null) || '');
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
-  const [thinkingMode, setThinkingMode] = useState<string>('adaptive');
 
   // Sync model/provider when session data loads
   useEffect(() => { if (modelName) setCurrentModel(modelName); }, [modelName]);
   useEffect(() => { if (providerId) setCurrentProviderId(providerId); }, [providerId]);
 
-  // Fetch provider-specific options (with abort to prevent stale responses on fast switch)
-  useEffect(() => {
-    const pid = currentProviderId;
-    const controller = new AbortController();
-    if (!pid) return () => controller.abort();
-    fetch(`/api/providers/options?providerId=${encodeURIComponent(pid)}`, { signal: controller.signal })
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (!controller.signal.aborted) {
-          setThinkingMode(data?.options?.thinking_mode || 'adaptive');
-        }
-      })
-      .catch(() => { });
-    return () => controller.abort();
-  }, [currentProviderId]);
   useEffect(() => { if (initialPermissionProfile) setPermissionProfile(initialPermissionProfile); }, [initialPermissionProfile]);
 
   // Restore session-scoped last-generated images from sessionStorage
@@ -134,15 +118,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   }, [initialMessages]);
 
   useEffect(() => { setHasMore(initialHasMore); }, [initialHasMore]);
-
-  const buildThinkingConfig = useCallback((): { type: string; budgetTokens?: number } | undefined => {
-    // SDK only supports 'enabled' with budget_tokens, so convert adaptive/enabled
-    if (thinkingMode === 'enabled' || thinkingMode === 'adaptive') {
-      return { type: 'enabled', budgetTokens: 4000 };
-    }
-    if (thinkingMode === 'disabled') return { type: 'disabled' };
-    return undefined;
-  }, [thinkingMode]);
 
   const loadEarlierMessages = useCallback(async () => {
     if (loadingMoreRef.current || !hasMore || messages.length === 0) return;
@@ -286,7 +261,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         userPromptAppend,
         pendingImageNotices: notices,
         effort: selectedEffort,
-        thinking: buildThinkingConfig(),
         displayOverride,
         onModeChanged: (sdkMode) => {
           const uiMode = sdkMode === 'plan' ? 'plan' : 'code';
@@ -301,7 +275,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         },
       });
     },
-    [sessionId, isStreaming, mode, currentModel, currentProviderId, selectedEffort, buildThinkingConfig, handleModeChange]
+    [sessionId, isStreaming, mode, currentModel, currentProviderId, selectedEffort, handleModeChange]
   );
 
   sendMessageRef.current = sendMessage;

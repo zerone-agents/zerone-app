@@ -808,7 +808,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           providerName: resolved.provider?.name,
           baseUrl: resolved.provider?.base_url ?? undefined,
           hasImages: files && files.some(f => isImageFile(f.type)),
-          thinkingEnabled: !!thinking,
           effortSet: !!effort,
         });
 

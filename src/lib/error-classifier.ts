@@ -53,8 +53,6 @@ export interface ErrorContext {
   baseUrl?: string;
   /** Whether images were attached */
   hasImages?: boolean;
-  /** Whether thinking mode was enabled */
-  thinkingEnabled?: boolean;
   /** Whether effort was set */
   effortSet?: boolean;
 }
@@ -219,7 +217,6 @@ const ERROR_PATTERNS: ErrorPattern[] = [
       hints.push('Incorrect Base URL configuration');
       hints.push('Network connectivity issues');
       if (ctx.hasImages) hints.push('Provider may not support image/vision input');
-      if (ctx.thinkingEnabled) hints.push('Thinking mode may not be supported');
       return `Agent SDK process exited with an error${providerHint(ctx)}. Common causes:\n• ${hints.join('\n• ')}`;
     },
     actionHint: () => 'Check your API key and provider settings. Run Provider Doctor in Settings for detailed diagnostics.',

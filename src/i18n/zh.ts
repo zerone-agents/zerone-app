@@ -581,12 +581,7 @@ const zh: Record<TranslationKey, string> = {
   'mcp.enable': '启用',
   'mcp.managerDesc': '开关控制 Yi-One 注入的 MCP 服务。Claude Code 自身配置中的服务仍可能被 SDK 通过 settingSources 自动加载。',
 
-  // ── SDK Capabilities: Thinking ────────────────────────────
-  'settings.thinkingMode': '思考模式',
-  'settings.thinkingModeDesc': '控制 Claude 的扩展思考行为',
-  'settings.thinkingAdaptive': '自适应',
-  'settings.thinkingEnabled': '启用',
-  'settings.thinkingDisabled': '禁用',
+  // ── SDK Capabilities ──────────────────────────────────────
   'settings.defaultModel': '默认模型',
   'settings.defaultModelDesc': '仅影响新对话，已有对话保持其已选模型不变',
   'settings.defaultModelAuto': '自动（列表中第一个）',

@@ -584,12 +584,7 @@ const en = {
   'mcp.enable': 'Enable',
   'mcp.managerDesc': 'Toggle controls Yi-One MCP injection. Servers in your Claude Code config may still be loaded by the SDK via its own settings sources.',
 
-  // ── SDK Capabilities: Thinking ────────────────────────────
-  'settings.thinkingMode': 'Thinking Mode',
-  'settings.thinkingModeDesc': 'Control Claude\'s extended thinking behavior',
-  'settings.thinkingAdaptive': 'Adaptive',
-  'settings.thinkingEnabled': 'Enabled',
-  'settings.thinkingDisabled': 'Disabled',
+  // ── SDK Capabilities ──────────────────────────────────────
   'settings.defaultModel': 'Default Model',
   'settings.defaultModelDesc': 'Only affects new conversations. Existing conversations keep their selected model.',
   'settings.defaultModelAuto': 'Auto (first in list)',

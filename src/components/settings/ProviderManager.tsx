@@ -28,7 +28,6 @@ import { useProviderRefresh, useProviderVersion } from "@/hooks/useProviderConte
 import type { ApiProvider, ProviderModelGroup } from "@/types";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
-import { ProviderOptionsSection } from "./ProviderOptionsSection";
 import {
   Select,
   SelectContent,
@@ -302,12 +301,6 @@ await mutations.createFromPreset(preset.key, {
                     </Button>
                   </div>
                 </div>
-                {provider.api_key && !provider.is_builtin && (
-                  <ProviderOptionsSection
-                    providerId={provider.id}
-                    showThinkingOptions
-                  />
-                )}
               </div>
             ))
           ) : (
