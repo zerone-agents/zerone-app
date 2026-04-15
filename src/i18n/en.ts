@@ -75,10 +75,16 @@ const en = {
   'settings.description': 'Manage Yi-One settings',
   'settings.general': 'General',
   'settings.providers': 'Providers',
+  'settings.about': 'About Us',
 
   'settings.softwareUpdate': 'Software Update',
   'settings.softwareUpdateDescription': 'Automatically check for updates to keep your app up to date',
   'settings.checkForUpdates': 'Check for Updates',
+  'settings.currentVersion': 'Current Version',
+  'settings.officialWebsite': 'Official Website',
+  'settings.serviceAgreement': 'Service Agreement',
+  'settings.privacyPolicy': 'Privacy Policy',
+  'settings.documentation': 'View Documentation',
   'settings.checking': 'Checking...',
   'settings.updateAvailable': 'Update available: v{version}',
   'settings.latestVersion': "You're on the latest version.",
@@ -661,6 +667,9 @@ const en = {
   'topBar.git': 'Git',
   'topBar.commit': 'Commit All',
   'topBar.push': 'Push',
+  'topBar.terminal': 'Terminal',
+  'topBar.collapseChatList': 'Collapse',
+  'topBar.expandChatList': 'Expand',
 
   // ── Git ───────────────────────────────────────────────────────
   'git.title': 'Git',

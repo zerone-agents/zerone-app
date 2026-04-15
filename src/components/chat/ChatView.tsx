@@ -381,6 +381,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         initialDraft={draft}
         onDraftClear={clearDraft}
         onDraftSave={updateDraft}
+        permissionProfile={permissionProfile}
+        onPermissionChange={setPermissionProfile}
       />
       <ChatComposerActionBar
         left={null}

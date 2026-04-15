@@ -1,16 +1,17 @@
 "use client";
 
 import { useState, useCallback, useSyncExternalStore } from "react";
-import { type Icon, Gear, Plug } from "@/components/ui/icon";
+import { type Icon, Gear, Plug, Info } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { GeneralSection } from "./GeneralSection";
 import { ProviderManager } from "./ProviderManager";
 import { CliSettingsSection } from "./CliSettingsSection";
+import { AboutSection } from "./AboutSection";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 
-type Section = "general" | "providers" | "cli";
+type Section = "general" | "providers" | "cli" | "about";
 
 interface SidebarItem {
   id: Section;
@@ -22,6 +23,7 @@ const sidebarItems: SidebarItem[] = [
   { id: "general", label: "General", icon: Gear },
   { id: "providers", label: "Providers", icon: Plug },
   // { id: "cli", label: "Claude CLI", icon: Code },
+  { id: "about", label: "About", icon: Info },
 ];
 
 function getSectionFromHash(): Section {
@@ -52,6 +54,7 @@ export function SettingsLayout() {
   const settingsLabelKeys: Record<string, TranslationKey> = {
     'General': 'settings.general',
     'Providers': 'settings.providers',
+    'About': 'settings.about',
   };
 
   const handleSectionChange = useCallback((section: Section) => {
@@ -79,7 +82,7 @@ export function SettingsLayout() {
               variant="ghost"
               onClick={() => handleSectionChange(item.id)}
               className={cn(
-                "justify-start gap-3 px-3 py-2 text-sm font-medium text-left w-full",
+                "justify-start gap-3 px-3 py-3 text-sm font-medium text-left w-full",
                 activeSection === item.id
                   ? "bg-accent text-accent-foreground"
                   : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
@@ -96,6 +99,7 @@ export function SettingsLayout() {
           {activeSection === "general" && <GeneralSection />}
           {activeSection === "providers" && <ProviderManager />}
           {activeSection === "cli" && <CliSettingsSection />}
+          {activeSection === "about" && <AboutSection />}
         </div>
       </div>
     </div>

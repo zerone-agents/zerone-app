@@ -19,6 +19,7 @@ import { SkillsPopover } from './SkillsPopover';
 import { CliToolsPopover } from './CliToolsPopover';
 import { ModelSelectorDropdown } from './ModelSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
+import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
 import { FileAwareSubmitButton, AttachFileButton, FileTreeAttachmentBridge, FileAttachmentsCapsules, CliBadge, SkillBadge } from './MessageInputParts';
 import {
   Tooltip,
@@ -57,6 +58,10 @@ interface MessageInputProps {
   onDraftClear?: () => void;
   /** Callback to save draft when input changes */
   onDraftSave?: (text: string) => void;
+  /** Permission profile for this session */
+  permissionProfile?: 'default' | 'full_access';
+  /** Callback when permission profile changes */
+  onPermissionChange?: (profile: 'default' | 'full_access') => void;
 }
 
 export function MessageInput({
@@ -77,6 +82,8 @@ export function MessageInput({
   initialDraft,
   onDraftClear,
   onDraftSave,
+  permissionProfile,
+  onPermissionChange,
 }: MessageInputProps) {
   const { t, locale } = useTranslation();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -329,7 +336,7 @@ export function MessageInput({
   const chatStatus: ChatStatus = isStreaming ? 'streaming' : 'ready';
 
   return (
-    <div className="bg-background/80 backdrop-blur-lg px-4 pt-2 pb-1">
+    <div className="bg-background/80 backdrop-blur-lg px-4 pt-3 pb-3">
       <div className="mx-auto">
         <div className="relative">
           {/* Skills / File Popover */}
@@ -438,6 +445,14 @@ export function MessageInput({
                     selectedEffort={selectedEffort}
                     onEffortChange={setSelectedEffort}
                     supportedEffortLevels={currentModelMeta?.supportedEffortLevels}
+                  />
+                )}
+
+                {/* Permission selector */}
+                {permissionProfile && onPermissionChange && (
+                  <PermissionSelectorDropdown
+                    permissionProfile={permissionProfile}
+                    onPermissionChange={onPermissionChange}
                   />
                 )}
 

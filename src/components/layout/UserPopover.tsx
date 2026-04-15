@@ -55,7 +55,7 @@ export function UserPopover({ collapsed, textVisible }: { collapsed: boolean; te
       variant="ghost"
       className={cn(
         "flex w-full cursor-pointer items-center rounded-md py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground",
-        collapsed ? "justify-center" : "gap-3 px-3",
+        collapsed ? "justify-center" : "justify-start gap-3 px-3",
       )}
       onClick={() => {
         if (userInfo) {
@@ -75,8 +75,8 @@ export function UserPopover({ collapsed, textVisible }: { collapsed: boolean; te
       ) : (
         <UserIcon size={20} className="shrink-0" />
       )}
-      {textVisible && (
-        <span className="flex-1 truncate text-left">
+      {!collapsed && textVisible && (
+        <span className="flex-1 truncate text-left transition-opacity duration-200">
           {userInfo?.display_name || userInfo?.username || t("auth.login")}
         </span>
       )}

@@ -104,8 +104,18 @@ export function SkillsPopover({
     </CommandListItem>
   );
 
-  if (!popoverMode || popoverMode === 'cli') return null;
-  if (filteredItems.length === 0) return null;
+  console.log('[SkillsPopover] render check:', { popoverMode, filteredItemsLength: filteredItems.length });
+
+  if (!popoverMode || popoverMode === 'cli') {
+    console.log('[SkillsPopover] returning null because popoverMode is:', popoverMode);
+    return null;
+  }
+  if (filteredItems.length === 0) {
+    console.log('[SkillsPopover] returning null because filteredItems is empty');
+    return null;
+  }
+
+  console.log('[SkillsPopover] rendering popover with', filteredItems.length, 'items');
 
   return (
     <div ref={popoverRef}>
