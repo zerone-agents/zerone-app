@@ -164,6 +164,24 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     ],
     iconKey: 'bailian',
   },
+
+  // ── OpenAI Compatible (generic) ──
+  {
+    key: 'openai-thirdparty',
+    name: 'OpenAI Compatible API',
+    description: 'OpenAI-compatible API — provide URL and Key',
+    descriptionZh: 'OpenAI 兼容 API — 填写地址和密钥',
+    protocol: 'openai',
+    authStyle: 'auth_token',
+    baseUrl: '',
+    defaultModels: [],
+    fields: [
+      { key: 'name', label: 'Name', labelZh: '名称', type: 'text', required: true },
+      { key: 'base_url', label: 'Base URL', labelZh: '基础 URL', type: 'text', placeholder: 'https://api.openai.com/v1', placeholderZh: 'https://api.openai.com/v1' },
+      { key: 'api_key', label: 'API Key', labelZh: 'API 密钥', type: 'password', required: true, secret: true },
+    ],
+    iconKey: 'openai',
+  },
 ];
 
 // ── Lookup helpers ──────────────────────────────────────────────
@@ -194,5 +212,6 @@ export function getIconKeyForProvider(presetKey: string | null | undefined, name
   if (lower.includes('volcengine')) return 'volcengine';
   if (lower.includes('bailian') || lower.includes('aliyun')) return 'bailian';
   if (lower.includes('xiaomi') || lower.includes('mimo')) return 'xiaomi';
+  if (lower.includes('openai')) return 'openai';
   return 'default';
 }

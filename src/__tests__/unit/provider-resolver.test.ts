@@ -48,6 +48,16 @@ describe('Provider Catalog', () => {
       assert.ok(preset, 'anthropic-thirdparty preset not found');
       assert.equal(preset.protocol, 'anthropic');
     });
+
+    it('openai-thirdparty preset uses openai protocol', () => {
+      const preset = VENDOR_PRESETS.find(p => p.key === 'openai-thirdparty');
+      assert.ok(preset, 'openai-thirdparty preset not found');
+      assert.equal(preset.protocol, 'openai');
+      assert.equal(preset.authStyle, 'auth_token');
+      assert.equal(preset.iconKey, 'openai');
+      assert.equal(preset.defaultModels.length, 0);
+      assert.ok(preset.fields.length >= 2, 'should have at least name and api_key fields');
+    });
   });
 });
 
