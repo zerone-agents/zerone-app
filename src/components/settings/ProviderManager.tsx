@@ -283,14 +283,16 @@ await mutations.createFromPreset(preset.key, {
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      title="Edit"
-                      onClick={() => handleEdit(provider)}
-                    >
-                      <PencilSimple size={12} />
-                    </Button>
+                    {!provider.is_builtin && (
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        title="Edit"
+                        onClick={() => handleEdit(provider)}
+                      >
+                        <PencilSimple size={12} />
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
                       size="xs"
