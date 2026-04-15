@@ -69,7 +69,8 @@ export async function POST(request: NextRequest) {
 
     console.log('[chat API] content length:', content.length, 'first 200 chars:', content.slice(0, 200));
     console.log('[chat API] userPromptAppend:', userPromptAppend ? `${userPromptAppend.length} chars` : 'none');
-    console.log('[chat API] thinking:', thinking);
+    const effectiveThinking = thinking ?? 'adaptive';
+    console.log('[chat API] thinking:', effectiveThinking);
     console.log('[chat API] effort:', effort);
 
     if (!session_id || !content) {
@@ -271,7 +272,7 @@ export async function POST(request: NextRequest) {
       mcpServers,
       conversationHistory: historyMsgs,
       bypassPermissions: session.permission_profile === 'full_access',
-      thinking: (thinking ?? 'adaptive') as AgentStreamOptions['thinking'],
+      thinking: effectiveThinking as AgentStreamOptions['thinking'],
       effort: effort as AgentStreamOptions['effort'],
       enableFileCheckpointing: enableFileCheckpointing ?? true,
       autoTrigger: !!autoTrigger,
