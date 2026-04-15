@@ -309,7 +309,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
                 variant="ghost"
                 size="sm"
                 onClick={() => setIsExpanded(!isExpanded)}
-                className="relative z-10 flex items-center gap-1 mt-1 text-xs text-muted-foreground hover:text-foreground h-auto px-1 py-0.5"
+                className="relative z-10 flex items-center gap-1 mt-1 text-xs text-muted-foreground hover:text-foreground h-auto px-1 py-0.5 justify-start"
               >
                 {isExpanded ? (
                   <>

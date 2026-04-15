@@ -6,7 +6,6 @@ import type { Message, MessagesResponse, FileAttachment, SessionStreamSnapshot }
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { ChatComposerActionBar } from './ChatComposerActionBar';
-import { ChatPermissionSelector } from './ChatPermissionSelector';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
 import { usePanel } from '@/hooks/usePanel';
 import { PermissionPrompt } from './PermissionPrompt';
@@ -409,16 +408,12 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         initialDraft={draft}
         onDraftClear={clearDraft}
         onDraftSave={updateDraft}
+        permissionProfile={permissionProfile}
+        onPermissionChange={setPermissionProfile}
       />
       <ChatComposerActionBar
         left={null}
-        center={
-          <ChatPermissionSelector
-            sessionId={sessionId}
-            permissionProfile={permissionProfile}
-            onPermissionChange={setPermissionProfile}
-          />
-        }
+        center={null}
         right={
           <ContextUsageIndicator
             messages={messages}

@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import type { Message, SSEEvent, SessionResponse, TokenUsage, PermissionRequestEvent, FileAttachment, StreamingBlock } from '@/types';
 import { MessageList } from '@/components/chat/MessageList';
 import { MessageInput } from '@/components/chat/MessageInput';
-import { ChatComposerActionBar } from '@/components/chat/ChatComposerActionBar';
-import { ChatPermissionSelector } from '@/components/chat/ChatPermissionSelector';
+
+
 import { PermissionPrompt } from '@/components/chat/PermissionPrompt';
 import { ChatEmptyState } from '@/components/chat/ChatEmptyState';
 import { ErrorBanner } from '@/components/ui/error-banner';
@@ -715,14 +715,8 @@ export default function NewChatPage() {
         workingDirectory={workingDir}
         effort={selectedEffort}
         onEffortChange={setSelectedEffort}
-      />
-      <ChatComposerActionBar
-        center={
-          <ChatPermissionSelector
-            permissionProfile={permissionProfile}
-            onPermissionChange={setPermissionProfile}
-          />
-        }
+        permissionProfile={permissionProfile}
+        onPermissionChange={setPermissionProfile}
       />
       <FolderPicker
         open={folderPickerOpen}

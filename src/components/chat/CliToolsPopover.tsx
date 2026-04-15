@@ -44,6 +44,8 @@ export function CliToolsPopover({
 }: CliToolsPopoverProps) {
   const { t } = useTranslation();
 
+  console.log('[CliToolsPopover] rendering with', cliTools.length, 'tools, filter:', cliFilter);
+
   const q = cliFilter.toLowerCase();
   const filtered = cliTools.filter(tool =>
     tool.name.toLowerCase().includes(q) || tool.summary.toLowerCase().includes(q)
