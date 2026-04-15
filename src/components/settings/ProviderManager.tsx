@@ -302,7 +302,7 @@ await mutations.createFromPreset(preset.key, {
                     </Button>
                   </div>
                 </div>
-                {provider.api_key && (
+                {provider.api_key && !provider.is_builtin && (
                   <ProviderOptionsSection
                     providerId={provider.id}
                     showThinkingOptions
