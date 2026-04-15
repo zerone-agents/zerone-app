@@ -138,73 +138,45 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
   }, [isElectron, openNativePicker, t, handleFolderSelect]);
 
   const handleNewChat = useCallback(async () => {
-    let lastDir = workingDirectory
-      || (typeof window !== 'undefined' ? localStorage.getItem("yione:last-working-directory") : null);
+    let targetDir: string | null = null;
 
-    // Fall back to setup default project if no recent directory
-    if (!lastDir) {
-      try {
-        const setupRes = await fetch('/api/setup');
-        if (setupRes.ok) {
-          const setupData = await setupRes.json();
-          if (setupData.defaultProject) {
-            lastDir = setupData.defaultProject;
-            localStorage.setItem('yione:last-working-directory', lastDir!);
-          }
+    try {
+      const setupRes = await fetch('/api/setup');
+      if (setupRes.ok) {
+        const setupData = await setupRes.json();
+        if (setupData.defaultProject) {
+          targetDir = setupData.defaultProject;
         }
-      } catch { /* ignore */ }
-    }
+      }
+    } catch { /* ignore */ }
 
-    if (!lastDir) {
-      // No saved directory — let user pick one
+    if (!targetDir) {
       openFolderPicker();
       return;
     }
 
-    // Validate the saved directory still exists
     setCreatingChat(true);
     try {
       const checkRes = await fetch(
-        `/api/files/browse?dir=${encodeURIComponent(lastDir)}`
+        `/api/files/browse?dir=${encodeURIComponent(targetDir)}`
       );
       if (!checkRes.ok) {
-        // Directory is gone — clear stale value, try setup default before prompting
-        localStorage.removeItem("yione:last-working-directory");
-        let recovered = false;
-        try {
-          const setupRes = await fetch('/api/setup');
-          if (setupRes.ok) {
-            const setupData = await setupRes.json();
-            if (setupData.defaultProject && setupData.defaultProject !== lastDir) {
-              const defaultCheck = await fetch(`/api/files/browse?dir=${encodeURIComponent(setupData.defaultProject)}`);
-              if (defaultCheck.ok) {
-                lastDir = setupData.defaultProject;
-                localStorage.setItem('yione:last-working-directory', lastDir!);
-                recovered = true;
-              }
-            }
-          }
-        } catch { /* ignore */ }
-        if (!recovered) {
-          showToast({
-            type: 'warning',
-            message: t('error.directoryInvalid'),
-            action: { label: t('error.selectDirectory'), onClick: () => openFolderPicker() },
-          });
-          openFolderPicker();
-          return;
-        }
+        showToast({
+          type: 'warning',
+          message: t('error.directoryInvalid'),
+          action: { label: t('error.selectDirectory'), onClick: () => openFolderPicker() },
+        });
+        openFolderPicker();
+        return;
       }
 
       const { model, provider_id } = await resolveDefaultModel();
       const res = await fetch("/api/chat/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ working_directory: lastDir, model, provider_id }),
+        body: JSON.stringify({ working_directory: targetDir, model, provider_id }),
       });
       if (!res.ok) {
-        // Backend rejected it (e.g. INVALID_DIRECTORY) — prompt user
-        localStorage.removeItem("yione:last-working-directory");
         openFolderPicker();
         return;
       }
@@ -216,7 +188,7 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
     } finally {
       setCreatingChat(false);
     }
-  }, [router, workingDirectory, openFolderPicker, t]);
+  }, [router, openFolderPicker, t]);
 
   const toggleProject = useCallback((wd: string) => {
     setCollapsedProjects((prev) => {
