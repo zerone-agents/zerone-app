@@ -113,7 +113,7 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
     base_url: input.base_url || preset.baseUrl,
     api_key: input.api_key || '',
     headers_json: '{}',
-    role_models_json: '{}',
+    role_models_json: input.role_models_json || '{}',
     options_json: input.options_json || '{}',
     notes: preset.description,
     preset_key: presetKey,
