@@ -281,68 +281,7 @@ export function GeneralSection() {
           </>
         )}
 
-        {/* Update check */}
-        {isElectron && isUpdaterAvailable && (
-          <>
-            <FieldRow
-              label={t('settings.softwareUpdate')}
-              description={t('settings.softwareUpdateDescription')}
-              separator
-            >
-              <Button 
-                variant="outline" 
-                size="sm" 
-                onClick={updater.checkForUpdates}
-                disabled={updater.status === 'checking'}
-              >
-                {updater.status === 'checking' 
-                  ? t('settings.checking')
-                  : t('settings.checkForUpdates')
-                }
-              </Button>
-            </FieldRow>
-            
-            {/* Download progress */}
-            {updater.status === 'downloading' && (
-              <StatusBanner variant="info">
-                {t('update.downloading')}
-              </StatusBanner>
-            )}
-            
-            {updater.status === 'available' && (
-              <StatusBanner variant="info">
-                {t('settings.updateAvailable' as TranslationKey, { version: updater.info?.version || '...' })}
-              </StatusBanner>
-            )}
-            
-            {updater.status === 'downloaded' && (
-              <StatusBanner variant="success">
-                {t('update.readyToInstall' as TranslationKey, { version: updater.info?.version || '...' })}
-              </StatusBanner>
-            )}
-            
-            {/* Already on latest version */}
-            {updater.status === 'not-available' && (
-              <StatusBanner variant="success">
-                {t('settings.latestVersion')}
-              </StatusBanner>
-            )}
-            
-            {/* Throttled - please wait */}
-            {updater.status === 'error' && updater.error?.includes('wait') && (
-              <StatusBanner variant="warning">
-                {updater.error}
-              </StatusBanner>
-            )}
-            
-            {/* Other errors */}
-            {updater.status === 'error' && !updater.error?.includes('wait') && (
-              <StatusBanner variant="error">
-                {updater.error}
-              </StatusBanner>
-            )}
-          </>
-        )}
+
 
       </SettingsCard>
 

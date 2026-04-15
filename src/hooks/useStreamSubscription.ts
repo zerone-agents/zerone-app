@@ -23,6 +23,8 @@ export function useStreamSubscription({
   setMessages,
 }: UseStreamSubscriptionOpts): void {
   useEffect(() => {
+    const abortController = new AbortController();
+
     // Restore snapshot if stream is already active (e.g., user switched away and back)
     const existing = getSnapshot(sessionId);
     if (existing) {
@@ -36,7 +38,7 @@ export function useStreamSubscription({
       // If stream completed while this ChatView was unmounted, consume finalMessageContent now.
       // Re-fetch messages from DB to avoid duplicates (backend already persisted the reply).
       if (existing.phase !== 'active' && existing.finalMessageContent) {
-        fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`)
+        fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
           .then(res => res.ok ? res.json() : null)
           .then(data => {
             if (data?.messages) {
@@ -97,7 +99,7 @@ const assistantMessage: Message = {
 
         // Re-fetch messages from DB to pick up updated fields
         // (e.g. sdk_checkpoint_uuid written during streaming).
-        fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`)
+        fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
           .then(res => res.ok ? res.json() : null)
           .then(data => {
             if (data?.messages) {
@@ -141,7 +143,8 @@ const assistantMessage: Message = {
 
     return () => {
       unsubscribe();
-      // Do NOT abort — stream continues in the manager
+      // Cancel pending fetch requests to prevent memory leaks
+      abortController.abort();
     };
   }, [sessionId, setStreamingSessionId, setPendingApprovalSessionId, setStreamSnapshot, setMessages]);
 }

@@ -108,27 +108,29 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
         collapsed ? "w-[68px]" : "w-[200px]",
       )}
     >
-      {/* Logo */}
+      {/* Logo - consistent vertical position in both states */}
       <div
         className={cn(
-          "flex items-center border-b border-sidebar-border",
-          collapsed ? "justify-center px-0 pt-14 pb-4" : "gap-2.5 px-4 pt-14 pb-4",
+          "flex items-center border-b border-sidebar-border px-0 pt-14 pb-4 transition-all duration-200",
+          collapsed ? "justify-center" : "justify-start px-3"
         )}
       >
-        {/* lint-allow-raw-color: static brand logo */}
-        <Image
-          src="/yi-one.png"
-          alt="Yi-One"
-          width={28}
-          height={28}
-          className="shrink-0 h-7 w-7"
-          priority
-        />
-        {textVisible && (
-          <span className="text-base font-semibold text-sidebar-foreground">
-            Yi-One
-          </span>
-        )}
+        <div className="flex items-center gap-2.5">
+          {/* lint-allow-raw-color: static brand logo */}
+          <Image
+            src="/yi-one.png"
+            alt="Yi-One"
+            width={44}
+            height={44}
+            className="shrink-0 h-11 w-11"
+            priority
+          />
+          {!collapsed && textVisible && (
+            <span className="text-base font-semibold text-sidebar-foreground transition-opacity duration-200">
+              Yi-One
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Main navigation */}
@@ -146,7 +148,9 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
               variant="ghost"
               className={cn(
                 "flex w-full cursor-pointer items-center rounded-md py-3 transition-colors",
-                collapsed ? "justify-center" : "gap-3 px-3",
+                collapsed 
+                  ? "justify-center px-0" 
+                  : "justify-start gap-3 px-3",
                 isActive
                   ? "bg-primary/10 text-primary font-medium"
                   : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -174,21 +178,19 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
                 size={20}
                 weight={isActive ? "fill" : "regular"}
               />
-              {textVisible && (
-                <>
-                  <span className="flex-1 text-left text-sm">
-                    {t(item.labelKey)}
-                  </span>
-                  {item.href === "/tools" && (
-                    <CaretDown
-                      size={14}
-                      className={cn(
-                        "shrink-0 transition-transform duration-200",
-                        toolsExpanded && "rotate-180",
-                      )}
-                    />
+              {!collapsed && textVisible && (
+                <span className="text-left text-sm transition-opacity duration-200 flex-1">
+                  {t(item.labelKey)}
+                </span>
+              )}
+              {item.href === "/tools" && !collapsed && textVisible && (
+                <CaretDown
+                  size={14}
+                  className={cn(
+                    "shrink-0 transition-opacity duration-200",
+                    toolsExpanded && "rotate-180"
                   )}
-                </>
+                />
               )}
             </Button>
           );
@@ -242,73 +244,54 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
       {/* Bottom section: collapse toggle + avatar + settings */}
       <div className="flex flex-col gap-1 border-t border-sidebar-border px-2 py-3">
         {/* Collapse/expand toggle */}
-        {collapsed ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                className="flex w-full cursor-pointer items-center justify-center rounded-md py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                onClick={toggleCollapsed}
-              >
-                <CaretRight size={20} weight="regular" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="right">
-              {t("nav.expandSidebar")}
-            </TooltipContent>
-          </Tooltip>
-        ) : (
-          <Button
-            variant="ghost"
-            className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-3 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
-            onClick={toggleCollapsed}
-          >
-            <CaretLeft size={20} weight="regular" />
-            {textVisible && <span>{t("nav.collapseSidebar")}</span>}
-          </Button>
-        )}
+        <Button
+          variant="ghost"
+          className={cn(
+            "flex w-full cursor-pointer items-center rounded-md py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground",
+            collapsed ? "justify-center" : "justify-start gap-3 px-3"
+          )}
+          onClick={toggleCollapsed}
+        >
+          <CaretLeft 
+            size={20} 
+            weight="regular" 
+            className={cn(
+              "shrink-0 transition-transform duration-200",
+              collapsed && "rotate-180"
+            )} 
+          />
+          {!collapsed && textVisible && (
+            <span className="transition-opacity duration-200">
+              {t("nav.collapseSidebar")}
+            </span>
+          )}
+        </Button>
 
         {/* Avatar */}
         <UserPopover collapsed={collapsed} textVisible={textVisible} />
 
         {/* Settings */}
-        {collapsed ? (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Link
-                href="/settings"
-                className={cn(
-                  "flex w-full items-center justify-center rounded-md py-3 transition-colors",
-                  isSettingsActive
-                    ? "bg-primary/10 text-primary"
-                    : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
-                )}
-              >
-                <SettingsIcon
-                  size={20}
-                  weight={isSettingsActive ? "fill" : "regular"}
-                />
-              </Link>
-            </TooltipTrigger>
-            <TooltipContent side="right">{t("nav.settings")}</TooltipContent>
-          </Tooltip>
-        ) : (
-          <Link
-            href="/settings"
-            className={cn(
-              "flex items-center gap-3 rounded-md px-3 py-3 text-sm transition-colors",
-              isSettingsActive
-                ? "bg-primary/10 text-primary font-medium"
-                : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
-            )}
-          >
-            <SettingsIcon
-              size={20}
-              weight={isSettingsActive ? "fill" : "regular"}
-            />
-            {textVisible && <span>{t("nav.settings")}</span>}
-          </Link>
-        )}
+        <Link
+          href="/settings"
+          className={cn(
+            "flex w-full items-center rounded-md py-3 text-sm transition-colors",
+            collapsed ? "justify-center" : "justify-start gap-3 px-3",
+            isSettingsActive
+              ? "bg-primary/10 text-primary font-medium"
+              : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+          )}
+        >
+          <SettingsIcon
+            size={20}
+            weight={isSettingsActive ? "fill" : "regular"}
+            className="shrink-0"
+          />
+          {!collapsed && textVisible && (
+            <span className="transition-opacity duration-200">
+              {t("nav.settings")}
+            </span>
+          )}
+        </Link>
       </div>
     </aside>
   );

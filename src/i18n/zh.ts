@@ -72,10 +72,16 @@ const zh: Record<TranslationKey, string> = {
   'settings.description': '管理 Yi-One 设置',
   'settings.general': '通用',
   'settings.providers': '服务商',
+  'settings.about': '关于我们',
 
   'settings.softwareUpdate': '软件更新',
   'settings.softwareUpdateDescription': '自动检查更新，保持应用最新',
   'settings.checkForUpdates': '检查更新',
+  'settings.currentVersion': '当前版本',
+  'settings.officialWebsite': '进入官网',
+  'settings.serviceAgreement': '服务协议',
+  'settings.privacyPolicy': '隐私保护协议',
+  'settings.documentation': '查看官方文档',
   'settings.checking': '检查中...',
   'settings.updateAvailable': '有新版本：v{version}',
   'settings.latestVersion': '已是最新版本。',
@@ -658,6 +664,9 @@ const zh: Record<TranslationKey, string> = {
   'topBar.git': 'Git',
   'topBar.commit': '提交全部',
   'topBar.push': '推送',
+  'topBar.terminal': '终端',
+  'topBar.collapseChatList': '收起',
+  'topBar.expandChatList': '展开',
 
   // ── Git ───────────────────────────────────────────────────────
   'git.title': 'Git',

@@ -7,6 +7,7 @@ import {
   TreeStructure,
   PencilSimple,
   DotOutline,
+  SidebarSimple,
 } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,6 +27,8 @@ export function UnifiedTopBar() {
     setSessionTitle,
     sessionId,
     workingDirectory,
+    chatListOpen,
+    setChatListOpen,
     fileTreeOpen,
     setFileTreeOpen,
     gitPanelOpen,
@@ -37,9 +40,11 @@ export function UnifiedTopBar() {
   const { isWindows } = useClientPlatform();
   const pathname = usePathname();
 
-  // Only show Git/terminal/panel controls on chat detail routes (/chat/[id]),
+  // Show chat list toggle on all chat routes (/chat and /chat/[id])
+  const isChatRoute = pathname === "/chat" || pathname.startsWith("/chat/");
+  // Only show other controls on chat detail routes (/chat/[id]),
   // not on the empty /chat page where panels aren't mounted.
-  const isChatRoute = pathname.startsWith("/chat/") && pathname !== "/chat";
+  const isChatDetailRoute = pathname.startsWith("/chat/") && pathname !== "/chat";
 
   // --- Title editing ---
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -97,11 +102,30 @@ export function UnifiedTopBar() {
         className="flex h-12 shrink-0 items-center gap-2 bg-background px-3"
         style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
       >
-        {/* Left: chat title + project folder */}
+        {/* Left: chat list toggle + chat title + project folder */}
         <div
           className="flex items-center gap-1.5 min-w-0 shrink"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
+          {/* Toggle chat list button - only show on chat routes */}
+          {isChatRoute && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="text-muted-foreground hover:text-foreground shrink-0"
+                  onClick={() => setChatListOpen(!chatListOpen)}
+                >
+                  <SidebarSimple size={16} />
+                  <span className="sr-only">{chatListOpen ? t('topBar.collapseChatList') : t('topBar.expandChatList')}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {chatListOpen ? t('topBar.collapseChatList') : t('topBar.expandChatList')}
+              </TooltipContent>
+            </Tooltip>
+          )}
           {isChatRoute && sessionTitle && (
             isEditingTitle ? (
               <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
@@ -174,7 +198,7 @@ export function UnifiedTopBar() {
           className="flex items-center gap-1"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
-          {isChatRoute && (
+          {isChatDetailRoute && (
             <>
               <Tooltip>
                 <TooltipTrigger asChild>

@@ -149,6 +149,10 @@ function cleanupTimers(stream: ActiveStream) {
     clearInterval(stream.idleCheckTimer);
     stream.idleCheckTimer = null;
   }
+  if (stream.gcTimer) {
+    clearTimeout(stream.gcTimer);
+    stream.gcTimer = null;
+  }
 }
 
 function closeLastStreamingBlock(stream: ActiveStream): void {
