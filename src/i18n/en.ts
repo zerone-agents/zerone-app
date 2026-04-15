@@ -151,6 +151,7 @@ const en = {
   'provider.testSuccess': 'Connection successful',
   'provider.testFailed': 'Connection failed',
   'provider.testRequired': 'Please fill in all required fields first',
+  'provider.testModelRequired': 'Please add at least one model',
   'provider.disconnect': 'Disconnect',
   'provider.disconnecting': 'Disconnecting...',
   'provider.disconnectProvider': 'Disconnect Provider',

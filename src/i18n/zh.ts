@@ -148,6 +148,7 @@ const zh: Record<TranslationKey, string> = {
   'provider.testSuccess': '连接成功',
   'provider.testFailed': '连接失败',
   'provider.testRequired': '请先填写所有必填字段',
+  'provider.testModelRequired': '请至少添加一个模型',
   'provider.disconnect': '断开连接',
   'provider.disconnecting': '断开中...',
   'provider.disconnectProvider': '断开提供商',

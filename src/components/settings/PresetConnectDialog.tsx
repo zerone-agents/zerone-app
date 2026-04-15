@@ -125,6 +125,17 @@ export function PresetConnectDialog({
       }
     }
 
+    const needsCustomModel = preset.defaultModels.length === 0 && showModelCatalog;
+    const testModel = needsCustomModel
+      ? customModels.find(m => m.trim())
+      : preset.defaultModels[0]?.modelId;
+
+    if (needsCustomModel && !testModel) {
+      setTestStatus('error');
+      setTestError(t('provider.testModelRequired' as TranslationKey));
+      return;
+    }
+
     setTestStatus('testing');
     try {
       const res = await fetch('/api/providers/test', {
@@ -134,7 +145,7 @@ export function PresetConnectDialog({
           preset_key: preset.key,
           base_url: baseUrl.trim() || preset.baseUrl,
           api_key: apiKey,
-          model: preset.defaultModels[0]?.modelId,
+          model: testModel,
         }),
       });
       const data = await res.json();
