@@ -54,6 +54,7 @@ export function ProviderManager() {
   const [connectPreset, setConnectPreset] = useState<VendorPreset | null>(null);
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
   const [presetEditProvider, setPresetEditProvider] = useState<ApiProvider | null>(null);
+  const [editInitialCustomModels, setEditInitialCustomModels] = useState<string[]>([]);
 
   const [deleteTarget, setDeleteTarget] = useState<ApiProvider | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -108,6 +109,12 @@ export function ProviderManager() {
   const handleEdit = (provider: ApiProvider) => {
     const matchedPreset = provider.preset_key ? getPreset(provider.preset_key) : undefined;
     if (matchedPreset) {
+      const presetModelIds = new Set(matchedPreset.defaultModels.map(m => m.modelId));
+      const group = providerGroups.find(g => g.provider_id === provider.id);
+      const customModels = group
+        ? group.models.filter(m => !presetModelIds.has(m.value)).map(m => m.value)
+        : [];
+      setEditInitialCustomModels(customModels);
       setEditingProvider(null);
       setConnectPreset(matchedPreset);
       setPresetEditProvider(provider);
@@ -402,6 +409,7 @@ await mutations.createFromPreset(preset.key, {
         }}
         onSave={presetEditProvider ? handleEditSave : handlePresetAdd}
         editProvider={presetEditProvider}
+        initialCustomModels={editInitialCustomModels}
       />
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>

@@ -50,6 +50,7 @@ interface PresetConnectDialogProps {
   onOpenChange: (open: boolean) => void;
   onSave: (data: Record<string, unknown>) => Promise<void>;
   editProvider?: ApiProvider | null;
+  initialCustomModels?: string[];
 }
 
 export function PresetConnectDialog({
@@ -58,6 +59,7 @@ export function PresetConnectDialog({
   onOpenChange,
   onSave,
   editProvider,
+  initialCustomModels,
 }: PresetConnectDialogProps) {
   const isEdit = !!editProvider;
   const [apiKey, setApiKey] = useState("");
@@ -113,17 +115,8 @@ export function PresetConnectDialog({
       })();
       const hasHeaders = editProvider.headers_json && editProvider.headers_json !== "{}";
       const hasNotes = !!editProvider.notes;
-      const existingCustomModels = (() => {
-        try {
-          const parsed = JSON.parse(editProvider.role_models_json || '{}');
-          if (parsed._custom_models && Array.isArray(parsed._custom_models)) {
-            return parsed._custom_models.filter((m: unknown) => typeof m === 'string');
-          }
-          return [];
-        } catch { return []; }
-      })();
-      setShowAdvanced(hasModelMapping || !!hasHeaders || hasNotes || existingCustomModels.length > 0);
-      setCustomModels(existingCustomModels);
+      setShowAdvanced(hasModelMapping || !!hasHeaders || hasNotes);
+      setCustomModels(initialCustomModels ?? []);
     } else {
       setApiKey("");
       setBaseUrl(preset.baseUrl);
@@ -139,7 +132,7 @@ export function PresetConnectDialog({
       setShowAdvanced(false);
       setCustomModels([]);
     }
-  }, [open, preset, isEdit, editProvider]);
+  }, [open, preset, isEdit, editProvider, initialCustomModels]);
 
   const hasField = (key: string) => preset?.fields?.some(f => f.key === key) ?? false;
 
