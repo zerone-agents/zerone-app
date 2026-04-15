@@ -1404,7 +1404,8 @@ export function updateProvider(id: string, data: UpdateProviderRequest): ApiProv
   const name = data.name ?? existing.name;
   const protocol = data.protocol ?? existing.protocol;
   const baseUrl = data.base_url ?? existing.base_url;
-  const apiKey = data.api_key ?? existing.api_key;
+  const isMasked = data.api_key != null && data.api_key.includes('•');
+  const apiKey = (data.api_key == null || isMasked) ? existing.api_key : data.api_key;
   const headersJson = data.headers_json ?? existing.headers_json;
   const roleModelsJson = data.role_models_json ?? existing.role_models_json;
   const optionsJson = data.options_json ?? existing.options_json;
