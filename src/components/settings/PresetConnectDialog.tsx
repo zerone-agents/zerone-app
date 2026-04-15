@@ -170,7 +170,7 @@ export function PresetConnectDialog({
           </DialogHeader>
 
           <form onSubmit={handleSubmit} className="space-y-4 min-w-0">
-            {hasField("name") && (isEdit || preset?.key === 'anthropic-thirdparty' || preset?.key === 'openai-thirdparty') && (
+            {hasField("name") && (isEdit || preset?.fields?.find(f => f.key === 'name')?.required) && (
               <div className="space-y-2">
                 <Label className="text-xs text-muted-foreground">{t('provider.name')}</Label>
                 <Input
