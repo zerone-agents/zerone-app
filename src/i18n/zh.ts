@@ -14,7 +14,10 @@ const zh: Record<TranslationKey, string> = {
   // ── 智能体页面 ──────────────────────────────────────────────
   'agents.title': '中小企业智能业务专家',
   'agents.subtitle': '选择您的智能业务专家并开始对话',
-  'agents.online': '即将上线',
+  'agents.online': '已上线',
+  'agents.comingSoon': '即将上线',
+  'agents.general.title': '通用 Agent',
+  'agents.general.desc': '全功能通用助手，支持各类日常办公任务',
   'agents.bid.title': '标书分管AI',
   'agents.bid.desc': '智能标书编制与管理',
   'agents.legal.title': '法务分管AI',

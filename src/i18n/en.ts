@@ -17,7 +17,10 @@ const en = {
   // ── Agents Page ──────────────────────────────────────────────
   'agents.title': 'SME Intelligent Business Experts',
   'agents.subtitle': 'Choose your intelligent business expert and start a conversation',
-  'agents.online': 'Coming Soon',
+  'agents.online': 'Online',
+  'agents.comingSoon': 'Coming Soon',
+  'agents.general.title': 'General Agent',
+  'agents.general.desc': 'General-purpose assistant with full tool access',
   'agents.bid.title': 'Bid Management AI',
   'agents.bid.desc': 'Intelligent bid preparation and management',
   'agents.legal.title': 'Legal AI',

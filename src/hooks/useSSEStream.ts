@@ -6,16 +6,18 @@ interface ToolUseInfo {
   id: string;
   name: string;
   input: unknown;
+  parent_tool_use_id?: string;
 }
 
 interface ToolResultInfo {
   tool_use_id: string;
   content: string;
+  parent_tool_use_id?: string;
 }
 
 export interface SSECallbacks {
-  onText: (accumulated: string) => void;
-  onReasoning: (accumulated: string) => void;
+  onText: (accumulated: string, parentToolUseId?: string) => void;
+  onReasoning: (accumulated: string, parentToolUseId?: string) => void;
   onToolUse: (tool: ToolUseInfo) => void;
   onToolResult: (result: ToolResultInfo) => void;
   onToolOutput: (data: string) => void;
@@ -43,13 +45,25 @@ export interface SSECallbacks {
 function handleSSEEvent(
   event: SSEEvent,
   accumulated: string,
+  accumulatedByParent: Map<string, string>,
   callbacks: SSECallbacks,
 ): string {
+  const ptuid = event.parent_tool_use_id;
+  const isSubagent = !!ptuid;
+
   switch (event.type) {
     case 'text': {
-      const next = accumulated + event.data;
-      callbacks.onText(next);
-      return next;
+      if (isSubagent) {
+        const prev = accumulatedByParent.get(ptuid!) || '';
+        const next = prev + event.data;
+        accumulatedByParent.set(ptuid!, next);
+        callbacks.onText(next, ptuid);
+      } else {
+        const next = accumulated + event.data;
+        callbacks.onText(next);
+        return next;
+      }
+      return accumulated;
     }
 
     case 'tool_use': {
@@ -59,6 +73,7 @@ function handleSSEEvent(
           id: toolData.id,
           name: toolData.name,
           input: toolData.input,
+          parent_tool_use_id: ptuid,
         });
       } catch {
         // skip malformed tool_use data
@@ -72,6 +87,7 @@ function handleSSEEvent(
         callbacks.onToolResult({
           tool_use_id: resultData.tool_use_id,
           content: resultData.content,
+          parent_tool_use_id: ptuid,
         });
       } catch {
         // skip malformed tool_result data
@@ -233,6 +249,8 @@ export async function consumeSSEStream(
   let buffer = '';
   let accumulated = '';
   let reasoning = '';
+  let reasoningByParent: Map<string, string> | undefined;
+  const accumulatedByParent = new Map<string, string>();
 
   while (true) {
     const { done, value } = await reader.read();
@@ -247,12 +265,21 @@ export async function consumeSSEStream(
 
       try {
         const event: SSEEvent = JSON.parse(line.slice(6));
+        const ptuid = event.parent_tool_use_id;
         if (event.type === 'reasoning') {
-          reasoning += event.data;
-          callbacks.onReasoning(reasoning);
+          if (ptuid) {
+            if (!reasoningByParent) reasoningByParent = new Map();
+            const prev = reasoningByParent.get(ptuid) || '';
+            const next = prev + event.data;
+            reasoningByParent.set(ptuid, next);
+            callbacks.onReasoning(next, ptuid);
+          } else {
+            reasoning += event.data;
+            callbacks.onReasoning(reasoning);
+          }
         } else {
-          accumulated = handleSSEEvent(event, accumulated, callbacks);
-          if (event.type === 'tool_use') {
+          accumulated = handleSSEEvent(event, accumulated, accumulatedByParent, callbacks);
+          if (event.type === 'tool_use' && !ptuid) {
             accumulated = '';
             reasoning = '';
           }
