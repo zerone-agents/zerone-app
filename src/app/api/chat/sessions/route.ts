@@ -38,7 +38,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const effectiveWorkingDir = resolveAgentWorkspace(body.working_directory, body.agent_id);
+    const effectiveWorkingDir = body.agent_id
+      ? resolveAgentWorkspace(body.working_directory, body.agent_id)
+      : body.working_directory;
 
     const session = createSession(
       body.title,

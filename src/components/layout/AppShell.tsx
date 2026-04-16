@@ -65,26 +65,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [chatListOpenRaw, setChatListOpenRaw] = useState(false);
   const [chatListHoverOpen, setChatListHoverOpen] = useState(false);
-  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const startHoverClose = useCallback(() => {
-    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
-    hoverTimerRef.current = setTimeout(() => setChatListHoverOpen(false), 80);
-  }, []);
-
-  const cancelHoverClose = useCallback(() => {
-    if (hoverTimerRef.current) {
-      clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
-    };
-  }, []);
-
   // Sync with viewport after hydration to avoid SSR mismatch
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -386,11 +366,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex h-screen overflow-hidden">
             <div
               className="relative flex h-full"
-              onMouseLeave={startHoverClose}
+              onMouseLeave={() => setChatListHoverOpen(false)}
             >
               <NavRail
                 onHoverChatList={() => {
-                  cancelHoverClose();
                   if (!chatListOpen && isChatRoute) setChatListHoverOpen(true);
                 }}
                 skipPermissionsActive={skipPermissionsActive}
@@ -400,12 +379,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   open={chatListOpen || chatListHoverOpen}
                   isFloating={!chatListOpen && chatListHoverOpen}
                   width={chatListWidth}
-                  onMouseEnter={cancelHoverClose}
-                  onMouseLeave={startHoverClose}
-                  onSessionSelected={() => {
-                    cancelHoverClose();
-                    setChatListHoverOpen(false);
-                  }}
+                  onSessionSelected={() => setChatListHoverOpen(false)}
                 />
               </ErrorBoundary>
             </div>
