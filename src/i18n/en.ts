@@ -259,33 +259,9 @@ const en = {
 
   // ── Connection status ───────────────────────────────────────
 
-  // ── Install wizard ──────────────────────────────────────────
-  'install.git.macOSTutorial': 'Automatic Git installation is not supported on macOS. Please open your macOS Terminal application, type the command `git`, and press Enter. This will trigger the Apple Command Line Tools installation. Once finished, return here and retry.',
-
   // ── Node.js installer ───────────────────────────────────────
 
-  // ── Git installer ────────────────────────────────────────────
-  'install.git.detectingPlatform': 'Detecting platform: {platform} {arch}',
-  'install.git.downloading': 'Downloading Git package...',
-  'install.git.downloadComplete': 'Git download complete',
-  'install.git.downloadFailed': 'Git download failed: {err}',
-  'install.git.runningInstaller': 'Running Git for Windows installer...',
-  'install.git.installFailed': 'Installation failed: {err}',
-  'install.git.unsupportedPlatform': 'Unsupported platform: {platform}',
-
   // ── Claude installer ─────────────────────────────────────────
-
-  // ── Setup Wizard ─────────────────────────────────────────────
-  'setup.wizard.title': 'Dependency Check',
-  'setup.wizard.description': 'The following tools are required for Yi-One to function properly.',
-  'setup.wizard.checkFailed': 'Check failed',
-  'setup.wizard.installFailed': 'Install failed',
-  'setup.wizard.installMissing': 'Install Missing Tools',
-  'setup.wizard.installing': 'Installing...',
-  'setup.wizard.installed': 'Installed',
-  'setup.wizard.notInstalled': 'Not Installed',
-  'setup.wizard.enterMain': 'Enter Main UI',
-
 
   // ── Task list ───────────────────────────────────────────────
   'tasks.loading': 'Loading tasks...',
@@ -672,37 +648,11 @@ const en = {
 
   // ── Top Bar ───────────────────────────────────────────────────
   'topBar.fileTree': 'File Tree',
-  'topBar.git': 'Git',
   'topBar.commit': 'Commit All',
   'topBar.push': 'Push',
   'topBar.terminal': 'Terminal',
   'topBar.collapseChatList': 'Collapse',
   'topBar.expandChatList': 'Expand',
-
-  // ── Git ───────────────────────────────────────────────────────
-  'git.title': 'Git',
-  'git.commitAll': 'Commit All',
-  'git.commitAndPush': 'Commit & Push',
-  'git.commitMessage': 'Commit message...',
-  'git.noChanges': 'No changes',
-  'git.allCommitted': 'All changes committed',
-  'git.dirty': '{count} changed',
-  'git.ahead': '{count} ahead',
-  'git.behind': '{count} behind',
-  'git.branchSelector': 'Switch branch',
-  'git.dirtyWorkTree': 'Cannot switch — dirty working tree',
-  'git.commitDetail': 'Commit Detail',
-  'git.diff': 'Diff',
-  'git.stats': 'Stats',
-  'git.noBranch': 'No branch',
-  'git.notARepo': 'Not a Git repository',
-  'git.statusSection': 'Status',
-  'git.branchSection': 'Branches',
-  'git.historySection': 'History',
-  'git.untracked': '{count} untracked',
-  'git.loading': 'Loading...',
-  'git.refresh': 'Refresh',
-  'git.pushSuccess': 'Pushed successfully',
 
   // ── Terminal ──────────────────────────────────────────────────
   'terminal.title': 'Terminal',

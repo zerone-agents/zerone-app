@@ -5,7 +5,6 @@
 
 interface ElectronInstallAPI {
   checkPrerequisites: () => Promise<{
-    hasGit?: boolean;
     platform?: string;
   }>;
   start: () => Promise<void>;
