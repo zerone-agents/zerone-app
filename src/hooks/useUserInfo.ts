@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import type { UserInfo } from '@/types';
-import { isWebMode, getUserInfo as getWebUserInfo, fetchAvatar as webFetchAvatar } from '@/lib/web-auth';
+import { isWebMode, fetchAvatar as webFetchAvatar } from '@/lib/web-auth';
 
 async function resolveAvatar(user: UserInfo): Promise<UserInfo> {
   if (user?.avatar) {
@@ -35,13 +35,8 @@ export function useUserInfo(): { userInfo: UserInfo | null; loading: boolean; re
 
     async function fetchUserInfo() {
       if (isWebMode) {
-        const user = await getWebUserInfo();
         if (!cancelled) {
-          if (user) {
-            setUserInfo(await resolveAvatar(user));
-          } else {
-            setUserInfo(null);
-          }
+          setUserInfo(null);
           setLoading(false);
         }
         return;

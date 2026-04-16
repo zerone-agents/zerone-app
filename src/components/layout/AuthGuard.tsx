@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { UserInfo } from '@/types';
 import { SpinnerGap } from '@/components/ui/icon';
 import { AuthRequiredState } from '@/components/chat/AuthRequiredState';
-import { isWebMode, getUserInfo as getWebUserInfo } from '@/lib/web-auth';
+import { isWebMode } from '@/lib/web-auth';
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -15,19 +15,12 @@ export function AuthGuard({ children }: AuthGuardProps) {
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
 
   const checkAuth = async () => {
-    if (isWebMode) {
-      const user = await getWebUserInfo();
-      setUserInfo(user);
-      setChecking(false);
-      return;
-    }
-    
     if (!window.electronAPI?.auth?.getUserInfo) {
       setUserInfo(null);
       setChecking(false);
       return;
     }
-    
+
     try {
       const user = await window.electronAPI.auth.getUserInfo();
       setUserInfo(user ?? null);
@@ -39,16 +32,17 @@ export function AuthGuard({ children }: AuthGuardProps) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    
+    if (isWebMode) return;
+
     const url = new URL(window.location.href);
     const encodedTokens = url.searchParams.get('auth_tokens');
-    
+
     if (encodedTokens) {
       localStorage.setItem('web_auth_tokens', encodedTokens);
       url.searchParams.delete('auth_tokens');
       window.history.replaceState({}, '', url.toString());
     }
-    
+
     let unsubscribe: (() => void) | undefined;
 
     if (window.electronAPI?.auth?.onInitialized) {
@@ -64,6 +58,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
   }, []);
 
   useEffect(() => {
+    if (isWebMode) return;
     const handleAuthChange = () => {
       setChecking(true);
       checkAuth();
@@ -71,6 +66,10 @@ export function AuthGuard({ children }: AuthGuardProps) {
     window.addEventListener('auth-status-changed', handleAuthChange);
     return () => window.removeEventListener('auth-status-changed', handleAuthChange);
   }, []);
+
+  if (isWebMode) {
+    return <>{children}</>;
+  }
 
   if (checking) {
     return (

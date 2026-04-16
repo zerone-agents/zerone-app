@@ -121,6 +121,21 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
   const [hoveredFolder, setHoveredFolder] = useState<string | null>(null);
   const [creatingChat, setCreatingChat] = useState(false);
 
+  // Content opacity — 0 immediately on close, fade to 1 after width transition on open
+  const [contentMounted, setContentMounted] = useState(open);
+  const [contentOpacity, setContentOpacity] = useState(open ? 1 : 0);
+  useEffect(() => {
+    if (open) {
+      setContentMounted(true);
+      const timer = setTimeout(() => setContentOpacity(1), 100);
+      return () => clearTimeout(timer);
+    } else {
+      setContentOpacity(0);
+      const timer = setTimeout(() => setContentMounted(false), 100);
+      return () => clearTimeout(timer);
+    }
+  }, [open]);
+
   const handleFolderSelect = useCallback(async (path: string) => {
     try {
       const { model, provider_id } = await resolveDefaultModel();
@@ -360,182 +375,182 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
     localStorage.setItem(COLLAPSED_INITIALIZED_KEY, "1");
   }, [projectGroups]);
 
-  if (!open) return null;
-
   return (
     <aside
-      className="flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl"
-      style={{ width: width ?? 240 }}
+      className="flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl transition-[width] duration-200"
+      style={{ width: open ? (width ?? 240) : 0 }}
     >
-      {/* Header - extra top padding for macOS traffic lights */}
-      <div className="flex h-12 shrink-0 items-center justify-between px-3 mt-5">
-      </div>
-
-      {/* New Chat + New Project */}
-      <div className="flex items-center gap-2 px-3 pb-2">
-        <Button
-          variant="outline"
-          size="sm"
-          className="flex-1 justify-center gap-1.5 h-8 text-xs"
-          disabled={creatingChat}
-          onClick={handleNewChat}
-        >
-          <Plus size={14} />
-          {t('chatList.newConversation')}
-        </Button>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="outline"
-              size="icon-sm"
-              className="h-8 w-8 shrink-0"
-              onClick={() => openFolderPicker()}
-            >
-              <FolderOpen size={14} />
-              <span className="sr-only">{t('chatList.addProjectFolder')}</span>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{t('chatList.addProjectFolder')}</TooltipContent>
-        </Tooltip>
-      </div>
-
-      {/* Search */}
-      <div className="px-3 pb-2">
-        <div className="relative">
-          <MagnifyingGlass
-            size={12}
-            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            placeholder={t('chatList.searchSessions')}
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="h-8 pl-7 text-xs"
-          />
-        </div>
-      </div>
-
-      {/* Session list grouped by project */}
-      <ScrollArea className="flex-1 min-h-0 px-3">
-        <div className="flex flex-col pb-3">
-          {/* Section title */}
-          <div className="px-2 pt-1 pb-1.5">
-            <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
-              {t('chatList.threads')}
-            </span>
+      {contentMounted && (
+        <div className="flex flex-1 min-h-0 flex-col transition-opacity duration-100" style={{ opacity: contentOpacity }}>
+          <div className="flex h-12 shrink-0 items-center justify-between px-3 mt-5">
           </div>
 
-          {/* Split group section */}
-          {isSplitActive && (
-            <SplitGroupSection
-              splitSessions={splitSessions}
-              activeColumnId={activeColumnId}
-              streamingSessionId={streamingSessionId}
-              pendingApprovalSessionId={pendingApprovalSessionId}
-              activeStreamingSessions={activeStreamingSessions}
-              pendingApprovalSessionIds={pendingApprovalSessionIds}
-              t={t}
-              setActiveColumn={setActiveColumn}
-              removeFromSplit={removeFromSplit}
-            />
-          )}
-
-          {filteredSessions.length === 0 && (!isSplitActive || splitSessions.length === 0) ? (
-            <p className="px-2.5 py-3 text-[11px] text-muted-foreground/60">
-              {searchQuery ? "No matching threads" : t('chatList.noSessions')}
-            </p>
-          ) : (
-            projectGroups.map((group) => {
-              const isCollapsed =
-                !isSearching && collapsedProjects.has(group.workingDirectory);
-              const isFolderHovered =
-                hoveredFolder === group.workingDirectory;
-
-              return (
-                <div key={group.workingDirectory || "__no_project"} className="mt-1 first:mt-0">
-                  {/* Folder header */}
-                  <ProjectGroupHeader
-                    workingDirectory={group.workingDirectory}
-                    displayName={group.displayName}
-                    isCollapsed={isCollapsed}
-                    isFolderHovered={isFolderHovered}
-                    onToggle={() => toggleProject(group.workingDirectory)}
-                    onMouseEnter={() => setHoveredFolder(group.workingDirectory)}
-                    onMouseLeave={() => setHoveredFolder(null)}
-                    onCreateSession={(e) => handleCreateSessionInProject(e, group.workingDirectory)}
-                  />
-
-                  {/* Session items */}
-                  {!isCollapsed && (
-                    <div className="mt-0.5 flex flex-col gap-0.5">
-                      {group.sessions.map((session) => {
-                        const isActive = pathname === `/chat/${session.id}`;
-                        const canSplit = !isActive && !isInSplit(session.id);
-
-                        return (
-                          <SessionListItem
-                            key={session.id}
-                            session={session}
-                            isActive={isActive}
-                            isHovered={hoveredSession === session.id}
-                            isDeleting={deletingSession === session.id}
-                            isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
-                            needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
-                            canSplit={canSplit}
-                            formatRelativeTime={formatRelativeTime}
-                            t={t}
-                            onMouseEnter={() => setHoveredSession(session.id)}
-                            onMouseLeave={() => setHoveredSession(null)}
-                            onDelete={handleDeleteSession}
-                            onAddToSplit={(s) => addToSplit({
-                              sessionId: s.id,
-                              title: s.title,
-                              workingDirectory: s.working_directory || "",
-                              projectName: s.project_name || "",
-                              mode: s.mode,
-                            })}
-                          />
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-        </div>
-      </ScrollArea>
-
-
-
-      {/* Folder Picker Dialog */}
-      <FolderPicker
-        open={folderPickerOpen}
-        onOpenChange={setFolderPickerOpen}
-        onSelect={handleFolderSelect}
-      />
-
-      <AlertDialog open={!!deleteConfirmSessionId} onOpenChange={(open) => !open && setDeleteConfirmSessionId(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('common.deleteConfirmTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t('common.deleteConfirmDesc')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={!!deletingSession}>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
-              onClick={confirmDeleteSession}
-              disabled={!!deletingSession}
+          {/* New Chat + New Project */}
+          <div className="flex items-center gap-2 px-3 pb-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1 justify-center gap-1.5 h-8 text-xs"
+              disabled={creatingChat}
+              onClick={handleNewChat}
             >
-              {t('common.delete')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+              <Plus size={14} />
+              {t('chatList.newConversation')}
+            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="icon-sm"
+                  className="h-8 w-8 shrink-0"
+                  onClick={() => openFolderPicker()}
+                >
+                  <FolderOpen size={14} />
+                  <span className="sr-only">{t('chatList.addProjectFolder')}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{t('chatList.addProjectFolder')}</TooltipContent>
+            </Tooltip>
+          </div>
 
+          {/* Search */}
+          <div className="px-3 pb-2">
+            <div className="relative">
+              <MagnifyingGlass
+                size={12}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+              />
+              <Input
+                placeholder={t('chatList.searchSessions')}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="h-8 pl-7 text-xs"
+              />
+            </div>
+          </div>
+
+          {/* Session list grouped by project */}
+          <ScrollArea className="flex-1 min-h-0 px-3">
+            <div className="flex flex-col pb-3">
+              {/* Section title */}
+              <div className="px-2 pt-1 pb-1.5">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                  {t('chatList.threads')}
+                </span>
+              </div>
+
+              {/* Split group section */}
+              {isSplitActive && (
+                <SplitGroupSection
+                  splitSessions={splitSessions}
+                  activeColumnId={activeColumnId}
+                  streamingSessionId={streamingSessionId}
+                  pendingApprovalSessionId={pendingApprovalSessionId}
+                  activeStreamingSessions={activeStreamingSessions}
+                  pendingApprovalSessionIds={pendingApprovalSessionIds}
+                  t={t}
+                  setActiveColumn={setActiveColumn}
+                  removeFromSplit={removeFromSplit}
+                />
+              )}
+
+              {filteredSessions.length === 0 && (!isSplitActive || splitSessions.length === 0) ? (
+                <p className="px-2.5 py-3 text-[11px] text-muted-foreground/60">
+                  {searchQuery ? "No matching threads" : t('chatList.noSessions')}
+                </p>
+              ) : (
+                projectGroups.map((group) => {
+                  const isCollapsed =
+                    !isSearching && collapsedProjects.has(group.workingDirectory);
+                  const isFolderHovered =
+                    hoveredFolder === group.workingDirectory;
+
+                  return (
+                    <div key={group.workingDirectory || "__no_project"} className="mt-1 first:mt-0">
+                      {/* Folder header */}
+                      <ProjectGroupHeader
+                        workingDirectory={group.workingDirectory}
+                        displayName={group.displayName}
+                        isCollapsed={isCollapsed}
+                        isFolderHovered={isFolderHovered}
+                        onToggle={() => toggleProject(group.workingDirectory)}
+                        onMouseEnter={() => setHoveredFolder(group.workingDirectory)}
+                        onMouseLeave={() => setHoveredFolder(null)}
+                        onCreateSession={(e) => handleCreateSessionInProject(e, group.workingDirectory)}
+                      />
+
+                      {/* Session items */}
+                      {!isCollapsed && (
+                        <div className="mt-0.5 flex flex-col gap-0.5">
+                          {group.sessions.map((session) => {
+                            const isActive = pathname === `/chat/${session.id}`;
+                            const canSplit = !isActive && !isInSplit(session.id);
+
+                            return (
+                              <SessionListItem
+                                key={session.id}
+                                session={session}
+                                isActive={isActive}
+                                isHovered={hoveredSession === session.id}
+                                isDeleting={deletingSession === session.id}
+                                isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
+                                needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
+                                canSplit={canSplit}
+                                formatRelativeTime={formatRelativeTime}
+                                t={t}
+                                onMouseEnter={() => setHoveredSession(session.id)}
+                                onMouseLeave={() => setHoveredSession(null)}
+                                onDelete={handleDeleteSession}
+                                onAddToSplit={(s) => addToSplit({
+                                  sessionId: s.id,
+                                  title: s.title,
+                                  workingDirectory: s.working_directory || "",
+                                  projectName: s.project_name || "",
+                                  mode: s.mode,
+                                })}
+                              />
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </ScrollArea>
+
+
+
+          {/* Folder Picker Dialog */}
+          <FolderPicker
+            open={folderPickerOpen}
+            onOpenChange={setFolderPickerOpen}
+            onSelect={handleFolderSelect}
+          />
+
+          <AlertDialog open={!!deleteConfirmSessionId} onOpenChange={(open) => !open && setDeleteConfirmSessionId(null)}>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>{t('common.deleteConfirmTitle')}</AlertDialogTitle>
+                <AlertDialogDescription>
+                  {t('common.deleteConfirmDesc')}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={!!deletingSession}>{t('common.cancel')}</AlertDialogCancel>
+                <AlertDialogAction
+                  className="bg-destructive text-white hover:bg-destructive/90"
+                  onClick={confirmDeleteSession}
+                  disabled={!!deletingSession}
+                >
+                  {t('common.delete')}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      )}
     </aside>
   );
 }

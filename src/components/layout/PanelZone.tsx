@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { usePanel } from "@/hooks/usePanel";
 import { PreviewPanel } from "./panels/PreviewPanel";
 import { GitPanelContainer } from "./panels/GitPanel";
@@ -10,13 +11,24 @@ export function PanelZone() {
 
   const anyOpen = (previewOpen && !!previewFile) || gitPanelOpen || fileTreeOpen;
 
-  if (!anyOpen) return null;
+  const [containerVisible, setContainerVisible] = useState(anyOpen);
+  useEffect(() => {
+    if (anyOpen) {
+      const timer = setTimeout(() => setContainerVisible(true), 0);
+      return () => clearTimeout(timer);
+    } else {
+      const timer = setTimeout(() => setContainerVisible(false), 300);
+      return () => clearTimeout(timer);
+    }
+  }, [anyOpen]);
+
+  if (!containerVisible) return null;
 
   return (
     <div className="flex h-full shrink-0 border-l border-border/40 overflow-hidden">
       {previewOpen && previewFile && <PreviewPanel />}
       {gitPanelOpen && <GitPanelContainer />}
-      {fileTreeOpen && <FileTreePanel />}
+      <FileTreePanel open={fileTreeOpen} />
     </div>
   );
 }
