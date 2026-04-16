@@ -68,6 +68,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const startHoverClose = useCallback(() => {
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
     hoverTimerRef.current = setTimeout(() => setChatListHoverOpen(false), 80);
   }, []);
 
@@ -400,6 +401,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   isFloating={!chatListOpen && chatListHoverOpen}
                   width={chatListWidth}
                   onMouseEnter={cancelHoverClose}
+                  onMouseLeave={startHoverClose}
                   onSessionSelected={() => {
                     cancelHoverClose();
                     setChatListHoverOpen(false);
