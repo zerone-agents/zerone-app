@@ -105,7 +105,6 @@ export function NavRail({ onHoverChatList }: NavRailProps) {
         "flex shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
         collapsed ? "w-[68px]" : "w-[200px]",
       )}
-      onMouseEnter={onHoverChatList}
     >
       {/* Logo - consistent vertical position in both states */}
       <div
@@ -163,6 +162,7 @@ export function NavRail({ onHoverChatList }: NavRailProps) {
                   setToolsExpanded((prev) => !prev);
                 }
               }}
+              onMouseEnter={item.href === "/chat" ? onHoverChatList : undefined}
             >
               <div className={NAV_ICON_WRAP}>
                 <item.icon
