@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Script from "next/script";
 import "./globals.css";
 import { ThemeProvider } from "@/components/layout/ThemeProvider";
 import { ThemeFamilyProvider } from "@/components/layout/ThemeFamilyProvider";
@@ -27,7 +28,10 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: `(function(){
+        <Script
+          id="theme-mode-init"
+          strategy="beforeInteractive"
+        >{`(function(){
           try {
             var mode = null;
             try {
@@ -44,8 +48,11 @@ export default function RootLayout({
             document.documentElement.classList.add(resolved);
             document.documentElement.classList.remove(resolved === 'dark' ? 'light' : 'dark');
           } catch(e) {}
-        })();` }} />
-        <script dangerouslySetInnerHTML={{ __html: `(function(){try{var v=${validIds};var f=null;try{if(window.electronAPI&&window.electronAPI.theme){var d=window.electronAPI.theme.get();if(d&&d.themeFamily)f=d.themeFamily}}catch(e){}if(!f)f='default';if(v.indexOf(f)<0)f='default';document.documentElement.setAttribute('data-theme-family',f)}catch(e){}})();` }} />
+        })();`}</Script>
+        <Script
+          id="theme-family-init"
+          strategy="beforeInteractive"
+        >{`(function(){try{var v=${validIds};var f=null;try{if(window.electronAPI&&window.electronAPI.theme){var d=window.electronAPI.theme.get();if(d&&d.themeFamily)f=d.themeFamily}}catch(e){}if(!f)f='default';if(v.indexOf(f)<0)f='default';document.documentElement.setAttribute('data-theme-family',f)}catch(e){}})();`}</Script>
         <style id="theme-family-vars" dangerouslySetInnerHTML={{ __html: themeFamilyCSS }} />
       </head>
       <body className="antialiased font-sans">
