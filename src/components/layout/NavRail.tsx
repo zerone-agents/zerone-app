@@ -34,7 +34,6 @@ const NAV_ICON_WRAP = "flex w-[20px] shrink-0 justify-center";
 const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-200 flex-1";
 
 interface NavRailProps {
-  onToggleChatList: () => void;
   onHoverChatList?: () => void;
   skipPermissionsActive?: boolean;
 }
@@ -60,7 +59,7 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export function NavRail({ onToggleChatList, onHoverChatList }: NavRailProps) {
+export function NavRail({ onHoverChatList }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -153,8 +152,6 @@ export function NavRail({ onToggleChatList, onHoverChatList }: NavRailProps) {
                   if (!isChatRoute) {
                     router.push("/chat");
                   }
-                  // Always ensure chat list is visible when clicking chat nav
-                  onToggleChatList();
                 } else if (item.href === "/agents") {
                   router.push("/agents");
                 } else if (collapsed) {

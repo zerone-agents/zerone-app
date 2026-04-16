@@ -369,10 +369,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onMouseLeave={() => setChatListHoverOpen(false)}
             >
               <NavRail
-                onToggleChatList={() => {
-                  setChatListOpen(!chatListOpen);
-                  setChatListHoverOpen(false);
-                }}
                 onHoverChatList={() => {
                   if (!chatListOpen && isChatRoute) setChatListHoverOpen(true);
                 }}
