@@ -17,7 +17,7 @@ export function PanelZone() {
       const timer = setTimeout(() => setContainerVisible(true), 0);
       return () => clearTimeout(timer);
     } else {
-      const timer = setTimeout(() => setContainerVisible(false), 300);
+      const timer = setTimeout(() => setContainerVisible(false), 200);
       return () => clearTimeout(timer);
     }
   }, [anyOpen]);

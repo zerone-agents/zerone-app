@@ -31,7 +31,7 @@ const SIDEBAR_KEY = "yione:sidebar-collapsed";
 
 const NAV_BTN = "flex w-full justify-start cursor-pointer items-center rounded-md py-3 transition-colors";
 const NAV_ICON_WRAP = "flex w-[20px] shrink-0 justify-center";
-const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-100 flex-1";
+const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-200 flex-1";
 
 interface NavRailProps {
   onToggleChatList: () => void;
@@ -66,18 +66,10 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
 
   // Collapsed state — expand if current route has sub-items, otherwise collapsed
   const [collapsed, setCollapsed] = useState(() => !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")));
-  const [textMounted, setTextMounted] = useState(() => !collapsed);
   const [textOpacity, setTextOpacity] = useState(() => !collapsed ? 1 : 0);
   useEffect(() => {
-    if (collapsed) {
-      const fadeTimer = setTimeout(() => setTextOpacity(0), 0);
-      const unmountTimer = setTimeout(() => setTextMounted(false), 100);
-      return () => { clearTimeout(fadeTimer); clearTimeout(unmountTimer); };
-    } else {
-      const mountTimer = setTimeout(() => setTextMounted(true), 0);
-      const timer = setTimeout(() => setTextOpacity(1), 100);
-      return () => { clearTimeout(mountTimer); clearTimeout(timer); };
-    }
+    const timer = setTimeout(() => setTextOpacity(collapsed ? 0 : 1), 0);
+    return () => clearTimeout(timer);
   }, [collapsed]);
 
   const toggleCollapsed = useCallback(() => {
@@ -130,11 +122,9 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
             priority
           />
         </div>
-        {textMounted && (
-          <span className="overflow-hidden whitespace-nowrap text-base font-semibold text-sidebar-foreground transition-opacity duration-100" style={{ opacity: textOpacity }}>
-            Yi-One
-          </span>
-        )}
+        <span className="overflow-hidden whitespace-nowrap text-base font-semibold text-sidebar-foreground transition-opacity duration-200" style={{ opacity: textOpacity }}>
+          Yi-One
+        </span>
       </div>
 
       {/* Main navigation */}
@@ -181,17 +171,14 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
                   weight={isActive ? "fill" : "regular"}
                 />
               </div>
-              {textMounted && (
-                <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
-                  {t(item.labelKey)}
-                </span>
-              )}
-              {item.href === "/tools" && textMounted && (
-                <span className="shrink-0">
+              <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
+                {t(item.labelKey)}
+              </span>
+              {item.href === "/tools" && (
+                <span className="shrink-0 transition-opacity duration-200" style={{ opacity: textOpacity }}>
                   <CaretDown
                     size={20}
                     className={cn(
-                      "transition-opacity duration-200",
                       toolsExpanded && "rotate-180"
                     )}
                   />
@@ -214,8 +201,15 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
               )}
 
               {/* Tools sub-items (only when expanded) */}
-              {item.href === "/tools" && textMounted && toolsExpanded && (
-                <div className="ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3 overflow-hidden">
+              {item.href === "/tools" && (
+                <div
+                  className="ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3 overflow-hidden transition-all duration-200"
+                  style={{
+                    opacity: textOpacity * (toolsExpanded ? 1 : 0),
+                    maxHeight: toolsExpanded ? 200 : 0,
+                    marginTop: toolsExpanded ? 4 : 0,
+                  }}
+                >
                   {toolSubItems.map((sub) => {
                     const isSubActive =
                       pathname === sub.href ||
@@ -268,15 +262,13 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
               )}
             />
           </div>
-          {textMounted && (
-            <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
-              {t("nav.collapseSidebar")}
-            </span>
-          )}
+          <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
+            {t("nav.collapseSidebar")}
+          </span>
         </Button>
 
         {/* Avatar */}
-        <UserPopover collapsed={collapsed} textMounted={textMounted} textOpacity={textOpacity} />
+        <UserPopover collapsed={collapsed} textOpacity={textOpacity} />
 
         {/* Settings */}
         <Button
@@ -296,11 +288,9 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
                 weight={isSettingsActive ? "fill" : "regular"}
               />
             </div>
-            {textMounted && (
-              <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
-                {t("nav.settings")}
-              </span>
-            )}
+            <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
+              {t("nav.settings")}
+            </span>
           </Link>
         </Button>
       </div>

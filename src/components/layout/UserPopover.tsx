@@ -17,7 +17,7 @@ import { useUserInfo } from "@/hooks/useUserInfo";
 import { isWebMode, login as webLogin, logout as webLogout } from "@/lib/web-auth";
 import type { TranslationKey } from "@/i18n";
 
-export function UserPopover({ textMounted, textOpacity }: { collapsed?: boolean; textMounted: boolean; textOpacity: number }) {
+export function UserPopover({ textOpacity }: { collapsed?: boolean; textMounted?: boolean; textOpacity: number }) {
   const { t } = useTranslation();
   const { userInfo, refresh } = useUserInfo();
   const [copied, setCopied] = useState(false);
@@ -80,11 +80,9 @@ export function UserPopover({ textMounted, textOpacity }: { collapsed?: boolean;
           <UserIcon size={20} />
         )}
       </div>
-      {textMounted && (
-        <span className="overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-100 flex-1" style={{ opacity: textOpacity }}>
-          {userInfo?.display_name || userInfo?.username || t("auth.login")}
-        </span>
-      )}
+      <span className="overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-200 flex-1" style={{ opacity: textOpacity }}>
+        {userInfo?.display_name || userInfo?.username || t("auth.login")}
+      </span>
     </Button>
   );
 
