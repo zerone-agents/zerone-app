@@ -348,7 +348,7 @@ export default function NewChatPage() {
         setCreatedSessionId(sessionId);
 
         // Notify ChatListPanel to refresh immediately
-        window.dispatchEvent(new CustomEvent('session-created'));
+        window.dispatchEvent(new CustomEvent('session-created', { detail: { workingDirectory: workingDir.trim() } }));
 
         // Add user message to UI — use displayOverride for chat bubble if provided
         const displayUserContent = displayOverride || content;

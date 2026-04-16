@@ -102,7 +102,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [] }: Marketplace
       if (res.ok) {
         const data = await res.json();
         const prefill = encodeURIComponent(prompt);
-        window.dispatchEvent(new CustomEvent("session-created"));
+        window.dispatchEvent(new CustomEvent("session-created", { detail: { workingDirectory: workingDir } }));
         router.push(`/chat/${data.session.id}?prefill=${prefill}`);
       }
     } catch {
