@@ -64,6 +64,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const [chatListOpenRaw, setChatListOpenRaw] = useState(false);
+  const [chatListHoverOpen, setChatListHoverOpen] = useState(false);
   // Sync with viewport after hydration to avoid SSR mismatch
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -363,13 +364,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SplitContext.Provider value={splitContextValue}>
         <TooltipProvider delayDuration={300}>
           <div className="flex h-screen overflow-hidden">
-            <NavRail
-              onToggleChatList={() => setChatListOpen(!chatListOpen)}
-              skipPermissionsActive={skipPermissionsActive}
-            />
-            <ErrorBoundary>
-              <ChatListPanel open={chatListOpen} width={chatListWidth} />
-            </ErrorBoundary>
+            <div
+              className="relative flex h-full"
+              onMouseLeave={() => setChatListHoverOpen(false)}
+            >
+              <NavRail
+                onToggleChatList={() => {
+                  setChatListOpen(!chatListOpen);
+                  setChatListHoverOpen(false);
+                }}
+                onHoverChatList={() => {
+                  if (!chatListOpen && isChatRoute) setChatListHoverOpen(true);
+                }}
+                skipPermissionsActive={skipPermissionsActive}
+              />
+              <ErrorBoundary>
+                <ChatListPanel
+                  open={chatListOpen || chatListHoverOpen}
+                  isFloating={!chatListOpen && chatListHoverOpen}
+                  width={chatListWidth}
+                  onSessionSelected={() => setChatListHoverOpen(false)}
+                />
+              </ErrorBoundary>
+            </div>
             {chatListOpen && (
               <ResizeHandle side="left" onResize={handleChatListResize} onResizeEnd={handleChatListResizeEnd} />
             )}
