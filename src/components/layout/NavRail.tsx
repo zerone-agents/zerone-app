@@ -187,13 +187,15 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
                 </span>
               )}
               {item.href === "/tools" && textMounted && (
-                <CaretDown
-                  size={20}
-                  className={cn(
-                    "shrink-0 transition-opacity duration-200",
-                    toolsExpanded && "rotate-180"
-                  )}
-                />
+                <span className="shrink-0">
+                  <CaretDown
+                    size={20}
+                    className={cn(
+                      "transition-opacity duration-200",
+                      toolsExpanded && "rotate-180"
+                    )}
+                  />
+                </span>
               )}
             </Button>
           );
