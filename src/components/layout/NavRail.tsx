@@ -202,11 +202,14 @@ export function NavRail({ onHoverChatList }: NavRailProps) {
               {/* Tools sub-items (only when expanded) */}
               {item.href === "/tools" && (
                 <div
-                  className="ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3 overflow-hidden transition-all duration-200"
+                  className={cn(
+                    "ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3 overflow-hidden transition-all duration-200",
+                    collapsed && "pointer-events-none"
+                  )}
                   style={{
                     opacity: textOpacity * (toolsExpanded ? 1 : 0),
-                    maxHeight: toolsExpanded ? 200 : 0,
-                    marginTop: toolsExpanded ? 4 : 0,
+                    maxHeight: toolsExpanded && !collapsed ? 200 : 0,
+                    marginTop: toolsExpanded && !collapsed ? 4 : 0,
                   }}
                 >
                   {toolSubItems.map((sub) => {
