@@ -26,6 +26,7 @@ interface SessionListItemProps {
   onMouseLeave: () => void;
   onDelete: (e: React.MouseEvent, sessionId: string) => void;
   onAddToSplit: (session: ChatSession) => void;
+  onNavigate?: (sessionId: string) => void;
 }
 
 export function SessionListItem({
@@ -42,6 +43,7 @@ export function SessionListItem({
   onMouseLeave,
   onDelete,
   onAddToSplit,
+  onNavigate,
 }: SessionListItemProps) {
   return (
     <div
@@ -51,6 +53,7 @@ export function SessionListItem({
     >
       <Link
         href={`/chat/${session.id}`}
+        onClick={() => onNavigate?.(session.id)}
         className={cn(
           "flex items-center gap-1.5 rounded-md pl-2 pr-2 py-1.5 transition-all duration-150 min-w-0",
           isActive
