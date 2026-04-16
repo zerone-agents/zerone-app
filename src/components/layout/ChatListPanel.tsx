@@ -122,6 +122,16 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected }: Ch
   );
   const [hoveredFolder, setHoveredFolder] = useState<string | null>(null);
   const [creatingChat, setCreatingChat] = useState(false);
+  const [keepAbsolute, setKeepAbsolute] = useState(false);
+
+  useEffect(() => {
+    if (isFloating) {
+      setKeepAbsolute(true);
+    } else {
+      const timer = setTimeout(() => setKeepAbsolute(false), 200);
+      return () => clearTimeout(timer);
+    }
+  }, [isFloating]);
 
   const [contentOpacity, setContentOpacity] = useState(open ? 1 : 0);
   useEffect(() => {
@@ -392,7 +402,7 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected }: Ch
     <aside
       className={cn(
         "flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl transition-[width] duration-200",
-        isFloating && "absolute left-full top-0 z-50 shadow-lg"
+        keepAbsolute && "absolute left-full top-0 z-50 shadow-lg"
       )}
       style={{ width: open ? (width ?? 240) : 0 }}
     >
