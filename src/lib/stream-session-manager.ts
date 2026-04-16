@@ -250,6 +250,128 @@ function markBlocksComplete(stream: ActiveStream): void {
   }));
 }
 
+function findParentBlock(stream: ActiveStream, parentToolUseId: string): StreamingBlock | undefined {
+  return stream.streamingBlocksArray.find(
+    b => b.type === 'tool_use' && b.toolId === parentToolUseId
+  );
+}
+
+function getOrCreateChildren(stream: ActiveStream, parentToolUseId: string): StreamingBlock[] {
+  const parent = findParentBlock(stream, parentToolUseId);
+  return parent?.children || [];
+}
+
+function updateParentChildren(stream: ActiveStream, parentToolUseId: string, children: StreamingBlock[]): void {
+  const idx = stream.streamingBlocksArray.findIndex(
+    b => b.type === 'tool_use' && b.toolId === parentToolUseId
+  );
+  if (idx === -1) return;
+  const newBlocks = [...stream.streamingBlocksArray];
+  newBlocks[idx] = { ...newBlocks[idx], children };
+  stream.streamingBlocksArray = newBlocks;
+}
+
+function updateOrAppendChildTextBlock(
+  stream: ActiveStream,
+  parentToolUseId: string,
+  type: 'text' | 'reasoning',
+  content: string,
+): void {
+  const children = getOrCreateChildren(stream, parentToolUseId);
+  const lastChild = children[children.length - 1];
+  if (lastChild?.type === type && lastChild.isStreaming) {
+    const updated = [...children];
+    updated[updated.length - 1] = { ...lastChild, content };
+    updateParentChildren(stream, parentToolUseId, updated);
+  } else {
+    if (lastChild?.isStreaming) {
+      const updated = [...children];
+      updated[updated.length - 1] = { ...lastChild, isStreaming: false };
+      updateParentChildren(stream, parentToolUseId, [...updated, {
+        type,
+        id: `${type}-sub-${parentToolUseId}-${Date.now()}`,
+        content,
+        isStreaming: true,
+        _startedAt: Date.now(),
+        parentToolUseId,
+      }]);
+    } else {
+      updateParentChildren(stream, parentToolUseId, [...children, {
+        type,
+        id: `${type}-sub-${parentToolUseId}-${Date.now()}`,
+        content,
+        isStreaming: true,
+        _startedAt: Date.now(),
+        parentToolUseId,
+      }]);
+    }
+  }
+}
+
+function insertChildToolUseBlock(
+  stream: ActiveStream,
+  parentToolUseId: string,
+  tool: { id: string; name: string; input: unknown },
+): void {
+  const children = getOrCreateChildren(stream, parentToolUseId);
+  if (children.some(b => b.toolId === tool.id && b.type === 'tool_use')) return;
+  const lastChild = children[children.length - 1];
+  const closed = lastChild?.isStreaming
+    ? [...children.slice(0, -1), { ...lastChild, isStreaming: false }]
+    : children;
+  updateParentChildren(stream, parentToolUseId, [...closed, {
+    type: 'tool_use',
+    id: `tu-sub-${tool.id}-${Date.now()}`,
+    toolName: tool.name,
+    toolId: tool.id,
+    content: JSON.stringify(tool.input),
+    isStreaming: true,
+    parentToolUseId,
+  }]);
+}
+
+function insertChildToolResultBlock(
+  stream: ActiveStream,
+  parentToolUseId: string,
+  result: { tool_use_id: string; content: string; is_error?: boolean },
+): void {
+  const children = getOrCreateChildren(stream, parentToolUseId);
+  if (children.some(b => b.toolId === result.tool_use_id && b.type === 'tool_result')) return;
+  const toolUseIdx = children.findIndex(
+    b => b.toolId === result.tool_use_id && b.type === 'tool_use'
+  );
+  if (toolUseIdx === -1) return;
+  const updated = [...children];
+  updated[toolUseIdx] = { ...updated[toolUseIdx], isStreaming: false };
+  updated.splice(toolUseIdx + 1, 0, {
+    type: 'tool_result',
+    id: `tr-sub-${result.tool_use_id}-${Date.now()}`,
+    toolId: result.tool_use_id,
+    content: result.content,
+    isError: result.is_error,
+    isStreaming: false,
+    parentToolUseId,
+  });
+  updateParentChildren(stream, parentToolUseId, updated);
+}
+
+function closeLastChildStreamingBlock(
+  stream: ActiveStream,
+  parentToolUseId: string,
+): void { // eslint-disable-line @typescript-eslint/no-unused-vars
+  const children = getOrCreateChildren(stream, parentToolUseId);
+  if (children.length === 0) return;
+  const last = children[children.length - 1];
+  if (!last.isStreaming) return;
+  const updated = [...children];
+  updated[updated.length - 1] = {
+    ...last,
+    isStreaming: false,
+    ...(last._startedAt ? { durationMs: Date.now() - last._startedAt } : {}),
+  };
+  updateParentChildren(stream, parentToolUseId, updated);
+}
+
 // ==========================================
 // Public API
 // ==========================================
@@ -355,43 +477,58 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
     if (!reader) throw new Error('No response stream');
 
     const result = await consumeSSEStream(reader, {
-      onText: (accumulated) => {
+      onText: (accumulated, parentToolUseId) => {
         markActive();
-        stream.accumulatedText = accumulated;
-        updateOrAppendTextBlock(stream, 'text', accumulated);
+        if (parentToolUseId) {
+          updateOrAppendChildTextBlock(stream, parentToolUseId, 'text', accumulated);
+        } else {
+          stream.accumulatedText = accumulated;
+          updateOrAppendTextBlock(stream, 'text', accumulated);
+        }
         emit(stream, 'snapshot-updated');
       },
-      onReasoning: (acc) => {
+      onReasoning: (acc, parentToolUseId) => {
         markActive();
-        stream.accumulatedReasoning = acc;
-        updateOrAppendTextBlock(stream, 'reasoning', acc);
+        if (parentToolUseId) {
+          updateOrAppendChildTextBlock(stream, parentToolUseId, 'reasoning', acc);
+        } else {
+          stream.accumulatedReasoning = acc;
+          updateOrAppendTextBlock(stream, 'reasoning', acc);
+        }
         emit(stream, 'snapshot-updated');
       },
       onToolUse: (tool) => {
         markActive();
-        stream.toolOutputAccumulated = '';
-        stream.accumulatedText = '';
-        stream.accumulatedReasoning = '';
-        if (!stream.toolUsesArray.some(t => t.id === tool.id)) {
-          stream.toolUsesArray = [...stream.toolUsesArray, tool];
+        if (tool.parent_tool_use_id) {
+          insertChildToolUseBlock(stream, tool.parent_tool_use_id, tool);
+        } else {
+          stream.toolOutputAccumulated = '';
+          stream.accumulatedText = '';
+          stream.accumulatedReasoning = '';
+          if (!stream.toolUsesArray.some(t => t.id === tool.id)) {
+            stream.toolUsesArray = [...stream.toolUsesArray, tool];
+          }
+          insertToolUseBlock(stream, tool);
         }
-        insertToolUseBlock(stream, tool);
         emit(stream, 'snapshot-updated');
       },
       onToolResult: (res) => {
         markActive();
-        stream.toolOutputAccumulated = '';
-        const existingIdx = stream.toolResultsArray.findIndex(r => r.tool_use_id === res.tool_use_id);
-        if (existingIdx >= 0) {
-          const next = [...stream.toolResultsArray];
-          next[existingIdx] = res;
-          stream.toolResultsArray = next;
+        if (res.parent_tool_use_id) {
+          insertChildToolResultBlock(stream, res.parent_tool_use_id, res);
         } else {
-          stream.toolResultsArray = [...stream.toolResultsArray, res];
+          stream.toolOutputAccumulated = '';
+          const existingIdx = stream.toolResultsArray.findIndex(r => r.tool_use_id === res.tool_use_id);
+          if (existingIdx >= 0) {
+            const next = [...stream.toolResultsArray];
+            next[existingIdx] = res;
+            stream.toolResultsArray = next;
+          } else {
+            stream.toolResultsArray = [...stream.toolResultsArray, res];
+          }
+          insertToolResultBlock(stream, res);
         }
-        insertToolResultBlock(stream, res);
         emit(stream, 'snapshot-updated');
-        // Refresh file tree after each tool completes
         window.dispatchEvent(new Event('refresh-file-tree'));
       },
       onToolOutput: (data) => {

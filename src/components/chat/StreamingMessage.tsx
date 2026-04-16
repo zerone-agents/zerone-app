@@ -135,6 +135,8 @@ export function StreamingMessage({
                     input={JSON.parse(block.content)}
                     status={getToolStatus(block.toolId!)}
                     result={resultBlock?.content}
+                    subagentChildren={block.children}
+                    defaultExpanded={block.toolName === 'Agent' && (block.children?.length ?? 0) > 0}
                   />
                 );
               }

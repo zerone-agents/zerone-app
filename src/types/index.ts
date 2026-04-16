@@ -64,6 +64,7 @@ export interface ChatSession {
   runtime_updated_at: string;
   runtime_error: string;
   permission_profile?: 'default' | 'full_access';
+  agent_id?: string;
 }
 
 // ==========================================
@@ -302,6 +303,7 @@ export interface CreateSessionRequest {
   mode?: string;
   provider_id?: string;
   permission_profile?: string;
+  agent_id?: string;
 }
 
 export interface SendMessageRequest {
@@ -428,6 +430,7 @@ export type SSEEventType =
 export interface SSEEvent {
   type: SSEEventType;
   data: string;
+  parent_tool_use_id?: string;
 }
 
 // ==========================================
@@ -726,6 +729,9 @@ export interface StreamingBlock {
   isError?: boolean;
   durationMs?: number;
   _startedAt?: number;
+  parentToolUseId?: string;
+  children?: StreamingBlock[];
+  agentName?: string;
 }
 
 export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped';
@@ -790,6 +796,8 @@ export interface AgentStreamOptions {
   agents?: Record<string, { description: string; prompt?: string; tools?: string[]; disallowedTools?: string[] }>;
   /** Agent name for the main thread */
   agent?: string;
+  /** Agent ID — triggers agent-specific systemPrompt, tools, permissionMode, maxTurns */
+  agentId?: string;
   /** Enable file checkpointing for rewind support */
   enableFileCheckpointing?: boolean;
   /** When true, this is an auto-trigger turn (invisible to user) — skip rewind point emission */

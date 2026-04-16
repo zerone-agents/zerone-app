@@ -4,6 +4,7 @@ import type {
   SDKAssistantMessage,
   SDKResultMessage,
   SDKPartialMessage,
+  SDKSubagentMessage,
   AgentOptions,
   McpStdioConfig,
   McpSseConfig,
@@ -13,7 +14,7 @@ import type {
 } from '@codeany/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
-import { DEFAULT_SYSTEM_PROMPT } from '@/constants/systemPrompt';
+import { DEFAULT_SYSTEM_PROMPT, getAgentConfig, buildSubagentRegistry } from '@/constants/systemPrompt';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId } from './db';
@@ -268,6 +269,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
     agents,
     agent,
     enableFileCheckpointing,
+    agentId,
   } = options;
 
   return new ReadableStream<string>({
@@ -338,6 +340,24 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           maxTurns: 30,
         };
 
+        // Resolve agent-specific config (systemPrompt, tools, permissionMode, maxTurns)
+        const resolvedWorkingDir = resolvedWorkingDirectory.path;
+        const agentCfg = agentId
+          ? getAgentConfig(agentId, { cwd: resolvedWorkingDir, date: new Date().toISOString().split('T')[0] })
+          : null;
+        if (agentCfg) {
+          agentOptions.systemPrompt = agentCfg.systemPrompt;
+          agentOptions.maxTurns = agentCfg.maxTurns;
+          if (!skipPermissions && !permissionMode) {
+            agentOptions.permissionMode = agentCfg.permissionMode as AgentOptions['permissionMode'];
+          }
+          if (agentCfg.allowedTools.length > 0) {
+            agentOptions.allowedTools = agentCfg.allowedTools;
+          }
+        } else {
+          agentOptions.systemPrompt = DEFAULT_SYSTEM_PROMPT;
+        }
+
         // Log options after all settings are applied
         const logAgentOptions = () => ({
           cwd: agentOptions.cwd,
@@ -353,7 +373,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
         // Use preset append mode to keep Claude Code's default system prompt
         // (which includes skills, working directory awareness, etc.)
-        agentOptions.systemPrompt = DEFAULT_SYSTEM_PROMPT
+        // Note: systemPrompt is already set above (agent-specific or DEFAULT_SYSTEM_PROMPT)
         agentOptions.appendSystemPrompt = appendSystemPrompt
 
         // MCP servers: only pass explicitly provided config (e.g. from Yi-One UI).
@@ -382,6 +402,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
         if (agents) {
           agentOptions.agents = agents as AgentOptions['agents'];
+        }
+        const subagents = buildSubagentRegistry({ cwd: resolvedWorkingDir, date: new Date().toISOString().split('T')[0] });
+        if (Object.keys(subagents).length > 0) {
+          agentOptions.agents = { ...subagents, ...(agentOptions.agents as Record<string, unknown> ?? {}) } as AgentOptions['agents'];
         }
         if (agent) {
           agentOptions.agent = agent;
@@ -659,6 +683,39 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 controller.enqueue(formatSSE({ type: 'text', data: partialMsg.partial.text }));
               } else if (partialMsg.partial.type === 'thinking' && partialMsg.partial.text) {
                 controller.enqueue(formatSSE({ type: 'reasoning', data: partialMsg.partial.text }));
+              }
+              break;
+            }
+
+            case 'subagent': {
+              const subMsg = message as SDKSubagentMessage;
+              const ptuid = subMsg.parent_tool_use_id;
+              const inner = subMsg.event;
+              if (inner.type === 'partial_message') {
+                const p = (inner as SDKPartialMessage).partial;
+                if (p.type === 'text' && p.text) {
+                  controller.enqueue(formatSSE({ type: 'text', data: p.text, parent_tool_use_id: ptuid }));
+                } else if (p.type === 'thinking' && p.text) {
+                  controller.enqueue(formatSSE({ type: 'reasoning', data: p.text, parent_tool_use_id: ptuid }));
+                }
+              } else if (inner.type === 'assistant') {
+                const assistantMsg = inner as SDKAssistantMessage;
+                for (const block of assistantMsg.message.content) {
+                  if (block.type === 'tool_use') {
+                    controller.enqueue(formatSSE({
+                      type: 'tool_use',
+                      data: JSON.stringify({ id: block.id, name: block.name, input: block.input }),
+                      parent_tool_use_id: ptuid,
+                    }));
+                  }
+                }
+              } else if (inner.type === 'tool_result') {
+                const trMsg = inner as { type: 'tool_result'; result: { tool_use_id: string; tool_name: string; output: string } };
+                controller.enqueue(formatSSE({
+                  type: 'tool_result',
+                  data: JSON.stringify({ tool_use_id: trMsg.result.tool_use_id, content: trMsg.result.output, is_error: false }),
+                  parent_tool_use_id: ptuid,
+                }));
               }
               break;
             }

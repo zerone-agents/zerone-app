@@ -277,6 +277,7 @@ export async function POST(request: NextRequest) {
       enableFileCheckpointing: enableFileCheckpointing ?? true,
       autoTrigger: !!autoTrigger,
       currentUserMessageId: userMessageId,
+      agentId: session.agent_id || undefined,
       onRuntimeStatusChange: (status: string) => {
         try { setSessionRuntimeStatus(session_id, status); } catch { /* best effort */ }
       },

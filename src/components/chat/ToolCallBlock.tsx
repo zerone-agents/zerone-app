@@ -1,13 +1,16 @@
 'use client';
 
-import { useState, createElement } from 'react';
+import { useState, createElement, Fragment } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { type Icon, File, NotePencil, Terminal, MagnifyingGlass, Wrench, SpinnerGap, CheckCircle, XCircle, CaretRight } from '@/components/ui/icon';
+import { type Icon, File, NotePencil, Terminal, MagnifyingGlass, Wrench, SpinnerGap, CheckCircle, XCircle, CaretRight, Brain } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { CodeBlock } from '@/components/ai-elements/code-block';
+import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
+import { MessageResponse } from '@/components/ai-elements/message';
+import type { StreamingBlock } from '@/types';
 
-type ToolCategory = 'read' | 'write' | 'bash' | 'search' | 'other';
+type ToolCategory = 'read' | 'write' | 'bash' | 'search' | 'agent' | 'other';
 type ToolStatus = 'running' | 'success' | 'error' | 'denied';
 
 interface ToolCallBlockProps {
@@ -15,10 +18,13 @@ interface ToolCallBlockProps {
   input: unknown;
   status: ToolStatus;
   result?: string;
+  subagentChildren?: StreamingBlock[];
+  defaultExpanded?: boolean;
 }
 
 function getToolCategory(name: string): ToolCategory {
   const lower = name.toLowerCase();
+  if (lower === 'agent') return 'agent';
   if (lower === 'read' || lower === 'readfile' || lower === 'read_file') return 'read';
   if (
     lower === 'write' || lower === 'edit' || lower === 'writefile' ||
@@ -41,6 +47,7 @@ function getToolIcon(category: ToolCategory): Icon {
     case 'write': return NotePencil;
     case 'bash': return Terminal;
     case 'search': return MagnifyingGlass;
+    case 'agent': return Brain;
     case 'other': return Wrench;
   }
 }
@@ -55,6 +62,10 @@ function getToolSummary(name: string, input: unknown, category: ToolCategory): s
   if (!inp) return name;
 
   switch (category) {
+    case 'agent': {
+      const desc = (inp.description || inp.subagent_type || '') as string;
+      return desc || name;
+    }
     case 'read':
     case 'write': {
       const path = (inp.file_path || inp.path || inp.filePath || '') as string;
@@ -86,13 +97,22 @@ function StatusDot({ status }: { status: ToolStatus }) {
   }
 }
 
-export function ToolCallBlock({ toolName, input, status, result }: ToolCallBlockProps) {
+export function ToolCallBlock({ toolName, input, status, result, subagentChildren, defaultExpanded }: ToolCallBlockProps) {
   const category = getToolCategory(toolName);
   const toolIcon = getToolIcon(category);
   const summary = getToolSummary(toolName, input, category);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded ?? false);
+  const hasChildren = subagentChildren && subagentChildren.length > 0;
 
   const label = category === 'bash' ? '' : toolName;
+
+  const getChildToolStatus = (childToolId: string): ToolStatus => {
+    if (!subagentChildren) return 'running';
+    const hasResult = subagentChildren.some((b: StreamingBlock) => b.toolId === childToolId && b.type === 'tool_result');
+    if (!hasResult) return 'running';
+    const resultBlock = subagentChildren.find((b: StreamingBlock) => b.toolId === childToolId && b.type === 'tool_result');
+    return resultBlock?.isError ? 'error' : 'success';
+  };
 
   return (
     <div className="w-full">
@@ -101,7 +121,8 @@ export function ToolCallBlock({ toolName, input, status, result }: ToolCallBlock
         onClick={() => setExpanded(!expanded)}
         className={cn(
           "flex w-full items-center gap-2 px-2 py-1 min-h-[28px] text-xs hover:bg-muted/30 rounded-sm transition-colors justify-start",
-          status === 'error' && "bg-destructive/5"
+          status === 'error' && "bg-destructive/5",
+          category === 'agent' && "bg-primary/5"
         )}
       >
         <CaretRight
@@ -111,9 +132,9 @@ export function ToolCallBlock({ toolName, input, status, result }: ToolCallBlock
             expanded && "rotate-90"
           )}
         />
-        {createElement(toolIcon, { size: 14, className: "shrink-0 text-muted-foreground" })}
+        {createElement(toolIcon, { size: 14, className: cn("shrink-0 text-muted-foreground", category === 'agent' && "text-primary") })}
         {label && (
-          <span className="font-medium text-muted-foreground shrink-0">{label}</span>
+          <span className={cn("font-medium shrink-0", category === 'agent' ? "text-primary" : "text-muted-foreground")}>{label}</span>
         )}
         <span className="font-mono text-muted-foreground/60 truncate flex-1">
           {summary}
@@ -138,17 +159,57 @@ export function ToolCallBlock({ toolName, input, status, result }: ToolCallBlock
             >
               <div className={cn(
                 "ml-1.5 mt-0.5 border-l-2 pl-2 py-1",
-                status === 'error' ? "border-destructive/50" : "border-border/50"
+                status === 'error' ? "border-destructive/50" : category === 'agent' ? "border-primary/30" : "border-border/50"
               )}>
-                <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
-                {result && (
-                  <div className="mt-1 pt-1 border-t border-border/30">
-                    <div className="text-xs text-muted-foreground/60 mb-0.5">Result</div>
-                    <CodeBlock
-                      code={result.length > 5000 ? result.slice(0, 5000) + '\n...(truncated)' : result}
-                      language="json"
-                    />
+                {category === 'agent' && hasChildren ? (
+                  <div className="space-y-0.5">
+                    {subagentChildren!.filter((b: StreamingBlock) => b.type !== 'tool_result').map((block: StreamingBlock) => {
+                      switch (block.type) {
+                        case 'reasoning':
+                          return (
+                            <Reasoning key={block.id} isStreaming={block.isStreaming}>
+                              <ReasoningTrigger />
+                              <ReasoningContent>{block.content}</ReasoningContent>
+                            </Reasoning>
+                          );
+                        case 'tool_use': {
+                          const childResult = subagentChildren!.find(
+                            (b: StreamingBlock) => b.type === 'tool_result' && b.toolId === block.toolId
+                          );
+                          return (
+                            <ToolCallBlock
+                              key={block.id}
+                              toolName={block.toolName!}
+                              input={JSON.parse(block.content)}
+                              status={getChildToolStatus(block.toolId!)}
+                              result={childResult?.content}
+                            />
+                          );
+                        }
+                        case 'text':
+                          return (
+                            <div key={block.id} className="text-sm">
+                              <MessageResponse>{block.content.trim()}</MessageResponse>
+                            </div>
+                          );
+                        default:
+                          return null;
+                      }
+                    })}
                   </div>
+                ) : (
+                  <>
+                    <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
+                    {result && (
+                      <div className="mt-1 pt-1 border-t border-border/30">
+                        <div className="text-xs text-muted-foreground/60 mb-0.5">Result</div>
+                        <CodeBlock
+                          code={result.length > 5000 ? result.slice(0, 5000) + '\n...(truncated)' : result}
+                          language="json"
+                        />
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </motion.div>
