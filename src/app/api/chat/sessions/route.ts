@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import fs from 'fs/promises';
 import { getAllSessions, createSession } from '@/lib/db';
+import { resolveAgentWorkspace } from '@/lib/working-directory';
 import type { CreateSessionRequest, SessionsResponse, SessionResponse } from '@/types';
 
 export async function GET() {
@@ -37,11 +38,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const effectiveWorkingDir = resolveAgentWorkspace(body.working_directory, body.agent_id);
+
     const session = createSession(
       body.title,
       body.model,
       body.system_prompt,
-      body.working_directory,
+      effectiveWorkingDir,
       body.mode,
       body.provider_id,
       body.permission_profile,
