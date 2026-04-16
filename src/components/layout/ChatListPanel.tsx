@@ -102,9 +102,10 @@ interface ChatListPanelProps {
   width?: number;
   isFloating?: boolean;
   onSessionSelected?: () => void;
+  onMouseEnter?: () => void;
 }
 
-export function ChatListPanel({ open, width, isFloating, onSessionSelected }: ChatListPanelProps) {
+export function ChatListPanel({ open, width, isFloating, onSessionSelected, onMouseEnter }: ChatListPanelProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds } = usePanel();
@@ -402,9 +403,10 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected }: Ch
     <aside
       className={cn(
         "flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl transition-[width] duration-200",
-        keepAbsolute && "absolute left-full top-[10px] bottom-[10px] z-50 shadow-lg rounded-r-lg"
+        keepAbsolute && "absolute left-full top-0 z-50 shadow-lg rounded-r-lg"
       )}
       style={{ width: open ? (width ?? 240) : 0 }}
+      onMouseEnter={onMouseEnter}
     >
       <div className="flex flex-1 min-h-0 flex-col transition-opacity duration-200" style={{ opacity: contentOpacity }}>
           <div className="flex h-12 shrink-0 items-center justify-between px-3 mt-5">

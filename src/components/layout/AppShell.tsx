@@ -399,6 +399,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   open={chatListOpen || chatListHoverOpen}
                   isFloating={!chatListOpen && chatListHoverOpen}
                   width={chatListWidth}
+                  onMouseEnter={cancelHoverClose}
                   onSessionSelected={() => {
                     cancelHoverClose();
                     setChatListHoverOpen(false);
