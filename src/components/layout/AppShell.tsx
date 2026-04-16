@@ -108,8 +108,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [terminalOpen, setTerminalOpen] = useState(false);
 
   // --- Git summary (derived from polling hook, no setState needed) ---
-  const [currentWorktreeLabel, setCurrentWorktreeLabel] = useState("");
-
   const [workingDirectory, setWorkingDirectory] = useState("");
   const [sessionId, setSessionId] = useState("");
   const [sessionTitle, setSessionTitle] = useState("");
@@ -350,8 +348,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setTerminalOpen,
       currentBranch,
       gitDirtyCount,
-      currentWorktreeLabel,
-      setCurrentWorktreeLabel,
       workingDirectory,
       setWorkingDirectory,
       sessionId,
@@ -369,7 +365,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       previewViewMode,
       setPreviewViewMode,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, gitPanelOpen, previewOpen, terminalOpen, currentBranch, gitDirtyCount, currentWorktreeLabel, workingDirectory, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode]
+    [chatListOpen, setChatListOpen, fileTreeOpen, gitPanelOpen, previewOpen, terminalOpen, currentBranch, gitDirtyCount, workingDirectory, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode]
   );
 
   return (

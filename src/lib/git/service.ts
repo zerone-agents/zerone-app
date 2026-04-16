@@ -1,6 +1,6 @@
 import { execFile } from 'child_process';
 import path from 'path';
-import type { GitStatus, GitChangedFile, GitBranch, GitLogEntry, GitCommitDetail, GitWorktree } from '@/types';
+import type { GitStatus, GitChangedFile, GitBranch, GitLogEntry, GitCommitDetail } from '@/types';
 
 function runGit(args: string[], opts: { cwd: string; timeoutMs?: number }): Promise<string> {
   if (!path.isAbsolute(opts.cwd)) {
@@ -146,7 +146,7 @@ function parseStatusChar(c: string): GitChangedFile['status'] {
 
 export async function getBranches(cwd: string): Promise<GitBranch[]> {
   const output = await runGit(
-    ['branch', '-a', '--format=%(refname:short)\t%(upstream:short)\t%(worktreepath)'],
+    ['branch', '-a', '--format=%(refname:short)\t%(upstream:short)'],
     { cwd }
   );
 
@@ -162,16 +162,13 @@ export async function getBranches(cwd: string): Promise<GitBranch[]> {
   const branches: GitBranch[] = [];
   for (const line of output.split('\n')) {
     if (!line.trim()) continue;
-    const [name, upstream, worktreePath] = line.split('\t');
+    const [name, upstream] = line.split('\t');
     const trimmedName = name.trim();
-    // A branch is remote only if it starts with "origin/" (or other remote prefix)
-    // AND is NOT in the local branch list
     const isRemote = !localNames.has(trimmedName) && (trimmedName.startsWith('origin/') || trimmedName.includes('/'));
     branches.push({
       name: trimmedName,
       isRemote,
       upstream: upstream?.trim() || '',
-      worktreePath: worktreePath?.trim() || '',
     });
   }
 
@@ -308,62 +305,4 @@ export async function getCommitDetail(cwd: string, sha: string): Promise<GitComm
     stats: statsLines.join('\n').trim(),
     diff,
   };
-}
-
-export async function getWorktrees(cwd: string): Promise<GitWorktree[]> {
-  const output = await runGit(['worktree', 'list', '--porcelain'], { cwd });
-
-  const worktrees: GitWorktree[] = [];
-  let current: Partial<GitWorktree> = {};
-
-  for (const line of output.split('\n')) {
-    if (line.startsWith('worktree ')) {
-      if (current.path) {
-        worktrees.push({
-          path: current.path,
-          head: current.head || '',
-          branch: current.branch || '',
-          bare: current.bare || false,
-          dirty: false, // filled below
-        });
-      }
-      current = { path: line.substring(9) };
-    } else if (line.startsWith('HEAD ')) {
-      current.head = line.substring(5);
-    } else if (line.startsWith('branch ')) {
-      // Strip refs/heads/ prefix
-      current.branch = line.substring(7).replace('refs/heads/', '');
-    } else if (line === 'bare') {
-      current.bare = true;
-    }
-  }
-
-  // Don't forget the last entry
-  if (current.path) {
-    worktrees.push({
-      path: current.path,
-      head: current.head || '',
-      branch: current.branch || '',
-      bare: current.bare || false,
-      dirty: false,
-    });
-  }
-
-  // Check dirty status for each non-bare worktree
-  await Promise.all(
-    worktrees.map(async (wt) => {
-      if (wt.bare) return;
-      try {
-        const statusOutput = await runGit(
-          ['status', '--porcelain', '--untracked-files=no'],
-          { cwd: wt.path, timeoutMs: 5000 }
-        );
-        wt.dirty = statusOutput.trim().length > 0;
-      } catch {
-        // If we can't check, leave as false
-      }
-    })
-  );
-
-  return worktrees;
-}
+};

@@ -24,8 +24,6 @@ export interface PanelContextValue {
   // --- Git summary (for top bar, derived — no setters) ---
   currentBranch: string;
   gitDirtyCount: number;
-  currentWorktreeLabel: string;
-  setCurrentWorktreeLabel: (label: string) => void;
 
   // --- Preserved from old API ---
   workingDirectory: string;

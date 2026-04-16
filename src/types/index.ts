@@ -882,7 +882,6 @@ export interface GitBranch {
   name: string;
   isRemote: boolean;
   upstream: string;
-  worktreePath: string;
 }
 
 export interface GitLogEntry {
@@ -896,14 +895,6 @@ export interface GitLogEntry {
 export interface GitCommitDetail extends GitLogEntry {
   stats: string;
   diff: string;
-}
-
-export interface GitWorktree {
-  path: string;
-  head: string;
-  branch: string;
-  bare: boolean;
-  dirty: boolean;
 }
 
 // ==========================================

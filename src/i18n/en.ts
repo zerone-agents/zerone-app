@@ -690,7 +690,6 @@ const en = {
   'git.ahead': '{count} ahead',
   'git.behind': '{count} behind',
   'git.branchSelector': 'Switch branch',
-  'git.worktreeOccupied': 'Occupied by worktree',
   'git.dirtyWorkTree': 'Cannot switch — dirty working tree',
   'git.commitDetail': 'Commit Detail',
   'git.diff': 'Diff',
@@ -700,12 +699,9 @@ const en = {
   'git.statusSection': 'Status',
   'git.branchSection': 'Branches',
   'git.historySection': 'History',
-  'git.worktreeSection': 'Worktrees',
   'git.untracked': '{count} untracked',
   'git.loading': 'Loading...',
   'git.refresh': 'Refresh',
-  'git.current': 'current',
-  'git.switchWorktree': 'Switch to this worktree',
   'git.pushSuccess': 'Pushed successfully',
 
   // ── Terminal ──────────────────────────────────────────────────

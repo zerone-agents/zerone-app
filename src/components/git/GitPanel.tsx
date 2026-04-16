@@ -8,7 +8,6 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { GitStatusSection } from "./GitStatusSection";
 import { GitBranchSelector } from "./GitBranchSelector";
 import { GitHistorySection } from "./GitHistorySection";
-import { GitWorktreeSection } from "./GitWorktreeSection";
 import { GitCommitDetailDialog } from "./GitCommitDetailDialog";
 
 
@@ -21,7 +20,6 @@ export function GitPanel() {
   const [statusOpen, setStatusOpen] = useState(true);
   const [branchOpen, setBranchOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [worktreeOpen, setWorktreeOpen] = useState(false);
 
   // Dialogs
   const [commitDetailSha, setCommitDetailSha] = useState<string | null>(null);
@@ -82,17 +80,6 @@ export function GitPanel() {
         <GitHistorySection
           cwd={workingDirectory}
           onSelectCommit={(sha) => setCommitDetailSha(sha)}
-        />
-      </CollapsibleSection>
-
-      {/* Worktree section */}
-      <CollapsibleSection
-        title={t('git.worktreeSection')}
-        open={worktreeOpen}
-        onToggle={() => setWorktreeOpen(!worktreeOpen)}
-      >
-        <GitWorktreeSection
-          cwd={workingDirectory}
         />
       </CollapsibleSection>
 

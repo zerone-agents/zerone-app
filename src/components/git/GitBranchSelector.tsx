@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { GitBranch, Check, Lock } from "@/components/ui/icon";
+import { GitBranch, Check } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { GitBranch as GitBranchType } from "@/types";
@@ -72,8 +72,7 @@ export function GitBranchSelector({ cwd, currentBranch, dirty, onCheckout, error
           ) : (
             localBranches.map(branch => {
               const isCurrent = branch.name === currentBranch;
-              const isOccupied = !!branch.worktreePath && !isCurrent;
-              const disabled = dirty || isOccupied || isCurrent;
+              const disabled = dirty || isCurrent;
 
               return (
                 <button
@@ -83,15 +82,9 @@ export function GitBranchSelector({ cwd, currentBranch, dirty, onCheckout, error
                   onClick={() => handleCheckout(branch.name)}
                 >
                   {isCurrent && <Check size={12} className="text-status-success-foreground shrink-0" />}
-                  {isOccupied && <Lock size={12} className="text-muted-foreground shrink-0" />}
-                  {!isCurrent && !isOccupied && <span className="w-3 shrink-0" />}
+                  {!isCurrent && <span className="w-3 shrink-0" />}
                   <span className="truncate">{branch.name}</span>
-                  {isOccupied && (
-                    <span className="ml-auto text-[10px] text-muted-foreground shrink-0">
-                      {t('git.worktreeOccupied')}
-                    </span>
-                  )}
-                  {dirty && !isCurrent && !isOccupied && (
+                  {dirty && !isCurrent && (
                     <span className="ml-auto text-[10px] text-status-warning-foreground shrink-0">
                       {t('git.dirtyWorkTree')}
                     </span>

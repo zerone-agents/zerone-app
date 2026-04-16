@@ -687,7 +687,6 @@ const zh: Record<TranslationKey, string> = {
   'git.ahead': '领先 {count}',
   'git.behind': '落后 {count}',
   'git.branchSelector': '切换分支',
-  'git.worktreeOccupied': '已被工作树占用',
   'git.dirtyWorkTree': '无法切换 — 工作树有未提交更改',
   'git.commitDetail': '提交详情',
   'git.diff': '差异',
@@ -697,12 +696,9 @@ const zh: Record<TranslationKey, string> = {
   'git.statusSection': '状态',
   'git.branchSection': '分支',
   'git.historySection': '历史',
-  'git.worktreeSection': '工作树',
   'git.untracked': '{count} 个未跟踪',
   'git.loading': '加载中...',
   'git.refresh': '刷新',
-  'git.current': '当前',
-  'git.switchWorktree': '切换到此工作树',
   'git.pushSuccess': '推送成功',
 
   // ── Terminal ──────────────────────────────────────────────────
