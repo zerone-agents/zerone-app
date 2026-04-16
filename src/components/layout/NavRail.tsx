@@ -35,6 +35,7 @@ const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transitio
 
 interface NavRailProps {
   onToggleChatList: () => void;
+  onHoverChatList?: () => void;
   skipPermissionsActive?: boolean;
 }
 
@@ -59,7 +60,7 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export function NavRail({ onToggleChatList }: NavRailProps) {
+export function NavRail({ onToggleChatList, onHoverChatList }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -105,6 +106,7 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
         "flex shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
         collapsed ? "w-[68px]" : "w-[200px]",
       )}
+      onMouseEnter={onHoverChatList}
     >
       {/* Logo - consistent vertical position in both states */}
       <div
