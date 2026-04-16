@@ -526,7 +526,18 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
 
         const finalPrompt = buildFinalPrompt(!shouldResume);
-        console.log('[agent-client] Final prompt:', typeof finalPrompt === 'string' ? finalPrompt.slice(0, 100) + '...' : '[ContentBlocks]', 'type:', typeof finalPrompt);
+        console.log('[agent-client] Final prompt type:', typeof finalPrompt);
+        if (Array.isArray(finalPrompt)) {
+          for (const [i, block] of finalPrompt.entries()) {
+            if (block.type === 'text') {
+              console.log(`[agent-client] Final prompt block[${i}] (text):`, block.text);
+            } else {
+              console.log(`[agent-client] Final prompt block[${i}] (${block.type}):`, JSON.stringify(block).slice(0, 200));
+            }
+          }
+        } else {
+          console.log('[agent-client] Final prompt (full):', finalPrompt);
+        }
 
         // Create agent (open-agent-sdk is in-process, no subprocess required).
         // Resume is handled internally: if the session file is missing, the agent

@@ -15,7 +15,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAccountInfo } from "@/hooks/useAccountInfo";
-import { useUpdater } from "@/hooks/useUpdater";
 import { SUPPORTED_LOCALES, type Locale } from "@/i18n";
 import type { TranslationKey } from "@/i18n";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -35,8 +34,6 @@ export function GeneralSection() {
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const { accountInfo } = useAccountInfo();
   const { t, locale, setLocale } = useTranslation();
-  const updater = useUpdater();
-  const isUpdaterAvailable = typeof window !== 'undefined' && !!window.electronAPI?.updater;
 
   useEffect(() => {
     if (typeof window !== 'undefined' && window.electronAPI?.window) {

@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
-import { code } from "@streamdown/code";
+import { safeCode } from "@/lib/streamdown-code";
 import { math } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import { Brain, CaretDown } from "@phosphor-icons/react";
@@ -183,7 +183,7 @@ export type ReasoningContentProps = {
   className?: string;
 };
 
-const streamdownPlugins = { cjk, code, math, mermaid };
+const streamdownPlugins = { cjk, code: safeCode, math, mermaid };
 
 export const ReasoningContent = memo(
   ({ className, children }: ReasoningContentProps) => (

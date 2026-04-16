@@ -45,6 +45,7 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': '附加文件',
+  'messageInput.aiDisclaimer': '内容由 AI 生成，请仔细甄别',
   // 'messageInput.modeCode': '代码', // Reserved: mode UI removed in latency remediation
   // 'messageInput.modePlan': '计划', // Reserved: mode UI removed in latency remediation
 
@@ -290,6 +291,8 @@ const zh: Record<TranslationKey, string> = {
   'common.cancel': '取消',
   'common.save': '保存',
   'common.delete': '删除',
+  'common.deleteConfirmTitle': '删除对话',
+  'common.deleteConfirmDesc': '此操作不可撤销，确定要删除此对话吗？',
   'common.loading': '加载中...',
   'common.close': '关闭',
   'common.enabled': '已启用',
@@ -560,6 +563,8 @@ const zh: Record<TranslationKey, string> = {
   'permission.default': '默认权限',
   'permission.fullAccess': '完全访问',
   'permission.fullAccessWarning': '完全访问模式将自动批准此对话的所有权限请求，包括文件写入、命令执行等潜在危险操作。确定要开启吗？',
+  'permission.sessionPermission': '权限设置',
+  'permission.pathOutsideWorkspace': '路径位于工作区外',
 
   // ── Context Usage ─────────────────────────────────────────
   'context.model': '模型',

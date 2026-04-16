@@ -467,6 +467,9 @@ export function MessageInput({
               />
             </PromptInputFooter>
           </PromptInput>
+          <p className="text-center text-muted-foreground text-xs py-1">
+            {t('messageInput.aiDisclaimer' as TranslationKey)}
+          </p>
         </div>
       </div>
 

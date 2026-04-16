@@ -15,8 +15,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { safeCode } from "@/lib/streamdown-code";
 import { cjk } from "@streamdown/cjk";
-import { createCodePlugin } from "@streamdown/code";
 import { math } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
@@ -322,18 +322,6 @@ export const MessageBranchPage = ({
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
-// Wrap @streamdown/code to silently skip unsupported languages instead of throwing
-const _codePlugin = createCodePlugin();
-const safeCode: typeof _codePlugin = {
-  ..._codePlugin,
-  highlight(params, callback) {
-    if (!_codePlugin.supportsLanguage(params.language)) {
-      return null;
-    }
-    const trimmedCode = params.code.endsWith('\n') ? params.code.slice(0, -1) : params.code;
-    return _codePlugin.highlight({ ...params, code: trimmedCode }, callback);
-  },
-};
 const streamdownPlugins = { cjk, code: safeCode, math, mermaid };
 
 export const MessageResponse = memo(
