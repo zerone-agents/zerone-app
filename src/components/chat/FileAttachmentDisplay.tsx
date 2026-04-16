@@ -11,14 +11,15 @@ interface FileAttachmentDisplayProps {
   files: FileAttachment[];
 }
 
-/**
- * Build a display URL for a file attachment.
- * - If base64 `data` is available (optimistic / in-memory): use data URI
- * - If `filePath` is available (reloaded from DB): use the uploads API
- */
 function fileUrl(f: FileAttachment): string {
   if (f.data) return `data:${f.type};base64,${f.data}`;
-  if (f.filePath) return `/api/uploads?path=${encodeURIComponent(f.filePath)}`;
+  if (f.filePath) {
+    const allowedDirs = ['.yione-uploads', '.yione-media', '.yione-images'];
+    if (allowedDirs.some(dir => f.filePath!.includes(dir))) {
+      return `/api/uploads?path=${encodeURIComponent(f.filePath)}`;
+    }
+    return `/api/files/raw?path=${encodeURIComponent(f.filePath)}`;
+  }
   return '';
 }
 

@@ -122,10 +122,11 @@ function getUploadedFilePaths(files: FileAttachment[], workDir: string): string[
   const paths: string[] = [];
   let uploadDir: string | undefined;
   for (const file of files) {
-    if (file.filePath) {
+    if (file.sourcePath && fs.existsSync(file.sourcePath)) {
+      paths.push(file.sourcePath);
+    } else if (file.filePath) {
       paths.push(file.filePath);
     } else {
-      // Fallback: write file to disk (should not happen in normal flow)
       if (!uploadDir) {
         uploadDir = path.join(workDir, '.yione-uploads');
         if (!fs.existsSync(uploadDir)) {
