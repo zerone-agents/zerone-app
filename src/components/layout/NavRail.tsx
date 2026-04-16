@@ -31,7 +31,7 @@ const SIDEBAR_KEY = "yione:sidebar-collapsed";
 
 const NAV_BTN = "flex w-full justify-start cursor-pointer items-center rounded-md py-3 transition-colors";
 const NAV_ICON_WRAP = "flex w-[20px] shrink-0 justify-center";
-const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-1000 flex-1";
+const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-200 flex-1";
 
 interface NavRailProps {
   onToggleChatList: () => void;
@@ -102,7 +102,7 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
   return (
     <aside
       className={cn(
-        "flex shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width] duration-[2000ms]",
+        "flex shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
         collapsed ? "w-[68px]" : "w-[200px]",
       )}
     >
@@ -122,7 +122,7 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
             priority
           />
         </div>
-        <span className="overflow-hidden whitespace-nowrap text-base font-semibold text-sidebar-foreground transition-opacity duration-1000" style={{ opacity: textOpacity }}>
+        <span className="overflow-hidden whitespace-nowrap text-base font-semibold text-sidebar-foreground transition-opacity duration-200" style={{ opacity: textOpacity }}>
           Yi-One
         </span>
       </div>
@@ -175,7 +175,7 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
                 {t(item.labelKey)}
               </span>
               {item.href === "/tools" && (
-                <span className="shrink-0 transition-opacity duration-1000" style={{ opacity: textOpacity }}>
+                <span className="shrink-0 transition-opacity duration-200" style={{ opacity: textOpacity }}>
                   <CaretDown
                     size={20}
                     className={cn(
@@ -203,7 +203,7 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
               {/* Tools sub-items (only when expanded) */}
               {item.href === "/tools" && (
                 <div
-                  className="ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3 overflow-hidden transition-all duration-1000"
+                  className="ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3 overflow-hidden transition-all duration-200"
                   style={{
                     opacity: textOpacity * (toolsExpanded ? 1 : 0),
                     maxHeight: toolsExpanded ? 200 : 0,
@@ -257,7 +257,7 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
               size={20}
               weight="regular"
               className={cn(
-                "transition-transform duration-[2000ms]",
+                "transition-transform duration-200",
                 collapsed && "rotate-180"
               )}
             />

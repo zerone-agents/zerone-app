@@ -368,10 +368,10 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
 
   return (
     <aside
-      className="flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl transition-[width] duration-[2000ms]"
+      className="flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl transition-[width] duration-200"
       style={{ width: open ? (width ?? 240) : 0 }}
     >
-      <div className="flex flex-1 min-h-0 flex-col transition-opacity duration-1000" style={{ opacity: contentOpacity }}>
+      <div className="flex flex-1 min-h-0 flex-col transition-opacity duration-200" style={{ opacity: contentOpacity }}>
           <div className="flex h-12 shrink-0 items-center justify-between px-3 mt-5">
           </div>
 

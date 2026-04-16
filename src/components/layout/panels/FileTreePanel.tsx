@@ -55,10 +55,10 @@ export function FileTreePanel({ open }: { open: boolean }) {
 
   return (
     <div
-      className="flex h-full shrink-0 overflow-hidden transition-[width] duration-[2000ms]"
+      className="flex h-full shrink-0 overflow-hidden transition-[width] duration-200"
       style={{ width: expanded ? width : 0 }}
     >
-      <div className="flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-1000" style={{ opacity: contentOpacity }}>
+      <div className="flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-200" style={{ opacity: contentOpacity }}>
           {open && <ResizeHandle side="left" onResize={handleResize} />}
           <div className="flex h-10 shrink-0 items-center justify-between px-3">
             <span className="overflow-hidden whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">

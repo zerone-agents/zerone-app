@@ -80,7 +80,7 @@ export function UserPopover({ textOpacity }: { collapsed?: boolean; textMounted?
           <UserIcon size={20} />
         )}
       </div>
-      <span className="overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-1000 flex-1" style={{ opacity: textOpacity }}>
+      <span className="overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-200 flex-1" style={{ opacity: textOpacity }}>
         {userInfo?.display_name || userInfo?.username || t("auth.login")}
       </span>
     </Button>
