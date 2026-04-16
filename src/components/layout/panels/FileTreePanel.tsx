@@ -29,18 +29,10 @@ export function FileTreePanel({ open }: { open: boolean }) {
     }
   }, [open]);
 
-  const [contentMounted, setContentMounted] = useState(open);
   const [contentOpacity, setContentOpacity] = useState(open ? 1 : 0);
   useEffect(() => {
-    if (open) {
-      const mountTimer = setTimeout(() => setContentMounted(true), 0);
-      const timer = setTimeout(() => setContentOpacity(1), 100);
-      return () => { clearTimeout(mountTimer); clearTimeout(timer); };
-    } else {
-      const fadeTimer = setTimeout(() => setContentOpacity(0), 0);
-      const timer = setTimeout(() => setContentMounted(false), 100);
-      return () => { clearTimeout(fadeTimer); clearTimeout(timer); };
-    }
+    const timer = setTimeout(() => setContentOpacity(open ? 1 : 0), 0);
+    return () => clearTimeout(timer);
   }, [open]);
 
   const handleResize = useCallback((delta: number) => {
@@ -63,14 +55,13 @@ export function FileTreePanel({ open }: { open: boolean }) {
 
   return (
     <div
-      className="flex h-full shrink-0 overflow-hidden transition-[width] duration-200"
+      className="flex h-full shrink-0 overflow-hidden transition-[width] duration-[2000ms]"
       style={{ width: expanded ? width : 0 }}
     >
-      {contentMounted && (
-        <div className="flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-100" style={{ opacity: contentOpacity }}>
+      <div className="flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-1000" style={{ opacity: contentOpacity }}>
           {open && <ResizeHandle side="left" onResize={handleResize} />}
           <div className="flex h-10 shrink-0 items-center justify-between px-3">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <span className="overflow-hidden whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               {t('panel.files')}
             </span>
             <Button
@@ -99,7 +90,6 @@ export function FileTreePanel({ open }: { open: boolean }) {
             </div>
           </div>
         </div>
-      )}
     </div>
   );
 }

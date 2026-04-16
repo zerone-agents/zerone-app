@@ -61,7 +61,7 @@ export function TaskList({ sessionId }: TaskListProps) {
 
   if (loading && tasks.length === 0) {
     return (
-      <p className="py-2 text-center text-xs text-muted-foreground">
+      <p className="py-2 text-center text-xs text-muted-foreground overflow-hidden whitespace-nowrap">
         {t('tasks.loading')}
       </p>
     );
@@ -69,7 +69,7 @@ export function TaskList({ sessionId }: TaskListProps) {
 
   if (tasks.length === 0) {
     return (
-      <p className="py-2 text-center text-xs text-muted-foreground">
+      <p className="py-2 text-center text-xs text-muted-foreground overflow-hidden whitespace-nowrap">
         {t('tasks.noTasks')}
       </p>
     );

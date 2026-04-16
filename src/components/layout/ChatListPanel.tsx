@@ -121,19 +121,10 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
   const [hoveredFolder, setHoveredFolder] = useState<string | null>(null);
   const [creatingChat, setCreatingChat] = useState(false);
 
-  // Content opacity — 0 immediately on close, fade to 1 after width transition on open
-  const [contentMounted, setContentMounted] = useState(open);
   const [contentOpacity, setContentOpacity] = useState(open ? 1 : 0);
   useEffect(() => {
-    if (open) {
-      setContentMounted(true);
-      const timer = setTimeout(() => setContentOpacity(1), 100);
-      return () => clearTimeout(timer);
-    } else {
-      setContentOpacity(0);
-      const timer = setTimeout(() => setContentMounted(false), 100);
-      return () => clearTimeout(timer);
-    }
+    const timer = setTimeout(() => setContentOpacity(open ? 1 : 0), 0);
+    return () => clearTimeout(timer);
   }, [open]);
 
   const handleFolderSelect = useCallback(async (path: string) => {
@@ -377,11 +368,10 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
 
   return (
     <aside
-      className="flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl transition-[width] duration-200"
+      className="flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl transition-[width] duration-[2000ms]"
       style={{ width: open ? (width ?? 240) : 0 }}
     >
-      {contentMounted && (
-        <div className="flex flex-1 min-h-0 flex-col transition-opacity duration-100" style={{ opacity: contentOpacity }}>
+      <div className="flex flex-1 min-h-0 flex-col transition-opacity duration-1000" style={{ opacity: contentOpacity }}>
           <div className="flex h-12 shrink-0 items-center justify-between px-3 mt-5">
           </div>
 
@@ -550,7 +540,6 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
             </AlertDialogContent>
           </AlertDialog>
         </div>
-      )}
     </aside>
   );
 }
