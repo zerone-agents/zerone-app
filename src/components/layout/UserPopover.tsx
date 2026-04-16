@@ -82,7 +82,7 @@ export function UserPopover({ textMounted, textOpacity }: { collapsed?: boolean;
       </div>
       {textMounted && (
         <span className="overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-100 flex-1" style={{ opacity: textOpacity }}>
-          {isWeb ? t("nav.settings") : (userInfo?.display_name || userInfo?.username || t("auth.login"))}
+          {userInfo?.display_name || userInfo?.username || t("auth.login")}
         </span>
       )}
     </Button>

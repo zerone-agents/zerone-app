@@ -215,7 +215,7 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
 
               {/* Tools sub-items (only when expanded) */}
               {item.href === "/tools" && textMounted && toolsExpanded && (
-                <div className="ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3">
+                <div className="ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3 overflow-hidden">
                   {toolSubItems.map((sub) => {
                     const isSubActive =
                       pathname === sub.href ||
@@ -225,7 +225,7 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
                         key={sub.href}
                         href={sub.href}
                         className={cn(
-                          "flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors",
+                          "flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap",
                           isSubActive
                             ? "bg-primary/10 text-primary"
                             : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -234,8 +234,9 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
                         <sub.icon
                           size={16}
                           weight={isSubActive ? "fill" : "regular"}
+                          className="shrink-0"
                         />
-                        <span>{t(sub.labelKey)}</span>
+                        <span className="overflow-hidden whitespace-nowrap">{t(sub.labelKey)}</span>
                       </Link>
                     );
                   })}
@@ -261,6 +262,10 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
             <CaretLeft
               size={20}
               weight="regular"
+              className={cn(
+                "transition-transform duration-200",
+                collapsed && "rotate-180"
+              )}
             />
           </div>
           {textMounted && (
