@@ -40,6 +40,7 @@ import {
   saveCollapsedProjects,
   COLLAPSED_INITIALIZED_KEY,
 } from "./chat-list-utils";
+import { cn } from "@/lib/utils";
 import type { ChatSession } from "@/types";
 
 async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
@@ -99,10 +100,11 @@ async function resolveDefaultModel(): Promise<{ model: string; provider_id: stri
 interface ChatListPanelProps {
   open: boolean;
   width?: number;
+  isFloating?: boolean;
+  onSessionSelected?: () => void;
 }
 
-
-export function ChatListPanel({ open, width }: ChatListPanelProps) {
+export function ChatListPanel({ open, width, isFloating, onSessionSelected }: ChatListPanelProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds } = usePanel();
@@ -382,9 +384,16 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
     localStorage.setItem(COLLAPSED_INITIALIZED_KEY, "1");
   }, [projectGroups]);
 
+  const handleSessionNavigate = () => {
+    onSessionSelected?.();
+  };
+
   return (
     <aside
-      className="flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl transition-[width] duration-200"
+      className={cn(
+        "flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl transition-[width] duration-200",
+        isFloating && "absolute left-full top-0 z-50 shadow-lg"
+      )}
       style={{ width: open ? (width ?? 240) : 0 }}
     >
       <div className="flex flex-1 min-h-0 flex-col transition-opacity duration-200" style={{ opacity: contentOpacity }}>
@@ -507,6 +516,7 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
                                 onMouseEnter={() => setHoveredSession(session.id)}
                                 onMouseLeave={() => setHoveredSession(null)}
                                 onDelete={handleDeleteSession}
+                                onNavigate={handleSessionNavigate}
                                 onAddToSplit={(s) => addToSplit({
                                   sessionId: s.id,
                                   title: s.title,
