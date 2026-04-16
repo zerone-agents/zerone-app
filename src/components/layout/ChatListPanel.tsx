@@ -146,7 +146,7 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
       });
       if (res.ok) {
         const data = await res.json();
-        window.dispatchEvent(new CustomEvent("session-created"));
+        window.dispatchEvent(new CustomEvent("session-created", { detail: { workingDirectory: path } }));
         router.push(`/chat/${data.session.id}`);
       }
     } catch {
@@ -208,7 +208,7 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
       }
       const data = await res.json();
       router.push(`/chat/${data.session.id}`);
-      window.dispatchEvent(new CustomEvent("session-created"));
+      window.dispatchEvent(new CustomEvent("session-created", { detail: { workingDirectory: targetDir } }));
     } catch {
       openFolderPicker();
     } finally {
@@ -263,16 +263,32 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
     };
   }, [fetchSessions]);
 
+  const expandProject = useCallback((wd: string) => {
+    setCollapsedProjects((prev) => {
+      if (!prev.has(wd)) return prev;
+      const next = new Set(prev);
+      next.delete(wd);
+      saveCollapsedProjects(next);
+      return next;
+    });
+  }, []);
+
   // Refresh session list when a session is created or updated (debounced)
+  // Auto-expand the workspace group when a new session is created
   useEffect(() => {
-    const handler = () => debouncedFetchSessions();
-    window.addEventListener("session-created", handler);
-    window.addEventListener("session-updated", handler);
-    return () => {
-      window.removeEventListener("session-created", handler);
-      window.removeEventListener("session-updated", handler);
+    const handleCreated = (e: Event) => {
+      const wd = (e as CustomEvent).detail?.workingDirectory;
+      if (wd) expandProject(wd);
+      debouncedFetchSessions();
     };
-  }, [debouncedFetchSessions]);
+    const handleUpdated = () => debouncedFetchSessions();
+    window.addEventListener("session-created", handleCreated);
+    window.addEventListener("session-updated", handleUpdated);
+    return () => {
+      window.removeEventListener("session-created", handleCreated);
+      window.removeEventListener("session-updated", handleUpdated);
+    };
+  }, [debouncedFetchSessions, expandProject]);
 
   // Periodic poll to catch sessions created server-side (e.g. bridge)
   useEffect(() => {
@@ -326,7 +342,7 @@ export function ChatListPanel({ open, width }: ChatListPanelProps) {
       });
       if (res.ok) {
         const data = await res.json();
-        window.dispatchEvent(new CustomEvent("session-created"));
+        window.dispatchEvent(new CustomEvent("session-created", { detail: { workingDirectory } }));
         router.push(`/chat/${data.session.id}`);
       }
     } catch {
