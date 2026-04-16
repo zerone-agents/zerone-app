@@ -112,7 +112,7 @@ const convertFileToDataUrl = async (file: Blob): Promise<string | null> => {
 
 export interface AttachmentsContext {
   files: (FileUIPart & { id: string })[];
-  add: (files: File[] | FileList) => void;
+  add: (files: File[] | FileList, sourcePath?: string) => void;
   remove: (id: string) => void;
   clear: () => void;
   openFileDialog: () => void;
@@ -191,7 +191,7 @@ export const PromptInputProvider = ({
   // oxlint-disable-next-line eslint(no-empty-function)
   const openRef = useRef<() => void>(() => {});
 
-  const add = useCallback((files: File[] | FileList) => {
+  const add = useCallback((files: File[] | FileList, sourcePath?: string) => {
     const incoming = [...files];
     if (incoming.length === 0) {
       return;
@@ -206,6 +206,7 @@ export const PromptInputProvider = ({
         file,
         type: "file" as const,
         url: URL.createObjectURL(file),
+        sourcePath,
       })),
     ]);
   }, []);
@@ -371,7 +372,7 @@ export interface PromptInputMessage {
   files: FileUIPart[];
 }
 
-type AttachmentItem = FileUIPart & { id: string; file?: File };
+type AttachmentItem = FileUIPart & { id: string; file?: File; sourcePath?: string };
 
 export type PromptInputProps = Omit<
   HTMLAttributes<HTMLFormElement>,

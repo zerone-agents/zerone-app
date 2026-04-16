@@ -93,7 +93,7 @@ export function FileTreeAttachmentBridge() {
       // Use the content-type from the server response (it resolves from extension)
       const contentType = res.headers.get('content-type') || 'application/octet-stream';
       const file = new File([blob], fileName, { type: contentType });
-      attachments.add([file]);
+      attachments.add([file], filePath);
     } catch {
       // Fallback: insert as @mention if fetch fails
       window.dispatchEvent(new CustomEvent('insert-file-mention', { detail: { path: filePath } }));
