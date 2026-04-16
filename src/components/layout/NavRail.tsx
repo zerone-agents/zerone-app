@@ -29,6 +29,10 @@ import type { TranslationKey } from "@/i18n";
 
 const SIDEBAR_KEY = "yione:sidebar-collapsed";
 
+const NAV_BTN = "flex w-full justify-start cursor-pointer items-center rounded-md py-3 transition-colors";
+const NAV_ICON_WRAP = "flex w-[20px] shrink-0 justify-center";
+const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-100 flex-1";
+
 interface NavRailProps {
   onToggleChatList: () => void;
   skipPermissionsActive?: boolean;
@@ -62,15 +66,17 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
 
   // Collapsed state — expand if current route has sub-items, otherwise collapsed
   const [collapsed, setCollapsed] = useState(() => !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")));
-  // Delayed text visibility to avoid layout mess during width transition
-  const [textVisible, setTextVisible] = useState(() => !collapsed);
+  const [textMounted, setTextMounted] = useState(() => !collapsed);
+  const [textOpacity, setTextOpacity] = useState(() => !collapsed ? 1 : 0);
   useEffect(() => {
     if (collapsed) {
-      const timer = setTimeout(() => setTextVisible(false), 0);
-      return () => clearTimeout(timer);
+      const fadeTimer = setTimeout(() => setTextOpacity(0), 0);
+      const unmountTimer = setTimeout(() => setTextMounted(false), 100);
+      return () => { clearTimeout(fadeTimer); clearTimeout(unmountTimer); };
     } else {
-      const timer = setTimeout(() => setTextVisible(true), 200);
-      return () => clearTimeout(timer);
+      const mountTimer = setTimeout(() => setTextMounted(true), 0);
+      const timer = setTimeout(() => setTextOpacity(1), 100);
+      return () => { clearTimeout(mountTimer); clearTimeout(timer); };
     }
   }, [collapsed]);
 
@@ -111,12 +117,10 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
       {/* Logo - consistent vertical position in both states */}
       <div
         className={cn(
-          "flex items-center border-b border-sidebar-border px-0 pt-14 pb-4 transition-all duration-200",
-          collapsed ? "justify-center" : "justify-start px-3"
+          "flex items-center border-b border-sidebar-border px-2 pt-14 pb-4",
         )}
       >
-        <div className="flex items-center gap-2.5">
-          {/* lint-allow-raw-color: static brand logo */}
+        <div className="flex w-[52px] shrink-0 justify-center">
           <Image
             src="/yi-one.png"
             alt="Yi-One"
@@ -125,12 +129,12 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
             className="shrink-0 h-11 w-11"
             priority
           />
-          {!collapsed && textVisible && (
-            <span className="text-base font-semibold text-sidebar-foreground transition-opacity duration-200">
-              Yi-One
-            </span>
-          )}
         </div>
+        {textMounted && (
+          <span className="overflow-hidden whitespace-nowrap text-base font-semibold text-sidebar-foreground transition-opacity duration-100" style={{ opacity: textOpacity }}>
+            Yi-One
+          </span>
+        )}
       </div>
 
       {/* Main navigation */}
@@ -147,10 +151,7 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
             <Button
               variant="ghost"
               className={cn(
-                "flex w-full cursor-pointer items-center rounded-md py-3 transition-colors",
-                collapsed 
-                  ? "justify-center px-0" 
-                  : "justify-start gap-3 px-3",
+                NAV_BTN,
                 isActive
                   ? "bg-primary/10 text-primary font-medium"
                   : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -174,18 +175,20 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
                 }
               }}
             >
-              <item.icon
-                size={20}
-                weight={isActive ? "fill" : "regular"}
-              />
-              {!collapsed && textVisible && (
-                <span className="text-left text-sm transition-opacity duration-200 flex-1">
+              <div className={NAV_ICON_WRAP}>
+                <item.icon
+                  size={20}
+                  weight={isActive ? "fill" : "regular"}
+                />
+              </div>
+              {textMounted && (
+                <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
                   {t(item.labelKey)}
                 </span>
               )}
-              {item.href === "/tools" && !collapsed && textVisible && (
+              {item.href === "/tools" && textMounted && (
                 <CaretDown
-                  size={14}
+                  size={20}
                   className={cn(
                     "shrink-0 transition-opacity duration-200",
                     toolsExpanded && "rotate-180"
@@ -209,8 +212,8 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
               )}
 
               {/* Tools sub-items (only when expanded) */}
-              {item.href === "/tools" && textVisible && toolsExpanded && (
-                <div className="ml-4 mt-0.5 flex flex-col gap-0.5 border-l border-sidebar-border pl-3">
+              {item.href === "/tools" && textMounted && toolsExpanded && (
+                <div className="ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3">
                   {toolSubItems.map((sub) => {
                     const isSubActive =
                       pathname === sub.href ||
@@ -247,51 +250,52 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
         <Button
           variant="ghost"
           className={cn(
-            "flex w-full cursor-pointer items-center rounded-md py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground",
-            collapsed ? "justify-center" : "justify-start gap-3 px-3"
+            NAV_BTN,
+            "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
           )}
           onClick={toggleCollapsed}
         >
-          <CaretLeft 
-            size={20} 
-            weight="regular" 
-            className={cn(
-              "shrink-0 transition-transform duration-200",
-              collapsed && "rotate-180"
-            )} 
-          />
-          {!collapsed && textVisible && (
-            <span className="transition-opacity duration-200">
+          <div className={NAV_ICON_WRAP}>
+            <CaretLeft
+              size={20}
+              weight="regular"
+            />
+          </div>
+          {textMounted && (
+            <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
               {t("nav.collapseSidebar")}
             </span>
           )}
         </Button>
 
         {/* Avatar */}
-        <UserPopover collapsed={collapsed} textVisible={textVisible} />
+        <UserPopover collapsed={collapsed} textMounted={textMounted} textOpacity={textOpacity} />
 
         {/* Settings */}
-        <Link
-          href="/settings"
+        <Button
+          variant="ghost"
           className={cn(
-            "flex w-full items-center rounded-md py-3 text-sm transition-colors",
-            collapsed ? "justify-center" : "justify-start gap-3 px-3",
+            NAV_BTN,
             isSettingsActive
               ? "bg-primary/10 text-primary font-medium"
               : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
           )}
+          asChild
         >
-          <SettingsIcon
-            size={20}
-            weight={isSettingsActive ? "fill" : "regular"}
-            className="shrink-0"
-          />
-          {!collapsed && textVisible && (
-            <span className="transition-opacity duration-200">
-              {t("nav.settings")}
-            </span>
-          )}
-        </Link>
+          <Link href="/settings">
+            <div className={NAV_ICON_WRAP}>
+              <SettingsIcon
+                size={20}
+                weight={isSettingsActive ? "fill" : "regular"}
+              />
+            </div>
+            {textMounted && (
+              <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
+                {t("nav.settings")}
+              </span>
+            )}
+          </Link>
+        </Button>
       </div>
     </aside>
   );

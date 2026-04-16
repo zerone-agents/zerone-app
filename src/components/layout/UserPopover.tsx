@@ -17,7 +17,7 @@ import { useUserInfo } from "@/hooks/useUserInfo";
 import { isWebMode, login as webLogin, logout as webLogout } from "@/lib/web-auth";
 import type { TranslationKey } from "@/i18n";
 
-export function UserPopover({ collapsed, textVisible }: { collapsed: boolean; textVisible: boolean }) {
+export function UserPopover({ textMounted, textOpacity }: { collapsed?: boolean; textMounted: boolean; textOpacity: number }) {
   const { t } = useTranslation();
   const { userInfo, refresh } = useUserInfo();
   const [copied, setCopied] = useState(false);
@@ -50,14 +50,17 @@ export function UserPopover({ collapsed, textVisible }: { collapsed: boolean; te
     refresh();
   }, [refresh]);
 
+  const isWeb = typeof window !== 'undefined' && isWebMode;
+
   const trigger = (
     <Button
       variant="ghost"
       className={cn(
-        "flex w-full cursor-pointer items-center rounded-md py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground",
-        collapsed ? "justify-center" : "justify-start gap-3 px-3",
+        "flex w-full justify-start cursor-pointer items-center rounded-md py-3 transition-colors text-sm",
+        "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
       )}
       onClick={() => {
+        if (isWeb) return;
         if (userInfo) {
           setOpen((prev) => !prev);
         } else {
@@ -65,19 +68,21 @@ export function UserPopover({ collapsed, textVisible }: { collapsed: boolean; te
         }
       }}
     >
-      {userInfo?.avatar ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={userInfo.avatar}
-          alt={userInfo.display_name || userInfo.username}
-          className="shrink-0 h-5 w-5 rounded-full object-cover"
-        />
-      ) : (
-        <UserIcon size={20} className="shrink-0" />
-      )}
-      {!collapsed && textVisible && (
-        <span className="flex-1 truncate text-left transition-opacity duration-200">
-          {userInfo?.display_name || userInfo?.username || t("auth.login")}
+      <div className="flex w-[20px] shrink-0 justify-center">
+        {userInfo?.avatar ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={userInfo.avatar}
+            alt={userInfo.display_name || userInfo.username}
+            className="h-5 w-5 rounded-full object-cover"
+          />
+        ) : (
+          <UserIcon size={20} />
+        )}
+      </div>
+      {textMounted && (
+        <span className="overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-100 flex-1" style={{ opacity: textOpacity }}>
+          {isWeb ? t("nav.settings") : (userInfo?.display_name || userInfo?.username || t("auth.login"))}
         </span>
       )}
     </Button>

@@ -375,38 +375,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <PanelContext.Provider value={panelContextValue}>
       <SplitContext.Provider value={splitContextValue}>
-      <TooltipProvider delayDuration={300}>
-        <div className="flex h-screen overflow-hidden">
-          <NavRail
-            onToggleChatList={() => setChatListOpen(true)}
-            skipPermissionsActive={skipPermissionsActive}
-          />
-          <ErrorBoundary>
-            <ChatListPanel open={chatListOpen} width={chatListWidth} />
-          </ErrorBoundary>
-          {chatListOpen && (
-            <ResizeHandle side="left" onResize={handleChatListResize} onResizeEnd={handleChatListResizeEnd} />
-          )}
-          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-            <UnifiedTopBar />
-            <div className="flex flex-1 min-h-0 overflow-hidden">
-              <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-                <main className="relative flex-1 overflow-hidden">
-                  {isSplitActive ? (
-                    <SplitChatContainer />
-                  ) : (
-                    <ErrorBoundary>{children}</ErrorBoundary>
-                  )}
-                </main>
+        <TooltipProvider delayDuration={300}>
+          <div className="flex h-screen overflow-hidden">
+            <NavRail
+              onToggleChatList={() => setChatListOpen(!chatListOpen)}
+              skipPermissionsActive={skipPermissionsActive}
+            />
+            <ErrorBoundary>
+              <ChatListPanel open={chatListOpen} width={chatListWidth} />
+            </ErrorBoundary>
+            {chatListOpen && (
+              <ResizeHandle side="left" onResize={handleChatListResize} onResizeEnd={handleChatListResizeEnd} />
+            )}
+            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+              <UnifiedTopBar />
+              <div className="flex flex-1 min-h-0 overflow-hidden">
+                <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+                  <main className="relative flex-1 overflow-hidden">
+                    {isSplitActive ? (
+                      <SplitChatContainer />
+                    ) : (
+                      <ErrorBoundary>{children}</ErrorBoundary>
+                    )}
+                  </main>
+                </div>
+                {isChatDetailRoute && <PanelZone />}
               </div>
-              {isChatDetailRoute && <PanelZone />}
             </div>
           </div>
-        </div>
-        <Toaster />
-        <UpdateNotification />
+          <Toaster />
+          <UpdateNotification />
 
-      </TooltipProvider>
+        </TooltipProvider>
       </SplitContext.Provider>
     </PanelContext.Provider>
   );
