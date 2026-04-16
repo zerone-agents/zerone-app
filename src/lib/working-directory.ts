@@ -1,5 +1,6 @@
 import fs from 'fs';
 import os from 'os';
+import path from 'path';
 
 export type WorkingDirectorySource =
   | 'requested'
@@ -70,4 +71,13 @@ export function resolveWorkingDirectory(
     source: 'process',
     invalidCandidates,
   };
+}
+
+export function resolveAgentWorkspace(baseDir: string, agentId?: string | null): string {
+  const subDir = agentId || 'general';
+  const workspace = path.join(baseDir, subDir);
+  try {
+    fs.mkdirSync(workspace, { recursive: true });
+  } catch { /* best effort */ }
+  return workspace;
 }
