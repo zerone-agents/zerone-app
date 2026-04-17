@@ -30,7 +30,10 @@ export function UserPopover({ textOpacity }: { collapsed?: boolean; textMounted?
 
   const handleLogout = useCallback(async () => {
     setOpen(false);
-    window.electronAPI?.auth?.logout?.().then(() => refresh());
+    window.electronAPI?.auth?.logout?.().then(() => {
+      window.dispatchEvent(new Event('auth-status-changed'));
+      refresh();
+    });
   }, [refresh]);
 
   const handleLogin = useCallback(async () => {
