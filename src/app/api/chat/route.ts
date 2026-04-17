@@ -508,11 +508,11 @@ async function collectStreamResponse(
           .trim();
 
       if (content) {
-        addMessage(
-          sessionId,
-          'assistant',
-          content,
-        );
+        try {
+          addMessage(sessionId, 'assistant', content);
+        } catch (dbError) {
+          console.warn('[collectStreamResponse] Failed to save assistant message (session may have been deleted):', dbError instanceof Error ? dbError.message : dbError);
+        }
       }
     }
   } catch (e) {
@@ -534,7 +534,11 @@ async function collectStreamResponse(
           .join('')
           .trim();
       if (content) {
-        addMessage(sessionId, 'assistant', content);
+        try {
+          addMessage(sessionId, 'assistant', content);
+        } catch {
+          // Session deleted during streaming — nothing to save
+        }
       }
     }
   } finally {

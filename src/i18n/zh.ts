@@ -8,6 +8,7 @@ const zh: Record<TranslationKey, string> = {
   'nav.bridge': '消息渠道',
   'nav.cliTools': 'CLI 工具',
   'nav.tools': '工具',
+  'nav.cron': '定时任务',
   'nav.collapseSidebar': '收起',
   'nav.expandSidebar': '展开',
 
@@ -728,6 +729,34 @@ const zh: Record<TranslationKey, string> = {
   'userPopover.proFeature2': '优先体验最新Yi-One专属办公智能体',
   'userPopover.proFeature3': '覆盖多款精选企业级办公MCP工具',
   'userPopover.upgradeConsult': '升级咨询',
+
+  // ── Cron Tasks ────────────────────────────────────────────────
+  'cron.panelTitle': '定时任务',
+  'cron.createTitle': '新建定时任务',
+  'cron.createTask': '创建任务',
+  'cron.frequency': '执行频率',
+  'cron.recurring': '循环任务',
+  'cron.oneShot': '一次性任务',
+  'cron.cronExpression': 'Cron 表达式',
+  'cron.quickPresets': '常用快捷选择',
+  'cron.prompt': '执行内容',
+  'cron.workingDir': '工作目录',
+  'cron.cancel': '取消',
+  'cron.every5min': '每5分钟',
+  'cron.everyHour': '每小时',
+  'cron.everyDay': '每天',
+  'cron.everyWeek': '每周',
+  'cron.weekdays': '工作日',
+  'cron.invalidCron': '无效的 Cron 表达式',
+  'cron.promptRequired': '请输入执行内容',
+  'cron.emptyTitle': '暂无定时任务',
+  'cron.emptyHint': '点击 + 创建定时任务，或在对话中通过 AI 创建。',
+  'cron.recurringTasks': '循环任务',
+  'cron.oneShotTasks': '一次性任务',
+  'cron.lastFired': '上次触发',
+  'cron.notYetFired': '尚未触发',
+  'cron.backToList': '返回列表',
+  'cron.createPlaceholder': '任务创建表单将在此处显示。',
 };
 
 export default zh;

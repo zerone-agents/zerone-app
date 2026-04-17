@@ -23,6 +23,7 @@ import {
   McpIcon,
   CliIcon,
   BridgeIcon,
+  CronIcon,
 } from "@/components/layout/NavIcons";
 import type { NavIconProps } from "@/components/layout/NavIcons";
 import type { TranslationKey } from "@/i18n";
@@ -31,6 +32,7 @@ const SIDEBAR_KEY = "yione:sidebar-collapsed";
 
 interface NavRailProps {
   onToggleChatList: () => void;
+  onToggleCronPanel?: () => void;
   skipPermissionsActive?: boolean;
 }
 
@@ -55,7 +57,7 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export function NavRail({ onToggleChatList }: NavRailProps) {
+export function NavRail({ onToggleChatList, onToggleCronPanel }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -270,6 +272,33 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
 
         {/* Avatar */}
         <UserPopover collapsed={collapsed} textVisible={textVisible} />
+
+        {/* Cron / Scheduled Tasks */}
+        {onToggleCronPanel && (
+          collapsed ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  className="flex w-full cursor-pointer items-center justify-center rounded-md py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                  onClick={onToggleCronPanel}
+                >
+                  <CronIcon size={20} weight="regular" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="right">{t("nav.cron")}</TooltipContent>
+            </Tooltip>
+          ) : (
+            <Button
+              variant="ghost"
+              className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-3 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
+              onClick={onToggleCronPanel}
+            >
+              <CronIcon size={20} weight="regular" />
+              {textVisible && <span>{t("nav.cron")}</span>}
+            </Button>
+          )
+        )}
 
         {/* Settings */}
         {collapsed ? (

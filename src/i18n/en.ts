@@ -11,6 +11,7 @@ const en = {
   'nav.bridge': 'Channels',
   'nav.cliTools': 'CLI Tools',
   'nav.tools': 'Tools',
+  'nav.cron': 'Scheduled Tasks',
   'nav.collapseSidebar': 'Collapse',
   'nav.expandSidebar': 'Expand',
 
@@ -731,6 +732,34 @@ const en = {
   'userPopover.proFeature2': 'Early access to latest Yi-One exclusive agents',
   'userPopover.proFeature3': 'Access to curated enterprise MCP tools',
   'userPopover.upgradeConsult': 'Upgrade Consultation',
+
+  // ── Cron Tasks ────────────────────────────────────────────────
+  'cron.panelTitle': 'Scheduled Tasks',
+  'cron.createTitle': 'New Scheduled Task',
+  'cron.createTask': 'Create Task',
+  'cron.frequency': 'Frequency',
+  'cron.recurring': 'Recurring',
+  'cron.oneShot': 'One-shot',
+  'cron.cronExpression': 'Cron Expression',
+  'cron.quickPresets': 'Quick Presets',
+  'cron.prompt': 'Prompt',
+  'cron.workingDir': 'Working Directory',
+  'cron.cancel': 'Cancel',
+  'cron.every5min': 'Every 5min',
+  'cron.everyHour': 'Every hour',
+  'cron.everyDay': 'Daily',
+  'cron.everyWeek': 'Weekly',
+  'cron.weekdays': 'Weekdays',
+  'cron.invalidCron': 'Invalid cron expression',
+  'cron.promptRequired': 'Prompt is required',
+  'cron.emptyTitle': 'No scheduled tasks',
+  'cron.emptyHint': 'Click + to create a task, or ask AI to create one in chat.',
+  'cron.recurringTasks': 'Recurring',
+  'cron.oneShotTasks': 'One-shot',
+  'cron.lastFired': 'Last fired',
+  'cron.notYetFired': 'Not yet triggered',
+  'cron.backToList': 'Back to list',
+  'cron.createPlaceholder': 'Task creation form will be available here.',
 } as const;
 
 export type TranslationKey = keyof typeof en;
