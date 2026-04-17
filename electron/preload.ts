@@ -92,5 +92,21 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('updater:status', listener);
       return () => { ipcRenderer.removeListener('updater:status', listener); };
     },
+  },
+  cron: {
+    list: () => ipcRenderer.invoke('cron:list'),
+    create: (params: import('../src/types/index').CreateCronTaskParams) =>
+      ipcRenderer.invoke('cron:create', params),
+    delete: (id: string) => ipcRenderer.invoke('cron:delete', id),
+    onFire: (callback: (task: import('../src/types/index').CronTask) => void) => {
+      const listener = (_event: unknown, task: import('../src/types/index').CronTask) => callback(task);
+      ipcRenderer.on('cron:fire', listener);
+      return () => { ipcRenderer.removeListener('cron:fire', listener); };
+    },
+    onChanged: (callback: () => void) => {
+      const listener = () => callback();
+      ipcRenderer.on('cron:changed', listener);
+      return () => { ipcRenderer.removeListener('cron:changed', listener); };
+    },
   }
 });

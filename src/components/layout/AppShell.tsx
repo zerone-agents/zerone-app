@@ -8,14 +8,19 @@ import { ChatListPanel } from "./ChatListPanel";
 import { ResizeHandle } from "./ResizeHandle";
 import { UnifiedTopBar } from "./UnifiedTopBar";
 import { PanelZone } from "./PanelZone";
+import { CronPanel } from "@/components/cron/CronPanel";
 import { PanelContext, type PreviewViewMode } from "@/hooks/usePanel";
 import { SplitContext, type SplitSession } from "@/hooks/useSplit";
 import { SplitChatContainer } from "./SplitChatContainer";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { getActiveSessionIds, getSnapshot } from "@/lib/stream-session-manager";
+import { getActiveSessionIds, getSnapshot, startStream } from "@/lib/stream-session-manager";
+import { cronToHuman } from "@/lib/cron-human";
 import { useGitStatus } from "@/hooks/useGitStatus";
+import { useCronScheduler } from "@/hooks/useCronScheduler";
+import { showToast } from "@/hooks/useToast";
 import { Toaster } from '@/components/ui/toast';
 import { UpdateNotification } from '@/components/ui/UpdateNotification';
+import type { CronTask } from "@/types";
 
 const SPLIT_SESSIONS_KEY = "yione:split-sessions";
 const SPLIT_ACTIVE_COLUMN_KEY = "yione:split-active-column";
@@ -106,6 +111,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [gitPanelOpen, setGitPanelOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [cronPanelOpen, setCronPanelOpen] = useState(false);
 
   // --- Git summary (derived from polling hook, no setState needed) ---
   const [currentWorktreeLabel, setCurrentWorktreeLabel] = useState("");
@@ -123,6 +129,88 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // --- Multi-session stream tracking (driven by stream-session-manager) ---
   const [activeStreamingSessions, setActiveStreamingSessions] = useState<Set<string>>(EMPTY_SET);
   const [pendingApprovalSessionIds, setPendingApprovalSessionIds] = useState<Set<string>>(EMPTY_SET);
+
+  const handleCronFire = useCallback(async (task: CronTask) => {
+    console.log("[cron] fired task", task.id, task.prompt);
+
+    try {
+      let targetSessionId = sessionId;
+      const model = localStorage.getItem("yione:last-model") || "sonnet";
+      const providerId = localStorage.getItem("yione:last-provider-id") || "";
+
+      const createSession = async (): Promise<string> => {
+        const workingDir = localStorage.getItem("yione:last-working-directory") || "/";
+        const res = await fetch("/api/chat/sessions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: task.prompt.slice(0, 50),
+            mode: "code",
+            working_directory: workingDir,
+            model,
+            provider_id: providerId,
+          }),
+        });
+
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || `Failed to create session (${res.status})`);
+        }
+
+        const data = await res.json();
+        window.dispatchEvent(new CustomEvent("session-created"));
+        return data.session.id;
+      };
+
+      if (!targetSessionId) {
+        targetSessionId = await createSession();
+        router.push(`/chat/${targetSessionId}`);
+      } else {
+        try {
+          const res = await fetch(`/api/chat/sessions/${targetSessionId}`);
+          if (!res.ok) {
+            targetSessionId = await createSession();
+            router.push(`/chat/${targetSessionId}`);
+          }
+        } catch {
+          targetSessionId = await createSession();
+          router.push(`/chat/${targetSessionId}`);
+        }
+      }
+
+      if (streamingSessionId === targetSessionId || activeStreamingSessions.has(targetSessionId)) {
+        console.warn("[cron] skipping fired task because session is busy", {
+          taskId: task.id,
+          sessionId: targetSessionId,
+        });
+        return;
+      }
+
+      startStream({
+        sessionId: targetSessionId,
+        content: task.prompt,
+        mode: "code",
+        model,
+        providerId,
+        autoTrigger: true,
+      });
+
+      const truncatedPrompt = task.prompt.length > 80 ? `${task.prompt.slice(0, 80)}...` : task.prompt;
+      showToast({
+        type: 'info',
+        message: `定时任务已触发: ${cronToHuman(task.cron)} - ${truncatedPrompt}`,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("[cron] failed to execute fired task", error);
+      showToast({
+        type: 'error',
+        message: `定时任务触发失败: ${message}`,
+      });
+    }
+  }, [sessionId, streamingSessionId, activeStreamingSessions, router]);
+
+  useCronScheduler(handleCronFire);
 
   // Listen for global stream events from stream-session-manager
   useEffect(() => {
@@ -377,6 +465,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="flex h-screen overflow-hidden">
           <NavRail
             onToggleChatList={() => setChatListOpen(true)}
+            onToggleCronPanel={() => setCronPanelOpen((prev) => !prev)}
             skipPermissionsActive={skipPermissionsActive}
           />
           <ErrorBoundary>
@@ -403,6 +492,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
         <Toaster />
         <UpdateNotification />
+        <CronPanel open={cronPanelOpen} onOpenChange={setCronPanelOpen} />
 
       </TooltipProvider>
       </SplitContext.Provider>

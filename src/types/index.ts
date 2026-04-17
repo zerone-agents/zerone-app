@@ -899,6 +899,22 @@ export interface GitWorktree {
 }
 
 // ==========================================
+// Cron Task Types
+// ==========================================
+
+export interface CronTask {
+  id: string;
+  cron: string;
+  prompt: string;
+  createdAt: number;
+  lastFiredAt?: number;
+  recurring: boolean;
+  permanent?: boolean;
+}
+
+export type CreateCronTaskParams = Omit<CronTask, 'id' | 'createdAt'>;
+
+// ==========================================
 // WeChat Bridge Types
 // ==========================================
 

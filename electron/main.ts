@@ -7,9 +7,12 @@ import os from 'os';
 import { TerminalManager } from './terminal-manager';
 import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
 import { resolveOAuthCallback } from './auth-window';
-import { closeDb } from '../src/lib/db';
+import { closeDb, getDb } from '../src/lib/db';
 import { t } from './i18n';
 import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
+import { CronScheduler } from './cron/scheduler';
+import { SqliteCronStorage } from './cron/storage-sqlite';
+import { registerCronIpcHandlers } from './ipc/cron-handlers';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.yione.app');
@@ -47,6 +50,7 @@ let closeBehavior: 'quit' | 'minimize-to-tray' = 'quit';
 let forceQuit = false;
 const DEFAULT_SHORTCUT = process.platform === 'darwin' ? 'Control+`' : 'Alt+`';
 let currentShortcut: string | null = null;
+let cronScheduler: CronScheduler | null = null;
 
 const terminalManager = new TerminalManager();
 
@@ -758,6 +762,21 @@ app.whenReady().then(async () => {
   // Verify native module ABI compatibility before starting the server
   checkNativeModuleABI();
 
+  {
+    const cronStorage = new SqliteCronStorage(getDb());
+    cronScheduler = new CronScheduler({
+      storage: cronStorage,
+      onFire: (task) => {
+        if (!mainWindow || mainWindow.isDestroyed()) {
+          throw new Error('No active renderer window to deliver cron:fire');
+        }
+        mainWindow.webContents.send('cron:fire', task);
+      },
+    });
+    registerCronIpcHandlers(cronStorage);
+    cronScheduler.start();
+  }
+
   // Load close behavior from persisted settings
   closeBehavior = getCloseBehavior();
   if (closeBehavior === 'minimize-to-tray') {
@@ -1081,6 +1100,8 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', async () => {
+  cronScheduler?.stop();
+
   const bridgeActive = await isBridgeActive();
 
   if (bridgeActive || closeBehavior === 'minimize-to-tray') {
@@ -1104,6 +1125,7 @@ app.on('activate', async () => {
   if (mainWindow) {
     mainWindow.show();
     mainWindow.focus();
+    cronScheduler?.start();
     return;
   }
 
@@ -1123,6 +1145,7 @@ app.on('activate', async () => {
       } else {
         createWindow(`http://127.0.0.1:${serverPort || 3000}`);
       }
+      cronScheduler?.start();
 
     } catch (err) {
       console.error('Failed to restart server:', err);
@@ -1134,6 +1157,8 @@ app.on('before-quit', async (e) => {
   forceQuit = true;
   globalShortcut.unregisterAll();
   terminalManager.killAll();
+  cronScheduler?.stop();
+  cronScheduler = null;
 
   destroyTray();
   closeDb();
