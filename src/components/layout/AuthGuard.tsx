@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { UserInfo } from '@/types';
 import { SpinnerGap } from '@/components/ui/icon';
 import { AuthRequiredState } from '@/components/chat/AuthRequiredState';
@@ -11,6 +11,11 @@ interface AuthGuardProps {
 }
 
 export function AuthGuard({ children }: AuthGuardProps) {
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  );
   const [checking, setChecking] = useState(true);
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
 
@@ -66,6 +71,14 @@ export function AuthGuard({ children }: AuthGuardProps) {
     window.addEventListener('auth-status-changed', handleAuthChange);
     return () => window.removeEventListener('auth-status-changed', handleAuthChange);
   }, []);
+
+  if (!mounted) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center">
+        <SpinnerGap className="size-8 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
 
   if (isWebMode) {
     return <>{children}</>;

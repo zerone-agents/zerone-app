@@ -355,22 +355,6 @@ function insertChildToolResultBlock(
   updateParentChildren(stream, parentToolUseId, updated);
 }
 
-function closeLastChildStreamingBlock(
-  stream: ActiveStream,
-  parentToolUseId: string,
-): void { // eslint-disable-line @typescript-eslint/no-unused-vars
-  const children = getOrCreateChildren(stream, parentToolUseId);
-  if (children.length === 0) return;
-  const last = children[children.length - 1];
-  if (!last.isStreaming) return;
-  const updated = [...children];
-  updated[updated.length - 1] = {
-    ...last,
-    isStreaming: false,
-    ...(last._startedAt ? { durationMs: Date.now() - last._startedAt } : {}),
-  };
-  updateParentChildren(stream, parentToolUseId, updated);
-}
 
 // ==========================================
 // Public API

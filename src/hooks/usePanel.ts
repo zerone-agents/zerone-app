@@ -14,18 +14,10 @@ export interface PanelContextValue {
   // --- New independent panel states ---
   fileTreeOpen: boolean;
   setFileTreeOpen: (open: boolean) => void;
-  gitPanelOpen: boolean;
-  setGitPanelOpen: (open: boolean) => void;
   previewOpen: boolean;
   setPreviewOpen: (open: boolean) => void;
   terminalOpen: boolean;
   setTerminalOpen: (open: boolean) => void;
-
-  // --- Git summary (for top bar, derived — no setters) ---
-  currentBranch: string;
-  gitDirtyCount: number;
-  currentWorktreeLabel: string;
-  setCurrentWorktreeLabel: (label: string) => void;
 
   // --- Preserved from old API ---
   workingDirectory: string;

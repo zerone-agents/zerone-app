@@ -160,11 +160,6 @@ export function fileTreePanel(page: Page): Locator {
   return page.locator('div[style*="width: 280"]');
 }
 
-/** The Git panel inside PanelZone (360px wide div). */
-export function gitPanel(page: Page): Locator {
-  return page.locator('div[style*="width: 360"]');
-}
-
 /** The Preview panel inside PanelZone (480px wide div). */
 export function previewPanel(page: Page): Locator {
   return page.locator('div[style*="width: 480"]');
@@ -173,11 +168,6 @@ export function previewPanel(page: Page): Locator {
 /** The "File Tree" toggle button in the UnifiedTopBar. */
 export function fileTreeToggleButton(page: Page): Locator {
   return page.locator('button:has(.sr-only:text("File Tree"))');
-}
-
-/** The "Git" toggle button in the UnifiedTopBar. */
-export function gitToggleButton(page: Page): Locator {
-  return page.locator('button:has(.sr-only:text("Git"))');
 }
 
 /** The "Terminal" toggle button in the UnifiedTopBar. */

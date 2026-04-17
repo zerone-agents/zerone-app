@@ -13,7 +13,6 @@ import { SplitContext, type SplitSession } from "@/hooks/useSplit";
 import { SplitChatContainer } from "./SplitChatContainer";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { getActiveSessionIds, getSnapshot } from "@/lib/stream-session-manager";
-import { useGitStatus } from "@/hooks/useGitStatus";
 import { Toaster } from '@/components/ui/toast';
 import { UpdateNotification } from '@/components/ui/UpdateNotification';
 
@@ -65,6 +64,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
 
   const [chatListOpenRaw, setChatListOpenRaw] = useState(false);
+  const [chatListHoverOpen, setChatListHoverOpen] = useState(false);
   // Sync with viewport after hydration to avoid SSR mismatch
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -103,22 +103,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // --- New independent panel states ---
   const [fileTreeOpen, setFileTreeOpen] = useState(false);
-  const [gitPanelOpen, setGitPanelOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
 
-  // --- Git summary (derived from polling hook, no setState needed) ---
-  const [currentWorktreeLabel, setCurrentWorktreeLabel] = useState("");
-
+  // --- Session state ---
   const [workingDirectory, setWorkingDirectory] = useState("");
   const [sessionId, setSessionId] = useState("");
   const [sessionTitle, setSessionTitle] = useState("");
   const [streamingSessionId, setStreamingSessionId] = useState("");
   const [pendingApprovalSessionId, setPendingApprovalSessionId] = useState("");
-
-  const { status: gitStatusFromHook } = useGitStatus(workingDirectory);
-  const currentBranch = gitStatusFromHook?.branch ?? "";
-  const gitDirtyCount = gitStatusFromHook?.changedFiles.filter(f => f.status !== 'untracked').length ?? 0;
 
   // --- Multi-session stream tracking (driven by stream-session-manager) ---
   const [activeStreamingSessions, setActiveStreamingSessions] = useState<Set<string>>(EMPTY_SET);
@@ -342,16 +335,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setChatListOpen,
       fileTreeOpen,
       setFileTreeOpen,
-      gitPanelOpen,
-      setGitPanelOpen,
       previewOpen,
       setPreviewOpen,
       terminalOpen,
       setTerminalOpen,
-      currentBranch,
-      gitDirtyCount,
-      currentWorktreeLabel,
-      setCurrentWorktreeLabel,
       workingDirectory,
       setWorkingDirectory,
       sessionId,
@@ -369,21 +356,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       previewViewMode,
       setPreviewViewMode,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, gitPanelOpen, previewOpen, terminalOpen, currentBranch, gitDirtyCount, currentWorktreeLabel, workingDirectory, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode]
+    [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode]
   );
+
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   return (
     <PanelContext.Provider value={panelContextValue}>
       <SplitContext.Provider value={splitContextValue}>
         <TooltipProvider delayDuration={300}>
           <div className="flex h-screen overflow-hidden">
-            <NavRail
-              onToggleChatList={() => setChatListOpen(!chatListOpen)}
-              skipPermissionsActive={skipPermissionsActive}
-            />
-            <ErrorBoundary>
-              <ChatListPanel open={chatListOpen} width={chatListWidth} />
-            </ErrorBoundary>
+            <div className="relative flex h-full">
+              <NavRail
+                onHoverChatList={() => {
+                  if (!chatListOpen && isChatRoute) setChatListHoverOpen(true);
+                }}
+                onLeaveChatList={() => {
+                  hoverTimerRef.current = setTimeout(() => setChatListHoverOpen(false), 200);
+                }}
+                skipPermissionsActive={skipPermissionsActive}
+              />
+              <ErrorBoundary>
+                <ChatListPanel
+                  open={chatListOpen || chatListHoverOpen}
+                  isFloating={!chatListOpen && chatListHoverOpen}
+                  width={chatListWidth}
+                  onSessionSelected={() => setChatListHoverOpen(false)}
+                  onHoverLeave={() => setChatListHoverOpen(false)}
+                  onHoverEnter={() => {
+                    if (hoverTimerRef.current) {
+                      clearTimeout(hoverTimerRef.current);
+                      hoverTimerRef.current = null;
+                    }
+                  }}
+                />
+              </ErrorBoundary>
+            </div>
             {chatListOpen && (
               <ResizeHandle side="left" onResize={handleChatListResize} onResizeEnd={handleChatListResizeEnd} />
             )}

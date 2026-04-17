@@ -45,7 +45,6 @@ export {
   Funnel,
   GameController,
   Gear,
-  GitBranch,
   Globe,
   GlobeSimple,
   HardDrives,
@@ -88,7 +87,6 @@ export {
   Wrench,
   X,
   XCircle,
-  GitCommit,
   CloudArrowUp,
   ArrowsInLineVertical,
 } from "@phosphor-icons/react";

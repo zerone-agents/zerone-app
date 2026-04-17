@@ -74,15 +74,6 @@ const providerHint = (ctx: ErrorContext) =>
   ctx.providerName ? ` (Provider: ${ctx.providerName})` : '';
 
 const ERROR_PATTERNS: ErrorPattern[] = [
-  // ── Missing Git Bash (Windows) ──
-  {
-    category: 'MISSING_GIT_BASH',
-    patterns: ['git bash', 'bash.exe not found', 'git for windows'],
-    userMessage: () => 'Git Bash is required on Windows but was not found.',
-    actionHint: () => 'Install Git for Windows from https://git-scm.com/downloads and ensure bash.exe is on PATH.',
-    retryable: false,
-  },
-
   // ── No credentials ──
   {
     category: 'NO_CREDENTIALS',

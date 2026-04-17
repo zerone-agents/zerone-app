@@ -34,7 +34,8 @@ const NAV_ICON_WRAP = "flex w-[20px] shrink-0 justify-center";
 const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-200 flex-1";
 
 interface NavRailProps {
-  onToggleChatList: () => void;
+  onHoverChatList?: () => void;
+  onLeaveChatList?: () => void;
   skipPermissionsActive?: boolean;
 }
 
@@ -59,7 +60,7 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export function NavRail({ onToggleChatList }: NavRailProps) {
+export function NavRail({ onHoverChatList, onLeaveChatList }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -151,8 +152,6 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
                   if (!isChatRoute) {
                     router.push("/chat");
                   }
-                  // Always ensure chat list is visible when clicking chat nav
-                  onToggleChatList();
                 } else if (item.href === "/agents") {
                   router.push("/agents");
                 } else if (collapsed) {
@@ -164,6 +163,8 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
                   setToolsExpanded((prev) => !prev);
                 }
               }}
+              onMouseEnter={item.href === "/chat" ? onHoverChatList : undefined}
+              onMouseLeave={item.href === "/chat" ? onLeaveChatList : undefined}
             >
               <div className={NAV_ICON_WRAP}>
                 <item.icon
@@ -203,11 +204,14 @@ export function NavRail({ onToggleChatList }: NavRailProps) {
               {/* Tools sub-items (only when expanded) */}
               {item.href === "/tools" && (
                 <div
-                  className="ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3 overflow-hidden transition-all duration-200"
+                  className={cn(
+                    "ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3 overflow-hidden transition-all duration-200",
+                    collapsed && "pointer-events-none"
+                  )}
                   style={{
                     opacity: textOpacity * (toolsExpanded ? 1 : 0),
-                    maxHeight: toolsExpanded ? 200 : 0,
-                    marginTop: toolsExpanded ? 4 : 0,
+                    maxHeight: toolsExpanded && !collapsed ? 200 : 0,
+                    marginTop: toolsExpanded && !collapsed ? 4 : 0,
                   }}
                 >
                   {toolSubItems.map((sub) => {

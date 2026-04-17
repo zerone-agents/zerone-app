@@ -254,35 +254,11 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Import session dialog ───────────────────────────────────
 
-  // ── Connection status ───────────────────────────────────────
-
-  // ── Install wizard ──────────────────────────────────────────
-  'install.git.macOSTutorial': '我们无法在 Mac 上自动安装 Git。请打开系统的“终端(Terminal)”应用，输入命令 `git` 并回车。系统会弹窗提示安装“命令行开发者工具”，请按提示完成。安装完毕后，请返回此处重新检测。',
+// ── Connection status ───────────────────────────────────────
 
   // ── Node.js installer ───────────────────────────────────────
 
-  // ── Git installer ────────────────────────────────────────────
-  'install.git.detectingPlatform': '检测平台: {platform} {arch}',
-  'install.git.downloading': '正在下载 Git 安装包...',
-  'install.git.downloadComplete': 'Git 下载完成',
-  'install.git.downloadFailed': 'Git 下载失败: {err}',
-  'install.git.runningInstaller': '运行 Git for Windows 安装器...',
-  'install.git.installFailed': '安装失败: {err}',
-  'install.git.unsupportedPlatform': '不支持的平台: {platform}',
-
   // ── Claude installer ─────────────────────────────────────────
-
-  // ── Setup Wizard ─────────────────────────────────────────────
-  'setup.wizard.title': 'Yi-One 依赖检查',
-  'setup.wizard.description': '以下工具是 Yi-One 正常运行所必需的',
-  'setup.wizard.checkFailed': '检测失败',
-  'setup.wizard.installFailed': '安装失败',
-  'setup.wizard.installMissing': '安装缺少的工具',
-  'setup.wizard.installing': '安装中...',
-  'setup.wizard.installed': '已安装',
-  'setup.wizard.notInstalled': '未安装',
-  'setup.wizard.enterMain': '进入主界面',
-
 
   // ── Task list ───────────────────────────────────────────────
   'tasks.loading': '加载任务中...',
@@ -669,41 +645,11 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Top Bar ───────────────────────────────────────────────────
   'topBar.fileTree': '文件树',
-  'topBar.git': 'Git',
   'topBar.commit': '提交全部',
   'topBar.push': '推送',
   'topBar.terminal': '终端',
   'topBar.collapseChatList': '收起',
   'topBar.expandChatList': '展开',
-
-  // ── Git ───────────────────────────────────────────────────────
-  'git.title': 'Git',
-  'git.commitAll': '提交全部',
-  'git.commitAndPush': '提交并推送',
-  'git.commitMessage': '提交信息...',
-  'git.noChanges': '无更改',
-  'git.allCommitted': '所有更改都已提交',
-  'git.dirty': '{count} 项更改',
-  'git.ahead': '领先 {count}',
-  'git.behind': '落后 {count}',
-  'git.branchSelector': '切换分支',
-  'git.worktreeOccupied': '已被工作树占用',
-  'git.dirtyWorkTree': '无法切换 — 工作树有未提交更改',
-  'git.commitDetail': '提交详情',
-  'git.diff': '差异',
-  'git.stats': '统计',
-  'git.noBranch': '无分支',
-  'git.notARepo': '不是 Git 仓库',
-  'git.statusSection': '状态',
-  'git.branchSection': '分支',
-  'git.historySection': '历史',
-  'git.worktreeSection': '工作树',
-  'git.untracked': '{count} 个未跟踪',
-  'git.loading': '加载中...',
-  'git.refresh': '刷新',
-  'git.current': '当前',
-  'git.switchWorktree': '切换到此工作树',
-  'git.pushSuccess': '推送成功',
 
   // ── Terminal ──────────────────────────────────────────────────
   'terminal.title': '终端',
