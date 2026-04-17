@@ -193,6 +193,11 @@ function buildResolution(
     model = availableModels[0].modelId;
   }
 
+  // Validate model against catalog — fall back if requested model is unavailable
+  if (model && availableModels.length > 0 && !availableModels.some(m => m.modelId === model)) {
+    model = availableModels[0].modelId;
+  }
+
   // Find display name from catalog
   if (model && availableModels.length > 0) {
     const catalogEntry = availableModels.find(m => m.modelId === model);

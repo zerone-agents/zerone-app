@@ -1,8 +1,14 @@
-import { describe, it } from 'node:test';
+import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
+import os from 'node:os';
+import fs from 'node:fs';
 import {
   VENDOR_PRESETS,
 } from '../../lib/provider-catalog';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-resolver-test-'));
+process.env.YIONE_DATA_DIR = tmpDir;
 
 // ── Provider Catalog Tests ──────────────────────────────────────
 
@@ -61,7 +67,12 @@ describe('Provider Catalog', () => {
 });
 
 import { resolveProvider } from '../../lib/provider-resolver';
-import { getSetting, setSetting, createProvider, getAllProviders, deleteProvider } from '../../lib/db';
+import { getSetting, setSetting, createProvider, getAllProviders, deleteProvider, closeDb } from '../../lib/db';
+
+after(() => {
+  closeDb();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
 
 describe('Entry Point Consistency', () => {
   it('no provider with no credentials does not silently fallback', () => {
@@ -213,8 +224,8 @@ describe('Global Default Model', () => {
       setSetting('global_default_model', 'opus');
       setSetting('global_default_model_provider', '');
 
-      const resolved = resolveProvider({ model: 'haiku' });
-      assert.equal(resolved.model, 'haiku', 'explicit model should take priority');
+      const resolved = resolveProvider({ model: 'glm-5' });
+      assert.equal(resolved.model, 'glm-5', 'explicit model should take priority');
     } finally {
       teardown();
     }
@@ -226,8 +237,8 @@ describe('Global Default Model', () => {
       setSetting('global_default_model', 'opus');
       setSetting('global_default_model_provider', '');
 
-      const resolved = resolveProvider({ sessionModel: 'sonnet' });
-      assert.equal(resolved.model, 'sonnet', 'session model should take priority');
+      const resolved = resolveProvider({ sessionModel: 'qwen3.6-plus' });
+      assert.equal(resolved.model, 'qwen3.6-plus', 'session model should take priority');
     } finally {
       teardown();
     }
@@ -296,6 +307,25 @@ describe('Global Default Model', () => {
       const resolved = resolveProvider({ providerId: provider.id, sessionModel: 'session-pick' });
       assert.equal(resolved.model, 'session-pick',
         'session model should take priority over global default');
+    } finally {
+      deleteProvider(provider.id);
+      teardown();
+    }
+  });
+
+  it('DB provider falls back when requested model is not in provider catalog', () => {
+    setup();
+    const provider = createProvider({
+      name: '__test_model_catalog_fallback__',
+      protocol: 'anthropic',
+      base_url: 'https://open.bigmodel.cn/api/paas/v4',
+      api_key: 'test-key',
+      preset_key: 'glm-cn',
+    });
+    try {
+      const resolved = resolveProvider({ providerId: provider.id, model: 'default' });
+      assert.ok(resolved.availableModels.length > 0, 'provider should have catalog models');
+      assert.equal(resolved.model, resolved.availableModels[0].modelId);
     } finally {
       deleteProvider(provider.id);
       teardown();

@@ -151,3 +151,27 @@ export function BridgeIcon({ size = 24, weight = "regular", className }: NavIcon
     </svg>
   );
 }
+
+/* ─── Cron — clock with timer ─────────────────────────────── */
+export function CronIcon({ size = 24, weight = "regular", className }: NavIconProps) {
+  const f = weight === "fill";
+  const sw = f ? 2.5 : 1.5;
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className}>
+      <circle
+        cx="12" cy="12" r="9"
+        fill={f ? "currentColor" : "none"}
+        stroke="currentColor"
+        strokeWidth={sw}
+      />
+      <path
+        d="M12 7v5l3 3"
+        fill="none"
+        stroke={f ? "var(--sidebar-background, #fff)" : "currentColor"}
+        strokeWidth={sw}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

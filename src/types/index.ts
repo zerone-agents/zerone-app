@@ -55,6 +55,7 @@ export interface ChatSession {
   sdk_session_id: string; // Claude Agent SDK session ID for resume
   project_name: string;
   status: 'active' | 'archived';
+  hidden?: number;
   mode?: 'code' | 'plan' | 'ask';
   needs_approval?: boolean;
   provider_name: string;
@@ -304,6 +305,7 @@ export interface CreateSessionRequest {
   provider_id?: string;
   permission_profile?: string;
   agent_id?: string;
+  hidden?: boolean;
 }
 
 export interface SendMessageRequest {
@@ -856,6 +858,83 @@ export interface CliToolRuntimeInfo {
   binPath: string | null;
   autoDescription?: { zh: string; en: string } | null;
 }
+
+// ==========================================
+// Git Types
+// ==========================================
+
+export interface GitStatus {
+  isRepo: boolean;
+  repoRoot: string;
+  branch: string;
+  upstream: string;
+  ahead: number;
+  behind: number;
+  dirty: boolean;
+  changedFiles: GitChangedFile[];
+}
+
+export interface GitChangedFile {
+  path: string;
+  status: 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'untracked';
+  staged: boolean;
+}
+
+export interface GitBranch {
+  name: string;
+  isRemote: boolean;
+  upstream: string;
+  worktreePath: string;
+}
+
+export interface GitLogEntry {
+  sha: string;
+  authorName: string;
+  authorEmail: string;
+  timestamp: string;
+  message: string;
+}
+
+export interface GitCommitDetail extends GitLogEntry {
+  stats: string;
+  diff: string;
+}
+
+export interface GitWorktree {
+  path: string;
+  head: string;
+  branch: string;
+  bare: boolean;
+  dirty: boolean;
+}
+
+// ==========================================
+// Cron Task Types
+// ==========================================
+
+export interface CronTask {
+  id: string;
+  cron: string;
+  prompt: string;
+  createdAt: number;
+  lastFiredAt?: number;
+  recurring: boolean;
+  permanent?: boolean;
+}
+
+export interface CronExecution {
+  id: string;
+  cron_task_id: string;
+  session_id: string | null;
+  prompt: string;
+  status: 'running' | 'completed' | 'failed' | 'stopped';
+  output: string;
+  error: string | null;
+  started_at: string;
+  completed_at: string | null;
+}
+
+export type CreateCronTaskParams = Omit<CronTask, 'id' | 'createdAt'>;
 
 // ==========================================
 // WeChat Bridge Types

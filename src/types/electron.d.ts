@@ -68,6 +68,16 @@ interface ElectronShortcutAPI {
   onFocusInput: (callback: () => void) => () => void;
 }
 
+interface ElectronCronAPI {
+  list: () => Promise<import('./index').CronTask[]>;
+  create: (params: import('./index').CreateCronTaskParams) => Promise<string>;
+  delete: (id: string) => Promise<void>;
+  getExecutions: (cronTaskId: string, limit?: number, offset?: number) => Promise<import('./index').CronExecution[]>;
+  getExecution: (executionId: string) => Promise<import('./index').CronExecution | undefined>;
+  onFire: (callback: (task: import('./index').CronTask) => void) => () => void;
+  onChanged: (callback: () => void) => () => void;
+}
+
 interface ElectronAPI {
   versions: {
     electron: string;
@@ -101,11 +111,16 @@ interface ElectronAPI {
   theme?: ElectronThemeAPI;
   window?: ElectronWindowAPI;
   shortcut?: ElectronShortcutAPI;
+  cron?: ElectronCronAPI;
 }
 
 declare global {
+  interface GlobalThis {
+    window: Window & typeof globalThis;
+  }
+
   interface Window {
-    electronAPI?: ElectronAPI;
+    readonly electronAPI?: ElectronAPI;
   }
 }
 

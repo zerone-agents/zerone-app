@@ -74,13 +74,16 @@ module.exports = async function afterPack(context) {
   const sourceStats = fs.statSync(rebuiltSource);
   console.log(`[afterPack] Rebuilt .node file: ${rebuiltSource} (${sourceStats.size} bytes, mtime: ${sourceStats.mtime.toISOString()})`);
 
-  // Step 3: Find and replace all better_sqlite3.node in standalone resources
+  // Step 3: Find and replace all better_sqlite3.node in standalone resources AND app.asar.unpacked
   // macOS: <appOutDir>/Yi-One.app/Contents/Resources/standalone/...
+  //         <appOutDir>/Yi-One.app/Contents/Resources/app.asar.unpacked/dist-electron/...
   // Windows/Linux: <appOutDir>/resources/standalone/...
+  const resourcesBase = platform === 'mac'
+    ? path.join(appOutDir, 'Yi-One.app', 'Contents', 'Resources')
+    : path.join(appOutDir, 'resources');
   const searchRoots = [
-    path.join(appOutDir, 'Yi-One.app', 'Contents', 'Resources', 'standalone'),
-    path.join(appOutDir, 'Contents', 'Resources', 'standalone'),
-    path.join(appOutDir, 'resources', 'standalone'),
+    path.join(resourcesBase, 'standalone'),
+    path.join(resourcesBase, 'app.asar.unpacked', 'dist-electron'),
   ];
 
   let replaced = 0;
