@@ -4,7 +4,6 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { UserInfo } from '@/types';
 import { SpinnerGap } from '@/components/ui/icon';
 import { AuthRequiredState } from '@/components/chat/AuthRequiredState';
-import { isWebMode } from '@/lib/web-auth';
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -37,16 +36,6 @@ export function AuthGuard({ children }: AuthGuardProps) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    if (isWebMode) return;
-
-    const url = new URL(window.location.href);
-    const encodedTokens = url.searchParams.get('auth_tokens');
-
-    if (encodedTokens) {
-      localStorage.setItem('web_auth_tokens', encodedTokens);
-      url.searchParams.delete('auth_tokens');
-      window.history.replaceState({}, '', url.toString());
-    }
 
     let unsubscribe: (() => void) | undefined;
 
@@ -63,7 +52,6 @@ export function AuthGuard({ children }: AuthGuardProps) {
   }, []);
 
   useEffect(() => {
-    if (isWebMode) return;
     const handleAuthChange = () => {
       setChecking(true);
       checkAuth();
@@ -80,7 +68,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
     );
   }
 
-  if (isWebMode) {
+  if (!window.electronAPI?.auth) {
     return <>{children}</>;
   }
 

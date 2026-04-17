@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { UserCircle, SpinnerGap } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
-import { isWebMode, login as webLogin } from '@/lib/web-auth';
 
 interface AuthRequiredStateProps {
   onLoginSuccess: () => void;
@@ -16,18 +15,11 @@ export function AuthRequiredState({ onLoginSuccess }: AuthRequiredStateProps) {
   const [error, setError] = useState<string | null>(null);
 
   const handleLogin = async () => {
-    if (isWebMode) {
-      setLoggingIn(true);
-      setError(null);
-      await webLogin();
-      return;
-    }
-    
     if (!window.electronAPI?.auth?.login) {
       setError(t('auth.connectionFailed'));
       return;
     }
-    
+
     setLoggingIn(true);
     setError(null);
     try {
