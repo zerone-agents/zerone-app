@@ -7,9 +7,10 @@ import type { CronTask } from '@/types';
 interface CronTaskListProps {
   tasks: CronTask[];
   onDelete: (id: string) => void;
+  onViewHistory: (id: string) => void;
 }
 
-export function CronTaskList({ tasks, onDelete }: CronTaskListProps) {
+export function CronTaskList({ tasks, onDelete, onViewHistory }: CronTaskListProps) {
   const { t } = useTranslation();
 
   const recurringTasks = tasks.filter((task) => task.recurring);
@@ -25,7 +26,7 @@ export function CronTaskList({ tasks, onDelete }: CronTaskListProps) {
           </h3>
           <div className="flex flex-col gap-2">
             {recurringTasks.map((task) => (
-              <CronTaskCard key={task.id} task={task} onDelete={onDelete} />
+              <CronTaskCard key={task.id} task={task} onDelete={onDelete} onViewHistory={onViewHistory} />
             ))}
           </div>
         </section>
@@ -39,7 +40,7 @@ export function CronTaskList({ tasks, onDelete }: CronTaskListProps) {
           </h3>
           <div className="flex flex-col gap-2">
             {oneShotTasks.map((task) => (
-              <CronTaskCard key={task.id} task={task} onDelete={onDelete} />
+              <CronTaskCard key={task.id} task={task} onDelete={onDelete} onViewHistory={onViewHistory} />
             ))}
           </div>
         </section>

@@ -108,5 +108,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.on('cron:changed', listener);
       return () => { ipcRenderer.removeListener('cron:changed', listener); };
     },
+    getExecutions: (cronTaskId: string, limit?: number, offset?: number) =>
+      ipcRenderer.invoke('cron:getExecutions', cronTaskId, limit, offset),
+    getExecution: (executionId: string) =>
+      ipcRenderer.invoke('cron:getExecution', executionId),
   }
 });

@@ -55,6 +55,7 @@ export interface ChatSession {
   sdk_session_id: string; // Claude Agent SDK session ID for resume
   project_name: string;
   status: 'active' | 'archived';
+  hidden?: number;
   mode?: 'code' | 'plan' | 'ask';
   needs_approval?: boolean;
   provider_name: string;
@@ -302,6 +303,7 @@ export interface CreateSessionRequest {
   mode?: string;
   provider_id?: string;
   permission_profile?: string;
+  hidden?: boolean;
 }
 
 export interface SendMessageRequest {
@@ -910,6 +912,18 @@ export interface CronTask {
   lastFiredAt?: number;
   recurring: boolean;
   permanent?: boolean;
+}
+
+export interface CronExecution {
+  id: string;
+  cron_task_id: string;
+  session_id: string | null;
+  prompt: string;
+  status: 'running' | 'completed' | 'failed' | 'stopped';
+  output: string;
+  error: string | null;
+  started_at: string;
+  completed_at: string | null;
 }
 
 export type CreateCronTaskParams = Omit<CronTask, 'id' | 'createdAt'>;

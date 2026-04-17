@@ -760,6 +760,13 @@ const en = {
   'cron.notYetFired': 'Not yet triggered',
   'cron.backToList': 'Back to list',
   'cron.createPlaceholder': 'Task creation form will be available here.',
+  'cron.historyTitle': 'Execution History',
+  'cron.noExecutions': 'No executions yet',
+  'cron.executionRunning': 'Running',
+  'cron.executionCompleted': 'Completed',
+  'cron.executionFailed': 'Failed',
+  'cron.executionOutput': 'Output',
+  'cron.backToTask': 'Back to task',
 } as const;
 
 export type TranslationKey = keyof typeof en;

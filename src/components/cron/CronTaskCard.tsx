@@ -10,6 +10,7 @@ import type { CronTask } from '@/types';
 interface CronTaskCardProps {
   task: CronTask;
   onDelete: (id: string) => void;
+  onViewHistory: (id: string) => void;
 }
 
 function formatRelativeTime(timestamp: number): string {
@@ -25,7 +26,7 @@ function formatRelativeTime(timestamp: number): string {
   return `${days}d ago`;
 }
 
-export function CronTaskCard({ task, onDelete }: CronTaskCardProps) {
+export function CronTaskCard({ task, onDelete, onViewHistory }: CronTaskCardProps) {
   const { t } = useTranslation();
 
   const scheduleLabel = cronToHuman(task.cron);
@@ -35,11 +36,12 @@ export function CronTaskCard({ task, onDelete }: CronTaskCardProps) {
   return (
     <div
       className={cn(
-        'group relative flex flex-col gap-2 rounded-lg border px-3 py-2.5 transition-colors',
+        'group relative flex flex-col gap-2 rounded-lg border px-3 py-2.5 transition-colors cursor-pointer',
         task.recurring
           ? 'border-[var(--status-info-border)] bg-[var(--status-info-subtle)]'
           : 'border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)]',
       )}
+      onClick={() => onViewHistory(task.id)}
     >
       {/* Schedule line */}
       <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
@@ -68,7 +70,7 @@ export function CronTaskCard({ task, onDelete }: CronTaskCardProps) {
           variant="ghost"
           size="icon-xs"
           className="opacity-0 transition-opacity group-hover:opacity-100"
-          onClick={() => onDelete(task.id)}
+          onClick={(e) => { e.stopPropagation(); onDelete(task.id); }}
         >
           <Trash size={13} className="text-[var(--status-error-text)]" />
         </Button>

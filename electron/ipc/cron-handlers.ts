@@ -1,6 +1,7 @@
 import { BrowserWindow, ipcMain } from 'electron';
 import type { CronStorage } from '../../../open-agent-sdk-typescript/src/cron/storage';
 import type { CronTask } from '../../../open-agent-sdk-typescript/src/cron/types';
+import { getCronExecutions, getCronExecution } from '../../src/lib/db';
 
 type CreateCronTaskParams = Omit<CronTask, 'id' | 'createdAt'>;
 
@@ -28,5 +29,13 @@ export function registerCronIpcHandlers(storage: CronStorage): void {
     const tasks = await storage.load();
     console.log('[cron] IPC cron:list —', tasks.length, 'task(s)');
     return tasks;
+  });
+
+  ipcMain.handle('cron:getExecutions', async (_event, cronTaskId: string, limit?: number, offset?: number) => {
+    return getCronExecutions(cronTaskId, limit, offset);
+  });
+
+  ipcMain.handle('cron:getExecution', async (_event, executionId: string) => {
+    return getCronExecution(executionId);
   });
 }

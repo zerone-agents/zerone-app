@@ -757,6 +757,13 @@ const zh: Record<TranslationKey, string> = {
   'cron.notYetFired': '尚未触发',
   'cron.backToList': '返回列表',
   'cron.createPlaceholder': '任务创建表单将在此处显示。',
+  'cron.historyTitle': '执行历史',
+  'cron.noExecutions': '暂无执行记录',
+  'cron.executionRunning': '运行中',
+  'cron.executionCompleted': '已完成',
+  'cron.executionFailed': '失败',
+  'cron.executionOutput': '输出',
+  'cron.backToTask': '返回任务',
 };
 
 export default zh;

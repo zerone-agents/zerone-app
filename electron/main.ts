@@ -1111,9 +1111,7 @@ app.on('window-all-closed', async () => {
 
   destroyTray();
   await killServer();
-  if (process.platform !== 'darwin') {
-    app.quit();
-  }
+  app.quit();
 });
 
 app.on('activate', async () => {
@@ -1161,14 +1159,17 @@ app.on('before-quit', async (e) => {
   cronScheduler = null;
 
   destroyTray();
-  closeDb();
 
   if (serverProcess && !isQuitting) {
     isQuitting = true;
     e.preventDefault();
-    // Stop bridge gracefully before killing the server
-    await stopBridge();
-    await killServer();
+    try {
+      await stopBridge();
+      await killServer();
+    } catch { /* ensure quit proceeds */ }
+    closeDb();
     app.quit();
+  } else {
+    closeDb();
   }
 });

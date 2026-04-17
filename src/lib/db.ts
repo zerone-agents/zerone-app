@@ -3,7 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
-import type { ChatSession, Message, SettingsMap, TaskItem, TaskStatus, ApiProvider, CreateProviderRequest, UpdateProviderRequest, MediaJob, MediaJobStatus, MediaJobItem, MediaJobItemStatus, MediaContextEvent, BatchConfig } from '@/types';
+import type { ChatSession, Message, SettingsMap, TaskItem, TaskStatus, ApiProvider, CreateProviderRequest, UpdateProviderRequest, MediaJob, MediaJobStatus, MediaJobItem, MediaJobItemStatus, MediaContextEvent, BatchConfig, CronExecution } from '@/types';
 
 /**
  * Slugify a string for use in IDs.
@@ -326,6 +326,21 @@ function initDb(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_perm_links_request ON channel_permission_links(permission_request_id);
 
+    -- Cron execution history
+    CREATE TABLE IF NOT EXISTS cron_executions (
+      id TEXT PRIMARY KEY,
+      cron_task_id TEXT NOT NULL,
+      session_id TEXT,
+      prompt TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running','completed','failed','stopped')),
+      output TEXT NOT NULL DEFAULT '',
+      error TEXT,
+      started_at TEXT NOT NULL DEFAULT (datetime('now')),
+      completed_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_cron_exec_task ON cron_executions(cron_task_id);
+    CREATE INDEX IF NOT EXISTS idx_cron_exec_started ON cron_executions(started_at DESC);
+
     -- Users table (local cache for authenticated users)
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -464,6 +479,9 @@ function migrateDb(db: Database.Database): void {
   }
   if (!colNames.includes('permission_profile')) {
     db.exec("ALTER TABLE chat_sessions ADD COLUMN permission_profile TEXT NOT NULL DEFAULT 'default'");
+  }
+  if (!colNames.includes('hidden')) {
+    db.exec("ALTER TABLE chat_sessions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
   }
   db.exec("CREATE INDEX IF NOT EXISTS idx_sessions_runtime_status ON chat_sessions(runtime_status)");
 
@@ -956,7 +974,7 @@ function migrateDb(db: Database.Database): void {
 
 export function getAllSessions(): ChatSession[] {
   const db = getDb();
-  return db.prepare('SELECT * FROM chat_sessions ORDER BY updated_at DESC').all() as ChatSession[];
+  return db.prepare('SELECT * FROM chat_sessions WHERE hidden = 0 ORDER BY updated_at DESC').all() as ChatSession[];
 }
 
 /**
@@ -982,6 +1000,7 @@ export function createSession(
   mode?: string,
   providerId?: string,
   permissionProfile?: string,
+  hidden?: boolean,
 ): ChatSession {
   const db = getDb();
   const id = crypto.randomBytes(16).toString('hex');
@@ -990,8 +1009,8 @@ export function createSession(
   const projectName = path.basename(wd);
 
   db.prepare(
-    'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(id, title || 'New Chat', now, now, model || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', wd, providerId || '', permissionProfile || 'default');
+    'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile, hidden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, title || 'New Chat', now, now, model || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', wd, providerId || '', permissionProfile || 'default', hidden ? 1 : 0);
 
   return getSession(id)!;
 }
@@ -2540,6 +2559,73 @@ function registerShutdownHandlers(): void {
       process.exit(0);
     });
   }
+}
+
+// ==========================================
+// Cron Execution Operations
+// ==========================================
+
+export function createCronExecution(cronTaskId: string, sessionId: string | null, prompt: string): string {
+  const db = getDb();
+  const id = crypto.randomBytes(16).toString('hex');
+  db.prepare(
+    'INSERT INTO cron_executions (id, cron_task_id, session_id, prompt, status) VALUES (?, ?, ?, ?, ?)'
+  ).run(id, cronTaskId, sessionId, prompt, 'running');
+  return id;
+}
+
+export function updateCronExecution(id: string, updates: {
+  status?: string;
+  output?: string;
+  error?: string | null;
+}): void {
+  const db = getDb();
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  const setClauses: string[] = [];
+  const values: (string | null)[] = [];
+
+  if (updates.status !== undefined) {
+    setClauses.push('status = ?');
+    values.push(updates.status);
+  }
+  if (updates.output !== undefined) {
+    setClauses.push('output = ?');
+    values.push(updates.output);
+  }
+  if (updates.error !== undefined) {
+    setClauses.push('error = ?');
+    values.push(updates.error);
+  }
+  if (updates.status && updates.status !== 'running') {
+    setClauses.push('completed_at = ?');
+    values.push(now);
+  }
+
+  if (setClauses.length === 0) return;
+  values.push(id);
+  db.prepare(`UPDATE cron_executions SET ${setClauses.join(', ')} WHERE id = ?`).run(...values);
+}
+
+export function getCronExecutions(cronTaskId: string, limit = 20, offset = 0): CronExecution[] {
+  const db = getDb();
+  return db.prepare(
+    'SELECT * FROM cron_executions WHERE cron_task_id = ? ORDER BY started_at DESC LIMIT ? OFFSET ?'
+  ).all(cronTaskId, limit, offset) as CronExecution[];
+}
+
+export function getCronExecution(id: string): CronExecution | undefined {
+  const db = getDb();
+  return db.prepare('SELECT * FROM cron_executions WHERE id = ?').get(id) as CronExecution | undefined;
+}
+
+export function deleteCronExecutionsForTask(cronTaskId: string): void {
+  const db = getDb();
+  db.prepare('DELETE FROM cron_executions WHERE cron_task_id = ?').run(cronTaskId);
+}
+
+export function deleteCronExecution(id: string): void {
+  const db = getDb();
+  db.prepare('DELETE FROM cron_executions WHERE id = ?').run(id);
 }
 
 // ==========================================

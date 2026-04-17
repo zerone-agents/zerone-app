@@ -14,7 +14,10 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { CronTaskList } from './CronTaskList';
 import { CronEmptyState } from './CronEmptyState';
 import { CronTaskCreate } from './CronTaskCreate';
-import type { CreateCronTaskParams } from '@/types';
+import { CronTaskHistory } from './CronTaskHistory';
+import type { CreateCronTaskParams, CronTask } from '@/types';
+
+type CronView = 'list' | 'create' | 'history';
 
 interface CronPanelProps {
   open: boolean;
@@ -24,23 +27,37 @@ interface CronPanelProps {
 export function CronPanel({ open, onOpenChange }: CronPanelProps) {
   const { t } = useTranslation();
   const { tasks, loading, load, remove, create } = useCronTasks(open);
-  const [showCreate, setShowCreate] = useState(false);
+  const [view, setView] = useState<CronView>('list');
+  const [selectedTask, setSelectedTask] = useState<CronTask | null>(null);
 
   const handleDelete = async (id: string) => {
     await remove(id);
   };
 
   const handleCreateClick = () => {
-    setShowCreate(true);
+    setView('create');
   };
 
   const handleCreateBack = () => {
-    setShowCreate(false);
+    setView('list');
   };
 
   const handleCreateSubmit = async (params: CreateCronTaskParams) => {
     await create(params);
-    setShowCreate(false);
+    setView('list');
+  };
+
+  const handleViewHistory = (taskId: string) => {
+    const task = tasks.find(t => t.id === taskId);
+    if (task) {
+      setSelectedTask(task);
+      setView('history');
+    }
+  };
+
+  const handleHistoryBack = () => {
+    setSelectedTask(null);
+    setView('list');
   };
 
   return (
@@ -48,10 +65,12 @@ export function CronPanel({ open, onOpenChange }: CronPanelProps) {
       <SheetContent side="right" showCloseButton={false} className="w-[360px] sm:max-w-[360px] p-0">
         <SheetHeader className="flex flex-row items-center justify-between border-b px-4 py-3">
           <SheetTitle className="text-sm">
-            {showCreate ? t('cron.createTitle') : t('cron.panelTitle')}
+            {view === 'create' ? t('cron.createTitle')
+              : view === 'history' ? t('cron.historyTitle')
+              : t('cron.panelTitle')}
           </SheetTitle>
           <div className="flex items-center gap-1">
-            {!showCreate && (
+            {view === 'list' && (
               <>
                 <Button
                   variant="ghost"
@@ -84,7 +103,7 @@ export function CronPanel({ open, onOpenChange }: CronPanelProps) {
             <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
               {t('common.loading')}
             </div>
-          ) : showCreate ? (
+          ) : view === 'create' ? (
             <div className="flex flex-col gap-3 px-4 py-3">
               <Button
                 variant="ghost"
@@ -99,10 +118,12 @@ export function CronPanel({ open, onOpenChange }: CronPanelProps) {
                 onCancel={handleCreateBack}
               />
             </div>
+          ) : view === 'history' && selectedTask ? (
+            <CronTaskHistory task={selectedTask} onBack={handleHistoryBack} />
           ) : tasks.length === 0 ? (
             <CronEmptyState onCreateClick={handleCreateClick} />
           ) : (
-            <CronTaskList tasks={tasks} onDelete={handleDelete} />
+            <CronTaskList tasks={tasks} onDelete={handleDelete} onViewHistory={handleViewHistory} />
           )}
         </div>
       </SheetContent>
