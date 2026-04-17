@@ -2,29 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
-import {
-  MagnifyingGlass,
-  Plus,
-  FolderOpen,
-} from "@/components/ui/icon";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { usePanel } from "@/hooks/usePanel";
 import { useSplit } from "@/hooks/useSplit";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -33,6 +11,8 @@ import { showToast } from '@/hooks/useToast';
 import { SessionListItem, SplitGroupSection } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
+import { DeleteSessionDialog } from "./DeleteSessionDialog";
+import { ChatListHeader } from "./ChatListHeader";
 import {
   formatRelativeTime,
   groupSessionsByProject,
@@ -40,62 +20,9 @@ import {
   saveCollapsedProjects,
   COLLAPSED_INITIALIZED_KEY,
 } from "./chat-list-utils";
+import { resolveDefaultModel } from "./resolve-default-model";
 import { cn } from "@/lib/utils";
 import type { ChatSession } from "@/types";
-
-async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
-  const fallback = {
-    model: localStorage.getItem('yione:last-model') || '',
-    provider_id: localStorage.getItem('yione:last-provider-id') || '',
-  };
-
-  try {
-    const [modelsRes, globalRes] = await Promise.all([
-      fetch('/api/providers/models'),
-      fetch('/api/providers/options?providerId=__global__'),
-    ]);
-
-    const modelsData = modelsRes.ok ? await modelsRes.json() : null;
-    const globalData = globalRes.ok ? await globalRes.json() : null;
-
-    if (!modelsData?.groups || modelsData.groups.length === 0) return fallback;
-
-    const groups = modelsData.groups as Array<{ provider_id: string; models: Array<{ value: string }> }>;
-    const globalDefaultModel = globalData?.options?.default_model || '';
-    const globalDefaultProvider = globalData?.options?.default_model_provider || '';
-
-    if (globalDefaultModel && globalDefaultProvider) {
-      const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
-      if (targetGroup?.models.some(m => m.value === globalDefaultModel)) {
-        return { model: globalDefaultModel, provider_id: globalDefaultProvider };
-      }
-    }
-
-    if (globalDefaultProvider && !globalDefaultModel) {
-      const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
-      if (targetGroup?.models?.length) {
-        return { model: targetGroup.models[0].value, provider_id: globalDefaultProvider };
-      }
-    }
-
-    const savedProvider = localStorage.getItem('yione:last-provider-id') || '';
-    const savedModel = localStorage.getItem('yione:last-model') || '';
-    const validProvider = groups.find(g => g.provider_id === savedProvider);
-    const resolvedGroup = validProvider || groups[0];
-    const resolvedPid = resolvedGroup?.provider_id || '';
-
-    let model = savedModel;
-    if (resolvedGroup?.models?.length > 0) {
-      if (!savedModel || !resolvedGroup.models.some(m => m.value === savedModel)) {
-        model = resolvedGroup.models[0].value;
-      }
-    }
-
-    return { model, provider_id: resolvedPid };
-  } catch {
-    return fallback;
-  }
-}
 
 interface ChatListPanelProps {
   open: boolean;
@@ -410,49 +337,14 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected }: Ch
           <div className="flex h-12 shrink-0 items-center justify-between px-3 mt-5">
           </div>
 
-          {/* New Chat + New Project */}
-          <div className="flex items-center gap-2 px-3 pb-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex-1 justify-center gap-1.5 h-8 text-xs"
-              disabled={creatingChat}
-              onClick={handleNewChat}
-            >
-              <Plus size={14} />
-              {t('chatList.newConversation')}
-            </Button>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  className="h-8 w-8 shrink-0"
-                  onClick={() => openFolderPicker()}
-                >
-                  <FolderOpen size={14} />
-                  <span className="sr-only">{t('chatList.addProjectFolder')}</span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">{t('chatList.addProjectFolder')}</TooltipContent>
-            </Tooltip>
-          </div>
-
-          {/* Search */}
-          <div className="px-3 pb-2">
-            <div className="relative">
-              <MagnifyingGlass
-                size={12}
-                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                placeholder={t('chatList.searchSessions')}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-8 pl-7 text-xs"
-              />
-            </div>
-          </div>
+          <ChatListHeader
+            creatingChat={creatingChat}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            onNewChat={handleNewChat}
+            onOpenFolder={() => openFolderPicker()}
+            t={t}
+          />
 
           {/* Session list grouped by project */}
           <ScrollArea className="flex-1 min-h-0 px-3">
@@ -555,26 +447,13 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected }: Ch
             onSelect={handleFolderSelect}
           />
 
-          <AlertDialog open={!!deleteConfirmSessionId} onOpenChange={(open) => !open && setDeleteConfirmSessionId(null)}>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>{t('common.deleteConfirmTitle')}</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {t('common.deleteConfirmDesc')}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel disabled={!!deletingSession}>{t('common.cancel')}</AlertDialogCancel>
-                <AlertDialogAction
-                  className="bg-destructive text-white hover:bg-destructive/90"
-                  onClick={confirmDeleteSession}
-                  disabled={!!deletingSession}
-                >
-                  {t('common.delete')}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+          <DeleteSessionDialog
+            open={!!deleteConfirmSessionId}
+            deleting={!!deletingSession}
+            t={t}
+            onCancel={() => setDeleteConfirmSessionId(null)}
+            onConfirm={confirmDeleteSession}
+          />
         </div>
     </aside>
   );
