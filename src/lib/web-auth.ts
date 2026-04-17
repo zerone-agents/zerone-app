@@ -1,7 +1,7 @@
 import type { UserInfo } from '@/types';
 
 const STORAGE_KEY = 'web_auth_tokens';
-const BACKEND_URL = process.env.NEXT_PUBLIC_AUTH_BACKEND_URL || 'https://oauth.yioneai.cn:8443';
+const BACKEND_URL = process.env.NEXT_PUBLIC_AUTH_BACKEND_URL || 'https://oauth.yioneai.cn';
 
 interface WebAuthTokens {
   access_token: string;
@@ -44,11 +44,11 @@ export const isWebMode = typeof window !== 'undefined' && !window.electronAPI?.a
 
 export async function login(): Promise<UserInfo | null> {
   if (typeof window === 'undefined') return null;
-  
+
   try {
     const response = await fetch('/api/auth/login');
     const data = await response.json();
-    
+
     if (data.loginUrl) {
       window.location.href = data.loginUrl;
     }
@@ -60,7 +60,7 @@ export async function login(): Promise<UserInfo | null> {
 
 export async function logout(): Promise<void> {
   const tokens = getTokens();
-  
+
   if (tokens?.refresh_token) {
     try {
       await fetch(`${BACKEND_URL}/auth/logout`, {
@@ -75,20 +75,20 @@ export async function logout(): Promise<void> {
       // ignore
     }
   }
-  
+
   clearTokens();
 }
 
 export async function getUserInfo(): Promise<UserInfo | null> {
   const tokens = getTokens();
-  
+
   if (!tokens) return null;
-  
+
   if (Date.now() >= tokens.expires_at) {
     clearTokens();
     return null;
   }
-  
+
   return tokens.user_info;
 }
 
@@ -108,5 +108,5 @@ export async function fetchAvatar(url: string): Promise<string | null> {
 
 export function onInitialized(callback: (success: boolean) => void): () => void {
   callback(true);
-  return () => {};
+  return () => { };
 }

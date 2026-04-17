@@ -21,11 +21,23 @@ export function PanelZone() {
     }
   }, [anyOpen]);
 
+  const [animPreviewFile, setAnimPreviewFile] = useState<string | null>(null);
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    if (previewFile) {
+      setAnimPreviewFile(previewFile);
+    } else {
+      const timer = setTimeout(() => setAnimPreviewFile(null), 200);
+      return () => clearTimeout(timer);
+    }
+  }, [previewFile]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+
   if (!containerVisible) return null;
 
   return (
     <div className="flex h-full shrink-0 border-l border-border/40 overflow-hidden">
-      {previewOpen && previewFile && <PreviewPanel />}
+      {animPreviewFile && <PreviewPanel open={previewOpen && !!previewFile} />}
       <FileTreePanel open={fileTreeOpen} />
     </div>
   );

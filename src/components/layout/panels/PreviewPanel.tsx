@@ -43,7 +43,7 @@ const PREVIEW_MIN_WIDTH = 320;
 const PREVIEW_MAX_WIDTH = 800;
 const PREVIEW_DEFAULT_WIDTH = 480;
 
-export function PreviewPanel() {
+export function PreviewPanel({ open }: { open: boolean }) {
   const { resolvedTheme } = useTheme();
   const { workingDirectory, previewFile, setPreviewFile, previewViewMode, setPreviewViewMode, setPreviewOpen } = usePanel();
   const isDark = resolvedTheme === "dark";
@@ -52,6 +52,23 @@ export function PreviewPanel() {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [width, setWidth] = useState(PREVIEW_DEFAULT_WIDTH);
+
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (open) {
+      const timer = requestAnimationFrame(() => setExpanded(true));
+      return () => cancelAnimationFrame(timer);
+    } else {
+      const timer = setTimeout(() => setExpanded(false), 0);
+      return () => clearTimeout(timer);
+    }
+  }, [open]);
+
+  const [contentOpacity, setContentOpacity] = useState(open ? 1 : 0);
+  useEffect(() => {
+    const timer = setTimeout(() => setContentOpacity(open ? 1 : 0), 0);
+    return () => clearTimeout(timer);
+  }, [open]);
 
   const handleResize = useCallback((delta: number) => {
     // Left-side handle: dragging left (negative delta) = wider
@@ -132,9 +149,15 @@ export function PreviewPanel() {
   const canRender = isRenderable(filePath);
 
   return (
-    <div className="flex h-full shrink-0 overflow-hidden">
-      <ResizeHandle side="left" onResize={handleResize} />
-      <div className="flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background" style={{ width }}>
+    <div
+      className="flex h-full shrink-0 overflow-hidden transition-[width] duration-200"
+      style={{ width: expanded ? width : 0 }}
+    >
+      {open && <ResizeHandle side="left" onResize={handleResize} />}
+      <div
+        className="flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-200"
+        style={{ width, minWidth: width, opacity: contentOpacity }}
+      >
       {/* Header */}
       <div className="flex h-10 shrink-0 items-center gap-2 px-3">
         <div className="min-w-0 flex-1">

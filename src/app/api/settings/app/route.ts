@@ -12,6 +12,7 @@ const ALLOWED_KEYS = [
   'locale',
   'theme',
   'theme_family',
+  'auto_collapse_sidebar',
 ];
 
 export async function GET() {

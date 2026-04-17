@@ -63,12 +63,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
 
+  const CHATLIST_OPEN_KEY = "yione:chatlist-open";
   const [chatListOpenRaw, setChatListOpenRaw] = useState(false);
   const [chatListHoverOpen, setChatListHoverOpen] = useState(false);
-  // Sync with viewport after hydration to avoid SSR mismatch
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
-    setChatListOpenRaw(window.matchMedia(`(min-width: ${LG_BREAKPOINT}px)`).matches);
+    const saved = localStorage.getItem(CHATLIST_OPEN_KEY);
+    if (saved !== null) {
+      setChatListOpenRaw(saved === "true");
+    } else {
+      setChatListOpenRaw(window.matchMedia(`(min-width: ${LG_BREAKPOINT}px)`).matches);
+    }
   }, []);
   /* eslint-enable react-hooks/set-state-in-effect */
 
@@ -99,6 +104,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const setChatListOpen = useCallback((open: boolean) => {
     setChatListOpenRaw(open);
+    localStorage.setItem("yione:chatlist-open", String(open));
   }, []);
 
   // --- New independent panel states ---
@@ -296,7 +302,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Keep chat list state in sync when resizing across the breakpoint
   useEffect(() => {
     const mql = window.matchMedia(`(min-width: ${LG_BREAKPOINT}px)`);
-    const handler = (e: MediaQueryListEvent) => setChatListOpenRaw(e.matches);
+    const handler = (e: MediaQueryListEvent) => {
+      setChatListOpenRaw(e.matches);
+      localStorage.setItem("yione:chatlist-open", String(e.matches));
+    };
     mql.addEventListener("change", handler);
     return () => mql.removeEventListener("change", handler);
   }, []);

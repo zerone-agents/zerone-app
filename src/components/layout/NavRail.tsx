@@ -85,6 +85,17 @@ export function NavRail({ onHoverChatList, onLeaveChatList }: NavRailProps) {
     toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")),
   );
 
+  const [autoCollapse, setAutoCollapse] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/settings/app")
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => {
+        setAutoCollapse(data?.settings?.auto_collapse_sidebar === "true");
+      })
+      .catch(() => {});
+  }, [pathname]);
+
   const isChatRoute = pathname === "/chat" || pathname.startsWith("/chat/");
   const isAgentsRoute = pathname === "/agents" || pathname.startsWith("/agents/");
   const isSettingsActive =
@@ -152,8 +163,14 @@ export function NavRail({ onHoverChatList, onLeaveChatList }: NavRailProps) {
                   if (!isChatRoute) {
                     router.push("/chat");
                   }
+                  if (autoCollapse && !collapsed) {
+                    setCollapsed(true);
+                  }
                 } else if (item.href === "/agents") {
                   router.push("/agents");
+                  if (autoCollapse && !collapsed) {
+                    setCollapsed(true);
+                  }
                 } else if (collapsed) {
                   // When collapsed, expand sidebar and navigate to first sub-item
                   setCollapsed(false);
@@ -283,19 +300,22 @@ export function NavRail({ onHoverChatList, onLeaveChatList }: NavRailProps) {
               ? "bg-primary/10 text-primary font-medium"
               : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
           )}
-          asChild
+          onClick={() => {
+            router.push("/settings");
+            if (autoCollapse && !collapsed) {
+              setCollapsed(true);
+            }
+          }}
         >
-          <Link href="/settings">
-            <div className={NAV_ICON_WRAP}>
-              <SettingsIcon
-                size={20}
-                weight={isSettingsActive ? "fill" : "regular"}
-              />
-            </div>
-            <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
-              {t("nav.settings")}
-            </span>
-          </Link>
+          <div className={NAV_ICON_WRAP}>
+            <SettingsIcon
+              size={20}
+              weight={isSettingsActive ? "fill" : "regular"}
+            />
+          </div>
+          <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
+            {t("nav.settings")}
+          </span>
         </Button>
       </div>
     </aside>
