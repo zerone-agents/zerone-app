@@ -331,7 +331,7 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
     <aside
       className={cn(
         "flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl transition-[width] duration-200",
-        keepAbsolute && "absolute left-full top-8 h-[calc(100%-4rem)] z-50 shadow-lg rounded-r-lg"
+        keepAbsolute && "absolute left-full top-10 h-[calc(100%-4rem)] z-50 rounded-r-lg shadow-[0_0_24px_rgba(0,0,0,0.12)]"
       )}
       style={{ width: open ? (width ?? 240) : 0 }}
       onMouseEnter={onHoverEnter}
