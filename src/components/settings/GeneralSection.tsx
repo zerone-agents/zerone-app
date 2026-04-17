@@ -32,6 +32,7 @@ export function GeneralSection() {
   const [shortcutInfo, setShortcutInfo] = useState<{ accelerator: string; isRegistered: boolean } | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [shortcutError, setShortcutError] = useState<string | null>(null);
+  const [autoCollapseSidebar, setAutoCollapseSidebar] = useState(false);
   const { accountInfo } = useAccountInfo();
   const { t, locale, setLocale } = useTranslation();
 
@@ -54,6 +55,7 @@ export function GeneralSection() {
         const data = await res.json();
         const appSettings = data.settings || {};
         setSkipPermissions(appSettings.dangerously_skip_permissions === "true");
+        setAutoCollapseSidebar(appSettings.auto_collapse_sidebar === "true");
       }
     } catch {
       // ignore
@@ -90,6 +92,23 @@ export function GeneralSection() {
     } finally {
       setSkipPermSaving(false);
       setShowSkipPermWarning(false);
+    }
+  };
+
+  const handleAutoCollapseToggle = async (checked: boolean) => {
+    try {
+      const res = await fetch("/api/settings/app", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          settings: { auto_collapse_sidebar: checked ? "true" : "" },
+        }),
+      });
+      if (res.ok) {
+        setAutoCollapseSidebar(checked);
+      }
+    } catch {
+      // ignore
     }
   };
 
@@ -219,6 +238,18 @@ export function GeneralSection() {
               ))}
             </SelectContent>
           </Select>
+        </FieldRow>
+
+        {/* Auto-collapse sidebar toggle */}
+        <FieldRow
+          label={t('settings.autoCollapseSidebar')}
+          description={t('settings.autoCollapseSidebarDesc')}
+          separator
+        >
+          <Switch
+            checked={autoCollapseSidebar}
+            onCheckedChange={handleAutoCollapseToggle}
+          />
         </FieldRow>
 
         {/* Close behavior picker */}

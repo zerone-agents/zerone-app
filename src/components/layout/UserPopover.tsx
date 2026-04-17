@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useUserInfo } from "@/hooks/useUserInfo";
-import { isWebMode, login as webLogin, logout as webLogout } from "@/lib/web-auth";
 import type { TranslationKey } from "@/i18n";
 
 export function UserPopover({ textOpacity }: { collapsed?: boolean; textMounted?: boolean; textOpacity: number }) {
@@ -31,26 +30,14 @@ export function UserPopover({ textOpacity }: { collapsed?: boolean; textMounted?
 
   const handleLogout = useCallback(async () => {
     setOpen(false);
-    if (isWebMode) {
-      await webLogout();
-      window.dispatchEvent(new Event('auth-status-changed'));
-      refresh();
-      return;
-    }
     window.electronAPI?.auth?.logout?.().then(() => refresh());
   }, [refresh]);
 
   const handleLogin = useCallback(async () => {
     setOpen(false);
-    if (isWebMode) {
-      await webLogin();
-      return;
-    }
     await window.electronAPI?.auth?.login?.();
     refresh();
   }, [refresh]);
-
-  const isWeb = typeof window !== 'undefined' && isWebMode;
 
   const trigger = (
     <Button
@@ -60,7 +47,6 @@ export function UserPopover({ textOpacity }: { collapsed?: boolean; textMounted?
         "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
       )}
       onClick={() => {
-        if (isWeb) return;
         if (userInfo) {
           setOpen((prev) => !prev);
         } else {

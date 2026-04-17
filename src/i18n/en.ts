@@ -105,6 +105,8 @@ const en = {
   'settings.enableAutoApprove': 'Enable Auto-approve',
   'settings.language': 'Language',
   'settings.languageDesc': 'Choose the display language for the interface',
+  'settings.autoCollapseSidebar': 'Auto-collapse Sidebar',
+  'settings.autoCollapseSidebarDesc': 'When enabled, the sidebar will automatically collapse after clicking a non-tool navigation item',
   'settings.closeBehavior': 'Close Behavior',
   'settings.closeBehaviorDesc': 'Choose what happens when you close the application window',
   'settings.closeQuit': 'Quit',

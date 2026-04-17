@@ -102,6 +102,8 @@ const zh: Record<TranslationKey, string> = {
   'settings.enableAutoApprove': '启用自动批准',
   'settings.language': '语言',
   'settings.languageDesc': '选择界面显示语言',
+  'settings.autoCollapseSidebar': '自动收起侧边栏',
+  'settings.autoCollapseSidebarDesc': '开启后，点击非工具导航项时侧边栏将自动收起',
   'settings.closeBehavior': '关闭行为',
   'settings.closeBehaviorDesc': '关闭应用窗口时的操作',
   'settings.closeQuit': '关闭程序',

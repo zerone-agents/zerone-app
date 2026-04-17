@@ -2,20 +2,12 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import type { UserInfo } from '@/types';
-import { isWebMode, fetchAvatar as webFetchAvatar } from '@/lib/web-auth';
 
 async function resolveAvatar(user: UserInfo): Promise<UserInfo> {
   if (user?.avatar) {
-    if (isWebMode) {
-      const dataUrl = await webFetchAvatar(user.avatar);
-      if (dataUrl) {
-        return { ...user, avatar: dataUrl };
-      }
-    } else {
-      const dataUrl = await window.electronAPI?.auth?.fetchAvatar?.(user.avatar);
-      if (dataUrl) {
-        return { ...user, avatar: dataUrl };
-      }
+    const dataUrl = await window.electronAPI?.auth?.fetchAvatar?.(user.avatar);
+    if (dataUrl) {
+      return { ...user, avatar: dataUrl };
     }
   }
   return user;
@@ -34,14 +26,6 @@ export function useUserInfo(): { userInfo: UserInfo | null; loading: boolean; re
     let cancelled = false;
 
     async function fetchUserInfo() {
-      if (isWebMode) {
-        if (!cancelled) {
-          setUserInfo(null);
-          setLoading(false);
-        }
-        return;
-      }
-
       try {
         const user = await window.electronAPI?.auth?.getUserInfo?.();
         if (!cancelled) {
