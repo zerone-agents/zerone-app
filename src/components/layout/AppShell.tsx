@@ -359,18 +359,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode]
   );
 
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   return (
     <PanelContext.Provider value={panelContextValue}>
       <SplitContext.Provider value={splitContextValue}>
         <TooltipProvider delayDuration={300}>
           <div className="flex h-screen overflow-hidden">
-            <div
-              className="relative flex h-full"
-              onMouseLeave={() => setChatListHoverOpen(false)}
-            >
+            <div className="relative flex h-full">
               <NavRail
                 onHoverChatList={() => {
                   if (!chatListOpen && isChatRoute) setChatListHoverOpen(true);
+                }}
+                onLeaveChatList={() => {
+                  hoverTimerRef.current = setTimeout(() => setChatListHoverOpen(false), 200);
                 }}
                 skipPermissionsActive={skipPermissionsActive}
               />
@@ -380,6 +382,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   isFloating={!chatListOpen && chatListHoverOpen}
                   width={chatListWidth}
                   onSessionSelected={() => setChatListHoverOpen(false)}
+                  onHoverLeave={() => setChatListHoverOpen(false)}
+                  onHoverEnter={() => {
+                    if (hoverTimerRef.current) {
+                      clearTimeout(hoverTimerRef.current);
+                      hoverTimerRef.current = null;
+                    }
+                  }}
                 />
               </ErrorBoundary>
             </div>

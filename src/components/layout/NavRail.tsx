@@ -35,6 +35,7 @@ const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transitio
 
 interface NavRailProps {
   onHoverChatList?: () => void;
+  onLeaveChatList?: () => void;
   skipPermissionsActive?: boolean;
 }
 
@@ -59,7 +60,7 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export function NavRail({ onHoverChatList }: NavRailProps) {
+export function NavRail({ onHoverChatList, onLeaveChatList }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -163,6 +164,7 @@ export function NavRail({ onHoverChatList }: NavRailProps) {
                 }
               }}
               onMouseEnter={item.href === "/chat" ? onHoverChatList : undefined}
+              onMouseLeave={item.href === "/chat" ? onLeaveChatList : undefined}
             >
               <div className={NAV_ICON_WRAP}>
                 <item.icon
