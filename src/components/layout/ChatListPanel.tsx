@@ -331,134 +331,134 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
     <aside
       className={cn(
         "flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl transition-[width] duration-200",
-        keepAbsolute && "absolute left-full top-0 z-50 shadow-lg rounded-r-lg"
+        keepAbsolute && "absolute left-full top-8 h-[calc(100%-4rem)] z-50 shadow-lg rounded-r-lg"
       )}
       style={{ width: open ? (width ?? 240) : 0 }}
       onMouseEnter={onHoverEnter}
       onMouseLeave={() => { if (isFloating) onHoverLeave?.(); }}
     >
       <div className="flex flex-1 min-h-0 flex-col transition-opacity duration-200" style={{ opacity: contentOpacity }}>
-          <div className="flex h-12 shrink-0 items-center justify-between px-3 mt-5">
-          </div>
-
-          <ChatListHeader
-            creatingChat={creatingChat}
-            searchQuery={searchQuery}
-            onSearchChange={setSearchQuery}
-            onNewChat={handleNewChat}
-            onOpenFolder={() => openFolderPicker()}
-            t={t}
-          />
-
-          {/* Session list grouped by project */}
-          <ScrollArea className="flex-1 min-h-0 px-3">
-            <div className="flex flex-col pb-3">
-              {/* Section title */}
-              <div className="px-2 pt-1 pb-1.5">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
-                  {t('chatList.threads')}
-                </span>
-              </div>
-
-              {/* Split group section */}
-              {isSplitActive && (
-                <SplitGroupSection
-                  splitSessions={splitSessions}
-                  activeColumnId={activeColumnId}
-                  streamingSessionId={streamingSessionId}
-                  pendingApprovalSessionId={pendingApprovalSessionId}
-                  activeStreamingSessions={activeStreamingSessions}
-                  pendingApprovalSessionIds={pendingApprovalSessionIds}
-                  t={t}
-                  setActiveColumn={setActiveColumn}
-                  removeFromSplit={removeFromSplit}
-                />
-              )}
-
-              {filteredSessions.length === 0 && (!isSplitActive || splitSessions.length === 0) ? (
-                <p className="px-2.5 py-3 text-[11px] text-muted-foreground/60">
-                  {searchQuery ? "No matching threads" : t('chatList.noSessions')}
-                </p>
-              ) : (
-                projectGroups.map((group) => {
-                  const isCollapsed =
-                    !isSearching && collapsedProjects.has(group.workingDirectory);
-                  const isFolderHovered =
-                    hoveredFolder === group.workingDirectory;
-
-                  return (
-                    <div key={group.workingDirectory || "__no_project"} className="mt-1 first:mt-0">
-                      {/* Folder header */}
-                      <ProjectGroupHeader
-                        workingDirectory={group.workingDirectory}
-                        displayName={group.displayName}
-                        isCollapsed={isCollapsed}
-                        isFolderHovered={isFolderHovered}
-                        onToggle={() => toggleProject(group.workingDirectory)}
-                        onMouseEnter={() => setHoveredFolder(group.workingDirectory)}
-                        onMouseLeave={() => setHoveredFolder(null)}
-                        onCreateSession={(e) => handleCreateSessionInProject(e, group.workingDirectory)}
-                      />
-
-                      {/* Session items */}
-                      {!isCollapsed && (
-                        <div className="mt-0.5 flex flex-col gap-0.5">
-                          {group.sessions.map((session) => {
-                            const isActive = pathname === `/chat/${session.id}`;
-                            const canSplit = !isActive && !isInSplit(session.id);
-
-                            return (
-                              <SessionListItem
-                                key={session.id}
-                                session={session}
-                                isActive={isActive}
-                                isHovered={hoveredSession === session.id}
-                                isDeleting={deletingSession === session.id}
-                                isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
-                                needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
-                                canSplit={canSplit}
-                                formatRelativeTime={formatRelativeTime}
-                                t={t}
-                                onMouseEnter={() => setHoveredSession(session.id)}
-                                onMouseLeave={() => setHoveredSession(null)}
-                                onDelete={handleDeleteSession}
-                                onNavigate={handleSessionNavigate}
-                                onAddToSplit={(s) => addToSplit({
-                                  sessionId: s.id,
-                                  title: s.title,
-                                  workingDirectory: s.working_directory || "",
-                                  projectName: s.project_name || "",
-                                  mode: s.mode,
-                                })}
-                              />
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </ScrollArea>
-
-
-
-          {/* Folder Picker Dialog */}
-          <FolderPicker
-            open={folderPickerOpen}
-            onOpenChange={setFolderPickerOpen}
-            onSelect={handleFolderSelect}
-          />
-
-          <DeleteSessionDialog
-            open={!!deleteConfirmSessionId}
-            deleting={!!deletingSession}
-            t={t}
-            onCancel={() => setDeleteConfirmSessionId(null)}
-            onConfirm={confirmDeleteSession}
-          />
+        <div className="flex shrink-0 items-center justify-between px-3 mt-10">
         </div>
+
+        <ChatListHeader
+          creatingChat={creatingChat}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onNewChat={handleNewChat}
+          onOpenFolder={() => openFolderPicker()}
+          t={t}
+        />
+
+        {/* Session list grouped by project */}
+        <ScrollArea className="flex-1 min-h-0 px-3">
+          <div className="flex flex-col pb-3">
+            {/* Section title */}
+            <div className="px-2 pt-1 pb-1.5">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                {t('chatList.threads')}
+              </span>
+            </div>
+
+            {/* Split group section */}
+            {isSplitActive && (
+              <SplitGroupSection
+                splitSessions={splitSessions}
+                activeColumnId={activeColumnId}
+                streamingSessionId={streamingSessionId}
+                pendingApprovalSessionId={pendingApprovalSessionId}
+                activeStreamingSessions={activeStreamingSessions}
+                pendingApprovalSessionIds={pendingApprovalSessionIds}
+                t={t}
+                setActiveColumn={setActiveColumn}
+                removeFromSplit={removeFromSplit}
+              />
+            )}
+
+            {filteredSessions.length === 0 && (!isSplitActive || splitSessions.length === 0) ? (
+              <p className="px-2.5 py-3 text-[11px] text-muted-foreground/60">
+                {searchQuery ? "No matching threads" : t('chatList.noSessions')}
+              </p>
+            ) : (
+              projectGroups.map((group) => {
+                const isCollapsed =
+                  !isSearching && collapsedProjects.has(group.workingDirectory);
+                const isFolderHovered =
+                  hoveredFolder === group.workingDirectory;
+
+                return (
+                  <div key={group.workingDirectory || "__no_project"} className="mt-1 first:mt-0">
+                    {/* Folder header */}
+                    <ProjectGroupHeader
+                      workingDirectory={group.workingDirectory}
+                      displayName={group.displayName}
+                      isCollapsed={isCollapsed}
+                      isFolderHovered={isFolderHovered}
+                      onToggle={() => toggleProject(group.workingDirectory)}
+                      onMouseEnter={() => setHoveredFolder(group.workingDirectory)}
+                      onMouseLeave={() => setHoveredFolder(null)}
+                      onCreateSession={(e) => handleCreateSessionInProject(e, group.workingDirectory)}
+                    />
+
+                    {/* Session items */}
+                    {!isCollapsed && (
+                      <div className="mt-0.5 flex flex-col gap-0.5">
+                        {group.sessions.map((session) => {
+                          const isActive = pathname === `/chat/${session.id}`;
+                          const canSplit = !isActive && !isInSplit(session.id);
+
+                          return (
+                            <SessionListItem
+                              key={session.id}
+                              session={session}
+                              isActive={isActive}
+                              isHovered={hoveredSession === session.id}
+                              isDeleting={deletingSession === session.id}
+                              isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
+                              needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
+                              canSplit={canSplit}
+                              formatRelativeTime={formatRelativeTime}
+                              t={t}
+                              onMouseEnter={() => setHoveredSession(session.id)}
+                              onMouseLeave={() => setHoveredSession(null)}
+                              onDelete={handleDeleteSession}
+                              onNavigate={handleSessionNavigate}
+                              onAddToSplit={(s) => addToSplit({
+                                sessionId: s.id,
+                                title: s.title,
+                                workingDirectory: s.working_directory || "",
+                                projectName: s.project_name || "",
+                                mode: s.mode,
+                              })}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </ScrollArea>
+
+
+
+        {/* Folder Picker Dialog */}
+        <FolderPicker
+          open={folderPickerOpen}
+          onOpenChange={setFolderPickerOpen}
+          onSelect={handleFolderSelect}
+        />
+
+        <DeleteSessionDialog
+          open={!!deleteConfirmSessionId}
+          deleting={!!deletingSession}
+          t={t}
+          onCancel={() => setDeleteConfirmSessionId(null)}
+          onConfirm={confirmDeleteSession}
+        />
+      </div>
     </aside>
   );
 }
