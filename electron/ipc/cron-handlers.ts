@@ -1,6 +1,5 @@
 import { BrowserWindow, ipcMain } from 'electron';
-import type { CronStorage } from '../../../open-agent-sdk-typescript/src/cron/storage';
-import type { CronTask } from '../../../open-agent-sdk-typescript/src/cron/types';
+import type { CronStorage, CronTask } from '@codeany/open-agent-sdk';
 import { getCronExecutions, getCronExecution } from '../../src/lib/db';
 
 type CreateCronTaskParams = Omit<CronTask, 'id' | 'createdAt'>;

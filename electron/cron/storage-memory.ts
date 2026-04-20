@@ -1,6 +1,5 @@
 import crypto from 'crypto';
-import type { CronStorage } from '../../../open-agent-sdk-typescript/src/cron/storage';
-import type { CronTask } from '../../../open-agent-sdk-typescript/src/cron/types';
+import type { CronStorage, CronTask } from '@codeany/open-agent-sdk';
 
 /**
  * In-memory CronStorage for dev mode.

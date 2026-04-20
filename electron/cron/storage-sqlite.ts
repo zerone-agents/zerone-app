@@ -1,7 +1,6 @@
 import crypto from 'crypto';
 import type Database from 'better-sqlite3';
-import type { CronStorage } from '../../../open-agent-sdk-typescript/src/cron/storage';
-import type { CronTask } from '../../../open-agent-sdk-typescript/src/cron/types';
+import type { CronStorage, CronTask } from '@codeany/open-agent-sdk';
 
 type CronTaskRow = {
   id: string;

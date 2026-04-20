@@ -3,9 +3,9 @@ import {
   isRecurringTaskAged,
   jitteredNextCronRunMs,
   oneShotJitteredNextCronRunMs,
-} from '../../../open-agent-sdk-typescript/src/cron/jitter';
-import type { CronStorage } from '../../../open-agent-sdk-typescript/src/cron/storage';
-import type { CronTask } from '../../../open-agent-sdk-typescript/src/cron/types';
+  type CronStorage,
+  type CronTask,
+} from '@codeany/open-agent-sdk';
 
 const CHECK_INTERVAL_MS = 1000;
 
