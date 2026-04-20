@@ -25,7 +25,7 @@ if (app.isPackaged) {
     process.env.NODE_PATH = prevPath
       ? `${extraNodeModules}${path.delimiter}${prevPath}`
       : extraNodeModules;
-    (Module as any)._initPaths();
+    (Module as { _initPaths: () => void })._initPaths();
   }
 }
 
