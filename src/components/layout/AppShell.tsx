@@ -8,13 +8,19 @@ import { ChatListPanel } from "./ChatListPanel";
 import { ResizeHandle } from "./ResizeHandle";
 import { UnifiedTopBar } from "./UnifiedTopBar";
 import { PanelZone } from "./PanelZone";
+import { CronPanel } from "@/components/cron/CronPanel";
 import { PanelContext, type PreviewViewMode } from "@/hooks/usePanel";
 import { SplitContext, type SplitSession } from "@/hooks/useSplit";
 import { SplitChatContainer } from "./SplitChatContainer";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { getActiveSessionIds, getSnapshot } from "@/lib/stream-session-manager";
+import { getActiveSessionIds, getSnapshot, startStream } from "@/lib/stream-session-manager";
+import { cronToHuman } from "@/lib/cron-human";
+import { useGitStatus } from "@/hooks/useGitStatus";
+import { useCronScheduler } from "@/hooks/useCronScheduler";
+import { showToast } from "@/hooks/useToast";
 import { Toaster } from '@/components/ui/toast';
 import { UpdateNotification } from '@/components/ui/UpdateNotification';
+import type { CronTask } from "@/types";
 
 const SPLIT_SESSIONS_KEY = "yione:split-sessions";
 const SPLIT_ACTIVE_COLUMN_KEY = "yione:split-active-column";
@@ -111,6 +117,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [fileTreeOpen, setFileTreeOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [cronPanelOpen, setCronPanelOpen] = useState(false);
 
   // --- Session state ---
   const [workingDirectory, setWorkingDirectory] = useState("");
@@ -123,11 +130,98 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [activeStreamingSessions, setActiveStreamingSessions] = useState<Set<string>>(EMPTY_SET);
   const [pendingApprovalSessionIds, setPendingApprovalSessionIds] = useState<Set<string>>(EMPTY_SET);
 
+  // Survives HMR: maps sessionId → executionId for cron execution completion tracking
+  const cronExecutionMap = useRef<Map<string, string>>(new Map());
+  // Keep a ref to activeStreamingSessions so handleCronFire can read fresh value without recreating
+  const activeStreamingSessionsRef = useRef<Set<string>>(EMPTY_SET);
+
+  const handleCronFire = useCallback(async (task: CronTask) => {
+    console.log("[cron] fired task", task.id, task.prompt);
+
+    try {
+      const model = localStorage.getItem("yione:last-model") || "sonnet";
+      const providerId = localStorage.getItem("yione:last-provider-id") || "";
+      const workingDir = localStorage.getItem("yione:last-working-directory") || "/";
+
+      // Create a hidden session (not visible in chat list)
+      const sessionRes = await fetch("/api/chat/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: `[Cron] ${task.prompt.slice(0, 40)}`,
+          mode: "code",
+          working_directory: workingDir,
+          model,
+          provider_id: providerId,
+          hidden: true,
+          permission_profile: "full_access",
+        }),
+      });
+
+      if (!sessionRes.ok) {
+        const data = await sessionRes.json().catch(() => ({}));
+        throw new Error(data.error || `Failed to create hidden session (${sessionRes.status})`);
+      }
+
+      const { session } = await sessionRes.json();
+      const targetSessionId = session.id;
+
+      if (streamingSessionId === targetSessionId || activeStreamingSessionsRef.current.has(targetSessionId)) {
+        console.warn("[cron] skipping fired task because session is busy", {
+          taskId: task.id,
+          sessionId: targetSessionId,
+        });
+        return;
+      }
+
+      // Create execution record
+      const execRes = await fetch("/api/cron/executions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cron_task_id: task.id,
+          session_id: targetSessionId,
+          prompt: task.prompt,
+        }),
+      });
+      const { execution } = await execRes.json();
+
+      // Track sessionId → executionId in ref (survives HMR)
+      cronExecutionMap.current.set(targetSessionId, execution.id);
+
+      startStream({
+        sessionId: targetSessionId,
+        content: task.prompt,
+        mode: "code",
+        model,
+        providerId,
+        autoTrigger: true,
+      });
+
+      const truncatedPrompt = task.prompt.length > 80 ? `${task.prompt.slice(0, 80)}...` : task.prompt;
+      showToast({
+        type: 'info',
+        message: `定时任务已触发: ${cronToHuman(task.cron)} - ${truncatedPrompt}`,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("[cron] failed to execute fired task", error);
+      showToast({
+        type: 'error',
+        message: `定时任务触发失败: ${message}`,
+      });
+    }
+  }, [streamingSessionId]);
+
+  useCronScheduler(handleCronFire);
+
   // Listen for global stream events from stream-session-manager
   useEffect(() => {
     const handler = () => {
       const activeIds = getActiveSessionIds();
-      setActiveStreamingSessions(activeIds.length > 0 ? new Set(activeIds) : EMPTY_SET);
+      const sessions = activeIds.length > 0 ? new Set(activeIds) : EMPTY_SET;
+      setActiveStreamingSessions(sessions);
+      activeStreamingSessionsRef.current = sessions;
 
       const approvals = new Set<string>();
       for (const sid of activeIds) {
@@ -137,6 +231,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         }
       }
       setPendingApprovalSessionIds(approvals.size > 0 ? approvals : EMPTY_SET);
+
+      // Check cron execution completions (survives HMR via ref)
+      for (const [sessionId, executionId] of cronExecutionMap.current) {
+        const snap = getSnapshot(sessionId);
+        if (snap && snap.phase !== 'active' && snap.startedAt > 0) {
+          const status = snap.phase === 'error' ? 'failed' : snap.phase === 'completed' ? 'completed' : 'stopped';
+          console.log("[cron] stream completed via global handler, phase:", snap.phase, "execution:", executionId);
+          fetch(`/api/cron/executions/${executionId}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              status,
+              output: snap.finalMessageContent || '',
+              error: snap.error || null,
+            }),
+          }).catch(() => {});
+          cronExecutionMap.current.delete(sessionId);
+        }
+      }
     };
     window.addEventListener('stream-session-event', handler);
     return () => window.removeEventListener('stream-session-event', handler);
@@ -383,6 +496,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onLeaveChatList={() => {
                   hoverTimerRef.current = setTimeout(() => setChatListHoverOpen(false), 200);
                 }}
+                onToggleCronPanel={() => setCronPanelOpen((prev) => !prev)}
                 skipPermissionsActive={skipPermissionsActive}
               />
               <ErrorBoundary>
@@ -422,6 +536,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <Toaster />
           <UpdateNotification />
+          <CronPanel open={cronPanelOpen} onOpenChange={setCronPanelOpen} />
 
         </TooltipProvider>
       </SplitContext.Provider>

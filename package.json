@@ -1,7 +1,7 @@
 {
   "name": "yione",
   "productName": "Yi-One",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "license": "BUSL-1.1",
   "workspaces": [
@@ -26,8 +26,8 @@
     "test": "npm run typecheck && npm run test:unit",
     "lint:colors": "! grep -rn --include='*.tsx' --include='*.ts' -E '(bg|text|border)-(green|emerald|red|orange|yellow|amber|blue)-(400|500|600|700)' src/components/ src/app/ --exclude-dir=ui --exclude-dir=ai-elements | grep -v 'lint-allow-raw-color'",
     "prepare": "node -e \"try{require('husky')()}catch(e){}\"",
-    "postinstall": "cd node_modules/@codeany/open-agent-sdk && npx tsc --noEmitOnError false 2>/dev/null || true",
-    "electron:dev": "concurrently -k \"next dev\" \"wait-on http://localhost:3000 && electron .\"",
+    "postinstall": "node -e \"const fs=require('fs'),p='node_modules/@codeany/open-agent-sdk/tsconfig.json',c=JSON.parse(fs.readFileSync(p,'utf8'));c.exclude=[...(c.exclude||[]),'**/__tests__/**'];fs.writeFileSync(p,JSON.stringify(c,null,2));\" && cd node_modules/@codeany/open-agent-sdk && npx tsc --noEmitOnError false 2>/dev/null || true",
+    "electron:dev": "node scripts/electron-dev-prepare.mjs && concurrently -k \"next dev\" \"wait-on http://localhost:3000 && electron .\"",
     "electron:build": "npm run build && node scripts/build-electron.mjs",
     "electron:pack": "npm run electron:build && electron-builder --config electron-builder.yml",
     "electron:pack:mac": "npm run electron:build && electron-builder --mac --config electron-builder.yml",
@@ -89,6 +89,7 @@
     "zlib-sync": "^0.1.10"
   },
   "devDependencies": {
+    "@electron/rebuild": "^4.0.3",
     "@playwright/test": "^1.58.1",
     "@tailwindcss/postcss": "^4",
     "@types/better-sqlite3": "^7.6.13",
@@ -102,7 +103,7 @@
     "@types/uuid": "^10.0.0",
     "@types/ws": "^8.18.1",
     "concurrently": "^9.2.1",
-    "electron": "^40.2.1",
+    "electron": "^40.8.5",
     "electron-builder": "^26.8.1",
     "esbuild": "^0.27.3",
     "eslint": "^9",
