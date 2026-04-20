@@ -22,6 +22,18 @@ files:
   - "!release"
   - "!data"
 extraResources:
+  - from: node_modules/better-sqlite3/
+    to: node_modules/better-sqlite3/
+    filter:
+      - "**/*"
+  - from: node_modules/bindings/
+    to: node_modules/bindings/
+    filter:
+      - "**/*"
+  - from: node_modules/file-uri-to-path/
+    to: node_modules/file-uri-to-path/
+    filter:
+      - "**/*"
   - from: .next/standalone/
     to: standalone/
     filter:

@@ -4,6 +4,7 @@ import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import net from 'net';
 import os from 'os';
+import Module from 'module';
 import { TerminalManager } from './terminal-manager';
 import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
 import { resolveOAuthCallback } from './auth-window';
@@ -13,6 +14,20 @@ import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloa
 import { CronScheduler } from './cron/scheduler';
 import { SqliteCronStorage } from './cron/storage-sqlite';
 import { registerCronIpcHandlers } from './ipc/cron-handlers';
+
+// In production, better-sqlite3 lives in extraResources (outside asar).
+// Add its parent directory to Node's module search path so require() can find it.
+if (app.isPackaged) {
+  const resourcesDir = process.resourcesPath;
+  const extraNodeModules = path.join(resourcesDir, 'node_modules');
+  if (fs.existsSync(extraNodeModules)) {
+    const prevPath = (process.env.NODE_PATH || '');
+    process.env.NODE_PATH = prevPath
+      ? `${extraNodeModules}${path.delimiter}${prevPath}`
+      : extraNodeModules;
+    (Module as any)._initPaths();
+  }
+}
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.yione.app');

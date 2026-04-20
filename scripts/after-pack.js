@@ -83,6 +83,8 @@ module.exports = async function afterPack(context) {
     : path.join(appOutDir, 'resources');
   const searchRoots = [
     path.join(resourcesBase, 'standalone'),
+    path.join(resourcesBase, 'app.asar.unpacked'),
+    path.join(resourcesBase, 'node_modules'),
   ];
 
   let replaced = 0;
