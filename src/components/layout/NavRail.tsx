@@ -37,7 +37,6 @@ const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transitio
 interface NavRailProps {
   onHoverChatList?: () => void;
   onLeaveChatList?: () => void;
-  onToggleChatList?: () => void;
   onToggleCronPanel?: () => void;
   skipPermissionsActive?: boolean;
 }
@@ -63,7 +62,7 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, onToggleCronPanel }: NavRailProps) {
+export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -72,25 +71,22 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
   const [collapsed, setCollapsed] = useState(() => !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")));
   const [textVisible, setTextVisible] = useState(() => !collapsed);
   const [textOpacity, setTextOpacity] = useState(() => !collapsed ? 1 : 0);
-  useEffect(() => {
-    if (collapsed) {
-      const timer = setTimeout(() => setTextVisible(false), 0);
+
+  const handleCollapsedChange = useCallback((next: boolean) => {
+    setCollapsed(next);
+    localStorage.setItem(SIDEBAR_KEY, String(next));
+    if (next) {
       setTextOpacity(0);
-      return () => clearTimeout(timer);
+      setTimeout(() => setTextVisible(false), 0);
     } else {
-      const timer = setTimeout(() => setTextVisible(true), 200);
+      setTimeout(() => setTextVisible(true), 200);
       setTextOpacity(1);
-      return () => clearTimeout(timer);
     }
-  }, [collapsed]);
+  }, []);
 
   const toggleCollapsed = useCallback(() => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      localStorage.setItem(SIDEBAR_KEY, String(next));
-      return next;
-    });
-  }, []);
+    handleCollapsedChange(!collapsed);
+  }, [collapsed, handleCollapsedChange]);
 
   const [toolsExpanded, setToolsExpanded] = useState(
     toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")),
@@ -169,28 +165,28 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
                   ? "bg-primary/10 text-primary font-medium"
                   : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
               )}
-              onClick={() => {
-                if (item.href === "/chat") {
-                  if (!isChatRoute) {
-                    router.push("/chat");
-                  }
-                  if (autoCollapse && !collapsed) {
-                    setCollapsed(true);
-                  }
-                } else if (item.href === "/agents") {
-                  router.push("/agents");
-                  if (autoCollapse && !collapsed) {
-                    setCollapsed(true);
-                  }
-                } else if (collapsed) {
-                  // When collapsed, expand sidebar and navigate to first sub-item
-                  setCollapsed(false);
-                  setToolsExpanded(true);
-                  router.push("/skills");
-                } else {
-                  setToolsExpanded((prev) => !prev);
-                }
-              }}
+onClick={() => {
+                 if (item.href === "/chat") {
+                   if (!isChatRoute) {
+                     router.push("/chat");
+                   }
+                   if (autoCollapse && !collapsed) {
+                     handleCollapsedChange(true);
+                   }
+                 } else if (item.href === "/agents") {
+                   router.push("/agents");
+                   if (autoCollapse && !collapsed) {
+                     handleCollapsedChange(true);
+                   }
+                 } else if (collapsed) {
+                   // When collapsed, expand sidebar and navigate to first sub-item
+                   handleCollapsedChange(false);
+                   setToolsExpanded(true);
+                   router.push("/skills");
+                 } else {
+                   setToolsExpanded((prev) => !prev);
+                 }
+               }}
               onMouseEnter={item.href === "/chat" ? onHoverChatList : undefined}
               onMouseLeave={item.href === "/chat" ? onLeaveChatList : undefined}
             >
@@ -338,12 +334,12 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
               ? "bg-primary/10 text-primary font-medium"
               : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
           )}
-          onClick={() => {
-            router.push("/settings");
-            if (autoCollapse && !collapsed) {
-              setCollapsed(true);
-            }
-          }}
+onClick={() => {
+             router.push("/settings");
+             if (autoCollapse && !collapsed) {
+               handleCollapsedChange(true);
+             }
+           }}
         >
           <div className={NAV_ICON_WRAP}>
             <SettingsIcon

@@ -506,7 +506,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             const savedPaths = getUploadedFilePaths(nonImageFiles, workDir);
             const fileReferences = savedPaths
               .map((p, i) => {
-                const isWorkDir = p.startsWith(workDir + path.sep) || p === workDir;
+                const uploadDir = path.join(workDir, '.yione-uploads');
+                const isWorkDir = (p.startsWith(workDir + path.sep) || p === workDir) && !p.startsWith(uploadDir + path.sep);
                 return isWorkDir
                   ? `[File from working directory: ${p} (${nonImageFiles[i].name})]`
                   : `[User attached file: ${p} (${nonImageFiles[i].name})]`;
@@ -527,7 +528,13 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 const workDir = resolvedWorkingDirectory.path;
                 const imagePaths = getUploadedFilePaths(imageFiles, workDir);
                 const imageReferences = imagePaths
-                  .map((p, i) => `[User attached image: ${p} (${imageFiles[i].name})]`)
+                  .map((p, i) => {
+                    const uploadDir = path.join(workDir, '.yione-uploads');
+                    const isWorkDir = (p.startsWith(workDir + path.sep) || p === workDir) && !p.startsWith(uploadDir + path.sep);
+                    return isWorkDir
+                      ? `[Image from working directory: ${p} (${imageFiles[i].name})]`
+                      : `[User attached image: ${p} (${imageFiles[i].name})]`;
+                  })
                   .join('\n');
                 return `${imageReferences}\n\n${textPrompt}`;
               })();
