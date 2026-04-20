@@ -15,7 +15,6 @@ import { SplitChatContainer } from "./SplitChatContainer";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { getActiveSessionIds, getSnapshot, startStream } from "@/lib/stream-session-manager";
 import { cronToHuman } from "@/lib/cron-human";
-import { useGitStatus } from "@/hooks/useGitStatus";
 import { useCronScheduler } from "@/hooks/useCronScheduler";
 import { showToast } from "@/hooks/useToast";
 import { Toaster } from '@/components/ui/toast';

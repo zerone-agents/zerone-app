@@ -122,10 +122,11 @@ function getUploadedFilePaths(files: FileAttachment[], workDir: string): string[
   const paths: string[] = [];
   let uploadDir: string | undefined;
   for (const file of files) {
-    if (file.filePath) {
+    if (file.sourcePath && fs.existsSync(file.sourcePath)) {
+      paths.push(file.sourcePath);
+    } else if (file.filePath) {
       paths.push(file.filePath);
     } else {
-      // Fallback: write file to disk (should not happen in normal flow)
       if (!uploadDir) {
         uploadDir = path.join(workDir, '.yione-uploads');
         if (!fs.existsSync(uploadDir)) {
@@ -504,7 +505,12 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             const workDir = resolvedWorkingDirectory.path;
             const savedPaths = getUploadedFilePaths(nonImageFiles, workDir);
             const fileReferences = savedPaths
-              .map((p, i) => `[User attached file: ${p} (${nonImageFiles[i].name})]`)
+              .map((p, i) => {
+                const isWorkDir = p.startsWith(workDir + path.sep) || p === workDir;
+                return isWorkDir
+                  ? `[File from working directory: ${p} (${nonImageFiles[i].name})]`
+                  : `[User attached file: ${p} (${nonImageFiles[i].name})]`;
+              })
               .join('\n');
             textPrompt = `${fileReferences}\n\nPlease read the attached file(s) above using your Read tool, then respond to the user's message:\n\n${basePrompt}`;
           }

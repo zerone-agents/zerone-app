@@ -215,7 +215,7 @@ export function MessageInput({
     return () => window.removeEventListener('restore-input', handler);
   }, []);
 
-  const handleSubmit = useCallback(async (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string }> }, e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = useCallback(async (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const content = msg.text.trim();
 
@@ -233,6 +233,7 @@ export function MessageInput({
             file.url,
             file.filename || 'file',
             file.mediaType || 'application/octet-stream',
+            file.sourcePath,
           );
           attachments.push(attachment);
         } catch {

@@ -541,7 +541,8 @@ export interface FileAttachment {
   type: string; // MIME type
   size: number;
   data: string; // base64 encoded content
-  filePath?: string; // persisted disk path (for messages reloaded from DB)
+  filePath?: string;
+  sourcePath?: string;
 }
 
 // Check if a MIME type is an image

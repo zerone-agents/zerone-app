@@ -56,6 +56,7 @@ export async function dataUrlToFileAttachment(
   dataUrl: string,
   filename: string,
   mediaType: string,
+  sourcePath?: string,
 ): Promise<FileAttachment> {
   let base64 = '';
   let resolvedType = mediaType || 'application/octet-stream';
@@ -87,5 +88,6 @@ export async function dataUrlToFileAttachment(
     type: resolvedType,
     size,
     data: base64,
+    sourcePath,
   };
 }

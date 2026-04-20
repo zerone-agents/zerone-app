@@ -6,6 +6,7 @@ import { notifySessionStart, notifySessionComplete, notifySessionError } from '@
 import { getSdkResultErrorMessage } from '@/lib/error-classifier';
 import type { SendMessageRequest, SSEEvent, MessageContentBlock, FileAttachment, AgentStreamOptions } from '@/types';
 import { normalizeAttachmentFilename } from '@/lib/file-utils';
+import { isPathInWorkspace } from '@/lib/permission-policy';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -118,12 +119,29 @@ export async function POST(request: NextRequest) {
     if (!autoTrigger) {
       if (files && files.length > 0) {
         const workDir = session.working_directory;
-        const uploadDir = path.join(workDir, '.yione-uploads');
-        if (!fs.existsSync(uploadDir)) {
-          fs.mkdirSync(uploadDir, { recursive: true });
-        }
+        let uploadDir: string | undefined;
         fileMeta = files.map((f) => {
           const normalizedName = normalizeAttachmentFilename(f.name, f.type);
+          if (
+            f.sourcePath &&
+            isPathInWorkspace(f.sourcePath, workDir) &&
+            fs.existsSync(f.sourcePath)
+          ) {
+            const stat = fs.statSync(f.sourcePath);
+            return {
+              id: f.id,
+              name: normalizedName,
+              type: f.type,
+              size: stat.size,
+              filePath: f.sourcePath,
+            };
+          }
+          if (!uploadDir) {
+            uploadDir = path.join(workDir, '.yione-uploads');
+            if (!fs.existsSync(uploadDir)) {
+              fs.mkdirSync(uploadDir, { recursive: true });
+            }
+          }
           const safeName = path.basename(normalizedName).replace(/[^a-zA-Z0-9._-]/g, '_');
           const filePath = path.join(uploadDir, `${Date.now()}-${safeName}`);
           const buffer = Buffer.from(f.data, 'base64');
