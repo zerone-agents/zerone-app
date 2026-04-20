@@ -470,7 +470,7 @@ export const PromptInput = ({
   );
 
   const addLocal = useCallback(
-    (fileList: File[] | FileList) => {
+    (fileList: File[] | FileList, sourcePath?: string) => {
       const incoming = [...fileList];
       const accepted = incoming.filter((f) => matchesAccept(f));
       if (incoming.length && accepted.length === 0) {
@@ -504,7 +504,7 @@ export const PromptInput = ({
             message: "Too many files. Some were not added.",
           });
         }
-        const next: (FileUIPart & { id: string; file?: File })[] = [];
+        const next: AttachmentItem[] = [];
         for (const file of capped) {
           next.push({
             filename: normalizeAttachmentFilename(file.name, file.type),
@@ -513,6 +513,7 @@ export const PromptInput = ({
             file,
             type: "file",
             url: URL.createObjectURL(file),
+            sourcePath,
           });
         }
         return [...prev, ...next];
@@ -535,7 +536,7 @@ export const PromptInput = ({
 
   // Wrapper that validates files before calling provider's add
   const addWithProviderValidation = useCallback(
-    (fileList: File[] | FileList) => {
+    (fileList: File[] | FileList, sourcePath?: string) => {
       const incoming = [...fileList];
       const accepted = incoming.filter((f) => matchesAccept(f));
       if (incoming.length && accepted.length === 0) {
@@ -571,7 +572,7 @@ export const PromptInput = ({
       }
 
       if (capped.length > 0) {
-        controller?.attachments.add(capped);
+        controller?.attachments.add(capped, sourcePath);
       }
     },
     [matchesAccept, maxFileSize, maxFiles, onError, files.length, controller]

@@ -70,10 +70,18 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
 
   // Collapsed state — expand if current route has sub-items, otherwise collapsed
   const [collapsed, setCollapsed] = useState(() => !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")));
+  const [textVisible, setTextVisible] = useState(() => !collapsed);
   const [textOpacity, setTextOpacity] = useState(() => !collapsed ? 1 : 0);
   useEffect(() => {
-    const timer = setTimeout(() => setTextOpacity(collapsed ? 0 : 1), 0);
-    return () => clearTimeout(timer);
+    if (collapsed) {
+      const timer = setTimeout(() => setTextVisible(false), 0);
+      setTextOpacity(0);
+      return () => clearTimeout(timer);
+    } else {
+      const timer = setTimeout(() => setTextVisible(true), 200);
+      setTextOpacity(1);
+      return () => clearTimeout(timer);
+    }
   }, [collapsed]);
 
   const toggleCollapsed = useCallback(() => {

@@ -505,7 +505,12 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             const workDir = resolvedWorkingDirectory.path;
             const savedPaths = getUploadedFilePaths(nonImageFiles, workDir);
             const fileReferences = savedPaths
-              .map((p, i) => `[User attached file: ${p} (${nonImageFiles[i].name})]`)
+              .map((p, i) => {
+                const isWorkDir = p.startsWith(workDir + path.sep) || p === workDir;
+                return isWorkDir
+                  ? `[File from working directory: ${p} (${nonImageFiles[i].name})]`
+                  : `[User attached file: ${p} (${nonImageFiles[i].name})]`;
+              })
               .join('\n');
             textPrompt = `${fileReferences}\n\nPlease read the attached file(s) above using your Read tool, then respond to the user's message:\n\n${basePrompt}`;
           }

@@ -486,7 +486,7 @@ function migrateDb(db: Database.Database): void {
   if (!colNames.includes('hidden')) {
     db.exec("ALTER TABLE chat_sessions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
   }
-  }
+
   db.exec("CREATE INDEX IF NOT EXISTS idx_sessions_runtime_status ON chat_sessions(runtime_status)");
 
   const msgColumns = db.prepare("PRAGMA table_info(messages)").all() as { name: string }[];
