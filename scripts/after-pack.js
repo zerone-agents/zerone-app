@@ -83,7 +83,6 @@ module.exports = async function afterPack(context) {
     : path.join(appOutDir, 'resources');
   const searchRoots = [
     path.join(resourcesBase, 'standalone'),
-    path.join(resourcesBase, 'app.asar.unpacked', 'dist-electron'),
   ];
 
   let replaced = 0;

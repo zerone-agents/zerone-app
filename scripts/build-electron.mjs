@@ -55,18 +55,6 @@ async function buildElectron() {
 
   console.log('Electron build complete');
 
-  // Copy better-sqlite3 native binary so it can be found by the bundled bindings module.
-  // esbuild bundles the JS but the .node file must exist at runtime relative to dist-electron/.
-  const nodeSource = path.join('node_modules', 'better-sqlite3', 'build', 'Release', 'better_sqlite3.node');
-  const nodeDest = path.join('dist-electron', 'build', 'Release', 'better_sqlite3.node');
-  if (fs.existsSync(nodeSource)) {
-    fs.mkdirSync(path.dirname(nodeDest), { recursive: true });
-    fs.copyFileSync(nodeSource, nodeDest);
-    console.log(`Copied ${nodeSource} -> ${nodeDest}`);
-  } else {
-    console.warn('WARNING: better_sqlite3.node not found, skipping copy');
-  }
-
   // Fix standalone symlinks after next build
   resolveStandaloneSymlinks();
 
