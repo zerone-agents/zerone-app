@@ -94,7 +94,14 @@ export function getDb(): Database.Database {
     }
 
     if ('type' in process && process.type === 'browser') {
-      const electronBindingPath = path.join(process.cwd(), 'electron-dev', 'better_sqlite3_electron.node');
+      const isPackaged = 'isPackaged' in process && process.isPackaged === true;
+      let electronBindingPath: string;
+      if (isPackaged) {
+        const resourcesPath = 'resourcesPath' in process ? process.resourcesPath : '';
+        electronBindingPath = path.join(resourcesPath, 'app.asar.unpacked', 'dist-electron', 'build', 'Release', 'better_sqlite3.node');
+      } else {
+        electronBindingPath = path.join(process.cwd(), 'electron-dev', 'better_sqlite3_electron.node');
+      }
       db = new Database(dbPath, { nativeBinding: electronBindingPath });
     } else {
       db = new Database(dbPath);
