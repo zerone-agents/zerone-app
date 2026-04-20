@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import Module from 'node:module';
-import type { CronStorage } from '../../../../open-agent-sdk-typescript/src/cron/storage';
-import type { CronTask } from '../../../../open-agent-sdk-typescript/src/cron/types';
+import type { CronStorage, CronTask } from '@codeany/open-agent-sdk';
 
 type IpcHandler = (event: unknown, ...args: unknown[]) => unknown;
 
