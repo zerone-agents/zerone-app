@@ -101,7 +101,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Panel state — chatListOpen is derived: raw state gated by route
   const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
-  const chatListOpen = chatListOpenRaw && isChatRoute;
+  const isSpecificChatPage = pathname.startsWith("/chat/") && pathname !== "/chat";
+  const chatListOpen = chatListOpenRaw && isSpecificChatPage;
 
   const setChatListOpen = useCallback((open: boolean) => {
     setChatListOpenRaw(open);
@@ -113,6 +114,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [cronPanelOpen, setCronPanelOpen] = useState(false);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null | undefined>(undefined);
 
   // --- Session state ---
   const [workingDirectory, setWorkingDirectory] = useState("");
@@ -490,6 +492,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 }}
                 onToggleCronPanel={() => setCronPanelOpen((prev) => !prev)}
                 skipPermissionsActive={skipPermissionsActive}
+                selectedAgentId={selectedAgentId}
+                onSelectAgent={setSelectedAgentId}
               />
               <ErrorBoundary>
                 <ChatListPanel
@@ -504,6 +508,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       hoverTimerRef.current = null;
                     }
                   }}
+                  agentFilter={selectedAgentId}
                 />
               </ErrorBoundary>
             </div>

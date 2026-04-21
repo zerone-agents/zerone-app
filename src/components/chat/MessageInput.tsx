@@ -20,7 +20,7 @@ import { CliToolsPopover } from './CliToolsPopover';
 import { ModelSelectorDropdown } from './ModelSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
 import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
-import { FileAwareSubmitButton, AttachFileButton, FileTreeAttachmentBridge, FileAttachmentsCapsules, CliBadge, SkillBadge } from './MessageInputParts';
+import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, FileAttachmentsCapsules, CliBadge, SkillBadge } from './MessageInputParts';
 import {
   Tooltip,
   TooltipContent,
@@ -45,6 +45,7 @@ interface MessageInputProps {
   providerId?: string;
   onProviderModelChange?: (providerId: string, model: string) => void;
   workingDirectory?: string;
+  onOpenFolder?: () => void;
   /** Effort selection lifted to parent for inclusion in the stream chain */
   effort?: string;
   onEffortChange?: (effort: string | undefined) => void;
@@ -75,6 +76,7 @@ export function MessageInput({
   providerId,
   onProviderModelChange,
   workingDirectory,
+  onOpenFolder,
   effort: effortProp,
   onEffortChange,
   sdkInitMeta,
@@ -404,6 +406,9 @@ export function MessageInput({
                 {/* Attach file button */}
                 <AttachFileButton />
 
+                {/* Folder button */}
+                {onOpenFolder && <FolderButton onClick={onOpenFolder} />}
+
                 {/* Slash command button */}
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -468,9 +473,6 @@ export function MessageInput({
               />
             </PromptInputFooter>
           </PromptInput>
-          <p className="text-center text-muted-foreground text-xs py-1">
-            {t('messageInput.aiDisclaimer' as TranslationKey)}
-          </p>
         </div>
       </div>
 

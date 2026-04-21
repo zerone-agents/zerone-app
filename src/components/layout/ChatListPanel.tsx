@@ -6,8 +6,6 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { usePanel } from "@/hooks/usePanel";
 import { useSplit } from "@/hooks/useSplit";
 import { useTranslation } from "@/hooks/useTranslation";
-import { useNativeFolderPicker } from "@/hooks/useNativeFolderPicker";
-import { showToast } from '@/hooks/useToast';
 import { SessionListItem, SplitGroupSection } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
@@ -31,15 +29,15 @@ interface ChatListPanelProps {
   onSessionSelected?: () => void;
   onHoverEnter?: () => void;
   onHoverLeave?: () => void;
+  agentFilter?: string | null;
 }
 
-export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHoverEnter, onHoverLeave }: ChatListPanelProps) {
+export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHoverEnter, onHoverLeave, agentFilter }: ChatListPanelProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds } = usePanel();
   const { splitSessions, isSplitActive, activeColumnId, addToSplit, removeFromSplit, setActiveColumn, isInSplit } = useSplit();
   const { t } = useTranslation();
-  const { isElectron, openNativePicker } = useNativeFolderPicker();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [hoveredSession, setHoveredSession] = useState<string | null>(null);
   const [deletingSession, setDeletingSession] = useState<string | null>(null);
@@ -50,7 +48,6 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
     () => loadCollapsedProjects()
   );
   const [hoveredFolder, setHoveredFolder] = useState<string | null>(null);
-  const [creatingChat, setCreatingChat] = useState(false);
   const [keepAbsolute, setKeepAbsolute] = useState(false);
 
   useEffect(() => {
@@ -85,68 +82,6 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
       // Silently fail
     }
   }, [router]);
-
-  const openFolderPicker = useCallback(async (defaultPath?: string) => {
-    if (isElectron) {
-      const path = await openNativePicker({ defaultPath, title: t('folderPicker.title') });
-      if (path) handleFolderSelect(path);
-    } else {
-      setFolderPickerOpen(true);
-    }
-  }, [isElectron, openNativePicker, t, handleFolderSelect]);
-
-  const handleNewChat = useCallback(async () => {
-    let targetDir: string | null = null;
-
-    try {
-      const setupRes = await fetch('/api/setup');
-      if (setupRes.ok) {
-        const setupData = await setupRes.json();
-        if (setupData.defaultProject) {
-          targetDir = setupData.defaultProject;
-        }
-      }
-    } catch { /* ignore */ }
-
-    if (!targetDir) {
-      openFolderPicker();
-      return;
-    }
-
-    setCreatingChat(true);
-    try {
-      const checkRes = await fetch(
-        `/api/files/browse?dir=${encodeURIComponent(targetDir)}`
-      );
-      if (!checkRes.ok) {
-        showToast({
-          type: 'warning',
-          message: t('error.directoryInvalid'),
-          action: { label: t('error.selectDirectory'), onClick: () => openFolderPicker() },
-        });
-        openFolderPicker();
-        return;
-      }
-
-      const { model, provider_id } = await resolveDefaultModel();
-      const res = await fetch("/api/chat/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ working_directory: targetDir, model, provider_id }),
-      });
-      if (!res.ok) {
-        openFolderPicker();
-        return;
-      }
-      const data = await res.json();
-      router.push(`/chat/${data.session.id}`);
-      window.dispatchEvent(new CustomEvent("session-created", { detail: { workingDirectory: targetDir } }));
-    } catch {
-      openFolderPicker();
-    } finally {
-      setCreatingChat(false);
-    }
-  }, [router, openFolderPicker, t]);
 
   const toggleProject = useCallback((wd: string) => {
     setCollapsedProjects((prev) => {
@@ -290,7 +225,16 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
   );
 
   const filteredSessions = useMemo(() => {
+    console.log('ChatListPanel filtering with agentFilter:', agentFilter);
+    console.log('Total sessions:', sessions.length, sessions.map(s => ({ id: s.id, title: s.title, agent_id: s.agent_id })));
     let result = sessions;
+    if (agentFilter) {
+      result = result.filter((s) => s.agent_id === agentFilter);
+      console.log('Filtered by agent_id:', result.length);
+    } else if (agentFilter === null && agentFilter !== undefined) {
+      result = result.filter((s) => !s.agent_id);
+      console.log('Filtered by null agent_id:', result.length);
+    }
     if (searchQuery) {
       result = result.filter(
         (s) =>
@@ -304,7 +248,7 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
       result = result.filter((s) => !splitSessionIds.has(s.id));
     }
     return result;
-  }, [sessions, searchQuery, isSplitActive, splitSessionIds]);
+  }, [sessions, searchQuery, isSplitActive, splitSessionIds, agentFilter]);
 
   const projectGroups = useMemo(
     () => groupSessionsByProject(filteredSessions),
@@ -342,11 +286,8 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
         </div>
 
         <ChatListHeader
-          creatingChat={creatingChat}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          onNewChat={handleNewChat}
-          onOpenFolder={() => openFolderPicker()}
           t={t}
         />
 
@@ -379,6 +320,40 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
               <p className="px-2.5 py-3 text-[11px] text-muted-foreground/60">
                 {searchQuery ? "No matching threads" : t('chatList.noSessions')}
               </p>
+            ) : agentFilter !== undefined ? (
+              // Flat list when filtering by agent (no folder grouping)
+              <div className="mt-0.5 flex flex-col gap-0.5">
+                {filteredSessions.map((session) => {
+                  const isActive = pathname === `/chat/${session.id}`;
+                  const canSplit = !isActive && !isInSplit(session.id);
+
+                  return (
+                    <SessionListItem
+                      key={session.id}
+                      session={session}
+                      isActive={isActive}
+                      isHovered={hoveredSession === session.id}
+                      isDeleting={deletingSession === session.id}
+                      isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
+                      needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
+                      canSplit={canSplit}
+                      formatRelativeTime={formatRelativeTime}
+                      t={t}
+                      onMouseEnter={() => setHoveredSession(session.id)}
+                      onMouseLeave={() => setHoveredSession(null)}
+                      onDelete={handleDeleteSession}
+                      onNavigate={handleSessionNavigate}
+                      onAddToSplit={(s) => addToSplit({
+                        sessionId: s.id,
+                        title: s.title,
+                        workingDirectory: s.working_directory || "",
+                        projectName: s.project_name || "",
+                        mode: s.mode,
+                      })}
+                    />
+                  );
+                })}
+              </div>
             ) : (
               projectGroups.map((group) => {
                 const isCollapsed =
