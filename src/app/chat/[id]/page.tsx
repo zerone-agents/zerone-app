@@ -25,7 +25,8 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [sessionProviderId, setSessionProviderId] = useState<string>('');
   const [sessionInfoLoaded, setSessionInfoLoaded] = useState(false);
   const [sessionPermissionProfile, setSessionPermissionProfile] = useState<'default' | 'full_access'>('default');
-  const { setWorkingDirectory, setSessionId, setSessionTitle: setPanelSessionTitle } = usePanel();
+  const [sessionAgentId, setSessionAgentId] = useState<string | undefined>(undefined);
+  const { setWorkingDirectory, setExtraDirectories, setSessionId, setSessionTitle: setPanelSessionTitle } = usePanel();
   const { t } = useTranslation();
 
   // Load session info and set working directory
@@ -33,6 +34,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     let cancelled = false;
     // Clear stale state immediately so ChatView doesn't inherit previous session's values
     setWorkingDirectory('');
+    setExtraDirectories([]);
     setSessionModel('');
     setSessionProviderId('');
     setSessionInfoLoaded(false);
@@ -55,6 +57,8 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
           setSessionModel(data.session.model || '');
           setSessionProviderId(data.session.provider_id || '');
           setSessionPermissionProfile(data.session.permission_profile || 'default');
+          setSessionAgentId(data.session.agent_id || undefined);
+          setExtraDirectories(data.session.extra_directories || []);
         }
       } catch {
         // Session info load failed - panel will still work without directory
@@ -65,7 +69,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
 
     loadSession();
     return () => { cancelled = true; };
-  }, [id, setWorkingDirectory, setSessionId, setPanelSessionTitle, t]);
+  }, [id, setWorkingDirectory, setExtraDirectories, setSessionId, setPanelSessionTitle, t]);
 
   useEffect(() => {
     // Reset state when switching sessions
@@ -133,7 +137,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Suspense fallback={<div className="flex h-full items-center justify-center"><SpinnerGap size={32} className="animate-spin text-muted-foreground" /></div>}>
-        <ChatView key={id} sessionId={id} initialMessages={messages} initialHasMore={hasMore} modelName={sessionModel} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} />
+        <ChatView key={id} sessionId={id} initialMessages={messages} initialHasMore={hasMore} modelName={sessionModel} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} />
       </Suspense>
     </div>
   );

@@ -332,10 +332,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           maxTurns: 30,
         };
 
-        // Resolve agent-specific config (systemPrompt, tools, permissionMode, maxTurns)
-        const resolvedWorkingDir = resolvedWorkingDirectory.path;
+        agentOptions.cwd = resolvedWorkingDirectory.path;
+
         const agentCfg = agentId
-          ? getAgentConfig(agentId, { cwd: resolvedWorkingDir, date: new Date().toISOString().split('T')[0] })
+          ? getAgentConfig(agentId, { cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] })
           : null;
         if (agentCfg) {
           agentOptions.systemPrompt = agentCfg.systemPrompt;
@@ -395,7 +395,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         if (agents) {
           agentOptions.agents = agents as AgentOptions['agents'];
         }
-        const subagents = buildSubagentRegistry({ cwd: resolvedWorkingDir, date: new Date().toISOString().split('T')[0] });
+        const subagents = buildSubagentRegistry({ cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] });
         if (Object.keys(subagents).length > 0) {
           agentOptions.agents = { ...subagents, ...(agentOptions.agents as Record<string, unknown> ?? {}) } as AgentOptions['agents'];
         }

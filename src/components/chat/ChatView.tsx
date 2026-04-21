@@ -27,16 +27,44 @@ interface ChatViewProps {
   modelName?: string;
   providerId?: string;
   initialPermissionProfile?: 'default' | 'full_access';
+  agentId?: string;
 }
 
-export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile }: ChatViewProps) {
-  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, setPendingApprovalSessionId } = usePanel();
+export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId }: ChatViewProps) {
+  const { setStreamingSessionId, workingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId } = usePanel();
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const searchParams = useSearchParams();
   const prefill = searchParams.get('prefill') || undefined;
+  const dirChangeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const persistAndNotifyExtraDirs = useCallback((dirs: string[]) => {
+    setExtraDirectories(dirs);
+    if (!sessionId) return;
+    fetch(`/api/chat/sessions/${sessionId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ extra_directories: dirs }),
+    }).catch(() => { /* silent */ });
+
+    if (dirChangeTimerRef.current) {
+      clearTimeout(dirChangeTimerRef.current);
+    }
+    dirChangeTimerRef.current = setTimeout(() => {
+      const lines = dirs.length > 0
+        ? dirs.map(d => `- ${d}`).join('\n')
+        : '(none)';
+      const notice = `[System: Your additional working directories have been updated. Current additional directories:\n${lines}\nPlease use these paths for any file operations going forward.]`;
+      fetch('/api/chat/system-notice', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: sessionId, content: notice }),
+      }).catch(() => { /* silent */ });
+      dirChangeTimerRef.current = null;
+    }, 3000);
+  }, [sessionId, setExtraDirectories]);
   const [messages, setMessages] = useState<Message[]>(initialMessages);
   const [permissionProfile, setPermissionProfile] = useState<'default' | 'full_access'>(initialPermissionProfile || 'default');
 
@@ -76,21 +104,21 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   const handleSelectFolder = useCallback(async () => {
     if (isElectron) {
-      const path = await openNativePicker({ title: t('folderPicker.title') });
-      if (path) {
-        setWorkingDirectory(path);
-        localStorage.setItem('yione:last-working-directory', path);
+      const picked = await openNativePicker({ title: t('folderPicker.title') });
+      if (picked && !extraDirectories.includes(picked) && picked !== workingDirectory) {
+        persistAndNotifyExtraDirs([...extraDirectories, picked]);
       }
     } else {
       setFolderPickerOpen(true);
     }
-  }, [isElectron, openNativePicker, t, setWorkingDirectory]);
+  }, [isElectron, openNativePicker, t, extraDirectories, workingDirectory, persistAndNotifyExtraDirs]);
 
-  const handleFolderPickerSelect = useCallback((path: string) => {
-    setWorkingDirectory(path);
-    localStorage.setItem('yione:last-working-directory', path);
+  const handleFolderPickerSelect = useCallback((picked: string) => {
+    if (!extraDirectories.includes(picked) && picked !== workingDirectory) {
+      persistAndNotifyExtraDirs([...extraDirectories, picked]);
+    }
     setFolderPickerOpen(false);
-  }, [setWorkingDirectory]);
+  }, [extraDirectories, workingDirectory, persistAndNotifyExtraDirs]);
 
   const handleModeChange = useCallback((newMode: string) => {
     setMode(newMode);
@@ -357,6 +385,14 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     return () => window.removeEventListener('image-gen-completed', handler);
   }, [sessionId]);
 
+  useEffect(() => {
+    return () => {
+      if (dirChangeTimerRef.current) {
+        clearTimeout(dirChangeTimerRef.current);
+      }
+    };
+  }, []);
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <MessageList
@@ -406,6 +442,9 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onOpenFolder={handleSelectFolder}
         permissionProfile={permissionProfile}
         onPermissionChange={setPermissionProfile}
+        agentId={agentId}
+        extraDirectories={extraDirectories}
+        onExtraDirectoriesChange={persistAndNotifyExtraDirs}
       />
       
       {/* AI Disclaimer for chat pages */}

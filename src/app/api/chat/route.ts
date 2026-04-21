@@ -245,6 +245,14 @@ export async function POST(request: NextRequest) {
       // CLI tools context injection failed — don't block chat
     }
 
+    // Inject extra directories context
+    const extraDirs = session.extra_directories;
+    if (Array.isArray(extraDirs) && extraDirs.length > 0) {
+      const dirsList = extraDirs.map(d => `- ${d}`).join('\n');
+      const extraDirsPrompt = `\n\nAdditional working directories (accessible alongside the primary working directory):\n${dirsList}`;
+      finalSystemPrompt += extraDirsPrompt;
+    }
+
     // Append per-request instructions (e.g. skill injection) to the user prompt instead of system prompt
     let finalPrompt = content;
     if (userPromptAppend) {

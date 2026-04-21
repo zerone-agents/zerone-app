@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { deleteSession, getSession, updateSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile } from '@/lib/db';
+import { deleteSession, getSession, updateSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories } from '@/lib/db';
 import { autoApprovePendingForSession } from '@/lib/bridge/permission-broker';
 
 export async function GET(
@@ -87,6 +87,12 @@ export async function PATCH(
     }
     if (body.clear_messages) {
       clearSessionMessages(id);
+    }
+    if (body.extra_directories !== undefined) {
+      if (!Array.isArray(body.extra_directories)) {
+        return Response.json({ error: 'extra_directories must be an array of strings' }, { status: 400 });
+      }
+      updateSessionExtraDirectories(id, body.extra_directories);
     }
 
     const updated = getSession(id);

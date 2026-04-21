@@ -481,6 +481,9 @@ function migrateDb(db: Database.Database): void {
   if (!colNames.includes('hidden')) {
     db.exec("ALTER TABLE chat_sessions ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
   }
+  if (!colNames.includes('extra_directories')) {
+    db.exec("ALTER TABLE chat_sessions ADD COLUMN extra_directories TEXT NOT NULL DEFAULT '[]'");
+  }
 
   db.exec("CREATE INDEX IF NOT EXISTS idx_sessions_runtime_status ON chat_sessions(runtime_status)");
 
@@ -493,6 +496,9 @@ function migrateDb(db: Database.Database): void {
 
   if (!msgColNames.includes('sdk_session_id')) {
     db.exec("ALTER TABLE messages ADD COLUMN sdk_session_id TEXT");
+  }
+  if (!msgColNames.includes('hidden')) {
+    db.exec("ALTER TABLE messages ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
   }
 
   // Ensure tasks table exists for databases created before this migration
@@ -971,9 +977,19 @@ function migrateDb(db: Database.Database): void {
 // Session Operations
 // ==========================================
 
+function parseSession(row: Record<string, unknown>): ChatSession {
+  const s = { ...row } as unknown as ChatSession;
+  if (typeof s.extra_directories === 'string') {
+    try { s.extra_directories = JSON.parse(s.extra_directories); } catch { s.extra_directories = []; }
+  } else if (!Array.isArray(s.extra_directories)) {
+    s.extra_directories = [];
+  }
+  return s;
+}
+
 export function getAllSessions(): ChatSession[] {
   const db = getDb();
-  return db.prepare('SELECT * FROM chat_sessions WHERE hidden = 0 ORDER BY updated_at DESC').all() as ChatSession[];
+  return (db.prepare('SELECT * FROM chat_sessions WHERE hidden = 0 ORDER BY updated_at DESC').all() as Record<string, unknown>[]).map(parseSession);
 }
 
 /**
@@ -981,14 +997,15 @@ export function getAllSessions(): ChatSession[] {
  */
 export function getActiveSessions(): ChatSession[] {
   const db = getDb();
-  return db.prepare(
+  return (db.prepare(
     "SELECT * FROM chat_sessions WHERE runtime_status IN ('running', 'waiting_permission') ORDER BY runtime_updated_at DESC"
-  ).all() as ChatSession[];
+  ).all() as Record<string, unknown>[]).map(parseSession);
 }
 
 export function getSession(id: string): ChatSession | undefined {
   const db = getDb();
-  return db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(id) as ChatSession | undefined;
+  const row = db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  return row ? parseSession(row) : undefined;
 }
 
 export function createSession(
@@ -1017,9 +1034,10 @@ export function createSession(
 
 export function getLatestSessionByWorkingDirectory(workingDirectory: string): ChatSession | undefined {
   const db = getDb();
-  return db.prepare(
+  const row = db.prepare(
     'SELECT * FROM chat_sessions WHERE working_directory = ? ORDER BY updated_at DESC LIMIT 1'
-  ).get(workingDirectory) as ChatSession | undefined;
+  ).get(workingDirectory) as Record<string, unknown> | undefined;
+  return row ? parseSession(row) : undefined;
 }
 
 export function deleteSession(id: string): boolean {
@@ -1095,6 +1113,11 @@ export function updateSessionPermissionProfile(id: string, profile: string): voi
   db.prepare('UPDATE chat_sessions SET permission_profile = ? WHERE id = ?').run(profile, id);
 }
 
+export function updateSessionExtraDirectories(id: string, directories: string[]): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET extra_directories = ? WHERE id = ?').run(JSON.stringify(directories), id);
+}
+
 // ==========================================
 // Message Operations
 // ==========================================
@@ -1142,6 +1165,20 @@ export function addMessage(
   db.prepare(
     'INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)'
   ).run(id, sessionId, role, content, now);
+
+  updateSessionTimestamp(sessionId);
+
+  return db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Message;
+}
+
+export function addSystemNotice(sessionId: string, content: string): Message {
+  const db = getDb();
+  const id = crypto.randomBytes(16).toString('hex');
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+
+  db.prepare(
+    'INSERT INTO messages (id, session_id, role, content, created_at, hidden) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(id, sessionId, 'user', content, now, 1);
 
   updateSessionTimestamp(sessionId);
 
