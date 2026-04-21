@@ -2,9 +2,9 @@
 
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { CaretDown } from '@/components/ui/icon';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
-import type { TranslationKey } from '@/i18n';
 import { agents } from '@/lib/agent-catalog';
 
 interface AgentSelectorDropdownProps {
@@ -53,8 +53,9 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
 
   return (
     <div ref={menuRef} className="relative inline-flex">
-      <button
+      <Button
         type="button"
+        variant="ghost"
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
           'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
@@ -92,7 +93,7 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
             isOpen && 'rotate-180'
           )}
         />
-      </button>
+      </Button>
 
       {isOpen && (
         <div
@@ -103,12 +104,13 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
           )}
         >
           {/* Default Yi-One Assistant */}
-          <button
+          <Button
             type="button"
+            variant="ghost"
             onClick={() => handleSelect(null)}
             className={cn(
               'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm',
-              'transition-colors text-left',
+              'transition-colors text-left justify-start',
               !selectedAgentId
                 ? 'bg-accent text-accent-foreground'
                 : 'hover:bg-accent/50 text-popover-foreground'
@@ -130,7 +132,7 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
               </svg>
             </span>
             <span>{t('chat.yiAssistant')}</span>
-          </button>
+          </Button>
 
           <div className="my-1 h-px bg-border" />
 
@@ -139,13 +141,14 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
             const AgentIcon = agent.icon;
             const isSelected = selectedAgentId === agent.id;
             return (
-              <button
+              <Button
                 key={agent.id}
                 type="button"
+                variant="ghost"
                 onClick={() => handleSelect(agent.id)}
                 className={cn(
                   'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm',
-                  'transition-colors text-left',
+                  'transition-colors text-left justify-start',
                   isSelected
                     ? 'bg-accent text-accent-foreground'
                     : 'hover:bg-accent/50 text-popover-foreground'
@@ -155,7 +158,7 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
                   <AgentIcon c="currentColor" />
                 </span>
                 <span>{t(agent.titleKey)}</span>
-              </button>
+              </Button>
             );
           })}
         </div>

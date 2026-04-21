@@ -2,6 +2,7 @@
 
 import { useTranslation } from '@/hooks/useTranslation';
 import { agents } from '@/lib/agent-catalog';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { CaretDown } from '@/components/ui/icon';
 
@@ -19,8 +20,9 @@ export function AgentSelectorTrigger({ selectedAgentId, onClick }: AgentSelector
     : t('chat.yiAssistant');
 
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
       onClick={onClick}
       className={cn(
         'flex items-center gap-1.5 rounded-full px-4 py-2',
@@ -58,6 +60,6 @@ export function AgentSelectorTrigger({ selectedAgentId, onClick }: AgentSelector
       )}
       <span>{displayName}</span>
       <CaretDown size={14} className="text-muted-foreground ml-0.5" />
-    </button>
+    </Button>
   );
 }

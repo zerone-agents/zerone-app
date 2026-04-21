@@ -1,4 +1,3 @@
-import type { TranslationKey } from "@/i18n";
 import { HRIcon, BusinessIcon } from "./agent-catalog";
 
 export interface QuickTask {

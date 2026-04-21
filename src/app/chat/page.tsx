@@ -120,7 +120,7 @@ export default function NewChatPage() {
   // Effort level — lifted here so the first message includes it
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
   // Quick tasks state
-  const [showQuickTasks, setShowQuickTasks] = useState(true);
+  const [showQuickTasks] = useState(true);
   const [prefillContent, setPrefillContent] = useState<string | undefined>(undefined);
 
   // Validate restored model/provider against actual available providers/models.
@@ -637,7 +637,7 @@ export default function NewChatPage() {
         reasoningAccumulated = '';
       }
     },
-    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedEffort, setPendingApprovalSessionId, t, hasProvider, modelReady]
+    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedEffort, selectedAgentId, setPendingApprovalSessionId, t, hasProvider, modelReady]
   );
 
   return (

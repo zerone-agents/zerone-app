@@ -65,7 +65,6 @@ interface QuickTasksSectionProps {
 export function QuickTasksSection({ 
   tasks, 
   onSelectTask, 
-  onClose,
   className 
 }: QuickTasksSectionProps) {
   if (tasks.length === 0) return null;

@@ -6,8 +6,6 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { usePanel } from "@/hooks/usePanel";
 import { useSplit } from "@/hooks/useSplit";
 import { useTranslation } from "@/hooks/useTranslation";
-import { useNativeFolderPicker } from "@/hooks/useNativeFolderPicker";
-import { showToast } from '@/hooks/useToast';
 import { SessionListItem, SplitGroupSection } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
@@ -40,7 +38,6 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
   const { streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds } = usePanel();
   const { splitSessions, isSplitActive, activeColumnId, addToSplit, removeFromSplit, setActiveColumn, isInSplit } = useSplit();
   const { t } = useTranslation();
-  const { isElectron, openNativePicker } = useNativeFolderPicker();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [hoveredSession, setHoveredSession] = useState<string | null>(null);
   const [deletingSession, setDeletingSession] = useState<string | null>(null);
@@ -51,7 +48,6 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
     () => loadCollapsedProjects()
   );
   const [hoveredFolder, setHoveredFolder] = useState<string | null>(null);
-  const [creatingChat, setCreatingChat] = useState(false);
   const [keepAbsolute, setKeepAbsolute] = useState(false);
 
   useEffect(() => {
@@ -86,68 +82,6 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
       // Silently fail
     }
   }, [router]);
-
-  const openFolderPicker = useCallback(async (defaultPath?: string) => {
-    if (isElectron) {
-      const path = await openNativePicker({ defaultPath, title: t('folderPicker.title') });
-      if (path) handleFolderSelect(path);
-    } else {
-      setFolderPickerOpen(true);
-    }
-  }, [isElectron, openNativePicker, t, handleFolderSelect]);
-
-  const handleNewChat = useCallback(async () => {
-    let targetDir: string | null = null;
-
-    try {
-      const setupRes = await fetch('/api/setup');
-      if (setupRes.ok) {
-        const setupData = await setupRes.json();
-        if (setupData.defaultProject) {
-          targetDir = setupData.defaultProject;
-        }
-      }
-    } catch { /* ignore */ }
-
-    if (!targetDir) {
-      openFolderPicker();
-      return;
-    }
-
-    setCreatingChat(true);
-    try {
-      const checkRes = await fetch(
-        `/api/files/browse?dir=${encodeURIComponent(targetDir)}`
-      );
-      if (!checkRes.ok) {
-        showToast({
-          type: 'warning',
-          message: t('error.directoryInvalid'),
-          action: { label: t('error.selectDirectory'), onClick: () => openFolderPicker() },
-        });
-        openFolderPicker();
-        return;
-      }
-
-      const { model, provider_id } = await resolveDefaultModel();
-      const res = await fetch("/api/chat/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ working_directory: targetDir, model, provider_id }),
-      });
-      if (!res.ok) {
-        openFolderPicker();
-        return;
-      }
-      const data = await res.json();
-      router.push(`/chat/${data.session.id}`);
-      window.dispatchEvent(new CustomEvent("session-created", { detail: { workingDirectory: targetDir } }));
-    } catch {
-      openFolderPicker();
-    } finally {
-      setCreatingChat(false);
-    }
-  }, [router, openFolderPicker, t]);
 
   const toggleProject = useCallback((wd: string) => {
     setCollapsedProjects((prev) => {

@@ -94,14 +94,14 @@ interface AgentOptionProps {
 
 function AgentOption({ title, description, icon, onClick }: AgentOptionProps) {
   return (
-    <button
+    <Button
       type="button"
+      variant="ghost"
       onClick={onClick}
       className={cn(
         'w-full flex items-start gap-4 p-4 rounded-xl',
-        'transition-colors duration-150',
         'hover:bg-accent/50 focus:bg-accent/50',
-        'text-left group'
+        'text-left group justify-start'
       )}
     >
       <div className="shrink-0 w-12 h-12 rounded-full bg-muted flex items-center justify-center overflow-hidden">
@@ -115,7 +115,7 @@ function AgentOption({ title, description, icon, onClick }: AgentOptionProps) {
           {description}
         </p>
       </div>
-    </button>
+    </Button>
   );
 }
 

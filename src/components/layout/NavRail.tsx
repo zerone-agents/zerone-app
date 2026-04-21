@@ -72,7 +72,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
   const { t } = useTranslation();
 
   const [collapsed, setCollapsed] = useState(() => !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")));
-  const [textVisible, setTextVisible] = useState(() => !collapsed);
+  const [, setTextVisible] = useState(() => !collapsed);
   const [textOpacity, setTextOpacity] = useState(() => !collapsed ? 1 : 0);
 
   const handleCollapsedChange = useCallback((next: boolean) => {
@@ -108,7 +108,6 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
   }, [pathname]);
 
   const isChatRoute = pathname === "/chat" || pathname.startsWith("/chat/");
-  const isNewChatPage = pathname === "/chat";
   const isAgentsRoute = pathname === "/agents" || pathname.startsWith("/agents/");
   const isSettingsActive =
     pathname === "/settings" || pathname.startsWith("/settings/");
@@ -268,8 +267,9 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                     marginTop: chatExpanded && !collapsed ? 4 : 0,
                   }}
                 >
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
                     onClick={async () => {
                       onSelectAgent?.(null);
                       // Navigate to the most recent session without agent_id (default assistant), or new chat if none
@@ -304,15 +304,16 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                   >
                     <ChatIcon size={16} weight={!selectedAgentId ? "fill" : "regular"} className="shrink-0" />
                     <span className="overflow-hidden whitespace-nowrap">{t("chat.yiAssistant")}</span>
-                  </button>
+                  </Button>
 
                   {agents.map((agent) => {
                     const AgentIconComp = agent.icon;
                     const isSelected = selectedAgentId === agent.id;
                     return (
-                      <button
+                      <Button
                         key={agent.id}
                         type="button"
+                        variant="ghost"
                         onClick={async () => {
                           onSelectAgent?.(agent.id);
                           // Navigate to the most recent session for this agent, or new chat if none
@@ -348,7 +349,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                           <AgentIconComp c="currentColor" />
                         </span>
                         <span className="overflow-hidden whitespace-nowrap">{t(agent.titleKey)}</span>
-                      </button>
+                      </Button>
                     );
                   })}
                 </div>
@@ -375,12 +376,13 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                     // Cron uses onToggleCronPanel instead of navigation
                     if (sub.href === "/cron") {
                       return (
-                        <button
+                        <Button
                           key={sub.href}
                           type="button"
+                          variant="ghost"
                           onClick={onToggleCronPanel}
                           className={cn(
-                            "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left",
+                            "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left justify-start",
                             isSubActive
                               ? "bg-primary/10 text-primary"
                               : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -392,7 +394,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                             className="shrink-0"
                           />
                           <span className="overflow-hidden whitespace-nowrap">{t(sub.labelKey)}</span>
-                        </button>
+                        </Button>
                       );
                     }
 
