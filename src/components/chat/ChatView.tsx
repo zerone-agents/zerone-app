@@ -5,7 +5,10 @@ import { useSearchParams } from 'next/navigation';
 import type { Message, MessagesResponse, FileAttachment, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
+import { FolderPicker } from './FolderPicker';
 import { usePanel } from '@/hooks/usePanel';
+import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
+import { useTranslation } from '@/hooks/useTranslation';
 import { PermissionPrompt } from './PermissionPrompt';
 import { setLastGeneratedImages, loadLastGenerated } from '@/lib/image-ref-store';
 import { useStreamSubscription } from '@/hooks/useStreamSubscription';
@@ -27,8 +30,11 @@ interface ChatViewProps {
 }
 
 export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile }: ChatViewProps) {
-  const { setStreamingSessionId, workingDirectory, setPendingApprovalSessionId } = usePanel();
+  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, setPendingApprovalSessionId } = usePanel();
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
+  const { t } = useTranslation();
+  const { isElectron, openNativePicker } = useNativeFolderPicker();
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const searchParams = useSearchParams();
   const prefill = searchParams.get('prefill') || undefined;
   const [messages, setMessages] = useState<Message[]>(initialMessages);
@@ -67,6 +73,24 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   const pendingImageNoticesRef = useRef<string[]>([]);
   const sendMessageRef = useRef<(content: string, files?: FileAttachment[]) => Promise<void>>(undefined);
   const initMetaRef = useRef<{ tools?: unknown; slash_commands?: unknown; skills?: unknown } | null>(null);
+
+  const handleSelectFolder = useCallback(async () => {
+    if (isElectron) {
+      const path = await openNativePicker({ title: t('folderPicker.title') });
+      if (path) {
+        setWorkingDirectory(path);
+        localStorage.setItem('yione:last-working-directory', path);
+      }
+    } else {
+      setFolderPickerOpen(true);
+    }
+  }, [isElectron, openNativePicker, t, setWorkingDirectory]);
+
+  const handleFolderPickerSelect = useCallback((path: string) => {
+    setWorkingDirectory(path);
+    localStorage.setItem('yione:last-working-directory', path);
+    setFolderPickerOpen(false);
+  }, [setWorkingDirectory]);
 
   const handleModeChange = useCallback((newMode: string) => {
     setMode(newMode);
@@ -379,8 +403,20 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         initialDraft={draft}
         onDraftClear={clearDraft}
         onDraftSave={updateDraft}
+        onOpenFolder={handleSelectFolder}
         permissionProfile={permissionProfile}
         onPermissionChange={setPermissionProfile}
+      />
+      
+      {/* AI Disclaimer for chat pages */}
+      <p className="text-center text-xs text-muted-foreground py-1 shrink-0">
+        内容由 AI 生成，请仔细甄别
+      </p>
+      
+      <FolderPicker
+        open={folderPickerOpen}
+        onOpenChange={setFolderPickerOpen}
+        onSelect={handleFolderPickerSelect}
       />
     </div>
   );

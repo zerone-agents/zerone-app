@@ -41,6 +41,8 @@ interface NavRailProps {
   onToggleChatList?: () => void;
   onToggleCronPanel?: () => void;
   skipPermissionsActive?: boolean;
+  selectedAgentId?: string | null;
+  onSelectAgent?: (agentId: string | null) => void;
 }
 
 interface NavItem {
@@ -56,8 +58,8 @@ const primaryNavItems: NavItem[] = [
 ];
 
 const toolSubItems: NavItem[] = [
-  { href: "/cron", labelKey: "nav.cron", icon: CronIcon },
   { href: "/skills", labelKey: "extensions.skills", icon: SkillIcon },
+  { href: "/cron", labelKey: "nav.cron", icon: CronIcon },
   { href: "/mcp", labelKey: "extensions.mcpServers", icon: McpIcon },
   { href: "/cli-tools", labelKey: "nav.cliTools", icon: CliIcon },
   { href: "/bridge", labelKey: "nav.bridge", icon: BridgeIcon },
@@ -65,7 +67,7 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, onToggleCronPanel }: NavRailProps) {
+export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, onToggleCronPanel, selectedAgentId, onSelectAgent }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -110,6 +112,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
   }, [pathname]);
 
   const isChatRoute = pathname === "/chat" || pathname.startsWith("/chat/");
+  const isNewChatPage = pathname === "/chat";
   const isAgentsRoute = pathname === "/agents" || pathname.startsWith("/agents/");
   const isSettingsActive =
     pathname === "/settings" || pathname.startsWith("/settings/");
@@ -123,30 +126,6 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
       router.replace("/skills");
     }
   }, [pathname, router]);
-
-  const handleAgentClick = useCallback(async (agentId: string) => {
-    try {
-      const setupRes = await fetch("/api/setup");
-      const setupData = await setupRes.json();
-      const defaultDir = setupData.defaultProject || "";
-
-      const res = await fetch("/api/chat/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          working_directory: defaultDir,
-          agent_id: agentId,
-          title: t(agents.find((a) => a.id === agentId)?.titleKey ?? "agents.general.title"),
-        }),
-      });
-      const data = await res.json();
-      if (data.session?.id) {
-        router.push(`/chat/${data.session.id}`);
-      }
-    } catch (err) {
-      console.error("Failed to create agent session:", err);
-    }
-  }, [router, t]);
 
   return (
     <aside
@@ -180,6 +159,8 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
             <Button
               className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-blue-500 text-white hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700 border-0 shadow-none py-2 text-sm font-medium"
               onClick={() => {
+                onSelectAgent?.(null); // Clear agent selection
+                setChatExpanded(false); // Collapse chat submenu so no secondary menu is selected
                 router.push("/chat");
                 if (autoCollapse && !collapsed) {
                   setCollapsed(true);
@@ -198,7 +179,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
         {primaryNavItems.map((item) => {
           const isActive =
             item.href === "/chat"
-              ? isChatRoute && !isToolsActive && !isAgentsRoute
+              ? false
               : item.href === "/agents"
                 ? isAgentsRoute
                 : isToolsActive;
@@ -217,11 +198,17 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
               )}
               onClick={() => {
                 if (item.href === "/chat") {
+                  // Clear agent selection so no sub-item is highlighted
+                  onSelectAgent?.(null);
+                  // Navigate to newchat
+                  router.push("/chat");
+                  // Toggle sub-menu based on current state
                   if (collapsed) {
+                    // When sidebar is collapsed: expand sidebar and expand chat sub-menu
                     setCollapsed(false);
                     setChatExpanded(true);
-                    router.push("/chat");
                   } else {
+                    // When sidebar is expanded: toggle chat sub-menu
                     setChatExpanded((prev) => !prev);
                   }
                 } else if (item.href === "/agents") {
@@ -287,30 +274,78 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
                 >
                   <button
                     type="button"
-                    onClick={() => {
-                      router.push("/chat");
+                    onClick={async () => {
+                      onSelectAgent?.(null);
+                      // Navigate to the most recent session without agent_id (default assistant), or new chat if none
+                      if (isChatRoute) {
+                        // Already on chat route, check if there's a session for default assistant
+                        try {
+                          const res = await fetch('/api/chat/sessions');
+                          if (res.ok) {
+                            const data = await res.json();
+                            const sessions = data.sessions || [];
+                            // Find session without agent_id (default assistant) or first available
+                            const defaultSession = sessions.find((s: { agent_id?: string | null }) => !s.agent_id);
+                            if (defaultSession) {
+                              router.push(`/chat/${defaultSession.id}`);
+                            } else {
+                              router.push('/chat');
+                            }
+                          }
+                        } catch {
+                          router.push('/chat');
+                        }
+                      } else {
+                        router.push('/chat');
+                      }
                     }}
                     className={cn(
                       "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left",
-                      isChatRoute && !isToolsActive && !isAgentsRoute
+                      !selectedAgentId
                         ? "bg-primary/10 text-primary"
                         : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
                     )}
                   >
-                    <ChatIcon size={16} weight={isChatRoute && !isToolsActive && !isAgentsRoute ? "fill" : "regular"} className="shrink-0" />
+                    <ChatIcon size={16} weight={!selectedAgentId ? "fill" : "regular"} className="shrink-0" />
                     <span className="overflow-hidden whitespace-nowrap">{t("chat.yiAssistant")}</span>
                   </button>
 
                   {agents.map((agent) => {
                     const AgentIconComp = agent.icon;
+                    const isSelected = selectedAgentId === agent.id;
                     return (
                       <button
                         key={agent.id}
                         type="button"
-                        onClick={() => handleAgentClick(agent.id)}
+                        onClick={async () => {
+                          onSelectAgent?.(agent.id);
+                          // Navigate to the most recent session for this agent, or new chat if none
+                          if (isChatRoute) {
+                            // Already on chat route, check if there's a session for this agent
+                            try {
+                              const res = await fetch('/api/chat/sessions');
+                              if (res.ok) {
+                                const data = await res.json();
+                                const sessions = data.sessions || [];
+                                const agentSession = sessions.find((s: { agent_id?: string | null }) => s.agent_id === agent.id);
+                                if (agentSession) {
+                                  router.push(`/chat/${agentSession.id}`);
+                                } else {
+                                  router.push('/chat');
+                                }
+                              }
+                            } catch {
+                              router.push('/chat');
+                            }
+                          } else {
+                            router.push('/chat');
+                          }
+                        }}
                         className={cn(
                           "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left",
-                          "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                          isSelected
+                            ? "bg-primary/10 text-primary"
+                            : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
                         )}
                       >
                         <span className="shrink-0" style={{ color: agent.iconColor }}>

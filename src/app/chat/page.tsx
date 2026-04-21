@@ -17,6 +17,8 @@ import { usePanel } from '@/hooks/usePanel';
 import { useProviderVersion } from '@/hooks/useProviderContext';
 import { AgentSelectorDialog } from '@/components/chat/AgentSelectorDialog';
 import { AgentSelectorTrigger } from '@/components/chat/AgentSelectorTrigger';
+import { quickTasks, type QuickTask } from '@/lib/quick-tasks';
+import { QuickTasksSection } from '@/components/chat/QuickTaskCards';
 async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
   const fallback = {
     model: localStorage.getItem('yione:last-model') || '',
@@ -117,6 +119,9 @@ export default function NewChatPage() {
   const abortControllerRef = useRef<AbortController | null>(null);
   // Effort level — lifted here so the first message includes it
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
+  // Quick tasks state
+  const [showQuickTasks, setShowQuickTasks] = useState(true);
+  const [prefillContent, setPrefillContent] = useState<string | undefined>(undefined);
 
   // Validate restored model/provider against actual available providers/models.
   // For NEW conversations, the global default model takes priority
@@ -251,6 +256,14 @@ export default function NewChatPage() {
     setWorkingDir(path);
     localStorage.setItem('yione:last-working-directory', path);
   }, []);
+
+  // Handle quick task selection - switch agent and prefill input
+  const handleSelectQuickTask = useCallback((task: QuickTask) => {
+    // Switch to the task's agent (null means default Yi-One assistant)
+    setSelectedAgentId(task.agentId);
+    // Set the prefill content for the input
+    setPrefillContent(task.prompt);
+  }, [setSelectedAgentId]);
 
   const stopStreaming = useCallback(() => {
     abortControllerRef.current?.abort();
@@ -629,7 +642,7 @@ export default function NewChatPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {messages.length === 0 && !isStreaming && (!workingDir.trim() || !hasProvider) ? (
+      {messages.length === 0 && !isStreaming ? (
         <ChatEmptyState
           hasDirectory={!!workingDir.trim()}
           hasProvider={hasProvider}
@@ -669,7 +682,7 @@ export default function NewChatPage() {
         }))}
       />
       {/* Agent selector — centered above input */}
-      <div className="flex justify-center pt-4 pb-2">
+      <div className="flex justify-center pb-2">
         <AgentSelectorTrigger
           selectedAgentId={selectedAgentId}
           onClick={() => setAgentDialogOpen(true)}
@@ -706,7 +719,29 @@ export default function NewChatPage() {
         onEffortChange={setSelectedEffort}
         permissionProfile={permissionProfile}
         onPermissionChange={setPermissionProfile}
+        prefill={prefillContent}
       />
+      
+      {/* Quick tasks section - shown below input for new chats */}
+      {messages.length === 0 && !isStreaming && showQuickTasks && (
+        <div className="px-4 pb-2">
+          <QuickTasksSection
+            tasks={quickTasks}
+            onSelectTask={handleSelectQuickTask}
+          />
+        </div>
+      )}
+      
+      {/* AI Disclaimer - always visible on newchat page */}
+      {messages.length === 0 && !isStreaming && (
+        <>
+          <div className="h-[30vh]" />
+          <p className="text-center text-xs text-muted-foreground py-1 pb-4">
+            内容由 AI 生成，请仔细甄别
+          </p>
+        </>
+      )}
+      
       <FolderPicker
         open={folderPickerOpen}
         onOpenChange={setFolderPickerOpen}

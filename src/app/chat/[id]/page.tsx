@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, use, Suspense } from 'react';
+import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import type { Message, MessagesResponse, ChatSession } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
@@ -13,7 +14,9 @@ interface ChatSessionPageProps {
 }
 
 export default function ChatSessionPage({ params }: ChatSessionPageProps) {
-  const { id } = use(params);
+  use(params);
+  const pathname = usePathname();
+  const id = pathname.startsWith('/chat/') ? pathname.slice('/chat/'.length) : '';
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);

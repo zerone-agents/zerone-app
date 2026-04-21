@@ -101,8 +101,8 @@ export function UnifiedTopBar() {
           className="flex items-center gap-1.5 min-w-0 shrink"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
-          {/* Toggle chat list button - only show on chat routes */}
-          {isChatRoute && (
+          {/* Toggle chat list button - only show on chat detail routes (/chat/[id]), not on /chat */}
+          {isChatDetailRoute && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -120,7 +120,7 @@ export function UnifiedTopBar() {
               </TooltipContent>
             </Tooltip>
           )}
-          {isChatRoute && sessionTitle && (
+          {isChatRoute && sessionTitle && isChatDetailRoute && (
             isEditingTitle ? (
               <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
                 <Input
@@ -149,11 +149,11 @@ export function UnifiedTopBar() {
             )
           )}
 
-          {isChatRoute && projectName && sessionTitle && (
+          {isChatRoute && projectName && sessionTitle && isChatDetailRoute && (
             <span className="text-xs text-muted-foreground/60 shrink-0">/</span>
           )}
 
-          {isChatRoute && projectName && (
+          {isChatRoute && projectName && isChatDetailRoute && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
