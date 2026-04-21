@@ -118,6 +118,9 @@ const zh: Record<TranslationKey, string> = {
   'settings.globalShortcutConflict': '快捷键已被其他应用占用，请选择其他组合。',
 
   // ── System Tray ──────────────────────────────────────────────
+  'tray.showWindow': '显示主窗口',
+  'tray.tooltip': 'Yi-One',
+  'tray.quit': '退出',
 
   // ── Settings: Appearance ──────────────────────────────────────
   'settings.appearance': '外观',
