@@ -169,7 +169,7 @@ async function main() {
     log('All tasks completed');
   } catch (err) {
     console.error('[postinstall] Error:', err.message);
-    // Don't exit with error to allow install to continue
+    process.exit(1);
   }
 }
 
