@@ -342,11 +342,8 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
         </div>
 
         <ChatListHeader
-          creatingChat={creatingChat}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          onNewChat={handleNewChat}
-          onOpenFolder={() => openFolderPicker()}
           t={t}
         />
 

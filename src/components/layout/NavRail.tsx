@@ -4,7 +4,7 @@ import { useState, useCallback, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CaretDown, CaretLeft } from "@/components/ui/icon";
+import { CaretDown, CaretLeft, Plus } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -26,6 +26,7 @@ import {
   CronIcon,
 } from "@/components/layout/NavIcons";
 import type { NavIconProps } from "@/components/layout/NavIcons";
+import { agents } from "@/lib/agent-catalog";
 import type { TranslationKey } from "@/i18n";
 
 const SIDEBAR_KEY = "yione:sidebar-collapsed";
@@ -55,6 +56,7 @@ const primaryNavItems: NavItem[] = [
 ];
 
 const toolSubItems: NavItem[] = [
+  { href: "/cron", labelKey: "nav.cron", icon: CronIcon },
   { href: "/skills", labelKey: "extensions.skills", icon: SkillIcon },
   { href: "/mcp", labelKey: "extensions.mcpServers", icon: McpIcon },
   { href: "/cli-tools", labelKey: "nav.cliTools", icon: CliIcon },
@@ -68,7 +70,6 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
   const router = useRouter();
   const { t } = useTranslation();
 
-  // Collapsed state — expand if current route has sub-items, otherwise collapsed
   const [collapsed, setCollapsed] = useState(() => !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")));
   const [textVisible, setTextVisible] = useState(() => !collapsed);
   const [textOpacity, setTextOpacity] = useState(() => !collapsed ? 1 : 0);
@@ -92,6 +93,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
     });
   }, []);
 
+  const [chatExpanded, setChatExpanded] = useState(true);
   const [toolsExpanded, setToolsExpanded] = useState(
     toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")),
   );
@@ -122,6 +124,30 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
     }
   }, [pathname, router]);
 
+  const handleAgentClick = useCallback(async (agentId: string) => {
+    try {
+      const setupRes = await fetch("/api/setup");
+      const setupData = await setupRes.json();
+      const defaultDir = setupData.defaultProject || "";
+
+      const res = await fetch("/api/chat/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          working_directory: defaultDir,
+          agent_id: agentId,
+          title: t(agents.find((a) => a.id === agentId)?.titleKey ?? "agents.general.title"),
+        }),
+      });
+      const data = await res.json();
+      if (data.session?.id) {
+        router.push(`/chat/${data.session.id}`);
+      }
+    } catch (err) {
+      console.error("Failed to create agent session:", err);
+    }
+  }, [router, t]);
+
   return (
     <aside
       className={cn(
@@ -129,12 +155,8 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
         collapsed ? "w-[68px]" : "w-[200px]",
       )}
     >
-      {/* Logo - consistent vertical position in both states */}
-      <div
-        className={cn(
-          "flex items-center border-b border-sidebar-border px-2 pt-14 pb-4",
-        )}
-      >
+      {/* Logo */}
+      <div className="flex items-center border-b border-sidebar-border px-2 pt-14 pb-4">
         <div className="flex w-[52px] shrink-0 justify-center">
           <Image
             src="/yi-one.png"
@@ -152,6 +174,27 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
 
       {/* Main navigation */}
       <nav className="flex flex-1 flex-col gap-1 px-2 pt-4">
+        {/* New chat button */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-blue-500 text-white hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700 border-0 shadow-none py-2 text-sm font-medium"
+              onClick={() => {
+                router.push("/chat");
+                if (autoCollapse && !collapsed) {
+                  setCollapsed(true);
+                }
+              }}
+            >
+              <Plus size={16} weight="bold" />
+              {!collapsed && <span>开始</span>}
+            </Button>
+          </TooltipTrigger>
+          {!collapsed ? null : (
+            <TooltipContent side="right">{t("chatList.newConversation")}</TooltipContent>
+          )}
+        </Tooltip>
+
         {primaryNavItems.map((item) => {
           const isActive =
             item.href === "/chat"
@@ -159,6 +202,9 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
               : item.href === "/agents"
                 ? isAgentsRoute
                 : isToolsActive;
+
+          const isExpandable = item.href === "/chat" || item.href === "/tools";
+          const isExpanded = item.href === "/chat" ? chatExpanded : toolsExpanded;
 
           const btn = (
             <Button
@@ -171,19 +217,16 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
               )}
               onClick={() => {
                 if (item.href === "/chat") {
-                  if (!isChatRoute) {
+                  if (collapsed) {
+                    setCollapsed(false);
+                    setChatExpanded(true);
                     router.push("/chat");
-                  }
-                  if (autoCollapse && !collapsed) {
-                    setCollapsed(true);
+                  } else {
+                    setChatExpanded((prev) => !prev);
                   }
                 } else if (item.href === "/agents") {
                   router.push("/agents");
-                  if (autoCollapse && !collapsed) {
-                    setCollapsed(true);
-                  }
                 } else if (collapsed) {
-                  // When collapsed, expand sidebar and navigate to first sub-item
                   setCollapsed(false);
                   setToolsExpanded(true);
                   router.push("/skills");
@@ -203,12 +246,12 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
               <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
                 {t(item.labelKey)}
               </span>
-              {item.href === "/tools" && (
+              {isExpandable && (
                 <span className="shrink-0 transition-opacity duration-200" style={{ opacity: textOpacity }}>
                   <CaretDown
                     size={20}
                     className={cn(
-                      toolsExpanded && "rotate-180"
+                      isExpanded && "rotate-180"
                     )}
                   />
                 </span>
@@ -229,7 +272,58 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
                 btn
               )}
 
-              {/* Tools sub-items (only when expanded) */}
+              {/* Chat sub-items: agent list */}
+              {item.href === "/chat" && (
+                <div
+                  className={cn(
+                    "ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3 overflow-hidden transition-all duration-200",
+                    collapsed && "pointer-events-none"
+                  )}
+                  style={{
+                    opacity: textOpacity * (chatExpanded ? 1 : 0),
+                    maxHeight: chatExpanded && !collapsed ? 300 : 0,
+                    marginTop: chatExpanded && !collapsed ? 4 : 0,
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      router.push("/chat");
+                    }}
+                    className={cn(
+                      "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left",
+                      isChatRoute && !isToolsActive && !isAgentsRoute
+                        ? "bg-primary/10 text-primary"
+                        : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                    )}
+                  >
+                    <ChatIcon size={16} weight={isChatRoute && !isToolsActive && !isAgentsRoute ? "fill" : "regular"} className="shrink-0" />
+                    <span className="overflow-hidden whitespace-nowrap">{t("chat.yiAssistant")}</span>
+                  </button>
+
+                  {agents.map((agent) => {
+                    const AgentIconComp = agent.icon;
+                    return (
+                      <button
+                        key={agent.id}
+                        type="button"
+                        onClick={() => handleAgentClick(agent.id)}
+                        className={cn(
+                          "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left",
+                          "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                        )}
+                      >
+                        <span className="shrink-0" style={{ color: agent.iconColor }}>
+                          <AgentIconComp c="currentColor" />
+                        </span>
+                        <span className="overflow-hidden whitespace-nowrap">{t(agent.titleKey)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Tools sub-items */}
               {item.href === "/tools" && (
                 <div
                   className={cn(
@@ -246,6 +340,31 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
                     const isSubActive =
                       pathname === sub.href ||
                       pathname.startsWith(sub.href + "/");
+
+                    // Cron uses onToggleCronPanel instead of navigation
+                    if (sub.href === "/cron") {
+                      return (
+                        <button
+                          key={sub.href}
+                          type="button"
+                          onClick={onToggleCronPanel}
+                          className={cn(
+                            "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left",
+                            isSubActive
+                              ? "bg-primary/10 text-primary"
+                              : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                          )}
+                        >
+                          <sub.icon
+                            size={16}
+                            weight={isSubActive ? "fill" : "regular"}
+                            className="shrink-0"
+                          />
+                          <span className="overflow-hidden whitespace-nowrap">{t(sub.labelKey)}</span>
+                        </button>
+                      );
+                    }
+
                     return (
                       <Link
                         key={sub.href}
@@ -273,9 +392,8 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
         })}
       </nav>
 
-      {/* Bottom section: collapse toggle + avatar + settings */}
+      {/* Bottom section */}
       <div className="flex flex-col gap-1 border-t border-sidebar-border px-2 py-3">
-        {/* Collapse/expand toggle */}
         <Button
           variant="ghost"
           className={cn(
@@ -299,35 +417,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleChatList, on
           </span>
         </Button>
 
-        {/* Avatar */}
         <UserPopover collapsed={collapsed} textOpacity={textOpacity} />
-
-        {/* Cron / Scheduled Tasks */}
-        {onToggleCronPanel && (
-          collapsed ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  className="flex w-full cursor-pointer items-center justify-center rounded-md py-3 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                  onClick={onToggleCronPanel}
-                >
-                  <CronIcon size={20} weight="regular" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="right">{t("nav.cron")}</TooltipContent>
-            </Tooltip>
-          ) : (
-            <Button
-              variant="ghost"
-              className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-3 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground"
-              onClick={onToggleCronPanel}
-            >
-              <CronIcon size={20} weight="regular" />
-              {textVisible && <span>{t("nav.cron")}</span>}
-            </Button>
-          )
-        )}
 
         {/* Settings */}
         <Button

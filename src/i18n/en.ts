@@ -20,6 +20,7 @@ const en = {
   'agents.subtitle': 'Choose your intelligent business expert and start a conversation',
   'agents.online': 'Online',
   'agents.comingSoon': 'Coming Soon',
+  'chat.yiAssistant': 'Yi-One Assistant',
   'agents.general.title': 'General Agent',
   'agents.general.desc': 'General-purpose assistant with full tool access',
   'agents.bid.title': 'Bid Management AI',

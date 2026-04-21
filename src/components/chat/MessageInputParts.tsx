@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useCallback } from 'react';
-import { ArrowUp, Plus, X, Stop, Terminal, Lightning } from '@/components/ui/icon';
+import { ArrowUp, Plus, X, Stop, Terminal, Lightning, FolderOpen } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
@@ -68,6 +68,22 @@ export function AttachFileButton() {
       tooltip={t('messageInput.attachFiles')}
     >
       <Plus size={16} />
+    </PromptInputButton>
+  );
+}
+
+/**
+ * Folder button that opens folder picker dialog
+ */
+export function FolderButton({ onClick }: { onClick: () => void }) {
+  const { t } = useTranslation();
+
+  return (
+    <PromptInputButton
+      onClick={onClick}
+      tooltip={t('chatList.addProjectFolder')}
+    >
+      <FolderOpen size={16} />
     </PromptInputButton>
   );
 }

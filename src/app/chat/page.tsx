@@ -15,6 +15,8 @@ import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
 import { useProviderVersion } from '@/hooks/useProviderContext';
+import { AgentSelectorDialog } from '@/components/chat/AgentSelectorDialog';
+import { AgentSelectorTrigger } from '@/components/chat/AgentSelectorTrigger';
 async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
   const fallback = {
     model: localStorage.getItem('yione:last-model') || '',
@@ -110,6 +112,8 @@ export default function NewChatPage() {
   const [permissionResolved, setPermissionResolved] = useState<'allow' | 'deny' | null>(null);
   const [permissionProfile, setPermissionProfile] = useState<'default' | 'full_access'>('default');
   const [createdSessionId, setCreatedSessionId] = useState<string | undefined>();
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [agentDialogOpen, setAgentDialogOpen] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   // Effort level — lifted here so the first message includes it
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
@@ -330,6 +334,7 @@ export default function NewChatPage() {
           permission_profile: permissionProfile,
           model: currentModel,
           provider_id: currentProviderId,
+          ...(selectedAgentId ? { agent_id: selectedAgentId } : {}),
         };
 
         const createRes = await fetch('/api/chat/sessions', {
@@ -663,6 +668,24 @@ export default function NewChatPage() {
           input: JSON.parse(b.content),
         }))}
       />
+      {/* Agent selector — centered above input */}
+      <div className="flex justify-center pt-4 pb-2">
+        <AgentSelectorTrigger
+          selectedAgentId={selectedAgentId}
+          onClick={() => setAgentDialogOpen(true)}
+        />
+      </div>
+
+      {/* Agent selector dialog */}
+      <AgentSelectorDialog
+        open={agentDialogOpen}
+        onOpenChange={setAgentDialogOpen}
+        onSelectAgent={(agentId) => {
+          setSelectedAgentId(agentId);
+          setAgentDialogOpen(false);
+        }}
+      />
+
       <MessageInput
         onSend={sendFirstMessage}
         onStop={stopStreaming}
@@ -678,6 +701,7 @@ export default function NewChatPage() {
           localStorage.setItem('yione:last-model', model);
         }}
         workingDirectory={workingDir}
+        onOpenFolder={handleSelectFolder}
         effort={selectedEffort}
         onEffortChange={setSelectedEffort}
         permissionProfile={permissionProfile}
