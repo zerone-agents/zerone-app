@@ -1,6 +1,6 @@
 appId: com.yione.app
 productName: Yi-One
-npmRebuild: false
+npmRebuild: true
 protocols:
   - name: Yi-One Auth
     schemes:
