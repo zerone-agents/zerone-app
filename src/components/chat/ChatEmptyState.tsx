@@ -1,10 +1,10 @@
 'use client';
 
 import Image from 'next/image';
-import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { FolderOpen } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useRouter } from 'next/navigation';
 
 interface ChatEmptyStateProps {
   hasDirectory: boolean;
@@ -26,11 +26,27 @@ export function ChatEmptyState({
 
   if (hasDirectory && hasProvider) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center p-8">
-        {/* lint-allow-raw-color: static brand logo */}
-        <Image src="/yi-one.png" alt="Yi-One" width={64} height={64} className="h-16 w-16" priority />
-        <h1 className="mt-4 text-lg font-semibold">{t('chat.empty.welcome')}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t('chat.empty.subtitle')}</p>
+      <div className="flex flex-1 flex-col items-center justify-end pb-2 px-4">
+        {/* Logo */}
+        <div className="relative w-24 h-24 mb-4">
+          <Image
+            src="/yi-one.png"
+            alt="Yi-One"
+            fill
+            className="object-contain"
+            priority
+          />
+        </div>
+
+        {/* Title */}
+        <h1 className="text-2xl font-semibold text-foreground mb-2">
+          你好，准备就绪
+        </h1>
+
+        {/* Subtitle */}
+        <p className="text-muted-foreground text-sm text-center max-w-md mb-2">
+          开始与 Yi-One 对话。提问、获取代码帮助或探索想法。
+        </p>
       </div>
     );
   }

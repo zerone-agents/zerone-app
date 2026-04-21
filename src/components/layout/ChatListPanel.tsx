@@ -31,9 +31,10 @@ interface ChatListPanelProps {
   onSessionSelected?: () => void;
   onHoverEnter?: () => void;
   onHoverLeave?: () => void;
+  agentFilter?: string | null;
 }
 
-export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHoverEnter, onHoverLeave }: ChatListPanelProps) {
+export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHoverEnter, onHoverLeave, agentFilter }: ChatListPanelProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds } = usePanel();
@@ -290,7 +291,16 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
   );
 
   const filteredSessions = useMemo(() => {
+    console.log('ChatListPanel filtering with agentFilter:', agentFilter);
+    console.log('Total sessions:', sessions.length, sessions.map(s => ({ id: s.id, title: s.title, agent_id: s.agent_id })));
     let result = sessions;
+    if (agentFilter) {
+      result = result.filter((s) => s.agent_id === agentFilter);
+      console.log('Filtered by agent_id:', result.length);
+    } else if (agentFilter === null && agentFilter !== undefined) {
+      result = result.filter((s) => !s.agent_id);
+      console.log('Filtered by null agent_id:', result.length);
+    }
     if (searchQuery) {
       result = result.filter(
         (s) =>
@@ -304,7 +314,7 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
       result = result.filter((s) => !splitSessionIds.has(s.id));
     }
     return result;
-  }, [sessions, searchQuery, isSplitActive, splitSessionIds]);
+  }, [sessions, searchQuery, isSplitActive, splitSessionIds, agentFilter]);
 
   const projectGroups = useMemo(
     () => groupSessionsByProject(filteredSessions),
@@ -342,11 +352,8 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
         </div>
 
         <ChatListHeader
-          creatingChat={creatingChat}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
-          onNewChat={handleNewChat}
-          onOpenFolder={() => openFolderPicker()}
           t={t}
         />
 
@@ -379,6 +386,40 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
               <p className="px-2.5 py-3 text-[11px] text-muted-foreground/60">
                 {searchQuery ? "No matching threads" : t('chatList.noSessions')}
               </p>
+            ) : agentFilter !== undefined ? (
+              // Flat list when filtering by agent (no folder grouping)
+              <div className="mt-0.5 flex flex-col gap-0.5">
+                {filteredSessions.map((session) => {
+                  const isActive = pathname === `/chat/${session.id}`;
+                  const canSplit = !isActive && !isInSplit(session.id);
+
+                  return (
+                    <SessionListItem
+                      key={session.id}
+                      session={session}
+                      isActive={isActive}
+                      isHovered={hoveredSession === session.id}
+                      isDeleting={deletingSession === session.id}
+                      isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
+                      needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
+                      canSplit={canSplit}
+                      formatRelativeTime={formatRelativeTime}
+                      t={t}
+                      onMouseEnter={() => setHoveredSession(session.id)}
+                      onMouseLeave={() => setHoveredSession(null)}
+                      onDelete={handleDeleteSession}
+                      onNavigate={handleSessionNavigate}
+                      onAddToSplit={(s) => addToSplit({
+                        sessionId: s.id,
+                        title: s.title,
+                        workingDirectory: s.working_directory || "",
+                        projectName: s.project_name || "",
+                        mode: s.mode,
+                      })}
+                    />
+                  );
+                })}
+              </div>
             ) : (
               projectGroups.map((group) => {
                 const isCollapsed =
