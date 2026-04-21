@@ -113,8 +113,9 @@ export function MessageList({
             </Button>
           </div>
         )}
-        {messages.map((message, index) => {
-          const isLast = index === messages.length - 1;
+        {messages.filter(m => !m.hidden).map((message, index) => {
+          const visibleMessages = messages.filter(m => !m.hidden);
+          const isLast = index === visibleMessages.length - 1;
           return (
             <div key={message.id} id={`msg-${message.id}`} className="group">
               <MessageItem

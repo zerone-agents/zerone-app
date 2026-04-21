@@ -14,7 +14,7 @@ const TREE_MAX_WIDTH = 500;
 const TREE_DEFAULT_WIDTH = 280;
 
 export function FileTreePanel({ open }: { open: boolean }) {
-  const { workingDirectory, sessionId, previewFile, setPreviewFile, setPreviewOpen, setFileTreeOpen } = usePanel();
+  const { workingDirectory, extraDirectories, sessionId, previewFile, setPreviewFile, setPreviewOpen, setFileTreeOpen } = usePanel();
   const { t } = useTranslation();
   const [width, setWidth] = useState(TREE_DEFAULT_WIDTH);
 
@@ -84,6 +84,7 @@ export function FileTreePanel({ open }: { open: boolean }) {
             <div className="flex-1 min-h-0 overflow-hidden">
               <FileTree
                 workingDirectory={workingDirectory}
+                extraDirectories={extraDirectories}
                 onFileSelect={handleFileSelect}
                 onFileAdd={handleFileAdd}
               />

@@ -27,7 +27,8 @@ export function SplitColumn({ sessionId, isActive, onClose, onFocus }: SplitColu
   const [sessionInfoLoaded, setSessionInfoLoaded] = useState(false);
   const [projectName, setProjectName] = useState("");
   const [sessionWorkingDir, setSessionWorkingDir] = useState("");
-  const { setWorkingDirectory, setSessionId, setSessionTitle: setPanelSessionTitle } = usePanel();
+  const [sessionExtraDirs, setSessionExtraDirs] = useState<string[]>([]);
+  const { setWorkingDirectory, setExtraDirectories, setSessionId, setSessionTitle: setPanelSessionTitle } = usePanel();
   const { t } = useTranslation();
 
   // Load session metadata
@@ -47,6 +48,7 @@ export function SplitColumn({ sessionId, isActive, onClose, onFocus }: SplitColu
           setSessionProviderId(data.session.provider_id || "");
           setProjectName(data.session.project_name || "");
           setSessionWorkingDir(data.session.working_directory || "");
+          setSessionExtraDirs(data.session.extra_directories || []);
         }
       } catch {
         // ignore
@@ -100,14 +102,14 @@ export function SplitColumn({ sessionId, isActive, onClose, onFocus }: SplitColu
       localStorage.setItem("yione:last-working-directory", sessionWorkingDir);
       window.dispatchEvent(new Event("refresh-file-tree"));
     } else {
-      // Clear stale directory from previous column so FileTree doesn't show old project
       setWorkingDirectory('');
     }
+    setExtraDirectories(sessionExtraDirs);
     setSessionId(sessionId);
     if (sessionTitle) {
       setPanelSessionTitle(sessionTitle);
     }
-  }, [isActive, sessionId, sessionWorkingDir, sessionTitle, setWorkingDirectory, setSessionId, setPanelSessionTitle]);
+  }, [isActive, sessionId, sessionWorkingDir, sessionExtraDirs, sessionTitle, setWorkingDirectory, setExtraDirectories, setSessionId, setPanelSessionTitle]);
 
   const handleClose = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();

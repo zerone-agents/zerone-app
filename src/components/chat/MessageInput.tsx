@@ -20,7 +20,7 @@ import { CliToolsPopover } from './CliToolsPopover';
 import { ModelSelectorDropdown } from './ModelSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
 import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
-import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, FileAttachmentsCapsules, CliBadge, SkillBadge } from './MessageInputParts';
+import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, FileAttachmentsCapsules, CliBadge, SkillBadge, DirectoryCapsules } from './MessageInputParts';
 import {
   Tooltip,
   TooltipContent,
@@ -63,6 +63,12 @@ interface MessageInputProps {
   permissionProfile?: 'default' | 'full_access';
   /** Callback when permission profile changes */
   onPermissionChange?: (profile: 'default' | 'full_access') => void;
+  /** Agent ID for per-agent skill loading */
+  agentId?: string;
+  /** Extra directories added to the session */
+  extraDirectories?: string[];
+  /** Callback when extra directories change */
+  onExtraDirectoriesChange?: (dirs: string[]) => void;
 }
 
 export function MessageInput({
@@ -86,6 +92,9 @@ export function MessageInput({
   onDraftSave,
   permissionProfile,
   onPermissionChange,
+  agentId,
+  extraDirectories,
+  onExtraDirectoriesChange,
 }: MessageInputProps) {
   const { t, locale } = useTranslation();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -171,6 +180,7 @@ export function MessageInput({
     sessionId,
     workingDirectory,
     sdkInitMeta,
+    agentId,
     textareaRef,
     inputValue,
     setInputValue,
@@ -392,6 +402,15 @@ export function MessageInput({
             ) : null}
             {/* File attachment capsules */}
             <FileAttachmentsCapsules />
+            {/* Directory capsules */}
+            <DirectoryCapsules
+              workingDirectory={workingDirectory || ''}
+              extraDirectories={extraDirectories || []}
+              onRemove={(dir) => {
+                const updated = (extraDirectories || []).filter(d => d !== dir);
+                onExtraDirectoriesChange?.(updated);
+              }}
+            />
             <PromptInputTextarea
               ref={textareaRef}
               placeholder={"Message Claude..."}

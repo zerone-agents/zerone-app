@@ -4,7 +4,6 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { ArrowsClockwise, MagnifyingGlass, FileCode, Code, File, FolderOpen } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
 import type { FileTreeNode } from "@/types";
 import {
   FileTree as AIFileTree,
@@ -16,6 +15,7 @@ import type { ReactNode } from "react";
 
 interface FileTreeProps {
   workingDirectory: string;
+  extraDirectories?: string[];
   onFileSelect: (path: string) => void;
   onFileAdd?: (path: string) => void;
 }
@@ -105,17 +105,31 @@ function RenderTreeNodes({ nodes, searchQuery }: { nodes: FileTreeNode[]; search
   );
 }
 
-export function FileTree({ workingDirectory, onFileSelect, onFileAdd }: FileTreeProps) {
+function dirLabel(p: string) {
+  const parts = p.replace(/\\/g, '/').split('/');
+  return parts[parts.length - 1] || p;
+}
+
+function SingleRootTree({
+  workingDirectory,
+  label,
+  onFileSelect,
+  onFileAdd,
+  searchQuery,
+}: {
+  workingDirectory: string;
+  label?: string;
+  onFileSelect: (path: string) => void;
+  onFileAdd?: (path: string) => void;
+  searchQuery: string;
+}) {
   const [tree, setTree] = useState<FileTreeNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
   const abortRef = useRef<AbortController | null>(null);
   const { t } = useTranslation();
 
   const fetchTree = useCallback(async () => {
-    // Always cancel in-flight request first — even when clearing directory,
-    // otherwise a stale response from the old project can arrive and repopulate the tree.
     if (abortRef.current) {
       abortRef.current.abort();
     }
@@ -163,7 +177,6 @@ export function FileTree({ workingDirectory, onFileSelect, onFileAdd }: FileTree
     fetchTree();
   }, [fetchTree]);
 
-  // Cleanup abort controller on unmount
   useEffect(() => {
     return () => {
       if (abortRef.current) {
@@ -171,6 +184,54 @@ export function FileTree({ workingDirectory, onFileSelect, onFileAdd }: FileTree
       }
     };
   }, []);
+
+  useEffect(() => {
+    const handler = () => fetchTree();
+    window.addEventListener('refresh-file-tree', handler);
+    return () => window.removeEventListener('refresh-file-tree', handler);
+  }, [fetchTree]);
+
+  const defaultExpanded = new Set<string>();
+
+  if (loading && tree.length === 0) {
+    return (
+      <div className="flex items-center justify-center py-4">
+        <ArrowsClockwise size={14} className="animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (tree.length === 0) {
+    return (
+      <p className="py-2 text-center text-xs text-muted-foreground">
+        {error ? error : workingDirectory ? t('fileTree.noFiles') : t('fileTree.selectFolder')}
+      </p>
+    );
+  }
+
+  return (
+    <>
+      {label && (
+        <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+          {label}
+        </div>
+      )}
+      <AIFileTree
+        defaultExpanded={defaultExpanded}
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- AI Elements FileTree onSelect type conflicts with HTMLAttributes.onSelect
+        onSelect={onFileSelect as any}
+        onAdd={onFileAdd}
+        className="border-0 rounded-none"
+      >
+        <RenderTreeNodes nodes={tree} searchQuery={searchQuery} />
+      </AIFileTree>
+    </>
+  );
+}
+
+export function FileTree({ workingDirectory, extraDirectories, onFileSelect, onFileAdd }: FileTreeProps) {
+  const [searchQuery, setSearchQuery] = useState("");
+  const { t } = useTranslation();
 
   const handleOpenFolder = () => {
     if (!workingDirectory) return;
@@ -185,19 +246,11 @@ export function FileTree({ workingDirectory, onFileSelect, onFileAdd }: FileTree
     }
   };
 
-  // Auto-refresh when AI finishes streaming
-  useEffect(() => {
-    const handler = () => fetchTree();
-    window.addEventListener('refresh-file-tree', handler);
-    return () => window.removeEventListener('refresh-file-tree', handler);
-  }, [fetchTree]);
-
-  // Default to all directories collapsed
-  const defaultExpanded = new Set<string>();
+  const allDirs = [workingDirectory, ...(extraDirectories || [])].filter(Boolean);
+  const hasExtra = (extraDirectories || []).length > 0;
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      {/* Search + Refresh */}
       <div className="flex items-center gap-1.5 px-4 py-2 shrink-0">
         <div className="relative flex-1 min-w-0">
           <MagnifyingGlass size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
@@ -211,11 +264,10 @@ export function FileTree({ workingDirectory, onFileSelect, onFileAdd }: FileTree
         <Button
           variant="ghost"
           size="icon-sm"
-          onClick={fetchTree}
-          disabled={loading}
+          onClick={() => window.dispatchEvent(new Event('refresh-file-tree'))}
           className="h-7 w-7 shrink-0"
         >
-          <ArrowsClockwise size={12} className={cn(loading && "animate-spin")} />
+          <ArrowsClockwise size={12} />
           <span className="sr-only">{t('fileTree.refresh')}</span>
         </Button>
         <Button
@@ -230,26 +282,34 @@ export function FileTree({ workingDirectory, onFileSelect, onFileAdd }: FileTree
         </Button>
       </div>
 
-      {/* Tree */}
       <div className="flex-1 overflow-auto">
-        {loading && tree.length === 0 ? (
-          <div className="flex items-center justify-center py-8">
-            <ArrowsClockwise size={16} className="animate-spin text-muted-foreground" />
-          </div>
-        ) : tree.length === 0 ? (
+        {allDirs.length === 0 ? (
           <p className="py-4 text-center text-xs text-muted-foreground">
-            {error ? error : workingDirectory ? t('fileTree.noFiles') : t('fileTree.selectFolder')}
+            {t('fileTree.selectFolder')}
           </p>
         ) : (
-          <AIFileTree
-            defaultExpanded={defaultExpanded}
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any -- AI Elements FileTree onSelect type conflicts with HTMLAttributes.onSelect
-            onSelect={onFileSelect as any}
-            onAdd={onFileAdd}
-            className="border-0 rounded-none"
-          >
-            <RenderTreeNodes nodes={tree} searchQuery={searchQuery} />
-          </AIFileTree>
+          <>
+            <SingleRootTree
+              key={workingDirectory}
+              workingDirectory={workingDirectory}
+              label={hasExtra ? dirLabel(workingDirectory) : undefined}
+              onFileSelect={onFileSelect}
+              onFileAdd={onFileAdd}
+              searchQuery={searchQuery}
+            />
+            {(extraDirectories || []).map((dir) => (
+              <div key={dir}>
+                <div className="mx-3 my-1 border-t border-border/40" />
+                <SingleRootTree
+                  workingDirectory={dir}
+                  label={dirLabel(dir)}
+                  onFileSelect={onFileSelect}
+                  onFileAdd={onFileAdd}
+                  searchQuery={searchQuery}
+                />
+              </div>
+            ))}
+          </>
         )}
       </div>
     </div>

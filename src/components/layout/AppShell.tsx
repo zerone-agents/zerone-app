@@ -118,6 +118,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // --- Session state ---
   const [workingDirectory, setWorkingDirectory] = useState("");
+  const [extraDirectories, setExtraDirectories] = useState<string[]>([]);
   const [sessionId, setSessionId] = useState("");
   const [sessionTitle, setSessionTitle] = useState("");
   const [streamingSessionId, setStreamingSessionId] = useState("");
@@ -457,6 +458,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setTerminalOpen,
       workingDirectory,
       setWorkingDirectory,
+      extraDirectories,
+      setExtraDirectories,
       sessionId,
       setSessionId,
       sessionTitle,
@@ -472,7 +475,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       previewViewMode,
       setPreviewViewMode,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode]
+    [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode]
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

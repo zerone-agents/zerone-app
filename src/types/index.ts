@@ -66,6 +66,7 @@ export interface ChatSession {
   runtime_error: string;
   permission_profile?: 'default' | 'full_access';
   agent_id?: string;
+  extra_directories?: string[];
 }
 
 // ==========================================
@@ -168,7 +169,8 @@ export interface Message {
   role: 'user' | 'assistant';
   content: string; // JSON string of MessageContentBlock[] for structured content
   created_at: string;
-  sdk_checkpoint_uuid?: string | null; // Claude SDK checkpoint UUID for file rollback
+  sdk_checkpoint_uuid?: string | null;
+  hidden?: number;
   _rowid?: number; // SQLite rowid, used for cursor pagination
 }
 
