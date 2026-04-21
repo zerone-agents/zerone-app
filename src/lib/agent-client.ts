@@ -21,7 +21,6 @@ import { setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { resolveForClaudeCode } from './provider-resolver';
-import { findGitBash } from './platform';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
 import { resolveWorkingDirectory } from './working-directory';
@@ -306,17 +305,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           console.warn(
             `[agent-client] Working directory "${workingDirectory}" is unavailable, falling back to "${resolvedWorkingDirectory.path}"`,
           );
-        }
-
-        // Build env for the Claude Code subprocess.
-        // Start with process.env (includes user shell env from Electron's loadUserShellEnv).
-        // Then overlay any API config the user set in Yi-One settings (optional).
-        // On Windows, auto-detect Git Bash if not already configured
-        if (process.platform === 'win32' && !process.env.CLAUDE_CODE_GIT_BASH_PATH) {
-          const gitBashPath = findGitBash();
-          if (gitBashPath) {
-            process.env.CLAUDE_CODE_GIT_BASH_PATH = gitBashPath;
-          }
         }
 
         // Check credentials before creating agent
