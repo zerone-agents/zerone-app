@@ -10,7 +10,7 @@ function getNvmVersionBinDirs(): string[] {
   const home = os.homedir();
   const nvmDir = path.join(home, '.nvm', 'versions', 'node');
   const results: string[] = [];
-  
+
   try {
     const versions = fs.readdirSync(nvmDir);
     for (const version of versions) {
@@ -22,7 +22,7 @@ function getNvmVersionBinDirs(): string[] {
   } catch {
     // nvm directory doesn't exist or can't be read
   }
-  
+
   return results;
 }
 
@@ -133,7 +133,7 @@ export function getClaudeCandidatePaths(): string[] {
   for (const binDir of getNvmVersionBinDirs()) {
     nvmCandidates.push(path.join(binDir, 'claude'));
   }
-  
+
   return [
     path.join(home, '.local', 'bin', 'claude'),      // native installer
     path.join(home, '.bun', 'bin', 'claude'),         // bun global
@@ -230,51 +230,4 @@ export function getExpandedPath(): string {
     }
   }
   return parts.join(path.delimiter);
-}
-
-/**
- * Find Git Bash (bash.exe) on Windows.
- * Returns the path to bash.exe or null if not found.
- */
-export function findGitBash(): string | null {
-  // 1. Check user-specified environment variable
-  const envPath = process.env.CLAUDE_CODE_GIT_BASH_PATH;
-  if (envPath && fs.existsSync(envPath)) {
-    return envPath;
-  }
-
-  // 2. Check common installation paths
-  const commonPaths = [
-    'C:\\Program Files\\Git\\bin\\bash.exe',
-    'C:\\Program Files (x86)\\Git\\bin\\bash.exe',
-  ];
-  for (const p of commonPaths) {
-    if (fs.existsSync(p)) {
-      return p;
-    }
-  }
-
-  // 3. Try to locate git.exe via `where git` and derive bash.exe path
-  try {
-    const result = execFileSync('where', ['git'], {
-      timeout: 3000,
-      stdio: 'pipe',
-      shell: true,
-    });
-    const lines = result.toString().trim().split(/\r?\n/);
-    for (const line of lines) {
-      const gitExe = line.trim();
-      if (!gitExe) continue;
-      // git.exe is typically at <GitDir>\cmd\git.exe or <GitDir>\bin\git.exe
-      const gitDir = path.dirname(path.dirname(gitExe));
-      const bashPath = path.join(gitDir, 'bin', 'bash.exe');
-      if (fs.existsSync(bashPath)) {
-        return bashPath;
-      }
-    }
-  } catch {
-    // where git failed or timed out
-  }
-
-  return null;
 }

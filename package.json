@@ -14,7 +14,7 @@
   "description": "A native desktop AI agent client built on open-agent-sdk",
   "main": "dist-electron/main.js",
   "scripts": {
-    "dev": "next dev",
+    "dev": "ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/.bin/next dev",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -27,7 +27,7 @@
     "lint:colors": "! grep -rn --include='*.tsx' --include='*.ts' -E '(bg|text|border)-(green|emerald|red|orange|yellow|amber|blue)-(400|500|600|700)' src/components/ src/app/ --exclude-dir=ui --exclude-dir=ai-elements | grep -v 'lint-allow-raw-color'",
     "prepare": "node -e \"try{require('husky')()}catch(e){}\"",
     "postinstall": "node -e \"const fs=require('fs'),p='node_modules/@codeany/open-agent-sdk/tsconfig.json',c=JSON.parse(fs.readFileSync(p,'utf8'));c.exclude=[...(c.exclude||[]),'**/__tests__/**'];fs.writeFileSync(p,JSON.stringify(c,null,2));\" && cd node_modules/@codeany/open-agent-sdk && npx tsc --noEmitOnError false 2>/dev/null || true",
-    "electron:dev": "node scripts/electron-dev-prepare.mjs && concurrently -k \"next dev\" \"wait-on http://localhost:3000 && electron .\"",
+    "electron:dev": "concurrently -k \"npm run dev\" \"wait-on http://localhost:3000 && electron .\"",
     "electron:build": "npm run build && node scripts/build-electron.mjs",
     "electron:pack": "npm run electron:build && electron-builder --config electron-builder.yml",
     "electron:pack:mac": "npm run electron:build && electron-builder --mac --config electron-builder.yml",

@@ -93,12 +93,7 @@ export function getDb(): Database.Database {
       }
     }
 
-    if ('type' in process && process.type === 'browser') {
-      const electronBindingPath = path.join(process.cwd(), 'electron-dev', 'better_sqlite3_electron.node');
-      db = new Database(dbPath, { nativeBinding: electronBindingPath });
-    } else {
-      db = new Database(dbPath);
-    }
+    db = new Database(dbPath);
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
     initDb(db);

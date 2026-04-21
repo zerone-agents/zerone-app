@@ -71,7 +71,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const CHATLIST_OPEN_KEY = "yione:chatlist-open";
   const [chatListOpenRaw, setChatListOpenRaw] = useState(false);
   const [chatListHoverOpen, setChatListHoverOpen] = useState(false);
-  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     const saved = localStorage.getItem(CHATLIST_OPEN_KEY);
     if (saved !== null) {
@@ -80,18 +79,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setChatListOpenRaw(window.matchMedia(`(min-width: ${LG_BREAKPOINT}px)`).matches);
     }
   }, []);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Panel width state with localStorage persistence
   const [chatListWidth, setChatListWidth] = useState(240);
 
   // Restore persisted width after hydration
-  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     const saved = localStorage.getItem("yione_chatlist_width");
     if (saved) setChatListWidth(parseInt(saved));
   }, []);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   const handleChatListResize = useCallback((delta: number) => {
     setChatListWidth((w) => Math.min(CHATLIST_MAX, Math.max(CHATLIST_MIN, w + delta)));
@@ -358,7 +354,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (isSplitActive && !pathname.startsWith("/chat")) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSplitSessions([]);
       setActiveColumnIdRaw("");
     }
@@ -404,12 +399,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Reset doc preview and panels when navigating between pages/sessions
-  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     setPreviewFileRaw(null);
     setPreviewOpen(false);
   }, [pathname]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
   // Keep chat list state in sync when resizing across the breakpoint
   useEffect(() => {

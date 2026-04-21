@@ -21,7 +21,6 @@ import { setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { resolveForClaudeCode } from './provider-resolver';
-import { findGitBash } from './platform';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
 import { resolveWorkingDirectory } from './working-directory';
@@ -308,17 +307,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           );
         }
 
-        // Build env for the Claude Code subprocess.
-        // Start with process.env (includes user shell env from Electron's loadUserShellEnv).
-        // Then overlay any API config the user set in Yi-One settings (optional).
-        // On Windows, auto-detect Git Bash if not already configured
-        if (process.platform === 'win32' && !process.env.CLAUDE_CODE_GIT_BASH_PATH) {
-          const gitBashPath = findGitBash();
-          if (gitBashPath) {
-            process.env.CLAUDE_CODE_GIT_BASH_PATH = gitBashPath;
-          }
-        }
-
         // Check credentials before creating agent
         const apiKey = resolved.provider?.api_key;
         if (!apiKey && !resolved.hasCredentials) {
@@ -506,7 +494,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             const savedPaths = getUploadedFilePaths(nonImageFiles, workDir);
             const fileReferences = savedPaths
               .map((p, i) => {
-                const isWorkDir = p.startsWith(workDir + path.sep) || p === workDir;
+                const uploadDir = path.join(workDir, '.yione-uploads');
+                const isWorkDir = (p.startsWith(workDir + path.sep) || p === workDir) && !p.startsWith(uploadDir + path.sep);
                 return isWorkDir
                   ? `[File from working directory: ${p} (${nonImageFiles[i].name})]`
                   : `[User attached file: ${p} (${nonImageFiles[i].name})]`;
@@ -527,7 +516,13 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 const workDir = resolvedWorkingDirectory.path;
                 const imagePaths = getUploadedFilePaths(imageFiles, workDir);
                 const imageReferences = imagePaths
-                  .map((p, i) => `[User attached image: ${p} (${imageFiles[i].name})]`)
+                  .map((p, i) => {
+                    const uploadDir = path.join(workDir, '.yione-uploads');
+                    const isWorkDir = (p.startsWith(workDir + path.sep) || p === workDir) && !p.startsWith(uploadDir + path.sep);
+                    return isWorkDir
+                      ? `[Image from working directory: ${p} (${imageFiles[i].name})]`
+                      : `[User attached image: ${p} (${imageFiles[i].name})]`;
+                  })
                   .join('\n');
                 return `${imageReferences}\n\n${textPrompt}`;
               })();
