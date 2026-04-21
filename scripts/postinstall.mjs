@@ -35,6 +35,7 @@ function runCommand(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     const proc = spawn(command, args, {
       stdio: 'pipe',
+      shell: process.platform === 'win32',
       ...options,
     });
 
@@ -96,7 +97,8 @@ async function compileSdk() {
 
   log('Compiling SDK...');
   try {
-    await runCommand('npx', ['tsc', '--noEmitOnError', 'false'], {
+    const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+    await runCommand(npxCmd, ['tsc', '--noEmitOnError', 'false'], {
       cwd: sdkPath,
     });
     log('SDK compiled successfully');
@@ -139,7 +141,8 @@ async function installBetterSqlite3Electron() {
       '--verbose',
     ];
 
-    await runCommand('npx', args, {
+    const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
+    await runCommand(npxCmd, args, {
       cwd: betterSqlitePath,
     });
 
