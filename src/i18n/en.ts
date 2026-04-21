@@ -121,6 +121,9 @@ const en = {
   'settings.globalShortcutConflict': 'Shortcut is already in use by another application. Please choose a different combination.',
 
   // ── System Tray ──────────────────────────────────────────────
+  'tray.showWindow': 'Show Window',
+  'tray.tooltip': 'Yi-One',
+  'tray.quit': 'Quit',
 
   // ── Settings: Appearance ──────────────────────────────────────
   'settings.appearance': 'Appearance',
