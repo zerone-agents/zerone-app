@@ -9,6 +9,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -179,6 +180,9 @@ export function McpServerEditor({
           <DialogTitle>
             {isEditing ? `${t('mcp.editServer')}: ${initialName}` : t('mcp.addServer')}
           </DialogTitle>
+          <DialogDescription className="sr-only">
+            {isEditing ? t('mcp.editServer') : t('mcp.addServer')}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
