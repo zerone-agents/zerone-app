@@ -9,7 +9,7 @@ import {
 } from '@/components/ai-elements/message';
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { Button } from "@/components/ui/button";
-import { Copy, Check, CaretDown, CaretUp, Rewind, SpinnerGap, ArrowClockwise } from "@/components/ui/icon";
+import { Copy, Check, CaretDown, CaretUp, Rewind, SpinnerGap, ArrowClockwise, WarningCircle } from "@/components/ui/icon";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
 import { parseDBDate } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -185,6 +185,7 @@ const COLLAPSE_HEIGHT = 300;
 
 export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback, onRegenerate, canRegenerate }: MessageItemProps) {
   const isUser = message.role === 'user';
+  const isError = message.role === 'error';
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [isOverflowing, setIsOverflowing] = useState(false);
@@ -259,8 +260,15 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   });
 
   return (
-    <AIMessage from={isUser ? 'user' : 'assistant'}>
+    <AIMessage from={isUser ? 'user' : isError ? 'assistant' : 'assistant'}>
       <MessageContent>
+        {isError && (
+          <div className="flex items-start gap-2 rounded-md border border-status-error-border bg-status-error-muted/30 px-3 py-2 text-sm text-status-error-foreground">
+            <WarningCircle size={16} className="mt-0.5 shrink-0" />
+            <span className="whitespace-pre-wrap break-words">{message.content}</span>
+          </div>
+        )}
+
         {isUser && userTextBlock && userTextBlock.files.length > 0 && (
           <FileAttachmentDisplay files={userTextBlock.files} />
         )}
@@ -304,7 +312,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
           </div>
         )}
 
-        {!isUser && mergedBlocks.map((block, i) => {
+        {!isUser && !isError && mergedBlocks.map((block, i) => {
           if (block.type === 'text') {
             return <AssistantContent key={`b-${i}`} displayText={block.content} messageId={message.id} sessionId={sessionId} />;
           }
@@ -333,7 +341,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
       </MessageContent>
 
       <div className={`flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isUser ? 'justify-end' : ''}`}>
-        {!isUser && <span className="text-xs text-muted-foreground/50">{timestamp}</span>}
+        {!isUser && !isError && <span className="text-xs text-muted-foreground/50">{timestamp}</span>}
         {isUser && canRollback && sessionId && onRollback && message._rowid && (
           <RollbackButton
             sessionId={sessionId}

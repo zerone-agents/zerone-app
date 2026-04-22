@@ -685,6 +685,12 @@ const en = {
   'error.retry': 'Retry',
   'error.selectDirectory': 'Select Directory',
 
+  // Stream error messages
+  'streamError.idleTimeout': 'Connection timed out — no response for {seconds}s. The connection may have dropped.',
+  'streamError.toolTimeout': 'Tool "{tool}" timed out after {seconds}s. Trying a different approach...',
+  'streamError.general': 'An error occurred: {message}',
+  'streamError.generationStopped': 'Generation stopped.',
+
   // ── Auth ────────────────────────────────────────────────────
   'auth.logout': 'Logout',
   'auth.login': 'Login',

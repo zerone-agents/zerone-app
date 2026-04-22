@@ -446,12 +446,12 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         extraDirectories={extraDirectories}
         onExtraDirectoriesChange={persistAndNotifyExtraDirs}
       />
-      
+
       {/* AI Disclaimer for chat pages */}
       <p className="text-center text-xs text-muted-foreground py-1 shrink-0">
         内容由 AI 生成，请仔细甄别
       </p>
-      
+
       <FolderPicker
         open={folderPickerOpen}
         onOpenChange={setFolderPickerOpen}

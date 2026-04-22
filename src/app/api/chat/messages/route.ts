@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { session_id, role, content } = body as {
       session_id: string;
-      role: 'user' | 'assistant';
+      role: 'user' | 'assistant' | 'error';
       content: string;
     };
 

@@ -75,7 +75,7 @@ export interface StartStreamParams {
 
 const GLOBAL_KEY = '__streamSessionManager__' as const;
 const LISTENERS_KEY = '__streamSessionListeners__' as const;
-const STREAM_IDLE_TIMEOUT_MS = 330_000;
+const STREAM_IDLE_TIMEOUT_MS = 6_000;
 const GC_DELAY_MS = 5 * 60 * 1000; // 5 minutes
 
 function getStreamsMap(): Map<string, ActiveStream> {
@@ -113,6 +113,8 @@ function buildSnapshot(stream: ActiveStream): SessionStreamSnapshot {
     startedAt: stream.snapshot.startedAt,
     completedAt: stream.snapshot.completedAt,
     error: stream.snapshot.error,
+    errorCode: stream.snapshot.errorCode ?? null,
+    errorParams: stream.snapshot.errorParams ?? null,
     finalMessageContent: stream.snapshot.finalMessageContent,
   };
 }
@@ -361,6 +363,7 @@ function insertChildToolResultBlock(
 // ==========================================
 
 export function startStream(params: StartStreamParams): void {
+  console.log('startStream')
   const map = getStreamsMap();
   const existing = map.get(params.sessionId);
 
@@ -390,6 +393,8 @@ export function startStream(params: StartStreamParams): void {
       startedAt: Date.now(),
       completedAt: null,
       error: null,
+      errorCode: null,
+      errorParams: null,
       finalMessageContent: null,
     },
     idleCheckTimer: null,
@@ -418,12 +423,15 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
 
   // Idle timeout checker
   stream.idleCheckTimer = setInterval(() => {
-    if (Date.now() - stream.lastEventTime >= STREAM_IDLE_TIMEOUT_MS) {
+    const elapsed = Date.now() - stream.lastEventTime;
+    console.log('[idle-check] elapsed:', Math.round(elapsed / 1000) + 's, threshold:', Math.round(STREAM_IDLE_TIMEOUT_MS / 1000) + 's');
+    if (elapsed >= STREAM_IDLE_TIMEOUT_MS) {
+      console.log('[idle-check] TIMEOUT triggered');
       cleanupTimers(stream);
       stream.isIdleTimeout = true;
       stream.abortController.abort();
     }
-  }, 10_000);
+  }, Math.min(STREAM_IDLE_TIMEOUT_MS / 2, 5_000));
 
   // Flush pending image notices
   let effectiveContent = params.content;
@@ -648,6 +656,8 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       ...buildSnapshot(stream),
       phase: 'completed',
       completedAt: Date.now(),
+      errorCode: null,
+      errorParams: null,
       finalMessageContent: messageContent || null,
       statusText: undefined,
       pendingPermission: null,
@@ -673,18 +683,16 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
 
     if (error instanceof DOMException && error.name === 'AbortError') {
       if (stream.isIdleTimeout) {
-        // Idle timeout
         const idleSecs = Math.round(STREAM_IDLE_TIMEOUT_MS / 1000);
-        const errContent = stream.accumulatedText.trim()
-          ? stream.accumulatedText.trim() + `\n\n**Error:** Stream idle timeout — no response for ${idleSecs}s. The connection may have dropped.`
-          : `**Error:** Stream idle timeout — no response for ${idleSecs}s. The connection may have dropped.`;
 
         stream.snapshot = {
           ...buildSnapshot(stream),
           phase: 'error',
           completedAt: Date.now(),
           error: `Stream idle timeout (${idleSecs}s)`,
-          finalMessageContent: errContent,
+          errorCode: 'streamError.idleTimeout',
+          errorParams: { seconds: idleSecs },
+          finalMessageContent: null,
           statusText: undefined,
           pendingPermission: null,
           permissionResolved: null,
@@ -737,16 +745,14 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           }, 500);
         }
       } else {
-        // User manually stopped — add partial content with "(generation stopped)"
-        const partialContent = stream.accumulatedText.trim()
-          ? stream.accumulatedText.trim() + '\n\n*(generation stopped)*'
-          : null;
-
+        // User manually stopped
         stream.snapshot = {
           ...buildSnapshot(stream),
           phase: 'stopped',
           completedAt: Date.now(),
-          finalMessageContent: partialContent,
+          errorCode: 'streamError.generationStopped',
+          errorParams: null,
+          finalMessageContent: null,
           statusText: undefined,
           pendingPermission: null,
           permissionResolved: null,
@@ -767,7 +773,9 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         phase: 'error',
         completedAt: Date.now(),
         error: errMsg,
-        finalMessageContent: `**Error:** ${errMsg}`,
+        errorCode: 'streamError.general',
+        errorParams: { message: errMsg },
+        finalMessageContent: null,
         statusText: undefined,
         pendingPermission: null,
         permissionResolved: null,

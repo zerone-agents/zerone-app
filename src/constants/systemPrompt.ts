@@ -176,7 +176,7 @@ export const AGENT_PERMISSION_MODE: Record<string, string> = {
 };
 
 export const AGENT_MAX_TURNS: Record<string, number> = {
-  general: 30,
+  general: 50,
   bid: 40,
   legal: 25,
   policy: 20,
