@@ -518,21 +518,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {chatListOpen && (
               <ResizeHandle side="left" onResize={handleChatListResize} onResizeEnd={handleChatListResizeEnd} />
             )}
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="flex min-w-[600px] flex-1 flex-col overflow-hidden">
               <UnifiedTopBar />
               <div className="flex flex-1 min-h-0 overflow-hidden">
-                <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-                  <main className="relative flex-1 overflow-hidden">
-                    {isSplitActive ? (
-                      <SplitChatContainer />
-                    ) : (
-                      <ErrorBoundary>{children}</ErrorBoundary>
-                    )}
-                  </main>
-                </div>
-                {isChatDetailRoute && <PanelZone />}
+                <main className="relative flex-1 overflow-hidden">
+                  {isSplitActive ? (
+                    <SplitChatContainer />
+                  ) : (
+                    <ErrorBoundary>{children}</ErrorBoundary>
+                  )}
+                </main>
               </div>
             </div>
+            {isChatDetailRoute && <PanelZone />}
           </div>
           <Toaster />
           <UpdateNotification />

@@ -46,6 +46,9 @@ interface MessageInputProps {
   onProviderModelChange?: (providerId: string, model: string) => void;
   workingDirectory?: string;
   onOpenFolder?: () => void;
+  highlightFolder?: boolean;
+  onFolderHighlightDismiss?: () => void;
+  folderLocked?: boolean;
   /** Effort selection lifted to parent for inclusion in the stream chain */
   effort?: string;
   onEffortChange?: (effort: string | undefined) => void;
@@ -83,6 +86,9 @@ export function MessageInput({
   onProviderModelChange,
   workingDirectory,
   onOpenFolder,
+  highlightFolder,
+  onFolderHighlightDismiss,
+  folderLocked,
   effort: effortProp,
   onEffortChange,
   sdkInitMeta,
@@ -349,7 +355,7 @@ export function MessageInput({
   const chatStatus: ChatStatus = isStreaming ? 'streaming' : 'ready';
 
   return (
-    <div className="bg-background/80 backdrop-blur-lg px-4 pt-3 pb-3">
+    <div className="bg-background/80 backdrop-blur-lg px-8 pt-3 pb-3">
       <div className="mx-auto">
         <div className="relative">
           {/* Skills / File Popover */}
@@ -410,6 +416,7 @@ export function MessageInput({
                 const updated = (extraDirectories || []).filter(d => d !== dir);
                 onExtraDirectoriesChange?.(updated);
               }}
+              locked={!!sessionId}
             />
             <PromptInputTextarea
               ref={textareaRef}
@@ -426,7 +433,30 @@ export function MessageInput({
                 <AttachFileButton />
 
                 {/* Folder button */}
-                {onOpenFolder && <FolderButton onClick={onOpenFolder} />}
+                {onOpenFolder && (
+                  <div className="relative flex flex-col items-center">
+                    <FolderButton
+                      onClick={onOpenFolder}
+                      highlight={highlightFolder}
+                      disabled={folderLocked}
+                      disabledTooltip={folderLocked ? '工作空间已锁定' : undefined}
+                    />
+                    {highlightFolder && !folderLocked && (
+                      <div
+                        className="absolute top-full mt-1 flex flex-col items-center cursor-pointer z-10"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenFolder();
+                        }}
+                      >
+                        <span className="block w-0 h-0 border-[5px] border-transparent border-b-foreground/90" />
+                        <span className="rounded-md bg-foreground/90 px-2.5 py-1.5 text-[10px] text-background whitespace-nowrap shadow-md -mt-[1px]">
+                          请选择项目目录以开始
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Slash command button */}
                 <Tooltip>

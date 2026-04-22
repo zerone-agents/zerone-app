@@ -154,9 +154,10 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
             <Button
               className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-blue-500 text-white hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700 border-0 shadow-none py-2 text-sm font-medium"
               onClick={() => {
-                onSelectAgent?.(null); // Clear agent selection
-                setChatExpanded(false); // Collapse chat submenu so no secondary menu is selected
+                onSelectAgent?.(null);
+                setChatExpanded(false);
                 router.push("/chat");
+                router.refresh();
                 if (autoCollapse && !collapsed) {
                   setCollapsed(true);
                 }
@@ -200,7 +201,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                   // Toggle sub-menu based on current state
                   if (collapsed) {
                     // When sidebar is collapsed: expand sidebar and expand chat sub-menu
-                    setCollapsed(false);
+                    handleCollapsedChange(false);
                     setChatExpanded(true);
                   } else {
                     // When sidebar is expanded: toggle chat sub-menu
@@ -209,7 +210,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                 } else if (item.href === "/agents") {
                   router.push("/agents");
                 } else if (collapsed) {
-                  setCollapsed(false);
+                  handleCollapsedChange(false);
                   setToolsExpanded(true);
                   router.push("/skills");
                 } else {
@@ -262,7 +263,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                     collapsed && "pointer-events-none"
                   )}
                   style={{
-                    opacity: textOpacity * (chatExpanded ? 1 : 0),
+                    opacity: !collapsed && chatExpanded ? 1 : 0,
                     maxHeight: chatExpanded && !collapsed ? 300 : 0,
                     marginTop: chatExpanded && !collapsed ? 4 : 0,
                   }}
@@ -296,7 +297,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                       }
                     }}
                     className={cn(
-                      "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left",
+                      "flex w-full items-center justify-start gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left",
                       !selectedAgentId
                         ? "bg-primary/10 text-primary"
                         : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -339,7 +340,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                           }
                         }}
                         className={cn(
-                          "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left",
+                          "flex w-full items-center justify-start gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left",
                           isSelected
                             ? "bg-primary/10 text-primary"
                             : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -363,7 +364,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                     collapsed && "pointer-events-none"
                   )}
                   style={{
-                    opacity: textOpacity * (toolsExpanded ? 1 : 0),
+                    opacity: !collapsed && toolsExpanded ? 1 : 0,
                     maxHeight: toolsExpanded && !collapsed ? 200 : 0,
                     marginTop: toolsExpanded && !collapsed ? 4 : 0,
                   }}

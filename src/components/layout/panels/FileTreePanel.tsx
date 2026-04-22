@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { X } from "@/components/ui/icon";
+import { X, FolderOpen } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { usePanel } from "@/hooks/usePanel";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -60,19 +60,18 @@ export function FileTreePanel({ open }: { open: boolean }) {
     >
       <div className="flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-200" style={{ opacity: contentOpacity }}>
           {open && <ResizeHandle side="left" onResize={handleResize} />}
-          <div className="flex h-10 shrink-0 items-center justify-between px-3">
-            <span className="overflow-hidden whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {t('panel.files')}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => setFileTreeOpen(false)}
-            >
-              <X size={14} />
-              <span className="sr-only">{t('panel.closePanel')}</span>
-            </Button>
-          </div>
+
+          {/* Project root directory */}
+          {workingDirectory && (
+            <div className="shrink-0 px-3 py-2 border-b border-border/40">
+              <div className="flex items-center gap-1.5">
+                <FolderOpen size={12} className="shrink-0 text-muted-foreground" />
+                <span className="text-[11px] text-muted-foreground truncate" title={workingDirectory}>
+                  {workingDirectory.split(/[\\/]/).filter(Boolean).pop() || workingDirectory}
+                </span>
+              </div>
+            </div>
+          )}
 
           <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
             <div className="shrink-0 px-3 pb-3">
