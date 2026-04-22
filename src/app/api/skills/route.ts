@@ -8,11 +8,16 @@ interface SkillFile {
   description: string;
   content: string;
   source: "global" | "project";
+  agent_id?: string;
   filePath: string;
 }
 
-function getGlobalSkillsDir(): string {
-  return path.join(os.homedir(), ".openagent", "skills");
+function getOpenagentBaseDir(): string {
+  return path.join(os.homedir(), ".openagent");
+}
+
+function getAgentSkillsDir(agentId: string): string {
+  return path.join(getOpenagentBaseDir(), agentId, "skills");
 }
 
 function getProjectSkillsDir(cwd?: string): string {
@@ -59,7 +64,11 @@ function parseSkillFrontMatter(content: string): { name?: string; description?: 
   return result;
 }
 
-function scanSkillsDir(dir: string, source: "global" | "project"): SkillFile[] {
+function scanSkillsDir(
+  dir: string,
+  source: "global" | "project",
+  agentId?: string,
+): SkillFile[] {
   const skills: SkillFile[] = [];
   if (!fs.existsSync(dir)) return skills;
 
@@ -80,7 +89,7 @@ function scanSkillsDir(dir: string, source: "global" | "project"): SkillFile[] {
         const meta = parseSkillFrontMatter(content);
         const name = meta.name || entry.name;
         const description = meta.description || `Skill: /${name}`;
-        skills.push({ name, description, content, source, filePath: level1Path });
+        skills.push({ name, description, content, source, agent_id: agentId, filePath: level1Path });
       }
     }
   } catch {
@@ -89,10 +98,32 @@ function scanSkillsDir(dir: string, source: "global" | "project"): SkillFile[] {
   return skills;
 }
 
+function discoverAgentSkillDirs(): Array<{ agentId: string; skillsDir: string }> {
+  const baseDir = getOpenagentBaseDir();
+  const results: Array<{ agentId: string; skillsDir: string }> = [];
+  if (!fs.existsSync(baseDir)) return results;
+
+  try {
+    const entries = fs.readdirSync(baseDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
+      if (entry.name.startsWith(".")) continue;
+      const skillsDir = path.join(baseDir, entry.name, "skills");
+      if (fs.existsSync(skillsDir) && fs.statSync(skillsDir).isDirectory()) {
+        results.push({ agentId: entry.name, skillsDir });
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return results;
+}
+
 export async function GET(request: NextRequest) {
   try {
     const scope = request.nextUrl.searchParams.get("scope") || "global";
     const cwd = request.nextUrl.searchParams.get("cwd") || undefined;
+    const agentId = request.nextUrl.searchParams.get("agent_id") || undefined;
 
     if (scope !== "global" && scope !== "all") {
       return NextResponse.json(
@@ -108,16 +139,21 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const globalSkills = scanSkillsDir(getGlobalSkillsDir(), "global");
-    let all: SkillFile[] = [...globalSkills];
+    let all: SkillFile[] = [];
+
+    if (agentId) {
+      all = scanSkillsDir(getAgentSkillsDir(agentId), "global", agentId);
+    } else {
+      const agentDirs = discoverAgentSkillDirs();
+      for (const { agentId: aid, skillsDir } of agentDirs) {
+        all.push(...scanSkillsDir(skillsDir, "global", aid));
+      }
+    }
 
     if (scope === "all" && cwd) {
       const projectSkills = scanSkillsDir(getProjectSkillsDir(cwd), "project");
-
-      // Dedup: project items take priority on name collision with global
       const projectNames = new Set(projectSkills.map((s) => s.name));
       const dedupedGlobal = all.filter((s) => !projectNames.has(s.name));
-
       all = [...projectSkills, ...dedupedGlobal];
     }
 

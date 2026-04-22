@@ -10,8 +10,7 @@ import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
 import { resolveOAuthCallback } from './auth-window';
 import { closeDb, getDb } from '../src/lib/db';
 import { t } from './i18n';
-import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
-import { CronScheduler } from './cron/scheduler';
+import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';import { CronScheduler } from './cron/scheduler';
 import { SqliteCronStorage } from './cron/storage-sqlite';
 import { registerCronIpcHandlers } from './ipc/cron-handlers';
 
@@ -70,6 +69,30 @@ let cronScheduler: CronScheduler | null = null;
 const terminalManager = new TerminalManager();
 
 const isDev = !app.isPackaged;
+
+app.on('render-process-gone', (_event, details) => {
+  console.error('[main] app render-process-gone:', JSON.stringify(details));
+});
+app.on('child-process-gone', (_event, details) => {
+  console.error('[main] child-process-gone:', JSON.stringify(details));
+});
+app.on('gpu-process-crashed', (_event, details) => {
+  console.error('[main] gpu-process-crashed:', JSON.stringify(details));
+});
+
+if (process.platform === 'win32') {
+  app.commandLine.appendSwitch('in-process-gpu');
+}
+
+process.on('uncaughtException', (err) => {
+  console.error('[main] UNCAUGHT EXCEPTION:', err);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[main] UNHANDLED REJECTION:', reason);
+});
+process.on('beforeExit', (code) => {
+  console.log('[main] beforeExit, code:', code);
+});
 
 /**
  * Gracefully shut down the server process.
@@ -640,6 +663,13 @@ function createWindow(url?: string) {
   mainWindow = new BrowserWindow(windowOptions);
   setUpdaterWindow(mainWindow);
 
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    console.log('[main] render-process-gone:', JSON.stringify(details));
+  });
+  mainWindow.webContents.on('crashed', () => {
+    console.log('[main] webContents crashed');
+  });
+
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
     return { action: 'deny' };
@@ -710,14 +740,12 @@ function createWindow(url?: string) {
   }
 
   mainWindow.on('close', (e) => {
-    if (forceQuit || isQuitting) return;
-    if (closeBehavior === 'minimize-to-tray') {
-      e.preventDefault();
-      mainWindow?.hide();
-    }
+    process.stderr.write('[main] mainWindow close event, forceQuit:' + forceQuit + ' isQuitting:' + isQuitting + '\n');
+    e.preventDefault();
   });
 
   mainWindow.on('closed', () => {
+    process.stderr.write('[main] mainWindow closed event (should not reach here if close prevented)\n');
     mainWindow = null;
   });
 }
@@ -1064,6 +1092,7 @@ app.whenReady().then(async () => {
       console.log(`Dev mode: connecting to http://127.0.0.1:${port}`);
       serverPort = port;
       createWindow(`http://127.0.0.1:${port}`);
+      console.log('[main] createWindow returned, mainWindow exists:', !!mainWindow);
     } else {
       port = await getPort();
       console.log(`Starting server on port ${port}...`);
@@ -1115,6 +1144,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', async () => {
+  process.stderr.write('[main] window-all-closed fired, closeBehavior: ' + closeBehavior + '\n');
   cronScheduler?.stop();
 
   const bridgeActive = await isBridgeActive();
@@ -1167,6 +1197,8 @@ app.on('activate', async () => {
 });
 
 app.on('before-quit', async (e) => {
+  process.stderr.write('[main] before-quit fired, isQuitting: ' + isQuitting + ' forceQuit: ' + forceQuit + '\n');
+  e.preventDefault();
   forceQuit = true;
   globalShortcut.unregisterAll();
   terminalManager.killAll();

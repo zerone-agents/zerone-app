@@ -14,6 +14,7 @@ export interface SkillItem {
   description: string;
   content: string;
   source: "global" | "project";
+  agent_id?: string;
   filePath: string;
 }
 
