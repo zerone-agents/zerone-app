@@ -347,7 +347,7 @@ export default function NewChatPage() {
           permission_profile: permissionProfile,
           model: currentModel,
           provider_id: currentProviderId,
-          ...(selectedAgentId ? { agent_id: selectedAgentId } : {}),
+          agent_id: selectedAgentId || 'general',
         };
 
         const createRes = await fetch('/api/chat/sessions', {

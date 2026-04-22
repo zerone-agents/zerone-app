@@ -117,7 +117,12 @@ export function buildSystemPrompt(context: {
 export const SIMPLE_SYSTEM_PROMPT = `你是 Yi-One，中小企业的智能助手。帮助用户处理文档、数据、信息等办公需求。回答简洁，先理解再行动，遵循安全规范。工作目录：{cwd}，日期：{date}`;
 
 export const AGENT_TOOLS: Record<string, string[]> = {
-  general: [],
+  general: [
+    'Read', 'Write', 'Edit', 'Glob', 'Grep',
+    'Bash', 'WebFetch', 'WebSearch',
+    'AskUserQuestion', 'TodoWrite', 'Agent', 'Skill',
+    'CronCreate', 'CronDelete', 'CronList',
+  ],
 
   bid: [
     'Read', 'Write', 'Edit', 'Glob', 'Grep',
