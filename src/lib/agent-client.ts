@@ -1,4 +1,4 @@
-import { createAgent, getAllBaseTools } from '@codeany/open-agent-sdk';
+import { createAgent, getAllBaseTools, initCronTools } from '@codeany/open-agent-sdk';
 import type {
   Agent,
   SDKAssistantMessage,
@@ -15,7 +15,7 @@ import type {
 import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { DEFAULT_SYSTEM_PROMPT, getAgentConfig, buildSubagentRegistry } from '@/constants/systemPrompt';
-import { CronCreateToolSqlite, CronDeleteToolSqlite, CronListToolSqlite } from './cron-tools-sqlite';
+import { createSQLiteCronStorage } from './cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId } from './db';
@@ -28,7 +28,8 @@ import os from 'os';
 import fs from 'fs';
 import path from 'path';
 
-const CRON_TOOL_NAMES = new Set(['CronCreate', 'CronDelete', 'CronList']);
+// Initialize SDK cron tools with SQLite storage backend.
+initCronTools(createSQLiteCronStorage());
 
 /**
  * No-op: open-agent-sdk is in-process and does not use a CLI binary.
@@ -576,13 +577,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
 
         console.log('[agent-client] Final agent options:', logAgentOptions());
-        const baseTools = getAllBaseTools().filter(tool => !CRON_TOOL_NAMES.has(tool.name));
-        agentOptions.tools = [
-          ...baseTools,
-          CronCreateToolSqlite,
-          CronDeleteToolSqlite,
-          CronListToolSqlite,
-        ];
+        agentOptions.tools = getAllBaseTools();
         console.log('[agent-client] Creating agent...');
         sdkAgent = createAgent(agentOptions);
         // Register the agent so mode/interrupt routes can call setPermissionMode/interrupt

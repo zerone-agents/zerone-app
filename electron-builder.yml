@@ -116,6 +116,7 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   deleteAppDataOnUninstall: false
+  runAfterFinish: false
 linux:
   icon: build/icon.png
   category: Development

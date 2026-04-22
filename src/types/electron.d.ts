@@ -78,6 +78,11 @@ interface ElectronCronAPI {
   onChanged: (callback: () => void) => () => void;
 }
 
+interface ElectronAutoStartAPI {
+  get: () => Promise<{ enabled: boolean; supported: boolean }>;
+  set: (enabled: boolean) => Promise<{ success: boolean; errorCode?: string }>;
+}
+
 interface ElectronAPI {
   versions: {
     electron: string;
@@ -112,6 +117,7 @@ interface ElectronAPI {
   window?: ElectronWindowAPI;
   shortcut?: ElectronShortcutAPI;
   cron?: ElectronCronAPI;
+  autoStart?: ElectronAutoStartAPI;
 }
 
 declare global {
