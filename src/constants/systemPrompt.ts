@@ -119,7 +119,7 @@ export const SIMPLE_SYSTEM_PROMPT = `你是 Yi-One，中小企业的智能助手
 export const AGENT_TOOLS: Record<string, string[]> = {
   general: [
     'Read', 'Write', 'Edit', 'Glob', 'Grep',
-    'Bash', 'WebFetch', 'WebSearch',
+    'Bash', 'WebFetch', 'WebSearch', 'TodoWrite', 'Config',
     'AskUserQuestion', 'TodoWrite', 'Agent', 'Skill',
     'CronCreate', 'CronDelete', 'CronList',
   ],

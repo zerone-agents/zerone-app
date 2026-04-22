@@ -555,13 +555,13 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           console.log('[agent-client] Final prompt (full):', finalPrompt);
         }
 
-        // const baseTools = getAllBaseTools().filter(tool => !CRON_TOOL_NAMES.has(tool.name));
-        // agentOptions.tools = [
-        //   ...baseTools,
-        //   CronCreateToolSqlite,
-        //   CronDeleteToolSqlite,
-        //   CronListToolSqlite,
-        // ];
+        const baseTools = getAllBaseTools().filter(tool => !CRON_TOOL_NAMES.has(tool.name));
+        agentOptions.tools = [
+          ...baseTools,
+          CronCreateToolSqlite,
+          CronDeleteToolSqlite,
+          CronListToolSqlite,
+        ];
 
         // Create agent (open-agent-sdk is in-process, no subprocess required).
         // Resume is handled internally: if the session file is missing, the agent
