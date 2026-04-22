@@ -13,6 +13,16 @@ import { cn } from "@/lib/utils";
 
 type ViewTab = "local" | "marketplace";
 
+const AGENT_LABELS: Record<string, string> = {
+  general: "General",
+  hr: "HR",
+  bid: "Bid",
+  legal: "Legal",
+  policy: "Policy",
+  finance: "Finance",
+  business: "Business",
+};
+
 export function SkillsManager() {
   const { t } = useTranslation();
   const [skills, setSkills] = useState<SkillItem[]>([]);
@@ -39,7 +49,6 @@ export function SkillsManager() {
     fetchSkills();
   }, [fetchSkills]);
 
-  // Re-fetch skills when the page becomes visible again (e.g. user returns from chat)
   useEffect(() => {
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
@@ -56,6 +65,13 @@ export function SkillsManager() {
       s.description.toLowerCase().includes(search.toLowerCase())
   );
 
+  const grouped = new Map<string, SkillItem[]>();
+  for (const skill of filtered) {
+    const group = skill.source === "project" ? "project" : (skill.agent_id || "general");
+    if (!grouped.has(group)) grouped.set(group, []);
+    grouped.get(group)!.push(skill);
+  }
+
   if (loading) {
     return (
       <div className="flex h-64 items-center justify-center">
@@ -69,10 +85,8 @@ export function SkillsManager() {
 
   return (
     <div className="flex flex-col h-full">
-      {/* Header */}
       <div className="flex items-center gap-3 mb-4">
         <h3 className="text-lg font-semibold">{t('extensions.skills')}</h3>
-        {/* Segmented control */}
         <div className="flex items-center bg-muted rounded-md p-0.5">
           <Button
             variant="ghost"
@@ -128,7 +142,6 @@ export function SkillsManager() {
         </div>
       </div>
 
-      {/* Main content */}
       {viewTab === "marketplace" ? (
         <MarketplacePlaceholder
           installedSkillNames={skills.map((s) => s.name)}
@@ -136,7 +149,6 @@ export function SkillsManager() {
         />
       ) : (
         <div className="flex gap-4 flex-1 min-h-0">
-          {/* Left: skill list */}
           <div className="w-64 shrink-0 flex flex-col border border-border rounded-lg overflow-hidden">
             <div className="p-2 border-b border-border">
               <div className="relative">
@@ -152,19 +164,21 @@ export function SkillsManager() {
             <div className="flex-1 overflow-y-auto min-h-0">
               <div className="p-1">
                 {filtered.length > 0 ? (
-                  <div className="mb-1">
-                    <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
-                      {t('skills.installedCount', { count: filtered.length })}
-                    </span>
-                    {filtered.map((skill) => (
-                      <SkillListItem
-                        key={skill.filePath}
-                        skill={skill}
-                        selected={selected?.filePath === skill.filePath}
-                        onSelect={() => setSelected(skill)}
-                      />
-                    ))}
-                  </div>
+                  Array.from(grouped.entries()).map(([agentId, items]) => (
+                    <div key={agentId} className="mb-1">
+                      <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
+                        {AGENT_LABELS[agentId] || agentId} ({items.length})
+                      </span>
+                      {items.map((skill) => (
+                        <SkillListItem
+                          key={skill.filePath}
+                          skill={skill}
+                          selected={selected?.filePath === skill.filePath}
+                          onSelect={() => setSelected(skill)}
+                        />
+                      ))}
+                    </div>
+                  ))
                 ) : (
                   <div className="flex flex-col items-center gap-2 py-8 text-muted-foreground">
                     <Lightning size={32} className="opacity-40" />
@@ -177,7 +191,6 @@ export function SkillsManager() {
             </div>
           </div>
 
-          {/* Right: read-only preview */}
           <div className="flex-1 min-w-0 border border-border rounded-lg overflow-hidden">
             {selected ? (
               <SkillPreview skill={selected as SkillPreviewItem} />

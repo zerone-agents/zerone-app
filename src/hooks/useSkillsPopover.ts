@@ -14,6 +14,7 @@ export function useSkillsPopover(opts: {
   sessionId?: string;
   workingDirectory?: string;
   sdkInitMeta?: { tools?: unknown; slash_commands?: unknown; skills?: unknown } | null;
+  agentId?: string;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   inputValue: string;
   setInputValue: (value: string) => void;
@@ -32,6 +33,7 @@ export function useSkillsPopover(opts: {
     sessionId,
     workingDirectory,
     sdkInitMeta,
+    agentId,
     textareaRef,
     inputValue,
     setInputValue,
@@ -76,6 +78,7 @@ export function useSkillsPopover(opts: {
       const params = new URLSearchParams();
       if (workingDirectory) params.set('cwd', workingDirectory);
       if (sessionId) params.set('sessionId', sessionId);
+      params.set('agent_id', agentId || 'general');
       const qs = params.toString();
       const res = await fetch(`/api/skills${qs ? `?${qs}` : ''}`);
       if (res.ok) {
@@ -138,7 +141,7 @@ export function useSkillsPopover(opts: {
     }
 
     return apiSkills;
-  }, [sessionId, workingDirectory, sdkInitMeta]);
+  }, [sessionId, workingDirectory, sdkInitMeta, agentId]);
 
   const insertItem = useCallback((item: PopoverItem) => {
     if (triggerPos === null) return;

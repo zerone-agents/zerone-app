@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server';
 import fs from 'fs/promises';
-import { getAllSessions, createSession } from '@/lib/db';
-import { resolveAgentWorkspace } from '@/lib/working-directory';
+import path from 'path';
+import { getAllSessions, createSession, updateSessionWorkingDirectory } from '@/lib/db';
 import type { CreateSessionRequest, SessionsResponse, SessionResponse } from '@/types';
 
 export async function GET() {
@@ -38,21 +38,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const effectiveWorkingDir = body.agent_id
-      ? resolveAgentWorkspace(body.working_directory, body.agent_id)
-      : body.working_directory;
-
     const session = createSession(
       body.title,
       body.model,
       body.system_prompt,
-      effectiveWorkingDir,
+      body.working_directory,
       body.mode,
       body.provider_id,
       body.permission_profile,
       body.agent_id,
       body.hidden,
     );
+    const sessionCwd = path.join(body.working_directory, session.id);
+    try { await fs.mkdir(sessionCwd, { recursive: true }); } catch { /* best effort */ }
+    updateSessionWorkingDirectory(session.id, sessionCwd);
     const response: SessionResponse = { session };
     return Response.json(response, { status: 201 });
   } catch (error) {

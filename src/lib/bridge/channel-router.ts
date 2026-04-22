@@ -6,6 +6,8 @@
  */
 
 import type { ChannelAddress, ChannelBinding, ChannelType } from './types';
+import path from 'path';
+import fs from 'fs';
 import {
   getChannelBinding,
   upsertChannelBinding,
@@ -107,6 +109,9 @@ export function createBinding(
     defaultCwd,
     'code',
   );
+  const sessionCwd = path.join(defaultCwd, session.id);
+  try { fs.mkdirSync(sessionCwd, { recursive: true }); } catch { /* best effort */ }
+  updateSessionWorkingDirectory(session.id, sessionCwd);
 
   if (defaultProviderId) {
     updateSessionProviderId(session.id, defaultProviderId);
