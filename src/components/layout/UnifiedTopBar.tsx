@@ -187,30 +187,27 @@ export function UnifiedTopBar() {
         {/* Spacer */}
         <div className="flex-1" />
 
-        {/* Right: action buttons */}
+        {/* Right: action buttons - positioned at top-right corner */}
         <div
           className="flex items-center gap-1"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         >
           {isChatDetailRoute && (
-            <>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant={fileTreeOpen ? "secondary" : "ghost"}
-                    size="icon-sm"
-                    className={fileTreeOpen ? "" : "text-muted-foreground hover:text-foreground"}
-                    onClick={() => setFileTreeOpen(!fileTreeOpen)}
-                  >
-                    <TreeStructure size={16} />
-                    <span className="sr-only">{t('topBar.fileTree')}</span>
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">{t('topBar.fileTree')}</TooltipContent>
-              </Tooltip>
-            </>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant={fileTreeOpen ? "secondary" : "ghost"}
+                  size="icon-sm"
+                  className={fileTreeOpen ? "" : "text-muted-foreground hover:text-foreground"}
+                  onClick={() => setFileTreeOpen(!fileTreeOpen)}
+                >
+                  <TreeStructure size={16} />
+                  <span className="sr-only">{t('topBar.fileTree')}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{t('topBar.fileTree')}</TooltipContent>
+            </Tooltip>
           )}
-          {isWindows && <div style={{ width: 138 }} className="shrink-0" />}
         </div>
       </div>
     </>

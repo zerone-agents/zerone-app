@@ -394,7 +394,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   }, []);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 min-w-[600px] flex-col">
       <MessageList
         messages={messages}
         streamingBlocks={streamingBlocks}
@@ -440,6 +440,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onDraftClear={clearDraft}
         onDraftSave={updateDraft}
         onOpenFolder={handleSelectFolder}
+        folderLocked
         permissionProfile={permissionProfile}
         onPermissionChange={setPermissionProfile}
         agentId={agentId}

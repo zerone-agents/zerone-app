@@ -19,7 +19,7 @@ export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
       variant="ghost"
       onClick={onClick}
       className={cn(
-        'w-full h-auto flex flex-col items-start gap-3 px-3 py-4 rounded-xl',
+        'w-full h-auto flex flex-col items-start justify-start gap-3 px-3 py-4 rounded-xl',
         'bg-card border border-border/50',
         'transition-all duration-200',
         'hover:border-primary/30 hover:shadow-sm',
@@ -43,12 +43,12 @@ export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
       </div>
 
       {/* Task title */}
-      <h3 className="font-semibold text-foreground text-[15px] leading-snug text-left">
+      <h3 className="font-semibold text-foreground text-[15px] leading-snug text-left whitespace-normal break-words">
         {task.title}
       </h3>
 
       {/* Task description */}
-      <p className="text-muted-foreground text-sm leading-relaxed text-left whitespace-normal break-words">
+      <p className="text-muted-foreground text-sm leading-relaxed text-left whitespace-normal break-words line-clamp-3">
         {task.description}
       </p>
     </Button>

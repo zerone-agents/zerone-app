@@ -282,7 +282,7 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
       onMouseLeave={() => { if (isFloating) onHoverLeave?.(); }}
     >
       <div className="flex flex-1 min-h-0 flex-col transition-opacity duration-200" style={{ opacity: contentOpacity }}>
-        <div className="flex shrink-0 items-center justify-between px-3 mt-10">
+        <div className="flex shrink-0 items-center justify-between px-3 mt-3">
         </div>
 
         <ChatListHeader

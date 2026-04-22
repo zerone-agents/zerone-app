@@ -9,28 +9,9 @@ export default function AgentsPage() {
   const { t } = useTranslation();
   const router = useRouter();
 
-  const handleAgentClick = async (agentId: string) => {
-    try {
-      const setupRes = await fetch("/api/setup");
-      const setupData = await setupRes.json();
-      const defaultDir = setupData.defaultProject || "";
-
-      const res = await fetch("/api/chat/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          working_directory: defaultDir,
-          agent_id: agentId,
-          title: t(agents.find((a) => a.id === agentId)?.titleKey ?? "agents.general.title"),
-        }),
-      });
-      const data = await res.json();
-      if (data.session?.id) {
-        router.push(`/chat/${data.session.id}`);
-      }
-    } catch (err) {
-      console.error("Failed to create agent session:", err);
-    }
+  const handleAgentClick = (agentId: string) => {
+    // Navigate to newchat with agent pre-selected
+    router.push(`/chat?agent=${encodeURIComponent(agentId)}`);
   };
 
   return (

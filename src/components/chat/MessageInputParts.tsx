@@ -4,6 +4,12 @@ import { useEffect, useCallback } from 'react';
 import { ArrowUp, Plus, X, Stop, Terminal, Lightning, FolderOpen, Lock } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
+import { cn } from '@/lib/utils';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import {
   PromptInputButton,
   PromptInputSubmit,
@@ -75,17 +81,32 @@ export function AttachFileButton() {
 /**
  * Folder button that opens folder picker dialog
  */
-export function FolderButton({ onClick }: { onClick: () => void }) {
+export function FolderButton({ onClick, highlight, disabled, disabledTooltip }: { onClick: () => void; highlight?: boolean; disabled?: boolean; disabledTooltip?: string }) {
   const { t } = useTranslation();
 
-  return (
+  const btn = (
     <PromptInputButton
-      onClick={onClick}
-      tooltip={t('chatList.addProjectFolder')}
+      onClick={disabled ? undefined : onClick}
+      tooltip={disabled ? undefined : t('chatList.addProjectFolder')}
+      className={cn(
+        disabled && 'opacity-50 cursor-not-allowed',
+        highlight && 'ring-1 ring-destructive/60 bg-destructive/5',
+      )}
     >
-      <FolderOpen size={16} />
+      <FolderOpen size={16} className={cn(highlight ? 'text-destructive' : undefined, disabled && 'pointer-events-none')} />
     </PromptInputButton>
   );
+
+  if (disabled && disabledTooltip) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>{btn}</TooltipTrigger>
+        <TooltipContent>{disabledTooltip}</TooltipContent>
+      </Tooltip>
+    );
+  }
+
+  return btn;
 }
 
 /**
@@ -240,12 +261,41 @@ export function DirectoryCapsules({
   workingDirectory,
   extraDirectories,
   onRemove,
+  locked,
 }: {
   workingDirectory: string;
   extraDirectories: string[];
   onRemove: (dir: string) => void;
+  locked?: boolean;
 }) {
   if (!workingDirectory && extraDirectories.length === 0) return null;
+  if (locked) {
+    if (extraDirectories.length === 0) return null;
+    return (
+      <div className="flex w-full flex-wrap items-center gap-1.5 px-3 pt-2 pb-0 order-first">
+        {extraDirectories.map((dir) => (
+          <span
+            key={dir}
+            className="inline-flex items-center gap-1.5 rounded-full bg-status-warning-muted text-status-warning-foreground pl-2 pr-1 py-0.5 text-xs font-medium border border-status-warning-border"
+          >
+            <FolderOpen size={12} />
+            <span className="max-w-[200px] truncate text-[11px]" title={dir}>
+              {dirLabel(dir)}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => onRemove(dir)}
+              className="ml-0.5 h-auto w-auto rounded-full p-0.5 hover:bg-status-warning-border"
+            >
+              <X size={12} />
+            </Button>
+          </span>
+        ))}
+      </div>
+    );
+  }
 
   const dirLabel = (p: string) => {
     const parts = p.replace(/\\/g, '/').split('/');

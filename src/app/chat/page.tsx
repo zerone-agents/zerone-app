@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import type { Message, SSEEvent, SessionResponse, PermissionRequestEvent, FileAttachment, StreamingBlock } from '@/types';
 import { MessageList } from '@/components/chat/MessageList';
 import { MessageInput } from '@/components/chat/MessageInput';
@@ -75,6 +75,7 @@ async function resolveDefaultModel(): Promise<{ model: string; provider_id: stri
 
 export default function NewChatPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { setPendingApprovalSessionId } = usePanel();
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
@@ -84,6 +85,7 @@ export default function NewChatPage() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [statusText, setStatusText] = useState<string | undefined>();
   const [workingDir, setWorkingDir] = useState('');
+  const [folderHighlight, setFolderHighlight] = useState(false);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [errorBanner, setErrorBanner] = useState<{ message: string; description?: string } | null>(null);
   const [recentProjects, setRecentProjects] = useState<string[]>([]);
@@ -114,7 +116,11 @@ export default function NewChatPage() {
   const [permissionResolved, setPermissionResolved] = useState<'allow' | 'deny' | null>(null);
   const [permissionProfile, setPermissionProfile] = useState<'default' | 'full_access'>('default');
   const [createdSessionId, setCreatedSessionId] = useState<string | undefined>();
-  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(null);
+  const [selectedAgentId, setSelectedAgentId] = useState<string | null>(() => {
+    // Read agent from URL query params
+    const agentFromUrl = searchParams.get('agent');
+    return agentFromUrl || null;
+  });
   const [agentDialogOpen, setAgentDialogOpen] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   // Effort level — lifted here so the first message includes it
@@ -146,56 +152,14 @@ export default function NewChatPage() {
     return () => { cancelled = true; };
   }, []);
 
-  // Initialize workingDir from localStorage (or setup default), validating the path exists
+  // workingDir is only set when user explicitly picks a project folder
   useEffect(() => {
-    let cancelled = false;
-
-    const validateDir = async (path: string): Promise<boolean> => {
-      try {
-        const res = await fetch(`/api/files/browse?dir=${encodeURIComponent(path)}`);
-        return res.ok;
-      } catch {
-        return false;
-      }
-    };
-
-    const tryFallbackToDefault = async () => {
-      try {
-        const res = await fetch('/api/setup');
-        if (!res.ok || cancelled) return;
-        const data = await res.json();
-        if (cancelled || !data?.defaultProject) return;
-        if (await validateDir(data.defaultProject) && !cancelled) {
-          setWorkingDir(data.defaultProject);
-          localStorage.setItem('yione:last-working-directory', data.defaultProject);
-        }
-      } catch { /* ignore */ }
-    };
-
-    const init = async () => {
-      const saved = localStorage.getItem('yione:last-working-directory');
-      if (saved) {
-        if (await validateDir(saved) && !cancelled) {
-          setWorkingDir(saved);
-        } else if (!cancelled) {
-          // Stale — clear and try setup default
-          localStorage.removeItem('yione:last-working-directory');
-          await tryFallbackToDefault();
-        }
-      } else {
-        await tryFallbackToDefault();
-      }
-    };
-
-    init();
-
     const handler = (e: Event) => {
       const path = (e as CustomEvent).detail?.path;
       if (path) setWorkingDir(path);
     };
     window.addEventListener('project-directory-changed', handler);
     return () => {
-      cancelled = true;
       window.removeEventListener('project-directory-changed', handler);
     };
   }, []);
@@ -239,6 +203,7 @@ export default function NewChatPage() {
       const path = await openNativePicker({ title: t('folderPicker.title') });
       if (path) {
         setWorkingDir(path);
+        setFolderHighlight(false);
         localStorage.setItem('yione:last-working-directory', path);
       }
     } else {
@@ -248,12 +213,14 @@ export default function NewChatPage() {
 
   const handleFolderPickerSelect = useCallback((path: string) => {
     setWorkingDir(path);
+    setFolderHighlight(false);
     localStorage.setItem('yione:last-working-directory', path);
     setFolderPickerOpen(false);
   }, []);
 
   const handleSelectProject = useCallback((path: string) => {
     setWorkingDir(path);
+    setFolderHighlight(false);
     localStorage.setItem('yione:last-working-directory', path);
   }, []);
 
@@ -314,7 +281,7 @@ export default function NewChatPage() {
 
       // Require a project directory before sending
       if (!workingDir.trim()) {
-        setErrorBanner({ message: t('chat.empty.noDirectory') });
+        setFolderHighlight(true);
         return;
       }
 
@@ -641,7 +608,7 @@ export default function NewChatPage() {
   );
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 min-w-[600px] flex-col">
       {messages.length === 0 && !isStreaming ? (
         <ChatEmptyState
           hasDirectory={!!workingDir.trim()}
@@ -715,6 +682,7 @@ export default function NewChatPage() {
         }}
         workingDirectory={workingDir}
         onOpenFolder={handleSelectFolder}
+        highlightFolder={folderHighlight}
         effort={selectedEffort}
         onEffortChange={setSelectedEffort}
         permissionProfile={permissionProfile}
@@ -724,7 +692,7 @@ export default function NewChatPage() {
       
       {/* Quick tasks section - shown below input for new chats */}
       {messages.length === 0 && !isStreaming && showQuickTasks && (
-        <div className="px-4 pb-2">
+        <div className="px-8 pb-2">
           <QuickTasksSection
             tasks={quickTasks}
             onSelectTask={handleSelectQuickTask}
@@ -735,7 +703,7 @@ export default function NewChatPage() {
       {/* AI Disclaimer - always visible on newchat page */}
       {messages.length === 0 && !isStreaming && (
         <>
-          <div className="h-[30vh]" />
+          <div className="h-[10vh]" />
           <p className="text-center text-xs text-muted-foreground py-1 pb-4">
             内容由 AI 生成，请仔细甄别
           </p>
