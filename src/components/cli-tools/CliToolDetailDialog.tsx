@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -57,6 +58,7 @@ export function CliToolDetailDialog({
       <DialogContent className="sm:max-w-lg max-h-[80vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{tool.name}</DialogTitle>
+          <DialogDescription className="sr-only">{isZh ? tool.detailIntro.zh : tool.detailIntro.en}</DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-5">

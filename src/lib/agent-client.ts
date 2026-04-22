@@ -349,19 +349,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         } else {
           agentOptions.systemPrompt = DEFAULT_SYSTEM_PROMPT;
         }
-
-        // Log options after all settings are applied
-        const logAgentOptions = () => ({
-          cwd: agentOptions.cwd,
-          apiKey: agentOptions.apiKey ? '***' : undefined,
-          baseURL: agentOptions.baseURL,
-          apiType: agentOptions.apiType,
-          model: agentOptions.model,
-          appendSystemPrompt: !!appendSystemPrompt,
-          thinking: agentOptions.thinking,
-          effort: agentOptions.effort,
-          settingSources: agentOptions.settingSources,
-        });
+        console.log('[agent-client] agentOptions.allowedTools:', agentOptions.allowedTools);
 
         // Use preset append mode to keep Claude Code's default system prompt
         // (which includes skills, working directory awareness, etc.)
@@ -567,6 +555,14 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           console.log('[agent-client] Final prompt (full):', finalPrompt);
         }
 
+        const baseTools = getAllBaseTools().filter(tool => !CRON_TOOL_NAMES.has(tool.name));
+        agentOptions.tools = [
+          ...baseTools,
+          CronCreateToolSqlite,
+          CronDeleteToolSqlite,
+          CronListToolSqlite,
+        ];
+
         // Create agent (open-agent-sdk is in-process, no subprocess required).
         // Resume is handled internally: if the session file is missing, the agent
         // silently starts fresh without throwing.
@@ -575,14 +571,20 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           console.log('[agent-client] Resuming session:', sdkSessionId);
         }
 
+        // Log options after all settings are applied
+        const logAgentOptions = () => ({
+          cwd: agentOptions.cwd,
+          apiKey: agentOptions.apiKey ? '***' : undefined,
+          baseURL: agentOptions.baseURL,
+          apiType: agentOptions.apiType,
+          model: agentOptions.model,
+          appendSystemPrompt: !!appendSystemPrompt,
+          thinking: agentOptions.thinking,
+          effort: agentOptions.effort,
+          settingSources: agentOptions.settingSources,
+        });
+
         console.log('[agent-client] Final agent options:', logAgentOptions());
-        const baseTools = getAllBaseTools().filter(tool => !CRON_TOOL_NAMES.has(tool.name));
-        agentOptions.tools = [
-          ...baseTools,
-          CronCreateToolSqlite,
-          CronDeleteToolSqlite,
-          CronListToolSqlite,
-        ];
         console.log('[agent-client] Creating agent...');
         sdkAgent = createAgent(agentOptions);
         // Register the agent so mode/interrupt routes can call setPermissionMode/interrupt

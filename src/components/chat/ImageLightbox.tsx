@@ -49,6 +49,7 @@ export function ImageLightbox({ images, initialIndex, open, onOpenChange }: Imag
       <DialogContent
         className="max-w-[95vw] max-h-[95vh] p-0 border-none bg-black/90 shadow-none sm:max-w-[95vw]"
         showCloseButton
+        aria-describedby={undefined}
       >
         <DialogTitle className="sr-only">Image preview</DialogTitle>
         <div className="relative flex items-center justify-center min-h-[50vh]">

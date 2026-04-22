@@ -682,6 +682,12 @@ const zh: Record<TranslationKey, string> = {
   'error.retry': '重试',
   'error.selectDirectory': '选择目录',
 
+  // Stream error messages
+  'streamError.idleTimeout': '连接超时 — {seconds}秒内无响应。连接可能已断开。',
+  'streamError.toolTimeout': '工具 "{tool}" 在 {seconds}秒后超时。正在尝试其他方式...',
+  'streamError.general': '发生错误：{message}',
+  'streamError.generationStopped': '生成已停止。',
+
   // ── Auth ────────────────────────────────────────────────────
   'auth.logout': '退出登录',
   'auth.login': '登录',

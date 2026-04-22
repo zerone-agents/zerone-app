@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -144,6 +145,13 @@ export function CliToolInstallDialog({
                 ? t('cliTools.installSuccess')
                 : t('cliTools.installFailed')}
           </DialogTitle>
+          <DialogDescription className="sr-only">
+            {phase === "running"
+              ? `${t('cliTools.installing')} ${tool.name}`
+              : phase === "success"
+                ? t('cliTools.installSuccess')
+                : t('cliTools.installFailed')}
+          </DialogDescription>
         </DialogHeader>
 
         {installMethod && (

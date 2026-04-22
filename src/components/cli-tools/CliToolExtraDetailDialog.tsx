@@ -3,6 +3,7 @@
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -34,6 +35,7 @@ export function CliToolExtraDetailDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{displayName}</DialogTitle>
+          <DialogDescription className="sr-only">{t('cliTools.detailIntro')}</DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-4">
