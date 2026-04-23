@@ -107,6 +107,8 @@ const zh: Record<TranslationKey, string> = {
   'settings.languageDesc': '选择界面显示语言',
   'settings.autoCollapseSidebar': '自动收起侧边栏',
   'settings.autoCollapseSidebarDesc': '开启后，点击非工具导航项时侧边栏将自动收起',
+  'settings.hoverShowAgentList': '悬停显示 Agent 列表',
+  'settings.hoverShowAgentListDesc': '开启后，在收起的侧边栏中悬停 Agent 按钮将显示该 Agent 的聊天列表面板',
   'settings.closeBehavior': '关闭行为',
   'settings.closeBehaviorDesc': '关闭应用窗口时的操作',
   'settings.closeQuit': '关闭程序',

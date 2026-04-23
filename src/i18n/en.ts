@@ -110,6 +110,8 @@ const en = {
   'settings.languageDesc': 'Choose the display language for the interface',
   'settings.autoCollapseSidebar': 'Auto-collapse Sidebar',
   'settings.autoCollapseSidebarDesc': 'When enabled, the sidebar will automatically collapse after clicking a non-tool navigation item',
+  'settings.hoverShowAgentList': 'Hover to Show Agent List',
+  'settings.hoverShowAgentListDesc': 'When enabled, hovering over an agent button in the collapsed sidebar will show the agent chat list panel',
   'settings.closeBehavior': 'Close Behavior',
   'settings.closeBehaviorDesc': 'Choose what happens when you close the application window',
   'settings.closeQuit': 'Quit',

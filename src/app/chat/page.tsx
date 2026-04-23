@@ -470,7 +470,7 @@ export default function NewChatPage() {
         <>
           <div className="h-[10vh]" />
           <p className="text-center text-xs text-muted-foreground py-1 pb-4">
-            内容由 AI 生成，请仔细甄别
+            {t('messageInput.aiDisclaimer')}
           </p>
         </>
       )}

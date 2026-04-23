@@ -520,7 +520,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
       {/* AI Disclaimer for chat pages */}
       <p className="text-center text-xs text-muted-foreground py-1 shrink-0">
-        内容由 AI 生成，请仔细甄别
+        {t('messageInput.aiDisclaimer')}
       </p>
 
       <FolderPicker

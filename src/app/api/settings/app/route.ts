@@ -13,6 +13,7 @@ const ALLOWED_KEYS = [
   'theme',
   'theme_family',
   'auto_collapse_sidebar',
+  'hover_show_agent_list',
 ];
 
 export async function GET() {

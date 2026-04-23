@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { cronClient } from '@/lib/cron-client';
 import type { CronTask, CreateCronTaskParams } from '@/types';
 
-export function useCronTasks(open: boolean) {
+export function useCronTasks() {
   const [tasks, setTasks] = useState<CronTask[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -32,10 +32,8 @@ export function useCronTasks(open: boolean) {
   }, [load]);
 
   useEffect(() => {
-    if (open) {
-      load();
-    }
-  }, [open, load]);
+    load();
+  }, [load]);
 
   useEffect(() => {
     const unsubscribe = cronClient.onChanged(() => {

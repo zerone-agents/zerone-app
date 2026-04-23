@@ -6,11 +6,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CaretDown, CaretLeft, Plus } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/hooks/useTranslation";
 import { UserPopover } from "@/components/layout/UserPopover";
@@ -37,10 +33,10 @@ const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transitio
 interface NavRailProps {
   onHoverChatList?: (agentId?: string | null) => void;
   onLeaveChatList?: () => void;
-  onToggleCronPanel?: () => void;
   skipPermissionsActive?: boolean;
   selectedAgentId?: string | null;
   onSelectAgent?: (agentId: string | null) => void;
+  hoverShowAgentList?: boolean;
 }
 
 interface NavItem {
@@ -64,7 +60,7 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, selectedAgentId, onSelectAgent }: NavRailProps) {
+export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onSelectAgent, hoverShowAgentList }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -94,14 +90,57 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
   );
 
   const [autoCollapse, setAutoCollapse] = useState(false);
+  const [activeAgentIds, setActiveAgentIds] = useState<Set<string>>(new Set());
+
+  const fetchActiveAgents = useCallback(async () => {
+    try {
+      const res = await fetch("/api/chat/sessions");
+      if (res.ok) {
+        const data = await res.json();
+        const sessions = data.sessions || [];
+        const ids = new Set<string>();
+        for (const s of sessions) {
+          if (s.agent_id && s.agent_id !== 'general') {
+            ids.add(s.agent_id);
+          } else {
+            ids.add('assistant');
+          }
+        }
+        setActiveAgentIds(ids);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   useEffect(() => {
-    fetch("/api/settings/app")
-      .then((res) => res.ok ? res.json() : null)
-      .then((data) => {
-        setAutoCollapse(data?.settings?.auto_collapse_sidebar === "true");
-      })
-      .catch(() => { });
+    const handleCreated = () => fetchActiveAgents();
+    const handleDeleted = () => fetchActiveAgents();
+    window.addEventListener("session-created", handleCreated);
+    window.addEventListener("session-deleted", handleDeleted);
+    return () => {
+      window.removeEventListener("session-created", handleCreated);
+      window.removeEventListener("session-deleted", handleDeleted);
+    };
+  }, [fetchActiveAgents]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => fetchActiveAgents(), 0);
+    return () => clearTimeout(timer);
+  }, [fetchActiveAgents]);
+
+  useEffect(() => {
+    const doFetch = () => {
+      fetch("/api/settings/app")
+        .then((res) => res.ok ? res.json() : null)
+        .then((data) => {
+          setAutoCollapse(data?.settings?.auto_collapse_sidebar === "true");
+        })
+        .catch(() => { });
+    };
+    doFetch();
+    window.addEventListener("app-settings-changed", doFetch);
+    return () => window.removeEventListener("app-settings-changed", doFetch);
   }, [pathname]);
 
   const isChatRoute = pathname === "/chat" || pathname.startsWith("/chat/");
@@ -146,27 +185,20 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
       {/* Main navigation */}
       <nav className="flex shrink-0 flex-col gap-1 px-2 pt-4">
         {/* New chat button */}
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-blue-500 text-white hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700 border-0 shadow-none py-2 text-sm font-medium"
-              onClick={() => {
-                onSelectAgent?.(null);
-                router.push("/chat");
-                router.refresh();
-                if (autoCollapse && !collapsed) {
-                  setCollapsed(true);
-                }
-              }}
-            >
-              <Plus size={16} weight="bold" />
-              {!collapsed && <span>开始</span>}
-            </Button>
-          </TooltipTrigger>
-          {!collapsed ? null : (
-            <TooltipContent side="right">{t("chatList.newConversation")}</TooltipContent>
-          )}
-        </Tooltip>
+        <Button
+          className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-blue-500 text-white hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700 border-0 shadow-none py-2 text-sm font-medium"
+          onClick={() => {
+            onSelectAgent?.(null);
+            router.push("/chat");
+            router.refresh();
+            if (autoCollapse && !collapsed) {
+              handleCollapsedChange(true);
+            }
+          }}
+        >
+          <Plus size={16} weight="bold" />
+          {!collapsed && <span>开始</span>}
+        </Button>
 
         {primaryNavItems.map((item) => {
           const isActive =
@@ -189,6 +221,9 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
               onClick={() => {
                 if (item.href === "/agents") {
                   router.push("/agents");
+                  if (autoCollapse && !collapsed) {
+                    handleCollapsedChange(true);
+                  }
                 } else if (collapsed) {
                   handleCollapsedChange(false);
                   setToolsExpanded(true);
@@ -222,16 +257,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
 
           return (
             <div key={item.href}>
-              {collapsed ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>{btn}</TooltipTrigger>
-                  <TooltipContent side="right">
-                    {t(item.labelKey)}
-                  </TooltipContent>
-                </Tooltip>
-              ) : (
-                btn
-              )}
+              {btn}
 
               {/* Tools sub-items */}
               {item.href === "/tools" && (
@@ -250,31 +276,6 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                     const isSubActive =
                       pathname === sub.href ||
                       pathname.startsWith(sub.href + "/");
-
-                    // Cron uses onToggleCronPanel instead of navigation
-                    if (sub.href === "/cron") {
-                      return (
-                        <Button
-                          key={sub.href}
-                          type="button"
-                          variant="ghost"
-                          onClick={onToggleCronPanel}
-                          className={cn(
-                            "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left justify-start",
-                            isSubActive
-                              ? "bg-primary/10 text-primary"
-                              : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
-                          )}
-                        >
-                          <sub.icon
-                            size={16}
-                            weight={isSubActive ? "fill" : "regular"}
-                            className="shrink-0"
-                          />
-                          <span className="overflow-hidden whitespace-nowrap">{t(sub.labelKey)}</span>
-                        </Button>
-                      );
-                    }
 
                     return (
                       <Link
@@ -307,7 +308,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
 
       <div className="flex-1 overflow-y-auto px-2">
         <div className="flex flex-col gap-0.5">
-          {agents.map((agent) => {
+          {agents.filter((agent) => activeAgentIds.has(agent.id)).map((agent) => {
             const AgentIconComp = agent.icon;
             const isSelected = isChatRoute && selectedAgentId === agent.id;
             const btn = (
@@ -323,26 +324,28 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                 onClick={async () => {
                   onSelectAgent?.(agent.id);
                   const fallbackPath = agent.id === "assistant" ? '/chat' : `/chat?agent=${agent.id}`;
-                  if (isChatRoute) {
-                    try {
-                      const res = await fetch('/api/chat/sessions');
-                      if (res.ok) {
-                        const data = await res.json();
-                        const sessions = data.sessions || [];
-                        const agentSession = agent.id === "assistant"
-                          ? sessions.find((s: { agent_id?: string | null }) => !s.agent_id || s.agent_id === 'general')
-                          : sessions.find((s: { agent_id?: string | null }) => s.agent_id === agent.id);
-                        router.push(agentSession ? `/chat/${agentSession.id}` : fallbackPath);
+                  try {
+                    const res = await fetch('/api/chat/sessions');
+                    if (res.ok) {
+                      const data = await res.json();
+                      const sessions = data.sessions || [];
+                      const agentSession = agent.id === "assistant"
+                        ? sessions.find((s: { agent_id?: string | null }) => !s.agent_id || s.agent_id === 'general')
+                        : sessions.find((s: { agent_id?: string | null }) => s.agent_id === agent.id);
+                      router.push(agentSession ? `/chat/${agentSession.id}` : fallbackPath);
+                      if (autoCollapse && !collapsed) {
+                        handleCollapsedChange(true);
                       }
-                    } catch {
-                      router.push(fallbackPath);
                     }
-                  } else {
+                  } catch {
                     router.push(fallbackPath);
+                    if (autoCollapse && !collapsed) {
+                      handleCollapsedChange(true);
+                    }
                   }
                 }}
-                onMouseEnter={() => onHoverChatList?.(agent.id)}
-                onMouseLeave={() => onLeaveChatList?.()}
+                onMouseEnter={() => hoverShowAgentList && onHoverChatList?.(agent.id)}
+                onMouseLeave={() => hoverShowAgentList && onLeaveChatList?.()}
               >
                 <div className={NAV_ICON_WRAP}>
                   <span className="shrink-0" style={{ color: isSelected ? 'inherit' : agent.iconColor }}>
@@ -355,14 +358,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
               </Button>
             );
 
-            return collapsed ? (
-              <Tooltip key={agent.id}>
-                <TooltipTrigger asChild>{btn}</TooltipTrigger>
-                <TooltipContent side="right">{t(agent.titleKey)}</TooltipContent>
-              </Tooltip>
-            ) : (
-              btn
-            );
+            return btn;
           })}
         </div>
       </div>
