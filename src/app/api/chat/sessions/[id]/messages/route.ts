@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getMessages, getSession, addMessage } from '@/lib/db';
-import type { MessagesResponse, Message } from '@/types';
+import type { MessagesResponse } from '@/types';
 
 /** Strip base64 `data` fields from <!--files:...--> HTML comments in message content */
 function stripFileData(content: string): string {
@@ -62,7 +62,7 @@ export async function POST(
     }
 
     const body = await request.json();
-    const { content, files, userPromptAppend, displayOverride } = body;
+    const { content, files } = body;
 
     if (!content || typeof content !== 'string') {
       return Response.json({ error: 'Content is required' }, { status: 400 });

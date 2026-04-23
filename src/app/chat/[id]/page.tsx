@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState, use, Suspense } from 'react';
-import { usePathname } from 'next/navigation';
 import Link from 'next/link';
 import type { Message, MessagesResponse, ChatSession } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';

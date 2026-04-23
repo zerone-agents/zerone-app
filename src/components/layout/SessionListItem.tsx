@@ -53,7 +53,7 @@ export function SessionListItem({
     >
       <Link
         href={`/chat/${session.id}`}
-        onClick={(e) => {
+        onClick={() => {
           onNavigate?.(session.id);
         }}
         className={cn(

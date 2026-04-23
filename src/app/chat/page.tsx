@@ -80,7 +80,7 @@ export default function NewChatPage() {
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const providerVersion = useProviderVersion();
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages] = useState<Message[]>([]);
   const [streamingBlocks, setStreamingBlocks] = useState<StreamingBlock[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [statusText, setStatusText] = useState<string | undefined>();
@@ -298,8 +298,6 @@ export default function NewChatPage() {
       abortControllerRef.current = controller;
 
       let sessionId = '';
-      const accumulated = '';
-      const reasoningAccumulated = '';
 
       try {
         // Create a new session with working directory + model/provider

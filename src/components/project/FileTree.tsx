@@ -256,9 +256,10 @@ function DirectoryGroup({ directory, label, searchQuery, onFileSelect, onFileAdd
   return (
     <div className="border-b border-border/40 last:border-b-0">
       {/* Directory Group Header */}
-      <button
+      <Button
+        variant="ghost"
         onClick={toggleExpand}
-        className="flex items-center gap-2 w-full px-3 py-2 hover:bg-accent/50 transition-colors text-left"
+        className="flex items-center gap-2 w-full px-3 py-2 hover:bg-accent/50 transition-colors text-left justify-start"
       >
         <FolderOpen size={14} className="shrink-0 text-muted-foreground" />
         <span className="text-[12px] font-medium truncate flex-1">
@@ -272,7 +273,7 @@ function DirectoryGroup({ directory, label, searchQuery, onFileSelect, onFileAdd
         >
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
         </svg>
-      </button>
+      </Button>
 
       {/* Directory Content */}
       {isExpanded && (
@@ -288,6 +289,7 @@ function DirectoryGroup({ directory, label, searchQuery, onFileSelect, onFileAdd
           ) : (
             <AIFileTree
               defaultExpanded={new Set<string>()}
+              onExpandedChange={handleExpandedChange}
               // eslint-disable-next-line @typescript-eslint/no-explicit-any -- AI Elements FileTree onSelect type conflicts with HTMLAttributes.onSelect
               onSelect={onFileSelect as any}
               onAdd={onFileAdd}
