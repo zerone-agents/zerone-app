@@ -77,6 +77,36 @@ function filterTree(nodes: FileTreeNode[], query: string): FileTreeNode[] {
     }));
 }
 
+function mergeChildren(
+  nodes: FileTreeNode[],
+  dirPath: string,
+  children: FileTreeNode[],
+): FileTreeNode[] {
+  return nodes.map((node) => {
+    if (node.path === dirPath) {
+      return { ...node, children, loaded: true };
+    }
+    if (node.children) {
+      return {
+        ...node,
+        children: mergeChildren(node.children, dirPath, children),
+      };
+    }
+    return node;
+  });
+}
+
+function findNode(nodes: FileTreeNode[], targetPath: string): FileTreeNode | undefined {
+  for (const node of nodes) {
+    if (node.path === targetPath) return node;
+    if (node.children) {
+      const found = findNode(node.children, targetPath);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
 function RenderTreeNodes({ nodes, searchQuery }: { nodes: FileTreeNode[]; searchQuery: string }) {
   const filtered = searchQuery ? filterTree(nodes, searchQuery) : nodes;
 
@@ -86,7 +116,7 @@ function RenderTreeNodes({ nodes, searchQuery }: { nodes: FileTreeNode[]; search
         if (node.type === "directory") {
           return (
             <FileTreeFolder key={node.path} path={node.path} name={node.name}>
-              {node.children && (
+              {node.children && node.children.length > 0 && (
                 <RenderTreeNodes nodes={node.children} searchQuery={searchQuery} />
               )}
             </FileTreeFolder>
@@ -149,7 +179,7 @@ function SingleRootTree({
     setError(null);
     try {
       const res = await fetch(
-        `/api/files?dir=${encodeURIComponent(workingDirectory)}&baseDir=${encodeURIComponent(workingDirectory)}&depth=4&_t=${Date.now()}`,
+        `/api/files?dir=${encodeURIComponent(workingDirectory)}&baseDir=${encodeURIComponent(workingDirectory)}&depth=1&_t=${Date.now()}`,
         { signal: controller.signal }
       );
       if (controller.signal.aborted) return;
@@ -173,6 +203,33 @@ function SingleRootTree({
     }
   }, [workingDirectory]);
 
+  const loadDirectory = useCallback(async (dirPath: string) => {
+    try {
+      const res = await fetch(
+        `/api/files?dir=${encodeURIComponent(dirPath)}&baseDir=${encodeURIComponent(workingDirectory)}&depth=1&_t=${Date.now()}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const children: FileTreeNode[] = data.tree || [];
+        setTree((prev) => mergeChildren(prev, dirPath, children));
+      }
+    } catch {
+      // Folder stays collapsed on failure
+    }
+  }, [workingDirectory]);
+
+  const handleExpandedChange = useCallback(
+    (newExpanded: Set<string>) => {
+      for (const p of newExpanded) {
+        const node = findNode(tree, p);
+        if (node && node.type === 'directory' && !node.loaded) {
+          loadDirectory(p);
+        }
+      }
+    },
+    [tree, loadDirectory]
+  );
+
   useEffect(() => {
     fetchTree();
   }, [fetchTree]);
@@ -190,8 +247,6 @@ function SingleRootTree({
     window.addEventListener('refresh-file-tree', handler);
     return () => window.removeEventListener('refresh-file-tree', handler);
   }, [fetchTree]);
-
-  const defaultExpanded = new Set<string>();
 
   if (loading && tree.length === 0) {
     return (
@@ -217,7 +272,8 @@ function SingleRootTree({
         </div>
       )}
       <AIFileTree
-        defaultExpanded={defaultExpanded}
+        defaultExpanded={new Set()}
+        onExpandedChange={handleExpandedChange}
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- AI Elements FileTree onSelect type conflicts with HTMLAttributes.onSelect
         onSelect={onFileSelect as any}
         onAdd={onFileAdd}

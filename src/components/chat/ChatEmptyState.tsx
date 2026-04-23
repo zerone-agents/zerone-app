@@ -78,6 +78,7 @@ export function ChatEmptyState({
           src="/yi-one.png"
           alt="Yi-One"
           fill
+          sizes="96px"
           className="object-contain"
           priority
         />
