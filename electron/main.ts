@@ -34,6 +34,9 @@ if (process.platform === 'win32') {
   app.setAppUserModelId('com.yione.app');
 }
 
+// Disable GPU hardware acceleration to prevent GPU-related crashes
+app.disableHardwareAcceleration();
+
 /**
  * Return a copy of process.env without __NEXT_PRIVATE_* variables.
  *
@@ -81,13 +84,6 @@ app.on('render-process-gone', (_event, details) => {
 app.on('child-process-gone', (_event, details) => {
   console.error('[main] child-process-gone:', JSON.stringify(details));
 });
-app.on('gpu-process-crashed', (_event, details) => {
-  console.error('[main] gpu-process-crashed:', JSON.stringify(details));
-});
-
-if (process.platform === 'win32') {
-  app.commandLine.appendSwitch('in-process-gpu');
-}
 
 process.on('uncaughtException', (err) => {
   console.error('[main] UNCAUGHT EXCEPTION:', err);
