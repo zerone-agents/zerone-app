@@ -21,6 +21,7 @@ const en = {
   'agents.online': 'Online',
   'agents.comingSoon': 'Coming Soon',
   'chat.yiAssistant': 'Yi-One Assistant',
+  'agents.assistant.desc': 'General-purpose assistant for everyday tasks',
   'agents.general.title': 'General Agent',
   'agents.general.desc': 'General-purpose assistant with full tool access',
   'agents.bid.title': 'Bid Management AI',

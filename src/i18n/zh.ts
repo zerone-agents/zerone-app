@@ -18,6 +18,7 @@ const zh: Record<TranslationKey, string> = {
   'agents.online': '已上线',
   'agents.comingSoon': '即将上线',
   'chat.yiAssistant': '易万助手',
+  'agents.assistant.desc': '全功能通用助手，支持各类日常办公任务',
   'agents.general.title': '通用 Agent',
   'agents.general.desc': '全功能通用助手，支持各类日常办公任务',
   'agents.bid.title': '标书助手',
