@@ -695,6 +695,10 @@ const zh: Record<TranslationKey, string> = {
   'auth.connectionFailed': '连接失败',
   'auth.loggingIn': '登录中...',
   'auth.loginFailed': '登录失败，请稍后重试',
+  'auth.loginSuccess': '登录成功',
+  'auth.loginCancelled': '登录已取消',
+  'auth.networkError': '网络异常，请检查网络连接',
+  'auth.tokenExpired': '登录已过期，请重新登录',
 
   // ── User Popover ──────────────────────────────────────────────
   'userPopover.username': '用户名',
