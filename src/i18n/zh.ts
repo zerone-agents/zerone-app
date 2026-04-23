@@ -2,7 +2,6 @@ import type { TranslationKey } from './en';
 
 const zh: Record<TranslationKey, string> = {
   // ── Navigation ──────────────────────────────────────────────
-  'nav.chats': '对话',
   'nav.agents': '智能体',
   'nav.settings': '设置',
   'nav.bridge': '消息渠道',

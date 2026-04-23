@@ -35,7 +35,7 @@ const NAV_ICON_WRAP = "flex w-[20px] shrink-0 justify-center";
 const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-200 flex-1";
 
 interface NavRailProps {
-  onHoverChatList?: () => void;
+  onHoverChatList?: (agentId?: string | null) => void;
   onLeaveChatList?: () => void;
   onToggleCronPanel?: () => void;
   skipPermissionsActive?: boolean;
@@ -338,7 +338,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                     router.push(fallbackPath);
                   }
                 }}
-                onMouseEnter={() => onHoverChatList?.()}
+                onMouseEnter={() => onHoverChatList?.(agent.id)}
                 onMouseLeave={() => onLeaveChatList?.()}
               >
                 <div className={NAV_ICON_WRAP}>

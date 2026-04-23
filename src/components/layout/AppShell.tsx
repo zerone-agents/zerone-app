@@ -534,6 +534,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const SENTINEL = Symbol("pre-hover");
+  const preHoverAgentRef = useRef<string | null | typeof SENTINEL | undefined>(undefined);
 
   return (
     <PanelContext.Provider value={panelContextValue}>
@@ -543,11 +545,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="relative flex h-full">
               {navRailOpenRaw && (
                 <NavRail
-                  onHoverChatList={() => {
-                    if (!chatListOpen && isChatRoute) setChatListHoverOpen(true);
+                  onHoverChatList={(agentId?: string | null) => {
+                    if (!chatListOpen && isChatRoute) {
+                      if (preHoverAgentRef.current === undefined) {
+                        preHoverAgentRef.current = selectedAgentId ?? SENTINEL;
+                      }
+                      if (agentId !== undefined) setSelectedAgentId(agentId);
+                      setChatListHoverOpen(true);
+                    }
                   }}
                   onLeaveChatList={() => {
-                    hoverTimerRef.current = setTimeout(() => setChatListHoverOpen(false), 200);
+                    hoverTimerRef.current = setTimeout(() => {
+                      setChatListHoverOpen(false);
+                      const saved = preHoverAgentRef.current;
+                      preHoverAgentRef.current = undefined;
+                      if (saved !== undefined) {
+                        setSelectedAgentId(saved === SENTINEL ? undefined : saved);
+                      }
+                    }, 200);
                   }}
                   onToggleCronPanel={() => setCronPanelOpen((prev) => !prev)}
                   skipPermissionsActive={skipPermissionsActive}

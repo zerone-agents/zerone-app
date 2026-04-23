@@ -5,7 +5,6 @@
  */
 const en = {
   // ── Navigation ──────────────────────────────────────────────
-  'nav.chats': 'Chats',
   'nav.agents': 'Agents',
   'nav.settings': 'Settings',
   'nav.bridge': 'Channels',
