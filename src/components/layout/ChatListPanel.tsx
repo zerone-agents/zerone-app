@@ -233,7 +233,7 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
     if (agentFilter && agentFilter !== "assistant") {
       result = result.filter((s) => s.agent_id === agentFilter);
     } else if (agentFilter === "assistant" || (agentFilter === null && agentFilter !== undefined)) {
-      result = result.filter((s) => !s.agent_id);
+      result = result.filter((s) => !s.agent_id || s.agent_id === 'general');
     }
     if (searchQuery) {
       result = result.filter(

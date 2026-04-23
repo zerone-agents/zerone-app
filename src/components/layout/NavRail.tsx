@@ -303,17 +303,19 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
         })}
       </nav>
 
+      <div className="mx-3 my-2 border-t border-sidebar-border" />
+
       <div className="flex-1 overflow-y-auto px-2">
         <div className="flex flex-col gap-0.5">
           {agents.map((agent) => {
             const AgentIconComp = agent.icon;
-            const isSelected = selectedAgentId === agent.id;
+            const isSelected = isChatRoute && selectedAgentId === agent.id;
             const btn = (
               <Button
                 key={agent.id}
                 variant="ghost"
                 className={cn(
-                  "flex w-full cursor-pointer items-center justify-start gap-2.5 rounded-md px-3 py-3 text-[13px] transition-colors overflow-hidden whitespace-nowrap text-left",
+                  NAV_BTN,
                   isSelected
                     ? "bg-primary/10 text-primary font-medium"
                     : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
@@ -327,8 +329,9 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                       if (res.ok) {
                         const data = await res.json();
                         const sessions = data.sessions || [];
-                        const targetId = agent.id === "assistant" ? null : agent.id;
-                        const agentSession = sessions.find((s: { agent_id?: string | null }) => s.agent_id === targetId);
+                        const agentSession = agent.id === "assistant"
+                          ? sessions.find((s: { agent_id?: string | null }) => !s.agent_id || s.agent_id === 'general')
+                          : sessions.find((s: { agent_id?: string | null }) => s.agent_id === agent.id);
                         router.push(agentSession ? `/chat/${agentSession.id}` : fallbackPath);
                       }
                     } catch {
