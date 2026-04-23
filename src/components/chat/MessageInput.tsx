@@ -87,7 +87,6 @@ export function MessageInput({
   workingDirectory,
   onOpenFolder,
   highlightFolder,
-  onFolderHighlightDismiss,
   folderLocked,
   effort: effortProp,
   onEffortChange,

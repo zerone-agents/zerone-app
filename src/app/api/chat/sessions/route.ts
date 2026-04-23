@@ -1,7 +1,6 @@
 import { NextRequest } from 'next/server';
 import fs from 'fs/promises';
-import path from 'path';
-import { getAllSessions, createSession, updateSessionWorkingDirectory } from '@/lib/db';
+import { getAllSessions, createSession } from '@/lib/db';
 import type { CreateSessionRequest, SessionsResponse, SessionResponse } from '@/types';
 
 export async function GET() {
