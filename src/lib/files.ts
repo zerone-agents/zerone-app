@@ -154,6 +154,7 @@ async function scanDirectoryRecursive(dir: string, depth: number): Promise<FileT
         path: fullPath,
         type: 'directory',
         children,
+        loaded: depth - 1 > 0,
       });
     } else if (entry.isFile()) {
       const ext = path.extname(entry.name).replace(/^\./, '');

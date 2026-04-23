@@ -7,7 +7,7 @@ import type { FileTreeResponse, ErrorResponse } from '@/types';
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const dir = searchParams.get('dir');
-  const depth = parseInt(searchParams.get('depth') || '3', 10);
+  const depth = parseInt(searchParams.get('depth') || '1', 10);
 
   if (!dir) {
     return NextResponse.json<ErrorResponse>(
@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const tree = await scanDirectory(resolvedDir, Math.min(depth, 5));
+    const tree = await scanDirectory(resolvedDir, Math.min(depth, 2));
     return NextResponse.json<FileTreeResponse>({ tree, root: resolvedDir });
   } catch (error) {
     return NextResponse.json<ErrorResponse>(

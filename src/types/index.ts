@@ -87,6 +87,7 @@ export interface FileTreeNode {
   children?: FileTreeNode[];
   size?: number;
   extension?: string;
+  loaded?: boolean;
 }
 
 export interface FilePreview {
@@ -335,7 +336,7 @@ export interface UpdateSettingsRequest {
 
 export interface FileTreeRequest {
   dir: string;
-  depth?: number; // default 3
+  depth?: number; // default 1 (lazy loading)
 }
 
 export interface FilePreviewRequest {
