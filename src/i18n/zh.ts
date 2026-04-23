@@ -72,7 +72,7 @@ const zh: Record<TranslationKey, string> = {
   'reasoning.thought': '思考内容',
 
   // ── Chat view / session page ────────────────────────────────
-  'chat.newConversation': '新对话',
+  'chat.newConversation': '开始',
 
   // ── Settings: General ───────────────────────────────────────
   'settings.title': '设置',

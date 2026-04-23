@@ -75,7 +75,7 @@ const en = {
   'reasoning.thought': 'Thought content',
 
   // ── Chat view / session page ────────────────────────────────
-  'chat.newConversation': 'New Conversation',
+  'chat.newConversation': 'Start',
 
   // ── Settings: General ───────────────────────────────────────
   'settings.title': 'Settings',

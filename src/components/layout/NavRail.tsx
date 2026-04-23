@@ -186,7 +186,10 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
       <nav className="flex shrink-0 flex-col gap-1 px-2 pt-4">
         {/* New chat button */}
         <Button
-          className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-blue-500 text-white hover:bg-blue-600 dark:bg-blue-600 dark:hover:bg-blue-700 border-0 shadow-none py-2 text-sm font-medium"
+          className={cn(
+            NAV_BTN,
+            "rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 border-0 shadow-none text-sm font-medium",
+          )}
           onClick={() => {
             onSelectAgent?.(null);
             router.push("/chat");
@@ -196,8 +199,14 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
             }
           }}
         >
-          <Plus size={16} weight="bold" />
-          {!collapsed && <span>开始</span>}
+          <div className={NAV_ICON_WRAP}>
+            <Plus size={20} weight="bold" />
+          </div>
+          {!collapsed && (
+            <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
+              {t('chat.newConversation')}
+            </span>
+          )}
         </Button>
 
         {primaryNavItems.map((item) => {
