@@ -2,7 +2,6 @@
 
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
-import { FolderOpen } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useRouter } from 'next/navigation';
 
@@ -17,9 +16,6 @@ interface ChatEmptyStateProps {
 export function ChatEmptyState({
   hasDirectory,
   hasProvider,
-  onSelectFolder,
-  recentProjects,
-  onSelectProject,
 }: ChatEmptyStateProps) {
   const { t } = useTranslation();
   const router = useRouter();

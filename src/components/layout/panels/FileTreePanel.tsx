@@ -1,10 +1,8 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { X, FolderOpen } from "@/components/ui/icon";
-import { Button } from "@/components/ui/button";
+import { FolderOpen } from "@/components/ui/icon";
 import { usePanel } from "@/hooks/usePanel";
-import { useTranslation } from "@/hooks/useTranslation";
 import { ResizeHandle } from "@/components/layout/ResizeHandle";
 import { FileTree } from "@/components/project/FileTree";
 import { TaskList } from "@/components/project/TaskList";
@@ -14,8 +12,7 @@ const TREE_MAX_WIDTH = 500;
 const TREE_DEFAULT_WIDTH = 280;
 
 export function FileTreePanel({ open }: { open: boolean }) {
-  const { workingDirectory, extraDirectories, sessionId, previewFile, setPreviewFile, setPreviewOpen, setFileTreeOpen } = usePanel();
-  const { t } = useTranslation();
+  const { workingDirectory, extraDirectories, sessionId, previewFile, setPreviewFile, setPreviewOpen } = usePanel();
   const [width, setWidth] = useState(TREE_DEFAULT_WIDTH);
 
   const [expanded, setExpanded] = useState(false);
@@ -61,7 +58,6 @@ export function FileTreePanel({ open }: { open: boolean }) {
       <div className="flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-200" style={{ opacity: contentOpacity }}>
           {open && <ResizeHandle side="left" onResize={handleResize} />}
 
-          {/* Project root directory */}
           {workingDirectory && (
             <div className="shrink-0 px-3 py-2 border-b border-border/40">
               <div className="flex items-center gap-1.5">

@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { cronToHuman } from '@/lib/cron-human';
 import { useTranslation } from '@/hooks/useTranslation';
 import { CronExpressionHelper } from './CronExpressionHelper';
-import { agents, getAgentById } from '@/lib/agent-catalog';
+import { agents } from '@/lib/agent-catalog';
 import type { CreateCronTaskParams } from '@/types';
 
 interface CronTaskCreateProps {

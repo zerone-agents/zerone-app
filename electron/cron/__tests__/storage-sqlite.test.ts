@@ -319,7 +319,7 @@ describe('SqliteCronStorage', () => {
     await storage.save(tasks);
 
     const loadedTasks = await storage.load();
-    assert.deepEqual(loadedTasks.map(t => t.agentId), ['bid', 'legal', undefined']);
+    assert.deepEqual(loadedTasks.map(t => t.agentId), ['bid', 'legal', undefined]);
     assert.deepEqual(loadedTasks.map(t => t.prompt), ['bid task', 'legal task', 'no agent task']);
   });
 

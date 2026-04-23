@@ -89,7 +89,7 @@ export class AutoStartManager {
       }
 
       return enabled;
-    } catch (error) {
+    } catch {
       // Fallback for Linux
       if (process.platform === 'linux') {
         return await this.checkDesktopEntry();
@@ -125,7 +125,7 @@ X-GNOME-Autostart-Delay=15
 Encoding=UTF-8`;
 
       writeFileSync(this.desktopFilePath, desktopContent, 'utf-8');
-    } catch (error) {
+    } catch {
       throw new Error('PERMISSION_DENIED');
     }
   }
@@ -150,7 +150,7 @@ Encoding=UTF-8`;
       // Also check if it contains our --hidden flag
       const hasHiddenFlag = content.includes('--hidden');
       return hasHiddenFlag;
-    } catch (error) {
+    } catch {
       return false;
     }
   }

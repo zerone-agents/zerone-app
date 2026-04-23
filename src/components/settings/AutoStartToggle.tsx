@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import { Switch } from "@/components/ui/switch";
 import { useTranslation } from "@/hooks/useTranslation";
 import { showToast } from "@/hooks/useToast";
@@ -14,12 +14,10 @@ export function AutoStartToggle() {
   const [error, setError] = useState<string | null>(null);
   const { t } = useTranslation();
 
-  useEffect(() => {
-    if (!window.electronAPI?.autoStart) {
-      setSupported(false);
-      setLoading(false);
-      return;
-    }
+  if (!window.electronAPI?.autoStart) {
+    setSupported(false);
+    setLoading(false);
+  } else {
     window.electronAPI.autoStart
       .get()
       .then((status) => {
@@ -28,7 +26,7 @@ export function AutoStartToggle() {
       })
       .catch(() => setSupported(false))
       .finally(() => setLoading(false));
-  }, []);
+  }
 
   const handleToggle = useCallback(
     async (checked: boolean) => {

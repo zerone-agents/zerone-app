@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/tooltip";
 import { usePanel } from "@/hooks/usePanel";
 import { useTranslation } from "@/hooks/useTranslation";
-import { useClientPlatform } from '@/hooks/useClientPlatform';
 import { showToast } from '@/hooks/useToast';
 
 export function UnifiedTopBar() {
@@ -31,7 +30,6 @@ export function UnifiedTopBar() {
     setFileTreeOpen,
   } = usePanel();
   const { t } = useTranslation();
-  const { isWindows } = useClientPlatform();
   const pathname = usePathname();
 
   // Show chat list toggle on all chat routes (/chat and /chat/[id])

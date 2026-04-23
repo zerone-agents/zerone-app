@@ -1,4 +1,4 @@
-import type { CronTask, ChatSession, CronExecution } from '../../src/types/index';
+import type { CronTask } from '../../src/types/index';
 
 /**
  * Execute a cron task without a renderer window.
@@ -31,7 +31,7 @@ export async function executeCronHeadless(
     }
 
     // Step 2: Create execution record
-    const execution = await httpPost(serverPort, '/api/cron/executions', {
+    await httpPost(serverPort, '/api/cron/executions', {
       cron_task_id: task.id,
       session_id: session.id,
       prompt: task.prompt,
@@ -55,7 +55,7 @@ export async function executeCronHeadless(
 /**
  * Helper function to make HTTP POST requests to the Next.js server
  */
-async function httpPost<T>(port: number, path: string, data: any): Promise<T> {
+async function httpPost<T>(port: number, path: string, data: unknown): Promise<T> {
   const url = `http://127.0.0.1:${port}${path}`;
   const response = await fetch(url, {
     method: 'POST',
