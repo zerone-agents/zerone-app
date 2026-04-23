@@ -750,6 +750,8 @@ const zh: Record<TranslationKey, string> = {
   'cron.executionFailed': '失败',
   'cron.executionOutput': '输出',
   'cron.backToTask': '返回任务',
+  'cron.selectAgent': '选择 Agent',
+  'cron.defaultAgent': '默认',
 };
 
 export default zh;

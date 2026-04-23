@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { cronToHuman } from '@/lib/cron-human';
 import { useTranslation } from '@/hooks/useTranslation';
 import { CronExpressionHelper } from './CronExpressionHelper';
+import { agents, getAgentById } from '@/lib/agent-catalog';
 import type { CreateCronTaskParams } from '@/types';
 
 interface CronTaskCreateProps {
@@ -27,6 +28,7 @@ export function CronTaskCreate({ onSubmit, onCancel }: CronTaskCreateProps) {
   const [frequency, setFrequency] = useState<'recurring' | 'oneshot'>('recurring');
   const [cronExpression, setCronExpression] = useState('*/5 * * * *');
   const [prompt, setPrompt] = useState('');
+  const [agentId, setAgentId] = useState<string | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
 
   const [errors, setErrors] = useState<{ cron?: boolean; prompt?: boolean }>({});
@@ -52,6 +54,7 @@ export function CronTaskCreate({ onSubmit, onCancel }: CronTaskCreateProps) {
         cron: frequency === 'recurring' ? cronExpression : '@once',
         prompt: prompt.trim(),
         recurring: frequency === 'recurring',
+        agentId,
       };
       await onSubmit(params);
     } finally {
@@ -122,6 +125,37 @@ export function CronTaskCreate({ onSubmit, onCancel }: CronTaskCreateProps) {
             {t('cron.promptRequired')}
           </p>
         )}
+      </div>
+
+      {/* Agent selector */}
+      <div className="flex flex-col gap-1.5">
+        <Label className="text-xs font-medium text-muted-foreground">
+          {t('cron.selectAgent')}
+        </Label>
+        <div className="flex flex-wrap gap-1">
+          <Button
+            variant={agentId === undefined ? 'default' : 'outline'}
+            size="xs"
+            onClick={() => setAgentId(undefined)}
+          >
+            {t('cron.defaultAgent')}
+          </Button>
+          {agents.map((agent) => (
+            <Button
+              key={agent.id}
+              variant={agentId === agent.id ? 'default' : 'outline'}
+              size="xs"
+              onClick={() => setAgentId(agent.id)}
+              style={{
+                backgroundColor: agentId === agent.id ? agent.iconBg : undefined,
+                borderColor: agentId === agent.id ? agent.iconColor : undefined,
+                color: agentId === agent.id ? agent.iconColor : undefined,
+              }}
+            >
+              {t(agent.titleKey)}
+            </Button>
+          ))}
+        </div>
       </div>
 
       {/* Actions */}

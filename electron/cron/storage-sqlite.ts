@@ -10,6 +10,7 @@ type CronTaskRow = {
   last_fired_at: number | null;
   recurring: number;
   permanent: number;
+  agent_id: string | null;
 };
 
 export class SqliteCronStorage implements CronStorage {
@@ -22,15 +23,21 @@ export class SqliteCronStorage implements CronStorage {
         created_at INTEGER NOT NULL,
         last_fired_at INTEGER,
         recurring INTEGER NOT NULL DEFAULT 1,
-        permanent INTEGER NOT NULL DEFAULT 0
+        permanent INTEGER NOT NULL DEFAULT 0,
+        agent_id TEXT
       )
     `);
+
+    // Migration: Add agent_id column if it doesn't exist
+    try {
+      this.db.exec('ALTER TABLE cron_tasks ADD COLUMN agent_id TEXT');
+    } catch {}
   }
 
   async load(): Promise<CronTask[]> {
     const rows = this.db
       .prepare(
-        `SELECT id, cron, prompt, created_at, last_fired_at, recurring, permanent
+        `SELECT id, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id
          FROM cron_tasks
          ORDER BY created_at ASC`
       )
@@ -44,13 +51,14 @@ export class SqliteCronStorage implements CronStorage {
       lastFiredAt: row.last_fired_at ?? undefined,
       recurring: row.recurring === 1,
       permanent: row.permanent === 1,
+      agentId: row.agent_id ?? undefined,
     }));
   }
 
   async save(tasks: CronTask[]): Promise<void> {
     const insert = this.db.prepare(`
-      INSERT INTO cron_tasks (id, cron, prompt, created_at, last_fired_at, recurring, permanent)
-      VALUES (@id, @cron, @prompt, @createdAt, @lastFiredAt, @recurring, @permanent)
+      INSERT INTO cron_tasks (id, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id)
+      VALUES (@id, @cron, @prompt, @createdAt, @lastFiredAt, @recurring, @permanent, @agentId)
     `);
 
     const saveTasks = this.db.transaction((nextTasks: CronTask[]) => {
@@ -64,6 +72,7 @@ export class SqliteCronStorage implements CronStorage {
           lastFiredAt: task.lastFiredAt ?? null,
           recurring: task.recurring ? 1 : 0,
           permanent: task.permanent ? 1 : 0,
+          agentId: task.agentId ?? null,
         });
       }
     });
@@ -77,8 +86,8 @@ export class SqliteCronStorage implements CronStorage {
 
     this.db
       .prepare(
-        `INSERT INTO cron_tasks (id, cron, prompt, created_at, last_fired_at, recurring, permanent)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO cron_tasks (id, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -88,6 +97,7 @@ export class SqliteCronStorage implements CronStorage {
         task.lastFiredAt ?? null,
         task.recurring ? 1 : 0,
         task.permanent ? 1 : 0,
+        task.agentId ?? null,
       );
 
     return id;

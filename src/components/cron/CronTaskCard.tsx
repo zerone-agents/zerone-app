@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import { cronToHuman } from '@/lib/cron-human';
+import { getAgentById } from '@/lib/agent-catalog';
 import type { CronTask } from '@/types';
 
 interface CronTaskCardProps {
@@ -33,6 +34,8 @@ export function CronTaskCard({ task, onDelete, onViewHistory }: CronTaskCardProp
   const truncatedPrompt =
     task.prompt.length > 80 ? task.prompt.slice(0, 80) + '...' : task.prompt;
 
+  const agent = task.agentId ? getAgentById(task.agentId) : null;
+
   return (
     <div
       className={cn(
@@ -51,6 +54,17 @@ export function CronTaskCard({ task, onDelete, onViewHistory }: CronTaskCardProp
           <Clock size={13} className="shrink-0 text-[var(--status-warning-text)]" />
         )}
         <span className="truncate">{scheduleLabel}</span>
+        {agent && (
+          <span
+            className="px-1.5 py-0.5 rounded text-[10px] font-medium"
+            style={{
+              backgroundColor: agent.iconBg,
+              color: agent.iconColor,
+            }}
+          >
+            {t(agent.titleKey)}
+          </span>
+        )}
       </div>
 
       {/* Prompt line */}

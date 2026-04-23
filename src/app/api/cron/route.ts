@@ -13,9 +13,15 @@ function ensureTable(db: ReturnType<typeof getDb>) {
       created_at INTEGER NOT NULL,
       last_fired_at INTEGER,
       recurring INTEGER NOT NULL DEFAULT 1,
-      permanent INTEGER NOT NULL DEFAULT 0
+      permanent INTEGER NOT NULL DEFAULT 0,
+      agent_id TEXT
     )
   `);
+
+  // Migration: Add agent_id column if it doesn't exist
+  try {
+    db.exec('ALTER TABLE cron_tasks ADD COLUMN agent_id TEXT');
+  } catch {}
 }
 
 type CronTaskRow = {
@@ -26,6 +32,7 @@ type CronTaskRow = {
   last_fired_at: number | null;
   recurring: number;
   permanent: number;
+  agent_id: string | null;
 };
 
 function rowToTask(row: CronTaskRow) {
@@ -37,6 +44,7 @@ function rowToTask(row: CronTaskRow) {
     lastFiredAt: row.last_fired_at ?? undefined,
     recurring: row.recurring === 1,
     permanent: row.permanent === 1,
+    agentId: row.agent_id ?? undefined,
   };
 }
 
@@ -46,7 +54,7 @@ export async function GET() {
   ensureTable(db);
   const rows = db
     .prepare(
-      `SELECT id, cron, prompt, created_at, last_fired_at, recurring, permanent
+      `SELECT id, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id
        FROM cron_tasks ORDER BY created_at ASC`
     )
     .all() as CronTaskRow[];
@@ -56,7 +64,7 @@ export async function GET() {
 // POST /api/cron — create a task
 export async function POST(request: Request) {
   const body = await request.json();
-  const { cron, prompt, recurring, permanent } = body;
+  const { cron, prompt, recurring, permanent, agentId } = body;
 
   if (typeof cron !== 'string' || typeof prompt !== 'string' || typeof recurring !== 'boolean') {
     return NextResponse.json({ error: 'cron, prompt, recurring required' }, { status: 400 });
@@ -66,17 +74,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: `Invalid cron expression: "${cron}". Must be a valid 5-field cron.` }, { status: 400 });
   }
 
+  // Validate agentId if provided
+  if (agentId && !['bid', 'legal', 'policy', 'hr', 'finance', 'business'].includes(agentId)) {
+    return NextResponse.json({ error: `Invalid agentId: "${agentId}". Must be one of: bid, legal, policy, hr, finance, business` }, { status: 400 });
+  }
+
   const db = getDb();
   ensureTable(db);
   const id = crypto.randomUUID();
   const createdAt = Date.now();
 
   db.prepare(
-    `INSERT INTO cron_tasks (id, cron, prompt, created_at, last_fired_at, recurring, permanent)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, cron, prompt, createdAt, null, recurring ? 1 : 0, permanent ? 1 : 0);
+    `INSERT INTO cron_tasks (id, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(id, cron, prompt, createdAt, null, recurring ? 1 : 0, permanent ? 1 : 0, agentId ?? null);
 
-  console.log('[cron] API POST /api/cron — created task', id, cron, recurring ? 'recurring' : 'one-shot');
+  console.log('[cron] API POST /api/cron — created task', id, cron, recurring ? 'recurring' : 'one-shot', agentId ? `for agent: ${agentId}` : '');
   return NextResponse.json({ id });
 }
 

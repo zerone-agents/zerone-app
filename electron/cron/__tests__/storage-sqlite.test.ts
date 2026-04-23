@@ -29,7 +29,7 @@ describe('SqliteCronStorage', () => {
     const columns = db.prepare('PRAGMA table_info(cron_tasks)').all() as Array<{ name: string }>;
     assert.deepEqual(
       columns.map((column) => column.name),
-      ['id', 'cron', 'prompt', 'created_at', 'last_fired_at', 'recurring', 'permanent']
+      ['id', 'cron', 'prompt', 'created_at', 'last_fired_at', 'recurring', 'permanent', 'agent_id']
     );
   });
 
@@ -221,6 +221,143 @@ describe('SqliteCronStorage', () => {
     await storage.save([savedTask]);
 
     assert.deepEqual(await storage.load(), [savedTask]);
+  });
+
+  it('creates a task WITH agentId and stores it correctly', async () => {
+    const id = await storage.add({
+      cron: '*/5 * * * *',
+      prompt: 'check status',
+      recurring: true,
+      permanent: false,
+      agentId: 'bid',
+    });
+
+    const row = db.prepare('SELECT * FROM cron_tasks WHERE id = ?').get(id) as {
+      id: string;
+      cron: string;
+      prompt: string;
+      created_at: number;
+      last_fired_at: number | null;
+      recurring: number;
+      permanent: number;
+      agent_id: string | null;
+    };
+
+    assert.equal(row.agent_id, 'bid');
+
+    const [loadedTask] = await storage.load();
+    assert.equal(loadedTask.agentId, 'bid');
+  });
+
+  it('creates a task WITHOUT agentId (backward compatibility)', async () => {
+    const id = await storage.add({
+      cron: '*/10 * * * *',
+      prompt: 'backup data',
+      recurring: true,
+      permanent: false,
+    });
+
+    const row = db.prepare('SELECT * FROM cron_tasks WHERE id = ?').get(id) as {
+      id: string;
+      agent_id: string | null;
+    };
+
+    assert.equal(row.agent_id, null);
+
+    const [loadedTask] = await storage.load();
+    assert.equal(loadedTask.agentId, undefined);
+  });
+
+  it('preserves agentId through save/load cycle', async () => {
+    const savedTask: CronTask = {
+      id: 'task-agent',
+      cron: '15 8 * * 1-5',
+      prompt: 'multi-line prompt\nwith punctuation !@#$%^&*()',
+      createdAt: 1_775_000_000_000,
+      lastFiredAt: 1_775_000_060_000,
+      recurring: false,
+      permanent: true,
+      agentId: 'legal',
+    };
+
+    await storage.save([savedTask]);
+
+    const [loadedTask] = await storage.load();
+    assert.deepEqual(loadedTask.agentId, 'legal');
+  });
+
+  it('loads multiple tasks with different agentIds correctly', async () => {
+    const tasks: CronTask[] = [
+      {
+        id: 'task-bid',
+        cron: '0 8 * * *',
+        prompt: 'bid task',
+        createdAt: 100,
+        recurring: true,
+        permanent: false,
+        agentId: 'bid',
+      },
+      {
+        id: 'task-legal',
+        cron: '0 9 * * *',
+        prompt: 'legal task',
+        createdAt: 200,
+        recurring: true,
+        permanent: false,
+        agentId: 'legal',
+      },
+      {
+        id: 'task-no-agent',
+        cron: '0 10 * * *',
+        prompt: 'no agent task',
+        createdAt: 300,
+        recurring: true,
+        permanent: false,
+      },
+    ];
+
+    await storage.save(tasks);
+
+    const loadedTasks = await storage.load();
+    assert.deepEqual(loadedTasks.map(t => t.agentId), ['bid', 'legal', undefined']);
+    assert.deepEqual(loadedTasks.map(t => t.prompt), ['bid task', 'legal task', 'no agent task']);
+  });
+
+  it('supports ALTER TABLE migration - adds agent_id column to existing table', () => {
+    // Create a table without agent_id first
+    db.exec(`
+      CREATE TABLE legacy_cron_tasks (
+        id TEXT PRIMARY KEY,
+        cron TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        last_fired_at INTEGER,
+        recurring INTEGER NOT NULL DEFAULT 1,
+        permanent INTEGER NOT NULL DEFAULT 0
+      )
+    `);
+
+    // Now create storage - should add agent_id column
+    const legacyStorage = new SqliteCronStorage(db);
+
+    const columns = db.prepare('PRAGMA table_info(cron_tasks)').all() as Array<{ name: string }>;
+    const columnNames = columns.map((column) => column.name);
+
+    assert.equal(columnNames.includes('agent_id'), true);
+    assert.equal(columnNames.length, 8); // Should have all 8 columns including agent_id
+
+    // Test that old data is still readable
+    const id = legacyStorage.add({
+      cron: '*/5 * * * *',
+      prompt: 'legacy task',
+      recurring: true,
+      permanent: false,
+    });
+
+    const [loadedTask] = await legacyStorage.load();
+    assert.equal(loadedTask.id, id);
+    assert.equal(loadedTask.prompt, 'legacy task');
+    assert.equal(loadedTask.agentId, undefined);
   });
 });
 
