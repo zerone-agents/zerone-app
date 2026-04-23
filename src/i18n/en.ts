@@ -698,6 +698,10 @@ const en = {
   'auth.connectionFailed': 'Connection failed',
   'auth.loggingIn': 'Logging in...',
   'auth.loginFailed': 'Login failed, please try again later',
+  'auth.loginSuccess': 'Login successful',
+  'auth.loginCancelled': 'Login cancelled',
+  'auth.networkError': 'Network error, please check your connection',
+  'auth.tokenExpired': 'Session expired, please login again',
 
   // ── User Popover ──────────────────────────────────────────────
   'userPopover.username': 'Username',
