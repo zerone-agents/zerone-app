@@ -329,14 +329,14 @@ export function NavRail({ onHoverChatList, onLeaveChatList, onToggleCronPanel, s
                                 if (agentSession) {
                                   router.push(`/chat/${agentSession.id}`);
                                 } else {
-                                  router.push('/chat');
+                                  router.push(`/chat?agent=${agent.id}`);
                                 }
                               }
                             } catch {
-                              router.push('/chat');
+                              router.push(`/chat?agent=${agent.id}`);
                             }
                           } else {
-                            router.push('/chat');
+                            router.push(`/chat?agent=${agent.id}`);
                           }
                         }}
                         className={cn(

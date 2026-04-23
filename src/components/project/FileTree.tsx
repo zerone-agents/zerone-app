@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { ArrowsClockwise, MagnifyingGlass, FileCode, Code, File, FolderOpen } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import type { ReactNode } from "react";
 
 interface FileTreeProps {
   workingDirectory: string;
+  workspaceDirectory?: string;
   extraDirectories?: string[];
   onFileSelect: (path: string) => void;
   onFileAdd?: (path: string) => void;
@@ -140,22 +141,20 @@ function dirLabel(p: string) {
   return parts[parts.length - 1] || p;
 }
 
-function SingleRootTree({
-  workingDirectory,
-  label,
-  onFileSelect,
-  onFileAdd,
-  searchQuery,
-}: {
-  workingDirectory: string;
-  label?: string;
+interface DirectoryGroupProps {
+  directory: string;
+  label: string;
+  searchQuery: string;
   onFileSelect: (path: string) => void;
   onFileAdd?: (path: string) => void;
-  searchQuery: string;
-}) {
+  onExpandChange?: (expanded: boolean) => void;
+}
+
+function DirectoryGroup({ directory, label, searchQuery, onFileSelect, onFileAdd, onExpandChange }: DirectoryGroupProps) {
   const [tree, setTree] = useState<FileTreeNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isExpanded, setIsExpanded] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
   const { t } = useTranslation();
 
@@ -164,7 +163,7 @@ function SingleRootTree({
       abortRef.current.abort();
     }
 
-    if (!workingDirectory) {
+    if (!directory) {
       abortRef.current = null;
       setTree([]);
       setError(null);
@@ -179,7 +178,7 @@ function SingleRootTree({
     setError(null);
     try {
       const res = await fetch(
-        `/api/files?dir=${encodeURIComponent(workingDirectory)}&baseDir=${encodeURIComponent(workingDirectory)}&depth=1&_t=${Date.now()}`,
+        `/api/files?dir=${encodeURIComponent(directory)}&baseDir=${encodeURIComponent(directory)}&depth=4&_t=${Date.now()}`,
         { signal: controller.signal }
       );
       if (controller.signal.aborted) return;
@@ -201,12 +200,12 @@ function SingleRootTree({
         setLoading(false);
       }
     }
-  }, [workingDirectory]);
+  }, [directory]);
 
   const loadDirectory = useCallback(async (dirPath: string) => {
     try {
       const res = await fetch(
-        `/api/files?dir=${encodeURIComponent(dirPath)}&baseDir=${encodeURIComponent(workingDirectory)}&depth=1&_t=${Date.now()}`
+        `/api/files?dir=${encodeURIComponent(dirPath)}&baseDir=${encodeURIComponent(directory)}&depth=1&_t=${Date.now()}`
       );
       if (res.ok) {
         const data = await res.json();
@@ -216,7 +215,7 @@ function SingleRootTree({
     } catch {
       // Folder stays collapsed on failure
     }
-  }, [workingDirectory]);
+  }, [directory]);
 
   const handleExpandedChange = useCallback(
     (newExpanded: Set<string>) => {
@@ -248,66 +247,78 @@ function SingleRootTree({
     return () => window.removeEventListener('refresh-file-tree', handler);
   }, [fetchTree]);
 
-  if (loading && tree.length === 0) {
-    return (
-      <div className="flex items-center justify-center py-4">
-        <ArrowsClockwise size={14} className="animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
-  if (tree.length === 0) {
-    return (
-      <p className="py-2 text-center text-xs text-muted-foreground">
-        {error ? error : workingDirectory ? t('fileTree.noFiles') : t('fileTree.selectFolder')}
-      </p>
-    );
-  }
+  const toggleExpand = () => {
+    const newExpanded = !isExpanded;
+    setIsExpanded(newExpanded);
+    onExpandChange?.(newExpanded);
+  };
 
   return (
-    <>
-      {label && (
-        <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/60">
+    <div className="border-b border-border/40 last:border-b-0">
+      {/* Directory Group Header */}
+      <button
+        onClick={toggleExpand}
+        className="flex items-center gap-2 w-full px-3 py-2 hover:bg-accent/50 transition-colors text-left"
+      >
+        <FolderOpen size={14} className="shrink-0 text-muted-foreground" />
+        <span className="text-[12px] font-medium truncate flex-1">
           {label}
+        </span>
+        <svg
+          className={`w-3 h-3 text-muted-foreground transition-transform ${isExpanded ? 'rotate-90' : ''}`}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+        </svg>
+      </button>
+
+      {/* Directory Content */}
+      {isExpanded && (
+        <div className="px-2 pb-2">
+          {loading && tree.length === 0 ? (
+            <div className="flex items-center justify-center py-4">
+              <ArrowsClockwise size={14} className="animate-spin text-muted-foreground" />
+            </div>
+          ) : tree.length === 0 ? (
+            <p className="py-2 text-center text-xs text-muted-foreground">
+              {error ? error : directory ? t('fileTree.noFiles') : t('fileTree.selectFolder')}
+            </p>
+          ) : (
+            <AIFileTree
+              defaultExpanded={new Set<string>()}
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any -- AI Elements FileTree onSelect type conflicts with HTMLAttributes.onSelect
+              onSelect={onFileSelect as any}
+              onAdd={onFileAdd}
+              className="border-0 rounded-none"
+            >
+              {/* Skip root directory, render children directly */}
+              {tree.length === 1 && tree[0].type === 'directory' ? (
+                <RenderTreeNodes nodes={tree[0].children || []} searchQuery={searchQuery} />
+              ) : (
+                <RenderTreeNodes nodes={tree} searchQuery={searchQuery} />
+              )}
+            </AIFileTree>
+          )}
         </div>
       )}
-      <AIFileTree
-        defaultExpanded={new Set()}
-        onExpandedChange={handleExpandedChange}
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- AI Elements FileTree onSelect type conflicts with HTMLAttributes.onSelect
-        onSelect={onFileSelect as any}
-        onAdd={onFileAdd}
-        className="border-0 rounded-none"
-      >
-        <RenderTreeNodes nodes={tree} searchQuery={searchQuery} />
-      </AIFileTree>
-    </>
+    </div>
   );
 }
 
-export function FileTree({ workingDirectory, extraDirectories, onFileSelect, onFileAdd }: FileTreeProps) {
+export function FileTree({ workingDirectory, workspaceDirectory, extraDirectories, onFileSelect, onFileAdd }: FileTreeProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const [workspaceExpanded, setWorkspaceExpanded] = useState(true);
   const { t } = useTranslation();
 
-  const handleOpenFolder = () => {
-    if (!workingDirectory) return;
-    if (window.electronAPI?.shell?.openPath) {
-      window.electronAPI.shell.openPath(workingDirectory);
-    } else {
-      fetch("/api/files/open", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: workingDirectory }),
-      }).catch(() => {});
-    }
-  };
-
-  const allDirs = [workingDirectory, ...(extraDirectories || [])].filter(Boolean);
-  const hasExtra = (extraDirectories || []).length > 0;
+  const hasWorkspace = !!workspaceDirectory;
+  const hasWorkingDir = !!workingDirectory;
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <div className="flex items-center gap-1.5 px-4 py-2 shrink-0">
+      {/* Search Bar */}
+      <div className="flex items-center gap-1.5 px-4 py-2 shrink-0 border-b border-border/40">
         <div className="relative flex-1 min-w-0">
           <MagnifyingGlass size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           <Input
@@ -326,45 +337,52 @@ export function FileTree({ workingDirectory, extraDirectories, onFileSelect, onF
           <ArrowsClockwise size={12} />
           <span className="sr-only">{t('fileTree.refresh')}</span>
         </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={handleOpenFolder}
-          disabled={!workingDirectory}
-          className="h-7 w-7 shrink-0"
-        >
-          <FolderOpen size={12} />
-          <span className="sr-only">{t('fileTree.openFolder')}</span>
-        </Button>
       </div>
 
-      <div className="flex-1 overflow-auto">
-        {allDirs.length === 0 ? (
+      {/* Directory Groups */}
+      <div className="flex-1 overflow-auto flex flex-col">
+        {!hasWorkingDir && !hasWorkspace ? (
           <p className="py-4 text-center text-xs text-muted-foreground">
             {t('fileTree.selectFolder')}
           </p>
         ) : (
           <>
-            <SingleRootTree
-              key={workingDirectory}
-              workingDirectory={workingDirectory}
-              label={hasExtra ? dirLabel(workingDirectory) : undefined}
-              onFileSelect={onFileSelect}
-              onFileAdd={onFileAdd}
-              searchQuery={searchQuery}
-            />
+            {/* User-bound working directory */}
+            {hasWorkingDir && (
+              <DirectoryGroup
+                directory={workingDirectory}
+                label={`${dirLabel(workingDirectory)} 当前工作空间`}
+                searchQuery={searchQuery}
+                onFileSelect={onFileSelect}
+                onFileAdd={onFileAdd}
+              />
+            )}
+            
+            {/* Extra directories */}
             {(extraDirectories || []).map((dir) => (
-              <div key={dir}>
-                <div className="mx-3 my-1 border-t border-border/40" />
-                <SingleRootTree
-                  workingDirectory={dir}
-                  label={dirLabel(dir)}
+              <DirectoryGroup
+                key={dir}
+                directory={dir}
+                label={dirLabel(dir)}
+                searchQuery={searchQuery}
+                onFileSelect={onFileSelect}
+                onFileAdd={onFileAdd}
+              />
+            ))}
+            
+            {/* Workspace directory (auto-created) - 收起时移到底部，展开时居中 */}
+            {hasWorkspace && (
+              <div className={workspaceExpanded ? 'flex-1 flex flex-col justify-center' : 'mt-auto'}>
+                <DirectoryGroup
+                  directory={workspaceDirectory}
+                  label="Workspace 默认工作区"
+                  searchQuery={searchQuery}
                   onFileSelect={onFileSelect}
                   onFileAdd={onFileAdd}
-                  searchQuery={searchQuery}
+                  onExpandChange={setWorkspaceExpanded}
                 />
               </div>
-            ))}
+            )}
           </>
         )}
       </div>

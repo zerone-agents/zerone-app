@@ -99,7 +99,7 @@ export function MessageList({
   return (
     <Conversation>
       <ScrollOnStream isStreaming={isStreaming} messageCount={messages.length} />
-      <ConversationContent className="mx-auto max-w-3xl px-4 py-6 gap-6">
+      <ConversationContent className="mx-auto max-w-3xl w-full px-8 py-6 gap-6">
         {hasMore && (
           <div className="flex justify-center">
             <Button

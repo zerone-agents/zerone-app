@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import type { Message, SSEEvent, SessionResponse, PermissionRequestEvent, FileAttachment, StreamingBlock } from '@/types';
+import type { Message, SessionResponse, FileAttachment, StreamingBlock, PermissionRequestEvent } from '@/types';
 import { MessageList } from '@/components/chat/MessageList';
 import { MessageInput } from '@/components/chat/MessageInput';
 
@@ -273,17 +273,13 @@ export default function NewChatPage() {
   }, [pendingPermission, setPendingApprovalSessionId]);
 
   const sendFirstMessage = useCallback(
-    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => {
+    async (content: string, _files?: FileAttachment[], _userPromptAppend?: string, _displayOverride?: string) => {
       if (isStreaming) return;
 
       // Wait for model/provider to be resolved from the global default before allowing send
       if (!modelReady) return;
 
-      // Require a project directory before sending
-      if (!workingDir.trim()) {
-        setFolderHighlight(true);
-        return;
-      }
+
 
       // Require a provider before sending
       if (!hasProvider) {
@@ -302,20 +298,24 @@ export default function NewChatPage() {
       abortControllerRef.current = controller;
 
       let sessionId = '';
-      let accumulated = '';
-      let reasoningAccumulated = '';
+      const accumulated = '';
+      const reasoningAccumulated = '';
 
       try {
         // Create a new session with working directory + model/provider
         const createBody: Record<string, string> = {
           title: content.slice(0, 50),
           mode,
-          working_directory: workingDir.trim(),
           permission_profile: permissionProfile,
           model: currentModel,
           provider_id: currentProviderId,
           agent_id: selectedAgentId || 'general',
         };
+
+        // Only include working_directory if user has selected one
+        if (workingDir.trim()) {
+          createBody.working_directory = workingDir.trim();
+        }
 
         const createRes = await fetch('/api/chat/sessions', {
           method: 'POST',
@@ -332,260 +332,28 @@ export default function NewChatPage() {
         sessionId = session.id;
         setCreatedSessionId(sessionId);
 
-        // Notify ChatListPanel to refresh immediately
-        window.dispatchEvent(new CustomEvent('session-created', { detail: { workingDirectory: workingDir.trim() } }));
+        // Notify ChatListPanel to refresh immediately, pass agentId to sync agent-filtered panels
+        window.dispatchEvent(new CustomEvent('session-created', { detail: { workingDirectory: workingDir.trim(), agentId: selectedAgentId || 'general' } }));
 
-        // Add user message to UI — use displayOverride for chat bubble if provided
-        const displayUserContent = displayOverride || content;
-        let displayContent = displayUserContent;
-        if (files && files.length > 0) {
-          const fileMeta = files.map(f => ({
-            id: f.id,
-            name: f.name,
-            type: f.type,
-            size: f.size,
-            ...(f.type.startsWith('image/') ? { data: f.data } : {}),
-          }));
-          displayContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayUserContent}`;
+        // Wait a short moment for ChatListPanel to refresh and render the new session
+        await new Promise(resolve => setTimeout(resolve, 150));
+
+        // Navigate to the session page with content to auto-send
+        const params = new URLSearchParams();
+        params.set('content', content);
+        if (_files && _files.length > 0) {
+          params.set('files', JSON.stringify(_files));
         }
-        const userMessage: Message = {
-          id: 'temp-' + Date.now(),
-          session_id: session.id,
-          role: 'user',
-          content: displayContent,
-          created_at: new Date().toISOString(),
-        };
-        setMessages([userMessage]);
-
-        // Send the message via streaming API
-        const response = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            session_id: session.id,
-            content,
-            mode,
-            model: currentModel,
-            provider_id: currentProviderId,
-            ...(userPromptAppend ? { userPromptAppend } : {}),
-            ...(files && files.length > 0 ? { files } : {}),
-            ...(selectedEffort ? { effort: selectedEffort } : {}),
-            ...(displayOverride ? { displayOverride } : {}),
-          }),
-          signal: controller.signal,
-        });
-
-        if (!response.ok) {
-          const err = await response.json();
-          throw new Error(err.error || 'Failed to send message');
+        if (_userPromptAppend) {
+          params.set('userPromptAppend', _userPromptAppend);
         }
-
-        const reader = response.body?.getReader();
-        if (!reader) throw new Error('No response stream');
-
-        const decoder = new TextDecoder();
-        accumulated = '';
-        reasoningAccumulated = '';
-        let buffer = '';
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() || '';
-
-          for (const line of lines) {
-            if (!line.startsWith('data: ')) continue;
-
-            try {
-              const event: SSEEvent = JSON.parse(line.slice(6));
-
-              switch (event.type) {
-                case 'text': {
-                  accumulated += event.data;
-                  setStreamingBlocks((prev) => {
-                    const textBlock = prev.find(b => b.type === 'text' && b.id === 'text-stream');
-                    if (textBlock) {
-                      return prev.map(b => b.id === 'text-stream' ? { ...b, content: accumulated } : b);
-                    }
-                    return [...prev.filter(b => b.type !== 'text'), { type: 'text', id: 'text-stream', content: accumulated, isStreaming: true }];
-                  });
-                  break;
-                }
-                case 'reasoning': {
-                  reasoningAccumulated += event.data;
-                  setStreamingBlocks((prev) => {
-                    const reasoningBlock = prev.find(b => b.type === 'reasoning' && b.id === 'reasoning-stream');
-                    if (reasoningBlock) {
-                      return prev.map(b => b.id === 'reasoning-stream' ? { ...b, content: reasoningAccumulated } : b);
-                    }
-                    return [...prev.filter(b => b.type !== 'reasoning'), { type: 'reasoning', id: 'reasoning-stream', content: reasoningAccumulated, isStreaming: true }];
-                  });
-                  break;
-                }
-                case 'tool_use': {
-                  try {
-                    const toolData = JSON.parse(event.data);
-                    setStreamingBlocks((prev) => {
-                      if (prev.some(b => b.type === 'tool_use' && b.toolId === toolData.id)) return prev;
-                      return [...prev, {
-                        type: 'tool_use',
-                        id: `tool-use-${toolData.id}`,
-                        content: JSON.stringify(toolData.input),
-                        toolName: toolData.name,
-                        toolId: toolData.id,
-                      }];
-                    });
-                  } catch { /* skip */ }
-                  break;
-                }
-                case 'tool_result': {
-                  try {
-                    const resultData = JSON.parse(event.data);
-                    setStreamingBlocks((prev) => {
-                      if (prev.some(b => b.type === 'tool_result' && b.toolId === resultData.tool_use_id)) return prev;
-                      return [...prev, {
-                        type: 'tool_result',
-                        id: `tool-result-${resultData.tool_use_id}`,
-                        content: resultData.content,
-                        toolId: resultData.tool_use_id,
-                        isError: resultData.is_error,
-                      }];
-                    });
-                  } catch { /* skip */ }
-                  break;
-                }
-                case 'tool_output': {
-                  try {
-                    const parsed = JSON.parse(event.data);
-                    if (parsed._progress) {
-                      setStatusText(`Running ${parsed.tool_name}... (${Math.round(parsed.elapsed_time_seconds)}s)`);
-                    }
-                  } catch {
-                    // Not JSON — ignore raw output
-                  }
-                  break;
-                }
-                case 'status': {
-                  try {
-                    const statusData = JSON.parse(event.data);
-                    if (statusData.session_id) {
-                      setStatusText(`Connected (${statusData.model || 'agent'})`);
-                      setTimeout(() => setStatusText(undefined), 2000);
-                    } else if (statusData.notification) {
-                      setStatusText(statusData.message || statusData.title || undefined);
-                    } else {
-                      setStatusText(event.data || undefined);
-                    }
-                  } catch {
-                    setStatusText(event.data || undefined);
-                  }
-                  break;
-                }
-                case 'result': {
-                  try {
-                    const resultData = JSON.parse(event.data);
-                    // Handle error result from SDK
-                    if (resultData.is_error) {
-                      const errorMsg = resultData.subtype || 'Unknown error';
-                      accumulated += '\n\n**Error:** ' + errorMsg;
-                      setStreamingBlocks((prev) => {
-                        const textBlock = prev.find(b => b.type === 'text' && b.id === 'text-stream');
-                        if (textBlock) {
-                          return prev.map(b => b.id === 'text-stream' ? { ...b, content: accumulated } : b);
-                        }
-                        return [...prev.filter(b => b.type !== 'text'), { type: 'text', id: 'text-stream', content: accumulated, isStreaming: true }];
-                      });
-                    }
-                  } catch { /* skip */ }
-                  setStatusText(undefined);
-                  break;
-                }
-                case 'permission_request': {
-                  try {
-                    const permData: PermissionRequestEvent = JSON.parse(event.data);
-                    setPendingPermission(permData);
-                    setPermissionResolved(null);
-                    setPendingApprovalSessionId(sessionId);
-                  } catch {
-                    // skip malformed permission_request data
-                  }
-                  break;
-                }
-                case 'error': {
-                  // Try to parse structured error JSON from classifier
-                  let errorDisplay: string;
-                  try {
-                    const parsed = JSON.parse(event.data);
-                    if (parsed.category && parsed.userMessage) {
-                      errorDisplay = parsed.userMessage;
-                      if (parsed.actionHint) errorDisplay += `\n\n**What to do:** ${parsed.actionHint}`;
-                      if (parsed.details) errorDisplay += `\n\nDetails: ${parsed.details}`;
-                      // Add diagnostic guidance for provider/auth related errors
-                      const diagCategories = new Set([
-                        'AUTH_REJECTED', 'AUTH_FORBIDDEN', 'AUTH_STYLE_MISMATCH',
-                        'NO_CREDENTIALS', 'PROVIDER_NOT_APPLIED', 'MODEL_NOT_AVAILABLE',
-                        'NETWORK_UNREACHABLE', 'ENDPOINT_NOT_FOUND', 'PROCESS_CRASH',
-                        'CLI_NOT_FOUND', 'UNSUPPORTED_FEATURE',
-                      ]);
-                      if (diagCategories.has(parsed.category)) {
-                        errorDisplay += '\n\n💡 [Run Provider Diagnostics](/settings#providers) to troubleshoot, or check the [Provider Setup Guide](https://www.yione.sh/docs/providers).';
-                      }
-                    } else {
-                      errorDisplay = event.data;
-                    }
-                  } catch {
-                    errorDisplay = event.data;
-                  }
-                  accumulated += '\n\n**Error:** ' + errorDisplay;
-                  setStreamingBlocks((prev) => {
-                    const textBlock = prev.find(b => b.type === 'text' && b.id === 'text-stream');
-                    if (textBlock) {
-                      return prev.map(b => b.id === 'text-stream' ? { ...b, content: accumulated } : b);
-                    }
-                    return [...prev.filter(b => b.type !== 'text'), { type: 'text', id: 'text-stream', content: accumulated, isStreaming: true }];
-                  });
-                  break;
-                }
-                case 'done':
-                  break;
-              }
-            } catch {
-              // skip
-            }
-          }
+        if (_displayOverride) {
+          params.set('displayOverride', _displayOverride);
         }
-
-        // Add the completed assistant message
-        if (accumulated.trim()) {
-          const assistantMessage: Message = {
-            id: 'temp-assistant-' + Date.now(),
-            session_id: session.id,
-            role: 'assistant',
-            content: accumulated.trim(),
-            created_at: new Date().toISOString(),
-          };
-          setMessages((prev) => [...prev, assistantMessage]);
-        }
-
-        // Navigate to the session page after response is complete
-        router.push(`/chat/${session.id}`);
+        router.push(`/chat/${session.id}?${params.toString()}`);
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') {
-          // User stopped - save partial content as assistant message, then navigate
-          const partial = accumulated.trim();
-          if (sessionId && partial) {
-            const assistantMessage: Message = {
-              id: 'temp-assistant-' + Date.now(),
-              session_id: sessionId,
-              role: 'assistant',
-              content: partial + '\n\n*(generation stopped)*',
-              created_at: new Date().toISOString(),
-            };
-            setMessages((prev) => [...prev, assistantMessage]);
-          }
+          // User stopped
           if (sessionId) {
             router.push(`/chat/${sessionId}`);
           }
@@ -601,10 +369,9 @@ export default function NewChatPage() {
         setPermissionResolved(null);
         setPendingApprovalSessionId('');
         abortControllerRef.current = null;
-        reasoningAccumulated = '';
       }
     },
-    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedEffort, selectedAgentId, setPendingApprovalSessionId, t, hasProvider, modelReady]
+    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedAgentId, setPendingApprovalSessionId, t, hasProvider, modelReady]
   );
 
   return (

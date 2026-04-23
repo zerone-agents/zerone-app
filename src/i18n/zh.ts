@@ -39,6 +39,7 @@ const zh: Record<TranslationKey, string> = {
   'chatList.hoursAgo': '{n}小时',
   'chatList.daysAgo': '{n}天',
   'chatList.newConversation': '新对话',
+  'chatList.newChat': '新建会话',
   'chatList.searchSessions': '搜索会话...',
   'chatList.noSessions': '暂无会话',
   'chatList.addProjectFolder': '添加项目文件夹',
