@@ -62,21 +62,34 @@ function defaultViewMode(filePath: string): PreviewViewMode {
   return RENDERED_EXTENSIONS.has(ext) ? "rendered" : "source";
 }
 
-const LG_BREAKPOINT = 1024;
+const XL_BREAKPOINT = 1320;  // 隐藏会话列表
+const LG_BREAKPOINT = 1082;  // 隐藏菜单栏 + 会话列表
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
 
   const CHATLIST_OPEN_KEY = "yione:chatlist-open";
+  const NAVRAIL_OPEN_KEY = "yione:navrail-open";
   const [chatListOpenRaw, setChatListOpenRaw] = useState(false);
+  const [navRailOpenRaw, setNavRailOpenRaw] = useState(false);
   const [chatListHoverOpen, setChatListHoverOpen] = useState(false);
   useEffect(() => {
-    const saved = localStorage.getItem(CHATLIST_OPEN_KEY);
-    if (saved !== null) {
-      setChatListOpenRaw(saved === "true");
+    const savedChatList = localStorage.getItem(CHATLIST_OPEN_KEY);
+    const savedNavRail = localStorage.getItem(NAVRAIL_OPEN_KEY);
+
+    if (savedChatList !== null) {
+      setChatListOpenRaw(savedChatList === "true");
     } else {
-      setChatListOpenRaw(window.matchMedia(`(min-width: ${LG_BREAKPOINT}px)`).matches);
+      // 默认展开，只在断点以下收起
+      setChatListOpenRaw(true);
+    }
+
+    if (savedNavRail !== null) {
+      setNavRailOpenRaw(savedNavRail === "true");
+    } else {
+      // 默认展开，只在断点以下收起
+      setNavRailOpenRaw(true);
     }
   }, []);
 
@@ -118,11 +131,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // --- Session state ---
   const [workingDirectory, setWorkingDirectory] = useState("");
+  const [workspaceDirectory, setWorkspaceDirectory] = useState("");
   const [extraDirectories, setExtraDirectories] = useState<string[]>([]);
   const [sessionId, setSessionId] = useState("");
   const [sessionTitle, setSessionTitle] = useState("");
   const [streamingSessionId, setStreamingSessionId] = useState("");
   const [pendingApprovalSessionId, setPendingApprovalSessionId] = useState("");
+  const [isUserBound, setIsUserBound] = useState(false);
 
   // --- Multi-session stream tracking (driven by stream-session-manager) ---
   const [activeStreamingSessions, setActiveStreamingSessions] = useState<Set<string>>(EMPTY_SET);
@@ -408,15 +423,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setPreviewOpen(false);
   }, [pathname]);
 
-  // Keep chat list state in sync when resizing across the breakpoint
+  // Keep panel states in sync when resizing across breakpoints
+  // 只在窗口缩小时收起，不自动展开
   useEffect(() => {
-    const mql = window.matchMedia(`(min-width: ${LG_BREAKPOINT}px)`);
-    const handler = (e: MediaQueryListEvent) => {
-      setChatListOpenRaw(e.matches);
-      localStorage.setItem("yione:chatlist-open", String(e.matches));
+    // 1320px breakpoint - 控制会话列表
+    const xlMql = window.matchMedia(`(min-width: ${XL_BREAKPOINT}px)`);
+    const xlHandler = (e: MediaQueryListEvent) => {
+      if (!e.matches) {
+        // < 1320px: 隐藏会话列表
+        setChatListOpenRaw(false);
+        localStorage.setItem("yione:chatlist-open", "false");
+      }
+      // 不自动展开，保持用户手动控制
     };
-    mql.addEventListener("change", handler);
-    return () => mql.removeEventListener("change", handler);
+
+    // 1082px breakpoint - 控制菜单栏
+    const lgMql = window.matchMedia(`(min-width: ${LG_BREAKPOINT}px)`);
+    const lgHandler = (e: MediaQueryListEvent) => {
+      if (!e.matches) {
+        // < 1082px: 隐藏菜单栏
+        setNavRailOpenRaw(false);
+        localStorage.setItem("yione:navrail-open", "false");
+      }
+      // 不自动展开，保持用户手动控制
+    };
+
+    xlMql.addEventListener("change", xlHandler);
+    lgMql.addEventListener("change", lgHandler);
+    return () => {
+      xlMql.removeEventListener("change", xlHandler);
+      lgMql.removeEventListener("change", lgHandler);
+    };
   }, []);
 
 
@@ -459,6 +496,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setTerminalOpen,
       workingDirectory,
       setWorkingDirectory,
+      workspaceDirectory,
+      setWorkspaceDirectory,
       extraDirectories,
       setExtraDirectories,
       sessionId,
@@ -475,8 +514,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setPreviewFile,
       previewViewMode,
       setPreviewViewMode,
+      isUserBound,
+      setIsUserBound,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode]
+    [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode, isUserBound]
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -487,18 +528,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <TooltipProvider delayDuration={300}>
           <div className="flex h-screen overflow-hidden">
             <div className="relative flex h-full">
-              <NavRail
-                onHoverChatList={() => {
-                  if (!chatListOpen && isChatRoute) setChatListHoverOpen(true);
-                }}
-                onLeaveChatList={() => {
-                  hoverTimerRef.current = setTimeout(() => setChatListHoverOpen(false), 200);
-                }}
-                onToggleCronPanel={() => setCronPanelOpen((prev) => !prev)}
-                skipPermissionsActive={skipPermissionsActive}
-                selectedAgentId={selectedAgentId}
-                onSelectAgent={setSelectedAgentId}
-              />
+              {navRailOpenRaw && (
+                <NavRail
+                  onHoverChatList={() => {
+                    if (!chatListOpen && isChatRoute) setChatListHoverOpen(true);
+                  }}
+                  onLeaveChatList={() => {
+                    hoverTimerRef.current = setTimeout(() => setChatListHoverOpen(false), 200);
+                  }}
+                  onToggleCronPanel={() => setCronPanelOpen((prev) => !prev)}
+                  skipPermissionsActive={skipPermissionsActive}
+                  selectedAgentId={selectedAgentId}
+                  onSelectAgent={setSelectedAgentId}
+                />
+              )}
               <ErrorBoundary>
                 <ChatListPanel
                   open={chatListOpen || chatListHoverOpen}

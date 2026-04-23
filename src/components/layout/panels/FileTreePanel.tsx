@@ -1,10 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { X, FolderOpen } from "@/components/ui/icon";
-import { Button } from "@/components/ui/button";
 import { usePanel } from "@/hooks/usePanel";
-import { useTranslation } from "@/hooks/useTranslation";
 import { ResizeHandle } from "@/components/layout/ResizeHandle";
 import { FileTree } from "@/components/project/FileTree";
 import { TaskList } from "@/components/project/TaskList";
@@ -14,8 +11,7 @@ const TREE_MAX_WIDTH = 500;
 const TREE_DEFAULT_WIDTH = 280;
 
 export function FileTreePanel({ open }: { open: boolean }) {
-  const { workingDirectory, extraDirectories, sessionId, previewFile, setPreviewFile, setPreviewOpen, setFileTreeOpen } = usePanel();
-  const { t } = useTranslation();
+  const { workingDirectory, workspaceDirectory, extraDirectories, sessionId, previewFile, setPreviewFile, setPreviewOpen } = usePanel();
   const [width, setWidth] = useState(TREE_DEFAULT_WIDTH);
 
   const [expanded, setExpanded] = useState(false);
@@ -55,23 +51,13 @@ export function FileTreePanel({ open }: { open: boolean }) {
 
   return (
     <div
-      className="flex h-full shrink-0 overflow-hidden transition-[width] duration-200"
-      style={{ width: expanded ? width : 0 }}
+      className="flex h-full overflow-hidden transition-[width] duration-200"
+      style={{ width: expanded ? width : 0, minWidth: expanded ? width : 0 }}
     >
       <div className="flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-200" style={{ opacity: contentOpacity }}>
           {open && <ResizeHandle side="left" onResize={handleResize} />}
 
-          {/* Project root directory */}
-          {workingDirectory && (
-            <div className="shrink-0 px-3 py-2 border-b border-border/40">
-              <div className="flex items-center gap-1.5">
-                <FolderOpen size={12} className="shrink-0 text-muted-foreground" />
-                <span className="text-[11px] text-muted-foreground truncate" title={workingDirectory}>
-                  {workingDirectory.split(/[\\/]/).filter(Boolean).pop() || workingDirectory}
-                </span>
-              </div>
-            </div>
-          )}
+
 
           <div className="flex flex-1 flex-col min-h-0 overflow-hidden">
             <div className="shrink-0 px-3 pb-3">
@@ -83,6 +69,7 @@ export function FileTreePanel({ open }: { open: boolean }) {
             <div className="flex-1 min-h-0 overflow-hidden">
               <FileTree
                 workingDirectory={workingDirectory}
+                workspaceDirectory={workspaceDirectory}
                 extraDirectories={extraDirectories}
                 onFileSelect={handleFileSelect}
                 onFileAdd={handleFileAdd}

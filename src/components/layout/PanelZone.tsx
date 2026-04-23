@@ -36,7 +36,7 @@ export function PanelZone() {
   if (!containerVisible) return null;
 
   return (
-    <div className="flex h-full shrink-0 border-l border-border/40 overflow-hidden">
+    <div className="flex h-full border-l border-border/40 overflow-hidden">
       {animPreviewFile && <PreviewPanel open={previewOpen && !!previewFile} />}
       <FileTreePanel open={fileTreeOpen} />
     </div>

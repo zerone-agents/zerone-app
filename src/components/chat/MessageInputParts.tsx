@@ -64,18 +64,30 @@ export function FileAwareSubmitButton({
 /**
  * Attachment button that opens the file dialog. Must be rendered inside PromptInput.
  */
-export function AttachFileButton() {
+export function AttachFileButton({ disabled, disabledTooltip }: { disabled?: boolean; disabledTooltip?: string }) {
   const attachments = usePromptInputAttachments();
   const { t } = useTranslation();
 
-  return (
+  const btn = (
     <PromptInputButton
-      onClick={() => attachments.openFileDialog()}
-      tooltip={t('messageInput.attachFiles')}
+      onClick={disabled ? undefined : () => attachments.openFileDialog()}
+      tooltip={disabled ? undefined : t('messageInput.attachFiles')}
+      className={cn(disabled && 'opacity-50 cursor-not-allowed')}
     >
-      <Plus size={16} />
+      <Plus size={16} className={cn(disabled && 'pointer-events-none')} />
     </PromptInputButton>
   );
+
+  if (disabled && disabledTooltip) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>{btn}</TooltipTrigger>
+        <TooltipContent>{disabledTooltip}</TooltipContent>
+      </Tooltip>
+    );
+  }
+
+  return btn;
 }
 
 /**

@@ -484,6 +484,12 @@ function migrateDb(db: Database.Database): void {
   if (!colNames.includes('extra_directories')) {
     db.exec("ALTER TABLE chat_sessions ADD COLUMN extra_directories TEXT NOT NULL DEFAULT '[]'");
   }
+  if (!colNames.includes('workspace_directory')) {
+    db.exec("ALTER TABLE chat_sessions ADD COLUMN workspace_directory TEXT NOT NULL DEFAULT ''");
+  }
+  if (!colNames.includes('is_user_bound')) {
+    db.exec("ALTER TABLE chat_sessions ADD COLUMN is_user_bound INTEGER NOT NULL DEFAULT 0");
+  }
 
   db.exec("CREATE INDEX IF NOT EXISTS idx_sessions_runtime_status ON chat_sessions(runtime_status)");
 
@@ -1015,6 +1021,10 @@ function parseSession(row: Record<string, unknown>): ChatSession {
   } else if (!Array.isArray(s.extra_directories)) {
     s.extra_directories = [];
   }
+  // Convert SQLite integer to boolean
+  if (typeof s.is_user_bound === 'number') {
+    s.is_user_bound = s.is_user_bound === 1;
+  }
   return s;
 }
 
@@ -1054,11 +1064,20 @@ export function createSession(
   const id = crypto.randomBytes(16).toString('hex');
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
   const wd = workingDirectory || '';
-  const projectName = path.basename(wd);
+  const projectName = wd ? path.basename(wd) : '';
+  const isUserBound = wd ? 1 : 0;
+
+  // Auto-create workspace directory for every session
+  const workspaceDir = path.join(os.homedir(), '.yione', 'workspace', id);
+  try {
+    fs.mkdirSync(workspaceDir, { recursive: true });
+  } catch {
+    // best effort
+  }
 
   db.prepare(
-    'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile, agent_id, hidden) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(id, title || 'New Chat', now, now, model || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', wd, providerId || '', permissionProfile || 'default', agentId || '', hidden ? 1 : 0);
+    'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile, agent_id, hidden, workspace_directory, is_user_bound) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, title || 'New Chat', now, now, model || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', wd, providerId || '', permissionProfile || 'default', agentId || '', hidden ? 1 : 0, workspaceDir, isUserBound);
 
   return getSession(id)!;
 }
@@ -1131,7 +1150,8 @@ export function updateSessionWorkingDirectory(id: string, workingDirectory: stri
   const db = getDb();
   const projectName = path.basename(workingDirectory);
   // Sync sdk_cwd + clear sdk_session_id — old session context is invalid
-  db.prepare('UPDATE chat_sessions SET working_directory = ?, sdk_cwd = ?, project_name = ?, sdk_session_id = ? WHERE id = ?').run(workingDirectory, workingDirectory, projectName, '', id);
+  // Set is_user_bound = 1 to indicate user has bound a project directory
+  db.prepare('UPDATE chat_sessions SET working_directory = ?, sdk_cwd = ?, project_name = ?, sdk_session_id = ?, is_user_bound = 1 WHERE id = ?').run(workingDirectory, workingDirectory, projectName, '', id);
 }
 
 export function updateSessionMode(id: string, mode: string): void {

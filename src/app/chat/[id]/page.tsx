@@ -14,9 +14,7 @@ interface ChatSessionPageProps {
 }
 
 export default function ChatSessionPage({ params }: ChatSessionPageProps) {
-  use(params);
-  const pathname = usePathname();
-  const id = pathname.startsWith('/chat/') ? pathname.slice('/chat/'.length) : '';
+  const { id } = use(params);
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -26,7 +24,8 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [sessionInfoLoaded, setSessionInfoLoaded] = useState(false);
   const [sessionPermissionProfile, setSessionPermissionProfile] = useState<'default' | 'full_access'>('default');
   const [sessionAgentId, setSessionAgentId] = useState<string | undefined>(undefined);
-  const { setWorkingDirectory, setExtraDirectories, setSessionId, setSessionTitle: setPanelSessionTitle } = usePanel();
+  const [isUserBound, setIsUserBound] = useState<boolean>(false);
+  const { setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound } = usePanel();
   const { t } = useTranslation();
 
   // Load session info and set working directory
@@ -34,10 +33,13 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     let cancelled = false;
     // Clear stale state immediately so ChatView doesn't inherit previous session's values
     setWorkingDirectory('');
+    setWorkspaceDirectory('');
     setExtraDirectories([]);
     setSessionModel('');
     setSessionProviderId('');
     setSessionInfoLoaded(false);
+    setIsUserBound(false);
+    setPanelIsUserBound(false);
 
     async function loadSession() {
       try {
@@ -46,11 +48,20 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         if (res.ok) {
           const data: { session: ChatSession } = await res.json();
           if (cancelled) return;
+          // Set workspace directory (always exists, auto-created)
+          if (data.session.workspace_directory) {
+            setWorkspaceDirectory(data.session.workspace_directory);
+          }
+          // Set user-bound working directory if exists
           if (data.session.working_directory) {
             setWorkingDirectory(data.session.working_directory);
             localStorage.setItem("yione:last-working-directory", data.session.working_directory);
-            window.dispatchEvent(new Event('refresh-file-tree'));
           }
+          // Set user bound status
+          const userBound = data.session.is_user_bound || false;
+          setIsUserBound(userBound);
+          setPanelIsUserBound(userBound);
+          window.dispatchEvent(new Event('refresh-file-tree'));
           setSessionId(id);
           const title = data.session.title || t('chat.newConversation');
           setPanelSessionTitle(title);
@@ -69,7 +80,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
 
     loadSession();
     return () => { cancelled = true; };
-  }, [id, setWorkingDirectory, setExtraDirectories, setSessionId, setPanelSessionTitle, t]);
+  }, [id, setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setPanelSessionTitle, setPanelIsUserBound, t]);
 
   useEffect(() => {
     // Reset state when switching sessions
@@ -137,7 +148,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Suspense fallback={<div className="flex h-full items-center justify-center"><SpinnerGap size={32} className="animate-spin text-muted-foreground" /></div>}>
-        <ChatView key={id} sessionId={id} initialMessages={messages} initialHasMore={hasMore} modelName={sessionModel} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} />
+        <ChatView key={id} sessionId={id} initialMessages={messages} initialHasMore={hasMore} modelName={sessionModel} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} isUserBound={isUserBound} />
       </Suspense>
     </div>
   );

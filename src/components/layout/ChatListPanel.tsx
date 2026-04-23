@@ -49,6 +49,7 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
   );
   const [hoveredFolder, setHoveredFolder] = useState<string | null>(null);
   const [keepAbsolute, setKeepAbsolute] = useState(false);
+  const [groupByProject, setGroupByProject] = useState(true);
 
   useEffect(() => {
     if (isFloating) {
@@ -162,7 +163,10 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
     const interval = setInterval(() => {
       fetchSessions();
     }, 5000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      abortRef.current?.abort();
+    };
   }, [fetchSessions]);
 
   const handleDeleteSession = (e: React.MouseEvent, sessionId: string) => {
@@ -282,12 +286,14 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
       onMouseLeave={() => { if (isFloating) onHoverLeave?.(); }}
     >
       <div className="flex flex-1 min-h-0 flex-col transition-opacity duration-200" style={{ opacity: contentOpacity }}>
-        <div className="flex shrink-0 items-center justify-between px-3 mt-3">
+        <div className="flex shrink-0 items-center justify-between px-2 mt-3">
         </div>
 
         <ChatListHeader
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
+          groupByProject={groupByProject}
+          onToggleGroupByProject={() => setGroupByProject(prev => !prev)}
           t={t}
         />
 
@@ -320,8 +326,8 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
               <p className="px-2.5 py-3 text-[11px] text-muted-foreground/60">
                 {searchQuery ? "No matching threads" : t('chatList.noSessions')}
               </p>
-            ) : agentFilter !== undefined ? (
-              // Flat list when filtering by agent (no folder grouping)
+            ) : !groupByProject ? (
+              // Flat list when groupByProject is disabled (user toggled to flat view)
               <div className="mt-0.5 flex flex-col gap-0.5">
                 {filteredSessions.map((session) => {
                   const isActive = pathname === `/chat/${session.id}`;

@@ -73,6 +73,7 @@ export {
   SortDescending,
   Sparkle,
   SpinnerGap,
+  SquaresFour,
   Stop,
   Storefront,
   Sun,

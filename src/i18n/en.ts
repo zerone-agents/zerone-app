@@ -42,6 +42,7 @@ const en = {
   'chatList.hoursAgo': '{n}h',
   'chatList.daysAgo': '{n}d',
   'chatList.newConversation': 'New Conversation',
+  'chatList.newChat': 'New Chat',
   'chatList.searchSessions': 'Search sessions...',
   'chatList.noSessions': 'No sessions yet',
   'chatList.addProjectFolder': 'Add project folder',

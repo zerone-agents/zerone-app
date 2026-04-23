@@ -28,10 +28,11 @@ interface ChatViewProps {
   providerId?: string;
   initialPermissionProfile?: 'default' | 'full_access';
   agentId?: string;
+  isUserBound?: boolean;
 }
 
-export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId }: ChatViewProps) {
-  const { setStreamingSessionId, workingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId } = usePanel();
+export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId, isUserBound = false }: ChatViewProps) {
+  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId } = usePanel();
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
@@ -105,20 +106,46 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   const handleSelectFolder = useCallback(async () => {
     if (isElectron) {
       const picked = await openNativePicker({ title: t('folderPicker.title') });
-      if (picked && !extraDirectories.includes(picked) && picked !== workingDirectory) {
-        persistAndNotifyExtraDirs([...extraDirectories, picked]);
+      if (picked) {
+        if (!isUserBound) {
+          // Bind working directory for unbound sessions
+          setWorkingDirectory(picked);
+          localStorage.setItem("yione:last-working-directory", picked);
+          fetch(`/api/chat/sessions/${sessionId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ working_directory: picked }),
+          }).then(() => {
+            window.dispatchEvent(new Event('refresh-file-tree'));
+            window.dispatchEvent(new CustomEvent('session-updated'));
+          }).catch(() => { /* silent */ });
+        } else if (!extraDirectories.includes(picked) && picked !== workingDirectory) {
+          persistAndNotifyExtraDirs([...extraDirectories, picked]);
+        }
       }
     } else {
       setFolderPickerOpen(true);
     }
-  }, [isElectron, openNativePicker, t, extraDirectories, workingDirectory, persistAndNotifyExtraDirs]);
+  }, [isElectron, openNativePicker, t, isUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory]);
 
   const handleFolderPickerSelect = useCallback((picked: string) => {
-    if (!extraDirectories.includes(picked) && picked !== workingDirectory) {
+    if (!isUserBound) {
+      // Bind working directory for unbound sessions
+      setWorkingDirectory(picked);
+      localStorage.setItem("yione:last-working-directory", picked);
+      fetch(`/api/chat/sessions/${sessionId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ working_directory: picked }),
+      }).then(() => {
+        window.dispatchEvent(new Event('refresh-file-tree'));
+        window.dispatchEvent(new CustomEvent('session-updated'));
+      }).catch(() => { /* silent */ });
+    } else if (!extraDirectories.includes(picked) && picked !== workingDirectory) {
       persistAndNotifyExtraDirs([...extraDirectories, picked]);
     }
     setFolderPickerOpen(false);
-  }, [extraDirectories, workingDirectory, persistAndNotifyExtraDirs]);
+  }, [isUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory]);
 
   const handleModeChange = useCallback((newMode: string) => {
     setMode(newMode);
@@ -440,7 +467,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onDraftClear={clearDraft}
         onDraftSave={updateDraft}
         onOpenFolder={handleSelectFolder}
-        folderLocked
+        folderLocked={isUserBound}
+        attachFileDisabled={isUserBound}
         permissionProfile={permissionProfile}
         onPermissionChange={setPermissionProfile}
         agentId={agentId}
