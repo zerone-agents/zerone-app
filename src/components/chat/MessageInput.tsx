@@ -49,6 +49,8 @@ interface MessageInputProps {
   highlightFolder?: boolean;
   onFolderHighlightDismiss?: () => void;
   folderLocked?: boolean;
+  /** Disable attach file button when workspace is bound */
+  attachFileDisabled?: boolean;
   /** Effort selection lifted to parent for inclusion in the stream chain */
   effort?: string;
   onEffortChange?: (effort: string | undefined) => void;
@@ -88,6 +90,7 @@ export function MessageInput({
   onOpenFolder,
   highlightFolder,
   folderLocked,
+  attachFileDisabled,
   effort: effortProp,
   onEffortChange,
   sdkInitMeta,
@@ -429,7 +432,7 @@ export function MessageInput({
             <PromptInputFooter>
               <PromptInputTools>
                 {/* Attach file button */}
-                <AttachFileButton />
+                <AttachFileButton disabled={attachFileDisabled} />
 
                 {/* Folder button */}
                 {onOpenFolder && (

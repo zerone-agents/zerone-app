@@ -53,7 +53,9 @@ export function SessionListItem({
     >
       <Link
         href={`/chat/${session.id}`}
-        onClick={() => onNavigate?.(session.id)}
+        onClick={() => {
+          onNavigate?.(session.id);
+        }}
         className={cn(
           "flex items-center gap-1.5 rounded-md pl-2 pr-2 py-1.5 transition-all duration-150 min-w-0",
           isActive

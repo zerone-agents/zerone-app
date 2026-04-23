@@ -22,6 +22,8 @@ export interface PanelContextValue {
   // --- Preserved from old API ---
   workingDirectory: string;
   setWorkingDirectory: (dir: string) => void;
+  workspaceDirectory: string;
+  setWorkspaceDirectory: (dir: string) => void;
   extraDirectories: string[];
   setExtraDirectories: (dirs: string[]) => void;
   sessionId: string;
@@ -40,6 +42,8 @@ export interface PanelContextValue {
   setPreviewFile: (path: string | null) => void;
   previewViewMode: PreviewViewMode;
   setPreviewViewMode: (mode: PreviewViewMode) => void;
+  isUserBound: boolean;
+  setIsUserBound: (bound: boolean) => void;
 }
 
 export const PanelContext = createContext<PanelContextValue | null>(null);

@@ -30,7 +30,8 @@ export interface ProjectGroup {
 export function groupSessionsByProject(sessions: ChatSession[]): ProjectGroup[] {
   const map = new Map<string, ChatSession[]>();
   for (const session of sessions) {
-    const key = session.working_directory || "";
+    // Group by working_directory if it exists (regardless of is_user_bound), otherwise group all non-bound sessions together
+    const key = session.working_directory || "__no_project";
     if (!map.has(key)) map.set(key, []);
     map.get(key)!.push(session);
   }
@@ -42,10 +43,16 @@ export function groupSessionsByProject(sessions: ChatSession[]): ProjectGroup[] 
       (a, b) =>
         parseDBDate(b.updated_at).getTime() - parseDBDate(a.updated_at).getTime()
     );
-    const displayName =
-      wd === ""
-        ? "No Project"
-        : groupSessions[0]?.project_name || wd.split("/").pop() || wd;
+    
+    let displayName: string;
+    if (wd === "__no_project") {
+      displayName = "No Project";
+    } else if (wd === "") {
+      displayName = "No Project";
+    } else {
+      displayName = groupSessions[0]?.project_name || wd.split("/").pop() || wd;
+    }
+    
     const latestUpdatedAt = parseDBDate(groupSessions[0].updated_at).getTime();
     groups.push({
       workingDirectory: wd,
