@@ -39,6 +39,10 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const searchParams = useSearchParams();
   const prefill = searchParams.get('prefill') || undefined;
+  const autoSendContent = searchParams.get('content') || undefined;
+  const autoSendFiles = searchParams.get('files') || undefined;
+  const autoSendUserPromptAppend = searchParams.get('userPromptAppend') || undefined;
+  const autoSendDisplayOverride = searchParams.get('displayOverride') || undefined;
   const dirChangeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const persistAndNotifyExtraDirs = useCallback((dirs: string[]) => {
@@ -100,7 +104,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   // Pending image generation notices
   const pendingImageNoticesRef = useRef<string[]>([]);
-  const sendMessageRef = useRef<(content: string, files?: FileAttachment[]) => Promise<void>>(undefined);
+  const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => Promise<void>>(undefined);
   const initMetaRef = useRef<{ tools?: unknown; slash_commands?: unknown; skills?: unknown } | null>(null);
 
   const handleSelectFolder = useCallback(async () => {
@@ -187,12 +191,50 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   });
 
   const initializedRef = useRef(false);
+  const autoSendTriggeredRef = useRef(false);
   useEffect(() => {
     if (initialMessages.length > 0 && !initializedRef.current) {
       initializedRef.current = true;
       setMessages(initialMessages);
     }
   }, [initialMessages]);
+
+  // Auto-send message from URL params when session is empty (new chat from newchat page)
+  useEffect(() => {
+    if (autoSendTriggeredRef.current) return;
+    if (!autoSendContent) return;
+    if (initialMessages.length > 0) return; // Only auto-send for empty sessions
+    
+    autoSendTriggeredRef.current = true;
+    
+    // Parse files if provided
+    let files: FileAttachment[] | undefined;
+    if (autoSendFiles) {
+      try {
+        files = JSON.parse(autoSendFiles);
+      } catch {
+        // ignore parse error
+      }
+    }
+    
+    // Clear URL params to prevent re-sending on refresh
+    const url = new URL(window.location.href);
+    url.searchParams.delete('content');
+    url.searchParams.delete('files');
+    url.searchParams.delete('userPromptAppend');
+    url.searchParams.delete('displayOverride');
+    window.history.replaceState({}, '', url.toString());
+    
+    // Send the message after a short delay to ensure component is ready
+    setTimeout(() => {
+      sendMessageRef.current?.(
+        autoSendContent,
+        files,
+        autoSendUserPromptAppend || undefined,
+        autoSendDisplayOverride || undefined
+      );
+    }, 100);
+  }, [autoSendContent, autoSendFiles, autoSendUserPromptAppend, autoSendDisplayOverride, initialMessages.length]);
 
   useEffect(() => { setHasMore(initialHasMore); }, [initialHasMore]);
 

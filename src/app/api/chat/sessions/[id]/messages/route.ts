@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
-import { getMessages, getSession } from '@/lib/db';
-import type { MessagesResponse } from '@/types';
+import { getMessages, getSession, addMessage } from '@/lib/db';
+import type { MessagesResponse, Message } from '@/types';
 
 /** Strip base64 `data` fields from <!--files:...--> HTML comments in message content */
 function stripFileData(content: string): string {
@@ -46,6 +46,44 @@ export async function GET(
     return Response.json(response);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to fetch messages';
+    return Response.json({ error: message }, { status: 500 });
+  }
+}
+
+export async function POST(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params;
+    const session = getSession(id);
+    if (!session) {
+      return Response.json({ error: 'Session not found' }, { status: 404 });
+    }
+
+    const body = await request.json();
+    const { content, files, userPromptAppend, displayOverride } = body;
+
+    if (!content || typeof content !== 'string') {
+      return Response.json({ error: 'Content is required' }, { status: 400 });
+    }
+
+    // Build message content with file attachments if provided
+    let messageContent = content;
+    if (files && Array.isArray(files) && files.length > 0) {
+      const filesJson = JSON.stringify(files);
+      messageContent = `<!--files:${filesJson}-->${content}`;
+    }
+
+    // Add user message
+    const message = addMessage(id, 'user', messageContent);
+
+    // TODO: Trigger AI response here if needed
+    // For now, just return the created message
+
+    return Response.json({ message }, { status: 201 });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Failed to create message';
     return Response.json({ error: message }, { status: 500 });
   }
 }

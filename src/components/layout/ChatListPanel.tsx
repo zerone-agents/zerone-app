@@ -141,13 +141,13 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
     });
   }, []);
 
-  // Refresh session list when a session is created or updated (debounced)
+  // Refresh session list when a session is created (immediate) or updated (debounced)
   // Auto-expand the workspace group when a new session is created
   useEffect(() => {
     const handleCreated = (e: Event) => {
       const wd = (e as CustomEvent).detail?.workingDirectory;
       if (wd) expandProject(wd);
-      debouncedFetchSessions();
+      fetchSessions(); // Immediate refresh for new sessions
     };
     const handleUpdated = () => debouncedFetchSessions();
     window.addEventListener("session-created", handleCreated);
@@ -156,7 +156,7 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
       window.removeEventListener("session-created", handleCreated);
       window.removeEventListener("session-updated", handleUpdated);
     };
-  }, [debouncedFetchSessions, expandProject]);
+  }, [fetchSessions, debouncedFetchSessions, expandProject]);
 
   // Periodic poll to catch sessions created server-side (e.g. bridge)
   useEffect(() => {

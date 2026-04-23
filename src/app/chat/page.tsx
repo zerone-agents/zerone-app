@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import type { Message, SessionResponse, FileAttachment } from '@/types';
+import type { Message, SessionResponse, FileAttachment, StreamingBlock, PermissionRequestEvent } from '@/types';
 import { MessageList } from '@/components/chat/MessageList';
 import { MessageInput } from '@/components/chat/MessageInput';
 
@@ -335,8 +335,22 @@ export default function NewChatPage() {
         // Notify ChatListPanel to refresh immediately
         window.dispatchEvent(new CustomEvent('session-created', { detail: { workingDirectory: workingDir.trim() } }));
 
-        // Navigate to the session page immediately
-        router.push(`/chat/${session.id}`);
+        // Wait a short moment for ChatListPanel to refresh and render the new session
+        await new Promise(resolve => setTimeout(resolve, 150));
+
+        // Navigate to the session page with content to auto-send
+        const params = new URLSearchParams();
+        params.set('content', content);
+        if (_files && _files.length > 0) {
+          params.set('files', JSON.stringify(_files));
+        }
+        if (_userPromptAppend) {
+          params.set('userPromptAppend', _userPromptAppend);
+        }
+        if (_displayOverride) {
+          params.set('displayOverride', _displayOverride);
+        }
+        router.push(`/chat/${session.id}?${params.toString()}`);
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') {
           // User stopped
