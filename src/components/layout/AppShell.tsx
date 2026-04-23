@@ -153,6 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           provider_id: providerId,
           hidden: true,
           permission_profile: "full_access",
+          agent_id: task.agentId,
         }),
       });
 

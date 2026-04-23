@@ -1,4 +1,4 @@
-import type { CronTask } from '../../src/types/index';
+import type { CronTask, ChatSession, CronExecution } from '../../src/types/index';
 
 /**
  * Execute a cron task without a renderer window.
@@ -22,6 +22,7 @@ export async function executeCronHeadless(
       model: 'sonnet',
       hidden: true,
       permission_profile: 'full_access',
+      agent_id: task.agentId || undefined,
     });
 
     if (!session?.id) {

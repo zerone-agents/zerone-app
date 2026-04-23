@@ -754,6 +754,14 @@ function createWindow(url?: string) {
       mainWindow.hide();
       return;
     }
+
+    // 超过三秒还不关，就强制摧毁窗口
+    setTimeout(() => {
+      if (!mainWindow.isDestroyed()) {
+        process.stderr.write('[main] close timeout — forcing destroy (renderer may have blocked via beforeunload)\n');
+        mainWindow.destroy();
+      }
+    }, 3000);
   });
 
   mainWindow.on('closed', () => {

@@ -764,6 +764,8 @@ const en = {
   'cron.executionFailed': 'Failed',
   'cron.executionOutput': 'Output',
   'cron.backToTask': 'Back to task',
+  'cron.selectAgent': 'Select Agent',
+  'cron.defaultAgent': 'Default',
 } as const;
 
 export type TranslationKey = keyof typeof en;
