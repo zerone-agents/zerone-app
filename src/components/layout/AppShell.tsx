@@ -269,6 +269,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('stream-session-event', handler);
   }, []);
 
+  // Listen for new session creation and sync agent filter
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const agentId = (e as CustomEvent).detail?.agentId;
+      if (agentId && selectedAgentId && selectedAgentId !== agentId) {
+        // Auto-switch to the new session's agent if currently filtering by a different agent
+        setSelectedAgentId(agentId);
+      }
+    };
+    window.addEventListener('session-created', handler);
+    return () => window.removeEventListener('session-created', handler);
+  }, [selectedAgentId]);
+
   // --- Split-screen state ---
   const [splitSessions, setSplitSessions] = useState<SplitSession[]>(() => loadSplitSessions());
   const [activeColumnId, setActiveColumnIdRaw] = useState<string>(() => loadActiveColumn());

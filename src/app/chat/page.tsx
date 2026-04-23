@@ -332,8 +332,8 @@ export default function NewChatPage() {
         sessionId = session.id;
         setCreatedSessionId(sessionId);
 
-        // Notify ChatListPanel to refresh immediately
-        window.dispatchEvent(new CustomEvent('session-created', { detail: { workingDirectory: workingDir.trim() } }));
+        // Notify ChatListPanel to refresh immediately, pass agentId to sync agent-filtered panels
+        window.dispatchEvent(new CustomEvent('session-created', { detail: { workingDirectory: workingDir.trim(), agentId: selectedAgentId || 'general' } }));
 
         // Wait a short moment for ChatListPanel to refresh and render the new session
         await new Promise(resolve => setTimeout(resolve, 150));

@@ -205,7 +205,7 @@ function DirectoryGroup({ directory, label, searchQuery, onFileSelect, onFileAdd
   const loadDirectory = useCallback(async (dirPath: string) => {
     try {
       const res = await fetch(
-        `/api/files?dir=${encodeURIComponent(dirPath)}&baseDir=${encodeURIComponent(workingDirectory)}&depth=1&_t=${Date.now()}`
+        `/api/files?dir=${encodeURIComponent(dirPath)}&baseDir=${encodeURIComponent(directory)}&depth=1&_t=${Date.now()}`
       );
       if (res.ok) {
         const data = await res.json();
@@ -215,7 +215,7 @@ function DirectoryGroup({ directory, label, searchQuery, onFileSelect, onFileAdd
     } catch {
       // Folder stays collapsed on failure
     }
-  }, [workingDirectory]);
+  }, [directory]);
 
   const handleExpandedChange = useCallback(
     (newExpanded: Set<string>) => {
