@@ -13,6 +13,8 @@ import { t } from './i18n';
 import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';import { CronScheduler } from './cron/scheduler';
 import { SqliteCronStorage } from './cron/storage-sqlite';
 import { registerCronIpcHandlers } from './ipc/cron-handlers';
+import { AutoStartManager } from './auto-start';
+import { executeCronHeadless } from './cron/headless-executor';
 
 // In production, better-sqlite3 lives in extraResources (outside asar).
 // Add its parent directory to Node's module search path so require() can find it.
@@ -69,6 +71,9 @@ let cronScheduler: CronScheduler | null = null;
 const terminalManager = new TerminalManager();
 
 const isDev = !app.isPackaged;
+
+const autoStartManager = new AutoStartManager();
+const isAutoStartMode = autoStartManager.isAutoStartLaunch();
 
 app.on('render-process-gone', (_event, details) => {
   console.error('[main] app render-process-gone:', JSON.stringify(details));
@@ -740,8 +745,15 @@ function createWindow(url?: string) {
   }
 
   mainWindow.on('close', (e) => {
-    process.stderr.write('[main] mainWindow close event, forceQuit:' + forceQuit + ' isQuitting:' + isQuitting + '\n');
-    e.preventDefault();
+    process.stderr.write('[main] mainWindow close event, forceQuit:' + forceQuit + ' isQuitting:' + isQuitting + ' closeBehavior:' + closeBehavior + '\n');
+    if (forceQuit) {
+      return; // allow close
+    }
+    if (closeBehavior === 'minimize-to-tray') {
+      e.preventDefault();
+      mainWindow.hide();
+      return;
+    }
   });
 
   mainWindow.on('closed', () => {
@@ -760,6 +772,8 @@ if (!gotTheLock) {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
+    } else {
+      showOrRestoreWindow();
     }
     const url = commandLine.find((arg: string) => arg.startsWith('yi-one://'));
     if (url) {
@@ -800,7 +814,11 @@ app.on('open-url', (event, url) => {
 
 app.whenReady().then(async () => {
   // Load user's full shell environment (API keys, PATH, etc.)
-  userShellEnv = loadUserShellEnv();
+  if (isAutoStartMode) {
+    loadUserShellEnv().then(env => { userShellEnv = env; });
+  } else {
+    userShellEnv = loadUserShellEnv();
+  }
 
   // Verify native module ABI compatibility before starting the server
   checkNativeModuleABI();
@@ -809,11 +827,13 @@ app.whenReady().then(async () => {
     const cronStorage = new SqliteCronStorage(getDb());
     cronScheduler = new CronScheduler({
       storage: cronStorage,
-      onFire: (task) => {
-        if (!mainWindow || mainWindow.isDestroyed()) {
-          throw new Error('No active renderer window to deliver cron:fire');
+      onFire: async (task) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('cron:fire', task);
+        } else {
+          console.warn('[cron] Task', task.id, 'fired in headless mode');
+          await executeCronHeadless(task, serverPort);
         }
-        mainWindow.webContents.send('cron:fire', task);
       },
     });
     registerCronIpcHandlers(cronStorage);
@@ -1064,6 +1084,33 @@ app.whenReady().then(async () => {
 
   // --- End terminal IPC handlers ---
 
+  // ── Auto-start IPC handlers ──
+  ipcMain.handle('autostart:get', async () => {
+    if (!app.isPackaged) {
+      return { enabled: false, supported: false };
+    }
+    try {
+      const enabled = await autoStartManager.isEnabled();
+      return { enabled, supported: true };
+    } catch {
+      return { enabled: false, supported: false };
+    }
+  });
+
+  ipcMain.handle('autostart:set', async (_event, enabled: boolean) => {
+    try {
+      if (enabled) {
+        await autoStartManager.enable();
+      } else {
+        await autoStartManager.disable();
+      }
+      return { success: true };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return { success: false, errorCode: message };
+    }
+  });
+
   // --- Register global shortcut ---
   const storedShortcut = getStoredShortcut();
   registerGlobalShortcut(storedShortcut);
@@ -1091,22 +1138,30 @@ app.whenReady().then(async () => {
       port = 3000;
       console.log(`Dev mode: connecting to http://127.0.0.1:${port}`);
       serverPort = port;
-      createWindow(`http://127.0.0.1:${port}`);
-      console.log('[main] createWindow returned, mainWindow exists:', !!mainWindow);
+      if (!isAutoStartMode) {
+        createWindow(`http://127.0.0.1:${port}`);
+        console.log('[main] createWindow returned, mainWindow exists:', !!mainWindow);
+      }
     } else {
       port = await getPort();
       console.log(`Starting server on port ${port}...`);
       serverProcess = startServer(port);
       serverPort = port;
 
-      // Show window immediately with loading screen
-      createWindow();
+      // Show window immediately with loading screen (skip in auto-start mode)
+      if (!isAutoStartMode) {
+        createWindow();
+      }
 
       // Wait for server in background, then navigate to real URL
       await waitForServer(port);
       console.log('Server is ready');
-      if (mainWindow) {
+      if (mainWindow && !isAutoStartMode) {
         mainWindow.loadURL(`http://127.0.0.1:${port}`);
+      }
+
+      if (isAutoStartMode) {
+        ensureTray();
       }
 
       // Trigger bridge auto-start via explicit POST (only checks setting once)
@@ -1146,6 +1201,11 @@ app.whenReady().then(async () => {
 app.on('window-all-closed', async () => {
   process.stderr.write('[main] window-all-closed fired, closeBehavior: ' + closeBehavior + '\n');
   cronScheduler?.stop();
+
+  if (isAutoStartMode) {
+    ensureTray();
+    return;
+  }
 
   const bridgeActive = await isBridgeActive();
 
@@ -1197,9 +1257,12 @@ app.on('activate', async () => {
 });
 
 app.on('before-quit', async (e) => {
+  if (isQuitting) return;
+
   process.stderr.write('[main] before-quit fired, isQuitting: ' + isQuitting + ' forceQuit: ' + forceQuit + '\n');
   e.preventDefault();
   forceQuit = true;
+  isQuitting = true;
   globalShortcut.unregisterAll();
   terminalManager.killAll();
   cronScheduler?.stop();
@@ -1207,16 +1270,13 @@ app.on('before-quit', async (e) => {
 
   destroyTray();
 
-  if (serverProcess && !isQuitting) {
-    isQuitting = true;
-    e.preventDefault();
+  if (serverProcess) {
     try {
       await stopBridge();
       await killServer();
     } catch { /* ensure quit proceeds */ }
-    closeDb();
-    app.quit();
-  } else {
-    closeDb();
   }
+
+  closeDb();
+  app.exit(0);
 });

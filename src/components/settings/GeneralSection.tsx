@@ -22,6 +22,7 @@ import { SettingsCard } from "@/components/patterns/SettingsCard";
 import { FieldRow } from "@/components/patterns/FieldRow";
 import { StatusBanner } from "@/components/patterns/StatusBanner";
 import { AppearanceSection } from "./AppearanceSection";
+import { AutoStartToggle } from "./AutoStartToggle";
 
 export function GeneralSection() {
   const [skipPermissions, setSkipPermissions] = useState(false);
@@ -255,6 +256,7 @@ export function GeneralSection() {
         {/* Close behavior picker */}
         {isElectron && (
           <>
+          <AutoStartToggle />
           <FieldRow
             label={t('settings.closeBehavior')}
             description={t('settings.closeBehaviorDesc')}

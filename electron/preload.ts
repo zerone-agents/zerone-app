@@ -112,5 +112,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('cron:getExecutions', cronTaskId, limit, offset),
     getExecution: (executionId: string) =>
       ipcRenderer.invoke('cron:getExecution', executionId),
-  }
+  },
+  autoStart: {
+    get: () => ipcRenderer.invoke('autostart:get'),
+    set: (enabled: boolean) => ipcRenderer.invoke('autostart:set', enabled),
+  },
 });

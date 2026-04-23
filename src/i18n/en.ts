@@ -113,6 +113,13 @@ const en = {
   'settings.closeBehaviorDesc': 'Choose what happens when you close the application window',
   'settings.closeQuit': 'Quit',
   'settings.closeMinimizeToTray': 'Minimize to Tray',
+
+  'settings.autoStart': 'Launch at Login',
+  'settings.autoStartDesc': 'Start Yi-One automatically when you log in to your computer',
+  'settings.autoStartEnabled': 'Yi-One will launch at login',
+  'settings.autoStartDisabled': 'Auto-start has been disabled',
+  'settings.autoStartError': 'Failed to change auto-start setting',
+  'settings.autoStartErrorDetail': 'Could not update auto-start setting. This may be due to system policy restrictions or insufficient permissions.',
   'settings.globalShortcut': 'Global Shortcut',
   'settings.globalShortcutDesc': 'Show or hide the application window with a keyboard shortcut',
   'settings.globalShortcutRecord': 'Record Shortcut',
