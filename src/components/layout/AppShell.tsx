@@ -593,7 +593,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   }}
                   skipPermissionsActive={skipPermissionsActive}
                   selectedAgentId={selectedAgentId}
-                  onSelectAgent={setSelectedAgentId}
+                  onSelectAgent={(agentId: string | null) => {
+                    setSelectedAgentId(agentId);
+                    preHoverAgentRef.current = undefined;
+                    if (hoverTimerRef.current) {
+                      clearTimeout(hoverTimerRef.current);
+                      hoverTimerRef.current = null;
+                    }
+                    setChatListHoverOpen(false);
+                  }}
                   hoverShowAgentList={hoverShowAgentList}
                 />
               )}
