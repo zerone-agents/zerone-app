@@ -13,14 +13,9 @@ import { cn } from "@/lib/utils";
 
 type ViewTab = "local" | "marketplace";
 
-const AGENT_LABELS: Record<string, string> = {
-  general: "General",
-  hr: "HR",
-  bid: "Bid",
-  legal: "Legal",
-  policy: "Policy",
-  finance: "Finance",
-  business: "Business",
+const SOURCE_LABELS: Record<string, string> = {
+  global: "Global",
+  project: "Project",
 };
 
 export function SkillsManager() {
@@ -67,7 +62,7 @@ export function SkillsManager() {
 
   const grouped = new Map<string, SkillItem[]>();
   for (const skill of filtered) {
-    const group = skill.source === "project" ? "project" : (skill.agent_id || "general");
+    const group = skill.source;
     if (!grouped.has(group)) grouped.set(group, []);
     grouped.get(group)!.push(skill);
   }
@@ -164,10 +159,10 @@ export function SkillsManager() {
             <div className="flex-1 overflow-y-auto min-h-0">
               <div className="p-1">
                 {filtered.length > 0 ? (
-                  Array.from(grouped.entries()).map(([agentId, items]) => (
-                    <div key={agentId} className="mb-1">
+                  Array.from(grouped.entries()).map(([source, items]) => (
+                    <div key={source} className="mb-1">
                       <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
-                        {AGENT_LABELS[agentId] || agentId} ({items.length})
+                        {SOURCE_LABELS[source] || source} ({items.length})
                       </span>
                       {items.map((skill) => (
                         <SkillListItem
