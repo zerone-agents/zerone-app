@@ -559,8 +559,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const SENTINEL = Symbol("pre-hover");
-  const preHoverAgentRef = useRef<string | null | typeof SENTINEL | undefined>(undefined);
+  const SENTINEL = useRef("\0__pre_hover__\0");
+  const preHoverAgentRef = useRef<string | null | undefined>(undefined);
 
   return (
     <PanelContext.Provider value={panelContextValue}>
@@ -577,7 +577,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         hoverTimerRef.current = null;
                       }
                       if (preHoverAgentRef.current === undefined) {
-                        preHoverAgentRef.current = selectedAgentId ?? SENTINEL;
+                        preHoverAgentRef.current = selectedAgentId ?? SENTINEL.current;
                       }
                       if (agentId !== undefined) setSelectedAgentId(agentId);
                       setChatListHoverOpen(true);
@@ -589,7 +589,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       const saved = preHoverAgentRef.current;
                       preHoverAgentRef.current = undefined;
                       if (saved !== undefined) {
-                        setSelectedAgentId(saved === SENTINEL ? undefined : saved);
+                        setSelectedAgentId(saved === SENTINEL.current ? undefined : saved);
                       }
                     }, 200);
                   }}
@@ -605,7 +605,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   isFloating={!chatListOpen && chatListHoverOpen}
                   width={chatListWidth}
                   onSessionSelected={() => setChatListHoverOpen(false)}
-                  onHoverLeave={() => setChatListHoverOpen(false)}
+                  onHoverLeave={() => {
+                    setChatListHoverOpen(false);
+                    const saved = preHoverAgentRef.current;
+                    preHoverAgentRef.current = undefined;
+                    if (saved !== undefined) {
+                      setSelectedAgentId(saved === SENTINEL.current ? undefined : saved);
+                    }
+                  }}
                   onHoverEnter={() => {
                     if (hoverTimerRef.current) {
                       clearTimeout(hoverTimerRef.current);
