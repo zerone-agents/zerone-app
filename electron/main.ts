@@ -885,11 +885,27 @@ app.whenReady().then(async () => {
     console.warn('Failed to check/clear version cache:', err);
   }
 
-  // Set macOS Dock icon
+  // Set macOS Dock icon with dynamic dark mode support
   if (process.platform === 'darwin' && app.dock) {
-    const iconPath = getIconPath();
+    const isDark = nativeTheme.shouldUseDarkColors;
+    const iconFile = isDark ? 'icon-dark.icns' : 'icon.icns';
+    const iconPath = isDev
+      ? path.join(process.cwd(), 'build', iconFile)
+      : path.join(process.resourcesPath, iconFile);
     app.dock.setIcon(nativeImage.createFromPath(iconPath));
   }
+
+  // Listen for system theme changes to update Dock icon
+  nativeTheme.on('updated', () => {
+    if (process.platform === 'darwin' && app.dock) {
+      const isDark = nativeTheme.shouldUseDarkColors;
+      const iconFile = isDark ? 'icon-dark.icns' : 'icon.icns';
+      const iconPath = isDev
+        ? path.join(process.cwd(), 'build', iconFile)
+        : path.join(process.resourcesPath, iconFile);
+      app.dock.setIcon(nativeImage.createFromPath(iconPath));
+    }
+  });
 
   ipcMain.handle('env:reload', () => {
     userShellEnv = loadUserShellEnv();
