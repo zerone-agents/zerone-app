@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import type { CronStorage, CronTask } from '@codeany/open-agent-sdk';
+import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
 
 /**
  * In-memory CronStorage for dev mode.

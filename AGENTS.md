@@ -31,12 +31,11 @@ npm run electron:pack           # build → esbuild electron → electron-builde
 
 ## Gotchas
 
-- **postinstall compiles the SDK**: `npm install` runs `tsc` inside `node_modules/@codeany/open-agent-sdk` (GitHub dep, not npm). Failures are silenced.
 - **Electron code is compiled separately**: `electron/*.ts` has its own tsconfig (`ES2020 / commonjs`), built by `scripts/build-electron.mjs` via esbuild → `dist-electron/`. The main tsconfig excludes `electron/`.
 - **`workspaces: ["packages/*"]`** exists in package.json but no packages are present. `apps/site/` is dormant. Safe to ignore.
 - **No CI config** (no `.gitlab-ci.yml` / `.github/workflows`). Release builds run locally via scripts in `scripts/`.
 - **Themes** in `themes/*.json` are bundled via electron-builder `extraResources`.
-- **SDK source**: `@codeany/open-agent-sdk` → `github:Zerone-Agent/open-agent-sdk-typescript`.
+- **SDK**: `@zerone-agent/open-agent-sdk` (npm package, no GitHub dep).
 
 ## Dev Discipline
 

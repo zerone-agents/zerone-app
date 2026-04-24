@@ -20,7 +20,7 @@
 ```typescript
 import path from 'path';
 import os from 'os';
-import type { CanUseToolResult } from '@codeany/open-agent-sdk';
+import type { CanUseToolResult } from '@zerone-agent/open-agent-sdk';
 
 export const TOOL_RISK_LEVELS = {
   high: ['Write', 'Edit', 'Bash', 'Agent', 'CronCreate', 'RemoteTrigger'],

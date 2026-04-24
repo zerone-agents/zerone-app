@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
-import type { CronTask } from '@codeany/open-agent-sdk';
+import type { CronTask } from '@zerone-agent/open-agent-sdk';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { SqliteCronStorage } = require('../storage-sqlite') as typeof import('../storage-sqlite');

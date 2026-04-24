@@ -1,4 +1,4 @@
-import type { CronStorage, CronTask } from '@codeany/open-agent-sdk';
+import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
 import { getDb } from '@/lib/db';
 
 function ensureTable(db: ReturnType<typeof getDb>): void {

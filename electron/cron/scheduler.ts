@@ -1,4 +1,4 @@
-import type { CronStorage, CronTask } from '@codeany/open-agent-sdk';
+import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
 
 // Cron field ranges
 const FIELD_RANGES = [

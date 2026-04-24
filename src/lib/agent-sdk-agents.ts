@@ -7,7 +7,7 @@
  * is for future SDK-native agent integration.
  */
 
-import type { AgentDefinition } from '@codeany/open-agent-sdk';
+import type { AgentDefinition } from '@zerone-agent/open-agent-sdk';
 
 const GLOBAL_KEY = '__agentSdkAgents__' as const;
 
