@@ -128,8 +128,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [selectedAgentId, setSelectedAgentId] = useState<string | null | undefined>(undefined);
 
   useEffect(() => {
-    if (selectedAgentId !== undefined) return;
-
     if (pathname.startsWith('/chat/') && pathname !== '/chat') {
       const sessionId = pathname.split('/chat/')[1]?.split('/')[0];
       if (!sessionId) return;
