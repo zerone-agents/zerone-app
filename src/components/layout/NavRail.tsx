@@ -367,7 +367,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
                   onMouseEnter={() => hoverShowAgentList && onHoverChatList?.(agent.id)}
                   onMouseLeave={() => hoverShowAgentList && onLeaveChatList?.()}
                 >
-                  <div className="flex items-center flex-1 min-w-0">
+                  <div className="flex items-center flex-1 min-w-0 gap-3">
                     <div className={NAV_ICON_WRAP}>
                       <span className="shrink-0" style={{ color: isSelected ? 'inherit' : agent.iconColor }}>
                         <AgentIconComp c="currentColor" />
