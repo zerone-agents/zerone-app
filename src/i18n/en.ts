@@ -5,7 +5,6 @@
  */
 const en = {
   // ── Navigation ──────────────────────────────────────────────
-  'nav.chats': 'Chats',
   'nav.agents': 'Agents',
   'nav.settings': 'Settings',
   'nav.bridge': 'Channels',
@@ -21,6 +20,7 @@ const en = {
   'agents.online': 'Online',
   'agents.comingSoon': 'Coming Soon',
   'chat.yiAssistant': 'Yi-One Assistant',
+  'agents.assistant.desc': 'General-purpose assistant for everyday tasks',
   'agents.general.title': 'General Agent',
   'agents.general.desc': 'General-purpose assistant with full tool access',
   'agents.bid.title': 'Bid Management AI',
@@ -75,7 +75,7 @@ const en = {
   'reasoning.thought': 'Thought content',
 
   // ── Chat view / session page ────────────────────────────────
-  'chat.newConversation': 'New Conversation',
+  'chat.newConversation': 'Start',
 
   // ── Settings: General ───────────────────────────────────────
   'settings.title': 'Settings',
@@ -110,6 +110,8 @@ const en = {
   'settings.languageDesc': 'Choose the display language for the interface',
   'settings.autoCollapseSidebar': 'Auto-collapse Sidebar',
   'settings.autoCollapseSidebarDesc': 'When enabled, the sidebar will automatically collapse after clicking a non-tool navigation item',
+  'settings.hoverShowAgentList': 'Hover to Show Agent List',
+  'settings.hoverShowAgentListDesc': 'When enabled, hovering over an agent button in the collapsed sidebar will show the agent chat list panel',
   'settings.closeBehavior': 'Close Behavior',
   'settings.closeBehaviorDesc': 'Choose what happens when you close the application window',
   'settings.closeQuit': 'Quit',

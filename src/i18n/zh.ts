@@ -2,7 +2,6 @@ import type { TranslationKey } from './en';
 
 const zh: Record<TranslationKey, string> = {
   // ── Navigation ──────────────────────────────────────────────
-  'nav.chats': '对话',
   'nav.agents': '智能体',
   'nav.settings': '设置',
   'nav.bridge': '消息渠道',
@@ -18,6 +17,7 @@ const zh: Record<TranslationKey, string> = {
   'agents.online': '已上线',
   'agents.comingSoon': '即将上线',
   'chat.yiAssistant': '易万助手',
+  'agents.assistant.desc': '全功能通用助手，支持各类日常办公任务',
   'agents.general.title': '通用 Agent',
   'agents.general.desc': '全功能通用助手，支持各类日常办公任务',
   'agents.bid.title': '标书助手',
@@ -72,7 +72,7 @@ const zh: Record<TranslationKey, string> = {
   'reasoning.thought': '思考内容',
 
   // ── Chat view / session page ────────────────────────────────
-  'chat.newConversation': '新对话',
+  'chat.newConversation': '开始',
 
   // ── Settings: General ───────────────────────────────────────
   'settings.title': '设置',
@@ -107,6 +107,8 @@ const zh: Record<TranslationKey, string> = {
   'settings.languageDesc': '选择界面显示语言',
   'settings.autoCollapseSidebar': '自动收起侧边栏',
   'settings.autoCollapseSidebarDesc': '开启后，点击非工具导航项时侧边栏将自动收起',
+  'settings.hoverShowAgentList': '悬停显示 Agent 列表',
+  'settings.hoverShowAgentListDesc': '开启后，在收起的侧边栏中悬停 Agent 按钮将显示该 Agent 的聊天列表面板',
   'settings.closeBehavior': '关闭行为',
   'settings.closeBehaviorDesc': '关闭应用窗口时的操作',
   'settings.closeQuit': '关闭程序',

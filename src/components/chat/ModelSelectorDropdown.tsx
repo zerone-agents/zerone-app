@@ -48,7 +48,7 @@ export function ModelSelectorDropdown({
   globalDefaultProvider,
 }: ModelSelectorDropdownProps) {
   const { t } = useTranslation();
-  const isZh = t('nav.chats') === '对话';
+  const isZh = t('nav.settings') === '设置';
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState('');

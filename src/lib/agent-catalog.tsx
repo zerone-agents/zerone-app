@@ -5,6 +5,20 @@ const sl = {
   strokeLinejoin: "round" as const,
 };
 
+export function AssistantIcon({ c }: { c: string }) {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 3C7.03 3 3 6.58 3 11c0 2.13.98 4.04 2.54 5.42L4.5 21l4.92-1.73C10.38 19.42 11.17 19.5 12 19.5c4.97 0 9-3.58 9-8.5S16.97 3 12 3z"
+        stroke={c} strokeWidth="1.5" {...sl}
+      />
+      <circle cx="8.5" cy="11" r="1" fill={c} />
+      <circle cx="12" cy="11" r="1" fill={c} />
+      <circle cx="15.5" cy="11" r="1" fill={c} />
+    </svg>
+  );
+}
+
 export function BidIcon({ c }: { c: string }) {
   return (
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -72,6 +86,16 @@ export interface AgentData {
 }
 
 export const agents: AgentData[] = [
+  {
+    id: "general",
+    titleKey: "chat.yiAssistant",
+    descKey: "agents.assistant.desc",
+    iconBg: "rgba(59, 130, 246, 0.1)",
+    iconColor: "#3B82F6",
+    icon: AssistantIcon,
+    members: 0,
+    online: true,
+  },
   {
     id: "bid",
     titleKey: "agents.bid.title",

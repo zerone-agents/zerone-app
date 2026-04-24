@@ -74,7 +74,7 @@ export function PresetConnectDialog({
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
   const [testError, setTestError] = useState<string | null>(null);
   const { t } = useTranslation();
-  const isZh = t('nav.chats') === '对话';
+  const isZh = t('nav.settings') === '设置';
   const isBuiltinProvider = isEdit && editProvider?.is_builtin === 1;
 
   useEffect(() => {

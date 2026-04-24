@@ -8,7 +8,6 @@ import { ChatListPanel } from "./ChatListPanel";
 import { ResizeHandle } from "./ResizeHandle";
 import { UnifiedTopBar } from "./UnifiedTopBar";
 import { PanelZone } from "./PanelZone";
-import { CronPanel } from "@/components/cron/CronPanel";
 import { PanelContext, type PreviewViewMode } from "@/hooks/usePanel";
 import { SplitContext, type SplitSession } from "@/hooks/useSplit";
 import { SplitChatContainer } from "./SplitChatContainer";
@@ -126,8 +125,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [fileTreeOpen, setFileTreeOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [cronPanelOpen, setCronPanelOpen] = useState(false);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (pathname.startsWith('/chat/') && pathname !== '/chat') {
+      const sessionId = pathname.split('/chat/')[1]?.split('/')[0];
+      if (!sessionId) return;
+      fetch(`/api/chat/sessions/${sessionId}`)
+        .then(res => res.ok ? res.json() : null)
+        .then(data => {
+          if (!data) return;
+          const aid = data.session?.agent_id;
+          setSelectedAgentId(!aid || aid === 'general' ? 'general' : aid);
+        })
+        .catch(() => {});
+    } else if (pathname === '/chat') {
+      const params = new URLSearchParams(window.location.search);
+      const agentParam = params.get('agent');
+      setSelectedAgentId(agentParam || 'general');
+    } else {
+      setSelectedAgentId(undefined);
+    }
+  }, [pathname]);
 
   // --- Session state ---
   const [workingDirectory, setWorkingDirectory] = useState("");
@@ -273,8 +292,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const handler = (e: Event) => {
       const agentId = (e as CustomEvent).detail?.agentId;
-      if (agentId && selectedAgentId && selectedAgentId !== agentId) {
-        // Auto-switch to the new session's agent if currently filtering by a different agent
+      if (agentId) {
         setSelectedAgentId(agentId);
       }
     };
@@ -457,8 +475,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         // < 1082px: 隐藏菜单栏
         setNavRailOpenRaw(false);
         localStorage.setItem("yione:navrail-open", "false");
+      } else {
+        // >= 1082px: 恢复菜单栏（侧边栏隐藏时展开按钮不可见，无法手动恢复）
+        setNavRailOpenRaw(true);
+        localStorage.setItem("yione:navrail-open", "true");
       }
-      // 不自动展开，保持用户手动控制
     };
 
     xlMql.addEventListener("change", xlHandler);
@@ -472,6 +493,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // --- Skip-permissions indicator ---
   const [skipPermissionsActive, setSkipPermissionsActive] = useState(false);
+  const [hoverShowAgentList, setHoverShowAgentList] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -481,6 +503,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         if (res.ok && !cancelled) {
           const data = await res.json();
           setSkipPermissionsActive(data.settings?.dangerously_skip_permissions === "true");
+          setHoverShowAgentList(data.settings?.hover_show_agent_list === "true");
         }
       } catch { /* ignore */ }
     };
@@ -488,12 +511,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const handleVisibility = () => {
       if (document.visibilityState === "visible") doFetch();
     };
+    const handleSettingsChanged = () => doFetch();
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("focus", doFetch);
+    window.addEventListener("app-settings-changed", handleSettingsChanged);
     return () => {
       cancelled = true;
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("focus", doFetch);
+      window.removeEventListener("app-settings-changed", handleSettingsChanged);
     };
   }, []);
 
@@ -534,6 +560,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const SENTINEL = useRef("\0__pre_hover__\0");
+  const preHoverAgentRef = useRef<string | null | undefined>(undefined);
 
   return (
     <PanelContext.Provider value={panelContextValue}>
@@ -543,16 +571,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="relative flex h-full">
               {navRailOpenRaw && (
                 <NavRail
-                  onHoverChatList={() => {
-                    if (!chatListOpen && isChatRoute) setChatListHoverOpen(true);
+                  onHoverChatList={(agentId?: string | null) => {
+                    if (!chatListOpen && isChatRoute && hoverShowAgentList) {
+                      if (hoverTimerRef.current) {
+                        clearTimeout(hoverTimerRef.current);
+                        hoverTimerRef.current = null;
+                      }
+                      if (preHoverAgentRef.current === undefined) {
+                        preHoverAgentRef.current = selectedAgentId ?? SENTINEL.current;
+                      }
+                      if (agentId !== undefined) setSelectedAgentId(agentId);
+                      setChatListHoverOpen(true);
+                    }
                   }}
                   onLeaveChatList={() => {
-                    hoverTimerRef.current = setTimeout(() => setChatListHoverOpen(false), 200);
+                    hoverTimerRef.current = setTimeout(() => {
+                      setChatListHoverOpen(false);
+                      const saved = preHoverAgentRef.current;
+                      preHoverAgentRef.current = undefined;
+                      if (saved !== undefined) {
+                        setSelectedAgentId(saved === SENTINEL.current ? undefined : saved);
+                      }
+                    }, 200);
                   }}
-                  onToggleCronPanel={() => setCronPanelOpen((prev) => !prev)}
                   skipPermissionsActive={skipPermissionsActive}
                   selectedAgentId={selectedAgentId}
-                  onSelectAgent={setSelectedAgentId}
+                  onSelectAgent={(agentId: string | null) => {
+                    setSelectedAgentId(agentId);
+                    preHoverAgentRef.current = undefined;
+                    if (hoverTimerRef.current) {
+                      clearTimeout(hoverTimerRef.current);
+                      hoverTimerRef.current = null;
+                    }
+                    setChatListHoverOpen(false);
+                  }}
+                  hoverShowAgentList={hoverShowAgentList}
                 />
               )}
               <ErrorBoundary>
@@ -561,7 +614,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   isFloating={!chatListOpen && chatListHoverOpen}
                   width={chatListWidth}
                   onSessionSelected={() => setChatListHoverOpen(false)}
-                  onHoverLeave={() => setChatListHoverOpen(false)}
+                  onHoverLeave={() => {
+                    setChatListHoverOpen(false);
+                    const saved = preHoverAgentRef.current;
+                    preHoverAgentRef.current = undefined;
+                    if (saved !== undefined) {
+                      setSelectedAgentId(saved === SENTINEL.current ? undefined : saved);
+                    }
+                  }}
                   onHoverEnter={() => {
                     if (hoverTimerRef.current) {
                       clearTimeout(hoverTimerRef.current);
@@ -591,7 +651,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <Toaster />
           <UpdateNotification />
-          <CronPanel open={cronPanelOpen} onOpenChange={setCronPanelOpen} />
 
         </TooltipProvider>
       </SplitContext.Provider>

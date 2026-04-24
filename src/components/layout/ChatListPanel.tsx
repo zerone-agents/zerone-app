@@ -229,15 +229,11 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
   );
 
   const filteredSessions = useMemo(() => {
-    console.log('ChatListPanel filtering with agentFilter:', agentFilter);
-    console.log('Total sessions:', sessions.length, sessions.map(s => ({ id: s.id, title: s.title, agent_id: s.agent_id })));
     let result = sessions;
-    if (agentFilter) {
+    if (agentFilter && agentFilter !== "general") {
       result = result.filter((s) => s.agent_id === agentFilter);
-      console.log('Filtered by agent_id:', result.length);
-    } else if (agentFilter === null && agentFilter !== undefined) {
-      result = result.filter((s) => !s.agent_id);
-      console.log('Filtered by null agent_id:', result.length);
+    } else if (agentFilter === "general" || (agentFilter === null && agentFilter !== undefined)) {
+      result = result.filter((s) => !s.agent_id || s.agent_id === 'general');
     }
     if (searchQuery) {
       result = result.filter(
