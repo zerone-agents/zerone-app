@@ -24,6 +24,7 @@ export interface SSECallbacks {
   onToolProgress: (toolName: string, elapsedSeconds: number) => void;
   onStatus: (text: string | undefined) => void;
   onPermissionRequest: (data: PermissionRequestEvent) => void;
+  onUserQuestion?: (data: { questionId: string; question: string; options?: string[] }) => void;
   onToolTimeout: (toolName: string, elapsedSeconds: number) => void;
   onModeChanged: (mode: string) => void;
   onTaskUpdate: (sessionId: string) => void;
@@ -158,6 +159,20 @@ function handleSSEEvent(
         callbacks.onPermissionRequest(permData);
       } catch {
         // skip malformed permission_request data
+      }
+      return accumulated;
+    }
+
+    case 'user_question': {
+      try {
+        const questionData = JSON.parse(event.data);
+        callbacks.onUserQuestion?.({
+          questionId: questionData.questionId,
+          question: questionData.question,
+          options: questionData.options,
+        });
+      } catch {
+        // skip malformed user_question data
       }
       return accumulated;
     }
@@ -317,6 +332,7 @@ export function useSSEStream() {
         onToolProgress: (n, s) => callbacksRef.current?.onToolProgress(n, s),
         onStatus: (t) => callbacksRef.current?.onStatus(t),
         onPermissionRequest: (d) => callbacksRef.current?.onPermissionRequest(d),
+        onUserQuestion: (d) => callbacksRef.current?.onUserQuestion?.(d),
         onToolTimeout: (n, s) => callbacksRef.current?.onToolTimeout(n, s),
         onModeChanged: (m) => callbacksRef.current?.onModeChanged(m),
         onTaskUpdate: (s) => callbacksRef.current?.onTaskUpdate(s),
