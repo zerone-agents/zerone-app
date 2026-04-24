@@ -11,7 +11,6 @@ export interface SkillPreviewItem {
   description: string;
   content: string;
   source: "global" | "project";
-  agent_id?: string;
   filePath: string;
 }
 
@@ -38,7 +37,7 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
       <div className="flex items-center gap-3 p-4 border-b border-border">
         <h4 className="text-base font-semibold">{title || `/${skill.name}`}</h4>
         <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-muted text-muted-foreground">
-          {skill.source === "global" ? (skill.agent_id || "global") : "Project"}
+          {skill.source === "global" ? "Global" : "Project"}
         </span>
         <div className="flex-1" />
         <span className="text-xs text-muted-foreground truncate max-w-[300px]" title={skill.filePath}>

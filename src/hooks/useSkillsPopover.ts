@@ -14,7 +14,6 @@ export function useSkillsPopover(opts: {
   sessionId?: string;
   workingDirectory?: string;
   sdkInitMeta?: { tools?: unknown; slash_commands?: unknown; skills?: unknown } | null;
-  agentId?: string;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   inputValue: string;
   setInputValue: (value: string) => void;
@@ -33,7 +32,6 @@ export function useSkillsPopover(opts: {
     sessionId,
     workingDirectory,
     sdkInitMeta,
-    agentId,
     textareaRef,
     inputValue,
     setInputValue,
@@ -78,22 +76,18 @@ export function useSkillsPopover(opts: {
       const params = new URLSearchParams();
       if (workingDirectory) params.set('cwd', workingDirectory);
       if (sessionId) params.set('sessionId', sessionId);
-      params.set('agent_id', agentId || 'general');
+
       const qs = params.toString();
       const res = await fetch(`/api/skills${qs ? `?${qs}` : ''}`);
       if (res.ok) {
         const data = await res.json();
         const skills = data.skills || [];
-        apiSkills = skills
-          .filter(() => {
-            return true;
-          })
-          .map((s: { name: string; description: string; source?: 'global' | 'project' | 'installed' | 'sdk'; kind?: string; installedSource?: string }) => ({
-            label: s.name,
-            value: `/${s.name}`,
-            description: s.description || '',
-            source: s.source,
-          }));
+        apiSkills = skills.map((s: { name: string; description: string; source?: 'global' | 'project' | 'installed' | 'sdk'; kind?: string; installedSource?: string }) => ({
+          label: s.name,
+          value: `/${s.name}`,
+          description: s.description || '',
+          source: s.source,
+        }));
       }
     } catch {
       // API not available
@@ -141,7 +135,7 @@ export function useSkillsPopover(opts: {
     }
 
     return apiSkills;
-  }, [sessionId, workingDirectory, sdkInitMeta, agentId]);
+  }, [sessionId, workingDirectory, sdkInitMeta]);
 
   const insertItem = useCallback((item: PopoverItem) => {
     if (triggerPos === null) return;

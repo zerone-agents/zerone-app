@@ -8,16 +8,11 @@ interface SkillFile {
   description: string;
   content: string;
   source: "global" | "project";
-  agent_id?: string;
   filePath: string;
 }
 
-function getOpenagentBaseDir(): string {
-  return path.join(os.homedir(), ".openagent");
-}
-
-function getAgentSkillsDir(agentId: string): string {
-  return path.join(getOpenagentBaseDir(), agentId, "skills");
+function getGlobalSkillsDir(): string {
+  return path.join(os.homedir(), ".openagent", "skills");
 }
 
 function getProjectSkillsDir(cwd?: string): string {
@@ -68,45 +63,22 @@ function isDirOrSymlinkToDir(p: string, entry: fs.Dirent): boolean {
   return entry.isDirectory() || (entry.isSymbolicLink() && fs.existsSync(p) && fs.statSync(p).isDirectory());
 }
 
-function discoverAgentSkillDirs(): Array<{ agentId: string; skillsDir: string }> {
-  const baseDir = getOpenagentBaseDir();
-  const results: Array<{ agentId: string; skillsDir: string }> = [];
-  if (!fs.existsSync(baseDir)) return results;
-
-  try {
-    const entries = fs.readdirSync(baseDir, { withFileTypes: true });
-    for (const entry of entries) {
-      if (!entry.isDirectory() && !entry.isSymbolicLink()) continue;
-      if (entry.name.startsWith(".")) continue;
-      const skillsDir = path.join(baseDir, entry.name, "skills");
-      if (fs.existsSync(skillsDir) && fs.statSync(skillsDir).isDirectory()) {
-        results.push({ agentId: entry.name, skillsDir });
-      }
-    }
-  } catch {
-    // ignore
-  }
-  return results;
-}
-
 function findSkillFile(
   name: string,
   scope: "global" | "all",
   cwd?: string,
-  agentId?: string,
 ): SkillFile | null {
   function readSkillFile(
     filePath: string,
     fallbackName: string,
     source: "global" | "project",
-    aid?: string,
   ): SkillFile | null {
     if (!fs.existsSync(filePath)) return null;
     const content = fs.readFileSync(filePath, "utf-8");
     const meta = parseSkillFrontMatter(content);
     const skillName = meta.name || fallbackName;
     const description = meta.description || `Skill: /${skillName}`;
-    return { name: skillName, description, content, source, agent_id: aid, filePath };
+    return { name: skillName, description, content, source, filePath };
   }
 
   if (scope === "all" && cwd) {
@@ -131,54 +103,28 @@ function findSkillFile(
       }
     }
 
-    return findSkillFile(name, "global", undefined, agentId);
+    return findSkillFile(name, "global");
   }
 
-  if (agentId) {
-    const agentSkillL1 = path.join(getAgentSkillsDir(agentId), name, "SKILL.md");
-    const foundL1 = readSkillFile(agentSkillL1, name, "global", agentId);
-    if (foundL1) return foundL1;
+  // Global skills
+  const globalSkillsDir = getGlobalSkillsDir();
+  const level1Path = path.join(globalSkillsDir, name, "SKILL.md");
+  const found = readSkillFile(level1Path, name, "global");
+  if (found) return found;
 
-    const agentSkillsDir = getAgentSkillsDir(agentId);
-    if (fs.existsSync(agentSkillsDir)) {
-      try {
-        const entries = fs.readdirSync(agentSkillsDir, { withFileTypes: true });
-        for (const entry of entries) {
-          if (entry.name.startsWith(".")) continue;
-          const entryPath = path.join(agentSkillsDir, entry.name);
-          if (!isDirOrSymlinkToDir(entryPath, entry)) continue;
-          const level1Path = path.join(entryPath, "SKILL.md");
-          const found = readSkillFile(level1Path, entry.name, "global", agentId);
-          if (found && found.name === name) return found;
-        }
-      } catch {
-        // ignore
+  if (fs.existsSync(globalSkillsDir)) {
+    try {
+      const entries = fs.readdirSync(globalSkillsDir, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name.startsWith(".")) continue;
+        const entryPath = path.join(globalSkillsDir, entry.name);
+        if (!isDirOrSymlinkToDir(entryPath, entry)) continue;
+        const skPath = path.join(entryPath, "SKILL.md");
+        const found = readSkillFile(skPath, entry.name, "global");
+        if (found && found.name === name) return found;
       }
-    }
-
-    return null;
-  }
-
-  const agentDirs = discoverAgentSkillDirs();
-  for (const { agentId: aid, skillsDir } of agentDirs) {
-    const level1Path = path.join(skillsDir, name, "SKILL.md");
-    const found = readSkillFile(level1Path, name, "global", aid);
-    if (found) return found;
-
-    if (fs.existsSync(skillsDir)) {
-      try {
-        const entries = fs.readdirSync(skillsDir, { withFileTypes: true });
-        for (const entry of entries) {
-          if (entry.name.startsWith(".")) continue;
-          const entryPath = path.join(skillsDir, entry.name);
-          if (!isDirOrSymlinkToDir(entryPath, entry)) continue;
-          const skPath = path.join(entryPath, "SKILL.md");
-          const found = readSkillFile(skPath, entry.name, "global", aid);
-          if (found && found.name === name) return found;
-        }
-      } catch {
-        // ignore
-      }
+    } catch {
+      // ignore
     }
   }
 
@@ -194,7 +140,6 @@ export async function GET(
     const url = request.nextUrl;
     const scope = (url.searchParams.get("scope") as "global" | "all") || "global";
     const cwd = url.searchParams.get("cwd") || undefined;
-    const agentId = url.searchParams.get("agent_id") || undefined;
 
     if (scope !== "global" && scope !== "all") {
       return NextResponse.json(
@@ -210,7 +155,7 @@ export async function GET(
       );
     }
 
-    const skill = findSkillFile(name, scope, cwd, agentId);
+    const skill = findSkillFile(name, scope, cwd);
     if (!skill) {
       return NextResponse.json({ error: "Skill not found" }, { status: 404 });
     }
