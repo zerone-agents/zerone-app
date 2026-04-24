@@ -475,8 +475,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         // < 1082px: 隐藏菜单栏
         setNavRailOpenRaw(false);
         localStorage.setItem("yione:navrail-open", "false");
+      } else {
+        // >= 1082px: 恢复菜单栏（侧边栏隐藏时展开按钮不可见，无法手动恢复）
+        setNavRailOpenRaw(true);
+        localStorage.setItem("yione:navrail-open", "true");
       }
-      // 不自动展开，保持用户手动控制
     };
 
     xlMql.addEventListener("change", xlHandler);
