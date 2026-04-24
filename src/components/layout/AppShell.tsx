@@ -456,6 +456,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   // Keep panel states in sync when resizing across breakpoints
   // 只在窗口缩小时收起，不自动展开
+  const [navRailForceCollapsed, setNavRailForceCollapsed] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return window.innerWidth < LG_BREAKPOINT;
+  });
+
   useEffect(() => {
     // 1320px breakpoint - 控制会话列表
     const xlMql = window.matchMedia(`(min-width: ${XL_BREAKPOINT}px)`);
@@ -468,17 +473,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       // 不自动展开，保持用户手动控制
     };
 
-    // 1082px breakpoint - 控制菜单栏
+    // 1082px breakpoint - 控制菜单栏 collapsed 状态
     const lgMql = window.matchMedia(`(min-width: ${LG_BREAKPOINT}px)`);
     const lgHandler = (e: MediaQueryListEvent) => {
       if (!e.matches) {
-        // < 1082px: 隐藏菜单栏
-        setNavRailOpenRaw(false);
-        localStorage.setItem("yione:navrail-open", "false");
+        // < 1082px: 强制 collapsed（窄版），但不隐藏
+        setNavRailForceCollapsed(true);
       } else {
-        // >= 1082px: 恢复菜单栏（侧边栏隐藏时展开按钮不可见，无法手动恢复）
-        setNavRailOpenRaw(true);
-        localStorage.setItem("yione:navrail-open", "true");
+        // >= 1082px: 解除强制 collapsed
+        setNavRailForceCollapsed(false);
       }
     };
 
@@ -569,9 +572,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <TooltipProvider delayDuration={300}>
           <div className="flex h-screen overflow-hidden">
             <div className="relative flex h-full">
-              {navRailOpenRaw && (
-                <NavRail
-                  onHoverChatList={(agentId?: string | null) => {
+              <NavRail
+                forceCollapsed={navRailForceCollapsed}
+                onForceCollapsedChange={setNavRailForceCollapsed}
+                onHoverChatList={(agentId?: string | null) => {
                     if (!chatListOpen && isChatRoute && hoverShowAgentList) {
                       if (hoverTimerRef.current) {
                         clearTimeout(hoverTimerRef.current);
@@ -607,7 +611,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   }}
                   hoverShowAgentList={hoverShowAgentList}
                 />
-              )}
               <ErrorBoundary>
                 <ChatListPanel
                   open={chatListOpen || chatListHoverOpen}

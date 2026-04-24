@@ -37,6 +37,8 @@ interface NavRailProps {
   selectedAgentId?: string | null;
   onSelectAgent?: (agentId: string | null) => void;
   hoverShowAgentList?: boolean;
+  forceCollapsed?: boolean;
+  onForceCollapsedChange?: (collapsed: boolean) => void;
 }
 
 interface NavItem {
@@ -60,12 +62,15 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onSelectAgent, hoverShowAgentList }: NavRailProps) {
+export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onSelectAgent, hoverShowAgentList, forceCollapsed, onForceCollapsedChange }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
 
-  const [collapsed, setCollapsed] = useState(() => !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")));
+  const [collapsed, setCollapsed] = useState(() => {
+    const initial = !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/"));
+    return forceCollapsed !== undefined ? forceCollapsed : initial;
+  });
   const [, setTextVisible] = useState(() => !collapsed);
   const [textOpacity, setTextOpacity] = useState(() => !collapsed ? 1 : 0);
 
@@ -82,8 +87,13 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
   }, []);
 
   const toggleCollapsed = useCallback(() => {
-    handleCollapsedChange(!collapsed);
-  }, [collapsed, handleCollapsedChange]);
+    const next = !collapsed;
+    handleCollapsedChange(next);
+    // 如果用户手动切换，通知父组件解除强制 collapsed
+    if (forceCollapsed && onForceCollapsedChange) {
+      onForceCollapsedChange(false);
+    }
+  }, [collapsed, handleCollapsedChange, forceCollapsed, onForceCollapsedChange]);
 
   const [toolsExpanded, setToolsExpanded] = useState(
     toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")),

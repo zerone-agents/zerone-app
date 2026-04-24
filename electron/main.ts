@@ -271,8 +271,23 @@ function ensureTray(): void {
     return;
   }
 
-  const iconPath = getIconPath();
+  let iconPath: string;
+  if (process.platform === 'darwin') {
+    // macOS: use template icon for proper dark mode support
+    iconPath = isDev
+      ? path.join(process.cwd(), 'build', 'icon-template.png')
+      : path.join(process.resourcesPath, 'icon-template.png');
+  } else {
+    iconPath = getIconPath();
+  }
+  
   const trayIcon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
+  
+  // macOS: mark as template image for automatic dark mode adaptation
+  if (process.platform === 'darwin') {
+    trayIcon.setTemplateImage(true);
+  }
+  
   tray = new Tray(trayIcon);
   tray.setToolTip(t('tray.tooltip'));
 

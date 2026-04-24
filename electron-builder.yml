@@ -81,7 +81,9 @@ extraResources:
     filter: ["*.json"]
   - from: build/
     to: .
-    filter: ["icon.*"]
+    filter: 
+      - "icon.*"
+      - "icon-template.*"
 afterPack: scripts/after-pack.js
 afterSign: scripts/after-sign.js
 afterAllArtifactBuild: scripts/sign-dmg.js
