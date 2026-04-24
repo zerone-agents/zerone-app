@@ -1,4 +1,4 @@
-import { createAgent, initCronTools } from '@codeany/open-agent-sdk';
+import { createAgent, initCronTools } from '@zerone-agent/open-agent-sdk';
 import type {
   Agent,
   SDKAssistantMessage,
@@ -11,7 +11,7 @@ import type {
   McpHttpConfig,
   McpServerConfig,
   ContentBlockParam,
-} from '@codeany/open-agent-sdk';
+} from '@zerone-agent/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { DEFAULT_SYSTEM_PROMPT, getAgentConfig, buildSubagentRegistry } from '@/constants/systemPrompt';

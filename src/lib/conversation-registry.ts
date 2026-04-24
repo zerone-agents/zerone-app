@@ -1,4 +1,4 @@
-import type { Agent } from '@codeany/open-agent-sdk';
+import type { Agent } from '@zerone-agent/open-agent-sdk';
 
 const globalKey = '__activeConversations__' as const;
 const interruptedKey = '__interruptedSessions__' as const;

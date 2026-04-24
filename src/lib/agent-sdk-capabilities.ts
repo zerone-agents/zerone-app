@@ -6,8 +6,8 @@
  * empty values. The public API surface is preserved for call-site compatibility.
  */
 
-import type { Agent } from '@codeany/open-agent-sdk';
-import type { ModelInfo } from '@codeany/open-agent-sdk';
+import type { Agent } from '@zerone-agent/open-agent-sdk';
+import type { ModelInfo } from '@zerone-agent/open-agent-sdk';
 
 // ── Stub types (not exported by open-agent-sdk) ──────────────────────────────
 

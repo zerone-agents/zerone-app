@@ -4,7 +4,7 @@ Date: 2026-04-15
 
 ## Summary
 
-Add support for OpenAI-compatible API providers (e.g. DeepSeek, Moonshot, Ollama, vLLM, One API, self-hosted gateways) by introducing a new `openai-thirdparty` vendor preset. The SDK (`@codeany/open-agent-sdk`) already supports `apiType: 'openai-completions'`; the app layer only needs to correctly route protocol resolution and UI.
+Add support for OpenAI-compatible API providers (e.g. DeepSeek, Moonshot, Ollama, vLLM, One API, self-hosted gateways) by introducing a new `openai-thirdparty` vendor preset. The SDK (`@zerone-agent/open-agent-sdk`) already supports `apiType: 'openai-completions'`; the app layer only needs to correctly route protocol resolution and UI.
 
 ## Approach
 

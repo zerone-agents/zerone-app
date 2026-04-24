@@ -4,7 +4,7 @@
 
 **Goal:** Add `openai-thirdparty` vendor preset so users can connect any OpenAI-compatible API endpoint (DeepSeek, Ollama, self-hosted gateways, etc.).
 
-**Architecture:** New preset in `VENDOR_PRESETS` with `protocol: 'openai'` + `authStyle: 'auth_token'`. The provider resolver dynamically selects `apiType` based on protocol. SDK (`@codeany/open-agent-sdk`) already handles `openai-completions` transport.
+**Architecture:** New preset in `VENDOR_PRESETS` with `protocol: 'openai'` + `authStyle: 'auth_token'`. The provider resolver dynamically selects `apiType` based on protocol. SDK (`@zerone-agent/open-agent-sdk`) already handles `openai-completions` transport.
 
 **Tech Stack:** TypeScript, node:test, React (UI components), @lobehub/icons
 

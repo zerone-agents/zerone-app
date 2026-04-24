@@ -66,47 +66,6 @@ function runCommand(command, args, options = {}) {
 
 // ── Tasks ──
 
-async function patchSdkTsconfig() {
-  const tsconfigPath = 'node_modules/@codeany/open-agent-sdk/tsconfig.json';
-
-  if (!fs.existsSync(tsconfigPath)) {
-    log('SDK tsconfig not found, skipping patch');
-    return;
-  }
-
-  try {
-    const content = fs.readFileSync(tsconfigPath, 'utf8');
-    const config = JSON.parse(content);
-
-    config.exclude = [...(config.exclude || []), '**/__tests__/**'];
-
-    fs.writeFileSync(tsconfigPath, JSON.stringify(config, null, 2));
-    log('Patched SDK tsconfig.json');
-  } catch (err) {
-    log(`Warning: Failed to patch SDK tsconfig: ${err.message}`);
-  }
-}
-
-async function compileSdk() {
-  const sdkPath = 'node_modules/@codeany/open-agent-sdk';
-
-  if (!fs.existsSync(sdkPath)) {
-    log('SDK not found, skipping compile');
-    return;
-  }
-
-  log('Compiling SDK...');
-  try {
-    const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
-    await runCommand(npxCmd, ['tsc', '--noEmitOnError', 'false'], {
-      cwd: sdkPath,
-    });
-    log('SDK compiled successfully');
-  } catch (err) {
-    log(`Warning: SDK compile had errors (expected): ${err.message}`);
-  }
-}
-
 async function installBetterSqlite3Electron() {
   const betterSqlitePath = 'node_modules/better-sqlite3';
 
@@ -166,8 +125,6 @@ async function main() {
   log('Running postinstall tasks...');
 
   try {
-    await patchSdkTsconfig();
-    await compileSdk();
     await installBetterSqlite3Electron();
     log('All tasks completed');
   } catch (err) {
