@@ -127,6 +127,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null | undefined>(undefined);
 
+  useEffect(() => {
+    if (selectedAgentId !== undefined) return;
+
+    if (pathname.startsWith('/chat/') && pathname !== '/chat') {
+      const sessionId = pathname.split('/chat/')[1]?.split('/')[0];
+      if (!sessionId) return;
+      fetch(`/api/chat/sessions/${sessionId}`)
+        .then(res => res.ok ? res.json() : null)
+        .then(data => {
+          if (!data) return;
+          const aid = data.session?.agent_id;
+          setSelectedAgentId(!aid || aid === 'general' ? 'general' : aid);
+        })
+        .catch(() => {});
+    } else if (pathname === '/chat') {
+      const params = new URLSearchParams(window.location.search);
+      const agentParam = params.get('agent');
+      setSelectedAgentId(agentParam || 'general');
+    } else {
+      setSelectedAgentId(undefined);
+    }
+  }, [pathname]);
+
   // --- Session state ---
   const [workingDirectory, setWorkingDirectory] = useState("");
   const [workspaceDirectory, setWorkspaceDirectory] = useState("");
@@ -271,8 +294,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const handler = (e: Event) => {
       const agentId = (e as CustomEvent).detail?.agentId;
-      if (agentId && selectedAgentId && selectedAgentId !== agentId) {
-        // Auto-switch to the new session's agent if currently filtering by a different agent
+      if (agentId) {
         setSelectedAgentId(agentId);
       }
     };
@@ -550,6 +572,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <NavRail
                   onHoverChatList={(agentId?: string | null) => {
                     if (!chatListOpen && isChatRoute && hoverShowAgentList) {
+                      if (hoverTimerRef.current) {
+                        clearTimeout(hoverTimerRef.current);
+                        hoverTimerRef.current = null;
+                      }
                       if (preHoverAgentRef.current === undefined) {
                         preHoverAgentRef.current = selectedAgentId ?? SENTINEL;
                       }

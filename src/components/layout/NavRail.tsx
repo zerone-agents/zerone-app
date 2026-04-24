@@ -103,7 +103,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
           if (s.agent_id && s.agent_id !== 'general') {
             ids.add(s.agent_id);
           } else {
-            ids.add('assistant');
+            ids.add('general');
           }
         }
         setActiveAgentIds(ids);
@@ -332,13 +332,13 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
                 )}
                 onClick={async () => {
                   onSelectAgent?.(agent.id);
-                  const fallbackPath = agent.id === "assistant" ? '/chat' : `/chat?agent=${agent.id}`;
+                  const fallbackPath = agent.id === "general" ? '/chat' : `/chat?agent=${agent.id}`;
                   try {
                     const res = await fetch('/api/chat/sessions');
                     if (res.ok) {
                       const data = await res.json();
                       const sessions = data.sessions || [];
-                      const agentSession = agent.id === "assistant"
+                      const agentSession = agent.id === "general"
                         ? sessions.find((s: { agent_id?: string | null }) => !s.agent_id || s.agent_id === 'general')
                         : sessions.find((s: { agent_id?: string | null }) => s.agent_id === agent.id);
                       router.push(agentSession ? `/chat/${agentSession.id}` : fallbackPath);

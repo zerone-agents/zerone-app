@@ -87,7 +87,7 @@ export interface AgentData {
 
 export const agents: AgentData[] = [
   {
-    id: "assistant",
+    id: "general",
     titleKey: "chat.yiAssistant",
     descKey: "agents.assistant.desc",
     iconBg: "rgba(59, 130, 246, 0.1)",

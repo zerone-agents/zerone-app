@@ -230,9 +230,9 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
 
   const filteredSessions = useMemo(() => {
     let result = sessions;
-    if (agentFilter && agentFilter !== "assistant") {
+    if (agentFilter && agentFilter !== "general") {
       result = result.filter((s) => s.agent_id === agentFilter);
-    } else if (agentFilter === "assistant" || (agentFilter === null && agentFilter !== undefined)) {
+    } else if (agentFilter === "general" || (agentFilter === null && agentFilter !== undefined)) {
       result = result.filter((s) => !s.agent_id || s.agent_id === 'general');
     }
     if (searchQuery) {
