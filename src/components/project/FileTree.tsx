@@ -261,7 +261,24 @@ function DirectoryGroup({ directory, label, searchQuery, onFileSelect, onFileAdd
         onClick={toggleExpand}
         className="flex items-center gap-2 w-full px-3 py-2 hover:bg-accent/50 transition-colors text-left justify-start"
       >
-        <FolderOpen size={14} className="shrink-0 text-muted-foreground" />
+        <span
+          className="shrink-0 cursor-pointer hover:text-foreground transition-colors"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (window.electronAPI?.shell?.openPath) {
+              window.electronAPI.shell.openPath(directory);
+            } else {
+              fetch('/api/files/open', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: directory }),
+              }).catch(() => {});
+            }
+          }}
+          title={t('fileTree.openFolder')}
+        >
+          <FolderOpen size={14} className="text-muted-foreground" />
+        </span>
         <span className="text-[12px] font-medium truncate flex-1">
           {label}
         </span>
@@ -353,7 +370,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, extraDirectorie
             {hasWorkingDir && (
               <DirectoryGroup
                 directory={workingDirectory}
-                label={`${dirLabel(workingDirectory)} 当前工作空间`}
+                label={`${dirLabel(workingDirectory)} ${t('fileTree.currentWorkspace')}`}
                 searchQuery={searchQuery}
                 onFileSelect={onFileSelect}
                 onFileAdd={onFileAdd}
@@ -377,7 +394,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, extraDirectorie
               <div className={workspaceExpanded ? 'flex-1 flex flex-col justify-center' : 'mt-auto'}>
                 <DirectoryGroup
                   directory={workspaceDirectory}
-                  label="Workspace 默认工作区"
+                  label={`Workspace ${t('fileTree.defaultWorkspace')}`}
                   searchQuery={searchQuery}
                   onFileSelect={onFileSelect}
                   onFileAdd={onFileAdd}

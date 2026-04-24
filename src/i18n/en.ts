@@ -211,6 +211,8 @@ const en = {
   'fileTree.openFolder': 'Open folder',
   'fileTree.noFiles': 'No files found',
   'fileTree.selectFolder': 'Select a project folder to view files',
+  'fileTree.currentWorkspace': 'Current Workspace',
+  'fileTree.defaultWorkspace': 'Default Workspace',
 
   // ── Preview panel ──────────────────────────────────────────────
   'preview.unsupported': 'This file type cannot be previewed',
