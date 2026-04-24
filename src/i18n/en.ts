@@ -47,6 +47,7 @@ const en = {
   'chatList.noSessions': 'No sessions yet',
   'chatList.addProjectFolder': 'Add project folder',
   'chatList.threads': 'Threads',
+  'chatList.noProject': 'No Project',
 
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': 'Load earlier messages',

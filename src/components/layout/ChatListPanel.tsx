@@ -251,8 +251,8 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
   }, [sessions, searchQuery, isSplitActive, splitSessionIds, agentFilter]);
 
   const projectGroups = useMemo(
-    () => groupSessionsByProject(filteredSessions),
-    [filteredSessions]
+    () => groupSessionsByProject(filteredSessions, t),
+    [filteredSessions, t]
   );
 
   // On first use, auto-collapse all project groups except the most recent one

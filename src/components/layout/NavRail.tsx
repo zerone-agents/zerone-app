@@ -320,54 +320,67 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
           {agents.filter((agent) => activeAgentIds.has(agent.id)).map((agent) => {
             const AgentIconComp = agent.icon;
             const isSelected = isChatRoute && selectedAgentId === agent.id;
-            const btn = (
-              <Button
-                key={agent.id}
-                variant="ghost"
-                className={cn(
-                  NAV_BTN,
-                  isSelected
-                    ? "bg-primary/10 text-primary font-medium"
-                    : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
-                )}
-                onClick={async () => {
-                  onSelectAgent?.(agent.id);
-                  const fallbackPath = agent.id === "general" ? '/chat' : `/chat?agent=${agent.id}`;
-                  try {
-                    const res = await fetch('/api/chat/sessions');
-                    if (res.ok) {
-                      const data = await res.json();
-                      const sessions = data.sessions || [];
-                      const agentSession = agent.id === "general"
-                        ? sessions.find((s: { agent_id?: string | null }) => !s.agent_id || s.agent_id === 'general')
-                        : sessions.find((s: { agent_id?: string | null }) => s.agent_id === agent.id);
-                      router.push(agentSession ? `/chat/${agentSession.id}` : fallbackPath);
+            return (
+              <div key={agent.id} className="group">
+                <Button
+                  variant="ghost"
+                  className={cn(
+                    NAV_BTN,
+                    "w-full justify-between",
+                    isSelected
+                      ? "bg-primary/10 text-primary font-medium"
+                      : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                  )}
+                  onClick={async () => {
+                    onSelectAgent?.(agent.id);
+                    const fallbackPath = agent.id === "general" ? '/chat' : `/chat?agent=${agent.id}`;
+                    try {
+                      const res = await fetch('/api/chat/sessions');
+                      if (res.ok) {
+                        const data = await res.json();
+                        const sessions = data.sessions || [];
+                        const agentSession = agent.id === "general"
+                          ? sessions.find((s: { agent_id?: string | null }) => !s.agent_id || s.agent_id === 'general')
+                          : sessions.find((s: { agent_id?: string | null }) => s.agent_id === agent.id);
+                        router.push(agentSession ? `/chat/${agentSession.id}` : fallbackPath);
+                        if (autoCollapse && !collapsed) {
+                          handleCollapsedChange(true);
+                        }
+                      }
+                    } catch {
+                      router.push(fallbackPath);
                       if (autoCollapse && !collapsed) {
                         handleCollapsedChange(true);
                       }
                     }
-                  } catch {
-                    router.push(fallbackPath);
-                    if (autoCollapse && !collapsed) {
-                      handleCollapsedChange(true);
-                    }
-                  }
-                }}
-                onMouseEnter={() => hoverShowAgentList && onHoverChatList?.(agent.id)}
-                onMouseLeave={() => hoverShowAgentList && onLeaveChatList?.()}
-              >
-                <div className={NAV_ICON_WRAP}>
-                  <span className="shrink-0" style={{ color: isSelected ? 'inherit' : agent.iconColor }}>
-                    <AgentIconComp c="currentColor" />
-                  </span>
-                </div>
-                <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
-                  {t(agent.titleKey)}
-                </span>
-              </Button>
+                  }}
+                  onMouseEnter={() => hoverShowAgentList && onHoverChatList?.(agent.id)}
+                  onMouseLeave={() => hoverShowAgentList && onLeaveChatList?.()}
+                >
+                  <div className="flex items-center flex-1 min-w-0">
+                    <div className={NAV_ICON_WRAP}>
+                      <span className="shrink-0" style={{ color: isSelected ? 'inherit' : agent.iconColor }}>
+                        <AgentIconComp c="currentColor" />
+                      </span>
+                    </div>
+                    <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
+                      {t(agent.titleKey)}
+                    </span>
+                  </div>
+                  {!collapsed && (
+                    <span
+                      className="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity ml-1"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        router.push(`/chat?agent=${encodeURIComponent(agent.id)}`);
+                      }}
+                    >
+                      <Plus size={20} weight="bold" />
+                    </span>
+                  )}
+                </Button>
+              </div>
             );
-
-            return btn;
           })}
         </div>
       </div>

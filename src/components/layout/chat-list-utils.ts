@@ -27,7 +27,10 @@ export interface ProjectGroup {
   latestUpdatedAt: number;
 }
 
-export function groupSessionsByProject(sessions: ChatSession[]): ProjectGroup[] {
+export function groupSessionsByProject(
+  sessions: ChatSession[],
+  t: (key: TranslationKey, params?: Record<string, string | number>) => string
+): ProjectGroup[] {
   const map = new Map<string, ChatSession[]>();
   for (const session of sessions) {
     // Group by working_directory if it exists (regardless of is_user_bound), otherwise group all non-bound sessions together
@@ -46,9 +49,9 @@ export function groupSessionsByProject(sessions: ChatSession[]): ProjectGroup[] 
     
     let displayName: string;
     if (wd === "__no_project") {
-      displayName = "No Project";
+      displayName = t('chatList.noProject');
     } else if (wd === "") {
-      displayName = "No Project";
+      displayName = t('chatList.noProject');
     } else {
       displayName = groupSessions[0]?.project_name || wd.split("/").pop() || wd;
     }

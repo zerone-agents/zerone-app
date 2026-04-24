@@ -44,6 +44,7 @@ const zh: Record<TranslationKey, string> = {
   'chatList.noSessions': '暂无会话',
   'chatList.addProjectFolder': '添加项目文件夹',
   'chatList.threads': '对话列表',
+  'chatList.noProject': '未分组',
 
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': '加载更早的消息',
