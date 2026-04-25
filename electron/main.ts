@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu, nativeTheme, globalShortcut } from 'electron';
+import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu, nativeTheme, globalShortcut, screen } from 'electron';
 import path from 'path';
 import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
@@ -10,7 +10,8 @@ import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
 import { resolveOAuthCallback } from './auth-window';
 import { closeDb, getDb } from '../src/lib/db';
 import { t } from './i18n';
-import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';import { CronScheduler } from './cron/scheduler';
+import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
+import { CronScheduler } from './cron/scheduler';
 import { SqliteCronStorage } from './cron/storage-sqlite';
 import { registerCronIpcHandlers } from './ipc/cron-handlers';
 import { AutoStartManager } from './auto-start';
@@ -273,21 +274,31 @@ function ensureTray(): void {
 
   let iconPath: string;
   if (process.platform === 'darwin') {
-    // macOS: use template icon for proper dark mode support
     iconPath = isDev
       ? path.join(process.cwd(), 'build', 'icon-template.png')
       : path.join(process.resourcesPath, 'icon-template.png');
+  } else if (process.platform === 'win32') {
+    iconPath = isDev
+      ? path.join(process.cwd(), 'build', 'icon-tray.png')
+      : path.join(process.resourcesPath, 'icon-tray.png');
   } else {
     iconPath = getIconPath();
   }
-  
-  const trayIcon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
-  
+
+  let trayIcon: Electron.NativeImage;
+  if (process.platform === 'win32') {
+    const scaleFactor = screen.getPrimaryDisplay().scaleFactor;
+    const traySize = Math.ceil(16 * scaleFactor);
+    trayIcon = nativeImage.createFromPath(iconPath).resize({ width: traySize, height: traySize });
+  } else {
+    trayIcon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
+  }
+
   // macOS: mark as template image for automatic dark mode adaptation
   if (process.platform === 'darwin') {
     trayIcon.setTemplateImage(true);
   }
-  
+
   tray = new Tray(trayIcon);
   tray.setToolTip(t('tray.tooltip'));
 

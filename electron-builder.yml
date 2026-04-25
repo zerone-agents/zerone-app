@@ -7,7 +7,7 @@ protocols:
       - yi-one
 publish:
   provider: generic
-  url: https://yione-1347074397.cos.ap-shanghai.myqcloud.com/updates
+  url: https://cos.yioneai.cn/updates
 directories:
   output: release
 files:
@@ -81,9 +81,10 @@ extraResources:
     filter: ["*.json"]
   - from: build/
     to: .
-    filter: 
+    filter:
       - "icon.*"
       - "icon-template.*"
+      - "icon-tray.*"
 afterPack: scripts/after-pack.js
 afterSign: scripts/after-sign.js
 afterAllArtifactBuild: scripts/sign-dmg.js
@@ -91,11 +92,12 @@ asarUnpack:
   - "**/*.node"
   - "**/better-sqlite3/**"
 mac:
-  icon: build/icon.icns
+  icon: build/icon.icon
   category: public.app-category.developer-tools
   artifactName: "${productName}-${version}-${arch}.${ext}"
   hardenedRuntime: true
   gatekeeperAssess: false
+  darkModeSupport: true
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.inherit.plist
   notarize: false
@@ -105,6 +107,8 @@ mac:
       arch: [x64, arm64]
     - target: zip
       arch: [x64, arm64]
+dmg:
+  icon: build/icon.icns
 win:
   icon: build/icon.ico
   artifactName: "${productName}-Setup-${version}-${arch}.${ext}"
