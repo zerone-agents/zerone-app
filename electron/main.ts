@@ -273,10 +273,13 @@ function ensureTray(): void {
 
   let iconPath: string;
   if (process.platform === 'darwin') {
-    // macOS: use template icon for proper dark mode support
     iconPath = isDev
       ? path.join(process.cwd(), 'build', 'icon-template.png')
       : path.join(process.resourcesPath, 'icon-template.png');
+  } else if (process.platform === 'win32') {
+    iconPath = isDev
+      ? path.join(process.cwd(), 'build', 'icon-tray.ico')
+      : path.join(process.resourcesPath, 'icon-tray.ico');
   } else {
     iconPath = getIconPath();
   }
