@@ -19,7 +19,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test:unit": "tsx --test src/__tests__/unit/*.test.ts",
+    "test:unit": "cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.mjs --test src/__tests__/unit/*.test.ts",
     "test:smoke": "npx playwright test --grep @smoke",
     "test:e2e": "npx playwright test",
     "test:visual": "npx playwright test --grep @visual",
