@@ -7,7 +7,7 @@ protocols:
       - yi-one
 publish:
   provider: generic
-  url: https://yione-1347074397.cos.ap-shanghai.myqcloud.com/updates
+  url: https://cos.yioneai.cn/updates
 directories:
   output: release
 files:
