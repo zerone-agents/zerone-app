@@ -47,6 +47,7 @@ const en = {
   'chatList.noSessions': 'No sessions yet',
   'chatList.addProjectFolder': 'Add project folder',
   'chatList.threads': 'Threads',
+  'chatList.noProject': 'No Project',
 
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': 'Load earlier messages',
@@ -210,6 +211,8 @@ const en = {
   'fileTree.openFolder': 'Open folder',
   'fileTree.noFiles': 'No files found',
   'fileTree.selectFolder': 'Select a project folder to view files',
+  'fileTree.currentWorkspace': 'Current Workspace',
+  'fileTree.defaultWorkspace': 'Default Workspace',
 
   // ── Preview panel ──────────────────────────────────────────────
   'preview.unsupported': 'This file type cannot be previewed',

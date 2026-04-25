@@ -122,6 +122,12 @@ export default function NewChatPage() {
     return agentFromUrl || null;
   });
   const [agentDialogOpen, setAgentDialogOpen] = useState(false);
+
+  // Sync selectedAgentId when URL query param changes (e.g. clicking different agent in sidebar)
+  useEffect(() => {
+    const agentFromUrl = searchParams.get('agent');
+    setSelectedAgentId(agentFromUrl || null);
+  }, [searchParams]);
   const abortControllerRef = useRef<AbortController | null>(null);
   // Effort level — lifted here so the first message includes it
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);

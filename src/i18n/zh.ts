@@ -44,6 +44,7 @@ const zh: Record<TranslationKey, string> = {
   'chatList.noSessions': '暂无会话',
   'chatList.addProjectFolder': '添加项目文件夹',
   'chatList.threads': '对话列表',
+  'chatList.noProject': '未分组',
 
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': '加载更早的消息',
@@ -206,6 +207,8 @@ const zh: Record<TranslationKey, string> = {
   'fileTree.openFolder': '打开文件夹',
   'fileTree.noFiles': '未找到文件',
   'fileTree.selectFolder': '选择项目文件夹以查看文件',
+  'fileTree.currentWorkspace': '当前工作区',
+  'fileTree.defaultWorkspace': '默认工作区',
 
   // ── Preview panel ──────────────────────────────────────────────
   'preview.unsupported': '此文件类型不支持预览',

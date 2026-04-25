@@ -48,9 +48,9 @@ export function ChatListHeader({
                 className="h-8 w-8 shrink-0"
               >
                 {groupByProject ? (
-                  <SquaresFour size={16} className="text-primary" />
-                ) : (
                   <List size={16} />
+                ) : (
+                  <SquaresFour size={16} />
                 )}
                 <span className="sr-only">
                   {groupByProject ? "分组会话" : "平铺会话"}
