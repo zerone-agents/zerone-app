@@ -36,6 +36,11 @@ export interface SSECallbacks {
     mcp_servers?: unknown;
     output_style?: string;
   }) => void;
+  onSkillsUpdated?: (data: {
+    skills?: string[];
+    added?: string[];
+    removed?: string[];
+  }) => void;
 }
 
 /**
@@ -124,6 +129,12 @@ function handleSSEEvent(
             skills: statusData.skills,
             mcp_servers: statusData.mcp_servers,
             output_style: statusData.output_style,
+          });
+        } else if (statusData.type === 'skills_updated') {
+          callbacks.onSkillsUpdated?.({
+            skills: statusData.skills,
+            added: statusData.added,
+            removed: statusData.removed,
           });
         } else if (statusData.notification) {
           callbacks.onStatus(statusData.message || statusData.title || undefined);
@@ -323,6 +334,7 @@ export function useSSEStream() {
         onKeepAlive: () => callbacksRef.current?.onKeepAlive(),
         onError: (a) => callbacksRef.current?.onError(a),
         onInitMeta: (m) => callbacksRef.current?.onInitMeta?.(m),
+        onSkillsUpdated: (d) => callbacksRef.current?.onSkillsUpdated?.(d),
       };
 
       return consumeSSEStream(reader, proxied);

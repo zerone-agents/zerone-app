@@ -1,17 +1,20 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { useTranslation } from "@/hooks/useTranslation";
 import { cn } from "@/lib/utils";
 import { agents } from "@/lib/agent-catalog";
+import { AgentSkillsDialog } from "@/components/agents/AgentSkillsDialog";
 
 export default function AgentsPage() {
   const { t } = useTranslation();
-  const router = useRouter();
+  const [dialogAgent, setDialogAgent] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
 
-  const handleAgentClick = (agentId: string) => {
-    // Navigate to newchat with agent pre-selected
-    router.push(`/chat?agent=${encodeURIComponent(agentId)}`);
+  const handleAgentClick = (agentId: string, agentTitle: string) => {
+    setDialogAgent({ id: agentId, title: agentTitle });
   };
 
   return (
@@ -37,11 +40,11 @@ export default function AgentsPage() {
                 role="button"
                 tabIndex={0}
                 aria-label={t(agent.titleKey)}
-                onClick={() => handleAgentClick(agent.id)}
+                onClick={() => handleAgentClick(agent.id, t(agent.titleKey))}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    handleAgentClick(agent.id);
+                    handleAgentClick(agent.id, t(agent.titleKey));
                   }
                 }}
                 className={cn(
@@ -118,6 +121,15 @@ export default function AgentsPage() {
           })}
         </div>
       </div>
+
+      <AgentSkillsDialog
+        agentId={dialogAgent?.id ?? ""}
+        agentTitle={dialogAgent?.title ?? ""}
+        open={dialogAgent !== null}
+        onOpenChange={(open) => {
+          if (!open) setDialogAgent(null);
+        }}
+      />
     </div>
   );
 }

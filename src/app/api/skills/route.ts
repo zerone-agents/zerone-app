@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import os from "os";
+import { getAgentSkillNames } from "@/lib/db";
+import { parseSkillFrontMatter } from "@/lib/skill-parser";
 
 interface SkillFile {
   name: string;
@@ -17,46 +19,6 @@ function getGlobalSkillsDir(): string {
 
 function getProjectSkillsDir(cwd?: string): string {
   return path.join(cwd || process.cwd(), ".openagent", "skills");
-}
-
-function parseSkillFrontMatter(content: string): { name?: string; description?: string } {
-  const fmMatch = content.match(/^---\r?\n([\s\S]+?)\r?\n---/);
-  if (!fmMatch) return {};
-
-  const frontMatter = fmMatch[1];
-  const lines = frontMatter.split(/\r?\n/);
-  const result: { name?: string; description?: string } = {};
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-
-    const nameMatch = line.match(/^name:\s*(.+)/);
-    if (nameMatch) {
-      result.name = nameMatch[1].trim();
-      continue;
-    }
-
-    if (/^description:\s*\|/.test(line)) {
-      const descLines: string[] = [];
-      for (let j = i + 1; j < lines.length; j++) {
-        if (/^\s+/.test(lines[j])) {
-          descLines.push(lines[j].trim());
-        } else {
-          break;
-        }
-      }
-      if (descLines.length > 0) {
-        result.description = descLines.filter(Boolean).join(" ");
-      }
-      continue;
-    }
-
-    const descMatch = line.match(/^description:\s+(.+)/);
-    if (descMatch) {
-      result.description = descMatch[1].trim();
-    }
-  }
-  return result;
 }
 
 function scanSkillsDir(
@@ -96,6 +58,7 @@ export async function GET(request: NextRequest) {
   try {
     const scope = request.nextUrl.searchParams.get("scope") || "global";
     const cwd = request.nextUrl.searchParams.get("cwd") || undefined;
+    const agentId = request.nextUrl.searchParams.get("agent_id") || undefined;
 
     if (scope !== "global" && scope !== "all") {
       return NextResponse.json(
@@ -111,13 +74,26 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    let all: SkillFile[] = scanSkillsDir(getGlobalSkillsDir(), "global");
+    // 1. Scan global skills
+    let globalSkills = scanSkillsDir(getGlobalSkillsDir(), "global");
 
+    // 2. Filter global skills by agent DB config if agent_id is specified
+    if (agentId) {
+      const enabledSkillNames = new Set(getAgentSkillNames(agentId));
+      globalSkills = globalSkills.filter(skill => enabledSkillNames.has(skill.name));
+    }
+
+    let all: SkillFile[] = [];
+
+    // 3. Scan project skills (not restricted by allowlist)
     if (scope === "all" && cwd) {
       const projectSkills = scanSkillsDir(getProjectSkillsDir(cwd), "project");
       const projectNames = new Set(projectSkills.map((s) => s.name));
-      const dedupedGlobal = all.filter((s) => !projectNames.has(s.name));
+      // Project skills take precedence over global skills with the same name
+      const dedupedGlobal = globalSkills.filter((s) => !projectNames.has(s.name));
       all = [...projectSkills, ...dedupedGlobal];
+    } else {
+      all = [...globalSkills];
     }
 
     all.sort((a, b) => a.name.localeCompare(b.name));

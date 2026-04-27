@@ -32,6 +32,10 @@ const zh: Record<TranslationKey, string> = {
   'agents.finance.desc': '财务分析与预算管理',
   'agents.business.title': '业务助手',
   'agents.business.desc': '市场洞察与商业分析',
+  'agents.skills.title': '技能配置',
+  'agents.skills.subtitle': '为 {name} 配置可用技能',
+  'agents.skills.empty': '暂无已安装的技能',
+  'agents.skills.startChat': '开始对话',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.justNow': '刚刚',

@@ -27,10 +27,11 @@ interface ChatViewProps {
   modelName?: string;
   providerId?: string;
   initialPermissionProfile?: 'default' | 'full_access';
+  agentId?: string;
   isUserBound?: boolean;
 }
 
-export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, isUserBound = false }: ChatViewProps) {
+export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId, isUserBound = false }: ChatViewProps) {
   const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId } = usePanel();
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
   const { t } = useTranslation();
@@ -391,6 +392,15 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
           initMetaRef.current = meta;
           console.log('[ChatView] SDK init meta received:', meta);
         },
+        onSkillsUpdated: (data) => {
+          if (initMetaRef.current && data.skills) {
+            initMetaRef.current = {
+              ...initMetaRef.current,
+              skills: data.skills,
+            };
+            console.log('[ChatView] SDK skills updated:', data);
+          }
+        },
       });
     },
     [sessionId, isStreaming, mode, currentModel, currentProviderId, selectedEffort, handleModeChange]
@@ -512,6 +522,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         attachFileDisabled={isUserBound}
         permissionProfile={permissionProfile}
         onPermissionChange={setPermissionProfile}
+        agentId={agentId}
         extraDirectories={extraDirectories}
         onExtraDirectoriesChange={persistAndNotifyExtraDirs}
       />

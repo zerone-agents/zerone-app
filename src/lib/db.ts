@@ -356,6 +356,13 @@ function initDb(db: Database.Database): void {
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS agent_skills (
+      agent_id TEXT NOT NULL,
+      skill_name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (agent_id, skill_name)
+    );
   `);
 
   // Run migrations for existing databases
@@ -2722,3 +2729,28 @@ export function deleteCronExecution(id: string): void {
 // ==========================================
 
 registerShutdownHandlers();
+
+// ==========================================
+// Agent Skills (per-agent skill allowlist)
+// ==========================================
+
+export function getAgentSkillNames(agentId: string): string[] {
+  const db = getDb();
+  const rows = db.prepare('SELECT skill_name FROM agent_skills WHERE agent_id = ?').all(agentId) as { skill_name: string }[];
+  return rows.map(r => r.skill_name);
+}
+
+export function addAgentSkill(agentId: string, skillName: string): void {
+  const db = getDb();
+  db.prepare('INSERT OR IGNORE INTO agent_skills (agent_id, skill_name) VALUES (?, ?)').run(agentId, skillName);
+}
+
+export function removeAgentSkill(agentId: string, skillName: string): void {
+  const db = getDb();
+  db.prepare('DELETE FROM agent_skills WHERE agent_id = ? AND skill_name = ?').run(agentId, skillName);
+}
+
+export function removeSkillFromAllAgents(skillName: string): void {
+  const db = getDb();
+  db.prepare('DELETE FROM agent_skills WHERE skill_name = ?').run(skillName);
+}
