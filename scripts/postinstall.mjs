@@ -66,8 +66,70 @@ function runCommand(command, args, options = {}) {
 
 // ── Tasks ──
 
+const SDK_GIT_URL = 'git@github.com:Zerone-Agent/open-agent-sdk.git';
+const SDK_GIT_BRANCH = 'refactor/cron-dynamic-agent-selection';
+const SDK_PATH = 'node_modules/@codeany/open-agent-sdk';
+
+async function restoreSdkSource() {
+  const tsconfigPath = path.join(SDK_PATH, 'tsconfig.json');
+  const srcPath = path.join(SDK_PATH, 'src');
+
+  // Source already present — nothing to do
+  if (fs.existsSync(tsconfigPath) && fs.existsSync(srcPath)) {
+    return;
+  }
+
+  log('SDK source missing (npm stripped files field), cloning from git...');
+  const tmpDir = `${SDK_PATH}-tmp`;
+
+  try {
+    // Clean up any previous attempt
+    if (fs.existsSync(tmpDir)) {
+      fs.rmSync(tmpDir, { recursive: true });
+    }
+
+    // Shallow clone the specific branch
+    await runCommand('git', ['clone', '--depth', '1', '--branch', SDK_GIT_BRANCH, SDK_GIT_URL, tmpDir]);
+
+    // Copy source files into the npm-installed package
+    const entries = fs.readdirSync(tmpDir);
+    for (const entry of entries) {
+      if (entry === 'node_modules' || entry === '.git') continue;
+      const src = path.join(tmpDir, entry);
+      const dest = path.join(SDK_PATH, entry);
+      fs.cpSync(src, dest, { recursive: true });
+    }
+
+    log('SDK source restored from git');
+
+    // Install SDK devDependencies for type declarations
+    const sdkPkgJson = path.join(SDK_PATH, 'package.json');
+    if (fs.existsSync(sdkPkgJson)) {
+      const pkg = JSON.parse(fs.readFileSync(sdkPkgJson, 'utf8'));
+      const devDeps = pkg.devDependencies || {};
+      const pkgs = Object.entries(devDeps).map(([name, ver]) => `${name}@${ver}`);
+      if (pkgs.length > 0) {
+        log('Installing SDK devDependencies for type declarations...');
+        try {
+          const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+          await runCommand(npmCmd, ['install', '--save-dev', ...pkgs], { cwd: SDK_PATH });
+        } catch (installErr) {
+          log(`Warning: SDK devDeps install failed: ${installErr.message}`);
+        }
+      }
+    }
+  } catch (err) {
+    log(`Warning: Failed to clone SDK source: ${err.message}`);
+    log('The SDK may not compile correctly without source files');
+  } finally {
+    if (fs.existsSync(tmpDir)) {
+      fs.rmSync(tmpDir, { recursive: true });
+    }
+  }
+}
+
 async function patchSdkTsconfig() {
-  const tsconfigPath = 'node_modules/@codeany/open-agent-sdk/tsconfig.json';
+  const tsconfigPath = path.join(SDK_PATH, 'tsconfig.json');
 
   if (!fs.existsSync(tsconfigPath)) {
     log('SDK tsconfig not found, skipping patch');
@@ -88,10 +150,13 @@ async function patchSdkTsconfig() {
 }
 
 async function compileSdk() {
-  const sdkPath = 'node_modules/@codeany/open-agent-sdk';
-
-  if (!fs.existsSync(sdkPath)) {
+  if (!fs.existsSync(SDK_PATH)) {
     log('SDK not found, skipping compile');
+    return;
+  }
+
+  if (!fs.existsSync(path.join(SDK_PATH, 'tsconfig.json'))) {
+    log('SDK has no tsconfig, skipping compile');
     return;
   }
 
@@ -99,7 +164,7 @@ async function compileSdk() {
   try {
     const npxCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';
     await runCommand(npxCmd, ['tsc', '--noEmitOnError', 'false'], {
-      cwd: sdkPath,
+      cwd: SDK_PATH,
     });
     log('SDK compiled successfully');
   } catch (err) {
@@ -166,6 +231,7 @@ async function main() {
   log('Running postinstall tasks...');
 
   try {
+    await restoreSdkSource();
     await patchSdkTsconfig();
     await compileSdk();
     await installBetterSqlite3Electron();

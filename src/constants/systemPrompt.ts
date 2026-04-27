@@ -210,7 +210,7 @@ export const AGENT_DESCRIPTIONS: Record<string, string> = {
   business: '商业侦探（Business Detective）— 市场情报与战略洞察专家。擅长：多维度市场情报收集与交叉验证、竞争对手深度画像与策略逆向分析、客户需求挖掘与未满足痛点识别、市场规模估算（TAM/SAM/SOM）与进入策略。适用场景：用户需要市场调研、竞品分析、客户洞察、商业计划、业务规划。输出物：商业情报分析报告、竞争对手档案、客户需求地图、市场机会评估报告。',
 };
 
-const SUBAGENT_IDS = ['bid', 'legal', 'policy', 'hr', 'finance', 'business'];
+export const SUBAGENT_IDS = ['bid', 'legal', 'policy', 'hr', 'finance', 'business'];
 
 export function buildSubagentRegistry(context?: { cwd: string; date: string }): Record<string, { description: string; prompt: string; tools?: string[]; maxTurns?: number }> {
   const registry: Record<string, { description: string; prompt: string; tools?: string[]; maxTurns?: number }> = {};

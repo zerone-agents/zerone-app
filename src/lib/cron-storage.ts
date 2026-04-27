@@ -16,7 +16,7 @@ function ensureTable(db: ReturnType<typeof getDb>): void {
 }
 
 /**
- * notifyCronChanged函数的作用是向服务器发送一个POST请求，通知系统cron任务已发生变化。这是一个最佳努力的通知机制，如果请求失败（例如服务器未启动或接口不可用），它不会抛出错误或阻止cron任务的修改操作。
+ * notifyCronChanged函数的作用是向服务器发送一个POST请求，通知系统cron任务已发生变化。
  */
 export async function notifyCronChanged(): Promise<void> {
   const port = process.env.SERVER_PORT || '3000';
@@ -52,7 +52,7 @@ export function createSQLiteCronStorage(): CronStorage {
           last_fired_at: number | null;
           recurring: number;
           permanent: number;
-        }[];  // rows变量的作用是从数据库中查询所有的cron任务，并将结果存储在rows数组中。每个元素都是一个对象，包含了cron任务的id、cron表达式、提示信息、创建时间、上次触发时间、是否循环以及是否永久等属性。这个数组随后会被映射成CronTask类型的数组并返回。
+        }[];  
 
       return rows.map((row) => ({
         id: row.id,
@@ -91,8 +91,6 @@ export function createSQLiteCronStorage(): CronStorage {
 
     /**
      * 向数据库中添加一个新的cron任务。
-     * 它接受一个不包含id和createdAt属性的CronTask对象作为参数，生成一个唯一的id和当前时间戳作为createdAt，然后将完整的cron任务数据插入到数据库表中。
-     * 最后，它调用notifyCronChanged函数通知系统cron任务已发生变化，并返回新创建的cron任务的id。
      * @param task 
      * @returns 
      */

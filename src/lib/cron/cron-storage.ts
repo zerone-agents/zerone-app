@@ -1,6 +1,6 @@
 import crypto from 'crypto';
-import type Database from 'better-sqlite3';
 import type { CronStorage, CronTask } from '@codeany/open-agent-sdk';
+import { getDb } from '@/lib/db';
 
 type CronTaskRow = {
   id: string;
@@ -13,29 +13,35 @@ type CronTaskRow = {
   agent_id: string | null;
 };
 
-export class SqliteCronStorage implements CronStorage {
-  constructor(private readonly db: Database.Database) {
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS cron_tasks (
-        id TEXT PRIMARY KEY,
-        cron TEXT NOT NULL,
-        prompt TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        last_fired_at INTEGER,
-        recurring INTEGER NOT NULL DEFAULT 1,
-        permanent INTEGER NOT NULL DEFAULT 0,
-        agent_id TEXT
-      )
-    `);
+function ensureTable(): void {
+  const db = getDb();
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cron_tasks (
+      id TEXT PRIMARY KEY,
+      cron TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      last_fired_at INTEGER,
+      recurring INTEGER NOT NULL DEFAULT 1,
+      permanent INTEGER NOT NULL DEFAULT 0,
+      agent_id TEXT
+    )
+  `);
 
-    // Migration: Add agent_id column if it doesn't exist
-    try {
-      this.db.exec('ALTER TABLE cron_tasks ADD COLUMN agent_id TEXT');
-    } catch {}
+  try {
+    db.exec('ALTER TABLE cron_tasks ADD COLUMN agent_id TEXT');
+  } catch {}
+}
+
+export class SqliteCronStorage implements CronStorage {
+  constructor() {
+    ensureTable();
   }
 
   async load(): Promise<CronTask[]> {
-    const rows = this.db
+    const db = getDb();
+    ensureTable();
+    const rows = db
       .prepare(
         `SELECT id, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id
          FROM cron_tasks
@@ -43,7 +49,7 @@ export class SqliteCronStorage implements CronStorage {
       )
       .all() as CronTaskRow[];
 
-    return rows.map(row => ({
+    return rows.map((row) => ({
       id: row.id,
       cron: row.cron,
       prompt: row.prompt,
@@ -56,13 +62,15 @@ export class SqliteCronStorage implements CronStorage {
   }
 
   async save(tasks: CronTask[]): Promise<void> {
-    const insert = this.db.prepare(`
+    const db = getDb();
+    ensureTable();
+    const insert = db.prepare(`
       INSERT INTO cron_tasks (id, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id)
       VALUES (@id, @cron, @prompt, @createdAt, @lastFiredAt, @recurring, @permanent, @agentId)
     `);
 
-    const saveTasks = this.db.transaction((nextTasks: CronTask[]) => {
-      this.db.prepare('DELETE FROM cron_tasks').run();
+    const saveTasks = db.transaction((nextTasks: CronTask[]) => {
+      db.prepare('DELETE FROM cron_tasks').run();
       for (const task of nextTasks) {
         insert.run({
           id: task.id,
@@ -81,10 +89,12 @@ export class SqliteCronStorage implements CronStorage {
   }
 
   async add(task: Omit<CronTask, 'id' | 'createdAt'>): Promise<string> {
+    const db = getDb();
+    ensureTable();
     const id = crypto.randomUUID();
     const createdAt = Date.now();
 
-    this.db
+    db
       .prepare(
         `INSERT INTO cron_tasks (id, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
@@ -106,8 +116,10 @@ export class SqliteCronStorage implements CronStorage {
   async remove(ids: string[]): Promise<void> {
     if (ids.length === 0) return;
 
-    const removeTask = this.db.prepare('DELETE FROM cron_tasks WHERE id = ?');
-    const removeTasks = this.db.transaction((taskIds: string[]) => {
+    const db = getDb();
+    ensureTable();
+    const removeTask = db.prepare('DELETE FROM cron_tasks WHERE id = ?');
+    const removeTasks = db.transaction((taskIds: string[]) => {
       for (const id of taskIds) {
         removeTask.run(id);
       }
@@ -119,10 +131,12 @@ export class SqliteCronStorage implements CronStorage {
   async markFired(ids: string[], firedAt: number): Promise<void> {
     if (ids.length === 0) return;
 
-    const updateTask = this.db.prepare(
+    const db = getDb();
+    ensureTable();
+    const updateTask = db.prepare(
       'UPDATE cron_tasks SET last_fired_at = ? WHERE id = ?'
     );
-    const updateTasks = this.db.transaction((taskIds: string[]) => {
+    const updateTasks = db.transaction((taskIds: string[]) => {
       for (const id of taskIds) {
         updateTask.run(firedAt, id);
       }
