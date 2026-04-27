@@ -287,7 +287,7 @@ export async function POST(request: NextRequest) {
       sdkSessionId: session.sdk_session_id || undefined,
       model: resolved.model || effectiveModel,
       appendSystemPrompt: finalSystemPrompt,
-      workingDirectory: session.sdk_cwd || session.working_directory || undefined,
+      workingDirectory: session.sdk_cwd || session.working_directory || session.workspace_directory || undefined,
       abortController,
       permissionMode,
       files: fileAttachments,
