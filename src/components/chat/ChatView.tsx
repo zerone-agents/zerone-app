@@ -31,7 +31,8 @@ interface ChatViewProps {
 }
 
 export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, isUserBound = false }: ChatViewProps) {
-  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId } = usePanel();
+  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
+  const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
@@ -110,8 +111,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     if (isElectron) {
       const picked = await openNativePicker({ title: t('folderPicker.title') });
       if (picked) {
-        if (!isUserBound) {
-          // Bind working directory for unbound sessions
+        if (!localIsUserBound) {
           setWorkingDirectory(picked);
           localStorage.setItem("yione:last-working-directory", picked);
           fetch(`/api/chat/sessions/${sessionId}`, {
@@ -119,6 +119,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ working_directory: picked }),
           }).then(() => {
+            setLocalIsUserBound(true);
+            setPanelIsUserBound(true);
             window.dispatchEvent(new Event('refresh-file-tree'));
             window.dispatchEvent(new CustomEvent('session-updated'));
           }).catch(() => { /* silent */ });
@@ -129,11 +131,10 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     } else {
       setFolderPickerOpen(true);
     }
-  }, [isElectron, openNativePicker, t, isUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory]);
+  }, [isElectron, openNativePicker, t, localIsUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory, setPanelIsUserBound]);
 
   const handleFolderPickerSelect = useCallback((picked: string) => {
-    if (!isUserBound) {
-      // Bind working directory for unbound sessions
+    if (!localIsUserBound) {
       setWorkingDirectory(picked);
       localStorage.setItem("yione:last-working-directory", picked);
       fetch(`/api/chat/sessions/${sessionId}`, {
@@ -141,6 +142,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ working_directory: picked }),
       }).then(() => {
+        setLocalIsUserBound(true);
+        setPanelIsUserBound(true);
         window.dispatchEvent(new Event('refresh-file-tree'));
         window.dispatchEvent(new CustomEvent('session-updated'));
       }).catch(() => { /* silent */ });
@@ -148,7 +151,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       persistAndNotifyExtraDirs([...extraDirectories, picked]);
     }
     setFolderPickerOpen(false);
-  }, [isUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory]);
+  }, [localIsUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory, setPanelIsUserBound]);
 
   const handleModeChange = useCallback((newMode: string) => {
     setMode(newMode);
@@ -508,8 +511,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onDraftClear={clearDraft}
         onDraftSave={updateDraft}
         onOpenFolder={handleSelectFolder}
-        folderLocked={isUserBound}
-        attachFileDisabled={isUserBound}
+        folderLocked={localIsUserBound}
         permissionProfile={permissionProfile}
         onPermissionChange={setPermissionProfile}
         extraDirectories={extraDirectories}
