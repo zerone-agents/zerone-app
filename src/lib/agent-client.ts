@@ -311,7 +311,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         // Check credentials before creating agent
         const apiKey = resolved.provider?.api_key;
         if (!apiKey && !resolved.hasCredentials) {
-          throw new Error('No API credentials configured. Please set up a provider in settings.');
+          console.warn('[agent-client] No API key configured — proceeding without authentication. Some endpoints may reject the request.');
         }
 
         // Check if dangerously_skip_permissions is enabled globally or per-session
