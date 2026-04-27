@@ -14,7 +14,8 @@ import type {
 } from '@zerone-agent/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
-import { DEFAULT_SYSTEM_PROMPT, getAgentConfig, buildSubagentRegistry } from '@/constants/systemPrompt';
+import { DEFAULT_SYSTEM_PROMPT, getAgentConfig, buildSubagentRegistry, SUBAGENT_IDS } from '@/constants/systemPrompt';
+import { getAgentSkillNames } from '@/lib/db';
 import { createSQLiteCronStorage } from './cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
@@ -347,6 +348,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           if (agentCfg.allowedTools.length > 0) {
             agentOptions.allowedTools = agentCfg.allowedTools;
           }
+          const dbSkills = agentId ? getAgentSkillNames(agentId) : [];
+          if (dbSkills.length > 0) {
+            agentOptions.allowedSkills = dbSkills;
+          }
         } else {
           agentOptions.systemPrompt = DEFAULT_SYSTEM_PROMPT;
         }
@@ -384,7 +389,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         if (agents) {
           agentOptions.agents = agents as AgentOptions['agents'];
         }
-        const subagents = buildSubagentRegistry({ cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] });
+        const subagents = buildSubagentRegistry(
+          { cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] },
+          Object.fromEntries(SUBAGENT_IDS.map(id => [id, getAgentSkillNames(id)])),
+        );
         if (Object.keys(subagents).length > 0) {
           agentOptions.agents = { ...subagents, ...(agentOptions.agents as Record<string, unknown> ?? {}) } as AgentOptions['agents'];
         }
@@ -782,6 +790,22 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                     }),
                   }));
                   notifyGeneric(title, taskMsg.message || '', telegramOpts).catch(() => { });
+                } else if (sysMsg.subtype === 'skills_updated') {
+                  // Skills list updated after reload — forward to frontend
+                  const skillsMsg = sysMsg as typeof sysMsg & {
+                    skills?: string[];
+                    added?: string[];
+                    removed?: string[];
+                  };
+                  controller.enqueue(formatSSE({
+                    type: 'status',
+                    data: JSON.stringify({
+                      type: 'skills_updated',
+                      skills: skillsMsg.skills,
+                      added: skillsMsg.added,
+                      removed: skillsMsg.removed,
+                    }),
+                  }));
                 }
               }
               break;

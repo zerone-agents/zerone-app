@@ -35,6 +35,10 @@ const en = {
   'agents.finance.desc': 'Financial analysis and budget management',
   'agents.business.title': 'Business Analysis AI',
   'agents.business.desc': 'Market insights and business intelligence',
+  'agents.skills.title': 'Skill Configuration',
+  'agents.skills.subtitle': 'Configure skills for {name}',
+  'agents.skills.empty': 'No skills installed',
+  'agents.skills.startChat': 'Start Chat',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.justNow': 'just now',

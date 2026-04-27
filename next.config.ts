@@ -11,9 +11,6 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
   },
   allowedDevOrigins: ['127.0.0.1'],
-  turbopack: {
-    root: process.cwd(),
-  },
 };
 
 export default nextConfig;

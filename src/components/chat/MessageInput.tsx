@@ -68,6 +68,8 @@ interface MessageInputProps {
   permissionProfile?: 'default' | 'full_access';
   /** Callback when permission profile changes */
   onPermissionChange?: (profile: 'default' | 'full_access') => void;
+  /** Agent ID for skill filtering */
+  agentId?: string;
   /** Extra directories added to the session */
   extraDirectories?: string[];
   /** Callback when extra directories change */
@@ -98,6 +100,7 @@ export function MessageInput({
   onDraftSave,
   permissionProfile,
   onPermissionChange,
+  agentId,
   extraDirectories,
   onExtraDirectoriesChange,
 }: MessageInputProps) {
@@ -185,6 +188,7 @@ export function MessageInput({
     sessionId,
     workingDirectory,
     sdkInitMeta,
+    agentId,
     textareaRef,
     inputValue,
     setInputValue,

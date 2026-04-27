@@ -65,6 +65,8 @@ export interface StartStreamParams {
   thinking?: { type: string; budgetTokens?: number };
   /** Called when init status event provides metadata (tools, slash_commands, skills) */
   onInitMeta?: (meta: { tools?: unknown; slash_commands?: unknown; skills?: unknown }) => void;
+  /** Called when skills list is updated after reload */
+  onSkillsUpdated?: (data: { skills?: string[]; added?: string[]; removed?: string[] }) => void;
   /** Display-only content for user message (e.g. /skillName instead of expanded prompt) */
   displayOverride?: string;
 }
@@ -586,6 +588,10 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       onInitMeta: (meta) => {
         markActive();
         params.onInitMeta?.(meta);
+      },
+      onSkillsUpdated: (data) => {
+        markActive();
+        params.onSkillsUpdated?.(data);
       },
     });
 
