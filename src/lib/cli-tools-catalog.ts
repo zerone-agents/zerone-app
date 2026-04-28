@@ -32,7 +32,6 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     homepage: 'https://ffmpeg.org',
     repoUrl: 'https://github.com/FFmpeg/FFmpeg',
     officialDocsUrl: 'https://ffmpeg.org/documentation.html',
-    supportsAutoDescribe: true,
   },
   {
     id: 'jq',
@@ -64,7 +63,6 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     homepage: 'https://jqlang.github.io/jq/',
     repoUrl: 'https://github.com/jqlang/jq',
     officialDocsUrl: 'https://jqlang.github.io/jq/manual/',
-    supportsAutoDescribe: true,
   },
   {
     id: 'ripgrep',
@@ -96,7 +94,6 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     ],
     homepage: 'https://github.com/BurntSushi/ripgrep',
     repoUrl: 'https://github.com/BurntSushi/ripgrep',
-    supportsAutoDescribe: true,
   },
   {
     id: 'yt-dlp',
@@ -129,7 +126,6 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     homepage: 'https://github.com/yt-dlp/yt-dlp',
     repoUrl: 'https://github.com/yt-dlp/yt-dlp',
     officialDocsUrl: 'https://github.com/yt-dlp/yt-dlp#readme',
-    supportsAutoDescribe: true,
   },
   {
     id: 'pandoc',
@@ -161,7 +157,6 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     homepage: 'https://pandoc.org',
     repoUrl: 'https://github.com/jgm/pandoc',
     officialDocsUrl: 'https://pandoc.org/MANUAL.html',
-    supportsAutoDescribe: true,
   },
   {
     id: 'imagemagick',
@@ -193,68 +188,134 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     homepage: 'https://imagemagick.org',
     repoUrl: 'https://github.com/ImageMagick/ImageMagick',
     officialDocsUrl: 'https://imagemagick.org/script/command-line-processing.php',
-    supportsAutoDescribe: true,
   },
   {
-    id: 'gws',
-    name: 'Google Workspace CLI',
-    binNames: ['gws'],
-    summaryZh: 'Google Workspace 命令行工具，支持 Drive/Gmail/Calendar/Sheets 等 API 操作',
-    summaryEn: 'CLI for Google Workspace APIs — Drive, Gmail, Calendar, Sheets and more',
+    id: 'git',
+    name: 'Git',
+    binNames: ['git'],
+    summaryZh: '分布式版本控制系统，代码协作的基础工具',
+    summaryEn: 'Distributed version control system — the foundation of code collaboration',
     categories: ['productivity'],
-    installMethods: [
-      { method: 'npm', command: 'npm install -g @googleworkspace/cli', platforms: ['darwin', 'linux', 'win32'] },
-    ],
-    setupType: 'needs_auth',
+    installMethods: [],
+    setupType: 'simple',
     detailIntro: {
-      zh: 'gws 是 Google Workspace 的官方命令行工具，通过 Google Discovery Service 动态生成命令，自动覆盖所有 Workspace API。输出为结构化 JSON，天然适合 AI 代理和脚本集成。首次使用需通过 OAuth 完成身份认证。',
-      en: 'gws is the official CLI for Google Workspace. It dynamically generates commands from Google Discovery Service, automatically covering all Workspace APIs. Output is structured JSON, making it ideal for AI agents and scripting. First-time use requires OAuth authentication.',
+      zh: 'Git 是全球最广泛使用的分布式版本控制系统，用于跟踪代码变更、协作开发和分支管理。几乎所有软件开发项目都依赖 Git 进行版本管理。',
+      en: 'Git is the world\'s most widely used distributed version control system for tracking code changes, collaborative development, and branch management. Nearly all software projects rely on Git for version control.',
     },
     useCases: {
-      zh: ['管理 Google Drive 文件（上传、下载、搜索）', '读取和发送 Gmail 邮件', '操作 Google Sheets 数据', '管理 Google Calendar 日程', '在 CI/脚本中自动化 Google Workspace 操作'],
-      en: ['Manage Google Drive files (upload, download, search)', 'Read and send Gmail messages', 'Operate on Google Sheets data', 'Manage Google Calendar events', 'Automate Google Workspace operations in CI/scripts'],
+      zh: ['代码版本管理', '分支创建和合并', '查看提交历史和差异', '远程仓库同步（push/pull）', '解决合并冲突'],
+      en: ['Code version management', 'Branch creation and merging', 'View commit history and diffs', 'Remote repo sync (push/pull)', 'Resolve merge conflicts'],
     },
     guideSteps: {
-      zh: ['安装 gws：npm install -g @googleworkspace/cli', '运行 gws auth setup 配置 Google Cloud 项目并登录', '运行 gws auth login 完成 OAuth 认证', '使用 gws drive files list 等命令操作 Workspace 资源'],
-      en: ['Install gws: npm install -g @googleworkspace/cli', 'Run gws auth setup to configure Google Cloud project and log in', 'Run gws auth login to complete OAuth authentication', 'Use commands like gws drive files list to operate on Workspace resources'],
+      zh: ['系统通常已预装 Git', '运行 git --version 验证', '在对话中描述版本控制需求，Claude 会生成对应命令'],
+      en: ['Usually pre-installed on system', 'Verify with git --version', 'Describe your version control needs in chat — Claude will generate the command'],
     },
     examplePrompts: [
-      { label: 'List Drive files', promptZh: '用 gws 列出我 Google Drive 根目录下的文件', promptEn: 'Use gws to list files in my Google Drive root directory' },
-      { label: 'Send email', promptZh: '用 gws 发送一封测试邮件', promptEn: 'Use gws to send a test email via Gmail' },
-      { label: 'Read spreadsheet', promptZh: '用 gws 读取 Google Sheets 表格中的数据', promptEn: 'Use gws to read data from a Google Sheets spreadsheet' },
+      { label: 'View history', promptZh: '用 git 查看最近 10 条提交记录', promptEn: 'Use git to view the last 10 commits' },
+      { label: 'Create branch', promptZh: '用 git 创建一个新分支并切换过去', promptEn: 'Use git to create and switch to a new branch' },
     ],
-    homepage: 'https://github.com/googleworkspace/cli',
-    repoUrl: 'https://github.com/googleworkspace/cli',
-    officialDocsUrl: 'https://github.com/googleworkspace/cli#readme',
-    supportsAutoDescribe: true,
+    homepage: 'https://git-scm.com',
+    repoUrl: 'https://github.com/git/git',
+    officialDocsUrl: 'https://git-scm.com/doc',
+  },
+  {
+    id: 'python3',
+    name: 'Python 3',
+    binNames: ['python3'],
+    summaryZh: '通用编程语言，广泛用于数据处理、自动化和 AI',
+    summaryEn: 'General-purpose programming language — data processing, automation, AI',
+    categories: ['data', 'productivity'],
+    installMethods: [
+      { method: 'brew', command: 'brew install python3', platforms: ['darwin', 'linux'] },
+    ],
+    setupType: 'simple',
+    detailIntro: {
+      zh: 'Python 是一种解释型高级编程语言，以简洁的语法和丰富的标准库著称。广泛应用于数据处理、自动化脚本、Web 开发和人工智能。Claude 可以帮你编写和运行 Python 脚本。',
+      en: 'Python is an interpreted high-level programming language known for its clean syntax and rich standard library. Widely used for data processing, automation scripts, web development, and AI. Claude can help write and run Python scripts.',
+    },
+    useCases: {
+      zh: ['编写数据处理脚本', '批量文件操作和重命名', '调用 API 和处理 JSON', '数学计算和数据转换', '快速原型和验证想法'],
+      en: ['Write data processing scripts', 'Batch file operations and renaming', 'Call APIs and process JSON', 'Math calculations and data transforms', 'Quick prototyping and idea validation'],
+    },
+    guideSteps: {
+      zh: ['macOS 通常已预装 python3', '运行 python3 --version 验证', '在对话中描述需求，Claude 会生成 Python 脚本'],
+      en: ['Usually pre-installed on macOS', 'Verify with python3 --version', 'Describe your needs in chat — Claude will generate Python scripts'],
+    },
+    examplePrompts: [
+      { label: 'Parse CSV', promptZh: '用 Python 读取 CSV 文件并统计每列的平均值', promptEn: 'Use Python to read a CSV file and calculate column averages' },
+      { label: 'Batch rename', promptZh: '用 Python 批量重命名文件夹中的图片', promptEn: 'Use Python to batch rename images in a folder' },
+    ],
+    homepage: 'https://www.python.org',
+    repoUrl: 'https://github.com/python/cpython',
+    officialDocsUrl: 'https://docs.python.org/3/',
+  },
+  {
+    id: 'node',
+    name: 'Node.js',
+    binNames: ['node'],
+    summaryZh: 'JavaScript 运行时，适合构建工具和脚本自动化',
+    summaryEn: 'JavaScript runtime — great for build tools and script automation',
+    categories: ['productivity'],
+    installMethods: [
+      { method: 'brew', command: 'brew install node', platforms: ['darwin', 'linux'] },
+    ],
+    setupType: 'simple',
+    detailIntro: {
+      zh: 'Node.js 是一个基于 Chrome V8 引擎的 JavaScript 运行时，用于构建高性能网络应用和工具链。npm 生态系统拥有超过 200 万个包，是前端和全栈开发的核心工具。',
+      en: 'Node.js is a JavaScript runtime built on Chrome\'s V8 engine for building high-performance network apps and toolchains. The npm ecosystem has over 2 million packages — a core tool for frontend and full-stack development.',
+    },
+    useCases: {
+      zh: ['运行 JavaScript 脚本', '使用 npm/yarn 管理项目依赖', '运行构建工具和开发服务器', '编写命令行工具'],
+      en: ['Run JavaScript scripts', 'Manage project dependencies with npm/yarn', 'Run build tools and dev servers', 'Write command-line utilities'],
+    },
+    guideSteps: {
+      zh: ['安装 Node.js（推荐使用 Homebrew）', '运行 node --version 验证安装', '在对话中描述需求，Claude 会生成对应的 JS 脚本或命令'],
+      en: ['Install Node.js (Homebrew recommended)', 'Verify with node --version', 'Describe your needs in chat — Claude will generate JS scripts or commands'],
+    },
+    examplePrompts: [
+      { label: 'Run script', promptZh: '用 Node.js 运行一段 JSON 数据处理脚本', promptEn: 'Use Node.js to run a JSON data processing script' },
+      { label: 'NPM install', promptZh: '帮我初始化一个新项目并安装所需依赖', promptEn: 'Help me initialize a new project and install dependencies' },
+    ],
+    homepage: 'https://nodejs.org',
+    repoUrl: 'https://github.com/nodejs/node',
+    officialDocsUrl: 'https://nodejs.org/docs/latest/api/',
+  },
+  {
+    id: 'gh',
+    name: 'GitHub CLI',
+    binNames: ['gh'],
+    summaryZh: 'GitHub 官方命令行工具，管理 PR、Issue 和 Actions',
+    summaryEn: 'Official GitHub CLI — manage PRs, Issues, and Actions',
+    categories: ['productivity'],
+    installMethods: [
+      { method: 'brew', command: 'brew install gh', platforms: ['darwin', 'linux'] },
+    ],
+    setupType: 'simple',
+    detailIntro: {
+      zh: 'GitHub CLI (gh) 是 GitHub 官方命令行工具，可以直接在终端中创建 Pull Request、管理 Issue、查看 Actions 运行状态等，无需打开浏览器。',
+      en: 'GitHub CLI (gh) is the official command-line tool for GitHub. Create PRs, manage Issues, check Actions status, and more — all from the terminal without opening a browser.',
+    },
+    useCases: {
+      zh: ['创建和管理 Pull Request', '查看和评论 Issue', '触发和监控 GitHub Actions', '查看仓库统计信息'],
+      en: ['Create and manage Pull Requests', 'View and comment on Issues', 'Trigger and monitor GitHub Actions', 'View repository statistics'],
+    },
+    guideSteps: {
+      zh: ['安装 GitHub CLI', '运行 gh auth login 登录 GitHub', '运行 gh repo view 等命令操作仓库'],
+      en: ['Install GitHub CLI', 'Log in with gh auth login', 'Use commands like gh repo view to manage repos'],
+    },
+    examplePrompts: [
+      { label: 'Create PR', promptZh: '用 gh 为当前分支创建一个 Pull Request', promptEn: 'Use gh to create a Pull Request for the current branch' },
+      { label: 'View actions', promptZh: '用 gh 查看最近的 GitHub Actions 运行状态', promptEn: 'Use gh to check recent GitHub Actions run status' },
+    ],
+    homepage: 'https://cli.github.com',
+    repoUrl: 'https://github.com/cli/cli',
+    officialDocsUrl: 'https://docs.github.com/en/github-cli',
   },
 ];
 
-/**
- * Well-known CLI binaries to detect beyond the curated catalog.
- * These are probed at detection time to surface tools already on the system
- * that don't have a full catalog entry but are useful for AI workflows.
- * Each entry: [id, displayName, binName]
- */
 export const EXTRA_WELL_KNOWN_BINS: Array<[string, string, string]> = [
-  ['wget', 'wget', 'wget'],
-  ['curl', 'curl', 'curl'],
   ['git', 'Git', 'git'],
   ['python3', 'Python 3', 'python3'],
   ['node', 'Node.js', 'node'],
-  ['go', 'Go', 'go'],
-  ['rustc', 'Rust', 'rustc'],
-  ['docker', 'Docker', 'docker'],
-  ['kubectl', 'kubectl', 'kubectl'],
-  ['terraform', 'Terraform', 'terraform'],
   ['gh', 'GitHub CLI', 'gh'],
-  ['aws', 'AWS CLI', 'aws'],
-  ['gcloud', 'Google Cloud CLI', 'gcloud'],
-  ['sox', 'SoX', 'sox'],
-  ['sqlite3', 'SQLite', 'sqlite3'],
-  ['htop', 'htop', 'htop'],
-  ['tmux', 'tmux', 'tmux'],
-  ['bat', 'bat', 'bat'],
-  ['fd', 'fd', 'fd'],
-  ['fzf', 'fzf', 'fzf'],
 ];

@@ -856,7 +856,6 @@ export interface CliToolDefinition {
   homepage?: string;
   repoUrl?: string;
   officialDocsUrl?: string;
-  supportsAutoDescribe: boolean;
 }
 
 export interface CliToolRuntimeInfo {
@@ -864,7 +863,6 @@ export interface CliToolRuntimeInfo {
   status: CliToolStatus;
   version: string | null;
   binPath: string | null;
-  autoDescription?: { zh: string; en: string } | null;
 }
 
 // ==========================================
