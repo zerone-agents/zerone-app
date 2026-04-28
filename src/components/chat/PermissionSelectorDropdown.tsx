@@ -91,13 +91,13 @@ export function PermissionSelectorDropdown({
       value: 'default' as const,
       label: t('permission.default' as TranslationKey),
       icon: Lock,
-      description: '标准权限模式',
+      description: t('permission.defaultDesc' as TranslationKey),
     },
     {
       value: 'full_access' as const,
       label: t('permission.fullAccess' as TranslationKey),
       icon: LockOpen,
-      description: '自动批准所有操作',
+      description: t('permission.fullAccessDesc' as TranslationKey),
     },
   ];
 

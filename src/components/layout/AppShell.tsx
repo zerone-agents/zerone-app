@@ -51,6 +51,7 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
   const [fileTreeOpen, setFileTreeOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [maxPreviewWidth, setMaxPreviewWidth] = useState(800);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null | undefined>(undefined);
 
   // Render-time state adjustment: reset agent filter when route changes
@@ -246,8 +247,10 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
       setPreviewViewMode,
       isUserBound,
       setIsUserBound,
+      maxPreviewWidth,
+      setMaxPreviewWidth,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode, isUserBound]
+    [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode, isUserBound, maxPreviewWidth]
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -322,7 +325,7 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
                 />
               </ErrorBoundary>
             </div>
-            <div className="flex min-w-[520px] flex-1 flex-col overflow-hidden">
+            <div className="flex min-w-[480px] flex-1 flex-col overflow-hidden">
               <div className="flex flex-1 min-h-0 overflow-hidden">
                 <main className="relative flex-1 overflow-hidden">
                   {isSplitActive ? (

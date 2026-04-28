@@ -176,7 +176,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
     <aside
       className={cn(
         "flex shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
-        collapsed ? "w-[68px]" : "w-[200px]",
+        collapsed ? "w-[68px]" : "w-[160px]",
       )}
     >
       {/* Logo */}
@@ -371,7 +371,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
                   onMouseEnter={() => hoverShowAgentList && onHoverChatList?.(agent.id)}
                   onMouseLeave={() => hoverShowAgentList && onLeaveChatList?.()}
                 >
-                  <div className="flex items-center flex-1 min-w-0 gap-3">
+                  <div className="flex items-center flex-1 min-w-0 gap-2">
                     <div className={NAV_ICON_WRAP}>
                       <span className="shrink-0" style={{ color: isSelected ? 'inherit' : agent.iconColor }}>
                         <AgentIconComp c="currentColor" />

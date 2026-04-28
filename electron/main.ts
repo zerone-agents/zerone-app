@@ -588,8 +588,8 @@ function createWindow(url?: string) {
   const windowOptions: Electron.BrowserWindowConstructorOptions = {
     width: 1280,
     height: 860,
-    minWidth: 800,
-    minHeight: 600,
+    minWidth: 1100,
+    minHeight: 720,
     backgroundColor: getThemeMode() === 'dark' ? '#1a1a1a' : '#ffffff',
     icon: getIconPath(),
     webPreferences: {

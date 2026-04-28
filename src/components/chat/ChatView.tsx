@@ -35,7 +35,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId, isUserBound = false }: ChatViewProps) {
-  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile } = usePanel();
+  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
   const { t } = useTranslation();
@@ -57,14 +57,23 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     return () => observer.disconnect();
   }, []);
 
-  const CONVERSATION_MIN_WIDTH = 520;
-  const FILE_TREE_MIN_WIDTH = 220;
-  const PREVIEW_MIN_WIDTH = 320;
-  const HANDLE_WIDTH = 5;
-  const [fileTreeActualWidth, setFileTreeActualWidth] = useState(FILE_TREE_MIN_WIDTH);
+  const CONVERSATION_MIN_WIDTH = 480;
+  const FILE_TREE_WIDTH = 240;
   const maxPreviewWidth = contentAreaWidth > 0
-    ? Math.max(PREVIEW_MIN_WIDTH, contentAreaWidth - CONVERSATION_MIN_WIDTH - (fileTreeOpen ? fileTreeActualWidth + HANDLE_WIDTH : 0) - HANDLE_WIDTH)
+    ? contentAreaWidth - CONVERSATION_MIN_WIDTH - (fileTreeOpen ? FILE_TREE_WIDTH : 0)
     : 800;
+
+  useEffect(() => {
+    setMaxPreviewWidth(maxPreviewWidth);
+  }, [maxPreviewWidth, setMaxPreviewWidth]);
+
+  useEffect(() => {
+    if (maxPreviewWidth < 320 && previewOpen) {
+      setPreviewOpen(false);
+      setPreviewFile(null);
+    }
+  }, [maxPreviewWidth, previewOpen, setPreviewOpen, setPreviewFile]);
+
   const prefill = searchParams.get('prefill') || undefined;
   const autoSendContent = searchParams.get('content') || undefined;
   const autoSendFiles = searchParams.get('files') || undefined;
@@ -520,7 +529,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     <div className="flex h-full min-h-0 flex-col">
       <ChatToolbar />
       <div className="flex flex-1 min-h-0 overflow-hidden" ref={contentAreaRef}>
-        <div className="flex flex-1 flex-col min-w-[520px]">
+        <div className="flex flex-1 flex-col min-w-[480px]">
           <MessageList
             messages={messages}
             streamingBlocks={streamingBlocks}
@@ -584,7 +593,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
           />
         </div>
         <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
-        <ChatFilePanel open={fileTreeOpen} onWidthChange={setFileTreeActualWidth} />
+        <ChatFilePanel open={fileTreeOpen} />
       </div>
     </div>
   );

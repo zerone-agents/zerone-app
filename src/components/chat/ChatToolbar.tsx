@@ -16,6 +16,7 @@ import {
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { showToast } from '@/hooks/useToast';
+import { cn } from '@/lib/utils';
 
 export function ChatToolbar() {
   const {
@@ -27,6 +28,7 @@ export function ChatToolbar() {
     setFileTreeOpen,
     chatListOpen,
     setChatListOpen,
+    previewOpen,
   } = usePanel();
   const { t } = useTranslation();
 
@@ -80,7 +82,10 @@ export function ChatToolbar() {
 
   return (
     <div
-      className="flex h-11 shrink-0 items-center gap-2 bg-background px-3 border-b border-border/40"
+      className={cn(
+        "flex h-11 shrink-0 items-center gap-2 bg-background px-3 border-b",
+        (fileTreeOpen || previewOpen) ? "border-border/40" : "border-transparent"
+      )}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
       <div

@@ -44,6 +44,8 @@ export interface PanelContextValue {
   setPreviewViewMode: (mode: PreviewViewMode) => void;
   isUserBound: boolean;
   setIsUserBound: (bound: boolean) => void;
+  maxPreviewWidth: number;
+  setMaxPreviewWidth: (width: number) => void;
 }
 
 export const PanelContext = createContext<PanelContextValue | null>(null);

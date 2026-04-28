@@ -10,7 +10,7 @@ const en = {
   'nav.bridge': 'Channels',
   'nav.cliTools': 'CLI Tools',
   'nav.tools': 'Tools',
-  'nav.cron': 'Scheduled Tasks',
+  'nav.cron': 'Crons',
   'nav.collapseSidebar': 'Collapse',
   'nav.expandSidebar': 'Expand',
 
@@ -19,7 +19,7 @@ const en = {
   'agents.subtitle': 'Choose your intelligent business expert and start a conversation',
   'agents.online': 'Online',
   'agents.comingSoon': 'Coming Soon',
-  'chat.yiAssistant': 'Yi-One Assistant',
+  'chat.yiAssistant': 'Yi-One',
   'agents.assistant.desc': 'General-purpose assistant for everyday tasks',
   'agents.general.title': 'General Agent',
   'agents.general.desc': 'General-purpose assistant with full tool access',
@@ -230,13 +230,16 @@ const en = {
   'preview.unsupported': 'This file type cannot be previewed',
   'preview.openInDefault': 'Open in default app',
   'preview.openFolder': 'Open containing folder',
+  'preview.insufficientSpace': 'Insufficient space to preview file. Would you like to open the containing folder?',
+  'preview.insufficientSpaceTitle': 'Cannot Open Preview',
+  'preview.openFolderBtn': 'Open Folder',
 
   // ── Doc preview ─────────────────────────────────────────────
   'docPreview.htmlPreview': 'HTML Preview',
 
   // ── Extensions page ─────────────────────────────────────────
   'extensions.skills': 'Skills',
-  'extensions.mcpServers': 'MCP Servers',
+  'extensions.mcpServers': 'MCP',
 
   // ── Skills ──────────────────────────────────────────────────
   'skills.loadingSkills': 'Loading skills...',
@@ -265,10 +268,10 @@ const en = {
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': 'Add Server',
-  'mcp.loadingServers': 'Loading MCP servers...',
-  'mcp.serverConfig': 'MCP Server Configuration',
-  'mcp.noServers': 'No MCP servers configured',
-  'mcp.noServersDesc': "Add an MCP server to extend Claude's capabilities",
+  'mcp.loadingServers': 'Loading MCP...',
+  'mcp.serverConfig': 'MCP Configuration',
+  'mcp.noServers': 'No MCP configured',
+  'mcp.noServersDesc': "Add MCP to extend Claude's capabilities",
   'mcp.arguments': 'Arguments:',
   'mcp.environment': 'Environment:',
   'mcp.listTab': 'List',
@@ -308,6 +311,7 @@ const en = {
 
   // ── Common ──────────────────────────────────────────────────
   'common.cancel': 'Cancel',
+  'common.confirm': 'Confirm',
   'common.save': 'Save',
   'common.delete': 'Delete',
   'common.deleteConfirmTitle': 'Delete Conversation',
@@ -580,7 +584,9 @@ const en = {
 
   // ── Permission ────────────────────────────────────────────
   'permission.default': 'Default',
+  'permission.defaultDesc': 'Standard permission mode',
   'permission.fullAccess': 'Full Access',
+  'permission.fullAccessDesc': 'Auto-approve all actions',
   'permission.fullAccessWarning': 'Full Access mode will automatically approve all permission requests without confirmation. This includes file writes, shell commands, and network requests. Only enable this if you fully trust the current task.',
   'permission.sessionPermission': 'Permission Settings',
   'permission.pathOutsideWorkspace': 'Path outside workspace',

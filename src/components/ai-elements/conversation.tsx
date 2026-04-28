@@ -11,13 +11,16 @@ import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
 
 export const Conversation = ({ className, ...props }: ConversationProps) => (
-  <StickToBottom
-    className={cn("relative flex-1 overflow-y-hidden", className)}
-    initial="smooth"
-    resize="instant"
-    role="log"
-    {...props}
-  />
+  <div className={cn("relative flex-1 overflow-y-hidden", className)}>
+    <StickToBottom
+      className="h-full"
+      initial="smooth"
+      resize="instant"
+      role="log"
+      {...props}
+    />
+    <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-b from-background to-transparent pointer-events-none z-10" />
+  </div>
 );
 
 export type ConversationContentProps = ComponentProps<

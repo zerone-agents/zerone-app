@@ -51,7 +51,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [width, setWidth] = useState(PREVIEW_DEFAULT_WIDTH);
+  const [width, setWidth] = useState(() => Math.min(PREVIEW_DEFAULT_WIDTH, maxWidth ?? PREVIEW_MAX_WIDTH));
   const [resizing, setResizing] = useState(false);
 
   const [expanded, setExpanded] = useState(false);
@@ -71,7 +71,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     return () => clearTimeout(timer);
   }, [open]);
 
-  const effectiveMax = maxWidth ?? PREVIEW_MAX_WIDTH;
+  const effectiveMax = Math.max(PREVIEW_MIN_WIDTH, maxWidth ?? PREVIEW_MAX_WIDTH);
 
   useEffect(() => {
     setWidth((w) => Math.min(w, effectiveMax));
