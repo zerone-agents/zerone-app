@@ -24,7 +24,6 @@ import { resolveForClaudeCode } from './provider-resolver';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
 import { resolveWorkingDirectory } from './working-directory';
-import os from 'os';
 import fs from 'fs';
 import path from 'path';
 
@@ -184,76 +183,6 @@ function buildPromptWithHistory(
   lines.push('');
   lines.push(prompt);
   return lines.join('\n');
-}
-
-/**
- * Lightweight text generation via the Agent SDK subprocess.
- * Uses the same provider/env resolution as streamChat but without sessions,
- * MCP, permissions, or conversation history. Suitable for simple tasks like
- * generating tool descriptions.
- */
-export async function generateTextViaSdk(params: {
-  providerId?: string;
-  model?: string;
-  system: string;
-  prompt: string;
-  abortSignal?: AbortSignal;
-}): Promise<string> {
-  const resolved = resolveForClaudeCode(undefined, {
-    providerId: params.providerId,
-  });
-
-  const abortController = new AbortController();
-  if (params.abortSignal) {
-    params.abortSignal.addEventListener('abort', () => abortController.abort());
-  }
-
-  // Auto-timeout after 60s to prevent indefinite hangs
-  const timeoutId = setTimeout(() => abortController.abort(), 60_000);
-
-  const agentOptions: AgentOptions = {
-    cwd: os.homedir(),
-    abortController,
-    permissionMode: 'bypassPermissions',
-    settingSources: resolved.settingSources as AgentOptions['settingSources'],
-    systemPrompt: params.system,
-    maxTurns: 1,
-    apiKey: resolved.provider?.api_key ?? undefined,
-    baseURL: resolved.provider?.base_url ?? undefined,
-    apiType: resolved.apiType,
-  };
-
-  if (params.model) {
-    agentOptions.model = params.model;
-  }
-
-  const agent = createAgent(agentOptions);
-
-  // Iterate through all messages; the last one with type 'result' has the answer
-  let resultText = '';
-  try {
-    const conversation = agent.query(params.prompt);
-    for await (const msg of conversation) {
-      if (msg.type === 'result' && msg.subtype === 'success') {
-        resultText = (msg as SDKResultMessage).result || '';
-      }
-    }
-  } catch (err) {
-    clearTimeout(timeoutId);
-    if (abortController.signal.aborted && !(params.abortSignal?.aborted)) {
-      throw new Error('SDK query timed out after 60s');
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeoutId);
-    agent.close().catch(() => { });
-  }
-
-  if (!resultText) {
-    throw new Error('SDK query returned no result');
-  }
-
-  return resultText;
 }
 
 export function streamChat(options: AgentStreamOptions): ReadableStream<string> {

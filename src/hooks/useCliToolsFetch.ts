@@ -48,13 +48,11 @@ export function useCliToolsFetch(opts: {
       const runtimeInfos = installedData.tools || [];
       const extraDetected = installedData.extra || [];
 
-      // Build lookup for catalog summaries
       const catalogMap = new Map<string, { name: string; summaryZh: string; summaryEn: string }>();
       for (const ct of catalogTools) {
         catalogMap.set(ct.id, { name: ct.name, summaryZh: ct.summaryZh, summaryEn: ct.summaryEn });
       }
 
-      // Extra well-known names lookup
       const extraNames: Record<string, string> = {};
       try {
         const { EXTRA_WELL_KNOWN_BINS } = await import('@/lib/cli-tools-catalog');
@@ -63,26 +61,15 @@ export function useCliToolsFetch(opts: {
         }
       } catch { /* ignore */ }
 
-      // Load cached AI descriptions
-      let autoDesc: Record<string, { zh: string; en: string }> = {};
-      try {
-        const cached = localStorage.getItem('cli-tools-auto-desc');
-        if (cached) autoDesc = JSON.parse(cached);
-      } catch { /* ignore */ }
-
       const docLocale = document.documentElement.lang === 'zh' ? 'zh' : 'en';
       const items: CliToolItem[] = [];
 
-      // Installed catalog tools
       for (const ri of runtimeInfos) {
         if (ri.status !== 'installed') continue;
         const cat = catalogMap.get(ri.id);
-        const ad = autoDesc[ri.id];
-        const summary = ad
-          ? (docLocale === 'zh' ? ad.zh : ad.en)
-          : cat
-            ? (docLocale === 'zh' ? cat.summaryZh : cat.summaryEn)
-            : '';
+        const summary = cat
+          ? (docLocale === 'zh' ? cat.summaryZh : cat.summaryEn)
+          : '';
         items.push({
           id: ri.id,
           name: cat?.name || ri.id,
@@ -91,10 +78,11 @@ export function useCliToolsFetch(opts: {
         });
       }
 
-      // Extra detected tools
       for (const ri of extraDetected) {
-        const ad = autoDesc[ri.id];
-        const summary = ad ? (docLocale === 'zh' ? ad.zh : ad.en) : '';
+        const cat = catalogMap.get(ri.id);
+        const summary = cat
+          ? (docLocale === 'zh' ? cat.summaryZh : cat.summaryEn)
+          : '';
         items.push({
           id: ri.id,
           name: extraNames[ri.id] || ri.id,
@@ -125,7 +113,6 @@ export function useCliToolsFetch(opts: {
     setPopoverMode('cli');
     setCliFilter('');
     setSelectedIndex(0);
-    // Focus search input on next render (before fetch completes)
     setTimeout(() => cliSearchRef.current?.focus(), 0);
     fetchCliTools();
   }, [popoverMode, closePopover, fetchCliTools, setPopoverMode, setSelectedIndex, cliSearchRef]);

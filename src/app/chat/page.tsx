@@ -249,7 +249,7 @@ export default function NewChatPage() {
     const body: { permissionRequestId: string; decision: { behavior: 'allow'; updatedInput?: Record<string, unknown>; updatedPermissions?: unknown[] } | { behavior: 'deny'; message?: string } } = {
       permissionRequestId: pendingPermission.permissionRequestId,
       decision: decision === 'deny'
-        ? { behavior: 'deny', message: denyMessage || 'User denied permission' }
+        ? { behavior: 'deny', message: denyMessage }
         : {
           behavior: 'allow',
           ...(updatedInput ? { updatedInput } : {}),

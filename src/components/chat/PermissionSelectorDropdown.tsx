@@ -24,11 +24,29 @@ import {
 } from '@/components/ui/alert-dialog';
 
 interface PermissionSelectorDropdownProps {
+  sessionId?: string;
   permissionProfile: 'default' | 'full_access';
   onPermissionChange: (profile: 'default' | 'full_access') => void;
 }
 
+async function persistProfile(sessionId: string | undefined, profile: 'default' | 'full_access') {
+  if (!sessionId) return;
+  try {
+    const res = await fetch(`/api/chat/sessions/${sessionId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ permission_profile: profile }),
+    });
+    if (!res.ok) {
+      console.warn(`[PermissionSelectorDropdown] PATCH failed: ${res.status}`);
+    }
+  } catch (err) {
+    console.warn('[PermissionSelectorDropdown] PATCH error:', err);
+  }
+}
+
 export function PermissionSelectorDropdown({
+  sessionId,
   permissionProfile,
   onPermissionChange,
 }: PermissionSelectorDropdownProps) {
@@ -57,14 +75,16 @@ export function PermissionSelectorDropdown({
       setMenuOpen(false);
       return;
     }
+    persistProfile(sessionId, profile);
     onPermissionChange(profile);
     setMenuOpen(false);
-  }, [permissionProfile, onPermissionChange]);
+  }, [sessionId, permissionProfile, onPermissionChange]);
 
   const handleConfirmFullAccess = useCallback(() => {
+    persistProfile(sessionId, 'full_access');
     onPermissionChange('full_access');
     setShowWarning(false);
-  }, [onPermissionChange]);
+  }, [sessionId, onPermissionChange]);
 
   const permissionOptions = [
     {

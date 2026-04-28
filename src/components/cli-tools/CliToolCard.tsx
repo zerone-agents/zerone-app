@@ -11,7 +11,6 @@ interface CliToolCardProps {
   tool: CliToolDefinition;
   runtimeInfo?: CliToolRuntimeInfo;
   variant: 'installed' | 'recommended';
-  autoDescription?: { zh: string; en: string };
   onDetail: () => void;
   onInstall?: (tool: CliToolDefinition, method: string) => void;
   locale: string;
@@ -22,7 +21,6 @@ export function CliToolCard({
   tool,
   runtimeInfo,
   variant,
-  autoDescription,
   onDetail,
   onInstall,
   locale,
@@ -36,9 +34,7 @@ export function CliToolCard({
     m => m.platforms.includes(platform as CliToolPlatform)
   );
 
-  const summary = autoDescription
-    ? (isZh ? autoDescription.zh : autoDescription.en)
-    : (isZh ? tool.summaryZh : tool.summaryEn);
+  const summary = isZh ? tool.summaryZh : tool.summaryEn;
 
   const handleInstallClick = (e: React.MouseEvent) => {
     e.stopPropagation();

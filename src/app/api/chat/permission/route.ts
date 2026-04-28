@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     if (decision.behavior === 'deny') {
       result = {
         behavior: 'deny',
-        message: decision.message || 'User denied permission',
+        message: decision.message,
       };
     } else {
       result = {

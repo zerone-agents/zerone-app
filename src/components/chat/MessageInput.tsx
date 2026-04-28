@@ -508,6 +508,7 @@ export function MessageInput({
                 {/* Permission selector */}
                 {permissionProfile && onPermissionChange && (
                   <PermissionSelectorDropdown
+                    sessionId={sessionId}
                     permissionProfile={permissionProfile}
                     onPermissionChange={onPermissionChange}
                   />

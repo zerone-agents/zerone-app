@@ -2,19 +2,13 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "@/hooks/useTranslation";
-import type { TranslationKey } from "@/i18n";
 import type { CliToolDefinition, CliToolRuntimeInfo } from "@/types";
 import { CliToolCard } from "./CliToolCard";
 import { CliToolDetailDialog } from "./CliToolDetailDialog";
 import { CliToolExtraDetailDialog } from "./CliToolExtraDetailDialog";
 import { CliToolInstallDialog } from "./CliToolInstallDialog";
-import { CliToolBatchDescribeDialog } from "./CliToolBatchDescribeDialog";
-import { SpinnerGap, Sparkle, Warning } from "@/components/ui/icon";
-import { Button } from "@/components/ui/button";
+import { SpinnerGap, Warning } from "@/components/ui/icon";
 import { EXTRA_WELL_KNOWN_BINS } from "@/lib/cli-tools-catalog";
-
-
-type AutoDescCache = Record<string, { zh: string; en: string }>;
 
 export function CliToolsManager() {
   const { t, locale } = useTranslation();
@@ -24,13 +18,11 @@ export function CliToolsManager() {
   const [platform, setPlatform] = useState<string>('');
   const [hasBrew, setHasBrew] = useState(true);
   const [loading, setLoading] = useState(true);
-  const [autoDescriptions, setAutoDescriptions] = useState<AutoDescCache>({});
 
   // Dialog state
   const [detailTool, setDetailTool] = useState<{ tool: CliToolDefinition; canInstall: boolean } | null>(null);
-  const [extraDetailTool, setExtraDetailTool] = useState<{ displayName: string; runtimeInfo: CliToolRuntimeInfo } | null>(null);
+  const [extraDetailTool, setExtraDetailTool] = useState<{ runtimeInfo: CliToolRuntimeInfo } | null>(null);
   const [installTool, setInstallTool] = useState<{ tool: CliToolDefinition; method: string } | null>(null);
-  const [batchDescribeOpen, setBatchDescribeOpen] = useState(false);
 
   const fetchData = useCallback(async () => {
     try {
@@ -54,11 +46,6 @@ export function CliToolsManager() {
 
   useEffect(() => {
     fetchData();
-    // Load cached auto-descriptions from localStorage
-    try {
-      const cached = localStorage.getItem('cli-tools-auto-desc');
-      if (cached) setAutoDescriptions(JSON.parse(cached));
-    } catch { /* ignore */ }
   }, [fetchData]);
 
   const getRuntimeInfo = (toolId: string): CliToolRuntimeInfo | undefined => {
@@ -75,9 +62,6 @@ export function CliToolsManager() {
     return !info || info.status === 'not_installed';
   });
 
-  // Only extra-detected tool IDs for batch describe (catalog tools already have descriptions)
-  const extraToolIds = extraDetected.map(e => e.id);
-
   const handleInstall = (tool: CliToolDefinition, method: string) => {
     setInstallTool({ tool, method });
   };
@@ -85,12 +69,6 @@ export function CliToolsManager() {
   const handleInstallComplete = () => {
     setInstallTool(null);
     fetchData();
-  };
-
-  const handleBatchDescribeComplete = (results: AutoDescCache) => {
-    const merged = { ...autoDescriptions, ...results };
-    setAutoDescriptions(merged);
-    localStorage.setItem('cli-tools-auto-desc', JSON.stringify(merged));
   };
 
   if (loading) {
@@ -111,18 +89,7 @@ export function CliToolsManager() {
       {/* Installed — catalog tools + extra system-detected tools merged */}
       {(installedCatalogTools.length > 0 || extraDetected.length > 0) && (
         <section>
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-medium text-muted-foreground">{t('cliTools.installed')}</h2>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs gap-1.5"
-              onClick={() => setBatchDescribeOpen(true)}
-            >
-              <Sparkle size={14} />
-              {t('cliTools.batchDescribe')}
-            </Button>
-          </div>
+          <h2 className="text-sm font-medium text-muted-foreground mb-3">{t('cliTools.installed')}</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
             {/* Catalog tools that are installed */}
             {installedCatalogTools.map(tool => (
@@ -131,7 +98,6 @@ export function CliToolsManager() {
                 tool={tool}
                 runtimeInfo={getRuntimeInfo(tool.id)!}
                 variant="installed"
-                autoDescription={autoDescriptions[tool.id]}
                 onDetail={() => setDetailTool({ tool, canInstall: false })}
                 locale={locale}
                 platform={platform}
@@ -141,12 +107,11 @@ export function CliToolsManager() {
             {extraDetected.map(info => {
               const entry = EXTRA_WELL_KNOWN_BINS.find(([eid]) => eid === info.id);
               const displayName = entry?.[1] ?? info.id;
-              const desc = autoDescriptions[info.id];
               return (
                 <div
                   key={info.id}
                   className="flex items-center gap-3 rounded-lg border border-border/40 px-3 py-2.5 hover:bg-muted/50 cursor-pointer transition-colors"
-                  onClick={() => setExtraDetailTool({ displayName, runtimeInfo: info })}
+                  onClick={() => setExtraDetailTool({ runtimeInfo: info })}
                 >
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
@@ -157,11 +122,6 @@ export function CliToolsManager() {
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                      {desc
-                        ? (locale === 'zh' ? desc.zh : desc.en)
-                        : t('cliTools.noDescription' as TranslationKey)}
-                    </p>
                   </div>
                 </div>
               );
@@ -224,9 +184,7 @@ export function CliToolsManager() {
         <CliToolExtraDetailDialog
           open={!!extraDetailTool}
           onOpenChange={(open) => !open && setExtraDetailTool(null)}
-          displayName={extraDetailTool.displayName}
           runtimeInfo={extraDetailTool.runtimeInfo}
-          autoDescription={autoDescriptions[extraDetailTool.runtimeInfo.id]}
           locale={locale}
         />
       )}
@@ -241,15 +199,6 @@ export function CliToolsManager() {
           onComplete={handleInstallComplete}
         />
       )}
-
-      {/* Batch AI describe dialog */}
-      <CliToolBatchDescribeDialog
-        open={batchDescribeOpen}
-        onOpenChange={setBatchDescribeOpen}
-        toolIds={extraToolIds}
-        existingDescriptions={autoDescriptions}
-        onComplete={handleBatchDescribeComplete}
-      />
     </div>
   );
 }

@@ -888,7 +888,7 @@ export async function respondToPermission(
   const body = {
     permissionRequestId: perm.permissionRequestId,
     decision: decision === 'deny'
-      ? { behavior: 'deny' as const, message: denyMessage || 'User denied permission' }
+      ? { behavior: 'deny' as const, message: denyMessage }
       : {
         behavior: 'allow' as const,
         ...(decision === 'allow_session' && perm.suggestions

@@ -1,11 +1,6 @@
 import { detectAllCliTools } from './cli-tools-detect';
 import { CLI_TOOLS_CATALOG, EXTRA_WELL_KNOWN_BINS } from './cli-tools-catalog';
 
-/**
- * Build a concise CLI tools context block for chat system prompt injection.
- * Includes both catalog tools and extra well-known binaries detected on the system.
- * Returns null if no tools are installed.
- */
 export async function buildCliToolsContext(): Promise<string | null> {
   try {
     const { catalog, extra } = await detectAllCliTools();
@@ -21,10 +16,12 @@ export async function buildCliToolsContext(): Promise<string | null> {
       .filter(Boolean);
 
     const extraLines = extra.map(t => {
+      const def = CLI_TOOLS_CATALOG.find(c => c.id === t.id);
       const entry = EXTRA_WELL_KNOWN_BINS.find(([eid]) => eid === t.id);
-      const name = entry?.[1] ?? t.id;
+      const name = def?.name ?? entry?.[1] ?? t.id;
       const ver = t.version ? ` (v${t.version})` : '';
-      return `- ${name}${ver}`;
+      const desc = def ? `: ${def.summaryEn}` : '';
+      return `- ${name}${ver}${desc}`;
     });
 
     const allLines = [...catalogLines, ...extraLines];
