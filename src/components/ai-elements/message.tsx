@@ -17,7 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { safeCode } from "@/lib/streamdown-code";
 import { cjk } from "@streamdown/cjk";
-import { math } from "@streamdown/math";
+import { createMathPlugin } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 import {
@@ -322,7 +322,7 @@ export const MessageBranchPage = ({
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 
-const streamdownPlugins = { cjk, code: safeCode, math, mermaid };
+const streamdownPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
 
 export const MessageResponse = memo(
   ({ className, ...props }: MessageResponseProps) => (

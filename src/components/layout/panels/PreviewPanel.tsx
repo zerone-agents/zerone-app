@@ -10,7 +10,7 @@ import { useThemeFamily } from "@/lib/theme/context";
 import { resolveCodeTheme, resolveHljsStyle } from "@/lib/theme/code-themes";
 import { Streamdown } from "streamdown";
 import { cjk } from "@streamdown/cjk";
-import { math } from "@streamdown/math";
+import { createMathPlugin } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import { safeCode } from "@/lib/streamdown-code";
 import { usePanel } from "@/hooks/usePanel";
@@ -18,7 +18,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { ResizeHandle } from "@/components/layout/ResizeHandle";
 import type { FilePreview as FilePreviewType } from "@/types";
 
-const streamdownPlugins = { cjk, code: safeCode, math, mermaid };
+const streamdownPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
 
 type ViewMode = "source" | "rendered";
 
@@ -133,7 +133,7 @@ export function PreviewPanel({ open }: { open: boolean }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: filePath }),
-      }).catch(() => {});
+      }).catch(() => { });
     }
   };
 
@@ -158,71 +158,71 @@ export function PreviewPanel({ open }: { open: boolean }) {
         className="flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-200"
         style={{ width, minWidth: width, opacity: contentOpacity }}
       >
-      {/* Header */}
-      <div className="flex h-10 shrink-0 items-center gap-2 px-3">
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{fileName}</p>
+        {/* Header */}
+        <div className="flex h-10 shrink-0 items-center gap-2 px-3">
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium">{fileName}</p>
+          </div>
+
+          {canRender && (
+            <ViewModeToggle value={previewViewMode} onChange={setPreviewViewMode} />
+          )}
+
+          <Button variant="ghost" size="icon-sm" onClick={handleOpenInDefault}>
+            <ArrowSquareOut size={14} />
+          </Button>
+
+          <Button variant="ghost" size="icon-sm" onClick={handleCopyContent}>
+            {copied ? (
+              <Check size={14} className="text-status-success-foreground" />
+            ) : (
+              <Copy size={14} />
+            )}
+            <span className="sr-only">Copy content</span>
+          </Button>
+
+          <Button variant="ghost" size="icon-sm" onClick={handleClose}>
+            <X size={14} />
+            <span className="sr-only">Close preview</span>
+          </Button>
         </div>
 
-        {canRender && (
-          <ViewModeToggle value={previewViewMode} onChange={setPreviewViewMode} />
-        )}
-
-        <Button variant="ghost" size="icon-sm" onClick={handleOpenInDefault}>
-          <ArrowSquareOut size={14} />
-        </Button>
-
-        <Button variant="ghost" size="icon-sm" onClick={handleCopyContent}>
-          {copied ? (
-            <Check size={14} className="text-status-success-foreground" />
-          ) : (
-            <Copy size={14} />
+        {/* Breadcrumb + language */}
+        <div className="flex shrink-0 items-center gap-2 px-3 pb-2">
+          <p className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground/60">
+            {breadcrumb}
+          </p>
+          {preview && (
+            <span className="shrink-0 text-[10px] text-muted-foreground/50">
+              {preview.language}
+            </span>
           )}
-          <span className="sr-only">Copy content</span>
-        </Button>
+        </div>
 
-        <Button variant="ghost" size="icon-sm" onClick={handleClose}>
-          <X size={14} />
-          <span className="sr-only">Close preview</span>
-        </Button>
-      </div>
-
-      {/* Breadcrumb + language */}
-      <div className="flex shrink-0 items-center gap-2 px-3 pb-2">
-        <p className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground/60">
-          {breadcrumb}
-        </p>
-        {preview && (
-          <span className="shrink-0 text-[10px] text-muted-foreground/50">
-            {preview.language}
-          </span>
-        )}
-      </div>
-
-      {/* Content */}
-      <div className="flex-1 min-h-0 overflow-auto">
-        {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
-          </div>
-        ) : error ? (
-          <div className="px-4 py-8 text-center">
-            <p className="text-sm text-destructive">{error}</p>
-          </div>
-        ) : preview ? (
-          preview.type === 'unsupported' ? (
-            <UnsupportedView preview={preview} />
-          ) : preview.type === 'image' ? (
-            <ImageView preview={preview} />
-          ) : preview.type === 'pdf' ? (
-            <PdfView preview={preview} />
-          ) : previewViewMode === "rendered" && canRender ? (
-            <RenderedView content={preview.content!} filePath={filePath} />
-          ) : (
-            <SourceView preview={preview} isDark={isDark} />
-          )
-        ) : null}
-      </div>
+        {/* Content */}
+        <div className="flex-1 min-h-0 overflow-auto">
+          {loading ? (
+            <div className="flex items-center justify-center py-12">
+              <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
+            </div>
+          ) : error ? (
+            <div className="px-4 py-8 text-center">
+              <p className="text-sm text-destructive">{error}</p>
+            </div>
+          ) : preview ? (
+            preview.type === 'unsupported' ? (
+              <UnsupportedView preview={preview} />
+            ) : preview.type === 'image' ? (
+              <ImageView preview={preview} />
+            ) : preview.type === 'pdf' ? (
+              <PdfView preview={preview} />
+            ) : previewViewMode === "rendered" && canRender ? (
+              <RenderedView content={preview.content!} filePath={filePath} />
+            ) : (
+              <SourceView preview={preview} isDark={isDark} />
+            )
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -241,11 +241,10 @@ function ViewModeToggle({
       <Button
         variant="ghost"
         size="sm"
-        className={`rounded-full px-2 py-0.5 font-medium h-auto ${
-          value === "source"
-            ? "bg-background text-foreground shadow-sm"
-            : "text-muted-foreground hover:text-foreground"
-        }`}
+        className={`rounded-full px-2 py-0.5 font-medium h-auto ${value === "source"
+          ? "bg-background text-foreground shadow-sm"
+          : "text-muted-foreground hover:text-foreground"
+          }`}
         onClick={() => onChange("source")}
       >
         Source
@@ -253,11 +252,10 @@ function ViewModeToggle({
       <Button
         variant="ghost"
         size="sm"
-        className={`rounded-full px-2 py-0.5 font-medium h-auto ${
-          value === "rendered"
-            ? "bg-background text-foreground shadow-sm"
-            : "text-muted-foreground hover:text-foreground"
-        }`}
+        className={`rounded-full px-2 py-0.5 font-medium h-auto ${value === "rendered"
+          ? "bg-background text-foreground shadow-sm"
+          : "text-muted-foreground hover:text-foreground"
+          }`}
         onClick={() => onChange("rendered")}
       >
         Preview
@@ -387,7 +385,7 @@ function UnsupportedView({ preview }: { preview: FilePreviewType }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: preview.path }),
-      }).catch(() => {});
+      }).catch(() => { });
     }
   };
 
@@ -400,7 +398,7 @@ function UnsupportedView({ preview }: { preview: FilePreviewType }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: folderPath || preview.path }),
-      }).catch(() => {});
+      }).catch(() => { });
     }
   };
 
