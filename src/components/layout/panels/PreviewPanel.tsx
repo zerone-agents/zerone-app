@@ -43,7 +43,7 @@ const PREVIEW_MIN_WIDTH = 320;
 const PREVIEW_MAX_WIDTH = 800;
 const PREVIEW_DEFAULT_WIDTH = 480;
 
-export function PreviewPanel({ open }: { open: boolean }) {
+export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
   const { resolvedTheme } = useTheme();
   const { workingDirectory, previewFile, setPreviewFile, previewViewMode, setPreviewViewMode, setPreviewOpen } = usePanel();
   const isDark = resolvedTheme === "dark";
@@ -52,6 +52,7 @@ export function PreviewPanel({ open }: { open: boolean }) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [width, setWidth] = useState(PREVIEW_DEFAULT_WIDTH);
+  const [resizing, setResizing] = useState(false);
 
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
@@ -70,9 +71,22 @@ export function PreviewPanel({ open }: { open: boolean }) {
     return () => clearTimeout(timer);
   }, [open]);
 
+  const effectiveMax = maxWidth ?? PREVIEW_MAX_WIDTH;
+
+  useEffect(() => {
+    setWidth((w) => Math.min(w, effectiveMax));
+  }, [effectiveMax]);
+
   const handleResize = useCallback((delta: number) => {
-    // Left-side handle: dragging left (negative delta) = wider
-    setWidth((w) => Math.min(PREVIEW_MAX_WIDTH, Math.max(PREVIEW_MIN_WIDTH, w - delta)));
+    setWidth((w) => Math.min(effectiveMax, Math.max(PREVIEW_MIN_WIDTH, w - delta)));
+  }, [effectiveMax]);
+
+  const handleResizeStart = useCallback(() => {
+    setResizing(true);
+  }, []);
+
+  const handleResizeEnd = useCallback(() => {
+    setResizing(false);
   }, []);
 
   const filePath = previewFile || "";
@@ -150,10 +164,10 @@ export function PreviewPanel({ open }: { open: boolean }) {
 
   return (
     <div
-      className="flex h-full shrink-0 overflow-hidden transition-[width] duration-200"
+      className={`flex h-full shrink-0 overflow-hidden ${resizing ? '' : 'transition-[width] duration-200'}`}
       style={{ width: expanded ? width : 0 }}
     >
-      {open && <ResizeHandle side="left" onResize={handleResize} />}
+      {open && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
       <div
         className="flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-200"
         style={{ width, minWidth: width, opacity: contentOpacity }}

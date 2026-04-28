@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import {
   TreeStructure,
   PencilSimple,
+  SidebarSimple,
 } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -24,6 +25,8 @@ export function ChatToolbar() {
     workingDirectory,
     fileTreeOpen,
     setFileTreeOpen,
+    chatListOpen,
+    setChatListOpen,
   } = usePanel();
   const { t } = useTranslation();
 
@@ -84,6 +87,23 @@ export function ChatToolbar() {
         className="flex items-center gap-1.5 min-w-0 shrink"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-muted-foreground hover:text-foreground shrink-0"
+              onClick={() => setChatListOpen(!chatListOpen)}
+            >
+              <SidebarSimple size={16} />
+              <span className="sr-only">{chatListOpen ? t('topBar.collapseChatList') : t('topBar.expandChatList')}</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {chatListOpen ? t('topBar.collapseChatList') : t('topBar.expandChatList')}
+          </TooltipContent>
+        </Tooltip>
+
         {sessionTitle && (
           isEditingTitle ? (
             <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>

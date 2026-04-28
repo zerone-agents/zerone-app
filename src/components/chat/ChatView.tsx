@@ -8,6 +8,7 @@ import { MessageInput } from './MessageInput';
 import { FolderPicker } from './FolderPicker';
 import { ChatToolbar } from './ChatToolbar';
 import { ChatFilePanel } from './ChatFilePanel';
+import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
 import { usePanel } from '@/hooks/usePanel';
 import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -34,13 +35,36 @@ interface ChatViewProps {
 }
 
 export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId, isUserBound = false }: ChatViewProps) {
-  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound, fileTreeOpen } = usePanel();
+  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const searchParams = useSearchParams();
+
+  const contentAreaRef = useRef<HTMLDivElement>(null);
+  const [contentAreaWidth, setContentAreaWidth] = useState(0);
+  useEffect(() => {
+    const el = contentAreaRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        setContentAreaWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const CONVERSATION_MIN_WIDTH = 520;
+  const FILE_TREE_MIN_WIDTH = 220;
+  const PREVIEW_MIN_WIDTH = 320;
+  const HANDLE_WIDTH = 5;
+  const [fileTreeActualWidth, setFileTreeActualWidth] = useState(FILE_TREE_MIN_WIDTH);
+  const maxPreviewWidth = contentAreaWidth > 0
+    ? Math.max(PREVIEW_MIN_WIDTH, contentAreaWidth - CONVERSATION_MIN_WIDTH - (fileTreeOpen ? fileTreeActualWidth + HANDLE_WIDTH : 0) - HANDLE_WIDTH)
+    : 800;
   const prefill = searchParams.get('prefill') || undefined;
   const autoSendContent = searchParams.get('content') || undefined;
   const autoSendFiles = searchParams.get('files') || undefined;
@@ -495,8 +519,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ChatToolbar />
-      <div className="flex flex-1 min-h-0">
-        <div className="flex flex-1 flex-col min-w-0">
+      <div className="flex flex-1 min-h-0 overflow-hidden" ref={contentAreaRef}>
+        <div className="flex flex-1 flex-col min-w-[520px]">
           <MessageList
             messages={messages}
             streamingBlocks={streamingBlocks}
@@ -559,7 +583,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             onSelect={handleFolderPickerSelect}
           />
         </div>
-        <ChatFilePanel open={fileTreeOpen} />
+        <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
+        <ChatFilePanel open={fileTreeOpen} onWidthChange={setFileTreeActualWidth} />
       </div>
     </div>
   );
