@@ -12,10 +12,14 @@ import { PanelContext, type PreviewViewMode } from "@/hooks/usePanel";
 import { SplitContext } from "@/hooks/useSplit";
 import { SplitChatContainer } from "./SplitChatContainer";
 import { ErrorBoundary } from "./ErrorBoundary";
+
+import { useCronScheduler } from "@/hooks/useCronScheduler";
+import { showToast } from "@/hooks/useToast";
 import { Toaster } from '@/components/ui/toast';
 import { UpdateNotification } from '@/components/ui/UpdateNotification';
 import { useCronHandler } from "./use-cron-handler";
 import { useSplitSessions } from "@/hooks/useSplitSessions";
+import type { CronTask } from '@zerone-agent/open-agent-sdk';
 
 const CHATLIST_MIN = 180;
 const CHATLIST_MAX = 400;
@@ -95,7 +99,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           const aid = data.session?.agent_id;
           setSelectedAgentId(!aid || aid === 'general' ? 'general' : aid);
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [pathname]);
 
@@ -110,6 +114,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const { activeStreamingSessions, pendingApprovalSessionIds } = useCronHandler(streamingSessionId);
 
+
+  // Cron fire events now arrive via SSE from the server-side CronService.
+  // Execution (session creation, message stream) is handled entirely server-side.
+  // The frontend only shows a notification.
+  const handleCronFire = useCallback(async (task: CronTask) => {
+    console.log("[cron] SSE notification: task fired", task.id);
+
+    showToast({
+      type: 'info',
+      message: `定时任务已触发: ${task.id}`,
+    });
+  }, []);
+
+  useCronScheduler(handleCronFire);
+
+  // Listen for global stream events from stream-session-manager
   useEffect(() => {
     const handler = (e: Event) => {
       const agentId = (e as CustomEvent).detail?.agentId;
@@ -267,41 +287,41 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 forceCollapsed={navRailForceCollapsed}
                 onForceCollapsedChange={setNavRailForceCollapsed}
                 onHoverChatList={(agentId?: string | null) => {
-                    if (!chatListOpen && isChatRoute && hoverShowAgentList) {
-                      if (hoverTimerRef.current) {
-                        clearTimeout(hoverTimerRef.current);
-                        hoverTimerRef.current = null;
-                      }
-                      if (preHoverAgentRef.current === undefined) {
-                        preHoverAgentRef.current = selectedAgentId ?? SENTINEL.current;
-                      }
-                      if (agentId !== undefined) setSelectedAgentId(agentId);
-                      setChatListHoverOpen(true);
-                    }
-                  }}
-                  onLeaveChatList={() => {
-                    hoverTimerRef.current = setTimeout(() => {
-                      setChatListHoverOpen(false);
-                      const saved = preHoverAgentRef.current;
-                      preHoverAgentRef.current = undefined;
-                      if (saved !== undefined) {
-                        setSelectedAgentId(saved === SENTINEL.current ? undefined : saved);
-                      }
-                    }, 200);
-                  }}
-                  skipPermissionsActive={skipPermissionsActive}
-                  selectedAgentId={selectedAgentId}
-                  onSelectAgent={(agentId: string | null) => {
-                    setSelectedAgentId(agentId);
-                    preHoverAgentRef.current = undefined;
+                  if (!chatListOpen && isChatRoute && hoverShowAgentList) {
                     if (hoverTimerRef.current) {
                       clearTimeout(hoverTimerRef.current);
                       hoverTimerRef.current = null;
                     }
+                    if (preHoverAgentRef.current === undefined) {
+                      preHoverAgentRef.current = selectedAgentId ?? SENTINEL.current;
+                    }
+                    if (agentId !== undefined) setSelectedAgentId(agentId);
+                    setChatListHoverOpen(true);
+                  }
+                }}
+                onLeaveChatList={() => {
+                  hoverTimerRef.current = setTimeout(() => {
                     setChatListHoverOpen(false);
-                  }}
-                  hoverShowAgentList={hoverShowAgentList}
-                />
+                    const saved = preHoverAgentRef.current;
+                    preHoverAgentRef.current = undefined;
+                    if (saved !== undefined) {
+                      setSelectedAgentId(saved === SENTINEL.current ? undefined : saved);
+                    }
+                  }, 200);
+                }}
+                skipPermissionsActive={skipPermissionsActive}
+                selectedAgentId={selectedAgentId}
+                onSelectAgent={(agentId: string | null) => {
+                  setSelectedAgentId(agentId);
+                  preHoverAgentRef.current = undefined;
+                  if (hoverTimerRef.current) {
+                    clearTimeout(hoverTimerRef.current);
+                    hoverTimerRef.current = null;
+                  }
+                  setChatListHoverOpen(false);
+                }}
+                hoverShowAgentList={hoverShowAgentList}
+              />
               <ErrorBoundary>
                 <ChatListPanel
                   open={chatListOpen || chatListHoverOpen}

@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
-import { getCronExecutions, createCronExecution } from '@/lib/db';
+import { getCronService } from '@/lib/cron/cron-service';
+import { createCronExecution } from '@/lib/db';
 
 export async function GET(request: NextRequest) {
   try {
@@ -10,7 +11,7 @@ export async function GET(request: NextRequest) {
     }
     const limit = parseInt(searchParams.get('limit') || '20', 10);
     const offset = parseInt(searchParams.get('offset') || '0', 10);
-    const executions = getCronExecutions(cronTaskId, limit, offset);
+    const executions = getCronService().getExecutions(cronTaskId, limit, offset);
     return Response.json({ executions });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';

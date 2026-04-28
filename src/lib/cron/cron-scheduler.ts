@@ -184,7 +184,7 @@ function isRecurringTaskAged(
   return Boolean(task.recurring && !task.permanent && now - task.createdAt >= maxAgeMs);
 }
 
-const CHECK_INTERVAL_MS = 1000;
+const CHECK_INTERVAL_MS = 30_000;
 
 export type CronSchedulerOptions = {
   storage: CronStorage;
@@ -223,10 +223,6 @@ export class CronScheduler {
     console.log('[cron] CronScheduler stopped');
   }
 
-  /**
-   * check函数的作用是检查当前存储中的cron任务，并根据它们的cron表达式和上次触发时间计算下一次触发时间。如果当前时间已经超过了某个任务的下一次触发时间，并且该任务不在执行中，则调用process函数来触发该任务。这个函数还会清理已经过期的任务，并确保在检查过程中不会重复处理同一个任务。
-   * @returns 
-   */
   private async check(): Promise<void> {
     if (this.stopped || this.checking) return;
 
@@ -234,10 +230,6 @@ export class CronScheduler {
     try {
       const tasks = await this.options.storage.load();
       if (this.stopped) return;
-
-      // if (tasks.length > 0) {
-      //   console.log('[cron] Scheduler: loaded', tasks.length, 'task(s)');
-      // }
 
       const now = Date.now();
       const seen = new Set<string>();
@@ -306,8 +298,7 @@ export class CronScheduler {
       }
     } catch (error) {
       console.error('[cron] Scheduler: onFire failed for task', task.id, error);
-      // 退避 5 秒再试，避免 onFire 持续失败时每秒都重试
-      this.nextFireAt.set(task.id, now + CHECK_INTERVAL_MS * 5);
+      this.nextFireAt.set(task.id, now + 30_000);
     } finally {
       this.inFlight.delete(task.id);
     }

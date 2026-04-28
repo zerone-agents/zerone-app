@@ -58,19 +58,35 @@ function formatDuration(start: string, end: string | null): string | null {
 function StatusBadge({ status }: { status: CronExecution['status'] }) {
   const { t } = useTranslation();
 
-  if (status === 'running') {
+  if (status === 'running' || status === 'pending') {
     return (
       <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-info-text)]">
         <SpinnerGap size={12} className="animate-spin" />
-        {t('cron.executionRunning')}
+        {status === 'pending' ? 'Pending' : t('cron.executionRunning')}
       </span>
     );
   }
-  if (status === 'completed') {
+  if (status === 'succeeded' || status === 'completed') {
     return (
       <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-success-text)]">
         <CheckCircle size={12} />
         {t('cron.executionCompleted')}
+      </span>
+    );
+  }
+  if (status === 'timeout') {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-warning-text)]">
+        <WarningCircle size={12} />
+        Timeout
+      </span>
+    );
+  }
+  if (status === 'orphaned') {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-warning-text)]">
+        <WarningCircle size={12} />
+        Orphaned
       </span>
     );
   }

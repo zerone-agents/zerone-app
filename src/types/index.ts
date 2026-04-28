@@ -887,11 +887,12 @@ export interface CronExecution {
   cron_task_id: string;
   session_id: string | null;
   prompt: string;
-  status: 'running' | 'completed' | 'failed' | 'stopped';
-  output: string;
+  status: 'pending' | 'running' | 'succeeded' | 'failed' | 'timeout' | 'cancelled' | 'orphaned' | 'completed' | 'stopped';
+  output: string | null;
   error: string | null;
   started_at: string;
   completed_at: string | null;
+  scheduled_fire_time: number | null;
 }
 
 export type CreateCronTaskParams = Omit<CronTask, 'id' | 'createdAt'>;
