@@ -11,7 +11,7 @@ import {
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
 import { safeCode } from "@/lib/streamdown-code";
-import { math } from "@streamdown/math";
+import { createMathPlugin } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import { Brain, CaretDown } from "@phosphor-icons/react";
 import {
@@ -183,7 +183,7 @@ export type ReasoningContentProps = {
   className?: string;
 };
 
-const streamdownPlugins = { cjk, code: safeCode, math, mermaid };
+const streamdownPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
 
 export const ReasoningContent = memo(
   ({ className, children }: ReasoningContentProps) => (

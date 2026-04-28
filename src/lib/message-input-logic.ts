@@ -153,16 +153,6 @@ export function resolveKeyAction(
     if (key === 'Escape') return { type: 'close_popover' };
   }
 
-  // Backspace removes CLI badge when input is empty
-  if (key === 'Backspace' && !state.inputValue) {
-    if (state.hasCliBadge) return { type: 'remove_cli_badge' };
-  }
-
-  // Escape removes CLI badge
-  if (key === 'Escape') {
-    if (state.hasCliBadge) return { type: 'remove_cli_badge' };
-  }
-
   return { type: 'passthrough' };
 }
 

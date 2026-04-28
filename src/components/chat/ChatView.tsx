@@ -31,8 +31,9 @@ interface ChatViewProps {
   isUserBound?: boolean;
 }
 
-export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId, isUserBound = false }: ChatViewProps) {
-  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId } = usePanel();
+export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, isUserBound = false }: ChatViewProps) {
+  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
+  const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
@@ -43,6 +44,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   const autoSendFiles = searchParams.get('files') || undefined;
   const autoSendUserPromptAppend = searchParams.get('userPromptAppend') || undefined;
   const autoSendDisplayOverride = searchParams.get('displayOverride') || undefined;
+  const pendingMsgFlag = searchParams.get('pendingMsg');
   const dirChangeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const persistAndNotifyExtraDirs = useCallback((dirs: string[]) => {
@@ -111,8 +113,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     if (isElectron) {
       const picked = await openNativePicker({ title: t('folderPicker.title') });
       if (picked) {
-        if (!isUserBound) {
-          // Bind working directory for unbound sessions
+        if (!localIsUserBound) {
           setWorkingDirectory(picked);
           localStorage.setItem("yione:last-working-directory", picked);
           fetch(`/api/chat/sessions/${sessionId}`, {
@@ -120,6 +121,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ working_directory: picked }),
           }).then(() => {
+            setLocalIsUserBound(true);
+            setPanelIsUserBound(true);
             window.dispatchEvent(new Event('refresh-file-tree'));
             window.dispatchEvent(new CustomEvent('session-updated'));
           }).catch(() => { /* silent */ });
@@ -130,11 +133,10 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     } else {
       setFolderPickerOpen(true);
     }
-  }, [isElectron, openNativePicker, t, isUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory]);
+  }, [isElectron, openNativePicker, t, localIsUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory, setPanelIsUserBound]);
 
   const handleFolderPickerSelect = useCallback((picked: string) => {
-    if (!isUserBound) {
-      // Bind working directory for unbound sessions
+    if (!localIsUserBound) {
       setWorkingDirectory(picked);
       localStorage.setItem("yione:last-working-directory", picked);
       fetch(`/api/chat/sessions/${sessionId}`, {
@@ -142,6 +144,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ working_directory: picked }),
       }).then(() => {
+        setLocalIsUserBound(true);
+        setPanelIsUserBound(true);
         window.dispatchEvent(new Event('refresh-file-tree'));
         window.dispatchEvent(new CustomEvent('session-updated'));
       }).catch(() => { /* silent */ });
@@ -149,7 +153,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       persistAndNotifyExtraDirs([...extraDirectories, picked]);
     }
     setFolderPickerOpen(false);
-  }, [isUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory]);
+  }, [localIsUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory, setPanelIsUserBound]);
 
   const handleModeChange = useCallback((newMode: string) => {
     setMode(newMode);
@@ -199,42 +203,57 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     }
   }, [initialMessages]);
 
-  // Auto-send message from URL params when session is empty (new chat from newchat page)
+  // Auto-send message when session is empty (new chat from newchat page)
+  // Priority: sessionStorage (supports large content) > URL params (legacy fallback)
   useEffect(() => {
     if (autoSendTriggeredRef.current) return;
-    if (!autoSendContent) return;
-    if (initialMessages.length > 0) return; // Only auto-send for empty sessions
-    
-    autoSendTriggeredRef.current = true;
-    
-    // Parse files if provided
+    if (initialMessages.length > 0) return;
+
+    let content: string | undefined;
     let files: FileAttachment[] | undefined;
-    if (autoSendFiles) {
-      try {
-        files = JSON.parse(autoSendFiles);
-      } catch {
-        // ignore parse error
+    let userPromptAppend: string | undefined;
+    let displayOverride: string | undefined;
+    let usedStorage = false;
+
+    if (pendingMsgFlag) {
+      const stored = sessionStorage.getItem(`yione:pending-msg:${sessionId}`);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          content = parsed.content;
+          files = parsed.files;
+          userPromptAppend = parsed.userPromptAppend;
+          displayOverride = parsed.displayOverride;
+          usedStorage = true;
+        } catch { /* ignore */ }
+        sessionStorage.removeItem(`yione:pending-msg:${sessionId}`);
       }
     }
-    
-    // Clear URL params to prevent re-sending on refresh
+
+    if (!usedStorage) {
+      content = autoSendContent;
+      if (autoSendFiles) {
+        try { files = JSON.parse(autoSendFiles); } catch { /* ignore */ }
+      }
+      userPromptAppend = autoSendUserPromptAppend || undefined;
+      displayOverride = autoSendDisplayOverride || undefined;
+    }
+
+    if (!content) return;
+    autoSendTriggeredRef.current = true;
+
     const url = new URL(window.location.href);
     url.searchParams.delete('content');
     url.searchParams.delete('files');
     url.searchParams.delete('userPromptAppend');
     url.searchParams.delete('displayOverride');
+    url.searchParams.delete('pendingMsg');
     window.history.replaceState({}, '', url.toString());
-    
-    // Send the message after a short delay to ensure component is ready
+
     setTimeout(() => {
-      sendMessageRef.current?.(
-        autoSendContent,
-        files,
-        autoSendUserPromptAppend || undefined,
-        autoSendDisplayOverride || undefined
-      );
+      sendMessageRef.current?.(content, files, userPromptAppend, displayOverride);
     }, 100);
-  }, [autoSendContent, autoSendFiles, autoSendUserPromptAppend, autoSendDisplayOverride, initialMessages.length]);
+  }, [autoSendContent, autoSendFiles, autoSendUserPromptAppend, autoSendDisplayOverride, pendingMsgFlag, sessionId, initialMessages.length]);
 
   useEffect(() => { setHasMore(initialHasMore); }, [initialHasMore]);
 
@@ -518,8 +537,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onDraftClear={clearDraft}
         onDraftSave={updateDraft}
         onOpenFolder={handleSelectFolder}
-        folderLocked={isUserBound}
-        attachFileDisabled={isUserBound}
+        folderLocked={localIsUserBound}
         permissionProfile={permissionProfile}
         onPermissionChange={setPermissionProfile}
         agentId={agentId}

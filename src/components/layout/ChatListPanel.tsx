@@ -184,7 +184,7 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
       const res = await fetch(`/api/chat/sessions/${sessionId}`, {
         method: "DELETE",
       });
-      if (res.ok) {
+        if (res.ok) {
         setSessions((prev) => prev.filter((s) => s.id !== sessionId));
         if (isInSplit(sessionId)) {
           removeFromSplit(sessionId);
@@ -192,6 +192,7 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
         if (pathname === `/chat/${sessionId}`) {
           router.push("/chat");
         }
+        window.dispatchEvent(new CustomEvent('session-deleted', { detail: { sessionId } }));
       }
     } catch {
     } finally {

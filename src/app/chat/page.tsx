@@ -343,18 +343,14 @@ export default function NewChatPage() {
         await new Promise(resolve => setTimeout(resolve, 150));
 
         // Navigate to the session page with content to auto-send
-        const params = new URLSearchParams();
-        params.set('content', content);
-        if (_files && _files.length > 0) {
-          params.set('files', JSON.stringify(_files));
-        }
-        if (_userPromptAppend) {
-          params.set('userPromptAppend', _userPromptAppend);
-        }
-        if (_displayOverride) {
-          params.set('displayOverride', _displayOverride);
-        }
-        router.push(`/chat/${session.id}?${params.toString()}`);
+        const pendingKey = `yione:pending-msg:${sessionId}`;
+        sessionStorage.setItem(pendingKey, JSON.stringify({
+          content,
+          files: _files && _files.length > 0 ? _files : undefined,
+          userPromptAppend: _userPromptAppend || undefined,
+          displayOverride: _displayOverride || undefined,
+        }));
+        router.push(`/chat/${sessionId}?pendingMsg=1`);
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') {
           // User stopped

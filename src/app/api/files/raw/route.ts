@@ -129,11 +129,13 @@ export async function GET(request: NextRequest) {
   const buffer = await fs.readFile(resolved);
   const ext = path.extname(resolved).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+  const fileName = path.basename(resolved);
+  const encodedFileName = encodeURIComponent(fileName);
 
   return new Response(buffer, {
     headers: {
       'Content-Type': contentType,
-      'Content-Disposition': `inline; filename="${path.basename(resolved)}"`,
+      'Content-Disposition': `inline; filename="${encodedFileName}"; filename*=UTF-8''${encodedFileName}`,
     },
   });
 }
