@@ -367,8 +367,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         // Pass through SDK-specific options from ClaudeStreamOptions
         console.log('[agent-client] Before setting thinking:', { thinking, hasThinking: !!thinking });
         if (thinking) {
-          if (typeof thinking === 'object' && thinking.type === 'adaptive' && resolved.apiType === 'anthropic-messages') {
-            agentOptions.thinking = { type: 'enabled', budgetTokens: 4000 };
+          if (typeof thinking === 'object' && thinking.type === 'adaptive') {
+            agentOptions.thinking = resolved.apiType === 'anthropic-messages'
+              ? { type: 'enabled', budgetTokens: 4000 }
+              : { type: 'enabled' };
           } else {
             agentOptions.thinking = thinking;
           }
