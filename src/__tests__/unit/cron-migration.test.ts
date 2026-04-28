@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import type { CronStorage, CronTask } from '@codeany/open-agent-sdk';
+import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { CronScheduler } = require('../../lib/cron/cron-scheduler') as typeof import('../../lib/cron/cron-scheduler');

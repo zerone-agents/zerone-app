@@ -1,4 +1,4 @@
-import type { CronTask } from '@codeany/open-agent-sdk';
+import type { CronTask } from '@zerone-agent/open-agent-sdk';
 import { updateCronExecution } from '@/lib/db';
 
 type SessionCreateResponse = {

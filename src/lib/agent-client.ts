@@ -18,7 +18,7 @@ import { DEFAULT_SYSTEM_PROMPT, getAgentConfig, buildSubagentRegistry, AGENT_DES
 import { createSQLiteCronStorage } from './cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
-import { getSetting, updateSdkSessionId } from './db';
+import { getSetting, updateSdkSessionId, getAgentSkillNames } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { resolveForClaudeCode } from './provider-resolver';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';

@@ -2,8 +2,8 @@ import {
   DEFAULT_CRON_JITTER_CONFIG,
   jitteredNextCronRunMs,
   oneShotJitteredNextCronRunMs,
-} from '@codeany/open-agent-sdk';
-import type { CronTask } from '@codeany/open-agent-sdk';
+} from '@zerone-agent/open-agent-sdk';
+import type { CronTask } from '@zerone-agent/open-agent-sdk';
 import {
   createExecutionIfNotExists,
   getCronExecutions,

@@ -12,13 +12,14 @@ import { PanelContext, type PreviewViewMode } from "@/hooks/usePanel";
 import { SplitContext } from "@/hooks/useSplit";
 import { SplitChatContainer } from "./SplitChatContainer";
 import { ErrorBoundary } from "./ErrorBoundary";
-import { getActiveSessionIds, getSnapshot, startStream } from "@/lib/stream-session-manager";
+
 import { useCronScheduler } from "@/hooks/useCronScheduler";
 import { showToast } from "@/hooks/useToast";
 import { Toaster } from '@/components/ui/toast';
 import { UpdateNotification } from '@/components/ui/UpdateNotification';
 import { useCronHandler } from "./use-cron-handler";
 import { useSplitSessions } from "@/hooks/useSplitSessions";
+import type { CronTask } from '@zerone-agent/open-agent-sdk';
 
 const CHATLIST_MIN = 180;
 const CHATLIST_MAX = 400;
@@ -113,10 +114,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const { activeStreamingSessions, pendingApprovalSessionIds } = useCronHandler(streamingSessionId);
 
-  // Survives HMR: maps sessionId → executionId for cron execution completion tracking
-  const cronExecutionMap = useRef<Map<string, string>>(new Map());
-  // Keep a ref to activeStreamingSessions so handleCronFire can read fresh value without recreating
-  const activeStreamingSessionsRef = useRef<Set<string>>(EMPTY_SET);
 
   // Cron fire events now arrive via SSE from the server-side CronService.
   // Execution (session creation, message stream) is handled entirely server-side.
