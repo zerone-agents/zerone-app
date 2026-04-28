@@ -142,7 +142,7 @@ export async function POST(request: NextRequest) {
               fs.mkdirSync(uploadDir, { recursive: true });
             }
           }
-          const safeName = path.basename(normalizedName).replace(/[^a-zA-Z0-9._-]/g, '_');
+          const safeName = path.basename(normalizedName).replace(/[\\/:*?"<>|]/g, '_');
           const filePath = path.join(uploadDir, `${Date.now()}-${safeName}`);
           const buffer = Buffer.from(f.data, 'base64');
           fs.writeFileSync(filePath, buffer);
