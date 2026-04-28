@@ -312,7 +312,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         // Check credentials before creating agent
         const apiKey = resolved.provider?.api_key;
         if (!apiKey && !resolved.hasCredentials) {
-          throw new Error('No API credentials configured. Please set up a provider in settings.');
+          console.warn('[agent-client] No API key configured — proceeding without authentication. Some endpoints may reject the request.');
         }
 
         // Check if dangerously_skip_permissions is enabled globally or per-session
@@ -372,8 +372,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         // Pass through SDK-specific options from ClaudeStreamOptions
         console.log('[agent-client] Before setting thinking:', { thinking, hasThinking: !!thinking });
         if (thinking) {
-          if (typeof thinking === 'object' && thinking.type === 'adaptive' && resolved.apiType === 'anthropic-messages') {
-            agentOptions.thinking = { type: 'enabled', budgetTokens: 4000 };
+          if (typeof thinking === 'object' && thinking.type === 'adaptive') {
+            agentOptions.thinking = resolved.apiType === 'anthropic-messages'
+              ? { type: 'enabled', budgetTokens: 4000 }
+              : { type: 'enabled' };
           } else {
             agentOptions.thinking = thinking;
           }

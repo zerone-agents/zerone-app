@@ -68,6 +68,10 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
   const { t } = useTranslation();
 
   const [collapsed, setCollapsed] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem(SIDEBAR_KEY);
+      if (saved !== null) return saved === "true";
+    }
     const initial = !toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/"));
     return forceCollapsed !== undefined ? forceCollapsed : initial;
   });

@@ -170,7 +170,7 @@ function DirectoryGroupHeader({ directory, label, isExpanded, onToggle }: Direct
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: directory }),
-              }).catch(() => {});
+              }).catch(() => { });
             }
           }}
           title={t('fileTree.openFolder')}
@@ -433,7 +433,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
           <>
             {/* Top Panel: Working Directory */}
             {hasWorkingDir && (
-              <div 
+              <div
                 className="flex flex-col min-h-0 overflow-hidden"
                 style={{ flex: workspaceExpanded ? topFlex : 1 }}
               >
@@ -467,13 +467,13 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
 
             {/* Bottom Panel: Workspace Directory */}
             {hasWorkspace && (
-              <div 
+              <div
                 className={`flex flex-col min-h-0 overflow-hidden ${!workspaceExpanded ? 'shrink-0' : ''}`}
                 style={{ flex: workspaceExpanded ? bottomFlex : undefined }}
               >
                 <DirectoryGroupHeader
                   directory={workspaceDirectory}
-                  label={`项目 ${t('fileTree.defaultWorkspace')}`}
+                  label={`${t('fileTree.defaultWorkspace')}`}
                   isExpanded={workspaceExpanded}
                   onToggle={() => setWorkspaceExpanded(!workspaceExpanded)}
                 />

@@ -299,14 +299,14 @@ describe('Badge behavior', () => {
     assert.equal(append, undefined);
   });
 
-  it('Backspace on empty input removes CLI badge', () => {
+  it('Backspace on empty input does NOT remove CLI badge', () => {
     const action = resolveKeyAction('Backspace', {
       popoverMode: null,
       popoverHasItems: false,
       inputValue: '',
       hasCliBadge: true,
     });
-    assert.equal(action.type, 'remove_cli_badge');
+    assert.equal(action.type, 'passthrough');
   });
 
   it('Backspace on non-empty input does NOT remove CLI badge', () => {
@@ -319,14 +319,14 @@ describe('Badge behavior', () => {
     assert.equal(action.type, 'passthrough');
   });
 
-  it('Escape removes CLI badge when no popover', () => {
+  it('Escape does NOT remove CLI badge when no popover', () => {
     const action = resolveKeyAction('Escape', {
       popoverMode: null,
       popoverHasItems: false,
       inputValue: '',
       hasCliBadge: true,
     });
-    assert.equal(action.type, 'remove_cli_badge');
+    assert.equal(action.type, 'passthrough');
   });
 });
 
