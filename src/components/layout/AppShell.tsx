@@ -350,7 +350,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <ResizeHandle side="left" onResize={handleChatListResize} onResizeEnd={handleChatListResizeEnd} />
             )}
             <div className="flex min-w-[600px] flex-1 flex-col overflow-hidden">
-              <UnifiedTopBar />
+              {!isChatDetailRoute && <UnifiedTopBar />}
               <div className="flex flex-1 min-h-0 overflow-hidden">
                 <main className="relative flex-1 overflow-hidden">
                   {isSplitActive ? (

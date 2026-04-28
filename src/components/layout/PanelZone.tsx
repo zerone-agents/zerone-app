@@ -3,23 +3,22 @@
 import { useEffect, useState } from "react";
 import { usePanel } from "@/hooks/usePanel";
 import { PreviewPanel } from "./panels/PreviewPanel";
-import { FileTreePanel } from "./panels/FileTreePanel";
 
 export function PanelZone() {
-  const { previewOpen, previewFile, fileTreeOpen } = usePanel();
+  const { previewOpen, previewFile } = usePanel();
 
-  const anyOpen = (previewOpen && !!previewFile) || fileTreeOpen;
+  const visible = previewOpen && !!previewFile;
 
-  const [containerVisible, setContainerVisible] = useState(anyOpen);
+  const [containerVisible, setContainerVisible] = useState(visible);
   useEffect(() => {
-    if (anyOpen) {
+    if (visible) {
       const timer = setTimeout(() => setContainerVisible(true), 0);
       return () => clearTimeout(timer);
     } else {
       const timer = setTimeout(() => setContainerVisible(false), 200);
       return () => clearTimeout(timer);
     }
-  }, [anyOpen]);
+  }, [visible]);
 
   const [animPreviewFile, setAnimPreviewFile] = useState<string | null>(null);
   /* eslint-disable react-hooks/set-state-in-effect */
@@ -38,7 +37,6 @@ export function PanelZone() {
   return (
     <div className="flex h-full border-l border-border/40 overflow-hidden">
       {animPreviewFile && <PreviewPanel open={previewOpen && !!previewFile} />}
-      <FileTreePanel open={fileTreeOpen} />
     </div>
   );
 }
