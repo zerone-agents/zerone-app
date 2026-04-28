@@ -327,14 +327,18 @@ function initDb(db: Database.Database): void {
       cron_task_id TEXT NOT NULL,
       session_id TEXT,
       prompt TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'running' CHECK(status IN ('running','completed','failed','stopped')),
-      output TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'running'
+        CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned')),
+      output TEXT,
       error TEXT,
       started_at TEXT NOT NULL DEFAULT (datetime('now')),
-      completed_at TEXT
+      completed_at TEXT,
+      scheduled_fire_time INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_cron_exec_task ON cron_executions(cron_task_id);
     CREATE INDEX IF NOT EXISTS idx_cron_exec_started ON cron_executions(started_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_cron_exec_dedup
+      ON cron_executions(cron_task_id, scheduled_fire_time);
 
     -- Users table (local cache for authenticated users)
     CREATE TABLE IF NOT EXISTS users (
@@ -364,6 +368,71 @@ function initDb(db: Database.Database): void {
       PRIMARY KEY (agent_id, skill_name)
     );
   `);
+
+  // Migration: Add scheduled_fire_time column if missing
+  try {
+    db.exec('ALTER TABLE cron_executions ADD COLUMN scheduled_fire_time INTEGER');
+  } catch {}
+
+  const cronExecutionsTable = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cron_executions'"
+  ).get() as { sql: string } | undefined;
+
+  if (cronExecutionsTable?.sql && !cronExecutionsTable.sql.includes("'pending'")) {
+    db.exec(`
+      ALTER TABLE cron_executions RENAME TO cron_executions_legacy;
+
+      CREATE TABLE IF NOT EXISTS cron_executions (
+        id TEXT PRIMARY KEY,
+        cron_task_id TEXT NOT NULL,
+        session_id TEXT,
+        prompt TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'running'
+          CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned')),
+        output TEXT,
+        error TEXT,
+        started_at TEXT NOT NULL DEFAULT (datetime('now')),
+        completed_at TEXT,
+        scheduled_fire_time INTEGER
+      );
+
+      INSERT INTO cron_executions (
+        id,
+        cron_task_id,
+        session_id,
+        prompt,
+        status,
+        output,
+        error,
+        started_at,
+        completed_at,
+        scheduled_fire_time
+      )
+      SELECT
+        id,
+        cron_task_id,
+        session_id,
+        prompt,
+        CASE
+          WHEN status = 'completed' THEN 'succeeded'
+          WHEN status = 'stopped' THEN 'cancelled'
+          ELSE status
+        END,
+        NULLIF(output, ''),
+        error,
+        started_at,
+        completed_at,
+        scheduled_fire_time
+      FROM cron_executions_legacy;
+
+      DROP TABLE cron_executions_legacy;
+
+      CREATE INDEX IF NOT EXISTS idx_cron_exec_task ON cron_executions(cron_task_id);
+      CREATE INDEX IF NOT EXISTS idx_cron_exec_started ON cron_executions(started_at DESC);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_cron_exec_dedup
+        ON cron_executions(cron_task_id, scheduled_fire_time);
+    `);
+  }
 
   // Run migrations for existing databases
   migrateDb(db);
@@ -2670,7 +2739,28 @@ export function createCronExecution(cronTaskId: string, sessionId: string | null
   return id;
 }
 
+export function createExecutionIfNotExists(
+  cronTaskId: string,
+  prompt: string,
+  scheduledFireTime: number
+): string | null {
+  const db = getDb();
+  const id = crypto.randomBytes(16).toString('hex');
+
+  const result = db.prepare(
+    `INSERT OR IGNORE INTO cron_executions
+     (id, cron_task_id, session_id, prompt, status, scheduled_fire_time)
+     VALUES (?, ?, NULL, ?, 'pending', ?)`
+  ).run(id, cronTaskId, prompt, scheduledFireTime);
+
+  if (result.changes === 0) {
+    return null;
+  }
+  return id;
+}
+
 export function updateCronExecution(id: string, updates: {
+  session_id?: string | null;
   status?: string;
   output?: string;
   error?: string | null;
@@ -2680,6 +2770,10 @@ export function updateCronExecution(id: string, updates: {
   const setClauses: string[] = [];
   const values: (string | null)[] = [];
 
+  if (updates.session_id !== undefined) {
+    setClauses.push('session_id = ?');
+    values.push(updates.session_id);
+  }
   if (updates.status !== undefined) {
     setClauses.push('status = ?');
     values.push(updates.status);
@@ -2692,7 +2786,7 @@ export function updateCronExecution(id: string, updates: {
     setClauses.push('error = ?');
     values.push(updates.error);
   }
-  if (updates.status && updates.status !== 'running') {
+  if (updates.status && ['completed', 'stopped', 'succeeded', 'failed', 'timeout', 'cancelled', 'orphaned'].includes(updates.status)) {
     setClauses.push('completed_at = ?');
     values.push(now);
   }
@@ -2700,6 +2794,86 @@ export function updateCronExecution(id: string, updates: {
   if (setClauses.length === 0) return;
   values.push(id);
   db.prepare(`UPDATE cron_executions SET ${setClauses.join(', ')} WHERE id = ?`).run(...values);
+}
+
+export function recoverStaleExecutions(): number {
+  const db = getDb();
+
+  // Ensure the cron_executions table has been migrated to the new schema.
+  // In dev mode, hot-reload can re-invoke this before initDb migration runs.
+  ensureCronExecutionsMigration(db);
+
+  const result = db.prepare(
+    `UPDATE cron_executions
+     SET status = 'orphaned', completed_at = datetime('now')
+     WHERE status = 'running'
+     AND started_at < datetime('now', '-5 minutes')`
+  ).run();
+
+  if (result.changes > 0) {
+    console.warn(`[cron] Recovered ${result.changes} orphaned execution(s)`);
+  }
+  return result.changes;
+}
+
+/**
+ * Ensure cron_executions table has the new CHECK constraint and scheduled_fire_time column.
+ * Safe to call multiple times — no-op if already migrated.
+ */
+function ensureCronExecutionsMigration(db: Database.Database): void {
+  const row = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cron_executions'"
+  ).get() as { sql: string } | undefined;
+
+  // Already has new constraint
+  if (!row?.sql || row.sql.includes("'pending'")) return;
+
+  console.log('[db] Migrating cron_executions table to new schema...');
+
+  db.exec(`
+    ALTER TABLE cron_executions RENAME TO cron_executions_legacy;
+
+    CREATE TABLE cron_executions (
+      id TEXT PRIMARY KEY,
+      cron_task_id TEXT NOT NULL,
+      session_id TEXT,
+      prompt TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'running'
+        CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned')),
+      output TEXT,
+      error TEXT,
+      started_at TEXT NOT NULL DEFAULT (datetime('now')),
+      completed_at TEXT,
+      scheduled_fire_time INTEGER
+    );
+
+    INSERT INTO cron_executions (
+      id, cron_task_id, session_id, prompt, status, output, error, started_at, completed_at, scheduled_fire_time
+    )
+    SELECT
+      id, cron_task_id, session_id, prompt,
+      CASE
+        WHEN status = 'completed' THEN 'succeeded'
+        WHEN status = 'stopped' THEN 'cancelled'
+        ELSE status
+      END,
+      NULLIF(output, ''),
+      error,
+      started_at,
+      completed_at,
+      -- Use started_at epoch ms as approximate scheduled_fire_time for old records
+      CAST(strftime('%s', started_at) || '000' AS INTEGER)
+    FROM cron_executions_legacy;
+
+    DROP TABLE cron_executions_legacy;
+
+    CREATE INDEX IF NOT EXISTS idx_cron_exec_task ON cron_executions(cron_task_id);
+    CREATE INDEX IF NOT EXISTS idx_cron_exec_started ON cron_executions(started_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_cron_exec_dedup
+      ON cron_executions(cron_task_id, scheduled_fire_time);
+  `);
+
+  console.log('[db] cron_executions migration complete');
 }
 
 export function getCronExecutions(cronTaskId: string, limit = 20, offset = 0): CronExecution[] {

@@ -2,40 +2,103 @@
 
 import type { CronTask, CreateCronTaskParams, CronExecution } from '@/types';
 
+const BASE = '/api/cron';
+
+let sharedEs: EventSource | null = null;
+let refCount = 0;
+
+async function getJson<T>(input: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(input, init);
+  return response.json() as Promise<T>;
+}
+
+function getSharedEventSource(): EventSource {
+  if (sharedEs === null) {
+    sharedEs = new EventSource(`${BASE}/events`);
+  }
+  refCount += 1;
+  return sharedEs;
+}
+
+function releaseSharedEventSource() {
+  refCount -= 1;
+
+  if (refCount <= 0) {
+    sharedEs?.close();
+    sharedEs = null;
+    refCount = 0;
+  }
+}
+
 export const cronClient = {
   list: (): Promise<CronTask[]> => {
-    return window.electronAPI?.cron?.list() ?? Promise.resolve([]);
+    return getJson<CronTask[]>(BASE);
   },
 
-  create: (params: CreateCronTaskParams): Promise<string> => {
-    return window.electronAPI?.cron?.create(params) ?? Promise.resolve('');
+  create: async (params: CreateCronTaskParams): Promise<string> => {
+    const data = await getJson<{ id: string }>(BASE, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(params),
+    });
+
+    return data.id;
   },
 
-  delete: (id: string): Promise<void> => {
-    return window.electronAPI?.cron?.delete(id) ?? Promise.resolve();
+  delete: async (id: string): Promise<void> => {
+    const query = new URLSearchParams({ id });
+    await fetch(`${BASE}?${query.toString()}`, { method: 'DELETE' });
   },
 
   onFire: (callback: (task: CronTask) => void): (() => void) => {
-    return window.electronAPI?.cron?.onFire(callback) ?? (() => {});
+    const eventSource = getSharedEventSource();
+    const listener = (event: Event) => {
+      if (!(event instanceof MessageEvent)) {
+        return;
+      }
+
+      const data = JSON.parse(event.data) as { cronTaskId?: string; status?: string };
+      if (data.cronTaskId && data.status === 'pending') {
+        callback({ id: data.cronTaskId } as CronTask);
+      }
+    };
+
+    eventSource.addEventListener('cron:execution-updated', listener);
+
+    return () => {
+      eventSource.removeEventListener('cron:execution-updated', listener);
+      releaseSharedEventSource();
+    };
   },
 
   onChanged: (callback: () => void): (() => void) => {
-    if (typeof window.electronAPI?.cron?.onChanged === 'function') {
-      return window.electronAPI.cron.onChanged(callback);
-    }
-    return () => {};
+    const eventSource = getSharedEventSource();
+    const listener = () => {
+      callback();
+    };
+
+    eventSource.addEventListener('cron:tasks-changed', listener);
+
+    return () => {
+      eventSource.removeEventListener('cron:tasks-changed', listener);
+      releaseSharedEventSource();
+    };
   },
 
-  getExecutions: (cronTaskId: string, limit = 20, offset = 0): Promise<CronExecution[]> => {
-    if (window.electronAPI?.cron?.getExecutions) {
-      return window.electronAPI.cron.getExecutions(cronTaskId, limit, offset);
-    }
-    return fetch(`/api/cron/executions?cronTaskId=${cronTaskId}&limit=${limit}&offset=${offset}`)
-      .then(r => r.json())
-      .then(d => d.executions ?? []);
+  getExecutions: async (cronTaskId: string, limit = 20, offset = 0): Promise<CronExecution[]> => {
+    const query = new URLSearchParams({
+      cronTaskId,
+      limit: String(limit),
+      offset: String(offset),
+    });
+
+    const data = await getJson<{ executions: CronExecution[] }>(`${BASE}/executions?${query.toString()}`);
+    return data.executions ?? [];
   },
 
-  deleteExecution: (id: string): Promise<void> => {
-    return fetch(`/api/cron/executions/${id}`, { method: 'DELETE' }).then(() => {});
+  deleteExecution: async (id: string): Promise<void> => {
+    await fetch(`${BASE}/executions/${id}`, { method: 'DELETE' });
   },
 };

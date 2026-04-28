@@ -4,32 +4,12 @@ import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import net from 'net';
 import os from 'os';
-import Module from 'module';
 import { TerminalManager } from './terminal-manager';
 import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
 import { resolveOAuthCallback } from './auth-window';
-import { closeDb, getDb } from '../src/lib/db';
 import { t } from './i18n';
 import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
-import { CronScheduler } from './cron/scheduler';
-import { SqliteCronStorage } from './cron/storage-sqlite';
-import { registerCronIpcHandlers } from './ipc/cron-handlers';
 import { AutoStartManager } from './auto-start';
-import { executeCronHeadless } from './cron/headless-executor';
-
-// In production, better-sqlite3 lives in extraResources (outside asar).
-// Add its parent directory to Node's module search path so require() can find it.
-if (app.isPackaged) {
-  const resourcesDir = process.resourcesPath;
-  const extraNodeModules = path.join(resourcesDir, 'node_modules');
-  if (fs.existsSync(extraNodeModules)) {
-    const prevPath = (process.env.NODE_PATH || '');
-    process.env.NODE_PATH = prevPath
-      ? `${extraNodeModules}${path.delimiter}${prevPath}`
-      : extraNodeModules;
-    (Module as { _initPaths: () => void })._initPaths();
-  }
-}
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.yione.app');
@@ -70,7 +50,6 @@ let closeBehavior: 'quit' | 'minimize-to-tray' = 'quit';
 let forceQuit = false;
 const DEFAULT_SHORTCUT = process.platform === 'darwin' ? 'Control+`' : 'Alt+`';
 let currentShortcut: string | null = null;
-let cronScheduler: CronScheduler | null = null;
 
 const terminalManager = new TerminalManager();
 
@@ -355,62 +334,6 @@ function showOrRestoreWindow(): void {
     mainWindow.focus();
   } else {
     createWindow(`http://127.0.0.1:${serverPort || 3000}`);
-  }
-}
-
-/**
- * Verify that better_sqlite3.node in standalone resources is compatible
- * with this Electron runtime's ABI. If it was built for a different
- * Node.js ABI (e.g. system Node v22 ABI 127 vs Electron's ABI 143),
- * show a clear error instead of a cryptic MODULE_NOT_FOUND crash.
- */
-function checkNativeModuleABI(): void {
-  if (isDev) return; // Skip in dev mode
-
-  const standaloneDir = path.join(process.resourcesPath, 'standalone');
-
-  // Find better_sqlite3.node recursively
-  function findNodeFile(dir: string): string | null {
-    if (!fs.existsSync(dir)) return null;
-    const entries = fs.readdirSync(dir, { withFileTypes: true });
-    for (const entry of entries) {
-      const fullPath = path.join(dir, entry.name);
-      if (entry.isDirectory()) {
-        const found = findNodeFile(fullPath);
-        if (found) return found;
-      } else if (entry.name === 'better_sqlite3.node') {
-        return fullPath;
-      }
-    }
-    return null;
-  }
-
-  const nodeFile = findNodeFile(path.join(standaloneDir, 'node_modules'));
-  if (!nodeFile) {
-    console.warn('[ABI check] better_sqlite3.node not found in standalone resources');
-    return;
-  }
-
-  try {
-    // Attempt to load the native module to verify ABI compatibility
-    process.dlopen({ exports: {} } as NodeModule, nodeFile);
-    console.log(`[ABI check] better_sqlite3.node ABI is compatible (${nodeFile})`);
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('NODE_MODULE_VERSION')) {
-      console.error(`[ABI check] ABI mismatch detected: ${msg}`);
-      dialog.showErrorBox(
-        'Yi-One - Native Module ABI Mismatch',
-        `The bundled better-sqlite3 native module was compiled for a different Node.js version.\n\n` +
-        `${msg}\n\n` +
-        `This usually means the build process did not correctly recompile native modules for Electron.\n` +
-        `Please rebuild the application or report this issue.`
-      );
-      app.quit();
-    } else {
-      // Other load errors (missing dependencies, etc.) -- log but don't block
-      console.warn(`[ABI check] Could not verify better_sqlite3.node: ${msg}`);
-    }
   }
 }
 
@@ -850,26 +773,6 @@ app.whenReady().then(async () => {
     userShellEnv = loadUserShellEnv();
   }
 
-  // Verify native module ABI compatibility before starting the server
-  checkNativeModuleABI();
-
-  {
-    const cronStorage = new SqliteCronStorage(getDb());
-    cronScheduler = new CronScheduler({
-      storage: cronStorage,
-      onFire: async (task) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('cron:fire', task);
-        } else {
-          console.warn('[cron] Task', task.id, 'fired in headless mode');
-          await executeCronHeadless(task, serverPort);
-        }
-      },
-    });
-    registerCronIpcHandlers(cronStorage);
-    cronScheduler.start();
-  }
-
   // Load close behavior from persisted settings
   closeBehavior = getCloseBehavior();
   if (closeBehavior === 'minimize-to-tray') {
@@ -1246,7 +1149,6 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', async () => {
   process.stderr.write('[main] window-all-closed fired, closeBehavior: ' + closeBehavior + '\n');
-  cronScheduler?.stop();
 
   if (isAutoStartMode) {
     ensureTray();
@@ -1274,7 +1176,6 @@ app.on('activate', async () => {
   if (mainWindow) {
     mainWindow.show();
     mainWindow.focus();
-    cronScheduler?.start();
     return;
   }
 
@@ -1294,7 +1195,6 @@ app.on('activate', async () => {
       } else {
         createWindow(`http://127.0.0.1:${serverPort || 3000}`);
       }
-      cronScheduler?.start();
 
     } catch (err) {
       console.error('Failed to restart server:', err);
@@ -1311,8 +1211,6 @@ app.on('before-quit', async (e) => {
   isQuitting = true;
   globalShortcut.unregisterAll();
   terminalManager.killAll();
-  cronScheduler?.stop();
-  cronScheduler = null;
 
   destroyTray();
 
@@ -1323,6 +1221,5 @@ app.on('before-quit', async (e) => {
     } catch { /* ensure quit proceeds */ }
   }
 
-  closeDb();
   app.exit(0);
 });
