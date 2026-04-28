@@ -2725,6 +2725,38 @@ export function deleteCronExecution(id: string): void {
 }
 
 // ==========================================
+// Agent Activation States
+// ==========================================
+
+export function getAgentActivationState(agentId: string): boolean {
+  const db = getDb();
+  const row = db.prepare('SELECT is_active FROM agent_states WHERE agent_id = ?').get(agentId) as { is_active: number } | undefined;
+  return row ? row.is_active === 1 : false;
+}
+
+export function setAgentActivationState(agentId: string, isActive: boolean): void {
+  const db = getDb();
+  const activatedAt = isActive ? new Date().toISOString() : null;
+  db.prepare(`
+    INSERT INTO agent_states (agent_id, is_active, activated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(agent_id) DO UPDATE SET
+      is_active = excluded.is_active,
+      activated_at = excluded.activated_at
+  `).run(agentId, isActive ? 1 : 0, activatedAt);
+}
+
+export function getAllAgentActivationStates(): Record<string, boolean> {
+  const db = getDb();
+  const rows = db.prepare('SELECT agent_id, is_active FROM agent_states').all() as { agent_id: string; is_active: number }[];
+  const result: Record<string, boolean> = {};
+  for (const row of rows) {
+    result[row.agent_id] = row.is_active === 1;
+  }
+  return result;
+}
+
+// ==========================================
 // Token Usage Cleanup
 // ==========================================
 
@@ -2748,6 +2780,12 @@ export function addAgentSkill(agentId: string, skillName: string): void {
 export function removeAgentSkill(agentId: string, skillName: string): void {
   const db = getDb();
   db.prepare('DELETE FROM agent_skills WHERE agent_id = ? AND skill_name = ?').run(agentId, skillName);
+}
+
+export function getAgentsUsingSkill(skillName: string): string[] {
+  const db = getDb();
+  const rows = db.prepare('SELECT agent_id FROM agent_skills WHERE skill_name = ?').all(skillName) as { agent_id: string }[];
+  return rows.map(r => r.agent_id);
 }
 
 export function removeSkillFromAllAgents(skillName: string): void {

@@ -7,11 +7,12 @@ import { MagnifyingGlass, Lightning, SpinnerGap, ArrowSquareOut, Storefront } fr
 import { SkillListItem, type SkillItem } from "./SkillListItem";
 import { SkillPreview, type SkillPreviewItem } from "./SkillPreview";
 import { MarketplacePlaceholder } from "./MarketplacePlaceholder";
+import { UninstallSkillDialog } from "./UninstallSkillDialog";
 import { useTranslation } from "@/hooks/useTranslation";
 import { openExternal } from "@/lib/shell";
 import { cn } from "@/lib/utils";
 
-type ViewTab = "local" | "marketplace";
+type ViewTab = "local" | "marketplace" | "agent";
 
 const SOURCE_LABELS: Record<string, string> = {
   global: "Global",
@@ -25,6 +26,35 @@ export function SkillsManager() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [viewTab, setViewTab] = useState<ViewTab>("local");
+  const [uninstallSkill, setUninstallSkill] = useState<string | null>(null);
+  const [agentSkills, setAgentSkills] = useState<Array<{agentId: string; agentName: string; skills: SkillItem[]}>>([]);
+  const [agentSkillsLoading, setAgentSkillsLoading] = useState(false);
+
+  const fetchAgentSkills = useCallback(async () => {
+    setAgentSkillsLoading(true);
+    try {
+      const agents = ["general", "bid", "legal", "policy", "hr", "finance", "business"] as const;
+      const results = await Promise.all(
+        agents.map(async (agentId) => {
+          const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/skills`);
+          if (res.ok) {
+            const data = await res.json();
+            return {
+              agentId,
+              agentName: t(`agents.${agentId}.title`),
+              skills: data.skills?.filter((s: { name: string; description: string; enabled: boolean }) => s.enabled) || []
+            };
+          }
+          return { agentId, agentName: t(`agents.${agentId}.title`), skills: [] };
+        })
+      );
+      setAgentSkills(results.filter(r => r.skills.length > 0));
+    } catch {
+      // ignore
+    } finally {
+      setAgentSkillsLoading(false);
+    }
+  }, [t]);
 
   const fetchSkills = useCallback(async () => {
     try {
@@ -42,7 +72,8 @@ export function SkillsManager() {
 
   useEffect(() => {
     fetchSkills();
-  }, [fetchSkills]);
+    fetchAgentSkills();
+  }, [fetchSkills, fetchAgentSkills]);
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -53,6 +84,15 @@ export function SkillsManager() {
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
   }, [fetchSkills]);
+
+  useEffect(() => {
+    const handleUninstallSkill = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      setUninstallSkill(customEvent.detail);
+    };
+    window.addEventListener("uninstall-skill", handleUninstallSkill);
+    return () => window.removeEventListener("uninstall-skill", handleUninstallSkill);
+  }, []);
 
   const filtered = skills.filter(
     (s) =>
@@ -101,6 +141,19 @@ export function SkillsManager() {
             size="sm"
             className={cn(
               "px-3 py-1 text-xs font-medium rounded h-auto",
+              viewTab === "agent"
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+            onClick={() => setViewTab("agent")}
+          >
+            {t('skills.agentSkills')}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(
+              "px-3 py-1 text-xs font-medium rounded h-auto",
               viewTab === "marketplace"
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
@@ -137,7 +190,44 @@ export function SkillsManager() {
         </div>
       </div>
 
-      {viewTab === "marketplace" ? (
+      {viewTab === "agent" ? (
+        <div className="flex gap-4 flex-1 min-h-0">
+          <div className="flex-1 min-w-0 border border-border rounded-lg overflow-hidden p-4">
+            {agentSkillsLoading ? (
+              <div className="flex h-64 items-center justify-center">
+                <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
+                <span className="ml-2 text-sm text-muted-foreground">
+                  {t('skills.loadingSkills')}
+                </span>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {agentSkills.map((agent) => (
+                  <div key={agent.agentId} className="border border-border rounded-lg p-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <h4 className="text-sm font-semibold">{agent.agentName}</h4>
+                      {agent.skills.length === 0 && (
+                        <span className="text-xs text-muted-foreground">未激活</span>
+                      )}
+                    </div>
+                    {agent.skills.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {agent.skills.map((skill) => (
+                          <span key={skill.name} className="px-2 py-1 text-xs bg-muted rounded-md">
+                            {skill.name}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">该智能体暂无技能</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : viewTab === "marketplace" ? (
         <MarketplacePlaceholder
           installedSkillNames={skills.map((s) => s.name)}
           onInstalled={fetchSkills}
@@ -200,6 +290,16 @@ export function SkillsManager() {
           </div>
         </div>
       )}
+      <UninstallSkillDialog
+        open={uninstallSkill !== null}
+        onOpenChange={(open) => { if (!open) setUninstallSkill(null); }}
+        skillName={uninstallSkill || ""}
+        onConfirm={() => {
+          fetchSkills();
+          fetchAgentSkills();
+          setSelected(null);
+        }}
+      />
     </div>
   );
 }
