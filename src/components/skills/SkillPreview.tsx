@@ -1,6 +1,7 @@
 "use client";
 
 import { Streamdown } from "streamdown";
+import { Button } from "@/components/ui/button";
 import { cjk } from "@streamdown/cjk";
 import { safeCode } from "@/lib/streamdown-code";
 
@@ -40,6 +41,16 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
           {skill.source === "global" ? "Global" : "Project"}
         </span>
         <div className="flex-1" />
+        {skill.source === "global" && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => window.dispatchEvent(new CustomEvent("uninstall-skill", { detail: skill.name }))}
+            className="text-xs text-destructive hover:text-destructive/80 h-auto py-1 px-2"
+          >
+            卸载
+          </Button>
+        )}
         <span className="text-xs text-muted-foreground truncate max-w-[300px]" title={skill.filePath}>
           {skill.filePath}
         </span>
