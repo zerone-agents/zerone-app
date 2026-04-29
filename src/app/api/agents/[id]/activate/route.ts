@@ -76,6 +76,7 @@ async function installSkill(skillName: string): Promise<{ installed: boolean; ve
       fs.rmSync(skillDir, { recursive: true, force: true });
     }
     fs.cpSync(extractedSkillDir, skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, ".version"), latest.version);
 
     return { installed: true, version: latest.version };
   } finally {
