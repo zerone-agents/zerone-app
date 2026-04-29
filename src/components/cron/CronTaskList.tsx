@@ -8,9 +8,10 @@ interface CronTaskListProps {
   tasks: CronTask[];
   onDelete: (id: string) => void;
   onViewHistory: (id: string) => void;
+  onFireNow: (id: string) => void;
 }
 
-export function CronTaskList({ tasks, onDelete, onViewHistory }: CronTaskListProps) {
+export function CronTaskList({ tasks, onDelete, onViewHistory, onFireNow }: CronTaskListProps) {
   const { t } = useTranslation();
 
   const recurringTasks = tasks.filter((task) => task.recurring);
@@ -26,7 +27,7 @@ export function CronTaskList({ tasks, onDelete, onViewHistory }: CronTaskListPro
           </h3>
           <div className="flex flex-col gap-2">
             {recurringTasks.map((task) => (
-              <CronTaskCard key={task.id} task={task} onDelete={onDelete} onViewHistory={onViewHistory} />
+              <CronTaskCard key={task.id} task={task} onDelete={onDelete} onViewHistory={onViewHistory} onFireNow={onFireNow} />
             ))}
           </div>
         </section>
@@ -40,7 +41,7 @@ export function CronTaskList({ tasks, onDelete, onViewHistory }: CronTaskListPro
           </h3>
           <div className="flex flex-col gap-2">
             {oneShotTasks.map((task) => (
-              <CronTaskCard key={task.id} task={task} onDelete={onDelete} onViewHistory={onViewHistory} />
+              <CronTaskCard key={task.id} task={task} onDelete={onDelete} onViewHistory={onViewHistory} onFireNow={onFireNow} />
             ))}
           </div>
         </section>
