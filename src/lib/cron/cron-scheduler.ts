@@ -11,10 +11,11 @@ const CHECK_INTERVAL_MS = 30_000;
 export type CronSchedulerOptions = {
   storage: CronStorage;
   onFire: (task: CronTask) => void | Promise<void>;
+  activeTaskIds?: () => string[];
 };
 
 export class CronScheduler {
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
   private checking = false;
   private readonly nextFireAt = new Map<string, number>();
@@ -26,23 +27,52 @@ export class CronScheduler {
     if (this.timer) return;
 
     this.stopped = false;
+
+    // 如果有外部提供的 activeTaskIds，则将这些任务视为正在执行中，避免重复触发
+    if (this.options.activeTaskIds) {
+      for (const id of this.options.activeTaskIds()) {
+        this.inFlight.add(id);
+      }
+    }
+
     console.log('[cron] CronScheduler started');
-    void this.check();
-    this.timer = setInterval(() => {
-      void this.check();
-    }, CHECK_INTERVAL_MS);
-    this.timer.unref?.();
+    void this.check().finally(() => this.scheduleNextCheck());
   }
 
   stop(): void {
     this.stopped = true;
     if (this.timer) {
-      clearInterval(this.timer);
+      clearTimeout(this.timer);
       this.timer = null;
     }
     this.nextFireAt.clear();
     this.inFlight.clear();
     console.log('[cron] CronScheduler stopped');
+  }
+
+  // 外部调用此方法可以触发立即检查和执行任务，适用于在任务被修改或新任务被添加时希望立即生效的场景
+  wake(): void {
+    if (this.stopped) return;
+    if (this.timer) clearTimeout(this.timer);
+    void this.check().finally(() => this.scheduleNextCheck());
+  }
+
+  // 计算下一次检查的时间，确保在所有任务的下次触发时间和固定检查间隔之间选择较早的一个，不超过 CHECK_INTERVAL_MS
+  private scheduleNextCheck(): void {
+    if (this.stopped) return;
+
+    const now = Date.now();
+    let minNext = now + CHECK_INTERVAL_MS;
+
+    for (const next of this.nextFireAt.values()) {
+      if (next < minNext) minNext = next;
+    }
+
+    const delay = Math.max(1_000, Math.min(minNext - now, CHECK_INTERVAL_MS));
+    this.timer = setTimeout(() => {
+      void this.check().finally(() => this.scheduleNextCheck());
+    }, delay);
+    this.timer.unref?.();
   }
 
   private async check(): Promise<void> {
@@ -56,12 +86,15 @@ export class CronScheduler {
       const now = Date.now();
       const seen = new Set<string>();
 
-      for (const task of tasks) {
-        seen.add(task.id);
-        try {
+      const results = await Promise.allSettled(
+        tasks.map(async (task) => {
+          seen.add(task.id);
           await this.process(task, now);
-        } catch (error) {
-          console.error('[cron] Scheduler: process failed for task', task.id, error);
+        })
+      );
+      for (const [i, result] of results.entries()) {
+        if (result.status === 'rejected') {
+          console.error('[cron] Scheduler: process failed for task', tasks[i].id, result.reason);
         }
       }
 

@@ -15,7 +15,7 @@ import type {
 import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { DEFAULT_SYSTEM_PROMPT, getAgentConfig, buildSubagentRegistry, AGENT_DESCRIPTIONS, SUBAGENT_IDS } from '@/constants/systemPrompt';
-import { createSQLiteCronStorage } from './cron-storage';
+import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId } from './db';
@@ -33,7 +33,7 @@ const cronAgentMap: Record<string, { description: string }> = {};
 for (const id of SUBAGENT_IDS) {
   cronAgentMap[id] = { description: AGENT_DESCRIPTIONS[id] };
 }
-initCronTools(createSQLiteCronStorage(), cronAgentMap);
+initCronTools(new SqliteCronStorage(), cronAgentMap);
 
 /**
  * No-op: open-agent-sdk is in-process and does not use a CLI binary.

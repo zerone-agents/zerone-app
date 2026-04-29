@@ -6,7 +6,9 @@ import {
 import type { CronTask } from '@codeany/open-agent-sdk';
 import {
   createExecutionIfNotExists,
+  getActiveCronExecutionTaskIds,
   getCronExecutions,
+  getStaleCronExecutions,
   recoverStaleExecutions,
   updateCronExecution,
 } from '@/lib/db';
@@ -17,6 +19,8 @@ import { SqliteCronStorage } from './cron-storage';
 import { sseEmitter } from './sse-emitter';
 
 const GLOBAL_KEY = '__yione_cron_service__' as const;
+const WATCHDOG_INTERVAL_MS = 60_000;
+const EXECUTION_TIMEOUT_MS = 10 * 60_000;
 
 type CronGlobal = typeof globalThis & {
   __yione_cron_service__?: CronService;
@@ -25,6 +29,7 @@ type CronGlobal = typeof globalThis & {
 export class CronService {
   private readonly storage: SqliteCronStorage;
   private readonly scheduler: CronScheduler;
+  private watchdogTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
     recoverStaleExecutions();
@@ -34,13 +39,16 @@ export class CronService {
       onFire: async (task) => {
         await this.handleFire(task);
       },
+      activeTaskIds: getActiveCronExecutionTaskIds,
     });
     this.scheduler.start();
+    this.startWatchdog();
   }
 
   async createTask(task: CreateCronTaskParams): Promise<string> {
     const id = await this.storage.add(task);
     sseEmitter.broadcast('cron:tasks-changed', { action: 'created', id });
+    this.scheduler.wake();
     return id;
   }
 
@@ -61,8 +69,42 @@ export class CronService {
     this.scheduler.start();
   }
 
+  // 停止调度器和看门狗，通常在应用退出时调用以清理资源
   stop(): void {
     this.scheduler.stop();
+    if (this.watchdogTimer) {
+      clearInterval(this.watchdogTimer);
+      this.watchdogTimer = null;
+    }
+  }
+
+  // 启动看门狗定时器，定期检查并标记那些执行时间过长的任务为超时，防止它们一直处于运行状态
+  private startWatchdog(): void {
+    this.watchdogTimer = setInterval(() => {
+      this.runWatchdog();
+    }, WATCHDOG_INTERVAL_MS);
+    this.watchdogTimer.unref?.();
+  }
+
+  // 看门狗的核心逻辑，获取所有过期的执行记录并将它们标记为超时，同时通过 SSE 通知前端这些执行状态的变化
+  private runWatchdog(): void {
+    const stale = getStaleCronExecutions(EXECUTION_TIMEOUT_MS);
+    for (const exec of stale) {
+      updateCronExecution(exec.id, {
+        status: 'timeout',
+        error: `Execution timed out after ${EXECUTION_TIMEOUT_MS / 60_000} minutes`,
+      });
+      // 通知前端这个执行已经超时，前端可以根据这个事件更新 UI 或者进行其他处理
+      sseEmitter.broadcast('cron:execution-updated', {
+        cronTaskId: exec.cron_task_id,
+        executionId: exec.id,
+        status: 'timeout',
+        error: 'Execution timed out',
+      });
+    }
+    if (stale.length > 0) {
+      console.warn(`[cron:watchdog] Marked ${stale.length} stale execution(s) as timed out`);
+    }
   }
 
   private async handleFire(task: CronTask): Promise<void> {
