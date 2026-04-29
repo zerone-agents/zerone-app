@@ -785,6 +785,7 @@ const en = {
   'cron.backToTask': 'Back to task',
   'cron.selectAgent': 'Select Agent',
   'cron.defaultAgent': 'Default',
+  'cron.fireNow': 'Run Now',
 
   // ── Quick Tasks ──────────────────────────────────────────────
   'quickTasks.skillMarket.title': 'Manage Skills',

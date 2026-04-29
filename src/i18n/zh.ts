@@ -781,6 +781,7 @@ const zh: Record<TranslationKey, string> = {
   'cron.backToTask': '返回任务',
   'cron.selectAgent': '选择 Agent',
   'cron.defaultAgent': '默认',
+  'cron.fireNow': '立即执行',
 
   // ── 快捷任务 ──────────────────────────────────────────────────
   'quickTasks.skillMarket.title': '进行技能管理',

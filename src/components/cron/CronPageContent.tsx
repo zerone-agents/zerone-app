@@ -15,7 +15,7 @@ type CronView = 'list' | 'create' | 'history';
 
 export function CronPageContent() {
   const { t } = useTranslation();
-  const { tasks, loading, load, remove, create } = useCronTasks();
+  const { tasks, loading, load, remove, create, fireNow } = useCronTasks();
   const [view, setView] = useState<CronView>('list');
   const [selectedTask, setSelectedTask] = useState<CronTask | null>(null);
 
@@ -104,7 +104,7 @@ export function CronPageContent() {
         ) : tasks.length === 0 ? (
           <CronEmptyState onCreateClick={handleCreateClick} />
         ) : (
-          <CronTaskList tasks={tasks} onDelete={handleDelete} onViewHistory={handleViewHistory} />
+          <CronTaskList tasks={tasks} onDelete={handleDelete} onViewHistory={handleViewHistory} onFireNow={fireNow} />
         )}
       </div>
     </div>
