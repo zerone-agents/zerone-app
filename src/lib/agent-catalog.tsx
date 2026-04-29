@@ -1,4 +1,5 @@
 import type { TranslationKey } from "@/i18n";
+import { AGENT_DEFAULT_SKILLS } from "./agent-default-skills";
 
 const sl = {
   strokeLinecap: "round" as const,
@@ -104,7 +105,7 @@ export const agents: AgentData[] = [
     icon: AssistantIcon,
     members: 0,
     online: true,
-    defaultSkills: [],
+    defaultSkills: AGENT_DEFAULT_SKILLS["general"] ?? [],
   },
   {
     id: "bid",
@@ -115,7 +116,7 @@ export const agents: AgentData[] = [
     icon: BidIcon,
     members: 5,
     online: true,
-    defaultSkills: [],
+    defaultSkills: AGENT_DEFAULT_SKILLS["bid"] ?? [],
   },
   {
     id: "legal",
@@ -126,7 +127,7 @@ export const agents: AgentData[] = [
     icon: LegalIcon,
     members: 5,
     online: true,
-    defaultSkills: [],
+    defaultSkills: AGENT_DEFAULT_SKILLS["legal"] ?? [],
   },
   {
     id: "policy",
@@ -137,7 +138,7 @@ export const agents: AgentData[] = [
     icon: PolicyIcon,
     members: 5,
     online: true,
-    defaultSkills: [],
+    defaultSkills: AGENT_DEFAULT_SKILLS["policy"] ?? [],
   },
   {
     id: "hr",
@@ -148,7 +149,7 @@ export const agents: AgentData[] = [
     icon: HRIcon,
     members: 5,
     online: true,
-    defaultSkills: [],
+    defaultSkills: AGENT_DEFAULT_SKILLS["hr"] ?? [],
   },
   {
     id: "finance",
@@ -159,7 +160,7 @@ export const agents: AgentData[] = [
     icon: FinanceIcon,
     members: 5,
     online: true,
-    defaultSkills: [],
+    defaultSkills: AGENT_DEFAULT_SKILLS["finance"] ?? [],
   },
   {
     id: "business",
@@ -170,7 +171,7 @@ export const agents: AgentData[] = [
     icon: BusinessIcon,
     members: 5,
     online: true,
-    defaultSkills: [],
+    defaultSkills: AGENT_DEFAULT_SKILLS["business"] ?? [],
   },
   {
     id: "test",
@@ -181,7 +182,7 @@ export const agents: AgentData[] = [
     icon: TestIcon,
     members: 0,
     online: false,
-    defaultSkills: [],
+    defaultSkills: AGENT_DEFAULT_SKILLS["test"] ?? [],
   },
 ];
 

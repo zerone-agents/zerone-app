@@ -8,6 +8,10 @@ function getGlobalSkillsDir(): string {
   return path.join(os.homedir(), ".openagent", "skills");
 }
 
+function getYioneSkillsDir(): string {
+  return path.join(os.homedir(), ".yione", "skills");
+}
+
 export async function DELETE(
   _request: NextRequest,
   { params }: { params: Promise<{ name: string }> }
@@ -23,12 +27,13 @@ export async function DELETE(
       removeSkillFromAllAgents(name);
     }
     
-    // 3. Delete skill directory
-    const skillsDir = getGlobalSkillsDir();
-    const skillDir = path.join(skillsDir, name);
-    
-    if (fs.existsSync(skillDir)) {
-      fs.rmSync(skillDir, { recursive: true, force: true });
+    // 3. Delete skill directory (check both .openagent and .yione)
+    const skillsDirs = [getGlobalSkillsDir(), getYioneSkillsDir()];
+    for (const skillsDir of skillsDirs) {
+      const skillDir = path.join(skillsDir, name);
+      if (fs.existsSync(skillDir)) {
+        fs.rmSync(skillDir, { recursive: true, force: true });
+      }
     }
     
     return NextResponse.json({ 

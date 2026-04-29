@@ -17,6 +17,7 @@ export default function AgentsPage() {
     title: string;
   } | null>(null);
   const [agentStates, setAgentStates] = useState<Record<string, boolean>>({});
+  const [skillCounts, setSkillCounts] = useState<Record<string, number>>({});
   const [activating, setActivating] = useState<string | null>(null);
   const [installLogs, setInstallLogs] = useState<Record<string, string[]>>({});
 
@@ -26,6 +27,7 @@ export default function AgentsPage() {
       if (res.ok) {
         const data = await res.json();
         setAgentStates(data.states || {});
+        setSkillCounts(data.skillCounts || {});
       }
     } catch {
       // ignore
@@ -146,7 +148,7 @@ export default function AgentsPage() {
                   {/* Skills count badge */}
                   <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted text-xs text-muted-foreground mb-3">
                     <span>技能</span>
-                    <span className="font-semibold">{agent.members}</span>
+                    <span className="font-semibold">{skillCounts[agent.id] ?? agent.defaultSkills.length}</span>
                   </div>
 
                   {/* Action Buttons */}

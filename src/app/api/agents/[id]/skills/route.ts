@@ -15,8 +15,11 @@ function getGlobalSkillsDir(): string {
   return path.join(os.homedir(), ".openagent", "skills");
 }
 
-function scanGlobalSkills(): Array<{ name: string; description: string }> {
-  const dir = getGlobalSkillsDir();
+function getYioneSkillsDir(): string {
+  return path.join(os.homedir(), ".yione", "skills");
+}
+
+function scanSkillsFromDir(dir: string): Array<{ name: string; description: string }> {
   const skills: Array<{ name: string; description: string }> = [];
   if (!fs.existsSync(dir)) return skills;
 
@@ -42,6 +45,16 @@ function scanGlobalSkills(): Array<{ name: string; description: string }> {
     // ignore
   }
   return skills;
+}
+
+function scanGlobalSkills(): Array<{ name: string; description: string }> {
+  const globalSkills = scanSkillsFromDir(getGlobalSkillsDir());
+  const yioneSkills = scanSkillsFromDir(getYioneSkillsDir());
+
+  const yioneNames = new Set(yioneSkills.map(s => s.name));
+  const dedupedGlobal = globalSkills.filter(s => !yioneNames.has(s.name));
+
+  return [...yioneSkills, ...dedupedGlobal];
 }
 
 export async function GET(

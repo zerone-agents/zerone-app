@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { setAgentActivationState } from "@/lib/db";
 
 export async function POST(
   _request: NextRequest,
@@ -7,13 +6,11 @@ export async function POST(
 ) {
   try {
     const { id: agentId } = await params;
-    
-    setAgentActivationState(agentId, false);
 
     return NextResponse.json({
       success: true,
       agentId,
-      message: "Agent deactivated",
+      message: "Agent deactivation is managed by skill installation status",
     });
   } catch (error) {
     return NextResponse.json(
