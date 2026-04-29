@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { getAgentSkillNames, addAgentSkill, removeAgentSkill } from "@/lib/db";
+import { getAgentSkills, addAgentSkill, setAgentSkillEnabled } from "@/lib/db";
 import { parseSkillFrontMatter } from "@/lib/skill-parser";
 
 interface LocalSkill {
@@ -63,14 +63,14 @@ export async function GET(
 ) {
   try {
     const { id: agentId } = await params;
-    const enabledSkills = getAgentSkillNames(agentId);
-    const enabledSet = new Set(enabledSkills);
+    const dbSkills = getAgentSkills(agentId);
+    const dbSkillMap = new Map(dbSkills.map(s => [s.skillName, s.enabled]));
     const allSkills = scanGlobalSkills();
 
     const result: LocalSkill[] = allSkills.map(skill => ({
       name: skill.name,
       description: skill.description,
-      enabled: enabledSet.has(skill.name),
+      enabled: dbSkillMap.get(skill.name) ?? false,
     }));
 
     result.sort((a, b) => {
@@ -106,7 +106,7 @@ export async function PUT(
     if (enabled) {
       addAgentSkill(agentId, skillName);
     } else {
-      removeAgentSkill(agentId, skillName);
+      setAgentSkillEnabled(agentId, skillName, false);
     }
 
     return NextResponse.json({ success: true, agentId, skillName, enabled });

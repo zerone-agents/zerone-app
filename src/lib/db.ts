@@ -364,6 +364,7 @@ function initDb(db: Database.Database): void {
     CREATE TABLE IF NOT EXISTS agent_skills (
       agent_id TEXT NOT NULL,
       skill_name TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       PRIMARY KEY (agent_id, skill_name)
     );
@@ -1024,6 +1025,15 @@ function migrateDb(db: Database.Database): void {
         db.prepare("UPDATE settings SET value = ? WHERE key = 'global_default_model_provider' AND value = ?").run(newId, p.id);
         db.prepare("UPDATE settings SET value = ? WHERE key = 'default_provider_id' AND value = ?").run(newId, p.id);
       })();
+    }
+  }
+
+  // ── Agent Skills: add enabled column ──
+  {
+    const cols = db.prepare("PRAGMA table_info(agent_skills)").all() as { name: string }[];
+    const colNames = cols.map(c => c.name);
+    if (!colNames.includes('enabled')) {
+      db.exec("ALTER TABLE agent_skills ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1");
     }
   }
 }
@@ -2892,9 +2902,31 @@ export function getAgentSkillNames(agentId: string): string[] {
   return rows.map(r => r.skill_name);
 }
 
+export interface AgentSkill {
+  skillName: string;
+  enabled: boolean;
+}
+
+export function getAgentSkills(agentId: string): AgentSkill[] {
+  const db = getDb();
+  const rows = db.prepare('SELECT skill_name, enabled FROM agent_skills WHERE agent_id = ?').all(agentId) as { skill_name: string; enabled: number }[];
+  return rows.map(r => ({ skillName: r.skill_name, enabled: r.enabled === 1 }));
+}
+
 export function addAgentSkill(agentId: string, skillName: string): void {
   const db = getDb();
-  db.prepare('INSERT OR IGNORE INTO agent_skills (agent_id, skill_name) VALUES (?, ?)').run(agentId, skillName);
+  db.prepare('INSERT OR REPLACE INTO agent_skills (agent_id, skill_name, enabled) VALUES (?, ?, 1)').run(agentId, skillName);
+}
+
+export function setAgentSkillEnabled(agentId: string, skillName: string, enabled: boolean): void {
+  const db = getDb();
+  db.prepare('UPDATE agent_skills SET enabled = ? WHERE agent_id = ? AND skill_name = ?').run(enabled ? 1 : 0, agentId, skillName);
+}
+
+export function isSkillInAgent(agentId: string, skillName: string): boolean {
+  const db = getDb();
+  const row = db.prepare('SELECT 1 FROM agent_skills WHERE agent_id = ? AND skill_name = ?').get(agentId, skillName);
+  return !!row;
 }
 
 export function removeAgentSkill(agentId: string, skillName: string): void {
