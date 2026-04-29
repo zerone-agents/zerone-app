@@ -340,17 +340,24 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
 // ── Resize Handle ──
 
 interface ResizeHandleProps {
-  onResize: (delta: number) => void;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  onRatioChange: (ratio: number) => void;
 }
 
-function ResizeHandle({ onResize }: ResizeHandleProps) {
+function ResizeHandle({ containerRef, onRatioChange }: ResizeHandleProps) {
   const [isDragging, setIsDragging] = useState(false);
 
   useEffect(() => {
     if (!isDragging) return;
 
     const handleMouseMove = (e: MouseEvent) => {
-      onResize(e.movementY);
+      e.preventDefault();
+      if (!containerRef.current) return;
+
+      const rect = containerRef.current.getBoundingClientRect();
+      const relativeY = e.clientY - rect.top;
+      const newRatio = relativeY / rect.height;
+      onRatioChange(Math.min(0.8, Math.max(0.2, newRatio)));
     };
 
     const handleMouseUp = () => {
@@ -364,13 +371,16 @@ function ResizeHandle({ onResize }: ResizeHandleProps) {
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [isDragging, onResize]);
+  }, [isDragging, containerRef, onRatioChange]);
 
   return (
     <div
       className={`h-1 w-full cursor-row-resize transition-colors ${isDragging ? 'bg-primary/50' : 'hover:bg-primary/30'}`}
-      onMouseDown={() => setIsDragging(true)}
-      style={{ cursor: isDragging ? 'row-resize' : 'row-resize' }}
+      onMouseDown={(e) => {
+        e.preventDefault();
+        setIsDragging(true);
+      }}
+      style={{ cursor: 'row-resize' }}
     />
   );
 }
@@ -381,18 +391,18 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
   const [searchQuery, setSearchQuery] = useState("");
   const [workingDirExpanded, setWorkingDirExpanded] = useState(true);
   const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
-  const [splitRatio, setSplitRatio] = useState(0.5); // 0-1, default 50%
+  const [splitRatio, setSplitRatio] = useState(0.5);
+  const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
 
   const hasWorkspace = !!workspaceDirectory;
   const hasWorkingDir = !!workingDirectory;
 
-  const handleResize = useCallback((delta: number) => {
-    setSplitRatio((prev) => {
-      const containerHeight = 400; // approximate, will be calculated dynamically
-      const newRatio = prev + delta / containerHeight;
-      return Math.min(0.8, Math.max(0.2, newRatio));
-    });
+  const bothExpanded = workingDirExpanded && workspaceExpanded;
+  const bothCollapsed = !workingDirExpanded && !workspaceExpanded;
+
+  const handleRatioChange = useCallback((ratio: number) => {
+    setSplitRatio(ratio);
   }, []);
 
   // Calculate flex values based on split ratio
@@ -424,7 +434,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
       </div>
 
       {/* Main Content - Split Panel */}
-      <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+      <div ref={containerRef} className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {!hasWorkingDir && !hasWorkspace ? (
           <p className="py-4 text-center text-xs text-muted-foreground">
             {t('fileTree.selectFolder')}
@@ -434,8 +444,12 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
             {/* Top Panel: Working Directory */}
             {hasWorkingDir && (
               <div
-                className="flex flex-col min-h-0 overflow-hidden"
-                style={{ flex: workspaceExpanded ? topFlex : 1 }}
+                className={`flex flex-col min-h-0 overflow-hidden ${
+                  bothCollapsed ? 'shrink-0' : ''
+                }`}
+                style={{
+                  flex: bothExpanded ? topFlex : workingDirExpanded ? 1 : undefined
+                }}
               >
                 <DirectoryGroupHeader
                   directory={workingDirectory}
@@ -455,21 +469,20 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
               </div>
             )}
 
-            {/* Divider between panels */}
-            {hasWorkingDir && hasWorkspace && (
-              <div className="mx-3 my-1 border-t border-border/40" />
-            )}
-
             {/* Resize Handle - only show when both panels are expanded */}
             {hasWorkingDir && hasWorkspace && workingDirExpanded && workspaceExpanded && (
-              <ResizeHandle onResize={handleResize} />
+              <ResizeHandle containerRef={containerRef} onRatioChange={handleRatioChange} />
             )}
 
             {/* Bottom Panel: Workspace Directory */}
             {hasWorkspace && (
               <div
-                className={`flex flex-col min-h-0 overflow-hidden ${!workspaceExpanded ? 'shrink-0' : ''}`}
-                style={{ flex: workspaceExpanded ? bottomFlex : undefined }}
+                className={`flex flex-col min-h-0 overflow-hidden ${
+                  !workspaceExpanded ? 'shrink-0' : ''
+                }`}
+                style={{
+                  flex: bothExpanded ? bottomFlex : workspaceExpanded ? 1 : undefined
+                }}
               >
                 <DirectoryGroupHeader
                   directory={workspaceDirectory}
