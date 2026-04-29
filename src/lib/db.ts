@@ -2758,6 +2758,28 @@ export function recoverStaleExecutions(): number {
   return result.changes;
 }
 
+// 获取所有处于 pending 或 running 状态的 cron_task_id 列表，用于调度器扫描和执行
+export function getActiveCronExecutionTaskIds(): string[] {
+  const db = getDb();
+  ensureCronExecutionsMigration(db);
+  const rows = db.prepare(
+    `SELECT DISTINCT cron_task_id FROM cron_executions
+     WHERE status IN ('pending', 'running')`
+  ).all() as { cron_task_id: string }[];
+  return rows.map((r) => r.cron_task_id);
+}
+
+// 获取所有处于 pending 或 running 状态且 started_at 超过指定时间的 cron 执行记录列表，供监控和恢复使用
+export function getStaleCronExecutions(timeoutMs: number): CronExecution[] {
+  const db = getDb();
+  ensureCronExecutionsMigration(db);
+  return db.prepare(
+    `SELECT * FROM cron_executions
+     WHERE status IN ('pending', 'running')
+     AND started_at < datetime('now', '-' || ? || ' seconds')`
+  ).all(timeoutMs / 1000) as CronExecution[];
+}
+
 /**
  * Ensure cron_executions table has the new CHECK constraint and scheduled_fire_time column.
  * Safe to call multiple times — no-op if already migrated.
