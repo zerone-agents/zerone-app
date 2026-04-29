@@ -376,61 +376,66 @@ function initDb(db: Database.Database): void {
 }
 
 function syncBuiltinProvider(db: Database.Database): void {
-  const preset = VENDOR_PRESETS.find(p => p.builtin);
-  if (!preset) return;
+  const builtinPresets = VENDOR_PRESETS.filter(p => p.builtin);
+  if (builtinPresets.length === 0) return;
 
   const dismissed = db.prepare("SELECT value FROM settings WHERE key = 'builtin_provider_dismissed'").get() as { value: string } | undefined;
   if (dismissed?.value) return;
 
-  const existing = db.prepare('SELECT * FROM api_providers WHERE is_builtin = 1').get() as ApiProvider | undefined;
-
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
 
-  if (!existing) {
-    const id = crypto.randomBytes(16).toString('hex');
-    db.prepare(
-      `INSERT INTO api_providers (id, name, protocol, base_url, api_key, preset_key, sort_order, headers_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      id,
-      preset.name,
-      preset.protocol,
-      preset.baseUrl,
-      preset.lockedApiKey || '',
-      preset.key,
-      0,
-      '{}',
-      '{}',
-      '{}',
-      1,
-      'Built-in free plan',
-      now,
-      now,
-    );
-    return;
-  }
+  const selectStmt = db.prepare(
+    `SELECT * FROM api_providers WHERE preset_key = ? AND is_builtin = 1`
+  );
+  const insertStmt = db.prepare(
+    `INSERT INTO api_providers (id, name, protocol, base_url, api_key, preset_key, sort_order, headers_json, role_models_json, options_json, is_builtin, notes, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  const updateStmt = db.prepare(
+    `UPDATE api_providers SET name = ?, protocol = ?, base_url = ?, api_key = ?, updated_at = ? WHERE id = ?`
+  );
 
-  const needsUpdate =
-    existing.name !== preset.name ||
-    existing.protocol !== preset.protocol ||
-    existing.base_url !== preset.baseUrl ||
-    existing.api_key !== (preset.lockedApiKey || '') ||
-    existing.preset_key !== preset.key;
+  for (const preset of builtinPresets) {
+    const existing = selectStmt.get(preset.key) as ApiProvider | undefined;
 
-  if (needsUpdate) {
-    db.prepare(
-      `UPDATE api_providers
-       SET name = ?, protocol = ?, base_url = ?, api_key = ?, preset_key = ?, updated_at = ?
-       WHERE id = ?`
-    ).run(
-      preset.name,
-      preset.protocol,
-      preset.baseUrl,
-      preset.lockedApiKey || '',
-      preset.key,
-      now,
-      existing.id,
-    );
+    if (!existing) {
+      if (preset !== builtinPresets[0]) continue;
+      const id = crypto.randomBytes(16).toString('hex');
+      insertStmt.run(
+        id,
+        preset.name,
+        preset.protocol,
+        preset.baseUrl,
+        preset.lockedApiKey || '',
+        preset.key,
+        0,
+        '{}',
+        '{}',
+        '{}',
+        1,
+        'Built-in free plan',
+        now,
+        now,
+      );
+      continue;
+    }
+
+    const needsUpdate =
+      existing.name !== preset.name ||
+      existing.protocol !== preset.protocol ||
+      existing.base_url !== preset.baseUrl ||
+      existing.api_key !== (preset.lockedApiKey || '');
+
+    if (needsUpdate) {
+      updateStmt.run(
+        preset.name,
+        preset.protocol,
+        preset.baseUrl,
+        preset.lockedApiKey || '',
+        now,
+        existing.id,
+      );
+    }
   }
 }
 

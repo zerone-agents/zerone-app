@@ -103,6 +103,10 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
     const req: CreateProviderRequest = {
       preset_key: presetKey,
       is_builtin: 1,
+      name: preset.name,
+      protocol: preset.protocol,
+      base_url: preset.baseUrl,
+      api_key: preset.lockedApiKey || '',
     };
     return createProvider(req);
   }

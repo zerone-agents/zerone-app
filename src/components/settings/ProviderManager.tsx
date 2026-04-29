@@ -142,7 +142,7 @@ export function ProviderManager() {
       const checkRes = await fetch("/api/providers");
       if (checkRes.ok) {
         const checkData = await checkRes.json();
-        if ((checkData.providers || []).some((p: ApiProvider) => p.is_builtin)) return;
+        if ((checkData.providers || []).some((p: ApiProvider) => p.preset_key === preset.key)) return;
       }
 await mutations.createFromPreset(preset.key, {
         name: preset.name,
@@ -199,6 +199,13 @@ await mutations.createFromPreset(preset.key, {
     builtin: VENDOR_PRESETS.filter(p => p.builtin),
     thirdparty: VENDOR_PRESETS.filter(p => !p.builtin),
   };
+
+  const connectedBuiltinKeys = new Set(
+    providers.filter(p => p.is_builtin).map(p => p.preset_key).filter(Boolean),
+  );
+  const availableBuiltin = presetsByCategory.builtin.filter(
+    p => !connectedBuiltinKeys.has(p.key),
+  );
 
   return (
     <div className="space-y-6">
@@ -320,12 +327,12 @@ await mutations.createFromPreset(preset.key, {
             {t('provider.addProviderDesc')}
           </p>
 
-          {!providers.some(ep => ep.is_builtin) && presetsByCategory.builtin.length > 0 && (
+          {availableBuiltin.length > 0 && (
             <div className="mb-1">
               <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
                 {t('provider.defaultProviders')}
               </h4>
-              {presetsByCategory.builtin.map((preset) => (
+              {availableBuiltin.map((preset) => (
                 <div
                   key={preset.key}
                   className="flex items-center gap-3 py-2.5 px-1 border-b border-border/30 last:border-b-0"

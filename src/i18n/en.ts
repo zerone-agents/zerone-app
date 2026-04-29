@@ -204,10 +204,10 @@ const en = {
   'provider.addCustomModel': 'Add Custom Model',
   'provider.customModelPlaceholder': 'model-id',
 
-  'provider.preset.yione-working-plan.description': 'Yi-One Working Plan — limited free',
+  'provider.preset.yione-working-plan.description': 'Yi-One Working Plan — built-in (limited free)',
   'provider.preset.anthropic-thirdparty.description': 'Anthropic-compatible API — provide URL and Key',
   'provider.preset.openai-thirdparty.description': 'OpenAI-compatible API — provide URL and Key',
-  'provider.preset.yione-vllm.description': 'Yi-One vLLM - limited free (built-in)',
+  'provider.preset.yione-vllm.description': 'Yi-One vLLM - built-in (limited free)',
   'provider.preset.glm-cn.description': 'Zhipu GLM Code Plan — China region',
   'provider.preset.bailian.description': 'Aliyun Bailian Coding Plan — Qwen, GLM, Kimi, MiniMax',
   'provider.field.name': 'Name',

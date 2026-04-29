@@ -105,6 +105,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     ],
     fields: [],
     iconKey: 'anthropic',
+    builtin: true,
     lockedApiKey: 'sk-sp-8544739171de4ad9afb61fc0192762d4',
   },
 
