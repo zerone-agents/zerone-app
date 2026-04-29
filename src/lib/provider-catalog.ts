@@ -76,6 +76,22 @@ export interface VendorPreset {
 export const VENDOR_PRESETS: VendorPreset[] = [
   // ── Yi-One Working Plan (built-in free) ──
   {
+    key: 'yione-vllm',
+    name: 'Yi-One vLLM',
+    descriptionKey: 'provider.preset.yione-vllm.description',
+    protocol: 'openai',
+    authStyle: 'auth_token',
+    baseUrl: 'https://vllm.yioneai.cn:18443/v1',
+    defaultModels: [
+      { modelId: 'gemma-4-31b-it', displayName: 'Gemma-4-31B-It' },
+    ],
+    fields: [],
+    iconKey: 'anthropic',
+    builtin: true,
+    lockedApiKey: '',
+  },
+
+  {
     key: 'yione-working-plan',
     name: 'Yi-One Working Plan',
     descriptionKey: 'provider.preset.yione-working-plan.description',
@@ -89,7 +105,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     ],
     fields: [],
     iconKey: 'anthropic',
-    builtin: true,
     lockedApiKey: 'sk-sp-8544739171de4ad9afb61fc0192762d4',
   },
 
@@ -133,10 +148,10 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     authStyle: 'api_key',
     baseUrl: 'https://open.bigmodel.cn/api/anthropic',
     defaultModels: [
-      { modelId: 'sonnet', displayName: 'GLM-4.7' },
-      { modelId: 'opus', displayName: 'GLM-5' },
-      { modelId: 'haiku', displayName: 'GLM-4.5-Air' },
+      { modelId: 'GLM-4.7', displayName: 'GLM-4.7' },
+      { modelId: 'GLM-5', displayName: 'GLM-5' },
       { modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo' },
+      { modelId: 'GLM-5V-Turbo', displayName: 'GLM-5V-Turbo' },
       { modelId: 'GLM-5.1', displayName: 'GLM-5.1' },
     ],
     fields: [
@@ -153,6 +168,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     authStyle: 'api_key',
     baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
     defaultModels: [
+      { modelId: 'qwen3.6-plus', displayName: 'Qwen 3.6 Plus' },
       { modelId: 'qwen3.5-plus', displayName: 'Qwen 3.5 Plus' },
       { modelId: 'qwen3-coder-next', displayName: 'Qwen 3 Coder Next' },
       { modelId: 'qwen3-coder-plus', displayName: 'Qwen 3 Coder Plus' },
