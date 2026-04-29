@@ -31,6 +31,11 @@ export function useCronTasks() {
     await load();
   }, [load]);
 
+  const fireNow = useCallback(async (id: string) => {
+    await cronClient.fireNow(id);
+    await load();
+  }, [load]);
+
   useEffect(() => {
     load();
   }, [load]);
@@ -42,5 +47,5 @@ export function useCronTasks() {
     return unsubscribe;
   }, [load]);
 
-  return { tasks, loading, load, create, remove };
+  return { tasks, loading, load, create, remove, fireNow };
 }

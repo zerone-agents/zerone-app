@@ -1,6 +1,6 @@
 'use client';
 
-import { Trash, Clock, ArrowClockwise } from '@/components/ui/icon';
+import { Trash, Clock, ArrowClockwise, Lightning } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
@@ -12,6 +12,7 @@ interface CronTaskCardProps {
   task: CronTask;
   onDelete: (id: string) => void;
   onViewHistory: (id: string) => void;
+  onFireNow: (id: string) => void;
 }
 
 function formatRelativeTime(timestamp: number): string {
@@ -27,7 +28,7 @@ function formatRelativeTime(timestamp: number): string {
   return `${days}d ago`;
 }
 
-export function CronTaskCard({ task, onDelete, onViewHistory }: CronTaskCardProps) {
+export function CronTaskCard({ task, onDelete, onViewHistory, onFireNow }: CronTaskCardProps) {
   const { t } = useTranslation();
 
   const scheduleLabel = cronToHuman(task.cron);
@@ -80,14 +81,23 @@ export function CronTaskCard({ task, onDelete, onViewHistory }: CronTaskCardProp
             : t('cron.notYetFired')}
         </span>
 
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="opacity-0 transition-opacity group-hover:opacity-100"
-          onClick={(e) => { e.stopPropagation(); onDelete(task.id); }}
-        >
-          <Trash size={13} className="text-[var(--status-error-text)]" />
-        </Button>
+        <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            title={t('cron.fireNow')}
+            onClick={(e) => { e.stopPropagation(); onFireNow(task.id); }}
+          >
+            <Lightning size={13} className="text-[var(--status-info-text)]" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            onClick={(e) => { e.stopPropagation(); onDelete(task.id); }}
+          >
+            <Trash size={13} className="text-[var(--status-error-text)]" />
+          </Button>
+        </div>
       </div>
     </div>
   );

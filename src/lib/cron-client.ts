@@ -98,6 +98,14 @@ export const cronClient = {
     return data.executions ?? [];
   },
 
+  fireNow: async (cronTaskId: string): Promise<void> => {
+    await getJson(`${BASE}/executions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cron_task_id: cronTaskId }),
+    });
+  },
+
   deleteExecution: async (id: string): Promise<void> => {
     await fetch(`${BASE}/executions/${id}`, { method: 'DELETE' });
   },

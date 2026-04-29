@@ -1,6 +1,5 @@
 import { NextRequest } from 'next/server';
 import { getCronService } from '@/lib/cron/cron-service';
-import { createCronExecution } from '@/lib/db';
 
 export async function GET(request: NextRequest) {
   try {
@@ -22,12 +21,12 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { cron_task_id, session_id, prompt } = body;
-    if (!cron_task_id || !prompt) {
-      return Response.json({ error: 'cron_task_id and prompt are required' }, { status: 400 });
+    const { cron_task_id } = body;
+    if (!cron_task_id) {
+      return Response.json({ error: 'cron_task_id is required' }, { status: 400 });
     }
-    const id = createCronExecution(cron_task_id, session_id ?? null, prompt);
-    return Response.json({ execution: { id, cron_task_id, session_id, prompt, status: 'running' } }, { status: 201 });
+    await getCronService().fireNow(cron_task_id);
+    return Response.json({ success: true }, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     return Response.json({ error: message }, { status: 500 });

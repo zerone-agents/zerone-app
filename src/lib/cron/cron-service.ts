@@ -5,6 +5,7 @@ import {
 } from '@zerone-agent/open-agent-sdk';
 import type { CronTask } from '@zerone-agent/open-agent-sdk';
 import {
+  createCronExecution,
   createExecutionIfNotExists,
   getActiveCronExecutionTaskIds,
   getCronExecutions,
@@ -59,6 +60,37 @@ export class CronService {
 
   async listTasks(): Promise<CronTask[]> {
     return this.storage.load();
+  }
+
+  async fireNow(taskId: string): Promise<void> {
+    const tasks = await this.storage.load();
+    const task = tasks.find(t => t.id === taskId);
+    if (!task) {
+      throw new Error(`Task ${taskId} not found`);
+    }
+
+    const executionId = createCronExecution(taskId, null, task.prompt);
+
+    sseEmitter.broadcast('cron:execution-updated', {
+      cronTaskId: taskId,
+      executionId,
+      status: 'pending',
+    });
+
+    void executeHeadless(task, executionId).catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[cron:fireNow] Execution failed for task ${taskId}:`, error);
+      updateCronExecution(executionId, {
+        status: 'failed',
+        error: message,
+      });
+      sseEmitter.broadcast('cron:execution-updated', {
+        cronTaskId: taskId,
+        executionId,
+        status: 'failed',
+        error: message,
+      });
+    });
   }
 
   getExecutions(cronTaskId: string, limit = 20, offset = 0): CronExecution[] {

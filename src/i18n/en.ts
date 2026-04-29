@@ -785,6 +785,7 @@ const en = {
   'cron.backToTask': 'Back to task',
   'cron.selectAgent': 'Select Agent',
   'cron.defaultAgent': 'Default',
+  'cron.fireNow': 'Run Now',
 
   // ── Quick Tasks ──────────────────────────────────────────────
   'quickTasks.skillMarket.title': 'Manage Skills',
@@ -797,6 +798,7 @@ const en = {
   'quickTasks.hrRecruitment.description': 'I want to hire a Sales Director. Help me start the automated recruitment process.',
   'quickTasks.hrRecruitment.prompt': 'I want to hire a Sales Director. Help me start the automated recruitment process.',
   'quickTasks.sectionTitle': 'Pick a task to get started',
+  'cron.fireNow': 'Run Now',
 } as const;
 
 export type TranslationKey = keyof typeof en;

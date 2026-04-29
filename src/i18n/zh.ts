@@ -781,6 +781,7 @@ const zh: Record<TranslationKey, string> = {
   'cron.backToTask': '返回任务',
   'cron.selectAgent': '选择 Agent',
   'cron.defaultAgent': '默认',
+  'cron.fireNow': '立即执行',
 
   // ── 快捷任务 ──────────────────────────────────────────────────
   'quickTasks.skillMarket.title': '进行技能管理',
@@ -793,6 +794,7 @@ const zh: Record<TranslationKey, string> = {
   'quickTasks.hrRecruitment.description': '我想招聘一名销售总监，现在帮我开始自动化招聘。',
   'quickTasks.hrRecruitment.prompt': '我想招聘一名销售总监，现在帮我开始自动化招聘。',
   'quickTasks.sectionTitle': '选一个任务，快速开始',
+  'cron.fireNow': '立即执行',
 };
 
 export default zh;

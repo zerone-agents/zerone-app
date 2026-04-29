@@ -17,6 +17,10 @@ export function useCronHandler(streamingSessionId: string) {
   const activeStreamingSessionsRef = useRef<Set<string>>(EMPTY_SET);
 
   const handleCronFire = useCallback(async (task: CronTask) => {
+    // SSE events only carry cronTaskId — skip when server-side executeHeadless
+    // is already handling the execution (task.prompt missing = partial event)
+    if (!task.prompt) return;
+
     console.log("[cron] fired task", task.id, task.prompt);
 
     try {

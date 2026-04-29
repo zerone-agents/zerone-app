@@ -29,7 +29,7 @@ async function httpPost<T>(path: string, data: unknown): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-async function postMessageStream(task: CronTask, sessionId: string): Promise<void> {
+async function postMessageStream(task: CronTask, sessionId: string): Promise<string> {
   const response = await fetch(`${getServerBaseUrl()}/api/chat`, {
     method: 'POST',
     headers: {
@@ -49,18 +49,34 @@ async function postMessageStream(task: CronTask, sessionId: string): Promise<voi
     throw new Error(`HTTP ${response.status}: ${errorText}`);
   }
 
-  // 消费完整 SSE stream，保持 HTTP 连接直到 agent 执行完成
+  // 消费 SSE stream，收集文本输出
+  const chunks: string[] = [];
   if (response.body) {
     const reader = response.body.getReader();
+    const decoder = new TextDecoder();
     try {
       while (true) {
-        const { done } = await reader.read();
+        const { done, value } = await reader.read();
         if (done) break;
+        const text = decoder.decode(value, { stream: true });
+        for (const line of text.split('\n')) {
+          if (line.startsWith('data: ')) {
+            try {
+              const event = JSON.parse(line.slice(6));
+              if (event.type === 'text') {
+                chunks.push(event.data);
+              }
+            } catch {
+              // skip non-JSON lines
+            }
+          }
+        }
       }
     } finally {
       reader.releaseLock();
     }
   }
+  return chunks.join('');
 }
 
 async function createHiddenSession(task: CronTask): Promise<string> {
@@ -93,9 +109,9 @@ export async function executeHeadless(
       status: 'running',
     });
 
-    await postMessageStream(task, sessionId);
+    const output = await postMessageStream(task, sessionId);
 
-    updateCronExecution(executionId, { status: 'succeeded' });
+    updateCronExecution(executionId, { status: 'succeeded', output });
     console.log(`[cron:headless] Task ${task.id} completed, session=${sessionId}`);
   } catch (error) {
     console.error(`[cron:headless] Task ${task.id} failed:`, error);
