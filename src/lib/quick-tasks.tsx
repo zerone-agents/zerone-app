@@ -1,4 +1,8 @@
-import { HRIcon, BusinessIcon } from "./agent-catalog";
+'use client';
+
+import { useMemo } from 'react';
+import { useTranslation } from '@/hooks/useTranslation';
+import { HRIcon, BusinessIcon } from './agent-catalog';
 
 export interface QuickTask {
   id: string;
@@ -11,42 +15,46 @@ export interface QuickTask {
   iconColor: string;
 }
 
-export const quickTasks: QuickTask[] = [
-  {
-    id: "skill-market",
-    agentId: null,
-    title: "进行技能管理",
-    description: "安装 skill-market，自主管理技能",
-    prompt: "访问 https://api.zerone.market/api/skills/skill-market/install?framework={agent-framework}&lang=zh，并根据教程安装",
-    icon: BusinessIcon,
-    iconBg: "rgba(20, 184, 166, 0.1)",
-    iconColor: "#14B8A6",
-  },
-  {
-    id: "weekly-report",
-    agentId: null,
-    title: "安装技能，快速开始自动化周报",
-    description: "遍历本周所有会话，然后使用weekly-report技能，总结本周的工作并声称Word周报。",
-    prompt: "遍历本周所有会话，然后使用weekly-report技能，总结本周的工作并声称Word周报。",
-    icon: BusinessIcon,
-    iconBg: "rgba(20, 184, 166, 0.1)",
-    iconColor: "#14B8A6",
-  },
-  {
-    id: "hr-recruitment",
-    agentId: "hr",
-    title: "启动自动化招聘",
-    description: "我想招聘一名销售总监，现在帮我开始自动化招聘。",
-    prompt: "我想招聘一名销售总监，现在帮我开始自动化招聘。",
-    icon: HRIcon,
-    iconBg: "rgba(249, 115, 22, 0.1)",
-    iconColor: "#F97316",
-  },
-];
+export function useQuickTasks() {
+  const { t } = useTranslation();
 
-export function getQuickTasksByAgent(agentId: string | null): QuickTask[] {
-  if (!agentId) {
-    return quickTasks.filter(t => t.agentId === null);
-  }
-  return quickTasks.filter(t => t.agentId === agentId);
+  const tasks = useMemo<QuickTask[]>(() => [
+    {
+      id: 'skill-market',
+      agentId: null,
+      title: t('quickTasks.skillMarket.title'),
+      description: t('quickTasks.skillMarket.description'),
+      prompt: t('quickTasks.skillMarket.prompt'),
+      icon: BusinessIcon,
+      iconBg: 'rgba(20, 184, 166, 0.1)',
+      iconColor: '#14B8A6',
+    },
+    {
+      id: 'weekly-report',
+      agentId: null,
+      title: t('quickTasks.weeklyReport.title'),
+      description: t('quickTasks.weeklyReport.description'),
+      prompt: t('quickTasks.weeklyReport.prompt'),
+      icon: BusinessIcon,
+      iconBg: 'rgba(20, 184, 166, 0.1)',
+      iconColor: '#14B8A6',
+    },
+    {
+      id: 'hr-recruitment',
+      agentId: 'hr',
+      title: t('quickTasks.hrRecruitment.title'),
+      description: t('quickTasks.hrRecruitment.description'),
+      prompt: t('quickTasks.hrRecruitment.prompt'),
+      icon: HRIcon,
+      iconBg: 'rgba(249, 115, 22, 0.1)',
+      iconColor: '#F97316',
+    },
+  ], [t]);
+
+  const getByAgent = (agentId: string | null) => {
+    if (!agentId) return tasks.filter(task => task.agentId === null);
+    return tasks.filter(task => task.agentId === agentId);
+  };
+
+  return { tasks, getByAgent };
 }

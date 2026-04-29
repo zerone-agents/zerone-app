@@ -780,6 +780,18 @@ const zh: Record<TranslationKey, string> = {
   'cron.backToTask': '返回任务',
   'cron.selectAgent': '选择 Agent',
   'cron.defaultAgent': '默认',
+
+  // ── 快捷任务 ──────────────────────────────────────────────────
+  'quickTasks.skillMarket.title': '进行技能管理',
+  'quickTasks.skillMarket.description': '安装 skill-market，自主管理技能',
+  'quickTasks.skillMarket.prompt': '访问 https://api.zerone.market/api/skills/skill-market/install?framework={agent-framework}&lang=zh，并根据教程安装',
+  'quickTasks.weeklyReport.title': '安装技能，快速开始自动化周报',
+  'quickTasks.weeklyReport.description': '遍历本周所有会话，然后使用weekly-report技能，总结本周的工作并生成Word周报。',
+  'quickTasks.weeklyReport.prompt': '遍历本周所有会话，然后使用weekly-report技能，总结本周的工作并生成Word周报。',
+  'quickTasks.hrRecruitment.title': '启动自动化招聘',
+  'quickTasks.hrRecruitment.description': '我想招聘一名销售总监，现在帮我开始自动化招聘。',
+  'quickTasks.hrRecruitment.prompt': '我想招聘一名销售总监，现在帮我开始自动化招聘。',
+  'quickTasks.sectionTitle': '选一个任务，快速开始',
 };
 
 export default zh;

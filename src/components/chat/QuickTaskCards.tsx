@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/button';
 import { ChatCircleText } from '@/components/ui/icon';
+import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import type { QuickTask } from '@/lib/quick-tasks';
 
@@ -11,8 +12,9 @@ interface QuickTaskCardProps {
 }
 
 export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
+  const { t } = useTranslation();
   const AgentIconComp = task.icon;
-  
+
   return (
     <Button
       type="button"
@@ -29,7 +31,7 @@ export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
     >
       {/* Header with icon and agent name */}
       <div className="flex items-center gap-2">
-        <span 
+        <span
           className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
           style={{ backgroundColor: task.iconBg }}
         >
@@ -38,7 +40,7 @@ export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
           </span>
         </span>
         <span className="text-sm font-medium text-foreground">
-          {task.agentId === 'hr' ? '人事助手' : '易万助手'}
+          {task.agentId === 'hr' ? t('agents.hr.title') : t('chat.yiAssistant')}
         </span>
       </div>
 
@@ -62,23 +64,24 @@ interface QuickTasksSectionProps {
   className?: string;
 }
 
-export function QuickTasksSection({ 
-  tasks, 
-  onSelectTask, 
-  className 
+export function QuickTasksSection({
+  tasks,
+  onSelectTask,
+  className
 }: QuickTasksSectionProps) {
+  const { t } = useTranslation();
   if (tasks.length === 0) return null;
-  
+
   return (
     <div className={cn("w-full", className)}>
       {/* Header */}
       <div className="flex items-center mb-4">
         <div className="flex items-center gap-2 text-muted-foreground">
           <ChatCircleText size={16} />
-          <span className="text-sm font-medium">选一个任务，快速开始</span>
+          <span className="text-sm font-medium">{t('quickTasks.sectionTitle')}</span>
         </div>
       </div>
-      
+
       {/* Task cards - left aligned with flex wrap */}
       <div className="grid grid-cols-3 gap-3">
         {tasks.map((task) => (

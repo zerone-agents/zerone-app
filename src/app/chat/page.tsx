@@ -17,7 +17,7 @@ import { usePanel } from '@/hooks/usePanel';
 import { useProviderVersion } from '@/hooks/useProviderContext';
 import { AgentSelectorDialog } from '@/components/chat/AgentSelectorDialog';
 import { AgentSelectorTrigger } from '@/components/chat/AgentSelectorTrigger';
-import { quickTasks, type QuickTask } from '@/lib/quick-tasks';
+import { useQuickTasks, type QuickTask } from '@/lib/quick-tasks';
 import { QuickTasksSection } from '@/components/chat/QuickTaskCards';
 async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
   const fallback = {
@@ -78,6 +78,7 @@ export default function NewChatPage() {
   const searchParams = useSearchParams();
   const { setPendingApprovalSessionId } = usePanel();
   const { t } = useTranslation();
+  const { tasks: quickTasks } = useQuickTasks();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const providerVersion = useProviderVersion();
   const [messages] = useState<Message[]>([]);

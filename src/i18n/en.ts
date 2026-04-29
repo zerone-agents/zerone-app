@@ -784,6 +784,18 @@ const en = {
   'cron.backToTask': 'Back to task',
   'cron.selectAgent': 'Select Agent',
   'cron.defaultAgent': 'Default',
+
+  // ── Quick Tasks ──────────────────────────────────────────────
+  'quickTasks.skillMarket.title': 'Manage Skills',
+  'quickTasks.skillMarket.description': 'Install skill-market for autonomous skill management',
+  'quickTasks.skillMarket.prompt': 'Visit https://api.zerone.market/api/skills/skill-market/install?framework={agent-framework}&lang=zh and follow the installation guide',
+  'quickTasks.weeklyReport.title': 'Install Skill for Automated Weekly Reports',
+  'quickTasks.weeklyReport.description': 'Review all conversations this week, then use the weekly-report skill to summarize work and generate a Word report.',
+  'quickTasks.weeklyReport.prompt': 'Review all conversations this week, then use the weekly-report skill to summarize work and generate a Word report.',
+  'quickTasks.hrRecruitment.title': 'Start Automated Recruitment',
+  'quickTasks.hrRecruitment.description': 'I want to hire a Sales Director. Help me start the automated recruitment process.',
+  'quickTasks.hrRecruitment.prompt': 'I want to hire a Sales Director. Help me start the automated recruitment process.',
+  'quickTasks.sectionTitle': 'Pick a task to get started',
 } as const;
 
 export type TranslationKey = keyof typeof en;
