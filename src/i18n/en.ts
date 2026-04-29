@@ -789,7 +789,7 @@ const en = {
   // ── Quick Tasks ──────────────────────────────────────────────
   'quickTasks.skillMarket.title': 'Manage Skills',
   'quickTasks.skillMarket.description': 'Install skill-market for autonomous skill management',
-  'quickTasks.skillMarket.prompt': 'Visit https://api.zerone.market/api/skills/skill-market/install?framework={agent-framework}&lang=zh and follow the installation guide',
+  'quickTasks.skillMarket.prompt': 'Visit https://api.zerone.market/api/skills/skill-market/install?framework={agent-framework}&lang=en and follow the guide to install',
   'quickTasks.weeklyReport.title': 'Install Skill for Automated Weekly Reports',
   'quickTasks.weeklyReport.description': 'Review all conversations this week, then use the weekly-report skill to summarize work and generate a Word report.',
   'quickTasks.weeklyReport.prompt': 'Review all conversations this week, then use the weekly-report skill to summarize work and generate a Word report.',
