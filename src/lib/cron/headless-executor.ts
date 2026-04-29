@@ -48,6 +48,19 @@ async function postMessageStream(task: CronTask, sessionId: string): Promise<voi
     const errorText = await response.text();
     throw new Error(`HTTP ${response.status}: ${errorText}`);
   }
+
+  // 消费完整 SSE stream，保持 HTTP 连接直到 agent 执行完成
+  if (response.body) {
+    const reader = response.body.getReader();
+    try {
+      while (true) {
+        const { done } = await reader.read();
+        if (done) break;
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
 }
 
 async function createHiddenSession(task: CronTask): Promise<string> {
@@ -80,15 +93,10 @@ export async function executeHeadless(
       status: 'running',
     });
 
-    void postMessageStream(task, sessionId).catch((error) => {
-      console.error(`[cron:headless] Stream failed for task ${task.id}:`, error);
-      updateCronExecution(executionId, {
-        status: 'failed',
-        error: error instanceof Error ? error.message : String(error),
-      });
-    });
+    await postMessageStream(task, sessionId);
 
-    console.log(`[cron:headless] Task ${task.id} started, session=${sessionId}`);
+    updateCronExecution(executionId, { status: 'succeeded' });
+    console.log(`[cron:headless] Task ${task.id} completed, session=${sessionId}`);
   } catch (error) {
     console.error(`[cron:headless] Task ${task.id} failed:`, error);
     updateCronExecution(executionId, {
