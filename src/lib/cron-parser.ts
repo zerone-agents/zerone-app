@@ -83,18 +83,18 @@ export function computeNextCronRun(fields: CronFields, from: Date): Date | null 
   const domWild = fields.dayOfMonth.length === 31;
   const dowWild = fields.dayOfWeek.length === 7;
   const t = new Date(from.getTime());
-  t.setSeconds(0, 0);
-  t.setMinutes(t.getMinutes() + 1);
+  t.setUTCSeconds(0, 0);
+  t.setUTCMinutes(t.getUTCMinutes() + 1);
   const maxIter = 366 * 24 * 60;
   for (let i = 0; i < maxIter; i++) {
-    const month = t.getMonth() + 1;
+    const month = t.getUTCMonth() + 1;
     if (!monthSet.has(month)) {
-      t.setMonth(t.getMonth() + 1, 1);
-      t.setHours(0, 0, 0, 0);
+      t.setUTCMonth(t.getUTCMonth() + 1, 1);
+      t.setUTCHours(0, 0, 0, 0);
       continue;
     }
-    const dom = t.getDate();
-    const dow = t.getDay();
+    const dom = t.getUTCDate();
+    const dow = t.getUTCDay();
     const dayMatches = domWild && dowWild
       ? true
       : domWild
@@ -103,16 +103,16 @@ export function computeNextCronRun(fields: CronFields, from: Date): Date | null 
           ? domSet.has(dom)
           : domSet.has(dom) && dowSet.has(dow);
     if (!dayMatches) {
-      t.setDate(t.getDate() + 1);
-      t.setHours(0, 0, 0, 0);
+      t.setUTCDate(t.getUTCDate() + 1);
+      t.setUTCHours(0, 0, 0, 0);
       continue;
     }
-    if (!hourSet.has(t.getHours())) {
-      t.setHours(t.getHours() + 1, 0, 0, 0);
+    if (!hourSet.has(t.getUTCHours())) {
+      t.setUTCHours(t.getUTCHours() + 1, 0, 0, 0);
       continue;
     }
-    if (!minuteSet.has(t.getMinutes())) {
-      t.setMinutes(t.getMinutes() + 1);
+    if (!minuteSet.has(t.getUTCMinutes())) {
+      t.setUTCMinutes(t.getUTCMinutes() + 1);
       continue;
     }
     return t;

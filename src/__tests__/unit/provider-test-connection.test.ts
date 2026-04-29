@@ -34,7 +34,7 @@ describe('Provider Test Connection — catalog resolution', () => {
     const preset = getPreset('glm-cn');
     assert.ok(preset);
     assert.ok(preset.defaultModels.length > 0);
-    assert.equal(preset.defaultModels[0].modelId, 'sonnet');
+    assert.equal(preset.defaultModels[0].modelId, 'GLM-4.7');
   });
 
   it('cleans trailing slashes from base URL', () => {

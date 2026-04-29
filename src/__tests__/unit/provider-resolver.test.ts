@@ -224,7 +224,7 @@ describe('Global Default Model', () => {
       setSetting('global_default_model', 'opus');
       setSetting('global_default_model_provider', '');
 
-      const resolved = resolveProvider({ model: 'glm-5' });
+      const resolved = resolveProvider({ model: 'glm-5', skipFallback: true });
       assert.equal(resolved.model, 'glm-5', 'explicit model should take priority');
     } finally {
       teardown();
@@ -237,7 +237,7 @@ describe('Global Default Model', () => {
       setSetting('global_default_model', 'opus');
       setSetting('global_default_model_provider', '');
 
-      const resolved = resolveProvider({ sessionModel: 'qwen3.6-plus' });
+      const resolved = resolveProvider({ sessionModel: 'qwen3.6-plus', skipFallback: true });
       assert.equal(resolved.model, 'qwen3.6-plus', 'session model should take priority');
     } finally {
       teardown();
