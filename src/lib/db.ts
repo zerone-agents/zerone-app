@@ -328,7 +328,7 @@ function initDb(db: Database.Database): void {
       session_id TEXT,
       prompt TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'running'
-        CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned')),
+        CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned','completed','stopped')),
       output TEXT,
       error TEXT,
       started_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -2808,7 +2808,7 @@ function ensureCronExecutionsMigration(db: Database.Database): void {
       session_id TEXT,
       prompt TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'running'
-        CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned')),
+        CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned','completed','stopped')),
       output TEXT,
       error TEXT,
       started_at TEXT NOT NULL DEFAULT (datetime('now')),

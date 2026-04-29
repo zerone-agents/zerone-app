@@ -1,10 +1,6 @@
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
-
-// ── Mock infrastructure ──
-
-type FetchMock = (input: string, init?: RequestInit) => Promise<Response>;
 
 const originalFetch = globalThis.fetch;
 const originalEventSource = globalThis.EventSource;
