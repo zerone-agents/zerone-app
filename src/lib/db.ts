@@ -96,6 +96,7 @@ export function getDb(): Database.Database {
     db = new Database(dbPath);
     db.pragma('journal_mode = WAL');
     db.pragma('foreign_keys = ON');
+    console.log(`[db] Opening database at ${dbPath}`);
     initDb(db);
   }
   return db;
@@ -337,8 +338,7 @@ function initDb(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_cron_exec_task ON cron_executions(cron_task_id);
     CREATE INDEX IF NOT EXISTS idx_cron_exec_started ON cron_executions(started_at DESC);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_cron_exec_dedup
-      ON cron_executions(cron_task_id, scheduled_fire_time);
+    -- NOTE: idx_cron_exec_dedup is created in ensureCronExecutionsMigration after column exists
 
     -- Users table (local cache for authenticated users)
     CREATE TABLE IF NOT EXISTS users (
@@ -367,6 +367,12 @@ function initDb(db: Database.Database): void {
       enabled INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       PRIMARY KEY (agent_id, skill_name)
+    );
+
+    CREATE TABLE IF NOT EXISTS agent_states (
+      agent_id TEXT PRIMARY KEY,
+      is_active INTEGER NOT NULL DEFAULT 0,
+      activated_at TEXT
     );
   `);
 
@@ -1026,6 +1032,24 @@ function migrateDb(db: Database.Database): void {
         db.prepare("UPDATE settings SET value = ? WHERE key = 'default_provider_id' AND value = ?").run(newId, p.id);
       })();
     }
+
+    // Ensure agent_skills table exists for databases created before this feature
+    db.exec(`
+    CREATE TABLE IF NOT EXISTS agent_skills (
+      agent_id TEXT NOT NULL,
+      skill_name TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (agent_id, skill_name)
+    );
+  `);
+
+    db.exec(`
+    CREATE TABLE IF NOT EXISTS agent_states (
+      agent_id TEXT PRIMARY KEY,
+      is_active INTEGER NOT NULL DEFAULT 0,
+      activated_at TEXT
+    );
+  `);
   }
 
   // ── Agent Skills: add enabled column ──
@@ -2799,15 +2823,16 @@ function ensureCronExecutionsMigration(db: Database.Database): void {
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cron_executions'"
   ).get() as { sql: string } | undefined;
 
-  if (!row?.sql) return;
-  if (row.sql.includes("'pending'")) return;
+  if (!row?.sql) {
+    return;
+  }
+  if (row.sql.includes("'pending'")) {
+    return;
+  }
 
-  console.log('[db] Migrating cron_executions table to new schema...');
-
-  // Ensure the column exists before renaming — avoids "no such column" in SELECT below
   try {
     db.exec('ALTER TABLE cron_executions ADD COLUMN scheduled_fire_time INTEGER');
-  } catch {}
+  } catch { }
 
   db.exec(`
     ALTER TABLE cron_executions RENAME TO cron_executions_legacy;
