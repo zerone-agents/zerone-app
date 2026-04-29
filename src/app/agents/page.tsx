@@ -77,7 +77,7 @@ export default function AgentsPage() {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-y-auto bg-muted/30">
+    <div className="flex h-full flex-col overflow-y-auto">
       <div className="mx-auto w-full max-w-5xl px-8 py-8">
         {/* Header */}
         <div className="mb-8">

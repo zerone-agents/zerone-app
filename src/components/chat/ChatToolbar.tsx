@@ -16,6 +16,7 @@ import {
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { showToast } from '@/hooks/useToast';
+import { useClientPlatform } from '@/hooks/useClientPlatform';
 import { cn } from '@/lib/utils';
 
 export function ChatToolbar() {
@@ -31,6 +32,7 @@ export function ChatToolbar() {
     previewOpen,
   } = usePanel();
   const { t } = useTranslation();
+  const { isWindows } = useClientPlatform();
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -84,7 +86,8 @@ export function ChatToolbar() {
     <div
       className={cn(
         "flex h-11 shrink-0 items-center gap-2 bg-background px-2 border-b",
-        (fileTreeOpen || previewOpen) ? "border-border/40" : "border-transparent"
+        (fileTreeOpen || previewOpen) ? "border-border/40" : "border-transparent",
+        isWindows && "pr-[135px]"
       )}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
@@ -158,7 +161,7 @@ export function ChatToolbar() {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ path: workingDirectory }),
-                      }).catch(() => {});
+                      }).catch(() => { });
                     }
                   }
                 }}
