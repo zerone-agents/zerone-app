@@ -83,7 +83,7 @@ export function ChatToolbar() {
   return (
     <div
       className={cn(
-        "flex h-11 shrink-0 items-center gap-2 bg-background px-3 border-b",
+        "flex h-11 shrink-0 items-center gap-2 bg-background px-2 border-b",
         (fileTreeOpen || previewOpen) ? "border-border/40" : "border-transparent"
       )}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}

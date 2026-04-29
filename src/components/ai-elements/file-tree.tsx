@@ -33,18 +33,20 @@ interface FileTreeContextType {
   expandedPaths: Set<string>;
   togglePath: (path: string) => void;
   selectedPath?: string;
+  setSelectedPath: (path: string) => void;
   onSelect?: (path: string) => void;
   onAdd?: (path: string) => void;
 }
 
 // Default noop for context default value
 // oxlint-disable-next-line eslint(no-empty-function)
-const noop = () => {};
+const noop = () => { };
 
 const FileTreeContext = createContext<FileTreeContextType>({
   // oxlint-disable-next-line eslint-plugin-unicorn(no-new-builtin)
   expandedPaths: new Set(),
   togglePath: noop,
+  setSelectedPath: noop,
 });
 
 export type FileTreeProps = HTMLAttributes<HTMLDivElement> & {
@@ -59,7 +61,7 @@ export type FileTreeProps = HTMLAttributes<HTMLDivElement> & {
 export const FileTree = ({
   expanded: controlledExpanded,
   defaultExpanded = new Set(),
-  selectedPath,
+  selectedPath: controlledSelectedPath,
   onSelect,
   onAdd,
   onExpandedChange,
@@ -69,6 +71,8 @@ export const FileTree = ({
 }: FileTreeProps) => {
   const [internalExpanded, setInternalExpanded] = useState(defaultExpanded);
   const expandedPaths = controlledExpanded ?? internalExpanded;
+  const [internalSelectedPath, setInternalSelectedPath] = useState<string | undefined>(undefined);
+  const selectedPath = controlledSelectedPath ?? internalSelectedPath;
 
   const togglePath = useCallback(
     (path: string) => {
@@ -84,9 +88,24 @@ export const FileTree = ({
     [expandedPaths, onExpandedChange]
   );
 
+  const handleSelect = useCallback(
+    (path: string) => {
+      setInternalSelectedPath(path);
+      onSelect?.(path);
+    },
+    [onSelect]
+  );
+
+  const setSelectedPath = useCallback(
+    (path: string) => {
+      setInternalSelectedPath(path);
+    },
+    []
+  );
+
   const contextValue = useMemo(
-    () => ({ expandedPaths, onAdd, onSelect, selectedPath, togglePath }),
-    [expandedPaths, onAdd, onSelect, selectedPath, togglePath]
+    () => ({ expandedPaths, onAdd, onSelect: handleSelect, selectedPath, setSelectedPath, togglePath }),
+    [expandedPaths, onAdd, handleSelect, selectedPath, setSelectedPath, togglePath]
   );
 
   return (
@@ -99,7 +118,7 @@ export const FileTree = ({
         role="tree"
         {...props}
       >
-        <div className="p-2">{children}</div>
+        <div className="p-1">{children}</div>
       </div>
     </FileTreeContext.Provider>
   );
@@ -129,13 +148,15 @@ export const FileTreeFolder = ({
   children,
   ...props
 }: FileTreeFolderProps) => {
-  const { expandedPaths, togglePath } =
+  const { expandedPaths, togglePath, selectedPath, setSelectedPath } =
     useContext(FileTreeContext);
   const isExpanded = expandedPaths.has(path);
+  const isSelected = selectedPath === path;
 
   const handleToggle = useCallback(() => {
     togglePath(path);
-  }, [togglePath, path]);
+    setSelectedPath(path);
+  }, [togglePath, path, setSelectedPath]);
 
   const folderContextValue = useMemo(
     () => ({ isExpanded, name, path }),
@@ -148,12 +169,15 @@ export const FileTreeFolder = ({
         <div
           className={cn("", className)}
           role="treeitem"
-          aria-selected={false}
+          aria-selected={isSelected}
           {...props}
         >
           <CollapsibleTrigger asChild>
             <div
-              className="flex w-full cursor-pointer items-center gap-1 rounded px-2 py-1 text-left transition-colors hover:bg-muted/50"
+              className={cn(
+                "flex w-full cursor-pointer items-center gap-1 rounded px-1 py-1 text-left transition-colors hover:bg-muted/50",
+                isSelected && "bg-muted"
+              )}
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
@@ -183,7 +207,7 @@ export const FileTreeFolder = ({
             </div>
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <div className="ml-4 border-l pl-2">{children}</div>
+            <div className="ml-2 pl-2">{children}</div>
           </CollapsibleContent>
         </div>
       </Collapsible>
