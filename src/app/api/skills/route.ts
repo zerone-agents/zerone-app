@@ -9,12 +9,16 @@ interface SkillFile {
   name: string;
   description: string;
   content: string;
-  source: "global" | "project";
+  source: "global" | "yione" | "project";
   filePath: string;
 }
 
 function getGlobalSkillsDir(): string {
   return path.join(os.homedir(), ".openagent", "skills");
+}
+
+function getYioneSkillsDir(): string {
+  return path.join(os.homedir(), ".yione", "skills");
 }
 
 function getProjectSkillsDir(cwd?: string): string {
@@ -23,7 +27,7 @@ function getProjectSkillsDir(cwd?: string): string {
 
 function scanSkillsDir(
   dir: string,
-  source: "global" | "project",
+  source: "global" | "yione" | "project",
 ): SkillFile[] {
   const skills: SkillFile[] = [];
   if (!fs.existsSync(dir)) return skills;
@@ -77,7 +81,10 @@ export async function GET(request: NextRequest) {
     // 1. Scan global skills
     let globalSkills = scanSkillsDir(getGlobalSkillsDir(), "global");
 
-    // 2. Filter global skills by agent DB config if agent_id is specified
+    // 2. Scan YiOne app-level skills (~/.yione/skills/)
+    const yioneSkills = scanSkillsDir(getYioneSkillsDir(), "yione");
+
+    // 3. Filter global + yione skills by agent DB config if agent_id is specified
     if (agentId) {
       const enabledSkillNames = new Set(getAgentSkillNames(agentId));
       globalSkills = globalSkills.filter(skill => enabledSkillNames.has(skill.name));
@@ -85,15 +92,18 @@ export async function GET(request: NextRequest) {
 
     let all: SkillFile[] = [];
 
-    // 3. Scan project skills (not restricted by allowlist)
+    // 4. Scan project skills (not restricted by allowlist)
     if (scope === "all" && cwd) {
       const projectSkills = scanSkillsDir(getProjectSkillsDir(cwd), "project");
       const projectNames = new Set(projectSkills.map((s) => s.name));
-      // Project skills take precedence over global skills with the same name
-      const dedupedGlobal = globalSkills.filter((s) => !projectNames.has(s.name));
-      all = [...projectSkills, ...dedupedGlobal];
+      const dedupedYione = yioneSkills.filter((s) => !projectNames.has(s.name));
+      const yioneNames = new Set(yioneSkills.map((s) => s.name));
+      const dedupedGlobal = globalSkills.filter((s) => !projectNames.has(s.name) && !yioneNames.has(s.name));
+      all = [...projectSkills, ...dedupedYione, ...dedupedGlobal];
     } else {
-      all = [...globalSkills];
+      const yioneNames = new Set(yioneSkills.map((s) => s.name));
+      const dedupedGlobal = globalSkills.filter((s) => !yioneNames.has(s.name));
+      all = [...yioneSkills, ...dedupedGlobal];
     }
 
     all.sort((a, b) => a.name.localeCompare(b.name));

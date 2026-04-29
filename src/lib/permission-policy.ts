@@ -67,6 +67,11 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
     return true;
   }
 
+  const yioneDir = path.join(os.homedir(), '.yione');
+  if (absolutePath.startsWith(yioneDir + path.sep) || absolutePath === yioneDir) {
+    return true;
+  }
+
   const absoluteWorkingDir = path.resolve(workingDir);
 
   return absolutePath.startsWith(absoluteWorkingDir + path.sep) || absolutePath === absoluteWorkingDir;

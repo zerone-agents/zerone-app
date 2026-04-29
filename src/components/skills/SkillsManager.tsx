@@ -16,6 +16,7 @@ type ViewTab = "local" | "marketplace" | "agent";
 
 const SOURCE_LABELS: Record<string, string> = {
   global: "Global",
+  yione: "YiOne",
   project: "Project",
 };
 
@@ -27,34 +28,8 @@ export function SkillsManager() {
   const [search, setSearch] = useState("");
   const [viewTab, setViewTab] = useState<ViewTab>("local");
   const [uninstallSkill, setUninstallSkill] = useState<string | null>(null);
-  const [agentSkills, setAgentSkills] = useState<Array<{agentId: string; agentName: string; skills: SkillItem[]}>>([]);
-  const [agentSkillsLoading, setAgentSkillsLoading] = useState(false);
-
-  const fetchAgentSkills = useCallback(async () => {
-    setAgentSkillsLoading(true);
-    try {
-      const agents = ["general", "bid", "legal", "policy", "hr", "finance", "business"] as const;
-      const results = await Promise.all(
-        agents.map(async (agentId) => {
-          const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/skills`);
-          if (res.ok) {
-            const data = await res.json();
-            return {
-              agentId,
-              agentName: t(`agents.${agentId}.title`),
-              skills: data.skills?.filter((s: { name: string; description: string; enabled: boolean }) => s.enabled) || []
-            };
-          }
-          return { agentId, agentName: t(`agents.${agentId}.title`), skills: [] };
-        })
-      );
-      setAgentSkills(results.filter(r => r.skills.length > 0));
-    } catch {
-      // ignore
-    } finally {
-      setAgentSkillsLoading(false);
-    }
-  }, [t]);
+  const [selectedAgentSkill, setSelectedAgentSkill] = useState<SkillItem | null>(null);
+  const [agentSearch, setAgentSearch] = useState("");
 
   const fetchSkills = useCallback(async () => {
     try {
@@ -72,8 +47,7 @@ export function SkillsManager() {
 
   useEffect(() => {
     fetchSkills();
-    fetchAgentSkills();
-  }, [fetchSkills, fetchAgentSkills]);
+  }, [fetchSkills]);
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -106,6 +80,13 @@ export function SkillsManager() {
     if (!grouped.has(group)) grouped.set(group, []);
     grouped.get(group)!.push(skill);
   }
+
+  const agentSkillList = skills
+    .filter(s => s.source === "yione")
+    .filter(s =>
+      s.name.toLowerCase().includes(agentSearch.toLowerCase()) ||
+      s.description.toLowerCase().includes(agentSearch.toLowerCase())
+    );
 
   if (loading) {
     return (
@@ -192,37 +173,53 @@ export function SkillsManager() {
 
       {viewTab === "agent" ? (
         <div className="flex gap-4 flex-1 min-h-0">
-          <div className="flex-1 min-w-0 border border-border rounded-lg overflow-hidden p-4">
-            {agentSkillsLoading ? (
-              <div className="flex h-64 items-center justify-center">
-                <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
-                <span className="ml-2 text-sm text-muted-foreground">
-                  {t('skills.loadingSkills')}
-                </span>
+          <div className="w-64 shrink-0 flex flex-col border border-border rounded-lg overflow-hidden">
+            <div className="p-2 border-b border-border">
+              <div className="relative">
+                <MagnifyingGlass size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder={t('skills.searchPlaceholder')}
+                  value={agentSearch}
+                  onChange={(e) => setAgentSearch(e.target.value)}
+                  className="pl-7 h-8 text-sm"
+                />
               </div>
-            ) : (
-              <div className="space-y-4">
-                {agentSkills.map((agent) => (
-                  <div key={agent.agentId} className="border border-border rounded-lg p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <h4 className="text-sm font-semibold">{agent.agentName}</h4>
-                      {agent.skills.length === 0 && (
-                        <span className="text-xs text-muted-foreground">未激活</span>
-                      )}
-                    </div>
-                    {agent.skills.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {agent.skills.map((skill) => (
-                          <span key={skill.name} className="px-2 py-1 text-xs bg-muted rounded-md">
-                            {skill.name}
-                          </span>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">该智能体暂无技能</p>
-                    )}
+            </div>
+            <div className="flex-1 overflow-y-auto min-h-0">
+              <div className="p-1">
+                {agentSkillList.length > 0 ? (
+                  <>
+                    <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
+                      YiOne ({agentSkillList.length})
+                    </span>
+                    {agentSkillList.map((skill) => (
+                      <SkillListItem
+                        key={skill.filePath}
+                        skill={skill}
+                        selected={selectedAgentSkill?.filePath === skill.filePath}
+                        onSelect={() => setSelectedAgentSkill(skill)}
+                      />
+                    ))}
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center gap-2 py-8 text-muted-foreground">
+                    <Lightning size={32} className="opacity-40" />
+                    <p className="text-xs">{t('skills.noSkillsFound')}</p>
                   </div>
-                ))}
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex-1 min-w-0 border border-border rounded-lg overflow-hidden">
+            {selectedAgentSkill ? (
+              <SkillPreview skill={selectedAgentSkill as SkillPreviewItem} />
+            ) : (
+              <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
+                <Lightning size={48} className="opacity-30" />
+                <div className="text-center">
+                  <p className="text-sm font-medium">{t('skills.noSkillSelected')}</p>
+                </div>
               </div>
             )}
           </div>
@@ -296,8 +293,8 @@ export function SkillsManager() {
         skillName={uninstallSkill || ""}
         onConfirm={() => {
           fetchSkills();
-          fetchAgentSkills();
           setSelected(null);
+          setSelectedAgentSkill(null);
         }}
       />
     </div>

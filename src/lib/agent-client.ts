@@ -26,6 +26,7 @@ import { classifyError, formatClassifiedError } from './error-classifier';
 import { resolveWorkingDirectory } from './working-directory';
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 
 // Initialize SDK cron tools with SQLite storage backend and agent descriptions.
 const cronAgentMap: Record<string, { description: string }> = {};
@@ -267,6 +268,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         };
 
         agentOptions.cwd = resolvedWorkingDirectory.path;
+
+        agentOptions.extraUserSkillDirs = [
+          path.join(os.homedir(), '.yione', 'skills'),
+        ];
 
         const agentCfg = agentId
           ? getAgentConfig(agentId, { cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] })
