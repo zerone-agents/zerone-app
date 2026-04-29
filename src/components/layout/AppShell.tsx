@@ -306,7 +306,6 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
                 <ChatListPanel
                   open={chatListOpen || chatListHoverOpen}
                   isFloating={!chatListOpen && chatListHoverOpen}
-                  onSessionSelected={() => setChatListHoverOpen(false)}
                   onHoverLeave={() => {
                     setChatListHoverOpen(false);
                     const saved = preHoverAgentRef.current;

@@ -157,7 +157,7 @@ function DirectoryGroupHeader({ directory, label, isExpanded, onToggle }: Direct
       <Button
         variant="ghost"
         onClick={onToggle}
-        className="flex items-center gap-2 w-full px-3 py-2 bg-muted hover:bg-muted/80 rounded-none transition-colors text-left justify-start shrink-0 h-auto"
+        className="flex items-center gap-2 w-full px-3 py-2 bg-muted/40 hover:bg-muted/60 rounded-none transition-colors text-left justify-start shrink-0 h-auto"
       >
         <span
           className="shrink-0 cursor-pointer hover:text-foreground transition-colors"
@@ -302,7 +302,7 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
   if (!isExpanded) return null;
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto px-2 pb-2">
+    <div className="flex-1 min-h-0 overflow-auto">
       {loading && tree.length === 0 ? (
         <div className="flex items-center justify-center py-4">
           <ArrowsClockwise size={14} className="animate-spin text-muted-foreground" />
@@ -402,7 +402,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Search Bar */}
-      <div className="flex items-center gap-1.5 px-4 py-2 shrink-0 border-b border-border/40">
+      <div className="flex items-center px-4 py-2 shrink-0 border-b border-border/40">
         <div className="relative flex-1 min-w-0">
           <MagnifyingGlass size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           <Input
