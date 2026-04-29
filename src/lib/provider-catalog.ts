@@ -83,7 +83,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     authStyle: 'auth_token',
     baseUrl: 'https://vllm.yioneai.cn:18443/v1',
     defaultModels: [
-      { modelId: 'gemma-4-31b-it', displayName: 'Gemma-4-31B-It' },
+      { modelId: 'gemma-4-31b-it', displayName: 'Yi-One' },
     ],
     fields: [],
     iconKey: 'anthropic',
