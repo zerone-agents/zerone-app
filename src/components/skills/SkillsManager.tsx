@@ -30,6 +30,7 @@ export function SkillsManager() {
   const [uninstallSkill, setUninstallSkill] = useState<string | null>(null);
   const [selectedAgentSkill, setSelectedAgentSkill] = useState<SkillItem | null>(null);
   const [agentSearch, setAgentSearch] = useState("");
+  const [previewReloadKey, setPreviewReloadKey] = useState(0);
 
   const fetchSkills = useCallback(async () => {
     try {
@@ -37,13 +38,31 @@ export function SkillsManager() {
       if (res.ok) {
         const data = await res.json();
         setSkills(data.skills || []);
+        return data.skills || [];
       }
     } catch {
       // ignore
     } finally {
       setLoading(false);
     }
+    return [];
   }, []);
+
+  const handleAgentSkillVersionChanged = useCallback(async (skillName: string) => {
+    const updated = await fetchSkills();
+    const refreshed = (updated as SkillItem[]).find(s => s.name === skillName);
+    if (refreshed) {
+      setSelectedAgentSkill({ ...refreshed });
+      setPreviewReloadKey(k => k + 1);
+    } else {
+      const retry = await fetchSkills();
+      const retrySkill = (retry as SkillItem[]).find(s => s.name === skillName);
+      if (retrySkill) {
+        setSelectedAgentSkill({ ...retrySkill });
+        setPreviewReloadKey(k => k + 1);
+      }
+    }
+  }, [fetchSkills]);
 
   useEffect(() => {
     fetchSkills();
@@ -68,11 +87,13 @@ export function SkillsManager() {
     return () => window.removeEventListener("uninstall-skill", handleUninstallSkill);
   }, []);
 
-  const filtered = skills.filter(
-    (s) =>
-      s.name.toLowerCase().includes(search.toLowerCase()) ||
-      s.description.toLowerCase().includes(search.toLowerCase())
-  );
+  const filtered = skills
+    .filter(s => s.source !== "yione")
+    .filter(
+      (s) =>
+        s.name.toLowerCase().includes(search.toLowerCase()) ||
+        s.description.toLowerCase().includes(search.toLowerCase())
+    );
 
   const grouped = new Map<string, SkillItem[]>();
   for (const skill of filtered) {
@@ -213,7 +234,11 @@ export function SkillsManager() {
 
           <div className="flex-1 min-w-0 border border-border rounded-lg overflow-hidden">
             {selectedAgentSkill ? (
-              <SkillPreview skill={selectedAgentSkill as SkillPreviewItem} />
+              <SkillPreview
+                key={previewReloadKey}
+                skill={selectedAgentSkill as SkillPreviewItem}
+                onVersionChanged={() => handleAgentSkillVersionChanged(selectedAgentSkill.name)}
+              />
             ) : (
               <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
                 <Lightning size={48} className="opacity-30" />
