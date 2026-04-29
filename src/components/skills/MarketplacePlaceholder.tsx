@@ -97,7 +97,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [] }: Marketplace
       const res = await fetch("/api/chat/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ working_directory: workingDir, model, provider_id: providerId }),
+        body: JSON.stringify({ working_directory: workingDir, model, provider_id: providerId, agent_id: "general" }),
       });
       if (res.ok) {
         const data = await res.json();

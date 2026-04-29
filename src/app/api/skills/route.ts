@@ -4,6 +4,7 @@ import path from "path";
 import os from "os";
 import { getAgentSkillNames } from "@/lib/db";
 import { parseSkillFrontMatter } from "@/lib/skill-parser";
+import { startSkillAutoAdder } from "@/lib/skill-auto-add";
 
 interface SkillFile {
   name: string;
@@ -60,6 +61,7 @@ function scanSkillsDir(
 
 export async function GET(request: NextRequest) {
   try {
+    startSkillAutoAdder();
     const scope = request.nextUrl.searchParams.get("scope") || "global";
     const cwd = request.nextUrl.searchParams.get("cwd") || undefined;
     const agentId = request.nextUrl.searchParams.get("agent_id") || undefined;
