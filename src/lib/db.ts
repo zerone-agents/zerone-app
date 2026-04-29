@@ -104,6 +104,27 @@ export function getDb(): Database.Database {
 
 function initDb(db: Database.Database): void {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS _migration_lock (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      locked INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT OR IGNORE INTO _migration_lock (id, locked) VALUES (1, 0);
+  `);
+
+  const acquired = db.prepare("UPDATE _migration_lock SET locked = 1 WHERE id = 1 AND locked = 0").run();
+  if (acquired.changes === 0) {
+    return;
+  }
+
+  try {
+    runMigrations(db);
+  } finally {
+    db.prepare("UPDATE _migration_lock SET locked = 0 WHERE id = 1").run();
+  }
+}
+
+function runMigrations(db: Database.Database): void {
+  db.exec(`
     CREATE TABLE IF NOT EXISTS chat_sessions (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL DEFAULT 'New Chat',
