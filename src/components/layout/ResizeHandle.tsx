@@ -6,10 +6,11 @@ import { cn } from "@/lib/utils";
 interface ResizeHandleProps {
   side: "left" | "right";
   onResize: (delta: number) => void;
+  onResizeStart?: () => void;
   onResizeEnd?: () => void;
 }
 
-export function ResizeHandle({ side, onResize, onResizeEnd }: ResizeHandleProps) {
+export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd }: ResizeHandleProps) {
   const isDragging = useRef(false);
   const startX = useRef(0);
 
@@ -18,12 +19,12 @@ export function ResizeHandle({ side, onResize, onResizeEnd }: ResizeHandleProps)
       e.preventDefault();
       isDragging.current = true;
       startX.current = e.clientX;
-      // Capture pointer so all subsequent events route here, even over iframes
       (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       document.body.style.cursor = "col-resize";
       document.body.style.userSelect = "none";
+      onResizeStart?.();
     },
-    []
+    [onResizeStart]
   );
 
   const handlePointerMove = useCallback(
@@ -58,7 +59,7 @@ export function ResizeHandle({ side, onResize, onResizeEnd }: ResizeHandleProps)
         side === "left" ? "-ml-0.5" : "-mr-0.5"
       )}
     >
-      <div className="h-full w-px bg-transparent transition-colors duration-150 group-hover:bg-border" />
+      <div className="h-full w-px bg-border" />
     </div>
   );
 }

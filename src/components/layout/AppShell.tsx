@@ -5,9 +5,6 @@ import { usePathname } from "next/navigation";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NavRail } from "./NavRail";
 import { ChatListPanel } from "./ChatListPanel";
-import { ResizeHandle } from "./ResizeHandle";
-import { UnifiedTopBar } from "./UnifiedTopBar";
-import { PanelZone } from "./PanelZone";
 import { PanelContext, type PreviewViewMode } from "@/hooks/usePanel";
 import { SplitContext } from "@/hooks/useSplit";
 import { SplitChatContainer } from "./SplitChatContainer";
@@ -20,9 +17,6 @@ import { UpdateNotification } from '@/components/ui/UpdateNotification';
 import { useCronHandler } from "./use-cron-handler";
 import { useSplitSessions } from "@/hooks/useSplitSessions";
 import type { CronTask } from '@zerone-agent/open-agent-sdk';
-
-const CHATLIST_MIN = 180;
-const CHATLIST_MAX = 400;
 
 const RENDERED_EXTENSIONS = new Set([".md", ".mdx", ".html", ".htm"]);
 
@@ -45,23 +39,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   });
   const [chatListHoverOpen, setChatListHoverOpen] = useState(false);
 
-  const [chatListWidth, setChatListWidth] = useState(() => {
-    if (typeof window === "undefined") return 240;
-    const saved = localStorage.getItem("yione_chatlist_width");
-    return saved ? parseInt(saved) : 240;
-  });
-
-  const handleChatListResize = useCallback((delta: number) => {
-    setChatListWidth((w) => Math.min(CHATLIST_MAX, Math.max(CHATLIST_MIN, w + delta)));
-  }, []);
-  const handleChatListResizeEnd = useCallback(() => {
-    setChatListWidth((w) => {
-      localStorage.setItem("yione_chatlist_width", String(w));
-      return w;
-    });
-  }, []);
-
-  const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
+const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
   const isSpecificChatPage = pathname.startsWith("/chat/") && pathname !== "/chat";
   const chatListOpen = chatListOpenRaw && isSpecificChatPage;
 
@@ -73,6 +51,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [fileTreeOpen, setFileTreeOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [maxPreviewWidth, setMaxPreviewWidth] = useState(800);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null | undefined>(undefined);
 
   // Render-time state adjustment: reset agent filter when route changes
@@ -142,7 +121,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [selectedAgentId]);
 
   const { isSplitActive, splitContextValue } = useSplitSessions(sessionId, sessionTitle, workingDirectory);
-  const isChatDetailRoute = pathname.startsWith("/chat/") || isSplitActive;
 
   useEffect(() => {
     if (activeStreamingSessions.size === 0) return;
@@ -269,8 +247,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setPreviewViewMode,
       isUserBound,
       setIsUserBound,
+      maxPreviewWidth,
+      setMaxPreviewWidth,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode, isUserBound]
+    [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode, isUserBound, maxPreviewWidth]
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -326,7 +306,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <ChatListPanel
                   open={chatListOpen || chatListHoverOpen}
                   isFloating={!chatListOpen && chatListHoverOpen}
-                  width={chatListWidth}
                   onSessionSelected={() => setChatListHoverOpen(false)}
                   onHoverLeave={() => {
                     setChatListHoverOpen(false);
@@ -346,11 +325,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 />
               </ErrorBoundary>
             </div>
-            {chatListOpen && (
-              <ResizeHandle side="left" onResize={handleChatListResize} onResizeEnd={handleChatListResizeEnd} />
-            )}
-            <div className="flex min-w-[600px] flex-1 flex-col overflow-hidden">
-              <UnifiedTopBar />
+            <div className="flex min-w-[480px] flex-1 flex-col overflow-hidden">
               <div className="flex flex-1 min-h-0 overflow-hidden">
                 <main className="relative flex-1 overflow-hidden">
                   {isSplitActive ? (
@@ -361,7 +336,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </main>
               </div>
             </div>
-            {isChatDetailRoute && <PanelZone />}
           </div>
           <Toaster />
           <UpdateNotification />

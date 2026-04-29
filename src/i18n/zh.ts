@@ -226,13 +226,16 @@ const zh: Record<TranslationKey, string> = {
   'preview.unsupported': '此文件类型不支持预览',
   'preview.openInDefault': '在默认程序打开',
   'preview.openFolder': '打开所在文件夹',
+  'preview.insufficientSpace': '页面空间不足，无法预览文件，你是否要打开文件所在目录',
+  'preview.insufficientSpaceTitle': '无法打开预览',
+  'preview.openFolderBtn': '打开目录',
 
   // ── Doc preview ─────────────────────────────────────────────
   'docPreview.htmlPreview': 'HTML 预览',
 
   // ── Extensions page ─────────────────────────────────────────
   'extensions.skills': '技能',
-  'extensions.mcpServers': 'MCP 服务器',
+  'extensions.mcpServers': 'MCP',
 
   // ── Skills ──────────────────────────────────────────────────
   'skills.loadingSkills': '加载技能中...',
@@ -261,10 +264,10 @@ const zh: Record<TranslationKey, string> = {
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': '添加服务器',
-  'mcp.loadingServers': '加载 MCP 服务器中...',
-  'mcp.serverConfig': 'MCP 服务器配置',
-  'mcp.noServers': '未配置 MCP 服务器',
-  'mcp.noServersDesc': '添加 MCP 服务器以扩展 Claude 的能力',
+  'mcp.loadingServers': '加载 MCP 中...',
+  'mcp.serverConfig': 'MCP 配置',
+  'mcp.noServers': '未配置 MCP',
+  'mcp.noServersDesc': '添加 MCP 以扩展 Claude 的能力',
   'mcp.arguments': '参数：',
   'mcp.environment': '环境变量：',
   'mcp.listTab': '列表',
@@ -304,6 +307,7 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Common ──────────────────────────────────────────────────
   'common.cancel': '取消',
+  'common.confirm': '确定',
   'common.save': '保存',
   'common.delete': '删除',
   'common.deleteConfirmTitle': '删除对话',
@@ -576,7 +580,9 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Permission ────────────────────────────────────────────
   'permission.default': '默认权限',
+  'permission.defaultDesc': '标准权限模式',
   'permission.fullAccess': '完全访问',
+  'permission.fullAccessDesc': '自动批准所有操作',
   'permission.fullAccessWarning': '完全访问模式将自动批准此对话的所有权限请求，包括文件写入、命令执行等潜在危险操作。确定要开启吗？',
   'permission.sessionPermission': '权限设置',
   'permission.pathOutsideWorkspace': '路径位于工作区外',

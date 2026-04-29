@@ -24,7 +24,6 @@ import type { ChatSession } from "@/types";
 
 interface ChatListPanelProps {
   open: boolean;
-  width?: number;
   isFloating?: boolean;
   onSessionSelected?: () => void;
   onHoverEnter?: () => void;
@@ -32,7 +31,7 @@ interface ChatListPanelProps {
   agentFilter?: string | null;
 }
 
-export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHoverEnter, onHoverLeave, agentFilter }: ChatListPanelProps) {
+export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnter, onHoverLeave, agentFilter }: ChatListPanelProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds } = usePanel();
@@ -278,7 +277,7 @@ export function ChatListPanel({ open, width, isFloating, onSessionSelected, onHo
         "flex h-full shrink-0 flex-col overflow-hidden bg-sidebar/80 backdrop-blur-xl transition-[width] duration-200",
         keepAbsolute && "absolute left-full top-10 h-[calc(100%-4rem)] z-50 rounded-r-lg shadow-[0_0_24px_rgba(0,0,0,0.12)]"
       )}
-      style={{ width: open ? (width ?? 240) : 0 }}
+      style={{ width: open ? 220 : 0 }}
       onMouseEnter={onHoverEnter}
       onMouseLeave={() => { if (isFloating) onHoverLeave?.(); }}
     >

@@ -369,70 +369,7 @@ function initDb(db: Database.Database): void {
     );
   `);
 
-  // Migration: Add scheduled_fire_time column if missing
-  try {
-    db.exec('ALTER TABLE cron_executions ADD COLUMN scheduled_fire_time INTEGER');
-  } catch {}
-
-  const cronExecutionsTable = db.prepare(
-    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cron_executions'"
-  ).get() as { sql: string } | undefined;
-
-  if (cronExecutionsTable?.sql && !cronExecutionsTable.sql.includes("'pending'")) {
-    db.exec(`
-      ALTER TABLE cron_executions RENAME TO cron_executions_legacy;
-
-      CREATE TABLE IF NOT EXISTS cron_executions (
-        id TEXT PRIMARY KEY,
-        cron_task_id TEXT NOT NULL,
-        session_id TEXT,
-        prompt TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'running'
-          CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned')),
-        output TEXT,
-        error TEXT,
-        started_at TEXT NOT NULL DEFAULT (datetime('now')),
-        completed_at TEXT,
-        scheduled_fire_time INTEGER
-      );
-
-      INSERT INTO cron_executions (
-        id,
-        cron_task_id,
-        session_id,
-        prompt,
-        status,
-        output,
-        error,
-        started_at,
-        completed_at,
-        scheduled_fire_time
-      )
-      SELECT
-        id,
-        cron_task_id,
-        session_id,
-        prompt,
-        CASE
-          WHEN status = 'completed' THEN 'succeeded'
-          WHEN status = 'stopped' THEN 'cancelled'
-          ELSE status
-        END,
-        NULLIF(output, ''),
-        error,
-        started_at,
-        completed_at,
-        scheduled_fire_time
-      FROM cron_executions_legacy;
-
-      DROP TABLE cron_executions_legacy;
-
-      CREATE INDEX IF NOT EXISTS idx_cron_exec_task ON cron_executions(cron_task_id);
-      CREATE INDEX IF NOT EXISTS idx_cron_exec_started ON cron_executions(started_at DESC);
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_cron_exec_dedup
-        ON cron_executions(cron_task_id, scheduled_fire_time);
-    `);
-  }
+  ensureCronExecutionsMigration(db);
 
   // Run migrations for existing databases
   migrateDb(db);
@@ -2825,10 +2762,15 @@ function ensureCronExecutionsMigration(db: Database.Database): void {
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cron_executions'"
   ).get() as { sql: string } | undefined;
 
-  // Already has new constraint
-  if (!row?.sql || row.sql.includes("'pending'")) return;
+  if (!row?.sql) return;
+  if (row.sql.includes("'pending'")) return;
 
   console.log('[db] Migrating cron_executions table to new schema...');
+
+  // Ensure the column exists before renaming — avoids "no such column" in SELECT below
+  try {
+    db.exec('ALTER TABLE cron_executions ADD COLUMN scheduled_fire_time INTEGER');
+  } catch {}
 
   db.exec(`
     ALTER TABLE cron_executions RENAME TO cron_executions_legacy;
@@ -2861,8 +2803,7 @@ function ensureCronExecutionsMigration(db: Database.Database): void {
       error,
       started_at,
       completed_at,
-      -- Use started_at epoch ms as approximate scheduled_fire_time for old records
-      CAST(strftime('%s', started_at) || '000' AS INTEGER)
+      COALESCE(scheduled_fire_time, CAST(strftime('%s', started_at) || '000' AS INTEGER))
     FROM cron_executions_legacy;
 
     DROP TABLE cron_executions_legacy;
