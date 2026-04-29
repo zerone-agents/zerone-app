@@ -152,7 +152,7 @@ function buildResolution(
   // Get available models: DB provider_models take priority, then catalog defaults
   let availableModels: CatalogModel[];
   if (provider.is_builtin) {
-    const builtinPreset = VENDOR_PRESETS.find(p => p.builtin);
+    const builtinPreset = VENDOR_PRESETS.find(p => p.key === provider.preset_key);
     availableModels = builtinPreset?.defaultModels ?? [];
   } else {
     availableModels = getDefaultModelsForProvider(provider.preset_key);
