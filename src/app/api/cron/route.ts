@@ -43,7 +43,20 @@ export async function POST(request: Request) {
   return NextResponse.json({ id });
 }
 
-// DELETE /api/cron — delete a task by id (query param)
+// PATCH /api/cron — update a task by id
+export async function PATCH(request: Request) {
+  const body = await request.json();
+  const { id, name, prompt } = body;
+
+  if (!id) {
+    return NextResponse.json({ error: 'id is required' }, { status: 400 });
+  }
+
+  await getCronService().updateTask(id, { name, prompt });
+
+  console.log('[cron] API PATCH /api/cron — updated task', id);
+  return NextResponse.json({ ok: true });
+}
 export async function DELETE(request: Request) {
   const { searchParams } = new URL(request.url);
   const id = searchParams.get('id');
