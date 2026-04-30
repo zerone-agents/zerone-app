@@ -17,23 +17,29 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { CronTaskList } from './CronTaskList';
 import { CronEmptyState } from './CronEmptyState';
 import { CronTaskHistory } from './CronTaskHistory';
-import type { CronTask } from '@/types';
+import { CronTaskCreateDialog } from './CronTaskCreateDialog';
+import type { CronTask, CreateCronTaskParams } from '@/types';
 
 type CronView = 'list' | 'history';
 
 export function CronPageContent() {
   const { t } = useTranslation();
-  const { tasks, loading, load, remove, fireNow, toggle } = useCronTasks();
+  const { tasks, loading, load, create, remove, fireNow, toggle } = useCronTasks();
   const [view, setView] = useState<CronView>('list');
   const [selectedTask, setSelectedTask] = useState<CronTask | null>(null);
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
 
   const handleDelete = async (id: string) => {
     await remove(id);
   };
 
   const handleCreateClick = () => {
-    // placeholder: create dialog handled externally
+    setCreateDialogOpen(true);
+  };
+
+  const handleCreateSubmit = async (params: CreateCronTaskParams) => {
+    await create(params);
   };
 
   const handleViewHistory = (taskId: string) => {
@@ -115,6 +121,12 @@ export function CronPageContent() {
           <CronTaskList tasks={tasks} onDelete={handleDelete} onViewHistory={handleViewHistory} onFireNow={handleFireNow} onToggle={toggle} />
         )}
       </div>
+
+      <CronTaskCreateDialog
+        open={createDialogOpen}
+        onOpenChange={setCreateDialogOpen}
+        onSubmit={handleCreateSubmit}
+      />
 
       <AlertDialog open={alertMessage !== null} onOpenChange={(open) => { if (!open) setAlertMessage(null); }}>
         <AlertDialogContent>

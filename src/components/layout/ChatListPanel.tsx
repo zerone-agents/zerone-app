@@ -81,7 +81,7 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
     } catch {
       // Silently fail
     }
-  }, [router]);
+  }, [router, agentFilter]);
 
   const toggleProject = useCallback((wd: string) => {
     setCollapsedProjects((prev) => {

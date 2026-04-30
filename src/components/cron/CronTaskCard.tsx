@@ -17,7 +17,6 @@ import { cronToHuman, formatNextRunTime } from '@/lib/cron-human';
 import type { TranslateFn } from '@/lib/cron-human';
 import { nextCronRunMs } from '@/lib/cron-parser';
 import { getAgentById } from '@/lib/agent-catalog';
-import { cn } from '@/lib/utils';
 import type { CronTask } from '@/types';
 
 interface CronTaskCardProps {

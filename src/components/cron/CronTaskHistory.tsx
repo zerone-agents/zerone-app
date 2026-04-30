@@ -108,19 +108,14 @@ function StatusBadge({ status }: { status: CronExecution['status'] }) {
 export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
   const { t } = useTranslation();
   const { executions, loading } = useCronExecutions(task.id);
-  const [selectedExecution, setSelectedExecution] = useState<CronExecution | null>(null);
+  const [manuallySelected, setManuallySelected] = useState<CronExecution | null>(null);
   const [taskName, setTaskName] = useState(task.name || '');
   const [isEditingName, setIsEditingName] = useState(false);
   const [editName, setEditName] = useState('');
   const dateRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const nameInputRef = useRef<HTMLInputElement>(null);
 
-  // Auto-select first execution on load
-  useEffect(() => {
-    if (executions.length > 0 && !selectedExecution) {
-      setSelectedExecution(executions[0]);
-    }
-  }, [executions, selectedExecution]);
+  const selectedExecution = manuallySelected ?? (executions.length > 0 ? executions[0] : null);
 
   // Focus input when editing starts
   useEffect(() => {
@@ -262,7 +257,7 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
                     {groupedExecutions[date].map((exec, index) => (
                       <div
                         key={exec.id}
-                        onClick={() => setSelectedExecution(exec)}
+                        onClick={() => setManuallySelected(exec)}
                         className={cn(
                           'relative pb-4 cursor-pointer group',
                           index === groupedExecutions[date].length - 1 && 'pb-0'

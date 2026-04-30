@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, startTransition } from 'react';
 import { X } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -40,7 +40,9 @@ export function AgentSelectorDialog({
             activated.add(agentId);
           }
         }
-        setActivatedAgents(activated);
+        startTransition(() => {
+          setActivatedAgents(activated);
+        });
       }
     } catch {
       // ignore
