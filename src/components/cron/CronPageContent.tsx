@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { ArrowClockwise, Plus } from '@/components/ui/icon';
+import { ArrowClockwise, Plus, SpinnerGap } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { useCronTasks } from '@/hooks/useCronTasks';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -51,28 +51,40 @@ export function CronPageContent() {
 
   return (
     <div className="flex flex-1 flex-col min-h-0">
-      <div className="flex items-center justify-between border-b pb-3 mb-3">
-        <h2 className="text-sm font-medium">
-          {view === 'create' ? t('cron.createTitle')
-            : view === 'history' ? t('cron.historyTitle')
-            : t('cron.panelTitle')}
-        </h2>
-        <div className="flex items-center gap-1">
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <h3 className="text-lg font-semibold">
+              {view === 'create' ? t('cron.createTitle')
+                : view === 'history' ? t('cron.historyTitle')
+                : t('cron.panelTitle')}
+            </h3>
+            {view === 'list' && tasks.length > 0 && (
+              <span className="text-sm text-muted-foreground">
+                ({tasks.length})
+              </span>
+            )}
+          </div>
+          {view === 'list' && (
+            <p className="text-sm text-muted-foreground mt-0.5">
+              {t('cron.panelDesc')}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
           {view === 'list' && (
             <>
               <Button
                 variant="ghost"
-                size="icon-xs"
+                size="sm"
+                className="h-7 gap-1 text-xs"
                 onClick={load}
               >
-                <ArrowClockwise size={16} />
+                <ArrowClockwise size={14} />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                onClick={handleCreateClick}
-              >
-                <Plus size={16} />
+              <Button size="sm" className="gap-1" onClick={handleCreateClick}>
+                <Plus size={14} />
+                {t('cron.createTask')}
               </Button>
             </>
           )}
@@ -81,8 +93,9 @@ export function CronPageContent() {
 
       <div className="flex flex-1 flex-col overflow-y-auto min-h-0">
         {loading ? (
-          <div className="flex items-center justify-center py-12 text-sm text-muted-foreground">
-            {t('common.loading')}
+          <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
+            <SpinnerGap size={16} className="animate-spin" />
+            <p className="text-sm">{t('common.loading')}</p>
           </div>
         ) : view === 'create' ? (
           <div className="flex flex-col gap-3">

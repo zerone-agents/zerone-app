@@ -167,15 +167,15 @@ describe('cron-human: cronToHuman', () => {
   it('30 * -> Every hour at :30', () => assert.equal(cronToHuman('30 * * * *'), 'Every hour at :30'));
   it('0 */2 -> Every 2 hours', () => assert.equal(cronToHuman('0 */2 * * *'), 'Every 2 hours'));
 
-  it('0 9 * * * -> Every day at 9:00', () => {
+  it('0 9 * * * -> Every day at 09:00', () => {
     const r = cronToHuman('0 9 * * *');
-    assert.ok(r.includes('9:00'));
+    assert.ok(r.includes('09:00'));
     assert.ok(r.startsWith('Every day'));
   });
 
-  it('0 9 * * 1 -> Every Monday', () => assert.ok(cronToHuman('0 9 * * 1').includes('Monday')));
+  it('0 9 * * 1 -> Every Mon', () => assert.ok(cronToHuman('0 9 * * 1').includes('Mon')));
   it('0 9 * * 1-5 -> Weekdays', () => assert.ok(cronToHuman('0 9 * * 1-5').startsWith('Weekdays')));
-  it('day 7 -> Sunday', () => assert.ok(cronToHuman('0 9 * * 7').includes('Sunday')));
+  it('day 7 -> Sun', () => assert.ok(cronToHuman('0 9 * * 7').includes('Sun')));
 
   it('returns original for invalid', () => {
     assert.equal(cronToHuman(''), '');

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { cronToHuman } from '@/lib/cron-human';
+import type { TranslateFn } from '@/lib/cron-human';
 import { useTranslation } from '@/hooks/useTranslation';
 
 interface CronExpressionHelperProps {
@@ -31,6 +32,7 @@ function isValidCron(cron: string): boolean {
 
 export function CronExpressionHelper({ value, onChange }: CronExpressionHelperProps) {
   const { t } = useTranslation();
+  const tr = t as TranslateFn;
 
   const valid = useMemo(() => {
     if (!value.trim()) return null;
@@ -39,8 +41,8 @@ export function CronExpressionHelper({ value, onChange }: CronExpressionHelperPr
 
   const humanDescription = useMemo(() => {
     if (!value.trim()) return '';
-    return cronToHuman(value);
-  }, [value]);
+    return cronToHuman(value, tr);
+  }, [value, tr]);
 
   return (
     <div className="flex flex-col gap-2">
@@ -54,15 +56,15 @@ export function CronExpressionHelper({ value, onChange }: CronExpressionHelperPr
           placeholder="*/5 * * * *"
           className={cn(
             'pr-8 font-mono text-sm',
-            valid === true && 'border-green-500/50 focus-visible:border-green-500',
-            valid === false && 'border-red-500/50 focus-visible:border-red-500',
+            valid === true && 'border-status-success/50 focus-visible:border-status-success',
+            valid === false && 'border-destructive/50 focus-visible:border-destructive',
           )}
         />
         {valid !== null && (
           <span
             className={cn(
               'absolute right-2 top-1/2 -translate-y-1/2 text-xs',
-              valid ? 'text-green-500' : 'text-red-500',
+              valid ? 'text-status-success-foreground' : 'text-destructive',
             )}
           >
             {valid ? <Check size={14} /> : <X size={14} />}
@@ -76,7 +78,7 @@ export function CronExpressionHelper({ value, onChange }: CronExpressionHelperPr
         </p>
       )}
       {valid === false && (
-        <p className="text-xs text-red-500">
+        <p className="text-xs text-destructive">
           {t('cron.invalidCron')}
         </p>
       )}
