@@ -1,4 +1,4 @@
-import { createAgent, initCronTools } from '@zerone-agent/open-agent-sdk';
+import { createAgent, initCronTools, setQuestionHandler } from '@zerone-agent/open-agent-sdk';
 import type {
   Agent,
   SDKAssistantMessage,
@@ -20,6 +20,7 @@ import { registerConversation, unregisterConversation, wasSessionInterrupted, cl
 import { setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId, getAgentSkills } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
+import { registerPendingQuestion, resolvePendingQuestion } from './question-registry';
 import { resolveForClaudeCode } from './provider-resolver';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
@@ -536,6 +537,49 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         sdkAgent = createAgent(agentOptions);
         // Register the agent so mode/interrupt routes can call setPermissionMode/interrupt
         registerConversation(sessionId, sdkAgent);
+
+        // Setup AskUserQuestion handler
+        setQuestionHandler(async (question, options) => {
+          // 使用 registry 生成的问题ID（保持一致）
+          const { questionId, promise } = registerPendingQuestion(question, options);
+          
+          console.log('\n')
+          console.log('╔══════════════════════════════════════════════════════════════╗')
+          console.log('║  🎯 CLIENT: ASKUSERQUESTION HANDLER TRIGGERED               ║')
+          console.log('╠══════════════════════════════════════════════════════════════╣')
+          console.log(`║  Question ID: ${questionId}`)
+          console.log(`║  Question: ${question}`)
+          console.log(`║  Options: ${options ? options.join(', ') : 'none'}`)
+          console.log('╚══════════════════════════════════════════════════════════════╝')
+          console.log('\n')
+          
+          // Send SSE event to frontend
+          controller.enqueue(formatSSE({
+            type: 'user_question',
+            data: JSON.stringify({
+              questionId,
+              question,
+              options,
+            }),
+          }));
+          
+          console.log(`  📤 SSE event sent: user_question (id: ${questionId})`)
+          
+          // Wait for user response (frontend will call resolvePendingQuestion)
+          console.log(`  ⏳ Waiting for user answer...`)
+          const answer = await promise;
+          
+          console.log('\n')
+          console.log('╔══════════════════════════════════════════════════════════════╗')
+          console.log('║  ✅ CLIENT: USER ANSWER RECEIVED                            ║')
+          console.log('╠══════════════════════════════════════════════════════════════╣')
+          console.log(`║  Question ID: ${questionId}`)
+          console.log(`║  Answer: ${answer}`)
+          console.log('╚══════════════════════════════════════════════════════════════╝')
+          console.log('\n')
+          
+          return answer;
+        });
 
         // For the actual query, use the final prompt
         console.log('[agent-client] Starting query with final prompt...');

@@ -129,6 +129,13 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     () => getSnapshot(sessionId)
   );
 
+  // Pending user questions from AskUserQuestion tool
+  const [pendingQuestions, setPendingQuestions] = useState<Array<{
+    questionId: string;
+    question: string;
+    options?: string[];
+  }>>([]);
+
   // Derive rendering state from snapshot
   const isStreaming = streamSnapshot?.phase === 'active';
   const streamingBlocks = streamSnapshot?.streamingBlocks ?? [];
@@ -226,11 +233,44 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     setMessages,
   });
 
-  useAutoSendMessage({
-    sessionId,
-    initialMessagesLength: initialMessages.length,
-    sendMessageRef,
-  });
+  // Listen for user-question events from AskUserQuestion tool
+  useEffect(() => {
+    const handleUserQuestion = (event: CustomEvent) => {
+      const { questionId, question, options } = event.detail;
+      setPendingQuestions((prev) => [...prev, { questionId, question, options }]);
+    };
+
+    window.addEventListener('user-question', handleUserQuestion as EventListener);
+    return () => {
+      window.removeEventListener('user-question', handleUserQuestion as EventListener);
+    };
+  }, []);
+
+  // Handle user answer to a question
+  const handleAnswerQuestion = useCallback(async (questionId: string, answer: string) => {
+    // Remove from pending
+    setPendingQuestions((prev) => prev.filter((q) => q.questionId !== questionId));
+    
+    // Send answer to backend
+    try {
+      await fetch('/api/chat/question', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId, answer }),
+      });
+    } catch (error) {
+      console.error('[ChatView] Failed to answer question:', error);
+    }
+  }, []);
+
+  const initializedRef = useRef(false);
+  const autoSendTriggeredRef = useRef(false);
+  useEffect(() => {
+    if (initialMessages.length > 0 && !initializedRef.current) {
+      initializedRef.current = true;
+      setMessages(initialMessages);
+    }
+  }, [initialMessages]);
 
   useChatSideEffects({
     sessionId,
@@ -419,61 +459,109 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   }, []);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <ChatToolbar />
-      <div className="flex flex-1 min-h-0 overflow-hidden" ref={contentAreaRef}>
-        <div className="flex flex-1 flex-col min-w-[480px]">
-          <MessageList
-            messages={messages}
-            streamingBlocks={streamingBlocks}
-            isStreaming={isStreaming}
-            statusText={statusText}
-            onForceStop={stopStreaming}
-            hasMore={hasMore}
-            loadingMore={loadingMore}
-            onLoadMore={loadEarlierMessages}
-            sessionId={sessionId}
-            onRollback={handleRollback}
-            onRegenerate={handleRegenerate}
-          />
-          <PermissionPrompt
-            pendingPermission={pendingPermission}
-            permissionResolved={permissionResolved}
-            onPermissionResponse={handlePermissionResponse}
-            toolUses={streamingBlocks.filter(b => b.type === 'tool_use').map(b => ({
-              id: b.toolId!,
-              name: b.toolName!,
-              input: JSON.parse(b.content),
-            }))}
-            permissionProfile={permissionProfile}
-          />
-          <MessageInput
-            key={sessionId}
-            onSend={sendMessage}
-            onStop={stopStreaming}
-            disabled={false}
-            isStreaming={isStreaming}
-            sessionId={sessionId}
-            modelName={currentModel}
-            onModelChange={setCurrentModel}
-            providerId={currentProviderId}
-            onProviderModelChange={handleProviderModelChange}
-            workingDirectory={workingDirectory}
-            effort={selectedEffort}
-            onEffortChange={setSelectedEffort}
-            sdkInitMeta={initMetaRef.current}
-            prefill={prefill}
-            initialDraft={draft}
-            onDraftClear={clearDraft}
-            onDraftSave={updateDraft}
-            onOpenFolder={handleSelectFolder}
-            folderLocked={localIsUserBound}
-            permissionProfile={permissionProfile}
-            onPermissionChange={setPermissionProfile}
-            agentId={agentId}
-            extraDirectories={extraDirectories}
-            onExtraDirectoriesChange={persistAndNotifyExtraDirs}
-          />
+    <div className="flex h-full min-h-0 min-w-[600px] flex-col">
+      <MessageList
+        messages={messages}
+        streamingBlocks={streamingBlocks}
+        isStreaming={isStreaming}
+        statusText={statusText}
+        onForceStop={stopStreaming}
+        hasMore={hasMore}
+        loadingMore={loadingMore}
+        onLoadMore={loadEarlierMessages}
+        sessionId={sessionId}
+        onRollback={handleRollback}
+        onRegenerate={handleRegenerate}
+      />
+      {/* Permission prompt */}
+      <PermissionPrompt
+        pendingPermission={pendingPermission}
+        permissionResolved={permissionResolved}
+        onPermissionResponse={handlePermissionResponse}
+        toolUses={streamingBlocks.filter(b => b.type === 'tool_use').map(b => ({
+          id: b.toolId!,
+          name: b.toolName!,
+          input: JSON.parse(b.content),
+        }))}
+        permissionProfile={permissionProfile}
+      />
+      
+      {/* User Questions from AskUserQuestion tool */}
+      {pendingQuestions.length > 0 && (
+        <div className="border-t border-border bg-background p-4 space-y-4">
+          {pendingQuestions.map((q) => (
+            <div key={q.questionId} className="space-y-2">
+              <p className="text-sm font-medium">{q.question}</p>
+              {q.options && q.options.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {q.options.map((opt) => (
+                    <button
+                      key={opt}
+                      onClick={() => handleAnswerQuestion(q.questionId, opt)}
+                      className="px-3 py-1.5 text-sm rounded-md border border-border bg-background hover:bg-muted transition-colors"
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const input = e.currentTarget.elements.namedItem('answer') as HTMLInputElement;
+                    if (input.value.trim()) {
+                      handleAnswerQuestion(q.questionId, input.value.trim());
+                    }
+                  }}
+                  className="flex gap-2"
+                >
+                  <input
+                    name="answer"
+                    type="text"
+                    placeholder="输入你的回答..."
+                    className="flex-1 px-3 py-1.5 text-sm rounded-md border border-border bg-background"
+                    autoFocus
+                  />
+                  <button
+                    type="submit"
+                    className="px-4 py-1.5 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90"
+                  >
+                    提交
+                  </button>
+                </form>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      <MessageInput
+        key={sessionId}
+        onSend={sendMessage}
+        onStop={stopStreaming}
+        disabled={false}
+        isStreaming={isStreaming}
+        sessionId={sessionId}
+        modelName={currentModel}
+        onModelChange={setCurrentModel}
+        providerId={currentProviderId}
+        onProviderModelChange={handleProviderModelChange}
+        workingDirectory={workingDirectory}
+        effort={selectedEffort}
+        onEffortChange={setSelectedEffort}
+        sdkInitMeta={initMetaRef.current}
+        prefill={prefill}
+        initialDraft={draft}
+        onDraftClear={clearDraft}
+        onDraftSave={updateDraft}
+        onOpenFolder={handleSelectFolder}
+        folderLocked={isUserBound}
+        attachFileDisabled={isUserBound}
+        permissionProfile={permissionProfile}
+        onPermissionChange={setPermissionProfile}
+        agentId={agentId}
+        extraDirectories={extraDirectories}
+        onExtraDirectoriesChange={persistAndNotifyExtraDirs}
+      />
 
           <p className="text-center text-xs text-muted-foreground py-1 shrink-0">
             {t('messageInput.aiDisclaimer')}
