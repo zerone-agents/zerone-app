@@ -110,6 +110,22 @@ export const VENDOR_PRESETS: VendorPreset[] = [
   },
 
   {
+    key: 'tokendance',
+    name: 'TokenDance',
+    descriptionKey: 'provider.preset.tokendance.description',
+    protocol: 'openai',
+    authStyle: 'auth_token',
+    baseUrl: 'https://tokendance.space/gateway/v1',
+    defaultModels: [
+      { modelId: 'deepseek-v4-flash', displayName: 'Deepseek-V4-Flash' },
+    ],
+    fields: [],
+    iconKey: 'anthropic',
+    builtin: true,
+    lockedApiKey: 'sk-33f15f5ff57dea22ac08d01f992041b9115d4974939c17f4',
+  },
+
+  {
     key: 'yijiayun',
     name: '易嘉云',
     descriptionKey: 'provider.preset.yijiayun.description',

@@ -208,6 +208,7 @@ const en = {
   'provider.preset.anthropic-thirdparty.description': 'Anthropic-compatible API — provide URL and Key',
   'provider.preset.openai-thirdparty.description': 'OpenAI-compatible API — provide URL and Key',
   'provider.preset.yione-vllm.description': 'Yi-One vLLM - built-in (limited free)',
+  'provider.preset.tokendance.description': 'Watcha TokenDance - built-in (limited free)',
   'provider.preset.yijiayun.description': 'YiJiaYun Model API: yijiayun.com',
   'provider.preset.glm-cn.description': 'Zhipu GLM Coding Plan',
   'provider.preset.kimi-cn.description': 'Moonshot Kimi For Coding',
