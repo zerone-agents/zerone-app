@@ -879,6 +879,7 @@ export interface CronTask {
   recurring: boolean;
   permanent?: boolean;
   agentId?: string;
+  enabled?: boolean;
 }
 
 export interface CronExecution {

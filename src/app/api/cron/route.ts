@@ -56,3 +56,18 @@ export async function DELETE(request: Request) {
   console.log('[cron] API DELETE /api/cron — deleted task', id);
   return NextResponse.json({ ok: true });
 }
+
+// PATCH /api/cron — toggle task enabled/disabled
+export async function PATCH(request: Request) {
+  const body = await request.json();
+  const { id, enabled } = body;
+
+  if (typeof id !== 'string' || typeof enabled !== 'boolean') {
+    return NextResponse.json({ error: 'id (string) and enabled (boolean) required' }, { status: 400 });
+  }
+
+  await getCronService().toggleTask(id, enabled);
+
+  console.log('[cron] API PATCH /api/cron — toggled task', id, enabled ? 'enabled' : 'disabled');
+  return NextResponse.json({ ok: true });
+}

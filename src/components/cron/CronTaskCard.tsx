@@ -25,6 +25,7 @@ interface CronTaskCardProps {
   onDelete: (id: string) => void;
   onViewHistory: (id: string) => void;
   onFireNow: (id: string) => void;
+  onToggle: (id: string, enabled: boolean) => void;
 }
 
 function formatRelativeTime(timestamp: number): string {
@@ -46,10 +47,10 @@ function extractTitle(prompt: string): string {
   return firstLine.slice(0, 20) + '…';
 }
 
-export function CronTaskCard({ task, onDelete, onViewHistory, onFireNow }: CronTaskCardProps) {
+export function CronTaskCard({ task, onDelete, onViewHistory, onFireNow, onToggle }: CronTaskCardProps) {
   const { t } = useTranslation();
   const tr = t as TranslateFn;
-  const [enabled, setEnabled] = useState(true);
+  const enabled = task.enabled !== false;
 
   const title = task.name || extractTitle(task.prompt);
   const scheduleLabel = cronToHuman(task.cron, tr);
@@ -93,7 +94,7 @@ export function CronTaskCard({ task, onDelete, onViewHistory, onFireNow }: CronT
         <Switch
           size="sm"
           checked={enabled}
-          onCheckedChange={setEnabled}
+          onCheckedChange={(val) => onToggle(task.id, val)}
           onClick={(e) => e.stopPropagation()}
         />
       </CardHeader>

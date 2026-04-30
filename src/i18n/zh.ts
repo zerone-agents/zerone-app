@@ -789,6 +789,8 @@ const zh: Record<TranslationKey, string> = {
   'cron.schedule': '计划',
   'cron.viewHistory': '查看历史',
   'cron.deleteTask': '删除任务',
+  'cron.taskDisabledTitle': '提示',
+  'cron.confirm': '确定',
 
   'cron.schedule.everyMinute': '每分钟',
   'cron.schedule.everyNMinutes': '每{n}分钟',

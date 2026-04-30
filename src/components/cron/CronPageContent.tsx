@@ -3,6 +3,15 @@
 import { useState } from 'react';
 import { ArrowClockwise, Plus, SpinnerGap } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogAction,
+} from '@/components/ui/alert-dialog';
 import { useCronTasks } from '@/hooks/useCronTasks';
 import { useTranslation } from '@/hooks/useTranslation';
 import { CronTaskList } from './CronTaskList';
@@ -15,10 +24,11 @@ type CronView = 'list' | 'history';
 
 export function CronPageContent() {
   const { t } = useTranslation();
-  const { tasks, loading, load, remove, create, fireNow } = useCronTasks();
+  const { tasks, loading, load, remove, create, fireNow, toggle } = useCronTasks();
   const [view, setView] = useState<CronView>('list');
   const [selectedTask, setSelectedTask] = useState<CronTask | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [alertMessage, setAlertMessage] = useState<string | null>(null);
 
   const handleDelete = async (id: string) => {
     await remove(id);
@@ -44,6 +54,18 @@ export function CronPageContent() {
   const handleHistoryBack = () => {
     setSelectedTask(null);
     setView('list');
+  };
+
+  const handleFireNow = async (id: string) => {
+    try {
+      const result = await fireNow(id);
+      if (result && !result.success && result.message) {
+        setAlertMessage(result.message);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setAlertMessage(message);
+    }
   };
 
   return (
@@ -97,7 +119,7 @@ export function CronPageContent() {
         ) : tasks.length === 0 ? (
           <CronEmptyState onCreateClick={handleCreateClick} />
         ) : (
-          <CronTaskList tasks={tasks} onDelete={handleDelete} onViewHistory={handleViewHistory} onFireNow={fireNow} />
+          <CronTaskList tasks={tasks} onDelete={handleDelete} onViewHistory={handleViewHistory} onFireNow={handleFireNow} onToggle={toggle} />
         )}
       </div>
 
@@ -106,6 +128,17 @@ export function CronPageContent() {
         onOpenChange={setCreateDialogOpen}
         onSubmit={handleCreateSubmit}
       />
+      <AlertDialog open={alertMessage !== null} onOpenChange={(open) => { if (!open) setAlertMessage(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('cron.taskDisabledTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{alertMessage || ''}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction>{t('cron.confirm')}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
