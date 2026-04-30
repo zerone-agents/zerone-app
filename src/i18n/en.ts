@@ -35,8 +35,6 @@ const en = {
   'agents.finance.desc': 'Financial analysis and budget management',
   'agents.business.title': 'Business Analysis AI',
   'agents.business.desc': 'Market insights and business intelligence',
-  'agents.test.title': 'Test Agent',
-  'agents.test.desc': 'Agent for testing functionality',
   'agents.skills.title': 'Skill Configuration',
   'agents.skills.subtitle': 'Configure skills for {name}',
   'agents.skills.empty': 'No skills installed',

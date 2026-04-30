@@ -32,8 +32,6 @@ const zh: Record<TranslationKey, string> = {
   'agents.finance.desc': '财务分析与预算管理',
   'agents.business.title': '业务助手',
   'agents.business.desc': '市场洞察与商业分析',
-  'agents.test.title': '测试智能体',
-  'agents.test.desc': '用于测试功能的智能体',
   'agents.skills.title': '技能配置',
   'agents.skills.subtitle': '为 {name} 配置可用技能',
   'agents.skills.empty': '暂无已安装的技能',

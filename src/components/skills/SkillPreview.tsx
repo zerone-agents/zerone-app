@@ -151,19 +151,6 @@ export function SkillPreview({ skill, onVersionChanged }: SkillPreviewProps) {
           </DropdownMenu>
         )}
 
-        {skill.source === "global" && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => window.dispatchEvent(new CustomEvent("uninstall-skill", { detail: skill.name }))}
-            className="text-xs text-destructive hover:text-destructive/80 h-auto py-1 px-2"
-          >
-            卸载
-          </Button>
-        )}
-        <span className="text-xs text-muted-foreground truncate max-w-[200px]" title={skill.filePath}>
-          {skill.filePath}
-        </span>
       </div>
 
       <div className="flex-1 overflow-y-auto px-6 py-4 overflow-x-hidden break-words">

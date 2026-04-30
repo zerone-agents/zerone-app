@@ -108,6 +108,24 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
 
   useCronScheduler(handleCronFire);
 
+  // Auto-activate general agent after login if not already activated
+  useEffect(() => {
+    const autoActivateGeneral = async () => {
+      try {
+        const statesRes = await fetch('/api/agents/states');
+        if (!statesRes.ok) return;
+        const data = await statesRes.json();
+        const states = data.states as Record<string, boolean>;
+        if (!states['general']) {
+          await fetch('/api/agents/general/activate', { method: 'POST' });
+        }
+      } catch {
+        // ignore
+      }
+    };
+    autoActivateGeneral();
+  }, []);
+
   // Listen for global stream events from stream-session-manager
   useEffect(() => {
     const handler = (e: Event) => {
