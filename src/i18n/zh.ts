@@ -204,6 +204,7 @@ const zh: Record<TranslationKey, string> = {
   'provider.preset.anthropic-thirdparty.description': 'Anthropic 兼容 API — 填写地址和密钥',
   'provider.preset.openai-thirdparty.description': 'OpenAI 兼容 API — 填写地址和密钥',
   'provider.preset.yione-vllm.description': 'Yi-One vLLM - 内置（限免）',
+  'provider.preset.tokendance.description': '观猹 TokenDance - 内置（限免）',
   'provider.preset.yijiayun.description': '易嘉云模型 API: yijiayun.com',
   'provider.preset.glm-cn.description': '智谱 GLM 编程套餐',
   'provider.preset.kimi-cn.description': '月之暗面 Kimi 编程套餐',
