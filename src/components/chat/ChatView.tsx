@@ -24,6 +24,9 @@ import {
   getSnapshot,
   respondToPermission,
 } from '@/lib/stream-session-manager';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 
 interface ChatViewProps {
   sessionId: string;
@@ -248,10 +251,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   // Handle user answer to a question
   const handleAnswerQuestion = useCallback(async (questionId: string, answer: string) => {
-    // Remove from pending
     setPendingQuestions((prev) => prev.filter((q) => q.questionId !== questionId));
     
-    // Send answer to backend
     try {
       await fetch('/api/chat/question', {
         method: 'POST',
@@ -260,6 +261,21 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       });
     } catch (error) {
       console.error('[ChatView] Failed to answer question:', error);
+    }
+  }, []);
+
+  // Handle user dismissing a question
+  const handleDismissQuestion = useCallback(async (questionId: string) => {
+    setPendingQuestions((prev) => prev.filter((q) => q.questionId !== questionId));
+
+    try {
+      await fetch('/api/chat/question', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId, dismiss: true }),
+      });
+    } catch (error) {
+      console.error('[ChatView] Failed to dismiss question:', error);
     }
   }, []);
 
@@ -490,49 +506,65 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
           {/* User Questions from AskUserQuestion tool */}
           {pendingQuestions.length > 0 && (
-            <div className="border-t border-border bg-background p-4 space-y-4">
+            <div className="mx-auto w-full max-w-3xl space-y-2">
               {pendingQuestions.map((q) => (
-                <div key={q.questionId} className="space-y-2">
-                  <p className="text-sm font-medium">{q.question}</p>
-                  {q.options && q.options.length > 0 ? (
-                    <div className="flex flex-wrap gap-2">
-                      {q.options.map((opt) => (
-                        <button
-                          key={opt}
-                          onClick={() => handleAnswerQuestion(q.questionId, opt)}
-                          className="px-3 py-1.5 text-sm rounded-md border border-border bg-background hover:bg-muted transition-colors"
+                <Alert key={q.questionId} className="gap-3 bg-card px-4 py-3">
+                  <div className="col-start-2 space-y-2">
+                    <p className="text-sm font-medium leading-snug">{q.question}</p>
+                    {q.options && q.options.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        {q.options.map((opt) => (
+                          <Button
+                            key={opt}
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleAnswerQuestion(q.questionId, opt)}
+                          >
+                            {opt}
+                          </Button>
+                        ))}
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleDismissQuestion(q.questionId)}
+                          className="ml-auto text-muted-foreground"
                         >
-                          {opt}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const input = e.currentTarget.elements.namedItem('answer') as HTMLInputElement;
-                        if (input.value.trim()) {
-                          handleAnswerQuestion(q.questionId, input.value.trim());
-                        }
-                      }}
-                      className="flex gap-2"
-                    >
-                      <input
-                        name="answer"
-                        type="text"
-                        placeholder="输入你的回答..."
-                        className="flex-1 px-3 py-1.5 text-sm rounded-md border border-border bg-background"
-                        autoFocus
-                      />
-                      <button
-                        type="submit"
-                        className="px-4 py-1.5 text-sm rounded-md bg-primary text-primary-foreground hover:bg-primary/90"
-                      >
-                        提交
-                      </button>
-                    </form>
-                  )}
-                </div>
+                          Exit
+                        </Button>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2">
+                        <Input
+                          type="text"
+                          placeholder="Type your answer..."
+                          className="text-xs flex-1"
+                          autoFocus
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              const val = (e.target as HTMLInputElement).value.trim();
+                              if (val) handleAnswerQuestion(q.questionId, val);
+                            }
+                          }}
+                        />
+                        <Button size="sm" onClick={() => {
+                          const el = document.querySelector<HTMLInputElement>(`input[data-qid="${q.questionId}"]`);
+                          const val = el?.value?.trim();
+                          if (val) handleAnswerQuestion(q.questionId, val);
+                        }}>
+                          Submit
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleDismissQuestion(q.questionId)}
+                          className="text-muted-foreground"
+                        >
+                          Exit
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </Alert>
               ))}
             </div>
           )}

@@ -49,9 +49,11 @@ const MAX_INPUT_CHARS = 500;
 function AskUserQuestionUI({
   toolInput,
   onSubmit,
+  onDismiss,
 }: {
   toolInput: Record<string, unknown>;
   onSubmit: (decision: 'allow', updatedInput: Record<string, unknown>) => void;
+  onDismiss: () => void;
 }) {
   const questions = (toolInput.questions || []) as Array<{
     question: string;
@@ -104,73 +106,94 @@ function AskUserQuestionUI({
   });
 
   return (
-    <div className="space-y-4 py-2">
-      {questions.map((q, i) => {
-        const qIdx = String(i);
-        const selected = selections[qIdx] || new Set<string>();
-        return (
-          <div key={qIdx} className="space-y-2">
-            {q.header && (
-              <span className="inline-block rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                {q.header}
-              </span>
-            )}
-            <p className="text-sm font-medium">{q.question}</p>
-            <div className="flex flex-wrap gap-2">
-              {q.options.map((opt) => {
-                const isSelected = selected.has(opt.label);
-                return (
-                  <Button
-                    key={opt.label}
-                    variant="outline"
-                    size="sm"
-                    onClick={() => toggleOption(qIdx, opt.label, q.multiSelect)}
-                    className={isSelected
-                      ? 'border-primary bg-primary/10 text-primary'
-                      : 'border-border bg-background text-foreground hover:bg-muted'
-                    }
-                    title={opt.description}
-                  >
-                    {q.multiSelect && (
-                      <span className="mr-1.5">{isSelected ? '☑' : '☐'}</span>
-                    )}
-                    {opt.label}
-                  </Button>
-                );
-              })}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => toggleOther(qIdx, q.multiSelect)}
-                className={useOther[qIdx]
-                  ? 'border-primary bg-primary/10 text-primary'
-                  : 'border-border bg-background text-foreground hover:bg-muted'
-                }
-              >
-                Other
-              </Button>
+    <Confirmation
+      approval={{ id: 'ask-user' }}
+      state="approval-requested"
+      className="gap-3"
+    >
+      <ConfirmationTitle>
+        <span className="font-medium">AskUserQuestion</span>
+      </ConfirmationTitle>
+
+      <div className="space-y-4 col-start-2">
+        {questions.map((q, i) => {
+          const qIdx = String(i);
+          const selected = selections[qIdx] || new Set<string>();
+          return (
+            <div key={qIdx} className="space-y-2">
+              {q.header && (
+                <span className="inline-block rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  {q.header}
+                </span>
+              )}
+              <p className="text-sm font-medium">{q.question}</p>
+              <div className="flex flex-wrap gap-2">
+                {q.options.map((opt) => {
+                  const isSelected = selected.has(opt.label);
+                  return (
+                    <Button
+                      key={opt.label}
+                      variant="outline"
+                      size="sm"
+                      onClick={() => toggleOption(qIdx, opt.label, q.multiSelect)}
+                      className={isSelected
+                        ? 'border-primary bg-primary/10 text-primary'
+                        : 'border-border bg-background text-foreground hover:bg-muted'
+                      }
+                      title={opt.description}
+                    >
+                      {q.multiSelect && (
+                        <span className="mr-1.5">{isSelected ? '☑' : '☐'}</span>
+                      )}
+                      {opt.label}
+                    </Button>
+                  );
+                })}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => toggleOther(qIdx, q.multiSelect)}
+                  className={useOther[qIdx]
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : 'border-border bg-background text-foreground hover:bg-muted'
+                  }
+                >
+                  Other
+                </Button>
+              </div>
+              {useOther[qIdx] && (
+                <Input
+                  type="text"
+                  placeholder="Type your answer..."
+                  value={otherTexts[qIdx] || ''}
+                  onChange={(e) => setOtherTexts((prev) => ({ ...prev, [qIdx]: e.target.value }))}
+                  className="text-xs"
+                  autoFocus
+                />
+              )}
             </div>
-            {useOther[qIdx] && (
-              <Input
-                type="text"
-                placeholder="Type your answer..."
-                value={otherTexts[qIdx] || ''}
-                onChange={(e) => setOtherTexts((prev) => ({ ...prev, [qIdx]: e.target.value }))}
-                className="text-xs"
-                autoFocus
-              />
-            )}
-          </div>
-        );
-      })}
-      <Button
-        onClick={handleSubmit}
-        disabled={!hasAnswer}
-        size="sm"
-      >
-        Submit
-      </Button>
-    </div>
+          );
+        })}
+      </div>
+
+      <ConfirmationRequest>
+        <ConfirmationActions>
+          <ConfirmationAction
+            variant="outline"
+            onClick={onDismiss}
+          >
+            Exit
+          </ConfirmationAction>
+          <ConfirmationAction
+            variant="default"
+            onClick={handleSubmit}
+            disabled={!hasAnswer}
+          >
+            Submit
+          </ConfirmationAction>
+        </ConfirmationActions>
+      </ConfirmationRequest>
+    </Confirmation>
   );
 }
 
@@ -453,6 +476,7 @@ export function PermissionPrompt({
         <AskUserQuestionUI
           toolInput={pendingPermission.toolInput as Record<string, unknown>}
           onSubmit={(decision, updatedInput) => onPermissionResponse(decision, updatedInput)}
+          onDismiss={() => onPermissionResponse('deny')}
         />
       )}
       {pendingPermission?.toolName === 'AskUserQuestion' && isResolved && (

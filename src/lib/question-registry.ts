@@ -89,6 +89,22 @@ export function resolvePendingQuestion(questionId: string, answer: string): bool
 }
 
 /**
+ * Reject a single pending question (user dismissed).
+ * Returns true if the question was found and rejected.
+ */
+export function rejectPendingQuestion(questionId: string): boolean {
+  const map = getQuestionsMap();
+  const entry = map.get(questionId);
+
+  if (!entry) return false;
+
+  clearTimeout(entry.timeoutId);
+  entry.reject(new Error('User dismissed the question'));
+  map.delete(questionId);
+  return true;
+}
+
+/**
  * Get all pending questions (for UI display).
  */
 export function getPendingQuestions(): Array<{ questionId: string; question: string; options?: string[] }> {
