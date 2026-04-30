@@ -13,6 +13,7 @@ export {
   Bell,
   Book,
   Brain,
+  Calendar,
   CaretDown,
   CaretUp,
   CaretRight,
