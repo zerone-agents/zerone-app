@@ -16,6 +16,30 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
   const { t } = useTranslation();
   const menuRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
+  const [activatedAgents, setActivatedAgents] = useState<Set<string>>(new Set());
+
+  const fetchAgentStates = useCallback(async () => {
+    try {
+      const res = await fetch('/api/agents/states');
+      if (res.ok) {
+        const data = await res.json();
+        const states = data.states as Record<string, boolean>;
+        const activated = new Set<string>();
+        for (const [agentId, isActive] of Object.entries(states)) {
+          if (isActive) {
+            activated.add(agentId);
+          }
+        }
+        setActivatedAgents(activated);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchAgentStates();
+  }, [fetchAgentStates]);
 
   // Close on outside click
   useEffect(() => {
@@ -50,6 +74,8 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
     onAgentSelect(agentId);
     setIsOpen(false);
   }, [onAgentSelect]);
+
+  const availableAgents = agents.filter((agent) => activatedAgents.has(agent.id));
 
   return (
     <div ref={menuRef} className="relative inline-flex">
@@ -137,7 +163,7 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
           <div className="my-1 h-px bg-border" />
 
           {/* Agent list */}
-          {agents.map((agent) => {
+          {availableAgents.map((agent) => {
             const AgentIcon = agent.icon;
             const isSelected = selectedAgentId === agent.id;
             return (

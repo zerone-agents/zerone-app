@@ -1,5 +1,6 @@
 'use client';
 
+import { useState, useEffect, useCallback } from 'react';
 import { X } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -25,6 +26,34 @@ export function AgentSelectorDialog({
   onSelectAgent,
 }: AgentSelectorDialogProps) {
   const { t } = useTranslation();
+  const [activatedAgents, setActivatedAgents] = useState<Set<string>>(new Set());
+
+  const fetchAgentStates = useCallback(async () => {
+    try {
+      const res = await fetch('/api/agents/states');
+      if (res.ok) {
+        const data = await res.json();
+        const states = data.states as Record<string, boolean>;
+        const activated = new Set<string>();
+        for (const [agentId, isActive] of Object.entries(states)) {
+          if (isActive) {
+            activated.add(agentId);
+          }
+        }
+        setActivatedAgents(activated);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      fetchAgentStates();
+    }
+  }, [open, fetchAgentStates]);
+
+  const availableAgents = agents.filter((agent) => activatedAgents.has(agent.id));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -53,7 +82,7 @@ export function AgentSelectorDialog({
         <div className="px-6 pb-6 max-h-[400px] overflow-y-auto">
           {/* Agent list */}
           <div className="grid grid-cols-1 gap-2">
-            {agents.map((agent) => {
+            {availableAgents.map((agent) => {
               const AgentIconComp = agent.icon;
               return (
                 <AgentOption

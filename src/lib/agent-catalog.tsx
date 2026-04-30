@@ -75,14 +75,6 @@ export function BusinessIcon({ c }: { c: string }) {
   );
 }
 
-export function TestIcon({ c }: { c: string }) {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M9 12l2 2 4-4M7.835 4.697a3.42 3.42 0 001.946-.806 3.42 3.42 0 014.438 0 3.42 3.42 0 001.946.806 3.42 3.42 0 013.138 3.138 3.42 3.42 0 00.806 1.946 3.42 3.42 0 010 4.438 3.42 3.42 0 00-.806 1.946 3.42 3.42 0 01-3.138 3.138 3.42 3.42 0 00-1.946.806 3.42 3.42 0 01-4.438 0 3.42 3.42 0 00-1.946-.806 3.42 3.42 0 01-3.138-3.138 3.42 3.42 0 00-.806-1.946 3.42 3.42 0 010-4.438 3.42 3.42 0 00.806-1.946 3.42 3.42 0 013.138-3.138z" stroke={c} strokeWidth="1.5" {...sl} />
-    </svg>
-  );
-}
-
 export interface AgentData {
   id: string;
   titleKey: TranslationKey;
@@ -172,17 +164,6 @@ export const agents: AgentData[] = [
     members: 5,
     online: true,
     defaultSkills: AGENT_DEFAULT_SKILLS["business"] ?? [],
-  },
-  {
-    id: "test",
-    titleKey: "agents.test.title",
-    descKey: "agents.test.desc",
-    iconBg: "rgba(100, 100, 100, 0.1)",
-    iconColor: "#666666",
-    icon: TestIcon,
-    members: 0,
-    online: false,
-    defaultSkills: AGENT_DEFAULT_SKILLS["test"] ?? [],
   },
 ];
 
