@@ -71,7 +71,7 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
       const res = await fetch("/api/chat/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ working_directory: path, model, provider_id }),
+        body: JSON.stringify({ working_directory: path, model, provider_id, agent_id: agentFilter || 'general' }),
       });
       if (res.ok) {
         const data = await res.json();
@@ -209,7 +209,7 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
       const res = await fetch("/api/chat/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ working_directory: workingDirectory, model, provider_id }),
+        body: JSON.stringify({ working_directory: workingDirectory, model, provider_id, agent_id: agentFilter || 'general' }),
       });
       if (res.ok) {
         const data = await res.json();

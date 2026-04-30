@@ -316,7 +316,6 @@ export default function NewChatPage() {
           provider_id: currentProviderId,
           agent_id: selectedAgentId || 'general',
         };
-
         // Only include working_directory if user has selected one
         if (workingDir.trim()) {
           createBody.working_directory = workingDir.trim();
