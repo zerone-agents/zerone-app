@@ -24,6 +24,7 @@ import {
   getSnapshot,
   respondToPermission,
 } from '@/lib/stream-session-manager';
+import { UserQuestionPanel } from './UserQuestionPanel';
 
 interface ChatViewProps {
   sessionId: string;
@@ -129,6 +130,13 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     () => getSnapshot(sessionId)
   );
 
+  // Pending user questions from AskUserQuestion tool
+  const [pendingQuestions, setPendingQuestions] = useState<Array<{
+    questionId: string;
+    question: string;
+    options?: string[];
+  }>>([]);
+
   // Derive rendering state from snapshot
   const isStreaming = streamSnapshot?.phase === 'active';
   const streamingBlocks = streamSnapshot?.streamingBlocks ?? [];
@@ -231,6 +239,62 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     initialMessagesLength: initialMessages.length,
     sendMessageRef,
   });
+
+  useChatSideEffects({
+    sessionId,
+    sendMessageRef,
+    pendingImageNoticesRef,
+  });
+
+  useEffect(() => {
+    const handleUserQuestion = (event: CustomEvent) => {
+      const { questionId, question, options } = event.detail;
+      setPendingQuestions((prev) => [...prev, { questionId, question, options }]);
+    };
+
+    window.addEventListener('user-question', handleUserQuestion as EventListener);
+    return () => {
+      window.removeEventListener('user-question', handleUserQuestion as EventListener);
+    };
+  }, []);
+
+  // Handle user answer to a question
+  const handleAnswerQuestion = useCallback(async (questionId: string, answer: string) => {
+    setPendingQuestions((prev) => prev.filter((q) => q.questionId !== questionId));
+    
+    try {
+      await fetch('/api/chat/question', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId, answer }),
+      });
+    } catch (error) {
+      console.error('[ChatView] Failed to answer question:', error);
+    }
+  }, []);
+
+  // Handle user dismissing a question
+  const handleDismissQuestion = useCallback(async (questionId: string) => {
+    setPendingQuestions((prev) => prev.filter((q) => q.questionId !== questionId));
+
+    try {
+      await fetch('/api/chat/question', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId, dismiss: true }),
+      });
+    } catch (error) {
+      console.error('[ChatView] Failed to dismiss question:', error);
+    }
+  }, []);
+
+  const initializedRef = useRef(false);
+  useEffect(() => {
+    if (initialMessages.length > 0 && !initializedRef.current) {
+      initializedRef.current = true;
+      setMessages(initialMessages);
+    }
+  }, [initialMessages]);
 
   useChatSideEffects({
     sessionId,
@@ -447,6 +511,13 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             }))}
             permissionProfile={permissionProfile}
           />
+
+          <UserQuestionPanel
+            questions={pendingQuestions}
+            onAnswer={handleAnswerQuestion}
+            onDismiss={handleDismissQuestion}
+          />
+
           <MessageInput
             key={sessionId}
             onSend={sendMessage}
@@ -467,7 +538,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             onDraftClear={clearDraft}
             onDraftSave={updateDraft}
             onOpenFolder={handleSelectFolder}
-            folderLocked={localIsUserBound}
+            folderLocked={isUserBound}
+            attachFileDisabled={isUserBound}
             permissionProfile={permissionProfile}
             onPermissionChange={setPermissionProfile}
             agentId={agentId}

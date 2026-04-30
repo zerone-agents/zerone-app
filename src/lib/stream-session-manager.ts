@@ -562,6 +562,13 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         };
         emit(stream, 'permission-request');
       },
+      onUserQuestion: (questionData) => {
+        markActive();
+        // Dispatch a window event so ChatView can pick it up
+        window.dispatchEvent(new CustomEvent('user-question', { 
+          detail: { sessionId: stream.sessionId, ...questionData }
+        }));
+      },
       onToolTimeout: (toolName, elapsedSeconds) => {
         console.log('[stream-session-manager] tool_timeout event:', toolName, elapsedSeconds);
         markActive();
