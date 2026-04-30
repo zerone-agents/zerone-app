@@ -2,8 +2,11 @@ import crypto from 'crypto';
 import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
 import { getDb } from '@/lib/db';
 
+type CronTaskWithName = CronTask & { name?: string };
+
 type CronTaskRow = {
   id: string;
+  name: string | null;
   cron: string;
   prompt: string;
   created_at: number;
@@ -31,6 +34,10 @@ function ensureTable(): void {
   try {
     db.exec('ALTER TABLE cron_tasks ADD COLUMN agent_id TEXT');
   } catch { }
+
+  try {
+    db.exec('ALTER TABLE cron_tasks ADD COLUMN name TEXT');
+  } catch { }
 }
 
 export class SqliteCronStorage implements CronStorage {
@@ -43,7 +50,7 @@ export class SqliteCronStorage implements CronStorage {
     ensureTable();
     const rows = db
       .prepare(
-        `SELECT id, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id
+        `SELECT id, name, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id
          FROM cron_tasks
          ORDER BY created_at ASC`
       )
@@ -51,6 +58,7 @@ export class SqliteCronStorage implements CronStorage {
 
     return rows.map((row) => ({
       id: row.id,
+      name: row.name ?? undefined,
       cron: row.cron,
       prompt: row.prompt,
       createdAt: row.created_at,
@@ -65,8 +73,8 @@ export class SqliteCronStorage implements CronStorage {
     const db = getDb();
     ensureTable();
     const insert = db.prepare(`
-      INSERT INTO cron_tasks (id, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id)
-      VALUES (@id, @cron, @prompt, @createdAt, @lastFiredAt, @recurring, @permanent, @agentId)
+      INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id)
+      VALUES (@id, @name, @cron, @prompt, @createdAt, @lastFiredAt, @recurring, @permanent, @agentId)
     `);
 
     const saveTasks = db.transaction((nextTasks: CronTask[]) => {
@@ -74,6 +82,7 @@ export class SqliteCronStorage implements CronStorage {
       for (const task of nextTasks) {
         insert.run({
           id: task.id,
+          name: (task as CronTaskWithName).name ?? null,
           cron: task.cron,
           prompt: task.prompt,
           createdAt: task.createdAt,
@@ -96,11 +105,12 @@ export class SqliteCronStorage implements CronStorage {
 
     db
       .prepare(
-        `INSERT INTO cron_tasks (id, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
+        (task as CronTaskWithName).name ?? null,
         task.cron,
         task.prompt,
         createdAt,

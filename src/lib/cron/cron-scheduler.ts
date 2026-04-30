@@ -324,6 +324,10 @@ export class CronScheduler {
         this.nextFireAt.set(task.id, newNext);
         await this.options.storage.markFired([task.id], now);
         console.log('[cron] Scheduler: rescheduling recurring task', task.id);
+      } else if (task.cron === '@once') {
+        this.nextFireAt.delete(task.id);
+        await this.options.storage.markFired([task.id], now);
+        console.log('[cron] Scheduler: @once task executed, keeping for display', task.id);
       } else {
         this.nextFireAt.delete(task.id);
         await this.options.storage.remove([task.id]);
@@ -354,6 +358,11 @@ export class CronScheduler {
         );
       }
       return next;
+    }
+
+    if (task.cron === '@once') {
+      if (task.lastFiredAt) return Infinity;
+      return task.createdAt;
     }
 
     const next =

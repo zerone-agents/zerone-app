@@ -31,7 +31,9 @@ import os from 'os';
 // Initialize SDK cron tools with SQLite storage backend and agent descriptions.
 const cronAgentMap: Record<string, { description: string }> = {};
 for (const id of SUBAGENT_IDS) {
-  cronAgentMap[id] = { description: AGENT_DESCRIPTIONS[id] };
+  cronAgentMap[id] = {
+    description: `[Select this agent only if the user explicitly specifies it; otherwise, set the default agent (agentId:general).] ${AGENT_DESCRIPTIONS[id]}`,
+  };
 }
 initCronTools(new SqliteCronStorage(), cronAgentMap);
 

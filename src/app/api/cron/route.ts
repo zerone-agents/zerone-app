@@ -11,14 +11,18 @@ export async function GET() {
 // POST /api/cron — create a task
 export async function POST(request: Request) {
   const body = await request.json();
-  const { cron, prompt, recurring, permanent, agentId } = body;
+  const { cron, prompt, recurring, permanent, agentId, name } = body;
 
   if (typeof cron !== 'string' || typeof prompt !== 'string' || typeof recurring !== 'boolean') {
     return NextResponse.json({ error: 'cron, prompt, recurring required' }, { status: 400 });
   }
 
-  if (!parseCronExpression(cron)) {
+  const isOneShot = cron === '@once' && !recurring;
+  if (!isOneShot && !parseCronExpression(cron)) {
     return NextResponse.json({ error: `Invalid cron expression: "${cron}". Must be a valid 5-field cron.` }, { status: 400 });
+  }
+  if (isOneShot && recurring) {
+    return NextResponse.json({ error: 'Recurring tasks require a valid cron expression.' }, { status: 400 });
   }
 
   // Validate agentId if provided
@@ -27,6 +31,7 @@ export async function POST(request: Request) {
   }
 
   const id = await getCronService().createTask({
+    name,
     cron,
     prompt,
     recurring,
