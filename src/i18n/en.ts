@@ -842,6 +842,10 @@ const en = {
   'cron.taskPrompt': 'Prompt',
   'cron.taskPromptPlaceholder': 'Describe what you want to execute on schedule...',
   'cron.createDesc': 'Configure the schedule frequency, content, and associated agent.',
+  'cron.selectExecution': 'Select an execution to view details',
+  'cron.nameUpdated': 'Task name updated',
+  'cron.nameUpdateFailed': 'Failed to update task name',
+  'cron.allDates': 'All dates',
 
   // ── Quick Tasks ──────────────────────────────────────────────
   'quickTasks.skillMarket.title': 'Manage Skills',

@@ -123,4 +123,12 @@ export const cronClient = {
   deleteExecution: async (id: string): Promise<void> => {
     await fetch(`${BASE}/executions/${id}`, { method: 'DELETE' });
   },
+
+  update: async (id: string, updates: { name?: string; prompt?: string }): Promise<void> => {
+    await fetch(BASE, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, ...updates }),
+    });
+  },
 };

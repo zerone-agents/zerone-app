@@ -838,6 +838,10 @@ const zh: Record<TranslationKey, string> = {
   'cron.taskPrompt': '提示词',
   'cron.taskPromptPlaceholder': '描述你希望定时执行的内容...',
   'cron.createDesc': '配置定时任务的执行频率、内容和关联智能体。',
+  'cron.selectExecution': '选择一条执行记录查看详情',
+  'cron.nameUpdated': '任务名称已更新',
+  'cron.nameUpdateFailed': '更新任务名称失败',
+  'cron.allDates': '全部日期',
 
   // ── 快捷任务 ──────────────────────────────────────────────────
   'quickTasks.skillMarket.title': '进行技能管理',
