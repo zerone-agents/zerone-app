@@ -18,7 +18,7 @@ import { DEFAULT_SYSTEM_PROMPT, getAgentConfig, buildSubagentRegistry, AGENT_DES
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
-import { getSetting, updateSdkSessionId, getAgentSkillNames } from './db';
+import { getSetting, updateSdkSessionId, getAgentSkills } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { resolveForClaudeCode } from './provider-resolver';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
@@ -285,9 +285,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           if (agentCfg.allowedTools.length > 0) {
             agentOptions.allowedTools = agentCfg.allowedTools;
           }
-          const dbSkills = agentId ? getAgentSkillNames(agentId) : [];
-          if (dbSkills.length > 0) {
-            agentOptions.allowedSkills = dbSkills;
+          const dbSkills = agentId ? getAgentSkills(agentId) : [];
+          const enabledDbSkills = dbSkills.filter(s => s.enabled);
+          if (enabledDbSkills.length > 0) {
+            agentOptions.allowedSkills = enabledDbSkills.map(s => s.skillName);
           }
         } else {
           agentOptions.systemPrompt = DEFAULT_SYSTEM_PROMPT;
@@ -330,7 +331,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
         const subagents = buildSubagentRegistry(
           { cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] },
-          Object.fromEntries(SUBAGENT_IDS.map(id => [id, getAgentSkillNames(id)])),
+          Object.fromEntries(SUBAGENT_IDS.map(id => [id, getAgentSkills(id).filter(s => s.enabled).map(s => s.skillName)])),
         );
         if (Object.keys(subagents).length > 0) {
           agentOptions.agents = { ...subagents, ...(agentOptions.agents as Record<string, unknown> ?? {}) } as AgentOptions['agents'];
