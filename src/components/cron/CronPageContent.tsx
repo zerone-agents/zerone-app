@@ -7,33 +7,30 @@ import { useCronTasks } from '@/hooks/useCronTasks';
 import { useTranslation } from '@/hooks/useTranslation';
 import { CronTaskList } from './CronTaskList';
 import { CronEmptyState } from './CronEmptyState';
-import { CronTaskCreate } from './CronTaskCreate';
+import { CronTaskCreateDialog } from './CronTaskCreateDialog';
 import { CronTaskHistory } from './CronTaskHistory';
 import type { CreateCronTaskParams, CronTask } from '@/types';
 
-type CronView = 'list' | 'create' | 'history';
+type CronView = 'list' | 'history';
 
 export function CronPageContent() {
   const { t } = useTranslation();
   const { tasks, loading, load, remove, create, fireNow } = useCronTasks();
   const [view, setView] = useState<CronView>('list');
   const [selectedTask, setSelectedTask] = useState<CronTask | null>(null);
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
 
   const handleDelete = async (id: string) => {
     await remove(id);
   };
 
   const handleCreateClick = () => {
-    setView('create');
-  };
-
-  const handleCreateBack = () => {
-    setView('list');
+    setCreateDialogOpen(true);
   };
 
   const handleCreateSubmit = async (params: CreateCronTaskParams) => {
     await create(params);
-    setView('list');
+    setCreateDialogOpen(false);
   };
 
   const handleViewHistory = (taskId: string) => {
@@ -55,9 +52,7 @@ export function CronPageContent() {
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-lg font-semibold">
-              {view === 'create' ? t('cron.createTitle')
-                : view === 'history' ? t('cron.historyTitle')
-                : t('cron.panelTitle')}
+              {view === 'history' ? t('cron.historyTitle') : t('cron.panelTitle')}
             </h3>
             {view === 'list' && tasks.length > 0 && (
               <span className="text-sm text-muted-foreground">
@@ -97,21 +92,6 @@ export function CronPageContent() {
             <SpinnerGap size={16} className="animate-spin" />
             <p className="text-sm">{t('common.loading')}</p>
           </div>
-        ) : view === 'create' ? (
-          <div className="flex flex-col gap-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="self-start text-xs text-muted-foreground"
-              onClick={handleCreateBack}
-            >
-              {t('cron.backToList')}
-            </Button>
-            <CronTaskCreate
-              onSubmit={handleCreateSubmit}
-              onCancel={handleCreateBack}
-            />
-          </div>
         ) : view === 'history' && selectedTask ? (
           <CronTaskHistory task={selectedTask} onBack={handleHistoryBack} />
         ) : tasks.length === 0 ? (
@@ -120,6 +100,12 @@ export function CronPageContent() {
           <CronTaskList tasks={tasks} onDelete={handleDelete} onViewHistory={handleViewHistory} onFireNow={fireNow} />
         )}
       </div>
+
+      <CronTaskCreateDialog
+        open={createDialogOpen}
+        onOpenChange={setCreateDialogOpen}
+        onSubmit={handleCreateSubmit}
+      />
     </div>
   );
 }
