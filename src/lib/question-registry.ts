@@ -121,7 +121,7 @@ export function getPendingQuestions(): Array<{ questionId: string; question: str
  */
 export function clearPendingQuestions(): void {
   const map = getQuestionsMap();
-  for (const [id, entry] of map.entries()) {
+  for (const [, entry] of map.entries()) {
     clearTimeout(entry.timeoutId);
     entry.reject(new Error('Session ended'));
   }

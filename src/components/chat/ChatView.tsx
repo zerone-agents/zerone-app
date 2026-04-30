@@ -24,9 +24,7 @@ import {
   getSnapshot,
   respondToPermission,
 } from '@/lib/stream-session-manager';
-import { Alert } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { UserQuestionPanel } from './UserQuestionPanel';
 
 interface ChatViewProps {
   sessionId: string;
@@ -236,7 +234,18 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     setMessages,
   });
 
-  // Listen for user-question events from AskUserQuestion tool
+  useAutoSendMessage({
+    sessionId,
+    initialMessagesLength: initialMessages.length,
+    sendMessageRef,
+  });
+
+  useChatSideEffects({
+    sessionId,
+    sendMessageRef,
+    pendingImageNoticesRef,
+  });
+
   useEffect(() => {
     const handleUserQuestion = (event: CustomEvent) => {
       const { questionId, question, options } = event.detail;
@@ -280,7 +289,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   }, []);
 
   const initializedRef = useRef(false);
-  const autoSendTriggeredRef = useRef(false);
   useEffect(() => {
     if (initialMessages.length > 0 && !initializedRef.current) {
       initializedRef.current = true;
@@ -504,70 +512,11 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             permissionProfile={permissionProfile}
           />
 
-          {/* User Questions from AskUserQuestion tool */}
-          {pendingQuestions.length > 0 && (
-            <div className="mx-auto w-full max-w-3xl space-y-2">
-              {pendingQuestions.map((q) => (
-                <Alert key={q.questionId} className="gap-3 bg-card px-4 py-3">
-                  <div className="col-start-2 space-y-2">
-                    <p className="text-sm font-medium leading-snug">{q.question}</p>
-                    {q.options && q.options.length > 0 ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        {q.options.map((opt) => (
-                          <Button
-                            key={opt}
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleAnswerQuestion(q.questionId, opt)}
-                          >
-                            {opt}
-                          </Button>
-                        ))}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDismissQuestion(q.questionId)}
-                          className="ml-auto text-muted-foreground"
-                        >
-                          Exit
-                        </Button>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        <Input
-                          type="text"
-                          placeholder="Type your answer..."
-                          className="text-xs flex-1"
-                          autoFocus
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              const val = (e.target as HTMLInputElement).value.trim();
-                              if (val) handleAnswerQuestion(q.questionId, val);
-                            }
-                          }}
-                        />
-                        <Button size="sm" onClick={() => {
-                          const el = document.querySelector<HTMLInputElement>(`input[data-qid="${q.questionId}"]`);
-                          const val = el?.value?.trim();
-                          if (val) handleAnswerQuestion(q.questionId, val);
-                        }}>
-                          Submit
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleDismissQuestion(q.questionId)}
-                          className="text-muted-foreground"
-                        >
-                          Exit
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                </Alert>
-              ))}
-            </div>
-          )}
+          <UserQuestionPanel
+            questions={pendingQuestions}
+            onAnswer={handleAnswerQuestion}
+            onDismiss={handleDismissQuestion}
+          />
 
           <MessageInput
             key={sessionId}

@@ -22,6 +22,7 @@
 
 # misc
 .DS_Store
+.vscode/
 *.pem
 
 # debug
@@ -63,6 +64,7 @@ apps/site/node_modules/
 
 # yi-one session data
 .yione/
+.opencode/
 
 # git worktrees
 .worktrees/

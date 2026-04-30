@@ -20,7 +20,7 @@ import { registerConversation, unregisterConversation, wasSessionInterrupted, cl
 import { setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId, getAgentSkills } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
-import { registerPendingQuestion, resolvePendingQuestion } from './question-registry';
+import { registerPendingQuestion } from './question-registry';
 import { resolveForClaudeCode } from './provider-resolver';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
