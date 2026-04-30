@@ -119,6 +119,8 @@ interface CanUseToolHandlerOptions {
   onWaitingPermission?: () => void;
   onPermissionResolved?: () => void;
   notifyPermissionRequest?: (toolName: string, input: Record<string, unknown>) => void;
+  /** When true, auto-approve all tool calls without creating permission requests */
+  bypassPermissions?: boolean;
 }
 
 export function createCanUseToolHandler(
@@ -127,6 +129,11 @@ export function createCanUseToolHandler(
   return async (tool, input) => {
     const toolName = tool.name;
     const riskLevel = getRiskLevel(toolName);
+
+    // Auto-approve everything when bypass is requested (e.g. full_access sessions)
+    if (options.bypassPermissions) {
+      return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
+    }
 
     if (riskLevel === 'low') {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
