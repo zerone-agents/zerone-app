@@ -388,26 +388,32 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         // Permission handler: sends SSE event and waits for user response.
         // Uses createCanUseToolHandler for risk-level checking, path validation,
         // and session-level approval caching.
-        agentOptions.canUseTool = createCanUseToolHandler({
-          sessionId,
-          workingDir: resolvedWorkingDirectory.path,
-          sendSSE: (event) => {
-            controller.enqueue(formatSSE({
-              type: 'permission_request',
-              data: JSON.stringify(event),
-            }));
-          },
-          abortSignal: abortController?.signal,
-          onWaitingPermission: () => {
-            onRuntimeStatusChange?.('waiting_permission');
-          },
-          onPermissionResolved: () => {
-            onRuntimeStatusChange?.('running');
-          },
-          notifyPermissionRequest: (toolName, input) => {
-            notifyPermissionRequest(toolName, input, telegramOpts).catch(() => { });
-          },
-        });
+        // When skipPermissions is true (full_access profile or global skip), skip
+        // setting canUseTool — the SDK's default handler auto-approves everything
+        // for bypassPermissions mode, and a custom handler would block hidden
+        // sessions (cron tasks) on permission requests no user can approve.
+        if (!skipPermissions) {
+          agentOptions.canUseTool = createCanUseToolHandler({
+            sessionId,
+            workingDir: resolvedWorkingDirectory.path,
+            sendSSE: (event) => {
+              controller.enqueue(formatSSE({
+                type: 'permission_request',
+                data: JSON.stringify(event),
+              }));
+            },
+            abortSignal: abortController?.signal,
+            onWaitingPermission: () => {
+              onRuntimeStatusChange?.('waiting_permission');
+            },
+            onPermissionResolved: () => {
+              onRuntimeStatusChange?.('running');
+            },
+            notifyPermissionRequest: (toolName, input) => {
+              notifyPermissionRequest(toolName, input, telegramOpts).catch(() => { });
+            },
+          });
+        }
 
         // No agentOptions.hooks — open-agent-sdk is in-process; no subprocess stderr.
 
