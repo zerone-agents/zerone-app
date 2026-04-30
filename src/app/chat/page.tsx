@@ -448,6 +448,7 @@ export default function NewChatPage() {
           localStorage.setItem('yione:last-provider-id', pid);
           localStorage.setItem('yione:last-model', model);
         }}
+        agentId={selectedAgentId || 'general'}
         workingDirectory={workingDir}
         onOpenFolder={handleSelectFolder}
         highlightFolder={folderHighlight}

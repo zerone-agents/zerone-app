@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { getAgentSkillNames } from "@/lib/db";
+import { getAgentSkills } from "@/lib/db";
 import { parseSkillFrontMatter } from "@/lib/skill-parser";
 import { startSkillAutoAdder } from "@/lib/skill-auto-add";
 
@@ -84,12 +84,14 @@ export async function GET(request: NextRequest) {
     let globalSkills = scanSkillsDir(getGlobalSkillsDir(), "global");
 
     // 2. Scan YiOne app-level skills (~/.yione/skills/)
-    const yioneSkills = scanSkillsDir(getYioneSkillsDir(), "yione");
+    let yioneSkills = scanSkillsDir(getYioneSkillsDir(), "yione");
 
     // 3. Filter global + yione skills by agent DB config if agent_id is specified
     if (agentId) {
-      const enabledSkillNames = new Set(getAgentSkillNames(agentId));
+      const agentSkills = getAgentSkills(agentId);
+      const enabledSkillNames = new Set(agentSkills.filter(s => s.enabled).map(s => s.skillName));
       globalSkills = globalSkills.filter(skill => enabledSkillNames.has(skill.name));
+      yioneSkills = yioneSkills.filter(skill => enabledSkillNames.has(skill.name));
     }
 
     let all: SkillFile[] = [];

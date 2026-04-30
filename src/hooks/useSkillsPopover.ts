@@ -106,6 +106,8 @@ export function useSkillsPopover(opts: {
         Array.isArray(rawSkills) ? rawSkills.map(s => typeof s === 'string' ? s : (s as { name?: string })?.name).filter(Boolean) as string[] : []
       );
 
+      const apiSkillNames = new Set(apiSkills.map(s => s.label));
+
       if (sdkCommandNames.size > 0 || sdkSkillNames.size > 0) {
         apiSkills = apiSkills.filter(item => {
           if (item.source === 'sdk') return sdkSkillNames.has(item.label);
@@ -116,7 +118,7 @@ export function useSkillsPopover(opts: {
       const existingNames = new Set(apiSkills.map(s => s.label));
 
       for (const cmdName of sdkCommandNames) {
-        if (!existingNames.has(cmdName)) {
+        if (!existingNames.has(cmdName) && apiSkillNames.has(cmdName)) {
           apiSkills.push({
             label: cmdName,
             value: `/${cmdName}`,
@@ -127,7 +129,7 @@ export function useSkillsPopover(opts: {
       }
 
       for (const skillName of sdkSkillNames) {
-        if (!existingNames.has(skillName)) {
+        if (!existingNames.has(skillName) && apiSkillNames.has(skillName)) {
           apiSkills.push({
             label: skillName,
             value: `/${skillName}`,
