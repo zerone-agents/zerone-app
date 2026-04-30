@@ -123,11 +123,6 @@ export function CronPageContent() {
         )}
       </div>
 
-      <CronTaskCreateDialog
-        open={createDialogOpen}
-        onOpenChange={setCreateDialogOpen}
-        onSubmit={handleCreateSubmit}
-      />
       <AlertDialog open={alertMessage !== null} onOpenChange={(open) => { if (!open) setAlertMessage(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
