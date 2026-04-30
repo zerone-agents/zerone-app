@@ -1169,6 +1169,12 @@ export function deleteSession(id: string): boolean {
   return result.changes > 0;
 }
 
+export function deleteAllSessions(): number {
+  const db = getDb();
+  const result = db.prepare('DELETE FROM chat_sessions').run();
+  return result.changes;
+}
+
 export function updateSessionTimestamp(id: string): void {
   const db = getDb();
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];

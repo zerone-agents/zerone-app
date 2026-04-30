@@ -46,16 +46,14 @@ export function SessionListItem({
   onNavigate,
 }: SessionListItemProps) {
   return (
-    <div
-      className="group relative"
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
-    >
+    <div className="group relative">
       <Link
         href={`/chat/${session.id}`}
         onClick={() => {
           onNavigate?.(session.id);
         }}
+        onMouseEnter={onMouseEnter}
+        onMouseLeave={onMouseLeave}
         className={cn(
           "flex items-center gap-1.5 rounded-md pl-2 pr-2 py-1.5 transition-all duration-150 min-w-0",
           isActive
@@ -197,7 +195,7 @@ export function SplitGroupSection({
                 </span>
               )}
               <div className="flex-1 min-w-0">
-                <span className="line-clamp-1 text-[13px] font-medium leading-tight break-all">
+<span className="line-clamp-1 text-[13px] font-medium leading-tight break-words truncate">
                   {session.title}
                 </span>
               </div>
