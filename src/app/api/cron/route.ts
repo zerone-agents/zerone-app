@@ -43,7 +43,25 @@ export async function POST(request: Request) {
   return NextResponse.json({ id });
 }
 
-// DELETE /api/cron — delete a task by id (query param)
+export async function PATCH(request: Request) {
+  const body = await request.json();
+  const { id, name, prompt, enabled } = body;
+
+  if (!id) {
+    return NextResponse.json({ error: 'id is required' }, { status: 400 });
+  }
+
+  if (typeof enabled === 'boolean') {
+    await getCronService().toggleTask(id, enabled);
+    console.log('[cron] API PATCH — toggled task', id, enabled ? 'enabled' : 'disabled');
+  } else {
+    await getCronService().updateTask(id, { name, prompt });
+    console.log('[cron] API PATCH — updated task', id);
+  }
+
+  return NextResponse.json({ ok: true });
+}
+
 export async function DELETE(request: Request) {
   const { searchParams } = new URL(request.url);
   const id = searchParams.get('id');
@@ -54,20 +72,5 @@ export async function DELETE(request: Request) {
   await getCronService().deleteTask(id);
 
   console.log('[cron] API DELETE /api/cron — deleted task', id);
-  return NextResponse.json({ ok: true });
-}
-
-// PATCH /api/cron — toggle task enabled/disabled
-export async function PATCH(request: Request) {
-  const body = await request.json();
-  const { id, enabled } = body;
-
-  if (typeof id !== 'string' || typeof enabled !== 'boolean') {
-    return NextResponse.json({ error: 'id (string) and enabled (boolean) required' }, { status: 400 });
-  }
-
-  await getCronService().toggleTask(id, enabled);
-
-  console.log('[cron] API PATCH /api/cron — toggled task', id, enabled ? 'enabled' : 'disabled');
   return NextResponse.json({ ok: true });
 }

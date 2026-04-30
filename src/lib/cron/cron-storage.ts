@@ -168,4 +168,26 @@ export class SqliteCronStorage implements CronStorage {
     ensureTable();
     db.prepare('UPDATE cron_tasks SET enabled = ? WHERE id = ?').run(enabled ? 1 : 0, id);
   }
+
+  async update(id: string, updates: { name?: string; prompt?: string }): Promise<void> {
+    const db = getDb();
+    ensureTable();
+
+    const fields: string[] = [];
+    const values: (string | null)[] = [];
+
+    if (updates.name !== undefined) {
+      fields.push('name = ?');
+      values.push(updates.name);
+    }
+    if (updates.prompt !== undefined) {
+      fields.push('prompt = ?');
+      values.push(updates.prompt);
+    }
+
+    if (fields.length === 0) return;
+
+    values.push(id);
+    db.prepare(`UPDATE cron_tasks SET ${fields.join(', ')} WHERE id = ?`).run(...values);
+  }
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRef, useState, useEffect, useCallback, startTransition } from 'react';
 import { CaretDown } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -30,7 +30,9 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
             activated.add(agentId);
           }
         }
-        setActivatedAgents(activated);
+        startTransition(() => {
+          setActivatedAgents(activated);
+        });
       }
     } catch {
       // ignore

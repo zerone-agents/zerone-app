@@ -101,6 +101,11 @@ export class CronService {
     });
   }
 
+  async updateTask(id: string, updates: { name?: string; prompt?: string }): Promise<void> {
+    await this.storage.update(id, updates);
+    sseEmitter.broadcast('cron:tasks-changed', { action: 'updated', id });
+  }
+
   getExecutions(cronTaskId: string, limit = 20, offset = 0): CronExecution[] {
     return getCronExecutions(cronTaskId, limit, offset);
   }
