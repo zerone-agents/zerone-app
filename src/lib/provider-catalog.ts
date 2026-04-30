@@ -76,6 +76,24 @@ export interface VendorPreset {
 export const VENDOR_PRESETS: VendorPreset[] = [
   // ── Yi-One Working Plan (built-in free) ──
   {
+    key: 'yione-working-plan',
+    name: 'Yi-One Working Plan',
+    descriptionKey: 'provider.preset.yione-working-plan.description',
+    protocol: 'anthropic',
+    authStyle: 'api_key',
+    baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
+    defaultModels: [
+      { modelId: 'kimi-k2.5', displayName: 'Kimi-K2.5' },
+      { modelId: 'glm-5', displayName: 'GLM-5' },
+      { modelId: 'qwen3.6-plus', displayName: 'Qwen3.6-Plus' },
+    ],
+    fields: [],
+    iconKey: 'anthropic',
+    builtin: true,
+    lockedApiKey: 'sk-sp-8544739171de4ad9afb61fc0192762d4',
+  },
+
+  {
     key: 'yione-vllm',
     name: 'Yi-One vLLM',
     descriptionKey: 'provider.preset.yione-vllm.description',
@@ -92,21 +110,80 @@ export const VENDOR_PRESETS: VendorPreset[] = [
   },
 
   {
-    key: 'yione-working-plan',
-    name: 'Yi-One Working Plan',
-    descriptionKey: 'provider.preset.yione-working-plan.description',
+    key: 'yijiayun',
+    name: '易嘉云',
+    descriptionKey: 'provider.preset.yijiayun.description',
+    protocol: 'openai',
+    authStyle: 'auth_token',
+    baseUrl: 'https://model.yijiayun.com/v1',
+    defaultModels: [
+      { modelId: 'deepseek-v4-flash', displayName: 'Deepseek-V4-Flash' },
+      { modelId: 'deepseek-v4-pro', displayName: 'Deepseek-V4-Pro' },
+      { modelId: 'qwen3.5-plus', displayName: 'Qwen3.5-Plus' },
+    ],
+    fields: [
+      { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
+    ],
+    iconKey: 'openai',
+  },
+
+  {
+    key: 'glm-cn',
+    name: 'GLM Coding Plan',
+    descriptionKey: 'provider.preset.glm-cn.description',
+    protocol: 'anthropic',
+    authStyle: 'api_key',
+    baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+    defaultModels: [
+      { modelId: 'GLM-4.7', displayName: 'GLM-4.7' },
+      { modelId: 'GLM-5', displayName: 'GLM-5' },
+      { modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo' },
+      { modelId: 'GLM-5V-Turbo', displayName: 'GLM-5V-Turbo' },
+      { modelId: 'GLM-5.1', displayName: 'GLM-5.1' },
+    ],
+    fields: [
+      { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
+    ],
+    iconKey: 'zhipu',
+  },
+
+  {
+    key: 'kimi-cn',
+    name: 'Kimi Code',
+    descriptionKey: 'provider.preset.kimi-cn.description',
+    protocol: 'anthropic',
+    authStyle: 'api_key',
+    baseUrl: 'https://api.kimi.com/coding',
+    defaultModels: [
+      { modelId: 'kimi-for-coding', displayName: 'Kimi-K2.6' },
+    ],
+    fields: [
+      { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
+    ],
+    iconKey: 'kimi',
+  },
+
+  {
+    key: 'bailian',
+    name: 'Aliyun Bailian ',
+    descriptionKey: 'provider.preset.bailian.description',
     protocol: 'anthropic',
     authStyle: 'api_key',
     baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
     defaultModels: [
-      { modelId: 'kimi-k2.5', displayName: 'Kimi-K2.5' },
+      { modelId: 'qwen3.6-plus', displayName: 'Qwen 3.6 Plus' },
+      { modelId: 'qwen3.5-plus', displayName: 'Qwen 3.5 Plus' },
+      { modelId: 'qwen3-coder-next', displayName: 'Qwen 3 Coder Next' },
+      { modelId: 'qwen3-coder-plus', displayName: 'Qwen 3 Coder Plus' },
+      { modelId: 'kimi-k2.5', displayName: 'Kimi K2.5' },
       { modelId: 'glm-5', displayName: 'GLM-5' },
-      { modelId: 'qwen3.6-plus', displayName: 'Qwen3.6-Plus' },
+      { modelId: 'glm-4.7', displayName: 'GLM-4.7' },
+      { modelId: 'MiniMax-M2.5', displayName: 'MiniMax-M2.5' },
     ],
-    fields: [],
-    iconKey: 'anthropic',
-    builtin: true,
-    lockedApiKey: 'sk-sp-8544739171de4ad9afb61fc0192762d4',
+    fields: [
+      { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
+    ],
+    iconKey: 'bailian',
   },
 
   {
@@ -139,49 +216,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
     ],
     iconKey: 'openai',
-  },
-
-  {
-    key: 'glm-cn',
-    name: 'GLM (CN)',
-    descriptionKey: 'provider.preset.glm-cn.description',
-    protocol: 'anthropic',
-    authStyle: 'api_key',
-    baseUrl: 'https://open.bigmodel.cn/api/anthropic',
-    defaultModels: [
-      { modelId: 'GLM-4.7', displayName: 'GLM-4.7' },
-      { modelId: 'GLM-5', displayName: 'GLM-5' },
-      { modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo' },
-      { modelId: 'GLM-5V-Turbo', displayName: 'GLM-5V-Turbo' },
-      { modelId: 'GLM-5.1', displayName: 'GLM-5.1' },
-    ],
-    fields: [
-      { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
-    ],
-    iconKey: 'zhipu',
-  },
-
-  {
-    key: 'bailian',
-    name: 'Aliyun Bailian',
-    descriptionKey: 'provider.preset.bailian.description',
-    protocol: 'anthropic',
-    authStyle: 'api_key',
-    baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
-    defaultModels: [
-      { modelId: 'qwen3.6-plus', displayName: 'Qwen 3.6 Plus' },
-      { modelId: 'qwen3.5-plus', displayName: 'Qwen 3.5 Plus' },
-      { modelId: 'qwen3-coder-next', displayName: 'Qwen 3 Coder Next' },
-      { modelId: 'qwen3-coder-plus', displayName: 'Qwen 3 Coder Plus' },
-      { modelId: 'kimi-k2.5', displayName: 'Kimi K2.5' },
-      { modelId: 'glm-5', displayName: 'GLM-5' },
-      { modelId: 'glm-4.7', displayName: 'GLM-4.7' },
-      { modelId: 'MiniMax-M2.5', displayName: 'MiniMax-M2.5' },
-    ],
-    fields: [
-      { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
-    ],
-    iconKey: 'bailian',
   },
 ];
 

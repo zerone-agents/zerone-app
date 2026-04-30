@@ -68,7 +68,7 @@ export function PresetConnectDialog({
   const [authStyle, setAuthStyle] = useState<AuthStyle>("api_key");
   const [initialAuthStyle, setInitialAuthStyle] = useState<AuthStyle>("api_key");
   const [customModels, setCustomModels] = useState<string[]>([]);
-  const showModelCatalog = preset?.key === 'glm-cn' || preset?.key === 'bailian' || preset?.key === 'anthropic-thirdparty' || preset?.key === 'openai-thirdparty';
+  const showModelCatalog = (preset?.defaultModels.length ?? 0) > 0 || preset?.key === 'anthropic-thirdparty' || preset?.key === 'openai-thirdparty';
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');

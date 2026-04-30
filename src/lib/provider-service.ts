@@ -87,6 +87,7 @@ export function getProvider(id: string): ApiProvider | undefined {
 // ── Create ──────────────────────────────────────────────────────────
 
 export interface CreateFromPresetInput {
+  name?: string;
   api_key?: string;
   base_url?: string;
   role_models_json?: string;
@@ -103,7 +104,7 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
     const req: CreateProviderRequest = {
       preset_key: presetKey,
       is_builtin: 1,
-      name: preset.name,
+      name: input.name || preset.name,
       protocol: preset.protocol,
       base_url: preset.baseUrl,
       api_key: preset.lockedApiKey || '',
@@ -113,7 +114,7 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
 
   // Custom provider from preset — store full config
   const req: CreateProviderRequest = {
-    name: preset.name,
+    name: input.name || preset.name,
     protocol: preset.protocol,
     base_url: input.base_url || preset.baseUrl,
     api_key: input.api_key || '',
