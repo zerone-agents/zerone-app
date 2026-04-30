@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 import { AGENT_DEFAULT_SKILLS } from "@/lib/agent-default-skills";
-import { getAgentSkillNames } from "@/lib/db";
+import { getAgentSkills } from "@/lib/db";
 
 function getInstalledYioneSkillNames(): Set<string> {
   const dir = path.join(os.homedir(), ".yione", "skills");
@@ -32,8 +32,9 @@ export async function GET() {
     const skillCounts: Record<string, number> = {};
 
     for (const [agentId, defaultSkills] of Object.entries(AGENT_DEFAULT_SKILLS)) {
-      const dbSkills = getAgentSkillNames(agentId);
-      const allSkills = new Set([...defaultSkills, ...dbSkills]);
+      const dbSkills = getAgentSkills(agentId);
+      const enabledDbSkills = dbSkills.filter(s => s.enabled);
+      const allSkills = new Set([...defaultSkills, ...enabledDbSkills.map(s => s.skillName)]);
       skillCounts[agentId] = allSkills.size;
 
       if (defaultSkills.length > 0) {
