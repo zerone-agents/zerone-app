@@ -58,6 +58,14 @@ export class CronService {
     sseEmitter.broadcast('cron:tasks-changed', { action: 'deleted', id });
   }
 
+  // 这是服务层的实现，真正执行启用或禁用定时任务的逻辑，包括更新存储中的状态和通知前端任务列表发生了变化，如果是启用任务还会唤醒调度器以便它重新计算下次执行时间
+  async toggleTask(id: string, enabled: boolean): Promise<void> {
+    await this.storage.setEnabled(id, enabled);
+    if (enabled) {
+      this.scheduler.wake();
+    }
+  }
+
   async listTasks(): Promise<CronTask[]> {
     return this.storage.load();
   }

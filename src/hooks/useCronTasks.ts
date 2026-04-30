@@ -32,9 +32,19 @@ export function useCronTasks() {
   }, [load]);
 
   const fireNow = useCallback(async (id: string) => {
-    await cronClient.fireNow(id);
+    const result = await cronClient.fireNow(id);
     await load();
+    return result;
   }, [load]);
+
+  // 这个函数用于启用或禁用定时任务
+  const toggle = useCallback(async (id: string, enabled: boolean) => {
+    setTasks(prev => prev.map(t => t.id === id ? { ...t, enabled } : t));
+    cronClient.toggle(id, enabled).catch(err => {
+      console.error('[useCronTasks] toggle failed:', err);
+      setTasks(prev => prev.map(t => t.id === id ? { ...t, enabled: !enabled } : t));
+    });
+  }, []);
 
   useEffect(() => {
     load();
@@ -47,5 +57,5 @@ export function useCronTasks() {
     return unsubscribe;
   }, [load]);
 
-  return { tasks, loading, load, create, remove, fireNow };
+  return { tasks, loading, load, create, remove, fireNow, toggle };
 }

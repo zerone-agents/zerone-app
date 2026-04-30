@@ -98,11 +98,25 @@ export const cronClient = {
     return data.executions ?? [];
   },
 
-  fireNow: async (cronTaskId: string): Promise<void> => {
-    await getJson(`${BASE}/executions`, {
+  fireNow: async (cronTaskId: string): Promise<{ success: boolean; message?: string }> => {
+    const response = await fetch(`${BASE}/executions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cron_task_id: cronTaskId }),
+    });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error((data as { error?: string }).error || `Request failed with status ${response.status}`);
+    }
+    return response.json();
+  },
+
+  // 这个函数用于启用或禁用定时任务，这是接口层的实现，前端组件会调用这个函数来切换定时任务的状态
+  toggle: async (id: string, enabled: boolean): Promise<void> => {
+    await getJson(`${BASE}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, enabled }),
     });
   },
 

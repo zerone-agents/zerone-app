@@ -291,8 +291,14 @@ export class CronScheduler {
     }
   }
 
+  // 这个函数在服务层
   private async process(task: CronTask, now: number): Promise<void> {
     if (this.inFlight.has(task.id)) return;
+    // 这是为了确保如果任务被禁用后不会被调度器执行，即使它的下次触发时间已经到了，也会直接跳过执行逻辑，并且从 nextFireAt 中移除这个任务的记录，避免不必要的检查和资源占用。
+    if ((task as CronTask & { enabled?: boolean }).enabled === false) {
+      this.nextFireAt.delete(task.id);
+      return;
+    }
 
     let next = this.nextFireAt.get(task.id);
     if (next === undefined) {

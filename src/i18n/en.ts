@@ -793,6 +793,8 @@ const en = {
   'cron.schedule': 'Schedule',
   'cron.viewHistory': 'View History',
   'cron.deleteTask': 'Delete Task',
+  'cron.taskDisabledTitle': 'Notice',
+  'cron.confirm': 'OK',
 
   'cron.schedule.everyMinute': 'Every minute',
   'cron.schedule.everyNMinutes': 'Every {n} minutes',

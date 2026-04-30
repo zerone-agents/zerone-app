@@ -25,6 +25,16 @@ export async function POST(request: NextRequest) {
     if (!cron_task_id) {
       return Response.json({ error: 'cron_task_id is required' }, { status: 400 });
     }
+
+    const tasks = await getCronService().listTasks();
+    const task = tasks.find(t => t.id === cron_task_id);
+    if (!task) {
+      return Response.json({ success: false, message: 'Task not found' });
+    }
+    if ((task as unknown as { enabled?: boolean }).enabled === false) {
+      return Response.json({ success: false, message: '该定时任务已被禁用' });
+    }
+
     await getCronService().fireNow(cron_task_id);
     return Response.json({ success: true }, { status: 201 });
   } catch (error) {
