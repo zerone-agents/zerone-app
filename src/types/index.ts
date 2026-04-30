@@ -871,6 +871,7 @@ export interface CliToolRuntimeInfo {
 
 export interface CronTask {
   id: string;
+  name?: string;
   cron: string;
   prompt: string;
   createdAt: number;

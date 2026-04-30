@@ -1,10 +1,22 @@
 'use client';
 
-import { Trash, Clock, ArrowClockwise, Lightning } from '@/components/ui/icon';
+import { useState, useMemo } from 'react';
+import { Trash, ArrowClockwise, Lightning, DotsThree, Clock } from '@/components/ui/icon';
+import { Card, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
 import { useTranslation } from '@/hooks/useTranslation';
-import { cn } from '@/lib/utils';
-import { cronToHuman } from '@/lib/cron-human';
+import { cronToHuman, formatNextRunTime } from '@/lib/cron-human';
+import type { TranslateFn } from '@/lib/cron-human';
+import { nextCronRunMs } from '@/lib/cron-parser';
 import { getAgentById } from '@/lib/agent-catalog';
 import type { CronTask } from '@/types';
 
@@ -28,77 +40,119 @@ function formatRelativeTime(timestamp: number): string {
   return `${days}d ago`;
 }
 
+function extractTitle(prompt: string): string {
+  const firstLine = prompt.split('\n')[0];
+  if (firstLine.length <= 20) return firstLine;
+  return firstLine.slice(0, 20) + '…';
+}
+
 export function CronTaskCard({ task, onDelete, onViewHistory, onFireNow }: CronTaskCardProps) {
   const { t } = useTranslation();
+  const tr = t as TranslateFn;
+  const [enabled, setEnabled] = useState(true);
 
-  const scheduleLabel = cronToHuman(task.cron);
-  const truncatedPrompt =
-    task.prompt.length > 80 ? task.prompt.slice(0, 80) + '...' : task.prompt;
-
+  const title = task.name || extractTitle(task.prompt);
+  const scheduleLabel = cronToHuman(task.cron, tr);
   const agent = task.agentId ? getAgentById(task.agentId) : null;
+  const [now] = useState(() => Date.now());
+
+  const nextRunMs = useMemo(() =>
+    task.recurring ? nextCronRunMs(task.cron, now) : null,
+    [task.recurring, task.cron, now]
+  );
 
   return (
-    <div
-      className={cn(
-        'group relative flex flex-col gap-2 rounded-lg border px-3 py-2.5 transition-colors cursor-pointer',
-        task.recurring
-          ? 'border-[var(--status-info-border)] bg-[var(--status-info-subtle)]'
-          : 'border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)]',
-      )}
+    <Card
+      className="cursor-pointer transition-colors hover:bg-muted/30"
       onClick={() => onViewHistory(task.id)}
     >
-      {/* Schedule line */}
-      <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-        {task.recurring ? (
-          <ArrowClockwise size={13} className="shrink-0 text-[var(--status-info-text)]" />
-        ) : (
-          <Clock size={13} className="shrink-0 text-[var(--status-warning-text)]" />
-        )}
-        <span className="truncate">{scheduleLabel}</span>
-        {agent && (
-          <span
-            className="px-1.5 py-0.5 rounded text-[10px] font-medium"
-            style={{
-              backgroundColor: agent.iconBg,
-              color: agent.iconColor,
-            }}
-          >
-            {t(agent.titleKey)}
-          </span>
-        )}
-      </div>
+      <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-0">
+        <div className="flex-1 min-w-0 mr-3">
+          <div className="flex items-center gap-2 mb-1">
+            <CardTitle className="text-sm font-medium truncate">{title}</CardTitle>
+            <Badge variant="outline" className="text-[10px] shrink-0">
+              {task.recurring ? t('cron.recurring') : t('cron.oneShot')}
+            </Badge>
+            {agent && (
+              <Badge
+                className="text-[10px] shrink-0"
+                style={{
+                  backgroundColor: agent.iconBg,
+                  color: agent.iconColor,
+                  border: 'none',
+                }}
+              >
+                {t(agent.titleKey)}
+              </Badge>
+            )}
+          </div>
+          <CardDescription className="text-xs mt-0.5 line-clamp-2">
+            {task.prompt}
+          </CardDescription>
+        </div>
+        <Switch
+          size="sm"
+          checked={enabled}
+          onCheckedChange={setEnabled}
+          onClick={(e) => e.stopPropagation()}
+        />
+      </CardHeader>
 
-      {/* Prompt line */}
-      <p className="text-xs leading-relaxed text-muted-foreground line-clamp-2">
-        {truncatedPrompt}
-      </p>
+      <div className="px-6 pb-4 pt-2">
+        <div className="flex items-center justify-between">
+          <div className="flex flex-col gap-0.5 text-[11px] text-muted-foreground">
+            <span className="flex items-center gap-1">
+              <ArrowClockwise size={11} className="shrink-0" />
+              {scheduleLabel}
+            </span>
+            {nextRunMs && (
+              <span className="flex items-center gap-1">
+                <Clock size={11} className="shrink-0" />
+                {t('cron.nextRun')}: {nextRunMs ? formatNextRunTime(nextRunMs, tr) : ''}
+              </span>
+            )}
+            {!task.recurring && task.lastFiredAt && (
+              <span>
+                {t('cron.lastFired')}: {formatRelativeTime(task.lastFiredAt)}
+              </span>
+            )}
+            {!task.recurring && !task.lastFiredAt && (
+              <span>{t('cron.notYetFired')}</span>
+            )}
+          </div>
 
-      {/* Meta line */}
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] text-muted-foreground/70">
-          {task.lastFiredAt
-            ? `${t('cron.lastFired')}: ${formatRelativeTime(task.lastFiredAt)}`
-            : t('cron.notYetFired')}
-        </span>
-
-        <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            title={t('cron.fireNow')}
-            onClick={(e) => { e.stopPropagation(); onFireNow(task.id); }}
-          >
-            <Lightning size={13} className="text-[var(--status-info-text)]" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            onClick={(e) => { e.stopPropagation(); onDelete(task.id); }}
-          >
-            <Trash size={13} className="text-[var(--status-error-text)]" />
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 shrink-0"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <DotsThree size={16} />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onFireNow(task.id); }}>
+                <Lightning size={14} />
+                {t('cron.fireNow')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={(e) => { e.stopPropagation(); onViewHistory(task.id); }}>
+                <Clock size={14} />
+                {t('cron.viewHistory')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={(e) => { e.stopPropagation(); onDelete(task.id); }}
+              >
+                <Trash size={14} />
+                {t('cron.deleteTask')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
-    </div>
+    </Card>
   );
 }

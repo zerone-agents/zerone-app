@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { ArrowLeft, CheckCircle, WarningCircle, SpinnerGap, Clock, Trash } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { useCronExecutions } from '@/hooks/useCronExecutions';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
@@ -29,7 +30,6 @@ function extractTextOutput(raw: string): string {
 }
 
 function formatRelativeTime(dateStr: string): string {
-  // SQLite datetime('now') returns UTC; append Z so JS parses it as UTC
   const date = new Date(dateStr.replace(' ', 'T') + 'Z');
   const now = Date.now();
   const diff = now - date.getTime();
@@ -45,7 +45,6 @@ function formatRelativeTime(dateStr: string): string {
 
 function formatDuration(start: string, end: string | null): string | null {
   if (!end) return null;
-  // SQLite datetime('now') returns UTC; append Z so JS parses it as UTC
   const s = new Date(start.replace(' ', 'T') + 'Z').getTime();
   const e = new Date(end.replace(' ', 'T') + 'Z').getTime();
   const diff = Math.round((e - s) / 1000);
@@ -55,46 +54,43 @@ function formatDuration(start: string, end: string | null): string | null {
   return `${min}m ${sec}s`;
 }
 
+function getStatusBadgeStyle(status: CronExecution['status']) {
+  switch (status) {
+    case 'running':
+    case 'pending':
+      return 'bg-status-info-muted text-status-info-foreground border-status-info-border';
+    case 'succeeded':
+    case 'completed':
+      return 'bg-status-success-muted text-status-success-foreground border-status-success-border';
+    case 'timeout':
+    case 'orphaned':
+      return 'bg-status-warning-muted text-status-warning-foreground border-status-warning-border';
+    default:
+      return 'bg-status-error-muted text-status-error-foreground border-status-error-border';
+  }
+}
+
 function StatusBadge({ status }: { status: CronExecution['status'] }) {
   const { t } = useTranslation();
 
-  if (status === 'running' || status === 'pending') {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-info-text)]">
-        <SpinnerGap size={12} className="animate-spin" />
-        {status === 'pending' ? 'Pending' : t('cron.executionRunning')}
-      </span>
-    );
-  }
-  if (status === 'succeeded' || status === 'completed') {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-success-text)]">
-        <CheckCircle size={12} />
-        {t('cron.executionCompleted')}
-      </span>
-    );
-  }
-  if (status === 'timeout') {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-warning-text)]">
-        <WarningCircle size={12} />
-        Timeout
-      </span>
-    );
-  }
-  if (status === 'orphaned') {
-    return (
-      <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-warning-text)]">
-        <WarningCircle size={12} />
-        Orphaned
-      </span>
-    );
-  }
+  const label =
+    status === 'pending' ? 'Pending' :
+    status === 'running' ? t('cron.executionRunning') :
+    status === 'succeeded' || status === 'completed' ? t('cron.executionCompleted') :
+    status === 'timeout' ? 'Timeout' :
+    status === 'orphaned' ? 'Orphaned' :
+    t('cron.executionFailed');
+
+  const Icon =
+    status === 'running' || status === 'pending' ? SpinnerGap :
+    status === 'succeeded' || status === 'completed' ? CheckCircle :
+    WarningCircle;
+
   return (
-    <span className="inline-flex items-center gap-1 text-xs font-medium text-[var(--status-error-text)]">
-      <WarningCircle size={12} />
-      {t('cron.executionFailed')}
-    </span>
+    <Badge variant="outline" className={cn('text-[10px] gap-1', getStatusBadgeStyle(status))}>
+      <Icon size={10} className={status === 'running' ? 'animate-spin' : undefined} />
+      {label}
+    </Badge>
   );
 }
 
@@ -116,16 +112,12 @@ function ExecutionItem({
     : null;
 
   return (
-    <div
-      className={cn(
-        'rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/50',
-        execution.status === 'running' ? 'border-[var(--status-info-border)]' : 'border-border',
-      )}
-    >
+    <div className="rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/30">
       <div className="flex items-center justify-between">
-        <button
-          type="button"
-          className="flex items-center gap-2 text-left"
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-auto p-0 gap-2 text-left font-normal hover:bg-transparent"
           onClick={() => setExpanded(!expanded)}
         >
           <StatusBadge status={execution.status} />
@@ -133,38 +125,39 @@ function ExecutionItem({
             {formatRelativeTime(execution.started_at)}
             {duration && ` (${duration})`}
           </span>
-        </button>
+        </Button>
         <Button
           variant="ghost"
-          size="sm"
-          className="h-6 w-6 p-0 text-muted-foreground hover:text-[var(--status-error-text)]"
+          size="icon"
+          className="h-8 w-8 text-muted-foreground hover:text-destructive"
           onClick={() => onDelete(execution.id)}
         >
-          <Trash size={12} />
+          <Trash size={14} />
         </Button>
       </div>
 
       {execution.error && (
-        <p className="mt-1.5 text-xs text-[var(--status-error-text)] line-clamp-2">
+        <p className="mt-1.5 text-xs text-destructive line-clamp-2">
           {execution.error}
         </p>
       )}
 
       {outputPreview && !expanded && (
-        <button
-          type="button"
-          className="mt-1.5 w-full text-left"
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-1.5 h-auto p-0 w-full justify-start font-normal text-left hover:bg-transparent"
           onClick={() => setExpanded(!expanded)}
         >
           <p className="text-xs text-muted-foreground line-clamp-2 whitespace-pre-wrap">
             {outputPreview}
           </p>
-        </button>
+        </Button>
       )}
 
       {expanded && textOutput && (
         <div className="mt-2 rounded-md bg-muted/50 p-2">
-          <p className="text-[11px] font-medium text-muted-foreground mb-1">{t('cron.executionOutput')}</p>
+          <p className="text-xs font-medium text-muted-foreground mb-1">{t('cron.executionOutput')}</p>
           <pre className="text-xs leading-relaxed whitespace-pre-wrap break-all max-h-60 overflow-y-auto">
             {textOutput}
           </pre>
@@ -179,7 +172,7 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
   const { executions, loading, deleteExecution } = useCronExecutions(task.id);
 
   return (
-    <div className="flex flex-col gap-3 px-3 py-2">
+    <div className="flex flex-col gap-3">
       <Button
         variant="ghost"
         size="sm"
@@ -199,16 +192,17 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
-          {t('common.loading')}
+        <div className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
+          <SpinnerGap size={16} className="animate-spin" />
+          <p className="text-sm">{t('common.loading')}</p>
         </div>
       ) : executions.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
-          <Clock size={24} />
-          <p>{t('cron.noExecutions')}</p>
+        <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
+          <Clock size={40} className="mb-3 opacity-50" />
+          <p className="text-sm">{t('cron.noExecutions')}</p>
         </div>
       ) : (
-        <div className="flex flex-col gap-2">
+        <div className="space-y-2">
           {executions.map((exec) => (
             <ExecutionItem key={exec.id} execution={exec} onDelete={deleteExecution} />
           ))}

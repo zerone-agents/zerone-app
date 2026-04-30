@@ -33,6 +33,7 @@ export {
   Crown,
   Desktop,
   DotOutline,
+  DotsThree,
   DownloadSimple,
   Eye,
   File,
