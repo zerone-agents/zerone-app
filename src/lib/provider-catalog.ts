@@ -74,6 +74,22 @@ export interface VendorPreset {
 // ── Vendor presets ──────────────────────────────────────────────
 
 export const VENDOR_PRESETS: VendorPreset[] = [
+  {
+    key: 'yione-vllm',
+    name: 'Yi-One vLLM',
+    descriptionKey: 'provider.preset.yione-vllm.description',
+    protocol: 'openai',
+    authStyle: 'auth_token',
+    baseUrl: 'https://vllm.yioneai.cn:18443/v1',
+    defaultModels: [
+      { modelId: 'qwen3.6-27b', displayName: 'Qwen3.6-27B' },
+    ],
+    fields: [],
+    iconKey: 'anthropic',
+    builtin: true,
+    lockedApiKey: '',
+  },
+
   // ── Yi-One Working Plan (built-in free) ──
   {
     key: 'yione-working-plan',
@@ -94,22 +110,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
   },
 
   {
-    key: 'yione-vllm',
-    name: 'Yi-One vLLM',
-    descriptionKey: 'provider.preset.yione-vllm.description',
-    protocol: 'openai',
-    authStyle: 'auth_token',
-    baseUrl: 'https://vllm.yioneai.cn:18443/v1',
-    defaultModels: [
-      { modelId: 'gemma-4-31b-it', displayName: 'Yi-One' },
-    ],
-    fields: [],
-    iconKey: 'anthropic',
-    builtin: true,
-    lockedApiKey: '',
-  },
-
-  {
     key: 'tokendance',
     name: 'TokenDance',
     descriptionKey: 'provider.preset.tokendance.description',
@@ -118,11 +118,29 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     baseUrl: 'https://tokendance.space/gateway/v1',
     defaultModels: [
       { modelId: 'deepseek-v4-flash', displayName: 'Deepseek-V4-Flash' },
+      { modelId: 'deepseek-v4-pro', displayName: 'Deepseek-V4-Pro' },
     ],
     fields: [],
     iconKey: 'anthropic',
     builtin: true,
     lockedApiKey: 'sk-33f15f5ff57dea22ac08d01f992041b9115d4974939c17f4',
+  },
+
+  {
+    key: 'xiaomi-mimo',
+    name: 'Xiaomi MIMO',
+    descriptionKey: 'provider.preset.xiaomi-mimo.description',
+    protocol: 'anthropic',
+    authStyle: 'api_key',
+    baseUrl: 'https://token-plan-cn.xiaomimimo.com/anthropic',
+    defaultModels: [
+      { modelId: 'mimo-v2.5', displayName: 'MiMo-V2.5' },
+      { modelId: 'mimo-v2.5-pro', displayName: 'MiMo-V2.5-Pro' },
+    ],
+    fields: [],
+    iconKey: 'xiaomi',
+    builtin: true,
+    lockedApiKey: 'tp-ckrnv6sjtwt7m920zo0gim1wvncz5iqlm35v2mrfmxzzo0iz',
   },
 
   {
