@@ -249,8 +249,14 @@ export function CronSchedulePicker({ value, onChange }: CronSchedulePickerProps)
             type="time"
             value={`${String(state.hour).padStart(2, '0')}:${String(state.minute).padStart(2, '0')}`}
             onChange={(e) => {
-              const [h, m] = e.target.value.split(':').map(Number);
-              onChange(buildRecurringCron(h!, m!, state.selectedDays));
+              const value = e.target.value;
+              if (!value) return;
+              const parts = value.split(':');
+              if (parts.length !== 2) return;
+              const h = parseInt(parts[0], 10);
+              const m = parseInt(parts[1], 10);
+              if (isNaN(h) || isNaN(m) || h < 0 || h > 23 || m < 0 || m > 59) return;
+              onChange(buildRecurringCron(h, m, state.selectedDays));
             }}
             className="h-8 text-sm"
           />
