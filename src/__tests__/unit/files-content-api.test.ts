@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'path';
 import os from 'os';
 import fs from 'fs';
+import type { NextRequest } from 'next/server';
 
 describe('File content API security', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
@@ -13,9 +14,9 @@ describe('File content API security', () => {
   fs.writeFileSync(path.join(projectDir, 'index.ts'), 'console.log("hello");\n');
   fs.writeFileSync(secretFile, 'TOP SECRET\n');
 
-  function createNextRequest(url: string) {
-    const { NextRequest } = require('next/server');
-    return new NextRequest(url);
+  async function createNextRequest(url: string): Promise<NextRequest> {
+    const { NextRequest: Req } = await import('next/server');
+    return new Req(url) as NextRequest;
   }
 
   it('should allow reading files inside project with baseDir', async () => {
@@ -24,7 +25,7 @@ describe('File content API security', () => {
     url.searchParams.set('path', filePath);
     url.searchParams.set('baseDir', projectDir);
 
-    const req = createNextRequest(url.toString());
+    const req = await createNextRequest(url.toString());
     const { GET } = await import('../../app/api/files/content/route');
     const res = await GET(req);
     assert.equal(res.status, 200);
@@ -37,7 +38,7 @@ describe('File content API security', () => {
     url.searchParams.set('path', secretFile);
     url.searchParams.set('baseDir', projectDir);
 
-    const req = createNextRequest(url.toString());
+    const req = await createNextRequest(url.toString());
     const { GET } = await import('../../app/api/files/content/route');
     const res = await GET(req);
     assert.equal(res.status, 403);

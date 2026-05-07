@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useCallback } from 'react';
 import { EditorView, keymap } from '@codemirror/view';
-import { EditorState } from '@codemirror/state';
+import { EditorState, type Extension } from '@codemirror/state';
 import { markdown } from '@codemirror/lang-markdown';
 import { javascript } from '@codemirror/lang-javascript';
 import { css } from '@codemirror/lang-css';
@@ -14,7 +14,7 @@ import { defaultKeymap } from '@codemirror/commands';
 import { lineNumbers } from '@codemirror/view';
 import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language';
 
-const LANG_MAP: Record<string, () => any> = {
+const LANG_MAP: Record<string, () => Extension> = {
   typescript: javascript,
   javascript: javascript,
   python: python,
@@ -37,10 +37,13 @@ export function EditView({ content, language, isDark, onChange }: EditViewProps)
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
 
   const getExtensions = useCallback(() => {
-    const ext: any[] = [
+    const ext: Extension[] = [
       keymap.of(defaultKeymap),
       lineNumbers(),
       syntaxHighlighting(defaultHighlightStyle),

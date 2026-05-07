@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'path';
 import os from 'os';
 import fs from 'fs';
+import type { NextRequest } from 'next/server';
 
 describe('File write API security', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
@@ -22,7 +23,7 @@ describe('File write API security', () => {
     });
 
     const { POST } = await import('../../app/api/files/write/route');
-    const res = await POST(req as any);
+    const res = await POST(req as unknown as NextRequest);
     assert.equal(res.status, 200);
     const data = await res.json();
     assert.equal(data.success, true);
@@ -39,7 +40,7 @@ describe('File write API security', () => {
     });
 
     const { POST } = await import('../../app/api/files/write/route');
-    const res = await POST(req as any);
+    const res = await POST(req as unknown as NextRequest);
     assert.equal(res.status, 403);
   });
 
