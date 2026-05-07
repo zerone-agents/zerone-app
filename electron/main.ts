@@ -884,6 +884,42 @@ app.whenReady().then(async () => {
     }
   });
 
+  ipcMain.handle('auth:get-access-token', async () => {
+    try {
+      const { getAccessToken } = await import('./auth');
+      return getAccessToken();
+    } catch (err) {
+      console.error('[main] auth:get-access-token failed:', err);
+      return null;
+    }
+  });
+
+  // Registry proxy — renderer → main process → backend (bypasses CORS)
+  ipcMain.handle('registry:fetch', async (_event, url: string) => {
+    try {
+      const { getAccessToken } = await import('./auth');
+      const token = await getAccessToken();
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(url, {
+        headers,
+        signal: AbortSignal.timeout(10_000),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      let body: unknown = null;
+      if (contentType.includes('application/json')) {
+        body = await res.json();
+      } else {
+        const text = await res.text();
+        try { body = JSON.parse(text); } catch { body = text; }
+      }
+      return { ok: res.ok, status: res.status, body };
+    } catch (err) {
+      console.error('[main] registry:fetch failed:', err);
+      return { ok: false, status: 0, body: null, error: String(err) };
+    }
+  });
+
   ipcMain.handle('auth:fetch-avatar', async (_event, url: string) => {
     try {
       const res = await fetch(url);
