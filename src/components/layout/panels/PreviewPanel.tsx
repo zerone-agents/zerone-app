@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useTheme } from "@/components/layout/ThemeProvider";
-import { X, Copy, Check, SpinnerGap, ArrowSquareOut, FolderOpen } from "@/components/ui/icon";
+import { X, Copy, Check, SpinnerGap, ArrowSquareOut, FolderOpen, PencilSimple, FloppyDisk, XCircle } from "@/components/ui/icon";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { Light as SyntaxHighlighter } from "react-syntax-highlighter";
@@ -17,6 +17,7 @@ import { usePanel } from "@/hooks/usePanel";
 import { useTranslation } from "@/hooks/useTranslation";
 import { ResizeHandle } from "@/components/layout/ResizeHandle";
 import type { FilePreview as FilePreviewType } from "@/types";
+import { EditView } from "./EditView";
 
 const streamdownPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
 
@@ -53,6 +54,13 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const [copied, setCopied] = useState(false);
   const [width, setWidth] = useState(() => Math.min(PREVIEW_DEFAULT_WIDTH, maxWidth ?? PREVIEW_MAX_WIDTH));
   const [resizing, setResizing] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [editContent, setEditContent] = useState("");
+  const [editOriginal, setEditOriginal] = useState("");
+  const [editLoading, setEditLoading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
 
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
@@ -93,6 +101,16 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
   useEffect(() => {
     if (!filePath) return;
+
+    if (editMode && dirty) {
+      setShowUnsavedDialog(true);
+      return;
+    }
+
+    setEditMode(false);
+    setEditContent('');
+    setDirty(false);
+
     let cancelled = false;
 
     async function loadPreview() {
@@ -125,6 +143,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath, workingDirectory]);
 
   const handleCopyContent = async () => {
@@ -137,6 +156,88 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const handleClose = () => {
     setPreviewFile(null);
     setPreviewOpen(false);
+  };
+
+  const handleEnterEdit = async () => {
+    setEditLoading(true);
+    try {
+      const res = await fetch(
+        `/api/files/content?path=${encodeURIComponent(filePath)}${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
+      );
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || 'Failed to load file');
+      }
+      const data = await res.json();
+      setEditContent(data.content);
+      setEditOriginal(data.content);
+      setDirty(false);
+      setEditMode(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load file for editing');
+    } finally {
+      setEditLoading(false);
+    }
+  };
+
+  const handleSave = async () => {
+    setEditSaving(true);
+    try {
+      const res = await fetch('/api/files/write', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: filePath,
+          content: editContent,
+          baseDir: workingDirectory,
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || 'Failed to save file');
+      }
+      setDirty(false);
+      setEditMode(false);
+      // Refresh preview
+      setLoading(true);
+      const previewRes = await fetch(
+        `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
+      );
+      if (previewRes.ok) {
+        const data = await previewRes.json();
+        setPreview(data.preview);
+      }
+      setLoading(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save file');
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const handleCancel = () => {
+    if (dirty) {
+      setShowUnsavedDialog(true);
+    } else {
+      setEditMode(false);
+      setEditContent('');
+    }
+  };
+
+  const handleConfirmCancel = () => {
+    setShowUnsavedDialog(false);
+    setEditMode(false);
+    setEditContent('');
+    setDirty(false);
+  };
+
+  const handleKeepEditing = () => {
+    setShowUnsavedDialog(false);
+  };
+
+  const handleContentChange = (value: string) => {
+    setEditContent(value);
+    setDirty(value !== editOriginal);
   };
 
   const handleOpenInDefault = () => {
@@ -169,31 +270,53 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     >
       {open && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
       <div
-        className="flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-200"
+        className="relative flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-200"
         style={{ width, minWidth: width, opacity: contentOpacity }}
       >
         {/* Header */}
         <div className="flex h-10 shrink-0 items-center gap-2 px-3">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">{fileName}</p>
+            <p className="truncate text-sm font-medium">
+              {fileName}
+              {dirty && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-status-warning" />}
+            </p>
           </div>
 
-          {canRender && (
-            <ViewModeToggle value={previewViewMode} onChange={setPreviewViewMode} />
+          {editMode ? (
+            <>
+              <Button variant="ghost" size="icon-sm" onClick={handleSave} disabled={editSaving}>
+                <FloppyDisk size={14} />
+                <span className="sr-only">Save</span>
+              </Button>
+              <Button variant="ghost" size="icon-sm" onClick={handleCancel}>
+                <XCircle size={14} />
+                <span className="sr-only">Cancel</span>
+              </Button>
+            </>
+          ) : (
+            <>
+              {canRender && (
+                <ViewModeToggle value={previewViewMode} onChange={setPreviewViewMode} />
+              )}
+              {preview?.type === 'text' && (
+                <Button variant="ghost" size="icon-sm" onClick={handleEnterEdit} disabled={editLoading}>
+                  <PencilSimple size={14} />
+                  <span className="sr-only">Edit</span>
+                </Button>
+              )}
+              <Button variant="ghost" size="icon-sm" onClick={handleOpenInDefault}>
+                <ArrowSquareOut size={14} />
+              </Button>
+              <Button variant="ghost" size="icon-sm" onClick={handleCopyContent}>
+                {copied ? (
+                  <Check size={14} className="text-status-success-foreground" />
+                ) : (
+                  <Copy size={14} />
+                )}
+                <span className="sr-only">Copy content</span>
+              </Button>
+            </>
           )}
-
-          <Button variant="ghost" size="icon-sm" onClick={handleOpenInDefault}>
-            <ArrowSquareOut size={14} />
-          </Button>
-
-          <Button variant="ghost" size="icon-sm" onClick={handleCopyContent}>
-            {copied ? (
-              <Check size={14} className="text-status-success-foreground" />
-            ) : (
-              <Copy size={14} />
-            )}
-            <span className="sr-only">Copy content</span>
-          </Button>
 
           <Button variant="ghost" size="icon-sm" onClick={handleClose}>
             <X size={14} />
@@ -213,29 +336,56 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
           )}
         </div>
 
+        {/* Unsaved changes dialog */}
+        {showUnsavedDialog && (
+          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/30">
+            <div className="mx-4 w-full max-w-sm rounded-lg border border-border bg-background p-4 shadow-lg">
+              <p className="text-sm font-medium">Unsaved Changes</p>
+              <p className="mt-1 text-xs text-muted-foreground">You have unsaved changes. Discard them?</p>
+              <div className="mt-4 flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={handleKeepEditing}>
+                  Keep Editing
+                </Button>
+                <Button variant="destructive" size="sm" onClick={handleConfirmCancel}>
+                  Discard
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Content */}
         <div className="flex-1 min-h-0 overflow-auto">
-          {loading ? (
-            <div className="flex items-center justify-center py-12">
-              <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
-            </div>
-          ) : error ? (
-            <div className="px-4 py-8 text-center">
-              <p className="text-sm text-destructive">{error}</p>
-            </div>
-          ) : preview ? (
-            preview.type === 'unsupported' ? (
-              <UnsupportedView preview={preview} />
-            ) : preview.type === 'image' ? (
-              <ImageView preview={preview} />
-            ) : preview.type === 'pdf' ? (
-              <PdfView preview={preview} />
-            ) : previewViewMode === "rendered" && canRender ? (
-              <RenderedView content={preview.content!} filePath={filePath} />
-            ) : (
-              <SourceView preview={preview} isDark={isDark} />
-            )
-          ) : null}
+          {editMode ? (
+            <EditView
+              content={editContent}
+              language={preview?.language}
+              isDark={isDark}
+              onChange={handleContentChange}
+            />
+          ) : (
+            loading ? (
+              <div className="flex items-center justify-center py-12">
+                <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
+              </div>
+            ) : error ? (
+              <div className="px-4 py-8 text-center">
+                <p className="text-sm text-destructive">{error}</p>
+              </div>
+            ) : preview ? (
+              preview.type === 'unsupported' ? (
+                <UnsupportedView preview={preview} />
+              ) : preview.type === 'image' ? (
+                <ImageView preview={preview} />
+              ) : preview.type === 'pdf' ? (
+                <PdfView preview={preview} />
+              ) : previewViewMode === "rendered" && canRender ? (
+                <RenderedView content={preview.content!} filePath={filePath} />
+              ) : (
+                <SourceView preview={preview} isDark={isDark} />
+              )
+            ) : null
+          )}
         </div>
       </div>
     </div>
