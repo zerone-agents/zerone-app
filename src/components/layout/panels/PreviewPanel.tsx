@@ -6,6 +6,7 @@ import { X, Copy, Check, SpinnerGap, ArrowSquareOut, PencilSimple, FloppyDisk, X
 import { Button } from "@/components/ui/button";
 import { usePanel } from "@/hooks/usePanel";
 import { useFileEdit } from "@/hooks/useFileEdit";
+import { useTranslation } from "@/hooks/useTranslation";
 import { ResizeHandle } from "@/components/layout/ResizeHandle";
 import type { FilePreview as FilePreviewType } from "@/types";
 import { EditView } from "./EditView";
@@ -26,6 +27,7 @@ const PREVIEW_DEFAULT_WIDTH = 480;
 export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
   const { resolvedTheme } = useTheme();
   const { workingDirectory, previewFile, setPreviewFile, previewViewMode, setPreviewViewMode, setPreviewOpen } = usePanel();
+  const { t } = useTranslation();
   const isDark = resolvedTheme === "dark";
   const [preview, setPreview] = useState<FilePreviewType | null>(null);
   const [loading, setLoading] = useState(true);
@@ -219,11 +221,11 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             <>
               <Button variant="ghost" size="icon-sm" onClick={handleSaveWrapper} disabled={editSaving}>
                 <FloppyDisk size={14} />
-                <span className="sr-only">Save</span>
+                <span className="sr-only">{t('preview.save')}</span>
               </Button>
               <Button variant="ghost" size="icon-sm" onClick={handleCancel}>
                 <XCircle size={14} />
-                <span className="sr-only">Cancel</span>
+                <span className="sr-only">{t('preview.cancel')}</span>
               </Button>
             </>
           ) : (
@@ -234,7 +236,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               {preview?.type === 'text' && (
                 <Button variant="ghost" size="icon-sm" onClick={handleEnterEditWrapper} disabled={editLoading}>
                   <PencilSimple size={14} />
-                  <span className="sr-only">Edit</span>
+                  <span className="sr-only">{t('preview.edit')}</span>
                 </Button>
               )}
               <Button variant="ghost" size="icon-sm" onClick={handleOpenInDefault}>
@@ -273,14 +275,14 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
         {showUnsavedDialog && (
           <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/30">
             <div className="mx-4 w-full max-w-sm rounded-lg border border-border bg-background p-4 shadow-lg">
-              <p className="text-sm font-medium">Unsaved Changes</p>
-              <p className="mt-1 text-xs text-muted-foreground">You have unsaved changes. Discard them?</p>
+              <p className="text-sm font-medium">{t('preview.unsavedChanges')}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t('preview.discardChanges')}</p>
               <div className="mt-4 flex justify-end gap-2">
                 <Button variant="outline" size="sm" onClick={handleKeepEditing}>
-                  Keep Editing
+                  {t('preview.keepEditing')}
                 </Button>
                 <Button variant="destructive" size="sm" onClick={handleConfirmCancel}>
-                  Discard
+                  {t('preview.discard')}
                 </Button>
               </div>
             </div>
