@@ -265,7 +265,7 @@ export async function readFilePreview(filePath: string, maxLines: number = 200):
   // Read the file content, limiting to maxLines
   const content = await fs.readFile(resolvedPath, 'utf-8');
   const lines = content.split('\n');
-  const truncated = lines.slice(0, maxLines).join('\n');
+  const truncated = maxLines > 0 ? lines.slice(0, maxLines).join('\n') : content;
 
   const ext = path.extname(resolvedPath).replace(/^\./, '');
   const language = getFileLanguage(ext);
