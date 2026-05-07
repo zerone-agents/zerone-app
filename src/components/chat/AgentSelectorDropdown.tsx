@@ -5,8 +5,7 @@ import { CaretDown } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
-import { useAgentRegistry } from '@/hooks/useAgentRegistry';
-import { remoteConfigToAgentData } from '@/lib/agent-catalog';
+import { agents } from '@/lib/agent-catalog';
 
 interface AgentSelectorDropdownProps {
   selectedAgentId: string | null;
@@ -15,8 +14,6 @@ interface AgentSelectorDropdownProps {
 
 export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentSelectorDropdownProps) {
   const { t } = useTranslation();
-  const { agents: remoteAgents } = useAgentRegistry();
-  const agents = remoteAgents.map(remoteConfigToAgentData);
   const menuRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [activatedAgents, setActivatedAgents] = useState<Set<string>>(new Set());

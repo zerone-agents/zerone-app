@@ -4,16 +4,13 @@ import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslation } from "@/hooks/useTranslation";
 import { cn } from "@/lib/utils";
-import { useAgentRegistry } from "@/hooks/useAgentRegistry";
-import { remoteConfigToAgentData } from "@/lib/agent-catalog";
+import { agents } from "@/lib/agent-catalog";
 import { AgentSkillsDialog } from "@/components/agents/AgentSkillsDialog";
 import { Button } from "@/components/ui/button";
 import { SpinnerGap, Plus } from "@/components/ui/icon";
 
 export default function AgentsPage() {
   const { t } = useTranslation();
-  const { agents: remoteAgents } = useAgentRegistry();
-  const agents = remoteAgents.map(remoteConfigToAgentData);
   const router = useRouter();
   const [dialogAgent, setDialogAgent] = useState<{
     id: string;

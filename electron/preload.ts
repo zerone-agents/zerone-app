@@ -37,7 +37,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     logout: () => ipcRenderer.invoke('auth:logout'),
     login: () => ipcRenderer.invoke('auth:login'),
     getUserInfo: () => ipcRenderer.invoke('auth:get-user-info'),
-    getAccessToken: () => ipcRenderer.invoke('auth:get-access-token'),
     fetchAvatar: (url: string) => ipcRenderer.invoke('auth:fetch-avatar', url),
     onInitialized: (callback: (success: boolean) => void) => {
       const listener = (_event: unknown, success: boolean) => callback(success);
@@ -97,8 +96,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
   autoStart: {
     get: () => ipcRenderer.invoke('autostart:get'),
     set: (enabled: boolean) => ipcRenderer.invoke('autostart:set', enabled),
-  },
-  registry: {
-    fetch: (url: string) => ipcRenderer.invoke('registry:fetch', url),
   },
 });

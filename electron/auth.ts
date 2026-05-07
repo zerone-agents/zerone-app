@@ -153,16 +153,8 @@ export async function clearTokens(): Promise<void> {
 }
 
 export async function getAccessToken(): Promise<string | null> {
-  const config = getAuthConfig();
   const tokens = await loadTokens();
-  if (!tokens) return null;
-  if (Date.now() > tokens.expiresAt - config.refreshThresholdMs) {
-    const result = await refreshAccessToken();
-    if (!result.success) return null;
-    const refreshed = await loadTokens();
-    return refreshed?.accessToken ?? null;
-  }
-  return tokens.accessToken;
+  return tokens?.accessToken || null;
 }
 
 export async function getRefreshToken(): Promise<string | null> {

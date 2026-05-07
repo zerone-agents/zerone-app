@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { parseCronExpression } from '@/lib/cron-parser';
 import { getCronService } from '@/lib/cron/cron-service';
-import { VALID_AGENT_IDS } from '@/lib/agent-catalog';
 
 // GET /api/cron — list all tasks
 export async function GET() {
@@ -27,8 +26,8 @@ export async function POST(request: Request) {
   }
 
   // Validate agentId if provided
-  if (agentId && !VALID_AGENT_IDS.has(agentId)) {
-    return NextResponse.json({ error: `Invalid agentId: "${agentId}". Must be one of: ${[...VALID_AGENT_IDS].join(', ')}` }, { status: 400 });
+  if (agentId && !['bid', 'legal', 'policy', 'hr', 'finance', 'business'].includes(agentId)) {
+    return NextResponse.json({ error: `Invalid agentId: "${agentId}". Must be one of: bid, legal, policy, hr, finance, business` }, { status: 400 });
   }
 
   const id = await getCronService().createTask({
