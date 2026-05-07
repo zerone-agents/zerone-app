@@ -14,7 +14,8 @@ import type {
 } from '@zerone-agent/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
-import { DEFAULT_SYSTEM_PROMPT, getAgentConfig, buildSubagentRegistry, AGENT_DESCRIPTIONS, SUBAGENT_IDS } from '@/constants/systemPrompt';
+import { DEFAULT_SYSTEM_PROMPT } from '@/constants/systemPrompt';
+import { getAgentConfig, buildSubagentRegistry, isInitialized as registryInitialized, getAllAgentConfigs } from './agent-registry';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
@@ -29,14 +30,19 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 
-// Initialize SDK cron tools with SQLite storage backend and agent descriptions.
-const cronAgentMap: Record<string, { description: string }> = {};
-for (const id of SUBAGENT_IDS) {
-  cronAgentMap[id] = {
-    description: `[Select this agent only if the user explicitly specifies it; otherwise, set the default agent (agentId:general).] ${AGENT_DESCRIPTIONS[id]}`,
-  };
+// Lazy-init SDK cron tools with agent descriptions from registry.
+let cronToolsInitialized = false;
+function ensureCronToolsInitialized(): void {
+  if (cronToolsInitialized || !registryInitialized()) return;
+  const cronAgentMap: Record<string, { description: string }> = {};
+  for (const cfg of getAllAgentConfigs()) {
+    cronAgentMap[cfg.id] = {
+      description: `[Select this agent only if the user explicitly specifies it; otherwise, set the default agent (agentId:general).] ${cfg.config.description['zh'] || cfg.config.description['en'] || ''}`,
+    };
+  }
+  initCronTools(new SqliteCronStorage(), cronAgentMap);
+  cronToolsInitialized = true;
 }
-initCronTools(new SqliteCronStorage(), cronAgentMap);
 
 /**
  * No-op: open-agent-sdk is in-process and does not use a CLI binary.
@@ -276,17 +282,19 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           path.join(os.homedir(), '.yione', 'skills'),
         ];
 
+        ensureCronToolsInitialized();
+
         const agentCfg = agentId
           ? getAgentConfig(agentId, { cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] })
           : null;
         if (agentCfg) {
-          agentOptions.systemPrompt = agentCfg.systemPrompt;
-          agentOptions.maxTurns = agentCfg.maxTurns;
+          agentOptions.systemPrompt = agentCfg.config.systemPrompt;
+          agentOptions.maxTurns = agentCfg.config.maxTurns;
           if (!skipPermissions && !permissionMode) {
-            agentOptions.permissionMode = agentCfg.permissionMode as AgentOptions['permissionMode'];
+            agentOptions.permissionMode = agentCfg.config.permissionMode as AgentOptions['permissionMode'];
           }
-          if (agentCfg.allowedTools.length > 0) {
-            agentOptions.allowedTools = agentCfg.allowedTools;
+          if (agentCfg.config.allowedTools.length > 0) {
+            agentOptions.allowedTools = agentCfg.config.allowedTools;
           }
           const dbSkills = agentId ? getAgentSkills(agentId) : [];
           const enabledDbSkills = dbSkills.filter(s => s.enabled);
@@ -334,7 +342,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
         const subagents = buildSubagentRegistry(
           { cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] },
-          Object.fromEntries(SUBAGENT_IDS.map(id => [id, getAgentSkills(id).filter(s => s.enabled).map(s => s.skillName)])),
+          Object.fromEntries(getAllAgentConfigs().map(a => a.id).map(id => [id, getAgentSkills(id).filter(s => s.enabled).map(s => s.skillName)])),
         );
         if (Object.keys(subagents).length > 0) {
           agentOptions.agents = { ...subagents, ...(agentOptions.agents as Record<string, unknown> ?? {}) } as AgentOptions['agents'];
