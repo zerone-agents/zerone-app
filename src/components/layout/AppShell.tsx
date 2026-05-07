@@ -12,6 +12,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 
 import { useCronScheduler } from "@/hooks/useCronScheduler";
 import { showToast } from "@/hooks/useToast";
+import { initializeRegistry, syncNow, onAgentsChanged } from "@/lib/agent-registry";
 import { Toaster } from '@/components/ui/toast';
 import { UpdateNotification } from '@/components/ui/UpdateNotification';
 import { useCronHandler } from "./use-cron-handler";
@@ -124,6 +125,35 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
       }
     };
     autoActivateGeneral();
+  }, []);
+
+  // Initialize agent registry and set up visibility-based sync
+  useEffect(() => {
+    initializeRegistry().catch((err) => {
+      console.warn('[agent-registry] Init failed:', err);
+    });
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncNow().catch(() => { /* silent — periodic sync will retry */ });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleVisibility);
+    };
+  }, []);
+
+  // Notify user when agent configs are updated
+  useEffect(() => {
+    const unsubscribe = onAgentsChanged((changedIds) => {
+      if (changedIds.length > 0) {
+        showToast({ type: 'info', message: `智能体配置已更新 (${changedIds.length} 个)` });
+      }
+    });
+    return unsubscribe;
   }, []);
 
   // Listen for global stream events from stream-session-manager

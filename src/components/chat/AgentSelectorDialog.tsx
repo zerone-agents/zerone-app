@@ -11,7 +11,8 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { useTranslation } from '@/hooks/useTranslation';
-import { agents } from '@/lib/agent-catalog';
+import { useAgentRegistry } from '@/hooks/useAgentRegistry';
+import { remoteConfigToAgentData } from '@/lib/agent-catalog';
 import { cn } from '@/lib/utils';
 
 interface AgentSelectorDialogProps {
@@ -26,6 +27,8 @@ export function AgentSelectorDialog({
   onSelectAgent,
 }: AgentSelectorDialogProps) {
   const { t } = useTranslation();
+  const { agents: remoteAgents } = useAgentRegistry();
+  const agents = remoteAgents.map(remoteConfigToAgentData);
   const [activatedAgents, setActivatedAgents] = useState<Set<string>>(new Set());
 
   const fetchAgentStates = useCallback(async () => {
