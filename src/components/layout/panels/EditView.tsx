@@ -1,0 +1,93 @@
+'use client';
+
+import { useEffect, useRef, useCallback } from 'react';
+import { EditorView, keymap } from '@codemirror/view';
+import { EditorState } from '@codemirror/state';
+import { markdown } from '@codemirror/lang-markdown';
+import { javascript } from '@codemirror/lang-javascript';
+import { css } from '@codemirror/lang-css';
+import { html } from '@codemirror/lang-html';
+import { json } from '@codemirror/lang-json';
+import { python } from '@codemirror/lang-python';
+import { oneDark } from '@codemirror/theme-one-dark';
+import { defaultKeymap } from '@codemirror/commands';
+import { lineNumbers } from '@codemirror/view';
+import { syntaxHighlighting, defaultHighlightStyle } from '@codemirror/language';
+
+const LANG_MAP: Record<string, () => any> = {
+  typescript: javascript,
+  javascript: javascript,
+  python: python,
+  css: css,
+  scss: css,
+  less: css,
+  html: html,
+  markdown: markdown,
+  json: json,
+};
+
+interface EditViewProps {
+  content: string;
+  language?: string;
+  isDark: boolean;
+  onChange: (value: string) => void;
+}
+
+export function EditView({ content, language, isDark, onChange }: EditViewProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const getExtensions = useCallback(() => {
+    const ext: any[] = [
+      keymap.of(defaultKeymap),
+      lineNumbers(),
+      syntaxHighlighting(defaultHighlightStyle),
+      EditorView.theme({
+        '&': { fontSize: '11px' },
+        '.cm-content': { fontFamily: 'monospace' },
+        '.cm-gutters': { fontSize: '11px', fontFamily: 'monospace' },
+      }),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) {
+          onChangeRef.current(update.state.doc.toString());
+        }
+      }),
+    ];
+
+    if (isDark) {
+      ext.push(oneDark);
+    }
+
+    const langExt = language && LANG_MAP[language];
+    if (langExt) {
+      ext.push(langExt());
+    }
+
+    return ext;
+  }, [isDark, language]);
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+
+    const state = EditorState.create({
+      doc: content,
+      extensions: getExtensions(),
+    });
+
+    const view = new EditorView({
+      state,
+      parent: containerRef.current,
+    });
+
+    viewRef.current = view;
+
+    return () => {
+      view.destroy();
+      viewRef.current = null;
+    };
+  }, [content, getExtensions]);
+
+  return <div ref={containerRef} className="h-full w-full overflow-auto" />;
+}
