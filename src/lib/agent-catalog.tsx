@@ -190,6 +190,9 @@ export const agents: AgentData[] = [
   },
 ];
 
+/** Set of all valid agent IDs from the local catalog. */
+export const VALID_AGENT_IDS = new Set(agents.map((a) => a.id));
+
 export function getAgentById(id: string): AgentData | undefined {
   return agents.find((a) => a.id === id);
 }
