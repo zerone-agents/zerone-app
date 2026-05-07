@@ -2,43 +2,22 @@
 
 import { useState, useEffect, useMemo, useCallback } from "react";
 import { useTheme } from "@/components/layout/ThemeProvider";
-import { X, Copy, Check, SpinnerGap, ArrowSquareOut, FolderOpen, PencilSimple, FloppyDisk, XCircle } from "@/components/ui/icon";
-import Image from "next/image";
+import { X, Copy, Check, SpinnerGap, ArrowSquareOut, PencilSimple, FloppyDisk, XCircle } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
-import { Light as SyntaxHighlighter } from "react-syntax-highlighter";
-import { useThemeFamily } from "@/lib/theme/context";
-import { resolveCodeTheme, resolveHljsStyle } from "@/lib/theme/code-themes";
-import { Streamdown } from "streamdown";
-import { cjk } from "@streamdown/cjk";
-import { createMathPlugin } from "@streamdown/math";
-import { mermaid } from "@streamdown/mermaid";
-import { safeCode } from "@/lib/streamdown-code";
 import { usePanel } from "@/hooks/usePanel";
-import { useTranslation } from "@/hooks/useTranslation";
+import { useFileEdit } from "@/hooks/useFileEdit";
 import { ResizeHandle } from "@/components/layout/ResizeHandle";
 import type { FilePreview as FilePreviewType } from "@/types";
 import { EditView } from "./EditView";
-
-const streamdownPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
-
-type ViewMode = "source" | "rendered";
-
-/** Extensions that support a rendered preview */
-const RENDERABLE_EXTENSIONS = new Set([".md", ".mdx", ".html", ".htm"]);
-
-function getExtension(filePath: string): string {
-  const dot = filePath.lastIndexOf(".");
-  return dot >= 0 ? filePath.slice(dot).toLowerCase() : "";
-}
-
-function isRenderable(filePath: string): boolean {
-  return RENDERABLE_EXTENSIONS.has(getExtension(filePath));
-}
-
-function isHtml(filePath: string): boolean {
-  const ext = getExtension(filePath);
-  return ext === ".html" || ext === ".htm";
-}
+import {
+  ViewModeToggle,
+  SourceView,
+  RenderedView,
+  ImageView,
+  PdfView,
+  UnsupportedView,
+  isRenderable,
+} from "./PreviewViews";
 
 const PREVIEW_MIN_WIDTH = 320;
 const PREVIEW_MAX_WIDTH = 800;
@@ -54,13 +33,37 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const [copied, setCopied] = useState(false);
   const [width, setWidth] = useState(() => Math.min(PREVIEW_DEFAULT_WIDTH, maxWidth ?? PREVIEW_MAX_WIDTH));
   const [resizing, setResizing] = useState(false);
-  const [editMode, setEditMode] = useState(false);
-  const [editContent, setEditContent] = useState("");
-  const [editOriginal, setEditOriginal] = useState("");
-  const [editLoading, setEditLoading] = useState(false);
-  const [editSaving, setEditSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
+  const filePath = previewFile || "";
+  const {
+    editMode,
+    editContent,
+    editLoading,
+    editSaving,
+    dirty,
+    showUnsavedDialog,
+    handleEnterEdit,
+    handleSave,
+    handleCancel,
+    handleConfirmCancel,
+    handleKeepEditing,
+    handleContentChange,
+    resetEditState,
+    setShowUnsavedDialog,
+  } = useFileEdit({
+    filePath,
+    workingDirectory: workingDirectory || undefined,
+    onPreviewRefresh: async () => {
+      setLoading(true);
+      const previewRes = await fetch(
+        `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
+      );
+      if (previewRes.ok) {
+        const data = await previewRes.json();
+        setPreview(data.preview);
+      }
+      setLoading(false);
+    },
+  });
 
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
@@ -97,8 +100,6 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     setResizing(false);
   }, []);
 
-  const filePath = previewFile || "";
-
   useEffect(() => {
     if (!filePath) return;
 
@@ -107,9 +108,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
       return;
     }
 
-    setEditMode(false);
-    setEditContent('');
-    setDirty(false);
+    resetEditState();
 
     let cancelled = false;
 
@@ -158,86 +157,20 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     setPreviewOpen(false);
   };
 
-  const handleEnterEdit = async () => {
-    setEditLoading(true);
+  const handleEnterEditWrapper = async () => {
     try {
-      const res = await fetch(
-        `/api/files/content?path=${encodeURIComponent(filePath)}${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
-      );
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || 'Failed to load file');
-      }
-      const data = await res.json();
-      setEditContent(data.content);
-      setEditOriginal(data.content);
-      setDirty(false);
-      setEditMode(true);
+      await handleEnterEdit();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load file for editing');
-    } finally {
-      setEditLoading(false);
     }
   };
 
-  const handleSave = async () => {
-    setEditSaving(true);
+  const handleSaveWrapper = async () => {
     try {
-      const res = await fetch('/api/files/write', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          path: filePath,
-          content: editContent,
-          baseDir: workingDirectory,
-        }),
-      });
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || 'Failed to save file');
-      }
-      setDirty(false);
-      setEditMode(false);
-      // Refresh preview
-      setLoading(true);
-      const previewRes = await fetch(
-        `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
-      );
-      if (previewRes.ok) {
-        const data = await previewRes.json();
-        setPreview(data.preview);
-      }
-      setLoading(false);
+      await handleSave();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save file');
-    } finally {
-      setEditSaving(false);
     }
-  };
-
-  const handleCancel = () => {
-    if (dirty) {
-      setShowUnsavedDialog(true);
-    } else {
-      setEditMode(false);
-      setEditContent('');
-    }
-  };
-
-  const handleConfirmCancel = () => {
-    setShowUnsavedDialog(false);
-    setEditMode(false);
-    setEditContent('');
-    setDirty(false);
-  };
-
-  const handleKeepEditing = () => {
-    setShowUnsavedDialog(false);
-  };
-
-  const handleContentChange = (value: string) => {
-    setEditContent(value);
-    setDirty(value !== editOriginal);
   };
 
   const handleOpenInDefault = () => {
@@ -284,7 +217,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
           {editMode ? (
             <>
-              <Button variant="ghost" size="icon-sm" onClick={handleSave} disabled={editSaving}>
+              <Button variant="ghost" size="icon-sm" onClick={handleSaveWrapper} disabled={editSaving}>
                 <FloppyDisk size={14} />
                 <span className="sr-only">Save</span>
               </Button>
@@ -299,7 +232,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                 <ViewModeToggle value={previewViewMode} onChange={setPreviewViewMode} />
               )}
               {preview?.type === 'text' && (
-                <Button variant="ghost" size="icon-sm" onClick={handleEnterEdit} disabled={editLoading}>
+                <Button variant="ghost" size="icon-sm" onClick={handleEnterEditWrapper} disabled={editLoading}>
                   <PencilSimple size={14} />
                   <span className="sr-only">Edit</span>
                 </Button>
@@ -387,197 +320,6 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             ) : null
           )}
         </div>
-      </div>
-    </div>
-  );
-}
-
-/** Capsule toggle for Source / Preview view mode */
-function ViewModeToggle({
-  value,
-  onChange,
-}: {
-  value: ViewMode;
-  onChange: (v: ViewMode) => void;
-}) {
-  return (
-    <div className="flex h-6 items-center rounded-full bg-muted p-0.5 text-[11px]">
-      <Button
-        variant="ghost"
-        size="sm"
-        className={`rounded-full px-2 py-0.5 font-medium h-auto ${value === "source"
-          ? "bg-background text-foreground shadow-sm"
-          : "text-muted-foreground hover:text-foreground"
-          }`}
-        onClick={() => onChange("source")}
-      >
-        Source
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        className={`rounded-full px-2 py-0.5 font-medium h-auto ${value === "rendered"
-          ? "bg-background text-foreground shadow-sm"
-          : "text-muted-foreground hover:text-foreground"
-          }`}
-        onClick={() => onChange("rendered")}
-      >
-        Preview
-      </Button>
-    </div>
-  );
-}
-
-/** Resolve hljs style from the current theme family + mode. */
-function useDocCodeTheme(isDark: boolean) {
-  const { family, families } = useThemeFamily();
-  const codeTheme = resolveCodeTheme(families, family);
-  return resolveHljsStyle(codeTheme, isDark);
-}
-
-/** Source code view using react-syntax-highlighter */
-function SourceView({ preview, isDark }: { preview: FilePreviewType; isDark: boolean }) {
-  const hljsStyle = useDocCodeTheme(isDark);
-  return (
-    <div className="text-xs">
-      <SyntaxHighlighter
-        language={preview.language || 'plaintext'}
-        style={hljsStyle}
-        showLineNumbers
-        customStyle={{
-          margin: 0,
-          padding: "8px",
-          borderRadius: 0,
-          fontSize: "11px",
-          lineHeight: "1.5",
-          background: "transparent",
-        }}
-        lineNumberStyle={{
-          minWidth: "2.5em",
-          paddingRight: "8px",
-          color: "var(--muted-foreground)",
-          opacity: 0.5,
-          userSelect: "none",
-        }}
-      >
-        {preview.content || ''}
-      </SyntaxHighlighter>
-    </div>
-  );
-}
-
-/** Rendered view for markdown / HTML files */
-function RenderedView({
-  content,
-  filePath,
-}: {
-  content: string;
-  filePath: string;
-}) {
-  const { t } = useTranslation();
-  if (isHtml(filePath)) {
-    return (
-      <iframe
-        srcDoc={content}
-        sandbox=""
-        className="h-full w-full border-0"
-        title={t('docPreview.htmlPreview')}
-      />
-    );
-  }
-
-  // Markdown / MDX
-  return (
-    <div className="px-6 py-4 overflow-x-hidden break-words">
-      <Streamdown
-        className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-6 [&_ol]:pl-6"
-        plugins={streamdownPlugins}
-      >
-        {content}
-      </Streamdown>
-    </div>
-  );
-}
-
-/** Image view for image files */
-function ImageView({ preview }: { preview: FilePreviewType }) {
-  if (preview.type !== 'image' || !preview.data || !preview.mimeType) {
-    return null;
-  }
-  const src = `data:${preview.mimeType};base64,${preview.data}`;
-  return (
-    <div className="flex h-full items-center justify-center p-4 relative max-h-full max-w-full">
-      <Image
-        src={src}
-        alt={preview.path.split('/').pop() || 'image'}
-        className="max-h-full max-w-full object-contain"
-        fill
-        sizes="(max-width: 800px) 100vw, 800px"
-      />
-    </div>
-  );
-}
-
-/** PDF view using object/embed */
-function PdfView({ preview }: { preview: FilePreviewType }) {
-  if (preview.type !== 'pdf' || !preview.data) {
-    return null;
-  }
-  const src = `data:application/pdf;base64,${preview.data}`;
-  return (
-    <div className="h-full w-full">
-      <object
-        data={src}
-        type="application/pdf"
-        className="h-full w-full"
-      >
-        <embed src={src} type="application/pdf" className="h-full w-full" />
-      </object>
-    </div>
-  );
-}
-
-/** Unsupported file type view */
-function UnsupportedView({ preview }: { preview: FilePreviewType }) {
-  const { t } = useTranslation();
-
-  const handleOpenInDefault = () => {
-    if (window.electronAPI?.shell?.openPath) {
-      window.electronAPI.shell.openPath(preview.path);
-    } else {
-      fetch("/api/files/open", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: preview.path }),
-      }).catch(() => { });
-    }
-  };
-
-  const handleOpenFolder = () => {
-    const folderPath = preview.path.substring(0, preview.path.lastIndexOf('/'));
-    if (window.electronAPI?.shell?.openPath) {
-      window.electronAPI.shell.openPath(folderPath || preview.path);
-    } else {
-      fetch("/api/files/open", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: folderPath || preview.path }),
-      }).catch(() => { });
-    }
-  };
-
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-      <p className="text-sm text-muted-foreground">{t('preview.unsupported')}</p>
-      <div className="flex gap-2">
-        <Button variant="outline" size="sm" onClick={handleOpenInDefault}>
-          <ArrowSquareOut size={14} className="mr-1.5" />
-          {t('preview.openInDefault')}
-        </Button>
-        <Button variant="outline" size="sm" onClick={handleOpenFolder}>
-          <FolderOpen size={14} className="mr-1.5" />
-          {t('preview.openFolder')}
-        </Button>
       </div>
     </div>
   );
