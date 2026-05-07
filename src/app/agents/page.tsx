@@ -213,6 +213,7 @@ export default function AgentsPage() {
         onOpenChange={(open) => {
           if (!open) setDialogAgent(null);
         }}
+        onSkillsChange={fetchAgentStates}
       />
     </div>
   );

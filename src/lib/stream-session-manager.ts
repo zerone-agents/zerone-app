@@ -118,6 +118,7 @@ function buildSnapshot(stream: ActiveStream): SessionStreamSnapshot {
     errorCode: stream.snapshot.errorCode ?? null,
     errorParams: stream.snapshot.errorParams ?? null,
     finalMessageContent: stream.snapshot.finalMessageContent,
+    pendingQuestions: stream.snapshot.pendingQuestions,
   };
 }
 
@@ -398,6 +399,7 @@ export function startStream(params: StartStreamParams): void {
       errorCode: null,
       errorParams: null,
       finalMessageContent: null,
+      pendingQuestions: [],
     },
     idleCheckTimer: null,
     lastEventTime: Date.now(),
@@ -564,10 +566,18 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       },
       onUserQuestion: (questionData) => {
         markActive();
-        // Dispatch a window event so ChatView can pick it up
+        stream.snapshot = {
+          ...stream.snapshot,
+          pendingQuestions: [...(stream.snapshot.pendingQuestions || []), {
+            questionId: questionData.questionId,
+            question: questionData.question,
+            options: questionData.options,
+          }],
+        };
         window.dispatchEvent(new CustomEvent('user-question', { 
           detail: { sessionId: stream.sessionId, ...questionData }
         }));
+        emit(stream, 'snapshot-updated');
       },
       onToolTimeout: (toolName, elapsedSeconds) => {
         console.log('[stream-session-manager] tool_timeout event:', toolName, elapsedSeconds);
@@ -672,6 +682,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       errorCode: null,
       errorParams: null,
       finalMessageContent: messageContent || null,
+      pendingQuestions: [],
       statusText: undefined,
       pendingPermission: null,
       permissionResolved: null,
@@ -706,6 +717,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           errorCode: 'streamError.idleTimeout',
           errorParams: { seconds: idleSecs },
           finalMessageContent: null,
+          pendingQuestions: [],
           statusText: undefined,
           pendingPermission: null,
           permissionResolved: null,
@@ -735,6 +747,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           phase: 'stopped',
           completedAt: Date.now(),
           finalMessageContent: partialContent,
+          pendingQuestions: [],
           statusText: undefined,
           pendingPermission: null,
           permissionResolved: null,
@@ -766,6 +779,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           errorCode: 'streamError.generationStopped',
           errorParams: null,
           finalMessageContent: null,
+          pendingQuestions: [],
           statusText: undefined,
           pendingPermission: null,
           permissionResolved: null,
@@ -789,6 +803,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         errorCode: 'streamError.general',
         errorParams: { message: errMsg },
         finalMessageContent: null,
+        pendingQuestions: [],
         statusText: undefined,
         pendingPermission: null,
         permissionResolved: null,
@@ -949,6 +964,7 @@ export function clearSnapshot(sessionId: string): void {
       ...stream.snapshot,
       startedAt: 0,
       finalMessageContent: null,
+      pendingQuestions: [],
     };
   }
 }

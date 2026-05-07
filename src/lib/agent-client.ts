@@ -267,7 +267,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           apiType: resolved.apiType,
           model: model || resolved.model,
           includePartialMessages: true,
-          maxTurns: 30,
+          maxTurns: 100,
         };
 
         agentOptions.cwd = resolvedWorkingDirectory.path;
