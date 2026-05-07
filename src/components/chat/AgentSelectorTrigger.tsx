@@ -1,8 +1,7 @@
 'use client';
 
 import { useTranslation } from '@/hooks/useTranslation';
-import { useAgentRegistry } from '@/hooks/useAgentRegistry';
-import { remoteConfigToAgentData } from '@/lib/agent-catalog';
+import { agents } from '@/lib/agent-catalog';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { CaretDown } from '@/components/ui/icon';
@@ -14,8 +13,6 @@ interface AgentSelectorTriggerProps {
 
 export function AgentSelectorTrigger({ selectedAgentId, onClick }: AgentSelectorTriggerProps) {
   const { t } = useTranslation();
-  const { agents: remoteAgents } = useAgentRegistry();
-  const agents = remoteAgents.map(remoteConfigToAgentData);
 
   const selectedAgent = agents.find((a) => a.id === selectedAgentId);
   const displayName = selectedAgentId

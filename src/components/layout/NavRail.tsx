@@ -21,8 +21,7 @@ import {
   CronIcon,
 } from "@/components/layout/NavIcons";
 import type { NavIconProps } from "@/components/layout/NavIcons";
-import { useAgentRegistry } from "@/hooks/useAgentRegistry";
-import { remoteConfigToAgentData } from "@/lib/agent-catalog";
+import { agents } from "@/lib/agent-catalog";
 import type { TranslationKey } from "@/i18n";
 
 const SIDEBAR_KEY = "yione:sidebar-collapsed";
@@ -67,8 +66,6 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
-  const { agents: remoteAgents } = useAgentRegistry();
-  const agents = remoteAgents.map(remoteConfigToAgentData);
 
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {

@@ -109,7 +109,6 @@ interface ElectronAPI {
     logout: () => Promise<void>;
     login: () => Promise<import('./index').UserInfo | null>;
     getUserInfo: () => Promise<import('./index').UserInfo | null>;
-    getAccessToken: () => Promise<string | null>;
     fetchAvatar: (url: string) => Promise<string | null>;
     onInitialized: (callback: (success: boolean) => void) => () => void;
   };
@@ -119,9 +118,6 @@ interface ElectronAPI {
   shortcut?: ElectronShortcutAPI;
   cron?: ElectronCronAPI;
   autoStart?: ElectronAutoStartAPI;
-  registry?: {
-    fetch: (url: string) => Promise<{ ok: boolean; status: number; body: unknown; error?: string }>;
-  };
 }
 
 declare global {

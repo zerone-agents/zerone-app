@@ -1,6 +1,5 @@
 import type { TranslationKey } from "@/i18n";
 import { AGENT_DEFAULT_SKILLS } from "./agent-default-skills";
-import type { RemoteAgentConfig } from "@/types/agent-registry";
 
 const sl = {
   strokeLinecap: "round" as const,
@@ -88,28 +87,6 @@ export interface AgentData {
   defaultSkills: string[];
 }
 
-/** Fallback icon for remote agents when icon URL cannot be rendered as SVG component */
-export const FALLBACK_ICON = AssistantIcon;
-
-/**
- * Convert a remote agent config to the UI AgentData shape.
- * title/description fields from remote config are i18n keys resolved by t().
- */
-export function remoteConfigToAgentData(cfg: RemoteAgentConfig): AgentData {
-  return {
-    id: cfg.id,
-    titleKey: (cfg.config.title['zh'] || cfg.id) as TranslationKey,
-    descKey: (cfg.config.description['zh'] || '') as TranslationKey,
-    iconBg: 'rgba(107, 114, 128, 0.1)',
-    iconColor: '#6B7280',
-    icon: FALLBACK_ICON,
-    members: 0,
-    online: true,
-    defaultSkills: cfg.config.defaultSkills,
-  };
-}
-
-/** @deprecated Use useAgentRegistry() hook + remoteConfigToAgentData() instead */
 export const agents: AgentData[] = [
   {
     id: "general",
@@ -189,9 +166,6 @@ export const agents: AgentData[] = [
     defaultSkills: AGENT_DEFAULT_SKILLS["business"] ?? [],
   },
 ];
-
-/** Set of all valid agent IDs from the local catalog. */
-export const VALID_AGENT_IDS = new Set(agents.map((a) => a.id));
 
 export function getAgentById(id: string): AgentData | undefined {
   return agents.find((a) => a.id === id);
