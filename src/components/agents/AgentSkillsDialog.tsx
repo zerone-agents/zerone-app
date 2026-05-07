@@ -25,6 +25,7 @@ interface AgentSkillsDialogProps {
   agentTitle: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onSkillsChange?: () => void;
 }
 
 export function AgentSkillsDialog({
@@ -32,6 +33,7 @@ export function AgentSkillsDialog({
   agentTitle,
   open,
   onOpenChange,
+  onSkillsChange,
 }: AgentSkillsDialogProps) {
   const { t } = useTranslation();
   const [skills, setSkills] = useState<SkillItem[]>([]);
@@ -97,6 +99,7 @@ export function AgentSkillsDialog({
         setSkills(prev =>
           prev.map(s => (s.name === skillName ? { ...s, enabled } : s))
         );
+        onSkillsChange?.();
       }
     } catch {
       // ignore
@@ -116,6 +119,7 @@ export function AgentSkillsDialog({
       if (res.ok) {
         await fetchSkills();
         setAvailableSkills(prev => prev.filter(s => s.name !== skillName));
+        onSkillsChange?.();
       }
     } catch {
       // ignore

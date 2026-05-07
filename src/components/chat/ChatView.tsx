@@ -136,7 +136,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     question: string;
     options?: string[];
   }>>([]);
-
+  const [answeredQuestionCount, setAnsweredQuestionCount] = useState(0);
   // Derive rendering state from snapshot
   const isStreaming = streamSnapshot?.phase === 'active';
   const streamingBlocks = streamSnapshot?.streamingBlocks ?? [];
@@ -247,6 +247,12 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   });
 
   useEffect(() => {
+    // Restore pending questions from snapshot (for page remount after navigation)
+    const existing = getSnapshot(sessionId);
+    if (existing?.pendingQuestions && existing.pendingQuestions.length > 0) {
+      setPendingQuestions(existing.pendingQuestions);
+    }
+
     const handleUserQuestion = (event: CustomEvent) => {
       const { questionId, question, options } = event.detail;
       setPendingQuestions((prev) => [...prev, { questionId, question, options }]);
@@ -256,11 +262,18 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     return () => {
       window.removeEventListener('user-question', handleUserQuestion as EventListener);
     };
-  }, []);
+  }, [sessionId]);
 
   // Handle user answer to a question
   const handleAnswerQuestion = useCallback(async (questionId: string, answer: string) => {
     setPendingQuestions((prev) => prev.filter((q) => q.questionId !== questionId));
+    setAnsweredQuestionCount((c) => c + 1);
+
+    const snap = getSnapshot(sessionId);
+    if (snap?.pendingQuestions) {
+      const updated = snap.pendingQuestions.filter((q) => q.questionId !== questionId);
+      (snap as Partial<SessionStreamSnapshot>).pendingQuestions = updated;
+    }
     
     try {
       await fetch('/api/chat/question', {
@@ -271,11 +284,16 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     } catch (error) {
       console.error('[ChatView] Failed to answer question:', error);
     }
-  }, []);
+  }, [sessionId]);
 
   // Handle user dismissing a question
   const handleDismissQuestion = useCallback(async (questionId: string) => {
     setPendingQuestions((prev) => prev.filter((q) => q.questionId !== questionId));
+
+    const snap = getSnapshot(sessionId);
+    if (snap?.pendingQuestions) {
+      (snap as Partial<SessionStreamSnapshot>).pendingQuestions = snap.pendingQuestions.filter((q) => q.questionId !== questionId);
+    }
 
     try {
       await fetch('/api/chat/question', {
@@ -286,7 +304,28 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     } catch (error) {
       console.error('[ChatView] Failed to dismiss question:', error);
     }
-  }, []);
+  }, [sessionId]);
+
+  // Handle user going back to previous question
+  const handleGoBack = useCallback(async (questionId: string) => {
+    setPendingQuestions((prev) => prev.filter((q) => q.questionId !== questionId));
+    setAnsweredQuestionCount((c) => Math.max(0, c - 1));
+
+    const snap = getSnapshot(sessionId);
+    if (snap?.pendingQuestions) {
+      (snap as Partial<SessionStreamSnapshot>).pendingQuestions = snap.pendingQuestions.filter((q) => q.questionId !== questionId);
+    }
+
+    try {
+      await fetch('/api/chat/question', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ questionId, answer: '__BACK__' }),
+      });
+    } catch (error) {
+      console.error('[ChatView] Failed to go back:', error);
+    }
+  }, [sessionId]);
 
   const initializedRef = useRef(false);
   useEffect(() => {
@@ -516,6 +555,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             questions={pendingQuestions}
             onAnswer={handleAnswerQuestion}
             onDismiss={handleDismissQuestion}
+            onGoBack={handleGoBack}
+            hasPrevious={answeredQuestionCount > 0}
           />
 
           <MessageInput
