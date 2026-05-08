@@ -62,8 +62,6 @@ export async function GET() {
     for (const [agentId, defaultSkills] of Object.entries(AGENT_DEFAULT_SKILLS)) {
       const dbSkills = getAgentSkills(agentId);
       const dbSkillMap = new Map(dbSkills.map(s => [s.skillName, s.enabled]));
-      const enabledDbSkills = dbSkills.filter(s => s.enabled).map(s => s.skillName);
-
       const enabledCount = allDiskSkills.size > 0
         ? [...allDiskSkills].filter(skillName => {
             if (dbSkillMap.has(skillName)) return dbSkillMap.get(skillName);
