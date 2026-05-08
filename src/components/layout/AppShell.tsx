@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NavRail } from "./NavRail";
 import { ChatListPanel } from "./ChatListPanel";
-import { PanelContext, type PreviewViewMode } from "@/hooks/usePanel";
+import { PanelContext } from "@/hooks/usePanel";
 import { SplitContext } from "@/hooks/useSplit";
 import { SplitChatContainer } from "./SplitChatContainer";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -17,14 +17,6 @@ import { UpdateNotification } from '@/components/ui/UpdateNotification';
 import { useCronHandler } from "./use-cron-handler";
 import { useSplitSessions } from "@/hooks/useSplitSessions";
 import type { CronTask } from '@zerone-agent/open-agent-sdk';
-
-const RENDERED_EXTENSIONS = new Set([".md", ".mdx", ".html", ".htm"]);
-
-function defaultViewMode(filePath: string): PreviewViewMode {
-  const dot = filePath.lastIndexOf(".");
-  const ext = dot >= 0 ? filePath.slice(dot).toLowerCase() : "";
-  return RENDERED_EXTENSIONS.has(ext) ? "rendered" : "source";
-}
 
 const XL_BREAKPOINT = 1320;
 const LG_BREAKPOINT = 1082;
@@ -151,12 +143,10 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
   }, [activeStreamingSessions]);
 
   const [previewFile, setPreviewFileRaw] = useState<string | null>(null);
-  const [previewViewMode, setPreviewViewMode] = useState<PreviewViewMode>("source");
 
   const setPreviewFile = useCallback((path: string | null) => {
     setPreviewFileRaw(path);
     if (path) {
-      setPreviewViewMode(defaultViewMode(path));
       setPreviewOpen(true);
     } else {
       setPreviewOpen(false);
@@ -261,14 +251,12 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
       pendingApprovalSessionIds,
       previewFile,
       setPreviewFile,
-      previewViewMode,
-      setPreviewViewMode,
       isUserBound,
       setIsUserBound,
       maxPreviewWidth,
       setMaxPreviewWidth,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, previewViewMode, isUserBound, maxPreviewWidth]
+    [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, isUserBound, maxPreviewWidth]
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

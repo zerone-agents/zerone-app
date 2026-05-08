@@ -3,11 +3,8 @@
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { ArrowSquareOut, FolderOpen } from '@/components/ui/icon';
-import { Light as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { Streamdown } from 'streamdown';
 import { useTranslation } from '@/hooks/useTranslation';
-import { useThemeFamily } from '@/lib/theme/context';
-import { resolveCodeTheme, resolveHljsStyle } from '@/lib/theme/code-themes';
 import { safeCode } from '@/lib/streamdown-code';
 import { cjk } from '@streamdown/cjk';
 import { createMathPlugin } from '@streamdown/math';
@@ -15,8 +12,6 @@ import { mermaid } from '@streamdown/mermaid';
 import type { FilePreview as FilePreviewType } from '@/types';
 
 const streamdownPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
-
-type ViewMode = 'source' | 'rendered';
 
 /** Extensions that support a rendered preview */
 const RENDERABLE_EXTENSIONS = new Set(['.md', '.mdx', '.html', '.htm']);
@@ -26,87 +21,13 @@ function getExtension(filePath: string): string {
   return dot >= 0 ? filePath.slice(dot).toLowerCase() : '';
 }
 
-function isRenderable(filePath: string): boolean {
+export function isRenderable(filePath: string): boolean {
   return RENDERABLE_EXTENSIONS.has(getExtension(filePath));
 }
 
 function isHtml(filePath: string): boolean {
   const ext = getExtension(filePath);
   return ext === '.html' || ext === '.htm';
-}
-
-/** Capsule toggle for Source / Preview view mode */
-export function ViewModeToggle({
-  value,
-  onChange,
-}: {
-  value: ViewMode;
-  onChange: (v: ViewMode) => void;
-}) {
-  return (
-    <div className="flex h-6 items-center rounded-full bg-muted p-0.5 text-[11px]">
-      <Button
-        variant="ghost"
-        size="sm"
-        className={`rounded-full px-2 py-0.5 font-medium h-auto ${value === 'source'
-          ? 'bg-background text-foreground shadow-sm'
-          : 'text-muted-foreground hover:text-foreground'
-          }`}
-        onClick={() => onChange('source')}
-      >
-        Source
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        className={`rounded-full px-2 py-0.5 font-medium h-auto ${value === 'rendered'
-          ? 'bg-background text-foreground shadow-sm'
-          : 'text-muted-foreground hover:text-foreground'
-          }`}
-        onClick={() => onChange('rendered')}
-      >
-        Preview
-      </Button>
-    </div>
-  );
-}
-
-/** Resolve hljs style from the current theme family + mode. */
-function useDocCodeTheme(isDark: boolean) {
-  const { family, families } = useThemeFamily();
-  const codeTheme = resolveCodeTheme(families, family);
-  return resolveHljsStyle(codeTheme, isDark);
-}
-
-/** Source code view using react-syntax-highlighter */
-export function SourceView({ preview, isDark }: { preview: FilePreviewType; isDark: boolean }) {
-  const hljsStyle = useDocCodeTheme(isDark);
-  return (
-    <div className="text-xs">
-      <SyntaxHighlighter
-        language={preview.language || 'plaintext'}
-        style={hljsStyle}
-        showLineNumbers
-        customStyle={{
-          margin: 0,
-          padding: 0,
-          borderRadius: 0,
-          fontSize: '11px',
-          lineHeight: '1.5',
-          background: 'transparent',
-        }}
-        lineNumberStyle={{
-          minWidth: '2.5em',
-          paddingRight: '8px',
-          color: 'var(--muted-foreground)',
-          opacity: 0.5,
-          userSelect: 'none',
-        }}
-      >
-        {preview.content || ''}
-      </SyntaxHighlighter>
-    </div>
-  );
 }
 
 /** Rendered view for markdown / HTML files */
@@ -226,4 +147,4 @@ export function UnsupportedView({ preview }: { preview: FilePreviewType }) {
   );
 }
 
-export { isRenderable, isHtml, RENDERABLE_EXTENSIONS };
+export { isHtml, RENDERABLE_EXTENSIONS };

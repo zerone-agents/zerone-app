@@ -11,8 +11,6 @@ import { ResizeHandle } from "@/components/layout/ResizeHandle";
 import type { FilePreview as FilePreviewType } from "@/types";
 import { EditView } from "./EditView";
 import {
-  ViewModeToggle,
-  SourceView,
   RenderedView,
   ImageView,
   PdfView,
@@ -26,7 +24,7 @@ const PREVIEW_DEFAULT_WIDTH = 480;
 
 export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
   const { resolvedTheme } = useTheme();
-  const { workingDirectory, previewFile, setPreviewFile, previewViewMode, setPreviewViewMode, setPreviewOpen } = usePanel();
+  const { workingDirectory, previewFile, setPreviewFile, setPreviewOpen } = usePanel();
   const { t } = useTranslation();
   const isDark = resolvedTheme === "dark";
   const [preview, setPreview] = useState<FilePreviewType | null>(null);
@@ -196,7 +194,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     return prefix + display.join("/");
   }, [filePath]);
 
-  const canRender = isRenderable(filePath);
+
 
   return (
     <div
@@ -230,9 +228,6 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             </>
           ) : (
             <>
-              {canRender && (
-                <ViewModeToggle value={previewViewMode} onChange={setPreviewViewMode} />
-              )}
               {preview?.type === 'text' && (
                 <Button variant="ghost" size="icon-sm" onClick={handleEnterEditWrapper} disabled={editLoading}>
                   <PencilSimple size={14} />
@@ -315,11 +310,19 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                 <ImageView preview={preview} />
               ) : preview.type === 'pdf' ? (
                 <PdfView preview={preview} />
-              ) : previewViewMode === "rendered" && canRender ? (
-                <RenderedView content={preview.content!} filePath={filePath} />
-              ) : (
-                <SourceView preview={preview} isDark={isDark} />
-              )
+              ) :               preview.type === 'text' ? (
+                isRenderable(filePath) ? (
+                  <RenderedView content={preview.content!} filePath={filePath} />
+                ) : (
+                  <EditView
+                    key={filePath}
+                    content={preview.content || ''}
+                    language={preview.language}
+                    isDark={isDark}
+                    onChange={() => {}}
+                  />
+                )
+              ) : null
             ) : null
           )}
         </div>
