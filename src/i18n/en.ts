@@ -245,6 +245,7 @@ const en = {
 
   // ── Doc preview ─────────────────────────────────────────────
   'docPreview.htmlPreview': 'HTML Preview',
+  'docPreview.docxPreview': 'Word Document Preview',
 
   // ── Extensions page ─────────────────────────────────────────
   'extensions.skills': 'Skills',

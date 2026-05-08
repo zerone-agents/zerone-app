@@ -16,7 +16,7 @@ import type { FilePreview as FilePreviewType } from '@/types';
 const streamdownPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
 
 /** Extensions that support a rendered preview */
-const RENDERABLE_EXTENSIONS = new Set(['.md', '.mdx', '.html', '.htm']);
+const RENDERABLE_EXTENSIONS = new Set(['.md', '.mdx']);
 
 function getExtension(filePath: string): string {
   const dot = filePath.lastIndexOf('.');
@@ -56,7 +56,7 @@ export function RenderedView({
   const frontmatter = extractFrontmatter(content);
 
   return (
-    <div className="px-4 py-2 overflow-x-hidden break-words text-sm">
+    <div className="px-4 py-2 overflow-x-hidden break-words text-sm max-w-full [&_img]:max-w-full [&_img]:h-auto [&_table]:max-w-full [&_table]:overflow-x-auto [&_pre]:max-w-full [&_video]:max-w-full [&_video]:h-auto">
       {frontmatter && <FrontmatterTable pairs={frontmatter.pairs} />}
       <Streamdown
         className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3"
@@ -112,6 +112,24 @@ export function PdfView({ preview }: { preview: FilePreviewType }) {
       >
         <embed src={src} type="application/pdf" className="h-full w-full" />
       </object>
+    </div>
+  );
+}
+
+/** DOCX view using iframe with converted HTML */
+export function DocxView({ preview }: { preview: FilePreviewType }) {
+  const { t } = useTranslation();
+  if (preview.type !== 'docx' || !preview.content) {
+    return null;
+  }
+  return (
+    <div className="h-full w-full p-3">
+      <iframe
+        srcDoc={preview.content}
+        sandbox=""
+        className="h-full w-full border-0"
+        title={t('docPreview.docxPreview')}
+      />
     </div>
   );
 }

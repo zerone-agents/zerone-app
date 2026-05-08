@@ -207,6 +207,15 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
   const [tree, setTree] = useState<FileTreeNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => {
+    if (typeof window === 'undefined') return new Set<string>();
+    try {
+      const saved = localStorage.getItem('yione:expanded-dirs');
+      return saved ? new Set(JSON.parse(saved)) : new Set<string>();
+    } catch {
+      return new Set<string>();
+    }
+  });
   const abortRef = useRef<AbortController | null>(null);
   const { t } = useTranslation();
 
@@ -271,6 +280,8 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
 
   const handleExpandedChange = useCallback(
     (newExpanded: Set<string>) => {
+      setExpandedDirs(newExpanded);
+      localStorage.setItem('yione:expanded-dirs', JSON.stringify(Array.from(newExpanded)));
       for (const p of newExpanded) {
         const node = findNode(tree, p);
         if (node && node.type === 'directory' && !node.loaded) {
@@ -318,7 +329,7 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
         </div>
       ) : (
         <AIFileTree
-          defaultExpanded={new Set<string>()}
+          defaultExpanded={expandedDirs}
           onExpandedChange={handleExpandedChange}
           // eslint-disable-next-line @typescript-eslint/no-explicit-any -- AI Elements FileTree onSelect type conflicts with HTMLAttributes.onSelect
           onSelect={onFileSelect as any}

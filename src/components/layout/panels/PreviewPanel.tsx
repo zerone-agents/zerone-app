@@ -6,6 +6,7 @@ import { X, Copy, Check, SpinnerGap, ArrowSquareOut, PencilSimple, FloppyDisk, X
 import { Button } from "@/components/ui/button";
 import { usePanel } from "@/hooks/usePanel";
 import { useFileEdit } from "@/hooks/useFileEdit";
+import { useFileWatcher } from "@/hooks/useFileWatcher";
 import { useTranslation } from "@/hooks/useTranslation";
 import { ResizeHandle } from "@/components/layout/ResizeHandle";
 import type { FilePreview as FilePreviewType } from "@/types";
@@ -14,6 +15,7 @@ import {
   RenderedView,
   ImageView,
   PdfView,
+  DocxView,
   UnsupportedView,
   isRenderable,
 } from "./PreviewViews";
@@ -100,6 +102,34 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     setResizing(false);
   }, []);
 
+  const loadPreview = useCallback(async () => {
+    if (!filePath) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
+      );
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.error || "Failed to load file");
+      }
+      const data = await res.json();
+      setPreview(data.preview);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load file");
+    } finally {
+      setLoading(false);
+    }
+  }, [filePath, workingDirectory]);
+
+  useFileWatcher({
+    filePath,
+    baseDir: workingDirectory || undefined,
+    onChange: loadPreview,
+    enabled: !!filePath && !editMode,
+  });
+
   useEffect(() => {
     if (!filePath) return;
 
@@ -109,39 +139,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     }
 
     resetEditState();
-
-    let cancelled = false;
-
-    async function loadPreview() {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await fetch(
-          `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
-        );
-        if (!res.ok) {
-          const data = await res.json();
-          throw new Error(data.error || "Failed to load file");
-        }
-        const data = await res.json();
-        if (!cancelled) {
-          setPreview(data.preview);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : "Failed to load file");
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    }
-
     loadPreview();
-    return () => {
-      cancelled = true;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath, workingDirectory]);
 
@@ -298,6 +296,8 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                 <ImageView preview={preview} />
               ) : preview.type === 'pdf' ? (
                 <PdfView preview={preview} />
+              ) : preview.type === 'docx' ? (
+                <DocxView preview={preview} />
               ) :               preview.type === 'text' ? (
                 isRenderable(filePath) ? (
                   <RenderedView content={preview.content!} filePath={filePath} />

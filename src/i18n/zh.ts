@@ -241,6 +241,7 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Doc preview ─────────────────────────────────────────────
   'docPreview.htmlPreview': 'HTML 预览',
+  'docPreview.docxPreview': 'Word 文档预览',
 
   // ── Extensions page ─────────────────────────────────────────
   'extensions.skills': '技能',
