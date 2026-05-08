@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import mammoth from 'mammoth';
 import type { FileTreeNode, FilePreview } from '@/types';
 
 const IGNORED_DIRS = new Set([
@@ -209,9 +210,10 @@ export async function readDocxFile(filePath: string): Promise<{ content: string 
     throw new Error(`Not a file: ${filePath}`);
   }
 
-  await fs.readFile(resolvedPath);
+  const buffer = await fs.readFile(resolvedPath);
+  const result = await mammoth.convertToHtml({ buffer });
 
-  return { content: '<p>TODO: mammoth conversion</p>' };
+  return { content: result.value };
 }
 
 export function isUnsupportedFile(filePath: string): boolean {

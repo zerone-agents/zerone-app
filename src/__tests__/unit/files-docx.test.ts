@@ -49,14 +49,41 @@ describe('readDocxFile', () => {
     );
   });
 
-  it('returns stub content for a valid docx file', async () => {
+  it('converts a valid docx file to HTML', async () => {
     const tmpDir = await fs.mkdtemp('/tmp/docx-test-');
     const tmpFile = path.join(tmpDir, 'test.docx');
-    await fs.writeFile(tmpFile, Buffer.from('PK\x03\x04'));
+    const JSZip = (await import('jszip')).default;
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`);
+    zip.file('word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+</Relationships>`);
+    zip.file('word/document.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:r>
+        <w:t>Hello World</w:t>
+      </w:r>
+    </w:p>
+  </w:body>
+</w:document>`);
+    zip.file('_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`);
+
+    const buf = await zip.generateAsync({ type: 'nodebuffer' });
+    await fs.writeFile(tmpFile, buf);
 
     try {
       const result = await readDocxFile(tmpFile);
-      assert.equal(result.content, '<p>TODO: mammoth conversion</p>');
+      assert.ok(result.content.includes('Hello World'), `Expected HTML to contain "Hello World", got: ${result.content}`);
     } finally {
       await fs.rm(tmpDir, { recursive: true });
     }

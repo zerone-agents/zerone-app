@@ -69,6 +69,7 @@
     "discord.js": "^14.25.1",
     "electron-store": "^11.0.2",
     "electron-updater": "^6.8.3",
+    "mammoth": "^1.12.0",
     "markdown-it": "^14.1.1",
     "motion": "^12.33.0",
     "nanoid": "^5.1.6",
