@@ -15,6 +15,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { extractFrontmatter, FrontmatterTable } from "@/lib/frontmatter-render";
+import { safeRehypePlugins } from "@/lib/streamdown-helpers";
 import { safeCode } from "@/lib/streamdown-code";
 import { cjk } from "@streamdown/cjk";
 import { createMathPlugin } from "@streamdown/math";
@@ -325,16 +327,23 @@ export type MessageResponseProps = ComponentProps<typeof Streamdown>;
 const streamdownPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
 
 export const MessageResponse = memo(
-  ({ className, ...props }: MessageResponseProps) => (
-    <Streamdown
-      className={cn(
-        "size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
-        className
-      )}
-      plugins={streamdownPlugins}
-      {...props}
-    />
-  ),
+  ({ className, children, ...props }: MessageResponseProps) => {
+    const frontmatter = typeof children === 'string' ? extractFrontmatter(children) : null;
+
+    return (
+      <div className={cn("size-full", className)}>
+        {frontmatter && <FrontmatterTable pairs={frontmatter.pairs} />}
+        <Streamdown
+          className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3"
+          plugins={streamdownPlugins}
+          rehypePlugins={[...safeRehypePlugins]}
+          {...props}
+        >
+          {frontmatter ? frontmatter.body : children}
+        </Streamdown>
+      </div>
+    );
+  },
   (prevProps, nextProps) => prevProps.children === nextProps.children
 );
 

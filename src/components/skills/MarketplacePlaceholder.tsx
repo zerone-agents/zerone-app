@@ -10,6 +10,8 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { cn } from "@/lib/utils";
 import { Streamdown } from "streamdown";
 import { cjk } from "@streamdown/cjk";
+import { extractFrontmatter, FrontmatterTable } from "@/lib/frontmatter-render";
+import { safeRehypePlugins, SafeLink, NoDownloadImg } from "@/lib/streamdown-helpers";
 import { safeCode } from "@/lib/streamdown-code";
 import { InstallSkillDialog } from "./InstallSkillDialog";
 
@@ -238,20 +240,29 @@ export function MarketplacePlaceholder({ installedSkillNames = [] }: Marketplace
                 )}
               </Button>
             </div>
-            <div className="flex-1 overflow-y-auto px-6 py-4 overflow-x-hidden break-words">
+            <div className="flex-1 overflow-y-auto px-6 py-4 overflow-x-hidden break-words text-sm">
               {readmeLoading ? (
                 <div className="flex items-center gap-2 py-4 text-muted-foreground">
                   <SpinnerGap size={16} className="animate-spin" />
                   <span className="text-sm">{t('skills.loadingSkills')}</span>
                 </div>
               ) : readme ? (
-                <Streamdown
-                  className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-6 [&_ol]:pl-6"
-                  plugins={streamdownPlugins}
-                  components={{ p: (props) => <div className="mb-4 leading-relaxed">{props.children}</div> }}
-                >
-                  {readme}
-                </Streamdown>
+                (() => {
+                  const fm = extractFrontmatter(readme);
+                  return (
+                    <>
+                      {fm && <FrontmatterTable pairs={fm.pairs} />}
+                      <Streamdown
+                        className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3"
+                        plugins={streamdownPlugins}
+                        rehypePlugins={[...safeRehypePlugins]}
+                        components={{ p: (props) => <div className="mb-4 leading-relaxed">{props.children}</div>, a: SafeLink, img: NoDownloadImg }}
+                      >
+                        {fm ? fm.body : readme}
+                      </Streamdown>
+                    </>
+                  );
+                })()
               ) : (
                 <p className="text-sm text-muted-foreground leading-relaxed">
                   {selected.description}

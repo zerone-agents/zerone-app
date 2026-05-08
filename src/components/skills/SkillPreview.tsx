@@ -11,6 +11,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { CaretDown, SpinnerGap } from "@/components/ui/icon";
 import { cjk } from "@streamdown/cjk";
+import { extractFrontmatter, FrontmatterTable } from "@/lib/frontmatter-render";
+import { safeRehypePlugins, SafeLink, NoDownloadImg } from "@/lib/streamdown-helpers";
 import { safeCode } from "@/lib/streamdown-code";
 import { cn } from "@/lib/utils";
 
@@ -153,13 +155,23 @@ export function SkillPreview({ skill, onVersionChanged }: SkillPreviewProps) {
 
       </div>
 
-      <div className="flex-1 overflow-y-auto px-6 py-4 overflow-x-hidden break-words">
-        <Streamdown
-          className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-6 [&_ol]:pl-6"
-          plugins={streamdownPlugins}
-        >
-          {bodyContent}
-        </Streamdown>
+      <div className="flex-1 overflow-y-auto px-6 py-4 overflow-x-hidden break-words text-sm">
+        {(() => {
+          const fm = extractFrontmatter(bodyContent);
+          return (
+            <>
+              {fm && <FrontmatterTable pairs={fm.pairs} />}
+              <Streamdown
+                className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3"
+                plugins={streamdownPlugins}
+                rehypePlugins={[...safeRehypePlugins]}
+                components={{ a: SafeLink, img: NoDownloadImg }}
+              >
+                {fm ? fm.body : bodyContent}
+              </Streamdown>
+            </>
+          );
+        })()}
       </div>
     </div>
   );
