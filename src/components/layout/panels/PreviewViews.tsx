@@ -32,6 +32,19 @@ function isHtml(filePath: string): boolean {
   return ext === '.html' || ext === '.htm';
 }
 
+function wrapHtmlForPreview(html: string): string {
+  const responsiveMeta = '<meta name="viewport" content="width=device-width, initial-scale=1.0">';
+  const baseStyle = `<style>body{margin:0;overflow-x:hidden}img,video,table,iframe{max-width:100%;height:auto}pre{overflow-x:auto;white-space:pre-wrap;word-break:break-word}</style>`;
+
+  if (html.includes('<head>')) {
+    return html.replace('<head>', `<head>${responsiveMeta}${baseStyle}`);
+  }
+  if (html.includes('<html>')) {
+    return html.replace('<html>', `<html><head>${responsiveMeta}${baseStyle}</head>`);
+  }
+  return `<!DOCTYPE html><html><head>${responsiveMeta}${baseStyle}</head><body>${html}</body></html>`;
+}
+
 /** Rendered view for markdown / HTML files */
 export function RenderedView({
   content,
@@ -44,7 +57,7 @@ export function RenderedView({
   if (isHtml(filePath)) {
     return (
       <iframe
-        srcDoc={content}
+        srcDoc={wrapHtmlForPreview(content)}
         sandbox=""
         className="h-full w-full border-0"
         title={t('docPreview.htmlPreview')}
