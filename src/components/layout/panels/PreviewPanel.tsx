@@ -288,7 +288,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
         <div className="flex-1 min-h-0 overflow-auto">
           {editMode ? (
             <EditView
-              key={filePath}
+              key={`${filePath}-edit`}
               content={editContent}
               language={preview?.language}
               isDark={isDark}
@@ -315,7 +315,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                   <RenderedView content={preview.content!} filePath={filePath} />
                 ) : (
                   <EditView
-                    key={filePath}
+                    key={`${filePath}-readonly`}
                     content={preview.content || ''}
                     language={preview.language}
                     isDark={isDark}
