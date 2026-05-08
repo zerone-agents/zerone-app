@@ -404,6 +404,26 @@ export interface FilePreviewResponse {
   preview: FilePreview;
 }
 
+// --- File Content API ---
+export interface FileContentRequest {
+  path: string;
+}
+
+export interface FileContentResponse {
+  content: string;
+  language?: string;
+}
+
+// --- File Write API ---
+export interface FileWriteRequest {
+  path: string;
+  content: string;
+}
+
+export interface FileWriteResponse {
+  success: boolean;
+}
+
 // --- Task API Responses ---
 
 export interface TasksResponse {

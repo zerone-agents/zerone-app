@@ -235,6 +235,13 @@ const en = {
   'preview.insufficientSpace': 'Insufficient space to preview file. Would you like to open the containing folder?',
   'preview.insufficientSpaceTitle': 'Cannot Open Preview',
   'preview.openFolderBtn': 'Open Folder',
+  'preview.edit': 'Edit',
+  'preview.save': 'Save',
+  'preview.cancel': 'Cancel',
+  'preview.unsavedChanges': 'Unsaved Changes',
+  'preview.discardChanges': 'You have unsaved changes. Discard them?',
+  'preview.keepEditing': 'Keep Editing',
+  'preview.discard': 'Discard',
 
   // ── Doc preview ─────────────────────────────────────────────
   'docPreview.htmlPreview': 'HTML Preview',

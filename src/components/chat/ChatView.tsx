@@ -18,8 +18,9 @@ import { useStreamSubscription } from '@/hooks/useStreamSubscription';
 import { useAutoSendMessage } from '@/hooks/useAutoSendMessage';
 import { useChatSideEffects } from '@/hooks/useChatSideEffects';
 import { useDraft } from '@/hooks/useDraft';
+import { useChatQuestions } from '@/hooks/useChatQuestions';
+import { useChatSendMessage } from '@/hooks/useChatSendMessage';
 import {
-  startStream,
   stopStream,
   getSnapshot,
   respondToPermission,
@@ -130,24 +131,21 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     () => getSnapshot(sessionId)
   );
 
-  // Pending user questions from AskUserQuestion tool
-  const [pendingQuestions, setPendingQuestions] = useState<Array<{
-    questionId: string;
-    question: string;
-    options?: string[];
-  }>>([]);
-  const [answeredQuestionCount, setAnsweredQuestionCount] = useState(0);
-  // Derive rendering state from snapshot
+  const {
+    pendingQuestions,
+    answeredQuestionCount,
+    handleAnswerQuestion,
+    handleDismissQuestion,
+    handleGoBack,
+  } = useChatQuestions(sessionId);
+
   const isStreaming = streamSnapshot?.phase === 'active';
   const streamingBlocks = streamSnapshot?.streamingBlocks ?? [];
   const statusText = streamSnapshot?.statusText;
   const pendingPermission = streamSnapshot?.pendingPermission ?? null;
   const permissionResolved = streamSnapshot?.permissionResolved ?? null;
 
-  // Pending image generation notices
   const pendingImageNoticesRef = useRef<string[]>([]);
-  const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => Promise<void>>(undefined);
-  const initMetaRef = useRef<{ tools?: unknown; slash_commands?: unknown; skills?: unknown } | null>(null);
 
   const handleSelectFolder = useCallback(async () => {
     if (isElectron) {
@@ -226,6 +224,18 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   // ── Extracted hooks ──
 
+  const { sendMessage, sendMessageRef, initMetaRef } = useChatSendMessage({
+    sessionId,
+    mode,
+    currentModel,
+    currentProviderId,
+    selectedEffort,
+    handleModeChange,
+    isStreaming,
+    pendingImageNoticesRef,
+    setMessages,
+  });
+
   useStreamSubscription({
     sessionId,
     setStreamSnapshot,
@@ -246,87 +256,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     pendingImageNoticesRef,
   });
 
-  useEffect(() => {
-    // Restore pending questions from snapshot (for page remount after navigation)
-    const existing = getSnapshot(sessionId);
-    if (existing?.pendingQuestions && existing.pendingQuestions.length > 0) {
-      setPendingQuestions(existing.pendingQuestions);
-    }
-
-    const handleUserQuestion = (event: CustomEvent) => {
-      const { questionId, question, options } = event.detail;
-      setPendingQuestions((prev) => [...prev, { questionId, question, options }]);
-    };
-
-    window.addEventListener('user-question', handleUserQuestion as EventListener);
-    return () => {
-      window.removeEventListener('user-question', handleUserQuestion as EventListener);
-    };
-  }, [sessionId]);
-
-  // Handle user answer to a question
-  const handleAnswerQuestion = useCallback(async (questionId: string, answer: string) => {
-    setPendingQuestions((prev) => prev.filter((q) => q.questionId !== questionId));
-    setAnsweredQuestionCount((c) => c + 1);
-
-    const snap = getSnapshot(sessionId);
-    if (snap?.pendingQuestions) {
-      const updated = snap.pendingQuestions.filter((q) => q.questionId !== questionId);
-      (snap as Partial<SessionStreamSnapshot>).pendingQuestions = updated;
-    }
-    
-    try {
-      await fetch('/api/chat/question', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ questionId, answer }),
-      });
-    } catch (error) {
-      console.error('[ChatView] Failed to answer question:', error);
-    }
-  }, [sessionId]);
-
-  // Handle user dismissing a question
-  const handleDismissQuestion = useCallback(async (questionId: string) => {
-    setPendingQuestions((prev) => prev.filter((q) => q.questionId !== questionId));
-
-    const snap = getSnapshot(sessionId);
-    if (snap?.pendingQuestions) {
-      (snap as Partial<SessionStreamSnapshot>).pendingQuestions = snap.pendingQuestions.filter((q) => q.questionId !== questionId);
-    }
-
-    try {
-      await fetch('/api/chat/question', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ questionId, dismiss: true }),
-      });
-    } catch (error) {
-      console.error('[ChatView] Failed to dismiss question:', error);
-    }
-  }, [sessionId]);
-
-  // Handle user going back to previous question
-  const handleGoBack = useCallback(async (questionId: string) => {
-    setPendingQuestions((prev) => prev.filter((q) => q.questionId !== questionId));
-    setAnsweredQuestionCount((c) => Math.max(0, c - 1));
-
-    const snap = getSnapshot(sessionId);
-    if (snap?.pendingQuestions) {
-      (snap as Partial<SessionStreamSnapshot>).pendingQuestions = snap.pendingQuestions.filter((q) => q.questionId !== questionId);
-    }
-
-    try {
-      await fetch('/api/chat/question', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ questionId, answer: '__BACK__' }),
-      });
-    } catch (error) {
-      console.error('[ChatView] Failed to go back:', error);
-    }
-  }, [sessionId]);
-
   const initializedRef = useRef(false);
   useEffect(() => {
     if (initialMessages.length > 0 && !initializedRef.current) {
@@ -334,12 +263,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       setMessages(initialMessages);
     }
   }, [initialMessages]);
-
-  useChatSideEffects({
-    sessionId,
-    sendMessageRef,
-    pendingImageNoticesRef,
-  });
 
   useEffect(() => { setHasMore(initialHasMore); }, [initialHasMore]);
 
@@ -434,7 +357,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     });
     window.dispatchEvent(new CustomEvent('session-updated'));
     sendMessageRef.current?.(rawContent, files);
-  }, [isStreaming, messages, sessionId]);
+  }, [isStreaming, messages, sessionId, sendMessageRef]);
 
   const handlePermissionResponse = useCallback(
     async (decision: 'allow' | 'allow_session' | 'deny', updatedInput?: Record<string, unknown>, denyMessage?: string) => {
@@ -443,75 +366,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     },
     [sessionId, setPendingApprovalSessionId]
   );
-
-  const sendMessage = useCallback(
-    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => {
-      if (isStreaming) return;
-
-      const displayUserContent = displayOverride || content;
-      let displayContent = displayUserContent;
-      if (files && files.length > 0) {
-        const fileMeta = files.map(f => ({
-          id: f.id,
-          name: f.name,
-          type: f.type,
-          size: f.size,
-          ...(f.type.startsWith('image/') ? { data: f.data } : {}),
-        }));
-        displayContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayUserContent}`;
-      }
-
-      const userMessage: Message = {
-        id: 'temp-' + Date.now(),
-        session_id: sessionId,
-        role: 'user',
-        content: displayContent,
-        created_at: new Date().toISOString(),
-      };
-      setMessages((prev) => [...prev, userMessage]);
-
-      const notices = pendingImageNoticesRef.current.length > 0
-        ? [...pendingImageNoticesRef.current]
-        : undefined;
-      if (notices) pendingImageNoticesRef.current = [];
-
-      startStream({
-        sessionId,
-        content,
-        mode,
-        model: currentModel,
-        providerId: currentProviderId,
-        files,
-        userPromptAppend,
-        pendingImageNotices: notices,
-        effort: selectedEffort,
-        displayOverride,
-        onModeChanged: (sdkMode) => {
-          const uiMode = sdkMode === 'plan' ? 'plan' : 'code';
-          handleModeChange(uiMode);
-        },
-        sendMessageFn: (retryContent: string, retryFiles?: FileAttachment[]) => {
-          sendMessageRef.current?.(retryContent, retryFiles);
-        },
-        onInitMeta: (meta) => {
-          initMetaRef.current = meta;
-          console.log('[ChatView] SDK init meta received:', meta);
-        },
-        onSkillsUpdated: (data) => {
-          if (initMetaRef.current && data.skills) {
-            initMetaRef.current = {
-              ...initMetaRef.current,
-              skills: data.skills,
-            };
-            console.log('[ChatView] SDK skills updated:', data);
-          }
-        },
-      });
-    },
-    [sessionId, isStreaming, mode, currentModel, currentProviderId, selectedEffort, handleModeChange]
-  );
-
-  sendMessageRef.current = sendMessage;
 
   useEffect(() => {
     return () => {

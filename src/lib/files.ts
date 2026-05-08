@@ -265,7 +265,7 @@ export async function readFilePreview(filePath: string, maxLines: number = 200):
   // Read the file content, limiting to maxLines
   const content = await fs.readFile(resolvedPath, 'utf-8');
   const lines = content.split('\n');
-  const truncated = lines.slice(0, maxLines).join('\n');
+  const truncated = maxLines > 0 ? lines.slice(0, maxLines).join('\n') : content;
 
   const ext = path.extname(resolvedPath).replace(/^\./, '');
   const language = getFileLanguage(ext);
@@ -277,4 +277,21 @@ export async function readFilePreview(filePath: string, maxLines: number = 200):
     language,
     line_count: lines.length,
   };
+}
+
+export async function writeFileContent(filePath: string, content: string): Promise<void> {
+  const resolvedPath = path.resolve(filePath);
+
+  try {
+    await fs.access(resolvedPath);
+  } catch {
+    throw new Error(`File not found: ${filePath}`);
+  }
+
+  const stat = await fs.stat(resolvedPath);
+  if (!stat.isFile()) {
+    throw new Error(`Not a file: ${filePath}`);
+  }
+
+  await fs.writeFile(resolvedPath, content, 'utf-8');
 }

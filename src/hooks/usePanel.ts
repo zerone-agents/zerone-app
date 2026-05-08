@@ -4,8 +4,6 @@ import { createContext, useContext } from "react";
 
 export type PanelContent = "files" | "tasks";
 
-export type PreviewViewMode = "source" | "rendered";
-
 export interface PanelContextValue {
   // --- Chat list panel state ---
   chatListOpen: boolean;
@@ -40,8 +38,6 @@ export interface PanelContextValue {
   pendingApprovalSessionIds: Set<string>;
   previewFile: string | null;
   setPreviewFile: (path: string | null) => void;
-  previewViewMode: PreviewViewMode;
-  setPreviewViewMode: (mode: PreviewViewMode) => void;
   isUserBound: boolean;
   setIsUserBound: (bound: boolean) => void;
   maxPreviewWidth: number;

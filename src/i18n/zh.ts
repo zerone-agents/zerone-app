@@ -231,6 +231,13 @@ const zh: Record<TranslationKey, string> = {
   'preview.insufficientSpace': '页面空间不足，无法预览文件，你是否要打开文件所在目录',
   'preview.insufficientSpaceTitle': '无法打开预览',
   'preview.openFolderBtn': '打开目录',
+  'preview.edit': '编辑',
+  'preview.save': '保存',
+  'preview.cancel': '取消',
+  'preview.unsavedChanges': '未保存的更改',
+  'preview.discardChanges': '你有未保存的更改，要放弃吗？',
+  'preview.keepEditing': '继续编辑',
+  'preview.discard': '放弃',
 
   // ── Doc preview ─────────────────────────────────────────────
   'docPreview.htmlPreview': 'HTML 预览',
