@@ -5,6 +5,8 @@ import { Button } from '@/components/ui/button';
 import { ArrowSquareOut, FolderOpen } from '@/components/ui/icon';
 import { Streamdown } from 'streamdown';
 import { useTranslation } from '@/hooks/useTranslation';
+import { extractFrontmatter, FrontmatterTable } from '@/lib/frontmatter-render';
+import { safeRehypePlugins, SafeLink, NoDownloadImg } from '@/lib/streamdown-helpers';
 import { safeCode } from '@/lib/streamdown-code';
 import { cjk } from '@streamdown/cjk';
 import { createMathPlugin } from '@streamdown/math';
@@ -51,26 +53,26 @@ export function RenderedView({
   }
 
   // Markdown / MDX
+  const frontmatter = extractFrontmatter(content);
+
   return (
-    <div className="px-4 py-2 overflow-x-hidden break-words">
+    <div className="px-4 py-2 overflow-x-hidden break-words text-sm">
+      {frontmatter && <FrontmatterTable pairs={frontmatter.pairs} />}
       <Streamdown
-        className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-6 [&_ol]:pl-6"
+        className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3"
         plugins={streamdownPlugins}
+        rehypePlugins={[...safeRehypePlugins]}
         components={{
-          a: ({ href, children, ...props }) => (
-            <a
-              href={href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-medium text-primary underline"
-              {...props}
-            >
+          p: ({ children, ...props }) => (
+            <div className="mb-4" {...props}>
               {children}
-            </a>
+            </div>
           ),
+          a: SafeLink,
+          img: NoDownloadImg,
         }}
       >
-        {content}
+        {frontmatter ? frontmatter.body : content}
       </Streamdown>
     </div>
   );

@@ -254,18 +254,6 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
           </Button>
         </div>
 
-        {/* Breadcrumb + language */}
-        <div className="flex shrink-0 items-center gap-2 px-3 pb-2">
-          <p className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground/60">
-            {breadcrumb}
-          </p>
-          {preview && (
-            <span className="shrink-0 text-[10px] text-muted-foreground/50">
-              {preview.language}
-            </span>
-          )}
-        </div>
-
         {/* Unsaved changes dialog */}
         {showUnsavedDialog && (
           <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/30">

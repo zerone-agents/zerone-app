@@ -10,6 +10,8 @@ import {
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
+import { extractFrontmatter, FrontmatterTable } from "@/lib/frontmatter-render";
+import { safeRehypePlugins } from "@/lib/streamdown-helpers";
 import { safeCode } from "@/lib/streamdown-code";
 import { createMathPlugin } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
@@ -186,19 +188,24 @@ export type ReasoningContentProps = {
 const streamdownPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
 
 export const ReasoningContent = memo(
-  ({ className, children }: ReasoningContentProps) => (
-    <CollapsibleContent
-      className={cn(
-        "mt-4 text-sm",
-        "data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-muted-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in",
-        className
-      )}
-    >
-      <Streamdown plugins={streamdownPlugins}>
-        {children}
-      </Streamdown>
-    </CollapsibleContent>
-  )
+  ({ className, children }: ReasoningContentProps) => {
+    const frontmatter = typeof children === 'string' ? extractFrontmatter(children) : null;
+
+    return (
+      <CollapsibleContent
+        className={cn(
+          "mt-4 text-sm",
+          "data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-muted-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in",
+          className
+        )}
+      >
+        {frontmatter && <FrontmatterTable pairs={frontmatter.pairs} />}
+        <Streamdown plugins={streamdownPlugins} rehypePlugins={[...safeRehypePlugins]} className="[&_ul]:pl-3 [&_ol]:pl-3">
+          {frontmatter ? frontmatter.body : children}
+        </Streamdown>
+      </CollapsibleContent>
+    );
+  }
 );
 
 Reasoning.displayName = "Reasoning";
