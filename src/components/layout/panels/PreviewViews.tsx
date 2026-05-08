@@ -118,6 +118,7 @@ export function PdfView({ preview }: { preview: FilePreviewType }) {
 
 /** DOCX view using iframe with converted HTML */
 export function DocxView({ preview }: { preview: FilePreviewType }) {
+  const { t } = useTranslation();
   if (preview.type !== 'docx' || !preview.content) {
     return null;
   }
@@ -127,7 +128,7 @@ export function DocxView({ preview }: { preview: FilePreviewType }) {
         srcDoc={preview.content}
         sandbox=""
         className="h-full w-full border-0"
-        title="docx-preview"
+        title={t('docPreview.docxPreview')}
       />
     </div>
   );
