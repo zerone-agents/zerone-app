@@ -56,6 +56,19 @@ export function RenderedView({
       <Streamdown
         className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-6 [&_ol]:pl-6"
         plugins={streamdownPlugins}
+        components={{
+          a: ({ href, children, ...props }) => (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-primary underline"
+              {...props}
+            >
+              {children}
+            </a>
+          ),
+        }}
       >
         {content}
       </Streamdown>
