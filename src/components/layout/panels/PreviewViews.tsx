@@ -123,7 +123,7 @@ export function DocxView({ preview }: { preview: FilePreviewType }) {
     return null;
   }
   return (
-    <div className="h-full w-full">
+    <div className="h-full w-full p-3">
       <iframe
         srcDoc={preview.content}
         sandbox=""
