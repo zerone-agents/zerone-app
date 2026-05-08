@@ -89,7 +89,7 @@ export function SourceView({ preview, isDark }: { preview: FilePreviewType; isDa
         showLineNumbers
         customStyle={{
           margin: 0,
-          padding: '8px',
+          padding: 0,
           borderRadius: 0,
           fontSize: '11px',
           lineHeight: '1.5',
@@ -131,7 +131,7 @@ export function RenderedView({
 
   // Markdown / MDX
   return (
-    <div className="px-6 py-4 overflow-x-hidden break-words">
+    <div className="px-4 py-2 overflow-x-hidden break-words">
       <Streamdown
         className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-6 [&_ol]:pl-6"
         plugins={streamdownPlugins}
