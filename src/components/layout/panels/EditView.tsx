@@ -31,9 +31,10 @@ interface EditViewProps {
   language?: string;
   isDark: boolean;
   onChange: (value: string) => void;
+  readOnly?: boolean;
 }
 
-export function EditView({ content, language, isDark, onChange }: EditViewProps) {
+export function EditView({ content, language, isDark, onChange, readOnly }: EditViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -59,6 +60,10 @@ export function EditView({ content, language, isDark, onChange }: EditViewProps)
       }),
     ];
 
+    if (readOnly) {
+      ext.push(EditorView.editable.of(false));
+    }
+
     if (isDark) {
       ext.push(oneDark);
     }
@@ -69,7 +74,7 @@ export function EditView({ content, language, isDark, onChange }: EditViewProps)
     }
 
     return ext;
-  }, [isDark, language]);
+  }, [isDark, language, readOnly]);
 
   useEffect(() => {
     if (!containerRef.current) return;

@@ -320,6 +320,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                     language={preview.language}
                     isDark={isDark}
                     onChange={() => {}}
+                    readOnly={true}
                   />
                 )
               ) : null
