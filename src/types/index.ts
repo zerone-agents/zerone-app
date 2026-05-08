@@ -94,7 +94,7 @@ export interface FileTreeNode {
 
 export interface FilePreview {
   path: string;
-  type: 'text' | 'image' | 'pdf' | 'unsupported';
+  type: 'text' | 'image' | 'pdf' | 'unsupported' | 'docx';
   // Text content
   content?: string;
   language?: string;

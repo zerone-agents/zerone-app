@@ -65,12 +65,13 @@ const LANGUAGE_MAP: Record<string, string> = {
 
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'ico']);
 const PDF_EXTENSIONS = new Set(['pdf']);
+const DOCX_EXTENSIONS = new Set(['docx']);
 
 const NON_PREVIEWABLE_EXTENSIONS = new Set([
   'mp4', 'mov', 'avi', 'mkv', 'webm', 'flv', 'wmv',
   'mp3', 'wav', 'ogg', 'flac', 'aac', 'wma',
   'zip', 'tar', 'gz', 'rar', '7z', 'bz2',
-  'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'key',
+  'doc', 'xls', 'xlsx', 'ppt', 'pptx', 'key',
   'exe', 'dll', 'so', 'dylib', 'bin', 'dmg', 'iso',
   'woff', 'woff2', 'ttf', 'otf', 'eot',
 ]);
@@ -187,6 +188,30 @@ export function isImageFile(filePath: string): boolean {
 export function isPdfFile(filePath: string): boolean {
   const ext = path.extname(filePath).replace(/^\./, '').toLowerCase();
   return PDF_EXTENSIONS.has(ext);
+}
+
+export function isDocxFile(filePath: string): boolean {
+  const ext = path.extname(filePath).replace(/^\./, '').toLowerCase();
+  return DOCX_EXTENSIONS.has(ext);
+}
+
+export async function readDocxFile(filePath: string): Promise<{ content: string }> {
+  const resolvedPath = path.resolve(filePath);
+
+  try {
+    await fs.access(resolvedPath);
+  } catch {
+    throw new Error(`File not found: ${filePath}`);
+  }
+
+  const stat = await fs.stat(resolvedPath);
+  if (!stat.isFile()) {
+    throw new Error(`Not a file: ${filePath}`);
+  }
+
+  await fs.readFile(resolvedPath);
+
+  return { content: '<p>TODO: mammoth conversion</p>' };
 }
 
 export function isUnsupportedFile(filePath: string): boolean {
