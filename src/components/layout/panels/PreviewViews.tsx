@@ -56,7 +56,7 @@ export function RenderedView({
   const frontmatter = extractFrontmatter(content);
 
   return (
-    <div className="px-4 py-2 overflow-x-hidden break-words text-sm">
+    <div className="px-4 py-2 overflow-x-hidden break-words text-sm max-w-full [&_img]:max-w-full [&_img]:h-auto [&_table]:max-w-full [&_table]:overflow-x-auto [&_pre]:max-w-full [&_video]:max-w-full [&_video]:h-auto">
       {frontmatter && <FrontmatterTable pairs={frontmatter.pairs} />}
       <Streamdown
         className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3"
