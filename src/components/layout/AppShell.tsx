@@ -40,7 +40,15 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
     localStorage.setItem("yione:chatlist-open", String(open));
   }, []);
 
-  const [fileTreeOpen, setFileTreeOpen] = useState(false);
+  const [fileTreeOpen, setFileTreeOpenRaw] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const saved = localStorage.getItem('yione:file-tree-open');
+    return saved !== null ? saved === 'true' : false;
+  });
+  const setFileTreeOpen = useCallback((open: boolean) => {
+    setFileTreeOpenRaw(open);
+    localStorage.setItem('yione:file-tree-open', String(open));
+  }, []);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [maxPreviewWidth, setMaxPreviewWidth] = useState(800);
@@ -142,13 +150,18 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
     return () => window.removeEventListener('beforeunload', handler);
   }, [activeStreamingSessions]);
 
-  const [previewFile, setPreviewFileRaw] = useState<string | null>(null);
+  const [previewFile, setPreviewFileRaw] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return localStorage.getItem('yione:preview-file');
+  });
 
   const setPreviewFile = useCallback((path: string | null) => {
     setPreviewFileRaw(path);
     if (path) {
+      localStorage.setItem('yione:preview-file', path);
       setPreviewOpen(true);
     } else {
+      localStorage.removeItem('yione:preview-file');
       setPreviewOpen(false);
     }
   }, []);
@@ -256,7 +269,7 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
       maxPreviewWidth,
       setMaxPreviewWidth,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, previewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, isUserBound, maxPreviewWidth]
+    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, isUserBound, maxPreviewWidth]
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
