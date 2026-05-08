@@ -59,6 +59,14 @@ const eslintConfig = defineConfig([
     },
   },
 
+  // ── Disable no-img-element for markdown/streaming rendering ──
+  {
+    files: ["src/lib/streamdown-helpers.tsx"],
+    rules: {
+      "@next/next/no-img-element": "off",
+    },
+  },
+
   // ── Discourage Lucide imports project-wide ──
   {
     files: ["src/**/*.{ts,tsx}"],

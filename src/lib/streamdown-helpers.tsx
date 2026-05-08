@@ -46,12 +46,13 @@ interface ImgProps
   node?: import("hast").Element | undefined;
 }
 
-function NoDownloadImg({ className, ...props }: ImgProps) {
+function NoDownloadImg({ ...props }: ImgProps) {
   return (
     <span className="inline-block">
       <img
         className="max-w-full rounded-[4px]"
         data-streamdown="image"
+        alt=""
         {...props}
       />
     </span>

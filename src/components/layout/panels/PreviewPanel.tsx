@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { X, Copy, Check, SpinnerGap, ArrowSquareOut, PencilSimple, FloppyDisk, XCircle } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
@@ -184,14 +184,6 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   };
 
   const fileName = filePath.split("/").pop() || filePath;
-
-  const breadcrumb = useMemo(() => {
-    const segments = filePath.split("/").filter(Boolean);
-    const display = segments.slice(-3);
-    const prefix = display.length < segments.length ? ".../" : "";
-    return prefix + display.join("/");
-  }, [filePath]);
-
 
 
   return (
