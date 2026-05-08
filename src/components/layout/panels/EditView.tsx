@@ -90,7 +90,20 @@ export function EditView({ content, language, isDark, onChange }: EditViewProps)
       view.destroy();
       viewRef.current = null;
     };
-  }, [content, getExtensions]);
+  // Only create editor once on mount. Props changes are handled below.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const currentDoc = view.state.doc.toString();
+    if (currentDoc !== content) {
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: content },
+      });
+    }
+  }, [content]);
 
   return <div ref={containerRef} className="h-full w-full overflow-auto" />;
 }
