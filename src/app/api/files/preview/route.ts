@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
 import os from 'os';
-import { readFilePreview, isPathSafe, isRootPath, isImageFile, readImageFile, isPdfFile, readPdfFile, isUnsupportedFile, getUnsupportedPreview } from '@/lib/files';
+import { readFilePreview, isPathSafe, isRootPath, isImageFile, readImageFile, isPdfFile, readPdfFile, isDocxFile, readDocxFile, isUnsupportedFile, getUnsupportedPreview } from '@/lib/files';
 import type { FilePreviewResponse, ErrorResponse } from '@/types';
 
 export async function GET(request: NextRequest) {
@@ -71,6 +71,18 @@ export async function GET(request: NextRequest) {
           type: 'pdf',
           mimeType,
           data,
+        },
+      });
+    }
+
+    // Handle DOCX files
+    if (isDocxFile(resolvedPath)) {
+      const { content } = await readDocxFile(resolvedPath);
+      return NextResponse.json<FilePreviewResponse>({
+        preview: {
+          path: resolvedPath,
+          type: 'docx',
+          content,
         },
       });
     }

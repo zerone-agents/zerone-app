@@ -116,6 +116,23 @@ export function PdfView({ preview }: { preview: FilePreviewType }) {
   );
 }
 
+/** DOCX view using iframe with converted HTML */
+export function DocxView({ preview }: { preview: FilePreviewType }) {
+  if (preview.type !== 'docx' || !preview.content) {
+    return null;
+  }
+  return (
+    <div className="h-full w-full">
+      <iframe
+        srcDoc={preview.content}
+        sandbox=""
+        className="h-full w-full border-0"
+        title="docx-preview"
+      />
+    </div>
+  );
+}
+
 /** Unsupported file type view */
 export function UnsupportedView({ preview }: { preview: FilePreviewType }) {
   const { t } = useTranslation();

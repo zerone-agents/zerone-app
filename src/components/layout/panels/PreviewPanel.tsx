@@ -14,6 +14,7 @@ import {
   RenderedView,
   ImageView,
   PdfView,
+  DocxView,
   UnsupportedView,
   isRenderable,
 } from "./PreviewViews";
@@ -298,6 +299,8 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                 <ImageView preview={preview} />
               ) : preview.type === 'pdf' ? (
                 <PdfView preview={preview} />
+              ) : preview.type === 'docx' ? (
+                <DocxView preview={preview} />
               ) :               preview.type === 'text' ? (
                 isRenderable(filePath) ? (
                   <RenderedView content={preview.content!} filePath={filePath} />
