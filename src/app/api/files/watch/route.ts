@@ -41,13 +41,14 @@ export async function GET(request: NextRequest) {
   const stream = new ReadableStream({
     start(controller) {
       let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+      let lastMtime: number | null = null;
 
-      const sendEvent = (eventType: string) => {
+      const sendEvent = () => {
         if (debounceTimer) {
           clearTimeout(debounceTimer);
         }
         debounceTimer = setTimeout(() => {
-          const data = `event: filechange\ndata: ${JSON.stringify({ type: eventType })}\n\n`;
+          const data = `event: filechange\ndata: ${JSON.stringify({ type: 'change' })}\n\n`;
           try {
             controller.enqueue(encoder.encode(data));
           } catch {
@@ -56,8 +57,25 @@ export async function GET(request: NextRequest) {
         }, 200);
       };
 
-      const watcher = fs.watch(resolvedPath, (eventType) => {
-        sendEvent(eventType);
+      const checkFileChange = () => {
+        fs.promises.stat(resolvedPath).then((stat) => {
+          if (lastMtime === null) {
+            lastMtime = stat.mtimeMs;
+            return;
+          }
+          if (stat.mtimeMs > lastMtime) {
+            lastMtime = stat.mtimeMs;
+            sendEvent();
+          }
+        }).catch(() => {
+          // File may be temporarily absent during atomic write
+        });
+      };
+
+      const dirPath = path.dirname(resolvedPath);
+
+      const watcher = fs.watch(dirPath, () => {
+        checkFileChange();
       });
 
       watcher.on('error', () => {
@@ -70,6 +88,8 @@ export async function GET(request: NextRequest) {
           // Already closed
         }
       });
+
+      checkFileChange();
 
       request.signal.addEventListener('abort', () => {
         if (debounceTimer) {
