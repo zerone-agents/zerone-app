@@ -23,7 +23,7 @@ export function CopyButton({ text }: { text: string }) {
       variant="ghost"
       size="sm"
       onClick={handleCopy}
-      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto"
+      className="inline-flex items-center gap-1 p-0 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto"
       title="Copy"
     >
       {copied ? (
@@ -132,7 +132,7 @@ export function RollbackButton({
       variant="ghost"
       onClick={handleDryRun}
       disabled={state === 'loading'}
-      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto"
+      className="inline-flex items-center gap-1 p-0 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto"
       title={t('messageList.rollbackToHere' as TranslationKey)}
     >
       {state === 'loading' ? (
