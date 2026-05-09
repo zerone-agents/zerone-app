@@ -786,6 +786,8 @@ export interface SessionStreamSnapshot {
   finalMessageContent: string | null;
   /** Pending AskUserQuestion questions awaiting user response */
   pendingQuestions: Array<{ questionId: string; question: string; options?: string[] }>;
+  completedRowid?: number;
+  completedMessageId?: string;
 }
 
 export interface StreamEvent {
