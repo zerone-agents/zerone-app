@@ -106,7 +106,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
 
         </MessageContent>
 
-      <div className={`flex items-center gap-2 ${isUser ? 'justify-end' : ''}`}>
+      <div className={`flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isUser ? 'justify-end' : ''}`}>
         {isUser && canRollback && sessionId && onRollback && message._rowid && (
           <RollbackButton
             sessionId={sessionId}
