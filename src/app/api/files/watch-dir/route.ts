@@ -14,9 +14,20 @@ export async function GET(request: NextRequest) {
 
   const resolvedPath = path.resolve(dirPath);
   const homeDir = os.homedir();
+  const baseDir = searchParams.get('baseDir');
 
-  if (!isPathSafe(homeDir, resolvedPath)) {
-    return new Response('Directory is outside the allowed scope', { status: 403 });
+  if (baseDir) {
+    const resolvedBase = path.resolve(baseDir);
+    if (isRootPath(resolvedBase)) {
+      return new Response('Cannot use filesystem root as base directory', { status: 403 });
+    }
+    if (!isPathSafe(resolvedBase, resolvedPath)) {
+      return new Response('Directory is outside the project scope', { status: 403 });
+    }
+  } else {
+    if (!isPathSafe(homeDir, resolvedPath)) {
+      return new Response('Directory is outside the allowed scope', { status: 403 });
+    }
   }
 
   if (isRootPath(resolvedPath)) {
@@ -38,7 +49,8 @@ export async function GET(request: NextRequest) {
     start(controller) {
       let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
-      const sendEvent = () => {
+      const sendEvent = (reason: string) => {
+        console.log(`[watch-dir] sendEvent triggered: ${reason}, dir=${resolvedPath}`);
         if (debounceTimer) {
           clearTimeout(debounceTimer);
         }
@@ -46,6 +58,7 @@ export async function GET(request: NextRequest) {
           const data = `event: dirchange\ndata: ${JSON.stringify({ type: 'change' })}\n\n`;
           try {
             controller.enqueue(encoder.encode(data));
+            console.log(`[watch-dir] SSE event sent for ${resolvedPath}`);
           } catch {
             // Stream already closed
           }
@@ -54,8 +67,10 @@ export async function GET(request: NextRequest) {
 
       // Use recursive watch on macOS/Windows; fallback to non-recursive on Linux
       const isDarwin = process.platform === 'darwin';
-      const watcher = fs.watch(resolvedPath, { recursive: isDarwin }, () => {
-        sendEvent();
+      console.log(`[watch-dir] starting fs.watch on ${resolvedPath}, recursive=${isDarwin}`);
+      const watcher = fs.watch(resolvedPath, { recursive: isDarwin }, (eventType, filename) => {
+        console.log(`[watch-dir] fs.watch event: type=${eventType}, file=${filename}, dir=${resolvedPath}`);
+        sendEvent(`fs.watch ${eventType} on ${filename}`);
       });
 
       watcher.on('error', () => {

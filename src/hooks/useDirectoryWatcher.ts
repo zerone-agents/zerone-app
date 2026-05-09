@@ -26,7 +26,7 @@ export function useDirectoryWatcher({ directory, onChange, enabled = true }: Use
       return;
     }
 
-    const es = new EventSource(`/api/files/watch-dir?path=${encodeURIComponent(directory)}`);
+    const es = new EventSource(`/api/files/watch-dir?path=${encodeURIComponent(directory)}&baseDir=${encodeURIComponent(directory)}`);
     eventSourceRef.current = es;
 
     es.addEventListener('dirchange', () => {
