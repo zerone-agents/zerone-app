@@ -131,11 +131,8 @@ export function MessageList({
                   isStreaming={false}
                   completedAt={message.created_at}
                   messageId={message.id}
-                  rowid={message._rowid}
-                  canRollback={!!message._rowid}
                   canRegenerate={!!message._rowid}
                   sessionId={sessionId}
-                  onRollback={(rowid) => onRollback(rowid)}
                   onRegenerate={onRegenerate}
                 />
               </div>
@@ -162,11 +159,8 @@ export function MessageList({
             onForceStop={onForceStop}
             completedAt={streamSnapshot?.completedAt ? new Date(streamSnapshot.completedAt).toISOString() : undefined}
             messageId={streamSnapshot?.completedMessageId}
-            rowid={streamSnapshot?.completedRowid}
-            canRollback={!!streamSnapshot?.completedRowid}
             canRegenerate={!!streamSnapshot?.completedRowid}
             sessionId={sessionId}
-            onRollback={(rowid) => onRollback(rowid)}
             onRegenerate={onRegenerate}
           />
         )}

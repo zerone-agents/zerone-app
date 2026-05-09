@@ -11,7 +11,7 @@ import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-e
 import { Button } from '@/components/ui/button';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { ToolCallBlock } from './ToolCallBlock';
-import { CopyButton, RollbackButton, RegenerateButton } from './message-actions';
+import { CopyButton, RegenerateButton } from './message-actions';
 import { parseDBDate } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
 
@@ -22,11 +22,8 @@ interface StreamingMessageProps {
   onForceStop?: () => void;
   completedAt?: string;
   messageId?: string;
-  canRollback?: boolean;
   canRegenerate?: boolean;
-  onRollback?: (rowid: number) => void;
   onRegenerate?: () => void;
-  rowid?: number;
   sessionId?: string;
 }
 
@@ -82,11 +79,8 @@ export function StreamingMessage({
   onForceStop,
   completedAt,
   messageId,
-  canRollback,
   canRegenerate,
-  onRollback,
   onRegenerate,
-  rowid,
   sessionId,
 }: StreamingMessageProps) {
   const { t } = useTranslation();
@@ -189,13 +183,6 @@ export function StreamingMessage({
       {!isStreaming && (
         <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
           {timestamp && <span className="text-xs text-muted-foreground/50">{timestamp}</span>}
-          {canRollback && sessionId && rowid && onRollback && (
-            <RollbackButton
-              sessionId={sessionId}
-              rowid={rowid}
-              onRollback={onRollback}
-            />
-          )}
           {canRegenerate && onRegenerate && (
             <RegenerateButton onRegenerate={onRegenerate} />
           )}
