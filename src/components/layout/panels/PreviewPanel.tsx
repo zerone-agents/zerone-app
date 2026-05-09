@@ -332,6 +332,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               language={preview?.language}
               isDark={isDark}
               onChange={handleContentChange}
+              onSave={handleSaveWrapper}
             />
           ) : editLoading ? (
             <div className="flex items-center justify-center py-12">
