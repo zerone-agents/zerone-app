@@ -124,7 +124,7 @@ export const cronClient = {
     await fetch(`${BASE}/executions/${id}`, { method: 'DELETE' });
   },
 
-  update: async (id: string, updates: { name?: string; prompt?: string }): Promise<void> => {
+  update: async (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; recurring?: boolean; model?: string; providerId?: string }): Promise<void> => {
     await fetch(BASE, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },

@@ -902,6 +902,8 @@ export interface CronTask {
   recurring: boolean;
   permanent?: boolean;
   agentId?: string;
+  model?: string;
+  providerId?: string;
   enabled?: boolean;
 }
 

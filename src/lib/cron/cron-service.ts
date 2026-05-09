@@ -101,7 +101,7 @@ export class CronService {
     });
   }
 
-  async updateTask(id: string, updates: { name?: string; prompt?: string }): Promise<void> {
+  async updateTask(id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; recurring?: boolean; model?: string; providerId?: string }): Promise<void> {
     await this.storage.update(id, updates);
     sseEmitter.broadcast('cron:tasks-changed', { action: 'updated', id });
   }

@@ -14,10 +14,12 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useCronTasks } from '@/hooks/useCronTasks';
 import { useTranslation } from '@/hooks/useTranslation';
+import { cronClient } from '@/lib/cron-client';
 import { CronTaskList } from './CronTaskList';
 import { CronEmptyState } from './CronEmptyState';
 import { CronTaskHistory } from './CronTaskHistory';
 import { CronTaskCreateDialog } from './CronTaskCreateDialog';
+import { CronTaskEditDialog } from './CronTaskEditDialog';
 import type { CronTask, CreateCronTaskParams } from '@/types';
 
 type CronView = 'list' | 'history';
@@ -29,6 +31,8 @@ export function CronPageContent() {
   const [selectedTask, setSelectedTask] = useState<CronTask | null>(null);
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState<CronTask | null>(null);
 
   const handleDelete = async (id: string) => {
     await remove(id);
@@ -48,6 +52,19 @@ export function CronPageContent() {
       setSelectedTask(task);
       setView('history');
     }
+  };
+
+  const handleEdit = (taskId: string) => {
+    const task = tasks.find(t => t.id === taskId);
+    if (task) {
+      setEditingTask(task);
+      setEditDialogOpen(true);
+    }
+  };
+
+  const handleEditSubmit = async (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; recurring?: boolean }) => {
+    await cronClient.update(id, updates);
+    await load();
   };
 
   const handleHistoryBack = () => {
@@ -118,7 +135,7 @@ export function CronPageContent() {
         ) : tasks.length === 0 ? (
           <CronEmptyState onCreateClick={handleCreateClick} />
         ) : (
-          <CronTaskList tasks={tasks} onDelete={handleDelete} onViewHistory={handleViewHistory} onFireNow={handleFireNow} onToggle={toggle} />
+          <CronTaskList tasks={tasks} onDelete={handleDelete} onViewHistory={handleViewHistory} onEdit={handleEdit} onFireNow={handleFireNow} onToggle={toggle} />
         )}
       </div>
 
@@ -126,6 +143,13 @@ export function CronPageContent() {
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
         onSubmit={handleCreateSubmit}
+      />
+
+      <CronTaskEditDialog
+        open={editDialogOpen}
+        onOpenChange={setEditDialogOpen}
+        task={editingTask}
+        onSubmit={handleEditSubmit}
       />
 
       <AlertDialog open={alertMessage !== null} onOpenChange={(open) => { if (!open) setAlertMessage(null); }}>

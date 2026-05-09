@@ -23,6 +23,7 @@ interface CronTaskCardProps {
   task: CronTask;
   onDelete: (id: string) => void;
   onViewHistory: (id: string) => void;
+  onEdit: (id: string) => void;
   onFireNow: (id: string) => void;
   onToggle: (id: string, enabled: boolean) => void;
 }
@@ -46,7 +47,7 @@ function extractTitle(prompt: string): string {
   return firstLine.slice(0, 30) + '…';
 }
 
-export function CronTaskCard({ task, onDelete, onViewHistory, onFireNow, onToggle }: CronTaskCardProps) {
+export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow, onToggle }: CronTaskCardProps) {
   const { t } = useTranslation();
   const tr = t as TranslateFn;
   const enabled = task.enabled !== false;
@@ -64,7 +65,7 @@ export function CronTaskCard({ task, onDelete, onViewHistory, onFireNow, onToggl
   return (
     <div
       className="rounded-lg border border-border/50 p-4 space-y-3 transition-shadow hover:shadow-sm cursor-pointer"
-      onClick={() => onViewHistory(task.id)}
+      onClick={() => onEdit(task.id)}
     >
       {/* Header: Title + Status */}
       <div className="flex items-start justify-between gap-3">

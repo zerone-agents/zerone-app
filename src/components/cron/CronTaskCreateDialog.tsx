@@ -16,12 +16,22 @@ import { Label } from '@/components/ui/label';
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
+import { CaretDown } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useProviderModels } from '@/hooks/useProviderModels';
 import { CronSchedulePicker } from './CronSchedulePicker';
 import { agents } from '@/lib/agent-catalog';
 import type { CreateCronTaskParams } from '@/types';
@@ -52,8 +62,13 @@ export function CronTaskCreateDialog({
   const [prompt, setPrompt] = useState('');
   const [agentId, setAgentId] = useState<string>(agents[0]?.id ?? '');
   const [submitting, setSubmitting] = useState(false);
-
   const [errors, setErrors] = useState<{ prompt?: boolean; name?: boolean }>({});
+
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [selectedModel, setSelectedModel] = useState('');
+  const [selectedProviderId, setSelectedProviderId] = useState('');
+
+  const { providerGroups, globalDefaultModel, globalDefaultProvider } = useProviderModels();
 
   useEffect(() => {
     if (!open) return;
@@ -66,7 +81,26 @@ export function CronTaskCreateDialog({
     setAgentId(agents[0]?.id ?? '');
     setSubmitting(false);
     setErrors({});
-  }, [open]);
+    setAdvancedOpen(false);
+    const pid = globalDefaultProvider || providerGroups[0]?.provider_id || '';
+    setSelectedProviderId(pid);
+    const models = providerGroups.find(g => g.provider_id === pid)?.models ?? [];
+    setSelectedModel(globalDefaultModel || models[0]?.value || '');
+  }, [open, globalDefaultModel, globalDefaultProvider, providerGroups]);
+
+  const handleModelSelect = useCallback((value: string) => {
+    if (value === '__manage__') {
+      window.location.href = '/settings';
+      return;
+    }
+    for (const group of providerGroups) {
+      if (group.models.some(m => m.value === value)) {
+        setSelectedProviderId(group.provider_id);
+        setSelectedModel(value);
+        return;
+      }
+    }
+  }, [providerGroups]);
 
   const validate = useCallback(() => {
     const next: typeof errors = {};
@@ -94,6 +128,10 @@ export function CronTaskCreateDialog({
         recurring: !isOneTime,
         agentId: agentId || undefined,
       };
+      if (selectedProviderId && selectedModel) {
+        params.providerId = selectedProviderId;
+        params.model = selectedModel;
+      }
       await onSubmit(params);
       onOpenChange(false);
     } finally {
@@ -178,6 +216,57 @@ export function CronTaskCreateDialog({
               <p className="text-xs text-destructive">{t('cron.promptRequired')}</p>
             )}
           </div>
+
+          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+            <CollapsibleTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="w-full justify-between text-xs text-muted-foreground hover:text-foreground -mx-1"
+              >
+                {t('cron.advancedSettings')}
+                <CaretDown
+                  size={14}
+                  className={cn('transition-transform', advancedOpen && 'rotate-180')}
+                />
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent forceMount>
+              <div className={cn('space-y-2 pt-2', !advancedOpen && 'hidden')}>
+                <Label className="text-xs font-medium text-muted-foreground">
+                  {t('cron.selectModel')}
+                </Label>
+                <Select
+                  value={selectedModel}
+                  onValueChange={handleModelSelect}
+                >
+                  <SelectTrigger className="h-8 text-sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {providerGroups.map((group, gi) => (
+                      <span key={group.provider_id}>
+                        {gi > 0 && <SelectSeparator />}
+                        <SelectGroup>
+                          <SelectLabel>{group.provider_name}</SelectLabel>
+                          {group.models.map((m) => (
+                            <SelectItem key={m.value} value={m.value}>
+                              {m.label}
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      </span>
+                    ))}
+                    <SelectSeparator />
+                    <SelectItem value="__manage__">
+                      <span className="text-muted-foreground">{t('cron.manageProviders')}</span>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
 
           <DialogFooter>
             <Button type="button" variant="ghost" size="sm" onClick={() => onOpenChange(false)}>

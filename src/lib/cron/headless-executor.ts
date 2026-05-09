@@ -1,4 +1,5 @@
 import type { CronTask } from '@zerone-agent/open-agent-sdk';
+import { resolveProvider } from '@/lib/provider-resolver';
 import { updateCronExecution } from '@/lib/db';
 
 type SessionCreateResponse = {
@@ -29,7 +30,24 @@ async function httpPost<T>(path: string, data: unknown): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+async function resolveTaskModel(task: CronTask): Promise<{ model: string; providerId: string }> {
+  type TaskWithModel = CronTask & { model?: string; providerId?: string };
+  const tm = task as TaskWithModel;
+  if (tm.model && tm.providerId) {
+    return { model: tm.model, providerId: tm.providerId };
+  }
+  const resolved = resolveProvider({
+    providerId: tm.providerId || undefined,
+    model: tm.model || undefined,
+  });
+  return {
+    model: resolved.model || 'sonnet',
+    providerId: resolved.provider?.id || '',
+  };
+}
+
 async function postMessageStream(task: CronTask, sessionId: string): Promise<string> {
+  const { model } = await resolveTaskModel(task);
   const response = await fetch(`${getServerBaseUrl()}/api/chat`, {
     method: 'POST',
     headers: {
@@ -39,7 +57,7 @@ async function postMessageStream(task: CronTask, sessionId: string): Promise<str
       session_id: sessionId,
       content: task.prompt,
       mode: 'code',
-      model: 'sonnet',
+      model,
       autoTrigger: true,
     }),
   });
@@ -80,11 +98,13 @@ async function postMessageStream(task: CronTask, sessionId: string): Promise<str
 }
 
 async function createHiddenSession(task: CronTask): Promise<string> {
+  const { model, providerId } = await resolveTaskModel(task);
   const data = await httpPost<SessionCreateResponse>('/api/chat/sessions', {
     title: `[Cron] ${task.prompt.slice(0, 40)}`,
     mode: 'code',
     working_directory: '/',
-    model: 'sonnet',
+    model,
+    provider_id: providerId,
     hidden: true,
     permission_profile: 'full_access',
     agent_id: task.agentId || undefined,
