@@ -38,6 +38,16 @@ export function useChatSendMessage({
 
       const prevSnapshot = getSnapshot(sessionId);
       if (prevSnapshot && prevSnapshot.phase !== 'active') {
+        fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`)
+          .then(res => res.ok ? res.json() : null)
+          .then(data => {
+            if (data?.messages) {
+              setMessages(data.messages);
+            }
+            clearSnapshot(sessionId);
+          })
+          .catch(() => clearSnapshot(sessionId));
+      } else {
         clearSnapshot(sessionId);
       }
 
