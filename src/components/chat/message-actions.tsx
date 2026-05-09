@@ -16,15 +16,14 @@ export function CopyButton({ text }: { text: string }) {
       await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
-    }
+    } catch {}
   }, [text]);
 
   return (
     <Button
       variant="ghost"
       onClick={handleCopy}
-      className="inline-flex items-center gap-1 !p-2 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto"
+      className={ACTION_BUTTON_CLASS}
       title="Copy"
     >
       {copied ? (
