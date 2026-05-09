@@ -118,7 +118,7 @@ export const FileTree = ({
         role="tree"
         {...props}
       >
-        <div className="p-1">{children}</div>
+        <div className="p-1 min-w-max">{children}</div>
       </div>
     </FileTreeContext.Provider>
   );
@@ -343,7 +343,7 @@ export const FileTreeName = ({
   const content = (
     <span
       ref={ref}
-      className={cn("truncate", className)}
+      className={cn("whitespace-nowrap", className)}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       {...props}

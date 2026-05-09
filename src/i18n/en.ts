@@ -231,6 +231,10 @@ const en = {
   // ── Preview panel ──────────────────────────────────────────────
   'preview.unsupported': 'This file type cannot be previewed',
   'preview.openInDefault': 'Open in default app',
+  'preview.copyContent': 'Copy content',
+  'preview.copyPath': 'Copy file path',
+  'preview.copyRelativePath': 'Copy relative path',
+  'preview.openInFileManager': 'Reveal in file manager',
   'preview.openFolder': 'Open containing folder',
   'preview.insufficientSpace': 'Insufficient space to preview file. Would you like to open the containing folder?',
   'preview.insufficientSpaceTitle': 'Cannot Open Preview',

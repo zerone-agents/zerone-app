@@ -423,7 +423,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Search Bar */}
-      <div className="flex items-center px-4 py-2 shrink-0 border-b border-border/40">
+      <div className="flex items-center gap-1 px-2 py-1 shrink-0 border-b border-border/40">
         <div className="relative flex-1 min-w-0">
           <MagnifyingGlass size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           <Input
