@@ -6,6 +6,8 @@ import { Copy, Check, Rewind, SpinnerGap } from "@/components/ui/icon";
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 
+const ACTION_BUTTON_CLASS = "inline-flex items-center gap-1 !p-1 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto";
+
 export function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
 
@@ -131,7 +133,7 @@ export function RollbackButton({
       variant="ghost"
       onClick={handleDryRun}
       disabled={state === 'loading'}
-      className="inline-flex items-center gap-1 !p-2 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto"
+      className={ACTION_BUTTON_CLASS}
       title={t('messageList.rollbackToHere' as TranslationKey)}
     >
       {state === 'loading' ? (
