@@ -2,7 +2,7 @@
 
 import { useState, useCallback } from 'react';
 import { Button } from "@/components/ui/button";
-import { Copy, Check, Rewind, SpinnerGap, ArrowClockwise } from "@/components/ui/icon";
+import { Copy, Check, Rewind, SpinnerGap } from "@/components/ui/icon";
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 
@@ -140,21 +140,6 @@ export function RollbackButton({
       ) : (
         <Rewind size={12} />
       )}
-    </Button>
-  );
-}
-
-export function RegenerateButton({ onRegenerate, disabled }: { onRegenerate: () => void; disabled?: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <Button
-      variant="ghost"
-      onClick={onRegenerate}
-      disabled={disabled}
-      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto"
-      title={t('messageList.regenerate' as TranslationKey)}
-    >
-      <ArrowClockwise size={12} />
     </Button>
   );
 }

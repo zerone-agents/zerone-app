@@ -48,7 +48,6 @@ interface MessageListProps {
   onLoadMore?: () => void;
   sessionId?: string;
   onRollback: (keepUpToRowid: number) => void;
-  onRegenerate?: () => void;
   streamSnapshot?: SessionStreamSnapshot | null;
 }
 
@@ -63,7 +62,6 @@ export function MessageList({
   onLoadMore,
   sessionId,
   onRollback,
-  onRegenerate,
   streamSnapshot,
 }: MessageListProps) {
   const { t } = useTranslation();
@@ -131,9 +129,6 @@ export function MessageList({
                   isStreaming={false}
                   completedAt={message.created_at}
                   messageId={message.id}
-                  canRegenerate={!!message._rowid}
-                  sessionId={sessionId}
-                  onRegenerate={onRegenerate}
                 />
               </div>
             );
@@ -159,9 +154,6 @@ export function MessageList({
             onForceStop={onForceStop}
             completedAt={streamSnapshot?.completedAt ? new Date(streamSnapshot.completedAt).toISOString() : undefined}
             messageId={streamSnapshot?.completedMessageId}
-            canRegenerate={!!streamSnapshot?.completedRowid}
-            sessionId={sessionId}
-            onRegenerate={onRegenerate}
           />
         )}
       </ConversationContent>
