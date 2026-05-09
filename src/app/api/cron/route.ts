@@ -12,7 +12,7 @@ export async function GET() {
 // POST /api/cron — create a task
 export async function POST(request: Request) {
   const body = await request.json();
-  const { cron, prompt, recurring, permanent, agentId, name } = body;
+  const { cron, prompt, recurring, permanent, agentId, name, model, providerId } = body;
 
   if (typeof cron !== 'string' || typeof prompt !== 'string' || typeof recurring !== 'boolean') {
     return NextResponse.json({ error: 'cron, prompt, recurring required' }, { status: 400 });
@@ -38,6 +38,8 @@ export async function POST(request: Request) {
     recurring,
     permanent,
     agentId,
+    model,
+    providerId,
   });
 
   console.log('[cron] API POST /api/cron — created task', id, cron, recurring ? 'recurring' : 'one-shot', agentId ? `for agent: ${agentId}` : '');
@@ -46,7 +48,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const body = await request.json();
-  const { id, name, prompt, enabled } = body;
+  const { id, name, prompt, enabled, cron, agentId, recurring, model, providerId } = body;
 
   if (!id) {
     return NextResponse.json({ error: 'id is required' }, { status: 400 });
@@ -56,7 +58,7 @@ export async function PATCH(request: Request) {
     await getCronService().toggleTask(id, enabled);
     console.log('[cron] API PATCH — toggled task', id, enabled ? 'enabled' : 'disabled');
   } else {
-    await getCronService().updateTask(id, { name, prompt });
+    await getCronService().updateTask(id, { name, prompt, cron, agentId, recurring, model, providerId });
     console.log('[cron] API PATCH — updated task', id);
   }
 

@@ -107,7 +107,7 @@ function StatusBadge({ status }: { status: CronExecution['status'] }) {
 
 export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
   const { t } = useTranslation();
-  const { executions, loading } = useCronExecutions(task.id);
+  const { executions, loading, hasMore, loadMore } = useCronExecutions(task.id);
   const [manuallySelected, setManuallySelected] = useState<CronExecution | null>(null);
   const [taskName, setTaskName] = useState(task.name || '');
   const [isEditingName, setIsEditingName] = useState(false);
@@ -303,6 +303,20 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
                   </div>
                 </div>
               ))}
+              {hasMore && (
+                <div className="flex justify-center pt-4">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-xs text-muted-foreground"
+                    onClick={loadMore}
+                    disabled={loading}
+                  >
+                    {loading ? <SpinnerGap size={14} className="animate-spin mr-1" /> : null}
+                    {t('cron.loadMore')}
+                  </Button>
+                </div>
+              )}
             </div>
           )}
         </div>

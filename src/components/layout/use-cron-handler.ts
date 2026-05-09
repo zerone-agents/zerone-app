@@ -24,8 +24,8 @@ export function useCronHandler(streamingSessionId: string) {
     console.log("[cron] fired task", task.id, task.prompt);
 
     try {
-      const model = localStorage.getItem("yione:last-model") || "sonnet";
-      const providerId = localStorage.getItem("yione:last-provider-id") || "";
+      const model = task.model || localStorage.getItem("yione:last-model") || "sonnet";
+      const providerId = task.providerId || localStorage.getItem("yione:last-provider-id") || "";
       const workingDir = localStorage.getItem("yione:last-working-directory") || "/";
 
       const sessionRes = await fetch("/api/chat/sessions", {
