@@ -13,6 +13,7 @@ import {
 } from '@/components/ai-elements/conversation';
 import { MessageItem } from './MessageItem';
 import { StreamingMessage } from './StreamingMessage';
+import { parsedToStreamingBlocks } from './message-parsers';
 
 function ScrollOnStream({ isStreaming, messageCount }: { isStreaming: boolean; messageCount: number }) {
   const { scrollToBottom } = useStickToBottomContext();
@@ -116,9 +117,9 @@ export function MessageList({
             </Button>
           </div>
         )}
-        {messages.filter(m => !m.hidden).map((message, index) => {
-          const visibleMessages = messages.filter(m => !m.hidden);
-          const isLast = index === visibleMessages.length - 1;
+        {messages.filter(m => !m.hidden).map((message) => {
+          if (message.role === 'assistant') return null;
+          
           return (
             <div key={message.id} id={`msg-${message.id}`} className="group">
               <MessageItem
@@ -126,12 +127,37 @@ export function MessageList({
                 sessionId={sessionId}
                 onRollback={onRollback}
                 canRollback={message.role === 'user' && !!message._rowid && !isStreaming}
-                onRegenerate={onRegenerate}
-                canRegenerate={isLast && message.role === 'assistant' && !!message._rowid && !isStreaming}
               />
             </div>
           );
         })}
+
+        {messages
+          .filter(m => !m.hidden && m.role === 'assistant')
+          .map((message, index, arr) => {
+            const isLastAssistant = index === arr.length - 1;
+            const blocks = parsedToStreamingBlocks(message.content);
+            const hasStreamSnapshot = (streamSnapshot?.streamingBlocks?.length ?? 0) > 0;
+            
+            if (isLastAssistant && (isStreaming || hasStreamSnapshot)) return null;
+            
+            return (
+              <div key={message.id} id={`msg-${message.id}`} className="group">
+                <StreamingMessage
+                  streamingBlocks={blocks}
+                  isStreaming={false}
+                  completedAt={message.created_at}
+                  messageId={message.id}
+                  rowid={message._rowid}
+                  canRollback={!!message._rowid}
+                  canRegenerate={!!message._rowid}
+                  sessionId={sessionId}
+                  onRollback={(rowid) => onRollback(rowid)}
+                  onRegenerate={onRegenerate}
+                />
+              </div>
+            );
+          })}
 
         {(isStreaming || streamingBlocks.length > 0) && (
           <StreamingMessage
