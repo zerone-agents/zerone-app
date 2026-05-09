@@ -6,7 +6,7 @@ import { Copy, Check, Rewind, SpinnerGap } from "@/components/ui/icon";
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 
-const ACTION_BUTTON_CLASS = "inline-flex items-center gap-1 !p-1 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto";
+const ACTION_BUTTON_CLASS = "inline-flex items-center gap-1 !p-1.5 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto";
 
 export function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
