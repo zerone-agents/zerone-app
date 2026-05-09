@@ -689,7 +689,6 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
     };
     stream.accumulatedText = '';
     stream.accumulatedReasoning = '';
-    stream.streamingBlocksArray = [];
     stream.toolUsesArray = [];
     stream.toolResultsArray = [];
     stream.toolOutputAccumulated = '';
