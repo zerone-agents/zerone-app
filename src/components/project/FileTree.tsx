@@ -11,6 +11,7 @@ import {
   FileTreeFile,
 } from "@/components/ai-elements/file-tree";
 import { useTranslation } from "@/hooks/useTranslation";
+import { useDirectoryWatcher } from "@/hooks/useDirectoryWatcher";
 import type { ReactNode } from "react";
 
 interface FileTreeProps {
@@ -309,6 +310,12 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
     window.addEventListener('refresh-file-tree', handler);
     return () => window.removeEventListener('refresh-file-tree', handler);
   }, [fetchTree]);
+
+  useDirectoryWatcher({
+    directory,
+    onChange: fetchTree,
+    enabled: isExpanded,
+  });
 
   if (!isExpanded) return null;
 
