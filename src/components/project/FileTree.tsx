@@ -218,7 +218,24 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
     }
   });
   const abortRef = useRef<AbortController | null>(null);
+  const expandedDirsRef = useRef(expandedDirs);
+  expandedDirsRef.current = expandedDirs;
   const { t } = useTranslation();
+
+  const loadDirectory = useCallback(async (dirPath: string) => {
+    try {
+      const res = await fetch(
+        `/api/files?dir=${encodeURIComponent(dirPath)}&baseDir=${encodeURIComponent(directory)}&depth=1&_t=${Date.now()}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const children: FileTreeNode[] = data.tree || [];
+        setTree((prev) => mergeChildren(prev, dirPath, children));
+      }
+    } catch {
+      // Folder stays collapsed on failure
+    }
+  }, [directory]);
 
   const fetchTree = useCallback(async () => {
     if (abortRef.current) {
@@ -247,7 +264,14 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
       if (res.ok) {
         const data = await res.json();
         if (controller.signal.aborted) return;
-        setTree(data.tree || []);
+        const newTree: FileTreeNode[] = data.tree || [];
+        setTree(newTree);
+        for (const p of expandedDirsRef.current) {
+          const node = findNode(newTree, p);
+          if (node && node.type === 'directory' && !node.loaded) {
+            loadDirectory(p);
+          }
+        }
       } else {
         const errData = await res.json().catch(() => ({ error: res.statusText }));
         setTree([]);
@@ -262,22 +286,7 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
         setLoading(false);
       }
     }
-  }, [directory]);
-
-  const loadDirectory = useCallback(async (dirPath: string) => {
-    try {
-      const res = await fetch(
-        `/api/files?dir=${encodeURIComponent(dirPath)}&baseDir=${encodeURIComponent(directory)}&depth=1&_t=${Date.now()}`
-      );
-      if (res.ok) {
-        const data = await res.json();
-        const children: FileTreeNode[] = data.tree || [];
-        setTree((prev) => mergeChildren(prev, dirPath, children));
-      }
-    } catch {
-      // Folder stays collapsed on failure
-    }
-  }, [directory]);
+  }, [directory, loadDirectory]);
 
   const handleExpandedChange = useCallback(
     (newExpanded: Set<string>) => {

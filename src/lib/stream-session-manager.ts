@@ -525,7 +525,6 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           insertToolResultBlock(stream, res);
         }
         emit(stream, 'snapshot-updated');
-        window.dispatchEvent(new Event('refresh-file-tree'));
       },
       onToolOutput: (data) => {
         markActive();

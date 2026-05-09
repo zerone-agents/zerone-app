@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { X, SpinnerGap, FloppyDisk, Code, Eye, DotsThree, ArrowSquareOut, Copy, Check, File, FolderOpen } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
@@ -53,8 +53,13 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     workingDirectory: workingDirectory || undefined,
   });
 
-  const [expanded, setExpanded] = useState(false);
+  const hasMounted = useRef(false);
+  const [expanded, setExpanded] = useState(open);
   useEffect(() => {
+    if (!hasMounted.current) {
+      hasMounted.current = true;
+      return;
+    }
     if (open) {
       const timer = requestAnimationFrame(() => setExpanded(true));
       return () => cancelAnimationFrame(timer);
@@ -66,6 +71,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
   const [contentOpacity, setContentOpacity] = useState(open ? 1 : 0);
   useEffect(() => {
+    if (!hasMounted.current) return;
     const timer = setTimeout(() => setContentOpacity(open ? 1 : 0), 0);
     return () => clearTimeout(timer);
   }, [open]);

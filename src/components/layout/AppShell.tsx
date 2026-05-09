@@ -184,22 +184,21 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
     }
   }, [sessionId, setPreviewOpen]);
 
-  // Load per-session preview state when sessionId changes
-  /* eslint-disable react-hooks/set-state-in-effect -- intentional: load persisted state from localStorage on session change */
-  useEffect(() => {
-    if (typeof window === 'undefined' || !sessionId) {
-      setPreviewOpenRaw(false);
-      setPreviewFileRaw(null);
-      return;
+  const [prevSessionId, setPrevSessionId] = useState(sessionId);
+  if (sessionId !== prevSessionId) {
+    setPrevSessionId(sessionId);
+    if (typeof window !== 'undefined') {
+      if (!sessionId) {
+        setPreviewOpenRaw(false);
+        setPreviewFileRaw(null);
+      } else {
+        const openKey = getPreviewOpenKey(sessionId);
+        const fileKey = getPreviewFileKey(sessionId);
+        setPreviewOpenRaw(localStorage.getItem(openKey) === 'true');
+        setPreviewFileRaw(localStorage.getItem(fileKey));
+      }
     }
-    const openKey = getPreviewOpenKey(sessionId);
-    const fileKey = getPreviewFileKey(sessionId);
-    const savedOpen = localStorage.getItem(openKey);
-    const savedFile = localStorage.getItem(fileKey);
-    setPreviewOpenRaw(savedOpen === 'true');
-    setPreviewFileRaw(savedFile);
-  }, [sessionId]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+  }
 
   const [navRailForceCollapsed, setNavRailForceCollapsed] = useState(() => {
     if (typeof window === 'undefined') return false;

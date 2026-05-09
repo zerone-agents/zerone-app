@@ -83,6 +83,52 @@ function handleStreamError(
   });
 }
 
+function appendStreamResult(
+  sessionId: string,
+  finalContent: string | null,
+  setMessages: React.Dispatch<React.SetStateAction<Message[]>>,
+  signal: AbortSignal,
+) {
+  if (finalContent) {
+    setMessages(prev => {
+      const alreadyExists = prev.some(m => m.role === 'assistant' && m.content === finalContent);
+      if (alreadyExists) return prev;
+      const tempId = 'stream-' + Date.now();
+      const tempMessage: Message = {
+        id: tempId,
+        session_id: sessionId,
+        role: 'assistant',
+        content: finalContent,
+        created_at: new Date().toISOString(),
+      };
+      transferPendingToMessage(tempId);
+      return [...prev, tempMessage];
+    });
+  }
+
+  setTimeout(() => {
+    fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (!data?.messages) return;
+        const last = data.messages[data.messages.length - 1];
+        if (last?.role === 'assistant' && last._rowid) {
+          setMessages(prev => {
+            const idx = prev.length - 1;
+            const m = prev[idx];
+            if (m && !m._rowid && m.role === 'assistant') {
+              const copy = [...prev];
+              copy[idx] = { ...m, id: last.id, _rowid: last._rowid };
+              return copy;
+            }
+            return prev;
+          });
+        }
+      })
+      .catch(() => {});
+  }, 200);
+}
+
 export function useStreamSubscription({
   sessionId,
   setStreamSnapshot,
@@ -111,39 +157,7 @@ export function useStreamSubscription({
         }
         clearSnapshot(sessionId);
       } else if (existing.phase !== 'active' && existing.finalMessageContent) {
-        fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
-          .then(res => res.ok ? res.json() : null)
-          .then(data => {
-            if (data?.messages) {
-              setMessages(data.messages);
-              const finalContent = existing.finalMessageContent!;
-              if (finalContent.includes('**Error:**')) {
-                const lastAssistant = [...data.messages].reverse().find(m => m.role === 'assistant');
-                if (!lastAssistant?.content?.includes('**Error:**')) {
-                  const errorMsg: Message = {
-                    id: 'temp-error-' + Date.now(),
-                    session_id: sessionId,
-                    role: 'assistant',
-                    content: finalContent,
-                    created_at: new Date().toISOString(),
-                  };
-                  transferPendingToMessage(errorMsg.id);
-                  setMessages((prev) => [...prev, errorMsg]);
-                }
-              }
-            }
-          })
-          .catch(() => {
-            const assistantMessage: Message = {
-              id: 'temp-assistant-' + Date.now(),
-              session_id: sessionId,
-              role: 'assistant',
-              content: existing.finalMessageContent!,
-              created_at: new Date().toISOString(),
-            };
-            transferPendingToMessage(assistantMessage.id);
-            setMessages((prev) => [...prev, assistantMessage]);
-          });
+        appendStreamResult(sessionId, existing.finalMessageContent, setMessages, abortController.signal);
         clearSnapshot(sessionId);
       }
     } else {
@@ -181,44 +195,7 @@ export function useStreamSubscription({
           return;
         }
 
-        // Legacy path: finalMessageContent with **Error:**
-        fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
-          .then(res => res.ok ? res.json() : null)
-          .then(data => {
-            if (data?.messages) {
-              setMessages(data.messages);
-              const finalContent = event.snapshot.finalMessageContent;
-              if (finalContent && finalContent.includes('**Error:**')) {
-                const lastAssistant = [...data.messages].reverse().find(m => m.role === 'assistant');
-                if (!lastAssistant?.content?.includes('**Error:**')) {
-                  const errorMsg: Message = {
-                    id: 'temp-error-' + Date.now(),
-                    session_id: sessionId,
-                    role: 'assistant',
-                    content: finalContent,
-                    created_at: new Date().toISOString(),
-                  };
-                  transferPendingToMessage(errorMsg.id);
-                  setMessages((prev) => [...prev, errorMsg]);
-                }
-              }
-            }
-          })
-          .catch(() => {
-            const finalContent = event.snapshot.finalMessageContent;
-            if (finalContent) {
-              const assistantMessage: Message = {
-                id: 'temp-assistant-' + Date.now(),
-                session_id: sessionId,
-                role: 'assistant',
-                content: finalContent,
-                created_at: new Date().toISOString(),
-              };
-              transferPendingToMessage(assistantMessage.id);
-              setMessages((prev) => [...prev, assistantMessage]);
-            }
-          });
-
+        appendStreamResult(sessionId, snapshot.finalMessageContent, setMessages, abortController.signal);
         clearSnapshot(sessionId);
       }
     });

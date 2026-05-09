@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
@@ -66,6 +66,7 @@ export function MessageList({
   const { t } = useTranslation();
   const anchorIdRef = useRef<string | null>(null);
   const prevMessageCountRef = useRef(messages.length);
+  const [initialScrollBehavior] = useState<"instant" | "smooth">(() => "instant");
 
   const handleLoadMore = () => {
     if (messages.length > 0) {
@@ -97,7 +98,7 @@ export function MessageList({
   }
 
   return (
-    <Conversation>
+    <Conversation initial={initialScrollBehavior}>
       <ScrollOnStream isStreaming={isStreaming} messageCount={messages.length} />
       <ConversationContent className="mx-auto max-w-3xl w-full px-8 py-6 gap-6">
         {hasMore && (
