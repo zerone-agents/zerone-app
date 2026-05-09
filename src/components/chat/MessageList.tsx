@@ -117,34 +117,17 @@ export function MessageList({
             </Button>
           </div>
         )}
-        {messages.filter(m => !m.hidden).map((message) => {
-          if (message.role === 'assistant') return null;
+{messages.filter(m => !m.hidden).map((message, index, all) => {
+          const isLast = index === all.length - 1;
           
-          return (
-            <div key={message.id} id={`msg-${message.id}`} className="group">
-              <MessageItem
-                message={message}
-                sessionId={sessionId}
-                onRollback={onRollback}
-                canRollback={message.role === 'user' && !!message._rowid && !isStreaming}
-              />
-            </div>
-          );
-        })}
-
-        {messages
-          .filter(m => !m.hidden && m.role === 'assistant')
-          .map((message, index, arr) => {
-            const isLastAssistant = index === arr.length - 1;
-            const blocks = parsedToStreamingBlocks(message.content);
+          if (message.role === 'assistant') {
             const hasStreamSnapshot = (streamSnapshot?.streamingBlocks?.length ?? 0) > 0;
-            
-            if (isLastAssistant && (isStreaming || hasStreamSnapshot)) return null;
+            if (isLast && (isStreaming || hasStreamSnapshot)) return null;
             
             return (
               <div key={message.id} id={`msg-${message.id}`} className="group">
                 <StreamingMessage
-                  streamingBlocks={blocks}
+                  streamingBlocks={parsedToStreamingBlocks(message.content)}
                   isStreaming={false}
                   completedAt={message.created_at}
                   messageId={message.id}
@@ -157,7 +140,19 @@ export function MessageList({
                 />
               </div>
             );
-          })}
+          }
+          
+          return (
+            <div key={message.id} id={`msg-${message.id}`} className="group">
+              <MessageItem
+                message={message}
+                sessionId={sessionId}
+                onRollback={onRollback}
+                canRollback={message.role === 'user' && !!message._rowid && !isStreaming}
+              />
+            </div>
+          );
+        })}
 
         {(isStreaming || streamingBlocks.length > 0) && (
           <StreamingMessage
