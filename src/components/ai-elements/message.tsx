@@ -58,7 +58,7 @@ export const MessageContent = ({
   <div
     className={cn(
       "is-user:dark flex w-fit min-w-0 max-w-full flex-col gap-1.5 overflow-hidden text-sm",
-      "group-[.is-user]:ml-auto group-[.is-user]:rounded-lg group-[.is-user]:bg-(--user-bubble) group-[.is-user]:px-3 group-[.is-user]:py-2 group-[.is-user]:text-(--user-bubble-foreground)",
+      "group-[.is-user]:ml-auto group-[.is-user]:rounded-[16px] group-[.is-user]:bg-(--user-bubble) group-[.is-user]:px-3.5 group-[.is-user]:py-2 group-[.is-user]:text-(--user-bubble-foreground)",
       "group-[.is-assistant]:w-full group-[.is-assistant]:text-foreground",
       className
     )}
