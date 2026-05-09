@@ -54,6 +54,11 @@ describe('cron execution API routes', () => {
       session_id: 'session-1',
       prompt: 'Run daily report',
       status: 'running',
+      output: null,
+      error: null,
+      started_at: (createdBody.execution as { started_at: string }).started_at,
+      completed_at: null,
+      scheduled_fire_time: null,
     });
 
     const listed = await route.GET(

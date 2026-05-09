@@ -70,7 +70,7 @@ export class CronService {
     return this.storage.load();
   }
 
-  async fireNow(taskId: string): Promise<void> {
+  async fireNow(taskId: string): Promise<string> {
     const tasks = await this.storage.load();
     const task = tasks.find(t => t.id === taskId);
     if (!task) {
@@ -99,6 +99,8 @@ export class CronService {
         error: message,
       });
     });
+
+    return executionId;
   }
 
   async updateTask(id: string, updates: { name?: string; prompt?: string }): Promise<void> {

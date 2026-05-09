@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getCronService } from '@/lib/cron/cron-service';
+import { createCronExecution, getCronExecution } from '@/lib/db';
 
 export async function GET(request: NextRequest) {
   try {
@@ -21,22 +22,14 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { cron_task_id } = body;
+    const { cron_task_id, session_id, prompt } = body;
     if (!cron_task_id) {
       return Response.json({ error: 'cron_task_id is required' }, { status: 400 });
     }
 
-    const tasks = await getCronService().listTasks();
-    const task = tasks.find(t => t.id === cron_task_id);
-    if (!task) {
-      return Response.json({ success: false, message: 'Task not found' });
-    }
-    if ((task as unknown as { enabled?: boolean }).enabled === false) {
-      return Response.json({ success: false, message: '该定时任务已被禁用' });
-    }
-
-    await getCronService().fireNow(cron_task_id);
-    return Response.json({ success: true }, { status: 201 });
+    const executionId = createCronExecution(cron_task_id, session_id || null, prompt || '');
+    const execution = getCronExecution(executionId);
+    return Response.json({ execution }, { status: 201 });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     return Response.json({ error: message }, { status: 500 });

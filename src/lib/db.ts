@@ -359,7 +359,7 @@ function runMigrations(db: Database.Database): void {
     );
     CREATE INDEX IF NOT EXISTS idx_cron_exec_task ON cron_executions(cron_task_id);
     CREATE INDEX IF NOT EXISTS idx_cron_exec_started ON cron_executions(started_at DESC);
-    -- NOTE: idx_cron_exec_dedup is created in ensureCronExecutionsMigration after column exists
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_cron_exec_dedup ON cron_executions(cron_task_id, scheduled_fire_time);
 
     -- Users table (local cache for authenticated users)
     CREATE TABLE IF NOT EXISTS users (
