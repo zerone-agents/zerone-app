@@ -5,7 +5,7 @@ import Image from 'next/image';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { Button } from '@/components/ui/button';
-import type { Message, StreamingBlock } from '@/types';
+import type { Message, StreamingBlock, SessionStreamSnapshot } from '@/types';
 import {
   Conversation,
   ConversationContent,
@@ -48,6 +48,7 @@ interface MessageListProps {
   sessionId?: string;
   onRollback: (keepUpToRowid: number) => void;
   onRegenerate?: () => void;
+  streamSnapshot?: SessionStreamSnapshot | null;
 }
 
 export function MessageList({
@@ -62,6 +63,7 @@ export function MessageList({
   sessionId,
   onRollback,
   onRegenerate,
+  streamSnapshot,
 }: MessageListProps) {
   const { t } = useTranslation();
   const anchorIdRef = useRef<string | null>(null);
@@ -86,7 +88,7 @@ export function MessageList({
     prevMessageCountRef.current = messages.length;
   }, [messages]);
 
-  if (messages.length === 0 && !isStreaming) {
+  if (messages.length === 0 && !isStreaming && streamingBlocks.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-8">
         {/* lint-allow-raw-color: static brand logo */}
@@ -131,12 +133,20 @@ export function MessageList({
           );
         })}
 
-        {isStreaming && (
+        {(isStreaming || streamingBlocks.length > 0) && (
           <StreamingMessage
             streamingBlocks={streamingBlocks}
             isStreaming={isStreaming}
             statusText={statusText}
             onForceStop={onForceStop}
+            completedAt={streamSnapshot?.completedAt ? new Date(streamSnapshot.completedAt).toISOString() : undefined}
+            messageId={streamSnapshot?.completedMessageId}
+            rowid={streamSnapshot?.completedRowid}
+            canRollback={!!streamSnapshot?.completedRowid}
+            canRegenerate={!!streamSnapshot?.completedRowid}
+            sessionId={sessionId}
+            onRollback={(rowid) => onRollback(rowid)}
+            onRegenerate={onRegenerate}
           />
         )}
       </ConversationContent>

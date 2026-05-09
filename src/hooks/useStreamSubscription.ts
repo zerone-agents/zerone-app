@@ -5,7 +5,6 @@ import {
   getSnapshot,
   clearSnapshot,
 } from '@/lib/stream-session-manager';
-import { transferPendingToMessage } from '@/lib/image-ref-store';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 
@@ -83,52 +82,6 @@ function handleStreamError(
   });
 }
 
-function appendStreamResult(
-  sessionId: string,
-  finalContent: string | null,
-  setMessages: React.Dispatch<React.SetStateAction<Message[]>>,
-  signal: AbortSignal,
-) {
-  if (finalContent) {
-    setMessages(prev => {
-      const alreadyExists = prev.some(m => m.role === 'assistant' && m.content === finalContent);
-      if (alreadyExists) return prev;
-      const tempId = 'stream-' + Date.now();
-      const tempMessage: Message = {
-        id: tempId,
-        session_id: sessionId,
-        role: 'assistant',
-        content: finalContent,
-        created_at: new Date().toISOString(),
-      };
-      transferPendingToMessage(tempId);
-      return [...prev, tempMessage];
-    });
-  }
-
-  setTimeout(() => {
-    fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal })
-      .then(res => res.ok ? res.json() : null)
-      .then(data => {
-        if (!data?.messages) return;
-        const last = data.messages[data.messages.length - 1];
-        if (last?.role === 'assistant' && last._rowid) {
-          setMessages(prev => {
-            const idx = prev.length - 1;
-            const m = prev[idx];
-            if (m && !m._rowid && m.role === 'assistant') {
-              const copy = [...prev];
-              copy[idx] = { ...m, id: last.id, _rowid: last._rowid };
-              return copy;
-            }
-            return prev;
-          });
-        }
-      })
-      .catch(() => {});
-  }, 200);
-}
-
 export function useStreamSubscription({
   sessionId,
   setStreamSnapshot,
@@ -156,9 +109,10 @@ export function useStreamSubscription({
           handleStreamError(sessionId, errorContent, setMessages, abortController.signal);
         }
         clearSnapshot(sessionId);
+        setStreamSnapshot(null);
       } else if (existing.phase !== 'active' && existing.finalMessageContent) {
-        appendStreamResult(sessionId, existing.finalMessageContent, setMessages, abortController.signal);
         clearSnapshot(sessionId);
+        setStreamSnapshot(null);
       }
     } else {
       setStreamSnapshot(null);
@@ -195,8 +149,25 @@ export function useStreamSubscription({
           return;
         }
 
-        appendStreamResult(sessionId, snapshot.finalMessageContent, setMessages, abortController.signal);
-        clearSnapshot(sessionId);
+        setTimeout(() => {
+          fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
+            .then(res => res.ok ? res.json() : null)
+            .then(data => {
+              if (!data?.messages) return;
+              const last = data.messages[data.messages.length - 1];
+              if (last?.role === 'assistant' && last._rowid) {
+                setStreamSnapshot(prev => {
+                  if (!prev || prev.sessionId !== sessionId) return prev;
+                  return {
+                    ...prev,
+                    completedRowid: last._rowid,
+                    completedMessageId: last.id,
+                  };
+                });
+              }
+            })
+            .catch(() => {});
+        }, 200);
       }
     });
 

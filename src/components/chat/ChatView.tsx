@@ -392,6 +392,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             sessionId={sessionId}
             onRollback={handleRollback}
             onRegenerate={handleRegenerate}
+            streamSnapshot={streamSnapshot}
           />
           <PermissionPrompt
             pendingPermission={pendingPermission}

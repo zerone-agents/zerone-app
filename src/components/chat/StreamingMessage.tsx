@@ -11,6 +11,8 @@ import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-e
 import { Button } from '@/components/ui/button';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { ToolCallBlock } from './ToolCallBlock';
+import { CopyButton, RollbackButton, RegenerateButton } from './message-actions';
+import { parseDBDate } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
 
 interface StreamingMessageProps {
@@ -18,6 +20,14 @@ interface StreamingMessageProps {
   isStreaming: boolean;
   statusText?: string;
   onForceStop?: () => void;
+  completedAt?: string;
+  messageId?: string;
+  canRollback?: boolean;
+  canRegenerate?: boolean;
+  onRollback?: (rowid: number) => void;
+  onRegenerate?: () => void;
+  rowid?: number;
+  sessionId?: string;
 }
 
 /**
@@ -70,6 +80,14 @@ export function StreamingMessage({
   isStreaming,
   statusText,
   onForceStop,
+  completedAt,
+  messageId,
+  canRollback,
+  canRegenerate,
+  onRollback,
+  onRegenerate,
+  rowid,
+  sessionId,
 }: StreamingMessageProps) {
   const { t } = useTranslation();
 
@@ -107,8 +125,17 @@ export function StreamingMessage({
     return t('streaming.runningTool', { tool: last.toolName ?? 'tool' });
   };
 
+  const textForCopy = streamingBlocks
+    .filter(b => b.type === 'text')
+    .map(b => b.content.trim())
+    .join('\n');
+
+  const timestamp = completedAt
+    ? parseDBDate(completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : undefined;
+
   return (
-    <AIMessage from="assistant">
+    <AIMessage from="assistant" className="group">
       <MessageContent>
         {streamingBlocks
           .filter(block => block.type !== 'tool_result')
@@ -159,6 +186,22 @@ export function StreamingMessage({
           || (streamingBlocks.some(b => b.type === 'text') ? t('streaming.generating') : undefined)
         } onForceStop={onForceStop} />}
       </MessageContent>
+      {!isStreaming && (
+        <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+          {timestamp && <span className="text-xs text-muted-foreground/50">{timestamp}</span>}
+          {canRollback && sessionId && rowid && onRollback && (
+            <RollbackButton
+              sessionId={sessionId}
+              rowid={rowid}
+              onRollback={onRollback}
+            />
+          )}
+          {canRegenerate && onRegenerate && (
+            <RegenerateButton onRegenerate={onRegenerate} />
+          )}
+          {textForCopy && <CopyButton text={textForCopy} />}
+        </div>
+      )}
     </AIMessage>
   );
 }
