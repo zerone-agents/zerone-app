@@ -110,9 +110,6 @@ export function useStreamSubscription({
         }
         clearSnapshot(sessionId);
         setStreamSnapshot(null);
-      } else if (existing.phase !== 'active' && existing.finalMessageContent) {
-        clearSnapshot(sessionId);
-        setStreamSnapshot(null);
       }
     } else {
       setStreamSnapshot(null);
@@ -154,6 +151,7 @@ export function useStreamSubscription({
             .then(res => res.ok ? res.json() : null)
             .then(data => {
               if (!data?.messages) return;
+              setMessages(data.messages);
               const last = data.messages[data.messages.length - 1];
               if (last?.role === 'assistant' && last._rowid) {
                 setStreamSnapshot(prev => {
