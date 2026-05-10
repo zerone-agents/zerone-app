@@ -152,17 +152,6 @@ export function useStreamSubscription({
             .then(data => {
               if (!data?.messages) return;
               setMessages(data.messages);
-              const last = data.messages[data.messages.length - 1];
-              if (last?.role === 'assistant' && last._rowid) {
-                setStreamSnapshot(prev => {
-                  if (!prev || prev.sessionId !== sessionId) return prev;
-                  return {
-                    ...prev,
-                    completedRowid: last._rowid,
-                    completedMessageId: last.id,
-                  };
-                });
-              }
             })
             .catch(() => {});
         }, 200);

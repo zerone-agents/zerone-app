@@ -21,7 +21,6 @@ interface StreamingMessageProps {
   statusText?: string;
   onForceStop?: () => void;
   completedAt?: string;
-  messageId?: string;
 }
 
 /**
@@ -75,7 +74,6 @@ export function StreamingMessage({
   statusText,
   onForceStop,
   completedAt,
-  messageId,
 }: StreamingMessageProps) {
   const { t } = useTranslation();
 

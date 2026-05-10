@@ -236,20 +236,22 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
           {isMarkdown && (
             <div className="flex items-center rounded bg-muted/50 p-0.5">
-              <button
-                type="button"
-                className={`flex items-center justify-center rounded px-2 py-1 transition-colors ${editMode || mdViewMode === 'source' ? 'bg-primary/10 text-primary' : 'hover:bg-muted/80'}`}
+              <Button
+                variant="ghost"
+                size="sm"
+                className={`h-auto px-2 py-1 ${editMode || mdViewMode === 'source' ? 'bg-primary/10 text-primary' : ''}`}
                 onClick={() => handleMdViewModeChange('source')}
               >
                 <Code size={14} />
-              </button>
-              <button
-                type="button"
-                className={`flex items-center justify-center rounded px-2 py-1 transition-colors ${!editMode && mdViewMode === 'preview' ? 'bg-primary/10 text-primary' : 'hover:bg-muted/80'}`}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className={`h-auto px-2 py-1 ${!editMode && mdViewMode === 'preview' ? 'bg-primary/10 text-primary' : ''}`}
                 onClick={() => handleMdViewModeChange('preview')}
               >
                 <Eye size={14} />
-              </button>
+              </Button>
             </div>
           )}
           <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={handleSaveWrapper} disabled={!dirty || editSaving}>
@@ -264,19 +266,19 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             </PopoverTrigger>
             <PopoverContent align="end" className="w-48 p-1">
               <PopoverClose asChild>
-                <button
-                  type="button"
-                  className="flex w-full items-center justify-between rounded px-2 py-1.5 text-sm hover:bg-muted/50"
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between h-auto px-2 py-1.5 text-sm"
                   onClick={handleOpenInDefault}
                 >
                   <span>{t('preview.openInDefault')}</span>
                   <ArrowSquareOut size={14} className="text-muted-foreground" />
-                </button>
+                </Button>
               </PopoverClose>
               <PopoverClose asChild>
-                <button
-                  type="button"
-                  className="flex w-full items-center justify-between rounded px-2 py-1.5 text-sm hover:bg-muted/50"
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between h-auto px-2 py-1.5 text-sm"
                   onClick={handleCopyContent}
                 >
                   <span>{copied ? t('cliTools.copy') : t('preview.copyContent')}</span>
@@ -285,38 +287,38 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                   ) : (
                     <Copy size={14} className="text-muted-foreground" />
                   )}
-                </button>
+                </Button>
               </PopoverClose>
               <div className="my-1 border-t border-border/40" />
               <PopoverClose asChild>
-                <button
-                  type="button"
-                  className="flex w-full items-center justify-between rounded px-2 py-1.5 text-sm hover:bg-muted/50"
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between h-auto px-2 py-1.5 text-sm"
                   onClick={handleCopyPath}
                 >
                   <span>{t('preview.copyPath')}</span>
                   <File size={14} className="text-muted-foreground" />
-                </button>
+                </Button>
               </PopoverClose>
               <PopoverClose asChild>
-                <button
-                  type="button"
-                  className="flex w-full items-center justify-between rounded px-2 py-1.5 text-sm hover:bg-muted/50"
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between h-auto px-2 py-1.5 text-sm"
                   onClick={handleCopyRelativePath}
                 >
                   <span>{t('preview.copyRelativePath')}</span>
                   <Copy size={14} className="text-muted-foreground" />
-                </button>
+                </Button>
               </PopoverClose>
               <PopoverClose asChild>
-                <button
-                  type="button"
-                  className="flex w-full items-center justify-between rounded px-2 py-1.5 text-sm hover:bg-muted/50"
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between h-auto px-2 py-1.5 text-sm"
                   onClick={handleOpenInFileManager}
                 >
                   <span>{t('preview.openInFileManager')}</span>
                   <FolderOpen size={14} className="text-muted-foreground" />
-                </button>
+                </Button>
               </PopoverClose>
             </PopoverContent>
           </Popover>

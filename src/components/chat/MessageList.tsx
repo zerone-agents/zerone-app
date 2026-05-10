@@ -128,7 +128,6 @@ export function MessageList({
                   streamingBlocks={parsedToStreamingBlocks(message.content)}
                   isStreaming={false}
                   completedAt={message.created_at}
-                  messageId={message.id}
                 />
               </div>
             );
@@ -153,7 +152,6 @@ export function MessageList({
             statusText={statusText}
             onForceStop={onForceStop}
             completedAt={streamSnapshot?.completedAt ? new Date(streamSnapshot.completedAt).toISOString() : undefined}
-            messageId={streamSnapshot?.completedMessageId}
           />
         )}
       </ConversationContent>
