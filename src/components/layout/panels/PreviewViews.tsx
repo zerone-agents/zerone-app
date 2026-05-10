@@ -3,17 +3,11 @@
 import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { ArrowSquareOut, FolderOpen } from '@/components/ui/icon';
-import { Streamdown } from 'streamdown';
 import { useTranslation } from '@/hooks/useTranslation';
-import { extractFrontmatter, FrontmatterTable } from '@/lib/frontmatter-render';
-import { safeRehypePlugins, SafeLink, NoDownloadImg } from '@/lib/streamdown-helpers';
-import { safeCode } from '@/lib/streamdown-code';
-import { cjk } from '@streamdown/cjk';
-import { createMathPlugin } from '@streamdown/math';
-import { mermaid } from '@streamdown/mermaid';
+import { MarkdownContent } from '@/components/ui/markdown-content';
+import { SafeLink, NoDownloadImg } from '@/lib/streamdown-helpers';
 import type { FilePreview as FilePreviewType } from '@/types';
 
-const streamdownPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
 
 /** Extensions that support a rendered preview */
 const RENDERABLE_EXTENSIONS = new Set(['.md', '.mdx']);
@@ -53,15 +47,9 @@ export function RenderedView({
   }
 
   // Markdown / MDX
-  const frontmatter = extractFrontmatter(content);
-
   return (
     <div className="px-4 py-2 overflow-x-hidden break-words text-sm max-w-full [&_img]:max-w-full [&_img]:h-auto [&_table]:max-w-full [&_table]:overflow-x-auto [&_pre]:max-w-full [&_video]:max-w-full [&_video]:h-auto">
-      {frontmatter && <FrontmatterTable pairs={frontmatter.pairs} />}
-      <Streamdown
-        className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3"
-        plugins={streamdownPlugins}
-        rehypePlugins={[...safeRehypePlugins]}
+      <MarkdownContent variant="full" className="size-full"
         components={{
           p: ({ children, ...props }) => (
             <div className="mb-4" {...props}>
@@ -72,8 +60,8 @@ export function RenderedView({
           img: NoDownloadImg,
         }}
       >
-        {frontmatter ? frontmatter.body : content}
-      </Streamdown>
+        {content}
+      </MarkdownContent>
     </div>
   );
 }

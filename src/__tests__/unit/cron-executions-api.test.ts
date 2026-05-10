@@ -8,7 +8,7 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-cron-api-test-'));
 process.env.YIONE_DATA_DIR = tmpDir;
 
 /* eslint-disable @typescript-eslint/no-require-imports */
-const { closeDb } = require('../../lib/db') as typeof import('../../lib/db');
+const { closeDb, getDb } = require('../../lib/db') as typeof import('../../lib/db');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function makeRequest(url: string, init?: RequestInit): any {
@@ -18,6 +18,32 @@ function makeRequest(url: string, init?: RequestInit): any {
 
 async function readJson(response: Response) {
   return response.json() as Promise<Record<string, unknown>>;
+}
+
+function seedCronTask(id: string, prompt: string) {
+  const db = getDb();
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cron_tasks (
+      id TEXT PRIMARY KEY,
+      cron TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      last_fired_at INTEGER,
+      recurring INTEGER NOT NULL DEFAULT 1,
+      permanent INTEGER NOT NULL DEFAULT 0,
+      agent_id TEXT,
+      name TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      model_id TEXT,
+      provider_id TEXT
+    )
+  `);
+  const existing = db.prepare('SELECT id FROM cron_tasks WHERE id = ?').get(id);
+  if (!existing) {
+    db.prepare(
+      'INSERT INTO cron_tasks (id, cron, prompt, created_at, recurring, permanent) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(id, '* * * * *', prompt, Date.now(), 1, 0);
+  }
 }
 
 describe('cron execution API routes', () => {
@@ -32,34 +58,22 @@ describe('cron execution API routes', () => {
   it('creates and lists cron executions for a task', async () => {
     const route = await import('../../app/api/cron/executions/route');
 
+    seedCronTask('cron-task-1', 'Run daily report');
+
     const missing = await route.GET(makeRequest('http://localhost/api/cron/executions'));
     assert.equal(missing.status, 400);
 
     const created = await route.POST(
       makeRequest('http://localhost/api/cron/executions', {
         method: 'POST',
-        body: JSON.stringify({
-          cron_task_id: 'cron-task-1',
-          session_id: 'session-1',
-          prompt: 'Run daily report',
-        }),
+        body: JSON.stringify({ cron_task_id: 'cron-task-1' }),
       }),
     );
     assert.equal(created.status, 201);
 
     const createdBody = await readJson(created);
-    assert.deepEqual(createdBody.execution, {
-      id: (createdBody.execution as { id: string }).id,
-      cron_task_id: 'cron-task-1',
-      session_id: 'session-1',
-      prompt: 'Run daily report',
-      status: 'running',
-      output: null,
-      error: null,
-      started_at: (createdBody.execution as { started_at: string }).started_at,
-      completed_at: null,
-      scheduled_fire_time: null,
-    });
+    assert.equal(createdBody.success, true);
+    assert.ok(createdBody.executionId);
 
     const listed = await route.GET(
       makeRequest('http://localhost/api/cron/executions?cronTaskId=cron-task-1&limit=10&offset=0'),
@@ -77,14 +91,16 @@ describe('cron execution API routes', () => {
     const collectionRoute = await import('../../app/api/cron/executions/route');
     const itemRoute = await import('../../app/api/cron/executions/[id]/route');
 
+    seedCronTask('cron-task-2', 'Sync status');
+
     const created = await collectionRoute.POST(
       makeRequest('http://localhost/api/cron/executions', {
         method: 'POST',
-        body: JSON.stringify({ cron_task_id: 'cron-task-2', prompt: 'Sync status' }),
+        body: JSON.stringify({ cron_task_id: 'cron-task-2' }),
       }),
     );
     const createdBody = await readJson(created);
-    const id = (createdBody.execution as { id: string }).id;
+    const id = createdBody.executionId as string;
 
     const found = await itemRoute.GET(makeRequest(`http://localhost/api/cron/executions/${id}`), {
       params: Promise.resolve({ id }),

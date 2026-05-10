@@ -9,12 +9,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
-import { cjk } from "@streamdown/cjk";
-import { extractFrontmatter, FrontmatterTable } from "@/lib/frontmatter-render";
-import { safeRehypePlugins } from "@/lib/streamdown-helpers";
-import { safeCode } from "@/lib/streamdown-code";
-import { createMathPlugin } from "@streamdown/math";
-import { mermaid } from "@streamdown/mermaid";
+import { MarkdownContent } from "@/components/ui/markdown-content";
 import { Brain, CaretDown } from "@phosphor-icons/react";
 import {
   createContext,
@@ -26,7 +21,6 @@ import {
   useRef,
   useState,
 } from "react";
-import { Streamdown } from "streamdown";
 
 import { useTranslation } from "@/hooks/useTranslation";
 import { Shimmer } from "./shimmer";
@@ -185,12 +179,8 @@ export type ReasoningContentProps = {
   className?: string;
 };
 
-const streamdownPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
-
 export const ReasoningContent = memo(
   ({ className, children }: ReasoningContentProps) => {
-    const frontmatter = typeof children === 'string' ? extractFrontmatter(children) : null;
-
     return (
 <CollapsibleContent
         className={cn(
@@ -199,10 +189,9 @@ export const ReasoningContent = memo(
           className
         )}
       >
-        {frontmatter && <FrontmatterTable pairs={frontmatter.pairs} />}
-        <Streamdown plugins={streamdownPlugins} rehypePlugins={[...safeRehypePlugins]} className="[&_ul]:pl-3 [&_ol]:pl-3">
-          {frontmatter ? frontmatter.body : children}
-        </Streamdown>
+        <MarkdownContent variant="full">
+          {children}
+        </MarkdownContent>
       </CollapsibleContent>
     );
   }

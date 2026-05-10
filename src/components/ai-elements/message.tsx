@@ -15,12 +15,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { extractFrontmatter, FrontmatterTable } from "@/lib/frontmatter-render";
-import { safeRehypePlugins } from "@/lib/streamdown-helpers";
-import { safeCode } from "@/lib/streamdown-code";
-import { cjk } from "@streamdown/cjk";
-import { createMathPlugin } from "@streamdown/math";
-import { mermaid } from "@streamdown/mermaid";
+import { MarkdownContent } from "@/components/ui/markdown-content";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 import {
   createContext,
@@ -31,7 +26,6 @@ import {
   useMemo,
   useState,
 } from "react";
-import { Streamdown } from "streamdown";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: UIMessage["role"];
@@ -322,25 +316,15 @@ export const MessageBranchPage = ({
   );
 };
 
-export type MessageResponseProps = ComponentProps<typeof Streamdown>;
-
-const streamdownPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
+export type MessageResponseProps = ComponentProps<typeof MarkdownContent>;
 
 export const MessageResponse = memo(
   ({ className, children, ...props }: MessageResponseProps) => {
-    const frontmatter = typeof children === 'string' ? extractFrontmatter(children) : null;
-
     return (
       <div className={cn("mt-2 size-full", className)}>
-        {frontmatter && <FrontmatterTable pairs={frontmatter.pairs} />}
-        <Streamdown
-          className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3"
-          plugins={streamdownPlugins}
-          rehypePlugins={[...safeRehypePlugins]}
-          {...props}
-        >
-          {frontmatter ? frontmatter.body : children}
-        </Streamdown>
+        <MarkdownContent variant="full" className="size-full" {...props}>
+          {children}
+        </MarkdownContent>
       </div>
     );
   },

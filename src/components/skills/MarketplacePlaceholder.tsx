@@ -8,14 +8,10 @@ import { MagnifyingGlass, Storefront, SpinnerGap, Check, DownloadSimple, ArrowsC
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTranslation } from "@/hooks/useTranslation";
 import { cn } from "@/lib/utils";
-import { Streamdown } from "streamdown";
-import { cjk } from "@streamdown/cjk";
-import { extractFrontmatter, FrontmatterTable } from "@/lib/frontmatter-render";
-import { safeRehypePlugins, SafeLink, NoDownloadImg } from "@/lib/streamdown-helpers";
-import { safeCode } from "@/lib/streamdown-code";
+import { MarkdownContent } from "@/components/ui/markdown-content";
+import { SafeLink, NoDownloadImg } from "@/lib/streamdown-helpers";
 import { InstallSkillDialog } from "./InstallSkillDialog";
 
-const streamdownPlugins = { cjk, code: safeCode };
 
 interface MarketplaceSkill {
   name: string;
@@ -247,22 +243,11 @@ export function MarketplacePlaceholder({ installedSkillNames = [] }: Marketplace
                   <span className="text-sm">{t('skills.loadingSkills')}</span>
                 </div>
               ) : readme ? (
-                (() => {
-                  const fm = extractFrontmatter(readme);
-                  return (
-                    <>
-                      {fm && <FrontmatterTable pairs={fm.pairs} />}
-                      <Streamdown
-                        className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3"
-                        plugins={streamdownPlugins}
-                        rehypePlugins={[...safeRehypePlugins]}
-                        components={{ p: (props) => <div className="mb-4 leading-relaxed">{props.children}</div>, a: SafeLink, img: NoDownloadImg }}
-                      >
-                        {fm ? fm.body : readme}
-                      </Streamdown>
-                    </>
-                  );
-                })()
+                <MarkdownContent variant="simple" className="size-full"
+                  components={{ p: (props: React.HTMLAttributes<HTMLParagraphElement>) => <div className="mb-4 leading-relaxed">{props.children}</div>, a: SafeLink, img: NoDownloadImg }}
+                >
+                  {readme}
+                </MarkdownContent>
               ) : (
                 <p className="text-sm text-muted-foreground leading-relaxed">
                   {selected.description}
