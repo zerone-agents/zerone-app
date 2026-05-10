@@ -53,9 +53,6 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
   useEffect(() => {
     if (isFloating) {
       setKeepAbsolute(true);
-    } else {
-      const timer = setTimeout(() => setKeepAbsolute(false), 200);
-      return () => clearTimeout(timer);
     }
   }, [isFloating]);
 
@@ -278,6 +275,9 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
         keepAbsolute && "absolute left-full top-10 h-[calc(100%-4rem)] z-50 rounded-r-lg shadow-[0_0_24px_rgba(0,0,0,0.12)]"
       )}
       style={{ width: open ? 220 : 0 }}
+      onTransitionEnd={(e) => {
+        if (e.propertyName === 'width' && !open) setKeepAbsolute(false);
+      }}
       onMouseEnter={onHoverEnter}
       onMouseLeave={() => { if (isFloating) onHoverLeave?.(); }}
     >
