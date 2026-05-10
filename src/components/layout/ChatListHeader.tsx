@@ -24,7 +24,7 @@ export function ChatListHeader({
   t,
 }: ChatListHeaderProps) {
   return (
-    <div className="px-3 pb-2">
+    <div className="pl-3 pr-2 py-1.5">
       <div className="flex items-center gap-1.5">
         <div className="relative flex-1">
           <MagnifyingGlass
@@ -35,7 +35,7 @@ export function ChatListHeader({
             placeholder={t('chatList.searchSessions')}
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="h-8 pl-7 text-xs"
+            className="h-7 pl-7 text-xs"
           />
         </div>
         {onToggleGroupByProject && (
@@ -45,7 +45,7 @@ export function ChatListHeader({
                 variant="ghost"
                 size="icon-sm"
                 onClick={onToggleGroupByProject}
-                className="h-8 w-8 shrink-0"
+                className="h-7 w-7 shrink-0"
               >
                 {groupByProject ? (
                   <List size={16} />

@@ -439,7 +439,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Search Bar */}
-      <div className="flex items-center gap-1 px-2 py-1 shrink-0 border-b border-border/40">
+      <div className="flex items-center gap-1.5 px-2 py-1.5 shrink-0">
         <div className="relative flex-1 min-w-0">
           <MagnifyingGlass size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           <Input
@@ -471,9 +471,8 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
             {/* Top Panel: Working Directory */}
             {hasWorkingDir && (
               <div
-                className={`flex flex-col min-h-0 overflow-hidden ${
-                  bothCollapsed ? 'shrink-0' : ''
-                }`}
+                className={`flex flex-col min-h-0 overflow-hidden ${bothCollapsed ? 'shrink-0' : ''
+                  }`}
                 style={{
                   flex: bothExpanded ? topFlex : workingDirExpanded ? 1 : undefined
                 }}
@@ -504,9 +503,8 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
             {/* Bottom Panel: Workspace Directory */}
             {hasWorkspace && (
               <div
-                className={`flex flex-col min-h-0 overflow-hidden ${
-                  !workspaceExpanded ? 'shrink-0' : ''
-                }`}
+                className={`flex flex-col min-h-0 overflow-hidden ${!workspaceExpanded ? 'shrink-0' : ''
+                  }`}
                 style={{
                   flex: bothExpanded ? bottomFlex : workspaceExpanded ? 1 : undefined
                 }}

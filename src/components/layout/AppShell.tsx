@@ -315,7 +315,7 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
                 forceCollapsed={navRailForceCollapsed}
                 onForceCollapsedChange={setNavRailForceCollapsed}
                 onHoverChatList={(agentId?: string | null) => {
-                  if (!chatListOpen && isChatRoute && hoverShowAgentList) {
+                  if (!chatListOpen && hoverShowAgentList) {
                     if (hoverTimerRef.current) {
                       clearTimeout(hoverTimerRef.current);
                       hoverTimerRef.current = null;

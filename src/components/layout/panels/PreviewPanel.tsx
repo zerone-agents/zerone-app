@@ -226,16 +226,16 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
         style={{ width, minWidth: width, opacity: contentOpacity }}
       >
         {/* Header */}
-        <div className="flex shrink-0 items-center gap-1 px-2 py-1">
+        <div className="flex shrink-0 items-center gap-1 pl-3 pr-2 py-1.5">
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">
               {fileName}
-              {dirty && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-status-warning" />}
+              {dirty && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded bg-status-warning" />}
             </p>
           </div>
 
           {isMarkdown && (
-            <div className="flex items-center rounded bg-muted/50 p-0.5">
+            <div className="flex items-center rounded-lg bg-muted/50 p-0.5">
               <Button
                 variant="ghost"
                 size="sm"
