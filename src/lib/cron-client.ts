@@ -59,9 +59,9 @@ export const cronClient = {
         return;
       }
 
-      const data = JSON.parse(event.data) as { cronTaskId?: string; status?: string };
+      const data = JSON.parse(event.data) as { cronTaskId?: string; status?: string; name?: string; prompt?: string };
       if (data.cronTaskId && data.status === 'pending') {
-        callback({ id: data.cronTaskId } as CronTask);
+        callback({ id: data.cronTaskId, name: data.name, prompt: data.prompt } as CronTask);
       }
     };
 

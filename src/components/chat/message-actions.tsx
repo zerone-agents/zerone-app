@@ -105,7 +105,7 @@ export function RollbackButton({
     return (
       <span className="inline-flex items-center gap-1.5">
         <span className="text-xs text-muted-foreground">
-          {t('messageList.rollbackPreview' as TranslationKey, { count: preview.deletedCount })}
+          {t('messageList.rollbackPreview' as TranslationKey)}
         </span>
         <Button
           variant="link"

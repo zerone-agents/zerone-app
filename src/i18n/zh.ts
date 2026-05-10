@@ -622,7 +622,7 @@ const zh: Record<TranslationKey, string> = {
 
   // ── SDK Capabilities: Rewind ──────────────────────────────
   'messageList.rollbackToHere': '回退到此处',
-  'messageList.rollbackPreview': '将删除此消息之后的 {count} 条消息',
+  'messageList.rollbackPreview': '将删除此消息之后的所有消息',
   'messageList.rollbackConfirm': '确认回退',
   'messageList.rollbackCancel': '取消',
   'messageList.rollbackDone': '回退完成',
@@ -796,6 +796,7 @@ const zh: Record<TranslationKey, string> = {
   'cron.selectAgent': '选择 Agent',
   'cron.defaultAgent': '默认',
   'cron.fireNow': '立即执行',
+  'cron.fired': '定时任务已触发: {name}',
   'cron.nextRun': '下次执行',
   'cron.schedule': '计划',
   'cron.viewHistory': '查看历史',

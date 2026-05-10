@@ -1,10 +1,9 @@
 'use client';
 
-import { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { ArrowLeft, SpinnerGap, Clock, PencilSimple, Calendar as CalendarIcon, CaretLeft, CaretRight } from '@/components/ui/icon';
+import { useState, useMemo, useRef } from 'react';
+import { ArrowLeft, SpinnerGap, Clock, Calendar as CalendarIcon, CaretLeft, CaretRight } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
 import {
   Popover,
   PopoverContent,
@@ -12,9 +11,8 @@ import {
 } from '@/components/ui/popover';
 import { useCronExecutions } from '@/hooks/useCronExecutions';
 import { useTranslation } from '@/hooks/useTranslation';
-import { cronClient } from '@/lib/cron-client';
-import { showToast } from '@/hooks/useToast';
 import { cn } from '@/lib/utils';
+import { MarkdownContent } from '@/components/ui/markdown-content';
 import type { CronTask, CronExecution } from '@/types';
 
 interface CronTaskHistoryProps {
@@ -109,23 +107,10 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
   const { t } = useTranslation();
   const { executions, loading, hasMore, loadMore } = useCronExecutions(task.id);
   const [manuallySelected, setManuallySelected] = useState<CronExecution | null>(null);
-  const [taskName, setTaskName] = useState(task.name || '');
-  const [isEditingName, setIsEditingName] = useState(false);
-  const [editName, setEditName] = useState('');
   const dateRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const nameInputRef = useRef<HTMLInputElement>(null);
 
   const selectedExecution = manuallySelected ?? (executions.length > 0 ? executions[0] : null);
 
-  // Focus input when editing starts
-  useEffect(() => {
-    if (isEditingName && nameInputRef.current) {
-      nameInputRef.current.focus();
-      nameInputRef.current.select();
-    }
-  }, [isEditingName]);
-
-  // Group executions by date (descending - newest first)
   const groupedExecutions = useMemo(() => {
     const groups: Record<string, CronExecution[]> = {};
     const sorted = [...executions].sort((a, b) => {
@@ -150,35 +135,6 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
     }
   };
 
-  const handleStartEditName = useCallback(() => {
-    setEditName(taskName || '');
-    setIsEditingName(true);
-  }, [taskName]);
-
-  const handleSaveName = useCallback(async () => {
-    const trimmed = editName.trim();
-    if (!trimmed) {
-      setIsEditingName(false);
-      return;
-    }
-    try {
-      await cronClient.update(task.id, { name: trimmed });
-      setTaskName(trimmed);
-      showToast({ type: 'success', message: t('cron.nameUpdated') });
-    } catch {
-      showToast({ type: 'error', message: t('cron.nameUpdateFailed') });
-    }
-    setIsEditingName(false);
-  }, [editName, task.id, t]);
-
-  const handleNameKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      handleSaveName();
-    } else if (e.key === 'Escape') {
-      setIsEditingName(false);
-    }
-  }, [handleSaveName]);
-
   const selectedOutput = selectedExecution ? extractTextOutput(selectedExecution.output || '') : '';
 
   return (
@@ -195,30 +151,9 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
           {t('cron.backToTask')}
         </Button>
 
-        {/* Editable Task Name */}
+        {/* Task Name */}
         <div className="flex items-center gap-1.5 min-w-0">
-          {isEditingName ? (
-            <Input
-              ref={nameInputRef}
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              onKeyDown={handleNameKeyDown}
-              onBlur={handleSaveName}
-              className="h-7 text-sm max-w-[200px]"
-            />
-          ) : (
-            <>
-              <p className="text-sm font-medium truncate max-w-[200px]">{taskName || task.prompt}</p>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={handleStartEditName}
-                className="shrink-0 h-6 w-6"
-              >
-                <PencilSimple size={12} className="text-muted-foreground" />
-              </Button>
-            </>
-          )}
+          <p className="text-sm font-medium truncate max-w-[200px]">{task.name || task.prompt}</p>
         </div>
 
         <DatePicker
@@ -329,9 +264,9 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
               <h4 className="text-xs font-medium text-muted-foreground mb-2">{t('cron.executionOutput')}</h4>
               {selectedOutput ? (
                 <div className="rounded-lg bg-card border p-3">
-                  <pre className="text-xs leading-relaxed whitespace-pre-wrap break-all">
+                  <MarkdownContent variant="simple" className="text-xs leading-relaxed">
                     {selectedOutput}
-                  </pre>
+                  </MarkdownContent>
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground">No output</p>
