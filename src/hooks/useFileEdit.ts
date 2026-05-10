@@ -5,7 +5,6 @@ import { useState, useCallback } from 'react';
 interface UseFileEditOptions {
   filePath: string;
   workingDirectory?: string;
-  onPreviewRefresh: () => void;
 }
 
 interface UseFileEditReturn {
@@ -14,25 +13,19 @@ interface UseFileEditReturn {
   editLoading: boolean;
   editSaving: boolean;
   dirty: boolean;
-  showUnsavedDialog: boolean;
   handleEnterEdit: () => Promise<void>;
   handleSave: () => Promise<void>;
-  handleCancel: () => void;
-  handleConfirmCancel: () => void;
-  handleKeepEditing: () => void;
   handleContentChange: (value: string) => void;
   resetEditState: () => void;
-  setShowUnsavedDialog: (show: boolean) => void;
 }
 
-export function useFileEdit({ filePath, workingDirectory, onPreviewRefresh }: UseFileEditOptions): UseFileEditReturn {
+export function useFileEdit({ filePath, workingDirectory }: UseFileEditOptions): UseFileEditReturn {
   const [editMode, setEditMode] = useState(false);
   const [editContent, setEditContent] = useState('');
   const [editOriginal, setEditOriginal] = useState('');
   const [editLoading, setEditLoading] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
-  const [showUnsavedDialog, setShowUnsavedDialog] = useState(false);
 
   const handleEnterEdit = useCallback(async () => {
     setEditLoading(true);
@@ -72,35 +65,14 @@ export function useFileEdit({ filePath, workingDirectory, onPreviewRefresh }: Us
         const data = await res.json();
         throw new Error(data.error || 'Failed to save file');
       }
+      setEditOriginal(editContent);
       setDirty(false);
-      setEditMode(false);
-      onPreviewRefresh();
     } catch (err) {
       throw err;
     } finally {
       setEditSaving(false);
     }
-  }, [filePath, workingDirectory, editContent, onPreviewRefresh]);
-
-  const handleCancel = useCallback(() => {
-    if (dirty) {
-      setShowUnsavedDialog(true);
-    } else {
-      setEditMode(false);
-      setEditContent('');
-    }
-  }, [dirty]);
-
-  const handleConfirmCancel = useCallback(() => {
-    setShowUnsavedDialog(false);
-    setEditMode(false);
-    setEditContent('');
-    setDirty(false);
-  }, []);
-
-  const handleKeepEditing = useCallback(() => {
-    setShowUnsavedDialog(false);
-  }, []);
+  }, [filePath, workingDirectory, editContent]);
 
   const handleContentChange = useCallback((value: string) => {
     setEditContent(value);
@@ -119,14 +91,9 @@ export function useFileEdit({ filePath, workingDirectory, onPreviewRefresh }: Us
     editLoading,
     editSaving,
     dirty,
-    showUnsavedDialog,
     handleEnterEdit,
     handleSave,
-    handleCancel,
-    handleConfirmCancel,
-    handleKeepEditing,
     handleContentChange,
     resetEditState,
-    setShowUnsavedDialog,
   };
 }

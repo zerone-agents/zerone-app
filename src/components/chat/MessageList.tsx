@@ -1,11 +1,11 @@
 'use client';
 
-import { useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import Image from 'next/image';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { Button } from '@/components/ui/button';
-import type { Message, StreamingBlock } from '@/types';
+import type { Message, StreamingBlock, SessionStreamSnapshot } from '@/types';
 import {
   Conversation,
   ConversationContent,
@@ -13,6 +13,7 @@ import {
 } from '@/components/ai-elements/conversation';
 import { MessageItem } from './MessageItem';
 import { StreamingMessage } from './StreamingMessage';
+import { parsedToStreamingBlocks } from './message-parsers';
 
 function ScrollOnStream({ isStreaming, messageCount }: { isStreaming: boolean; messageCount: number }) {
   const { scrollToBottom } = useStickToBottomContext();
@@ -47,7 +48,7 @@ interface MessageListProps {
   onLoadMore?: () => void;
   sessionId?: string;
   onRollback: (keepUpToRowid: number) => void;
-  onRegenerate?: () => void;
+  streamSnapshot?: SessionStreamSnapshot | null;
 }
 
 export function MessageList({
@@ -61,11 +62,12 @@ export function MessageList({
   onLoadMore,
   sessionId,
   onRollback,
-  onRegenerate,
+  streamSnapshot,
 }: MessageListProps) {
   const { t } = useTranslation();
   const anchorIdRef = useRef<string | null>(null);
   const prevMessageCountRef = useRef(messages.length);
+  const [initialScrollBehavior] = useState<"instant" | "smooth">(() => "instant");
 
   const handleLoadMore = () => {
     if (messages.length > 0) {
@@ -85,7 +87,7 @@ export function MessageList({
     prevMessageCountRef.current = messages.length;
   }, [messages]);
 
-  if (messages.length === 0 && !isStreaming) {
+  if (messages.length === 0 && !isStreaming && streamingBlocks.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-8">
         {/* lint-allow-raw-color: static brand logo */}
@@ -97,9 +99,9 @@ export function MessageList({
   }
 
   return (
-    <Conversation>
+    <Conversation initial={initialScrollBehavior}>
       <ScrollOnStream isStreaming={isStreaming} messageCount={messages.length} />
-      <ConversationContent className="mx-auto max-w-3xl w-full px-8 py-6 gap-6">
+      <ConversationContent className="mx-auto max-w-3xl w-full px-8 py-6 gap-3">
         {hasMore && (
           <div className="flex justify-center">
             <Button
@@ -113,9 +115,24 @@ export function MessageList({
             </Button>
           </div>
         )}
-        {messages.filter(m => !m.hidden).map((message, index) => {
-          const visibleMessages = messages.filter(m => !m.hidden);
-          const isLast = index === visibleMessages.length - 1;
+{messages.filter(m => !m.hidden).map((message, index, all) => {
+          const isLast = index === all.length - 1;
+          
+          if (message.role === 'assistant') {
+            const hasStreamSnapshot = (streamSnapshot?.streamingBlocks?.length ?? 0) > 0;
+            if (isLast && (isStreaming || hasStreamSnapshot)) return null;
+            
+            return (
+              <div key={message.id} id={`msg-${message.id}`} className="group">
+                <StreamingMessage
+                  streamingBlocks={parsedToStreamingBlocks(message.content)}
+                  isStreaming={false}
+                  completedAt={message.created_at}
+                />
+              </div>
+            );
+          }
+          
           return (
             <div key={message.id} id={`msg-${message.id}`} className="group">
               <MessageItem
@@ -123,19 +140,18 @@ export function MessageList({
                 sessionId={sessionId}
                 onRollback={onRollback}
                 canRollback={message.role === 'user' && !!message._rowid && !isStreaming}
-                onRegenerate={onRegenerate}
-                canRegenerate={isLast && message.role === 'assistant' && !!message._rowid && !isStreaming}
               />
             </div>
           );
         })}
 
-        {isStreaming && (
+        {(isStreaming || streamingBlocks.length > 0) && (
           <StreamingMessage
             streamingBlocks={streamingBlocks}
             isStreaming={isStreaming}
             statusText={statusText}
             onForceStop={onForceStop}
+            completedAt={streamSnapshot?.completedAt ? new Date(streamSnapshot.completedAt).toISOString() : undefined}
           />
         )}
       </ConversationContent>

@@ -227,6 +227,10 @@ const zh: Record<TranslationKey, string> = {
   // ── Preview panel ──────────────────────────────────────────────
   'preview.unsupported': '此文件类型不支持预览',
   'preview.openInDefault': '在默认程序打开',
+  'preview.copyContent': '复制内容',
+  'preview.copyPath': '复制文件路径',
+  'preview.copyRelativePath': '复制相对路径',
+  'preview.openInFileManager': '在文件管理器中打开',
   'preview.openFolder': '打开所在文件夹',
   'preview.insufficientSpace': '页面空间不足，无法预览文件，你是否要打开文件所在目录',
   'preview.insufficientSpaceTitle': '无法打开预览',

@@ -1,189 +1,27 @@
 'use client';
 
-import { useState, useCallback, useRef, useEffect, useMemo, memo } from 'react';
+import { useState, useRef, useEffect, useMemo, memo } from 'react';
 import type { Message } from '@/types';
 import {
   Message as AIMessage,
   MessageContent,
-  MessageResponse,
 } from '@/components/ai-elements/message';
-import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { Button } from "@/components/ui/button";
-import { Copy, Check, CaretDown, CaretUp, Rewind, SpinnerGap, ArrowClockwise, WarningCircle } from "@/components/ui/icon";
+import { CaretDown, CaretUp, WarningCircle } from "@/components/ui/icon";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
-import { parseDBDate } from '@/lib/utils';
-import { useTranslation } from '@/hooks/useTranslation';
-import type { TranslationKey } from '@/i18n';
-import { parseContentBlocks, parseMessageFiles, type ParsedContentBlock } from './message-parsers';
-import { ToolCallBlock } from './ToolCallBlock';
+import { parseContentBlocks, parseMessageFiles } from './message-parsers';
+import { CopyButton, RollbackButton } from './message-actions';
 
 interface MessageItemProps {
   message: Message;
   sessionId?: string;
   onRollback?: (keepUpToRowid: number, promptToRestore?: string | null) => void;
   canRollback?: boolean;
-  onRegenerate?: () => void;
-  canRegenerate?: boolean;
-}
-
-type MergedBlock = ParsedContentBlock | { type: 'tool_call'; id: string; name: string; input: unknown; result?: string; isError?: boolean };
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const handleCopy = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-    }
-  }, [text]);
-
-  return (
-    <Button
-      variant="ghost"
-      size="sm"
-      onClick={handleCopy}
-      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto"
-      title="Copy"
-    >
-      {copied ? (
-        <Check size={12} className="text-status-success-foreground" />
-      ) : (
-        <Copy size={12} />
-      )}
-    </Button>
-  );
-}
-
-interface RollbackPreview {
-  deletedCount: number;
-}
-
-function RollbackButton({
-  sessionId,
-  rowid,
-  onRollback,
-}: {
-  sessionId: string;
-  rowid: number;
-  onRollback: (keepUpToRowid: number, promptToRestore?: string | null) => void;
-}) {
-  const { t } = useTranslation();
-  const [state, setState] = useState<'idle' | 'preview' | 'loading' | 'done'>('idle');
-  const [preview, setPreview] = useState<RollbackPreview | null>(null);
-
-  const handleDryRun = useCallback(async () => {
-    setState('loading');
-    try {
-      const res = await fetch('/api/chat/rollback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, rowid, dryRun: true }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setPreview(data);
-        setState('preview');
-      } else {
-        setState('idle');
-      }
-    } catch {
-      setState('idle');
-    }
-  }, [sessionId, rowid]);
-
-  const handleRollback = useCallback(async () => {
-    setState('loading');
-    try {
-      const res = await fetch('/api/chat/rollback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sessionId, rowid }),
-      });
-      const data = await res.json();
-      if (data.success) {
-        setState('done');
-        onRollback(rowid, data.promptToRestore);
-        setTimeout(() => setState('idle'), 3000);
-      } else {
-        setState('idle');
-      }
-    } catch {
-      setState('idle');
-    }
-  }, [sessionId, rowid, onRollback]);
-
-  if (state === 'done') {
-    return (
-      <span className="text-xs text-status-success-foreground">
-        {t('messageList.rollbackDone' as TranslationKey)}
-      </span>
-    );
-  }
-
-  if (state === 'preview' && preview) {
-    return (
-      <span className="inline-flex items-center gap-1.5">
-        <span className="text-xs text-muted-foreground">
-          {t('messageList.rollbackPreview' as TranslationKey, { count: preview.deletedCount })}
-        </span>
-        <Button
-          variant="link"
-          size="xs"
-          onClick={handleRollback}
-          className="text-xs text-primary h-auto p-0"
-        >
-          {t('messageList.rollbackConfirm' as TranslationKey)}
-        </Button>
-        <Button
-          variant="link"
-          size="xs"
-          onClick={() => setState('idle')}
-          className="text-xs text-muted-foreground h-auto p-0"
-        >
-          {t('messageList.rollbackCancel' as TranslationKey)}
-        </Button>
-      </span>
-    );
-  }
-
-  return (
-    <Button
-      variant="ghost"
-      onClick={handleDryRun}
-      disabled={state === 'loading'}
-      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto"
-      title={t('messageList.rollbackToHere' as TranslationKey)}
-    >
-      {state === 'loading' ? (
-        <SpinnerGap size={12} className="animate-spin" />
-      ) : (
-        <Rewind size={12} />
-      )}
-    </Button>
-  );
-}
-
-function RegenerateButton({ onRegenerate, disabled }: { onRegenerate: () => void; disabled?: boolean }) {
-  const { t } = useTranslation();
-  return (
-    <Button
-      variant="ghost"
-      onClick={onRegenerate}
-      disabled={disabled}
-      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground/60 hover:text-muted-foreground h-auto"
-      title={t('messageList.regenerate' as TranslationKey)}
-    >
-      <ArrowClockwise size={12} />
-    </Button>
-  );
 }
 
 const COLLAPSE_HEIGHT = 300;
 
-export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback, onRegenerate, canRegenerate }: MessageItemProps) {
+export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback }: MessageItemProps) {
   const isUser = message.role === 'user';
   const isError = message.role === 'error';
 
@@ -193,41 +31,6 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
 
   const blocks = useMemo(() => parseContentBlocks(message.content), [message.content]);
 
-  const mergedBlocks = useMemo(() => {
-    const result: MergedBlock[] = [];
-    const toolUseIds = new Set(blocks.filter(b => b.type === 'tool_use').map(b => b.id));
-    
-    for (const block of blocks) {
-      if (block.type === 'tool_result') {
-        if (toolUseIds.has(block.tool_use_id)) continue;
-        result.push({
-          type: 'tool_call',
-          id: block.tool_use_id,
-          name: 'orphan_result',
-          input: {},
-          result: block.content,
-          isError: block.is_error,
-        });
-      } else if (block.type === 'tool_use') {
-        const resultBlock = blocks.find(
-          (b): b is { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean } =>
-            b.type === 'tool_result' && b.tool_use_id === block.id
-        );
-        result.push({
-          type: 'tool_call',
-          id: block.id,
-          name: block.name,
-          input: block.input,
-          result: resultBlock?.content,
-          isError: resultBlock?.is_error,
-        });
-      } else {
-        result.push(block);
-      }
-    }
-    return result;
-  }, [blocks]);
-
   const userTextBlock = useMemo(() => {
     if (!isUser) return null;
     const textBlock = blocks.find(b => b.type === 'text');
@@ -236,13 +39,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
     return { files, text };
   }, [blocks, isUser]);
 
-  const textForCopy = useMemo(() => {
-    if (isUser) return userTextBlock?.text ?? '';
-    return blocks
-      .filter(b => b.type === 'text')
-      .map(b => b.content)
-      .join('\n');
-  }, [blocks, isUser, userTextBlock]);
+  const textForCopy = userTextBlock?.text ?? '';
 
   useEffect(() => {
     if (isUser && contentRef.current) {
@@ -254,13 +51,8 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
     return null;
   }
 
-  const timestamp = parseDBDate(message.created_at).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-
   return (
-    <AIMessage from={isUser ? 'user' : isError ? 'assistant' : 'assistant'}>
+    <AIMessage from={isUser ? 'user' : 'assistant'}>
       <MessageContent>
         {isError && (
           <div className="flex items-start gap-2 rounded-md border border-status-error-border bg-status-error-muted/30 px-3 py-2 text-sm text-status-error-foreground">
@@ -312,36 +104,9 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
           </div>
         )}
 
-        {!isUser && !isError && mergedBlocks.map((block, i) => {
-          if (block.type === 'text') {
-            return <AssistantContent key={`b-${i}`} displayText={block.content} messageId={message.id} sessionId={sessionId} />;
-          }
-          if (block.type === 'reasoning') {
-            return (
-              <Reasoning key={`b-${i}`}>
-                <ReasoningTrigger />
-                <ReasoningContent>{block.content}</ReasoningContent>
-              </Reasoning>
-            );
-          }
-          if (block.type === 'tool_call') {
-            const status = block.isError ? 'error' : 'success';
-            return (
-              <ToolCallBlock
-                key={`b-${i}`}
-                toolName={block.name}
-                input={block.input}
-                status={status}
-                result={block.result}
-              />
-            );
-          }
-          return null;
-        })}
-      </MessageContent>
+        </MessageContent>
 
-      <div className={`flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isUser ? 'justify-end' : ''}`}>
-        {!isUser && !isError && <span className="text-xs text-muted-foreground/50">{timestamp}</span>}
+      <div className={`flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isUser ? 'justify-end' : ''}`}>
         {isUser && canRollback && sessionId && onRollback && message._rowid && (
           <RollbackButton
             sessionId={sessionId}
@@ -349,18 +114,8 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
             onRollback={onRollback}
           />
         )}
-        {!isUser && canRegenerate && onRegenerate && (
-          <RegenerateButton onRegenerate={onRegenerate} />
-        )}
         {textForCopy && <CopyButton text={textForCopy} />}
       </div>
     </AIMessage>
   );
-});
-
-const AssistantContent = memo(function AssistantContent({ displayText }: { displayText: string; messageId: string; sessionId?: string }) {
-  return useMemo(() => {
-    if (!displayText) return null;
-    return <MessageResponse>{displayText}</MessageResponse>;
-  }, [displayText]);
 });

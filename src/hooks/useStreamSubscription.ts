@@ -5,7 +5,6 @@ import {
   getSnapshot,
   clearSnapshot,
 } from '@/lib/stream-session-manager';
-import { transferPendingToMessage } from '@/lib/image-ref-store';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 
@@ -110,41 +109,7 @@ export function useStreamSubscription({
           handleStreamError(sessionId, errorContent, setMessages, abortController.signal);
         }
         clearSnapshot(sessionId);
-      } else if (existing.phase !== 'active' && existing.finalMessageContent) {
-        fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
-          .then(res => res.ok ? res.json() : null)
-          .then(data => {
-            if (data?.messages) {
-              setMessages(data.messages);
-              const finalContent = existing.finalMessageContent!;
-              if (finalContent.includes('**Error:**')) {
-                const lastAssistant = [...data.messages].reverse().find(m => m.role === 'assistant');
-                if (!lastAssistant?.content?.includes('**Error:**')) {
-                  const errorMsg: Message = {
-                    id: 'temp-error-' + Date.now(),
-                    session_id: sessionId,
-                    role: 'assistant',
-                    content: finalContent,
-                    created_at: new Date().toISOString(),
-                  };
-                  transferPendingToMessage(errorMsg.id);
-                  setMessages((prev) => [...prev, errorMsg]);
-                }
-              }
-            }
-          })
-          .catch(() => {
-            const assistantMessage: Message = {
-              id: 'temp-assistant-' + Date.now(),
-              session_id: sessionId,
-              role: 'assistant',
-              content: existing.finalMessageContent!,
-              created_at: new Date().toISOString(),
-            };
-            transferPendingToMessage(assistantMessage.id);
-            setMessages((prev) => [...prev, assistantMessage]);
-          });
-        clearSnapshot(sessionId);
+        setStreamSnapshot(null);
       }
     } else {
       setStreamSnapshot(null);
@@ -181,45 +146,15 @@ export function useStreamSubscription({
           return;
         }
 
-        // Legacy path: finalMessageContent with **Error:**
-        fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
-          .then(res => res.ok ? res.json() : null)
-          .then(data => {
-            if (data?.messages) {
+        setTimeout(() => {
+          fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
+            .then(res => res.ok ? res.json() : null)
+            .then(data => {
+              if (!data?.messages) return;
               setMessages(data.messages);
-              const finalContent = event.snapshot.finalMessageContent;
-              if (finalContent && finalContent.includes('**Error:**')) {
-                const lastAssistant = [...data.messages].reverse().find(m => m.role === 'assistant');
-                if (!lastAssistant?.content?.includes('**Error:**')) {
-                  const errorMsg: Message = {
-                    id: 'temp-error-' + Date.now(),
-                    session_id: sessionId,
-                    role: 'assistant',
-                    content: finalContent,
-                    created_at: new Date().toISOString(),
-                  };
-                  transferPendingToMessage(errorMsg.id);
-                  setMessages((prev) => [...prev, errorMsg]);
-                }
-              }
-            }
-          })
-          .catch(() => {
-            const finalContent = event.snapshot.finalMessageContent;
-            if (finalContent) {
-              const assistantMessage: Message = {
-                id: 'temp-assistant-' + Date.now(),
-                session_id: sessionId,
-                role: 'assistant',
-                content: finalContent,
-                created_at: new Date().toISOString(),
-              };
-              transferPendingToMessage(assistantMessage.id);
-              setMessages((prev) => [...prev, assistantMessage]);
-            }
-          });
-
-        clearSnapshot(sessionId);
+            })
+            .catch(() => {});
+        }, 200);
       }
     });
 

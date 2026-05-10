@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
-import type { Message, MessagesResponse, FileAttachment, SessionStreamSnapshot } from '@/types';
+import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { FolderPicker } from './FolderPicker';
@@ -312,54 +312,9 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     if (promptToRestore) {
       window.dispatchEvent(new CustomEvent('restore-input', { detail: promptToRestore }));
     }
-  }, [sessionId, isStreaming]);
+}, [sessionId, isStreaming]);
 
-  const handleRegenerate = useCallback(async () => {
-    if (isStreaming) return;
-    if (messages.length < 2) return;
-
-    const lastMsg = messages[messages.length - 1];
-    if (lastMsg.role !== 'assistant') return;
-
-    const prevUser = [...messages].reverse().find(m => m.role === 'user' && m._rowid);
-    if (!prevUser || !prevUser._rowid) return;
-
-    const rawContent = prevUser.content.replace(/^<!--files:\[.*?\]-->/, '');
-    const filesMeta = prevUser.content.match(/^<!--files:(\[.*?\])-->/)?.[1];
-
-    let files: FileAttachment[] | undefined;
-    if (filesMeta) {
-      try {
-        const parsed = JSON.parse(filesMeta);
-        files = parsed.map((f: Record<string, unknown>) => ({
-          id: f.id as string,
-          name: f.name as string,
-          type: f.type as string,
-          size: f.size as number,
-          data: f.data as string | undefined,
-        }));
-      } catch { /* ignore */ }
-    }
-
-    const res = await fetch('/api/chat/rollback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, rowid: prevUser._rowid }),
-    });
-    const data = await res.json();
-    if (!data.success) return;
-
-    if (isStreaming) stopStream(sessionId);
-    setMessages(prev => {
-      const idx = prev.findIndex(m => m._rowid === prevUser._rowid);
-      if (idx >= 0) return prev.slice(0, idx + 1);
-      return prev;
-    });
-    window.dispatchEvent(new CustomEvent('session-updated'));
-    sendMessageRef.current?.(rawContent, files);
-  }, [isStreaming, messages, sessionId, sendMessageRef]);
-
-  const handlePermissionResponse = useCallback(
+const handlePermissionResponse = useCallback(
     async (decision: 'allow' | 'allow_session' | 'deny', updatedInput?: Record<string, unknown>, denyMessage?: string) => {
       setPendingApprovalSessionId('');
       await respondToPermission(sessionId, decision, updatedInput, denyMessage);
@@ -391,7 +346,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             onLoadMore={loadEarlierMessages}
             sessionId={sessionId}
             onRollback={handleRollback}
-            onRegenerate={handleRegenerate}
+            streamSnapshot={streamSnapshot}
           />
           <PermissionPrompt
             pendingPermission={pendingPermission}

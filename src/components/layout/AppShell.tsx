@@ -18,6 +18,9 @@ import { useCronHandler } from "./use-cron-handler";
 import { useSplitSessions } from "@/hooks/useSplitSessions";
 import type { CronTask } from '@zerone-agent/open-agent-sdk';
 
+const getPreviewOpenKey = (sid: string) => `yione:preview-open:${sid}`;
+const getPreviewFileKey = (sid: string) => `yione:preview-file:${sid}`;
+
 const XL_BREAKPOINT = 1320;
 const LG_BREAKPOINT = 1082;
 
@@ -49,10 +52,17 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
     setFileTreeOpenRaw(open);
     localStorage.setItem('yione:file-tree-open', String(open));
   }, []);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewOpen, setPreviewOpenRaw] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [maxPreviewWidth, setMaxPreviewWidth] = useState(800);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null | undefined>(undefined);
+
+  // Cleanup old global preview key
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('yione:preview-file');
+    }
+  }, []);
 
   // Render-time state adjustment: reset agent filter when route changes
   const [prevPathname, setPrevPathname] = useState(pathname);
@@ -150,28 +160,44 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
     return () => window.removeEventListener('beforeunload', handler);
   }, [activeStreamingSessions]);
 
-  const [previewFile, setPreviewFileRaw] = useState<string | null>(() => {
-    if (typeof window === 'undefined') return null;
-    return localStorage.getItem('yione:preview-file');
-  });
+  const setPreviewOpen = useCallback((open: boolean) => {
+    setPreviewOpenRaw(open);
+    if (sessionId) {
+      localStorage.setItem(getPreviewOpenKey(sessionId), String(open));
+    }
+  }, [sessionId]);
+
+  const [previewFile, setPreviewFileRaw] = useState<string | null>(null);
 
   const setPreviewFile = useCallback((path: string | null) => {
     setPreviewFileRaw(path);
     if (path) {
-      localStorage.setItem('yione:preview-file', path);
+      if (sessionId) {
+        localStorage.setItem(getPreviewFileKey(sessionId), path);
+      }
       setPreviewOpen(true);
     } else {
-      localStorage.removeItem('yione:preview-file');
+      if (sessionId) {
+        localStorage.removeItem(getPreviewFileKey(sessionId));
+      }
       setPreviewOpen(false);
     }
-  }, []);
+  }, [sessionId, setPreviewOpen]);
 
-  // Reset preview when navigating between pages/sessions
-  const [previewPathname, setPreviewPathname] = useState(pathname);
-  if (pathname !== previewPathname) {
-    setPreviewPathname(pathname);
-    setPreviewFileRaw(null);
-    setPreviewOpen(false);
+  const [prevSessionId, setPrevSessionId] = useState(sessionId);
+  if (sessionId !== prevSessionId) {
+    setPrevSessionId(sessionId);
+    if (typeof window !== 'undefined') {
+      if (!sessionId) {
+        setPreviewOpenRaw(false);
+        setPreviewFileRaw(null);
+      } else {
+        const openKey = getPreviewOpenKey(sessionId);
+        const fileKey = getPreviewFileKey(sessionId);
+        setPreviewOpenRaw(localStorage.getItem(openKey) === 'true');
+        setPreviewFileRaw(localStorage.getItem(fileKey));
+      }
+    }
   }
 
   const [navRailForceCollapsed, setNavRailForceCollapsed] = useState(() => {
@@ -269,7 +295,7 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
       maxPreviewWidth,
       setMaxPreviewWidth,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, isUserBound, maxPreviewWidth]
+    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, isUserBound, maxPreviewWidth]
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

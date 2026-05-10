@@ -70,7 +70,7 @@ export function SplitColumn({ sessionId, isActive, onClose, onFocus }: SplitColu
 
     async function loadMessages() {
       try {
-        const res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=30`);
+        const res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`);
         if (cancelled) return;
         if (!res.ok) {
           if (res.status === 404) {

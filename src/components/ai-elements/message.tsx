@@ -40,7 +40,7 @@ export type MessageProps = HTMLAttributes<HTMLDivElement> & {
 export const Message = ({ className, from, ...props }: MessageProps) => (
   <div
     className={cn(
-      "group flex w-full max-w-[95%] flex-col gap-2",
+      "group flex w-full max-w-[95%] flex-col gap-1.5",
       from === "user" ? "is-user ml-auto justify-end" : "is-assistant",
       className
     )}
@@ -57,8 +57,8 @@ export const MessageContent = ({
 }: MessageContentProps) => (
   <div
     className={cn(
-      "is-user:dark flex w-fit min-w-0 max-w-full flex-col gap-2 overflow-hidden text-sm",
-      "group-[.is-user]:ml-auto group-[.is-user]:rounded-lg group-[.is-user]:bg-(--user-bubble) group-[.is-user]:px-4 group-[.is-user]:py-3 group-[.is-user]:text-(--user-bubble-foreground)",
+      "is-user:dark flex w-fit min-w-0 max-w-full flex-col gap-1.5 overflow-hidden text-sm",
+      "group-[.is-user]:ml-auto group-[.is-user]:rounded-[16px] group-[.is-user]:bg-(--user-bubble) group-[.is-user]:px-3.5 group-[.is-user]:py-2 group-[.is-user]:text-(--user-bubble-foreground)",
       "group-[.is-assistant]:w-full group-[.is-assistant]:text-foreground",
       className
     )}
@@ -331,7 +331,7 @@ export const MessageResponse = memo(
     const frontmatter = typeof children === 'string' ? extractFrontmatter(children) : null;
 
     return (
-      <div className={cn("size-full", className)}>
+      <div className={cn("mt-2 size-full", className)}>
         {frontmatter && <FrontmatterTable pairs={frontmatter.pairs} />}
         <Streamdown
           className="size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3"

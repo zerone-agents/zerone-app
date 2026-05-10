@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import type { FileAttachment, Message } from '@/types';
 import {
   startStream,
+  clearSnapshot,
 } from '@/lib/stream-session-manager';
 
 interface UseChatSendMessageOptions {
@@ -33,6 +34,8 @@ export function useChatSendMessage({
   const sendMessage = useCallback(
     async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => {
       if (isStreaming) return;
+
+      clearSnapshot(sessionId);
 
       const displayUserContent = displayOverride || content;
       let displayContent = displayUserContent;

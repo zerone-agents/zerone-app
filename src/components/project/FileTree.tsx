@@ -11,6 +11,7 @@ import {
   FileTreeFile,
 } from "@/components/ai-elements/file-tree";
 import { useTranslation } from "@/hooks/useTranslation";
+import { useDirectoryWatcher } from "@/hooks/useDirectoryWatcher";
 import type { ReactNode } from "react";
 
 interface FileTreeProps {
@@ -217,7 +218,24 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
     }
   });
   const abortRef = useRef<AbortController | null>(null);
+  const expandedDirsRef = useRef(expandedDirs);
+  expandedDirsRef.current = expandedDirs;
   const { t } = useTranslation();
+
+  const loadDirectory = useCallback(async (dirPath: string) => {
+    try {
+      const res = await fetch(
+        `/api/files?dir=${encodeURIComponent(dirPath)}&baseDir=${encodeURIComponent(directory)}&depth=1&_t=${Date.now()}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const children: FileTreeNode[] = data.tree || [];
+        setTree((prev) => mergeChildren(prev, dirPath, children));
+      }
+    } catch {
+      // Folder stays collapsed on failure
+    }
+  }, [directory]);
 
   const fetchTree = useCallback(async () => {
     if (abortRef.current) {
@@ -246,7 +264,14 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
       if (res.ok) {
         const data = await res.json();
         if (controller.signal.aborted) return;
-        setTree(data.tree || []);
+        const newTree: FileTreeNode[] = data.tree || [];
+        setTree(newTree);
+        for (const p of expandedDirsRef.current) {
+          const node = findNode(newTree, p);
+          if (node && node.type === 'directory' && !node.loaded) {
+            loadDirectory(p);
+          }
+        }
       } else {
         const errData = await res.json().catch(() => ({ error: res.statusText }));
         setTree([]);
@@ -261,22 +286,7 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
         setLoading(false);
       }
     }
-  }, [directory]);
-
-  const loadDirectory = useCallback(async (dirPath: string) => {
-    try {
-      const res = await fetch(
-        `/api/files?dir=${encodeURIComponent(dirPath)}&baseDir=${encodeURIComponent(directory)}&depth=1&_t=${Date.now()}`
-      );
-      if (res.ok) {
-        const data = await res.json();
-        const children: FileTreeNode[] = data.tree || [];
-        setTree((prev) => mergeChildren(prev, dirPath, children));
-      }
-    } catch {
-      // Folder stays collapsed on failure
-    }
-  }, [directory]);
+  }, [directory, loadDirectory]);
 
   const handleExpandedChange = useCallback(
     (newExpanded: Set<string>) => {
@@ -309,6 +319,12 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
     window.addEventListener('refresh-file-tree', handler);
     return () => window.removeEventListener('refresh-file-tree', handler);
   }, [fetchTree]);
+
+  useDirectoryWatcher({
+    directory,
+    onChange: fetchTree,
+    enabled: isExpanded,
+  });
 
   if (!isExpanded) return null;
 
@@ -423,7 +439,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
   return (
     <div className="flex flex-col h-full min-h-0">
       {/* Search Bar */}
-      <div className="flex items-center px-4 py-2 shrink-0 border-b border-border/40">
+      <div className="flex items-center gap-1 px-2 py-1 shrink-0 border-b border-border/40">
         <div className="relative flex-1 min-w-0">
           <MagnifyingGlass size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
           <Input

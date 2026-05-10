@@ -525,7 +525,6 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           insertToolResultBlock(stream, res);
         }
         emit(stream, 'snapshot-updated');
-        window.dispatchEvent(new Event('refresh-file-tree'));
       },
       onToolOutput: (data) => {
         markActive();
@@ -675,6 +674,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
     }
 
     // Update snapshot with completion info
+    markBlocksComplete(stream);
     stream.snapshot = {
       ...buildSnapshot(stream),
       phase: 'completed',
@@ -687,10 +687,8 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       pendingPermission: null,
       permissionResolved: null,
     };
-    markBlocksComplete(stream);
     stream.accumulatedText = '';
     stream.accumulatedReasoning = '';
-    stream.streamingBlocksArray = [];
     stream.toolUsesArray = [];
     stream.toolResultsArray = [];
     stream.toolOutputAccumulated = '';

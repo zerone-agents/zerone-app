@@ -1,4 +1,4 @@
-import type { FileAttachment } from '@/types';
+import type { FileAttachment, StreamingBlock } from '@/types';
 
 export type ParsedContentBlock =
   | { type: 'text'; content: string }
@@ -52,4 +52,44 @@ export function parseMessageFiles(content: string): { files: FileAttachment[]; t
   } catch {
     return { files: [], text: content };
   }
+}
+
+export function parsedToStreamingBlocks(content: string): StreamingBlock[] {
+  const parsed = parseContentBlocks(content);
+  return parsed.map((block, index): StreamingBlock => {
+    switch (block.type) {
+      case 'text':
+        return {
+          type: 'text',
+          id: `text-${index}`,
+          content: block.content,
+          isStreaming: false,
+        };
+      case 'reasoning':
+        return {
+          type: 'reasoning',
+          id: `reasoning-${index}`,
+          content: block.content,
+          isStreaming: false,
+        };
+      case 'tool_use':
+        return {
+          type: 'tool_use',
+          id: `tu-${block.id}-${index}`,
+          toolId: block.id,
+          toolName: block.name,
+          content: JSON.stringify(block.input),
+          isStreaming: false,
+        };
+      case 'tool_result':
+        return {
+          type: 'tool_result',
+          id: `tr-${block.tool_use_id}-${index}`,
+          toolId: block.tool_use_id,
+          content: block.content,
+          isError: block.is_error,
+          isStreaming: false,
+        };
+    }
+  });
 }

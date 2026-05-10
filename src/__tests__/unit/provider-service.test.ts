@@ -246,7 +246,7 @@ describe('ProviderService', () => {
       testProviderIds.push(provider.id);
 
       assert.ok(provider.id);
-      assert.equal(provider.name, 'GLM (CN)');
+      assert.equal(provider.name, 'GLM Coding Plan');
       assert.equal(provider.protocol, 'anthropic');
       assert.equal(provider.base_url, 'https://open.bigmodel.cn/api/anthropic');
       assert.equal(provider.api_key, 'test-key');

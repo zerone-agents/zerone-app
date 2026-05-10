@@ -120,7 +120,7 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
         variant="ghost"
         onClick={() => setExpanded(!expanded)}
         className={cn(
-          "flex w-full items-center gap-2 px-2 py-1 min-h-[28px] text-xs hover:bg-muted/30 rounded-sm transition-colors justify-start",
+          "flex w-full items-center gap-2 h-7 px-2 py-1 text-xs hover:bg-muted/30 rounded-sm transition-colors justify-start",
           status === 'error' && "bg-destructive/5",
           category === 'agent' && "bg-primary/5"
         )}

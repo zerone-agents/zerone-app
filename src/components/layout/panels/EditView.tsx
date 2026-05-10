@@ -31,21 +31,35 @@ interface EditViewProps {
   language?: string;
   isDark: boolean;
   onChange: (value: string) => void;
-  readOnly?: boolean;
+  onSave?: () => void;
 }
 
-export function EditView({ content, language, isDark, onChange, readOnly }: EditViewProps) {
+export function EditView({ content, language, isDark, onChange, onSave }: EditViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
+  const onSaveRef = useRef(onSave);
 
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
 
+  useEffect(() => {
+    onSaveRef.current = onSave;
+  }, [onSave]);
+
   const getExtensions = useCallback(() => {
     const ext: Extension[] = [
       keymap.of(defaultKeymap),
+      keymap.of([
+        {
+          key: 'Mod-s',
+          run: () => {
+            onSaveRef.current?.();
+            return true;
+          },
+        },
+      ]),
       lineNumbers(),
       syntaxHighlighting(defaultHighlightStyle),
       EditorView.theme({
@@ -60,10 +74,6 @@ export function EditView({ content, language, isDark, onChange, readOnly }: Edit
       }),
     ];
 
-    if (readOnly) {
-      ext.push(EditorView.editable.of(false));
-    }
-
     if (isDark) {
       ext.push(oneDark);
     }
@@ -74,7 +84,7 @@ export function EditView({ content, language, isDark, onChange, readOnly }: Edit
     }
 
     return ext;
-  }, [isDark, language, readOnly]);
+  }, [isDark, language]);
 
   useEffect(() => {
     if (!containerRef.current) return;

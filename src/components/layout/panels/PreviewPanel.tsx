@@ -1,9 +1,10 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useTheme } from "@/components/layout/ThemeProvider";
-import { X, Copy, Check, SpinnerGap, ArrowSquareOut, PencilSimple, FloppyDisk, XCircle } from "@/components/ui/icon";
+import { X, SpinnerGap, FloppyDisk, Code, Eye, DotsThree, ArrowSquareOut, Copy, Check, File, FolderOpen } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from "@/components/ui/popover";
 import { usePanel } from "@/hooks/usePanel";
 import { useFileEdit } from "@/hooks/useFileEdit";
 import { useFileWatcher } from "@/hooks/useFileWatcher";
@@ -35,6 +36,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const [copied, setCopied] = useState(false);
   const [width, setWidth] = useState(() => Math.min(PREVIEW_DEFAULT_WIDTH, maxWidth ?? PREVIEW_MAX_WIDTH));
   const [resizing, setResizing] = useState(false);
+  const [mdViewMode, setMdViewMode] = useState<'preview' | 'source'>('preview');
   const filePath = previewFile || "";
   const {
     editMode,
@@ -42,33 +44,22 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     editLoading,
     editSaving,
     dirty,
-    showUnsavedDialog,
     handleEnterEdit,
     handleSave,
-    handleCancel,
-    handleConfirmCancel,
-    handleKeepEditing,
     handleContentChange,
     resetEditState,
-    setShowUnsavedDialog,
   } = useFileEdit({
     filePath,
     workingDirectory: workingDirectory || undefined,
-    onPreviewRefresh: async () => {
-      setLoading(true);
-      const previewRes = await fetch(
-        `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
-      );
-      if (previewRes.ok) {
-        const data = await previewRes.json();
-        setPreview(data.preview);
-      }
-      setLoading(false);
-    },
   });
 
-  const [expanded, setExpanded] = useState(false);
+  const hasMounted = useRef(false);
+  const [expanded, setExpanded] = useState(open);
   useEffect(() => {
+    if (!hasMounted.current) {
+      hasMounted.current = true;
+      return;
+    }
     if (open) {
       const timer = requestAnimationFrame(() => setExpanded(true));
       return () => cancelAnimationFrame(timer);
@@ -80,6 +71,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
   const [contentOpacity, setContentOpacity] = useState(open ? 1 : 0);
   useEffect(() => {
+    if (!hasMounted.current) return;
     const timer = setTimeout(() => setContentOpacity(open ? 1 : 0), 0);
     return () => clearTimeout(timer);
   }, [open]);
@@ -131,20 +123,24 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   });
 
   useEffect(() => {
-    if (!filePath) return;
-
-    if (editMode && dirty) {
-      setShowUnsavedDialog(true);
-      return;
+    if (!preview || editMode || loading) return;
+    if (preview.type === 'text' && !isRenderable(filePath)) {
+      handleEnterEdit().catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load file');
+      });
     }
+  }, [preview, editMode, loading, filePath, handleEnterEdit]);
 
+  useEffect(() => {
+    if (!filePath) return;
+    setMdViewMode('preview');
     resetEditState();
     loadPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath, workingDirectory]);
 
   const handleCopyContent = async () => {
-    const text = preview?.content || filePath;
+    const text = editMode ? editContent : (preview?.content || filePath);
     await navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -153,14 +149,6 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const handleClose = () => {
     setPreviewFile(null);
     setPreviewOpen(false);
-  };
-
-  const handleEnterEditWrapper = async () => {
-    try {
-      await handleEnterEdit();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load file for editing');
-    }
   };
 
   const handleSaveWrapper = async () => {
@@ -183,6 +171,47 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     }
   };
 
+  const handleCopyPath = async () => {
+    await navigator.clipboard.writeText(filePath);
+  };
+
+  const handleCopyRelativePath = async () => {
+    const relative = workingDirectory && filePath.startsWith(workingDirectory)
+      ? filePath.slice(workingDirectory.length + 1)
+      : filePath;
+    await navigator.clipboard.writeText(relative);
+  };
+
+  const handleOpenInFileManager = () => {
+    const folderPath = filePath.substring(0, filePath.lastIndexOf('/'));
+    if (window.electronAPI?.shell?.openPath) {
+      window.electronAPI.shell.openPath(folderPath || filePath);
+    } else {
+      fetch("/api/files/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: folderPath || filePath }),
+      }).catch(() => { });
+    }
+  };
+
+  const isMarkdown = preview?.type === 'text' && isRenderable(filePath);
+
+  const handleMdViewModeChange = useCallback(async (mode: 'source' | 'preview') => {
+    if (mode === mdViewMode) return;
+    setMdViewMode(mode);
+    if (mode === 'source') {
+      try {
+        await handleEnterEdit();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load file');
+      }
+    } else {
+      resetEditState();
+      loadPreview();
+    }
+  }, [mdViewMode, handleEnterEdit, resetEditState, loadPreview]);
+
   const fileName = filePath.split("/").pop() || filePath;
 
 
@@ -197,7 +226,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
         style={{ width, minWidth: width, opacity: contentOpacity }}
       >
         {/* Header */}
-        <div className="flex h-10 shrink-0 items-center gap-2 px-3">
+        <div className="flex shrink-0 items-center gap-1 px-2 py-1">
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium">
               {fileName}
@@ -205,62 +234,102 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             </p>
           </div>
 
-          {editMode ? (
-            <>
-              <Button variant="ghost" size="icon-sm" onClick={handleSaveWrapper} disabled={editSaving}>
-                <FloppyDisk size={14} />
-                <span className="sr-only">{t('preview.save')}</span>
+          {isMarkdown && (
+            <div className="flex items-center rounded bg-muted/50 p-0.5">
+              <Button
+                variant="ghost"
+                size="sm"
+                className={`h-auto px-2 py-1 ${editMode || mdViewMode === 'source' ? 'bg-primary/10 text-primary' : ''}`}
+                onClick={() => handleMdViewModeChange('source')}
+              >
+                <Code size={14} />
               </Button>
-              <Button variant="ghost" size="icon-sm" onClick={handleCancel}>
-                <XCircle size={14} />
-                <span className="sr-only">{t('preview.cancel')}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className={`h-auto px-2 py-1 ${!editMode && mdViewMode === 'preview' ? 'bg-primary/10 text-primary' : ''}`}
+                onClick={() => handleMdViewModeChange('preview')}
+              >
+                <Eye size={14} />
               </Button>
-            </>
-          ) : (
-            <>
-              {preview?.type === 'text' && (
-                <Button variant="ghost" size="icon-sm" onClick={handleEnterEditWrapper} disabled={editLoading}>
-                  <PencilSimple size={14} />
-                  <span className="sr-only">{t('preview.edit')}</span>
-                </Button>
-              )}
-              <Button variant="ghost" size="icon-sm" onClick={handleOpenInDefault}>
-                <ArrowSquareOut size={14} />
-              </Button>
-              <Button variant="ghost" size="icon-sm" onClick={handleCopyContent}>
-                {copied ? (
-                  <Check size={14} className="text-status-success-foreground" />
-                ) : (
-                  <Copy size={14} />
-                )}
-                <span className="sr-only">Copy content</span>
-              </Button>
-            </>
+            </div>
           )}
+          <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={handleSaveWrapper} disabled={!dirty || editSaving}>
+            <FloppyDisk size={14} />
+            <span className="sr-only">{t('preview.save')}</span>
+          </Button>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="ghost" size="icon-sm" className="h-7 w-7">
+                <DotsThree size={14} />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-48 p-1">
+              <PopoverClose asChild>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between h-auto px-2 py-1.5 text-sm"
+                  onClick={handleOpenInDefault}
+                >
+                  <span>{t('preview.openInDefault')}</span>
+                  <ArrowSquareOut size={14} className="text-muted-foreground" />
+                </Button>
+              </PopoverClose>
+              <PopoverClose asChild>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between h-auto px-2 py-1.5 text-sm"
+                  onClick={handleCopyContent}
+                >
+                  <span>{copied ? t('cliTools.copy') : t('preview.copyContent')}</span>
+                  {copied ? (
+                    <Check size={14} className="text-status-success-foreground" />
+                  ) : (
+                    <Copy size={14} className="text-muted-foreground" />
+                  )}
+                </Button>
+              </PopoverClose>
+              <div className="my-1 border-t border-border/40" />
+              <PopoverClose asChild>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between h-auto px-2 py-1.5 text-sm"
+                  onClick={handleCopyPath}
+                >
+                  <span>{t('preview.copyPath')}</span>
+                  <File size={14} className="text-muted-foreground" />
+                </Button>
+              </PopoverClose>
+              <PopoverClose asChild>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between h-auto px-2 py-1.5 text-sm"
+                  onClick={handleCopyRelativePath}
+                >
+                  <span>{t('preview.copyRelativePath')}</span>
+                  <Copy size={14} className="text-muted-foreground" />
+                </Button>
+              </PopoverClose>
+              <PopoverClose asChild>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between h-auto px-2 py-1.5 text-sm"
+                  onClick={handleOpenInFileManager}
+                >
+                  <span>{t('preview.openInFileManager')}</span>
+                  <FolderOpen size={14} className="text-muted-foreground" />
+                </Button>
+              </PopoverClose>
+            </PopoverContent>
+          </Popover>
 
-          <Button variant="ghost" size="icon-sm" onClick={handleClose}>
+          <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={handleClose}>
             <X size={14} />
             <span className="sr-only">Close preview</span>
           </Button>
         </div>
 
-        {/* Unsaved changes dialog */}
-        {showUnsavedDialog && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/30">
-            <div className="mx-4 w-full max-w-sm rounded-lg border border-border bg-background p-4 shadow-lg">
-              <p className="text-sm font-medium">{t('preview.unsavedChanges')}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{t('preview.discardChanges')}</p>
-              <div className="mt-4 flex justify-end gap-2">
-                <Button variant="outline" size="sm" onClick={handleKeepEditing}>
-                  {t('preview.keepEditing')}
-                </Button>
-                <Button variant="destructive" size="sm" onClick={handleConfirmCancel}>
-                  {t('preview.discard')}
-                </Button>
-              </div>
-            </div>
-          </div>
-        )}
+        <div className="shrink-0 border-b border-border/40" />
 
         {/* Content */}
         <div className="flex-1 min-h-0 overflow-auto">
@@ -271,41 +340,35 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               language={preview?.language}
               isDark={isDark}
               onChange={handleContentChange}
+              onSave={handleSaveWrapper}
             />
-          ) : (
-            loading ? (
-              <div className="flex items-center justify-center py-12">
-                <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
-              </div>
-            ) : error ? (
-              <div className="px-4 py-8 text-center">
-                <p className="text-sm text-destructive">{error}</p>
-              </div>
-            ) : preview ? (
-              preview.type === 'unsupported' ? (
-                <UnsupportedView preview={preview} />
-              ) : preview.type === 'image' ? (
-                <ImageView preview={preview} />
-              ) : preview.type === 'pdf' ? (
-                <PdfView preview={preview} />
-              ) : preview.type === 'docx' ? (
-                <DocxView preview={preview} />
-              ) :               preview.type === 'text' ? (
-                isRenderable(filePath) ? (
-                  <RenderedView content={preview.content!} filePath={filePath} />
-                ) : (
-                  <EditView
-                    key={`${filePath}-readonly`}
-                    content={preview.content || ''}
-                    language={preview.language}
-                    isDark={isDark}
-                    onChange={() => {}}
-                    readOnly={true}
-                  />
-                )
+          ) : editLoading ? (
+            <div className="flex items-center justify-center py-12">
+              <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
+            </div>
+          ) : loading ? (
+            <div className="flex items-center justify-center py-12">
+              <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
+            </div>
+          ) : error ? (
+            <div className="px-4 py-8 text-center">
+              <p className="text-sm text-destructive">{error}</p>
+            </div>
+          ) : preview ? (
+            preview.type === 'unsupported' ? (
+              <UnsupportedView preview={preview} />
+            ) : preview.type === 'image' ? (
+              <ImageView preview={preview} />
+            ) : preview.type === 'pdf' ? (
+              <PdfView preview={preview} />
+            ) : preview.type === 'docx' ? (
+              <DocxView preview={preview} />
+            ) : preview.type === 'text' ? (
+              isRenderable(filePath) && mdViewMode === 'preview' ? (
+                <RenderedView content={preview.content!} filePath={filePath} />
               ) : null
             ) : null
-          )}
+          ) : null}
         </div>
       </div>
     </div>
