@@ -102,7 +102,7 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
   const [pendingApprovalSessionId, setPendingApprovalSessionId] = useState("");
   const [isUserBound, setIsUserBound] = useState(false);
 
-  const { activeStreamingSessions, pendingApprovalSessionIds } = useCronHandler(streamingSessionId);
+  const { activeStreamingSessions, pendingApprovalSessionIds } = useCronHandler();
   const { t } = useTranslation();
 
 
