@@ -11,6 +11,7 @@ import { SplitChatContainer } from "./SplitChatContainer";
 import { ErrorBoundary } from "./ErrorBoundary";
 
 import { useCronScheduler } from "@/hooks/useCronScheduler";
+import { useTranslation } from "@/hooks/useTranslation";
 import { showToast } from "@/hooks/useToast";
 import { Toaster } from '@/components/ui/toast';
 import { UpdateNotification } from '@/components/ui/UpdateNotification';
@@ -102,6 +103,7 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
   const [isUserBound, setIsUserBound] = useState(false);
 
   const { activeStreamingSessions, pendingApprovalSessionIds } = useCronHandler(streamingSessionId);
+  const { t } = useTranslation();
 
 
   // Cron fire events now arrive via SSE from the server-side CronService.
@@ -110,11 +112,12 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
   const handleCronFire = useCallback(async (task: CronTask) => {
     console.log("[cron] SSE notification: task fired", task.id);
 
+    const taskLabel = (task as { name?: string }).name || task.prompt?.slice(0, 40) || task.id;
     showToast({
       type: 'info',
-      message: `定时任务已触发: ${task.id}`,
+      message: t('cron.fired', { name: taskLabel }),
     });
-  }, []);
+  }, [t]);
 
   useCronScheduler(handleCronFire);
 

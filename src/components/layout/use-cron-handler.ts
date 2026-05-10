@@ -2,14 +2,15 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { getActiveSessionIds, getSnapshot, startStream } from "@/lib/stream-session-manager";
-import { cronToHuman } from "@/lib/cron-human";
 import { useCronScheduler } from "@/hooks/useCronScheduler";
+import { useTranslation } from "@/hooks/useTranslation";
 import { showToast } from "@/hooks/useToast";
 import type { CronTask } from "@/types";
 
 const EMPTY_SET = new Set<string>();
 
 export function useCronHandler(streamingSessionId: string) {
+  const { t } = useTranslation();
   const [activeStreamingSessions, setActiveStreamingSessions] = useState<Set<string>>(EMPTY_SET);
   const [pendingApprovalSessionIds, setPendingApprovalSessionIds] = useState<Set<string>>(EMPTY_SET);
 
@@ -82,9 +83,10 @@ export function useCronHandler(streamingSessionId: string) {
       });
 
       const truncatedPrompt = task.prompt.length > 80 ? `${task.prompt.slice(0, 80)}...` : task.prompt;
+      const taskLabel = task.name || truncatedPrompt || task.id;
       showToast({
         type: 'info',
-        message: `定时任务已触发: ${cronToHuman(task.cron)} - ${truncatedPrompt}`,
+        message: t('cron.fired', { name: taskLabel }),
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -94,7 +96,7 @@ export function useCronHandler(streamingSessionId: string) {
         message: `定时任务触发失败: ${message}`,
       });
     }
-  }, [streamingSessionId]);
+  }, [streamingSessionId, t]);
 
   useCronScheduler(handleCronFire);
 

@@ -83,6 +83,7 @@ export class CronService {
       cronTaskId: taskId,
       executionId,
       status: 'pending',
+      name: (task as { name?: string }).name || null,      prompt: task.prompt,
     });
 
     void executeHeadless(task, executionId).catch((error) => {
@@ -171,6 +172,7 @@ export class CronService {
       executionId,
       status: 'pending',
       scheduledFireTime,
+      name: (task as { name?: string }).name || null,      prompt: task.prompt,
     });
 
     void executeHeadless(task, executionId).catch((error) => {

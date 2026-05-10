@@ -626,7 +626,7 @@ const en = {
 
   // ── SDK Capabilities: Rewind ──────────────────────────────
   'messageList.rollbackToHere': 'Rollback to here',
-  'messageList.rollbackPreview': 'This will delete {count} messages after this point',
+  'messageList.rollbackPreview': 'This will delete messages after this point',
   'messageList.rollbackConfirm': 'Confirm rollback',
   'messageList.rollbackCancel': 'Cancel',
   'messageList.rollbackDone': 'Rollback completed',
@@ -800,6 +800,7 @@ const en = {
   'cron.selectAgent': 'Select Agent',
   'cron.defaultAgent': 'Default',
   'cron.fireNow': 'Run Now',
+  'cron.fired': 'Cron task triggered: {name}',
   'cron.nextRun': 'Next run',
   'cron.schedule': 'Schedule',
   'cron.viewHistory': 'View History',
