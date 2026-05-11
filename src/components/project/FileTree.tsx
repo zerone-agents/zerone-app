@@ -318,7 +318,7 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
         </div>
       ) : (
         <AIFileTree
-          defaultExpanded={new Set<string>()}
+          defaultExpanded={tree.length === 1 && tree[0].type === 'directory' ? new Set([tree[0].path]) : new Set<string>()}
           onExpandedChange={handleExpandedChange}
           // eslint-disable-next-line @typescript-eslint/no-explicit-any -- AI Elements FileTree onSelect type conflicts with HTMLAttributes.onSelect
           onSelect={onFileSelect as any}

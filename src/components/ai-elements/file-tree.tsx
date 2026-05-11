@@ -343,7 +343,7 @@ export const FileTreeName = ({
   const content = (
     <span
       ref={ref}
-      className={cn("truncate", className)}
+      className={cn("truncate min-w-0 flex-1", className)}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       {...props}
