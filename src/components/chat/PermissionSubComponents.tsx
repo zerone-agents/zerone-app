@@ -15,6 +15,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
+import { useTranslation } from '@/hooks/useTranslation';
 
 interface ToolUseInfo {
   id: string;
@@ -52,6 +53,7 @@ export function ExitPlanModeUI({
   onDeny: () => void;
   onDenyWithMessage: (message: string) => void;
 }) {
+  const { t } = useTranslation();
   const [planOpen, setPlanOpen] = useState(false);
   const [planContent, setPlanContent] = useState<string | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
@@ -66,11 +68,11 @@ export function ExitPlanModeUI({
     <div className="space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-4">
       <div className="flex items-center gap-2">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-primary"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-        <span className="text-sm font-medium">Plan complete — ready to execute</span>
+        <span className="text-sm font-medium">{t('permission.planComplete')}</span>
       </div>
       {allowedPrompts.length > 0 && (
         <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">Requested permissions:</p>
+          <p className="text-xs text-muted-foreground">{t('permission.requestedPermissions')}</p>
           <ul className="space-y-0.5">
             {allowedPrompts.map((p, i) => (
               <li key={i} className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -88,7 +90,7 @@ export function ExitPlanModeUI({
           onClick={onDeny}
           className="text-xs"
         >
-          Reject
+          {t('permission.reject')}
         </Button>
         {planFilePath && (
           <Button
@@ -100,12 +102,12 @@ export function ExitPlanModeUI({
                 const res = await fetch(`/api/files/preview?path=${encodeURIComponent(planFilePath)}&maxLines=1000`);
                 if (res.ok) {
                   const data = await res.json();
-                  setPlanContent(data.preview?.content || 'Failed to load plan');
+                  setPlanContent(data.preview?.content || t('permission.failedToLoadPlan'));
                 } else {
-                  setPlanContent('Failed to load plan file');
+                  setPlanContent(t('permission.failedToLoadPlan'));
                 }
               } catch {
-                setPlanContent('Failed to load plan file');
+                setPlanContent(t('permission.failedToLoadPlan'));
               }
               setPlanLoading(false);
               setPlanOpen(true);
@@ -113,7 +115,7 @@ export function ExitPlanModeUI({
             disabled={planLoading}
             className="border-primary/30 text-xs text-primary hover:bg-primary/10"
           >
-            {planLoading ? 'Loading...' : 'View Plan'}
+            {planLoading ? t('common.loading') : t('permission.viewPlan')}
           </Button>
         )}
         <Button
@@ -121,13 +123,13 @@ export function ExitPlanModeUI({
           onClick={onApprove}
           className="text-xs"
         >
-          Approve & Execute
+          {t('permission.approveExecute')}
         </Button>
       </div>
       <div className="flex gap-2">
         <Input
           type="text"
-          placeholder="Provide feedback on the plan..."
+          placeholder={t('permission.feedbackPlaceholder')}
           value={feedback}
           onChange={(e) => setFeedback(e.target.value)}
           onKeyDown={(e) => {
@@ -146,7 +148,7 @@ export function ExitPlanModeUI({
           disabled={!feedback.trim()}
           className="text-xs"
         >
-          Do this instead
+          {t('permission.doThisInstead')}
         </Button>
       </div>
 
@@ -154,8 +156,8 @@ export function ExitPlanModeUI({
         <Dialog open={planOpen} onOpenChange={setPlanOpen}>
           <DialogContent className="max-w-4xl h-[80vh] flex flex-col">
             <DialogHeader>
-              <DialogTitle>Plan</DialogTitle>
-              <DialogDescription className="sr-only">Execution plan preview</DialogDescription>
+              <DialogTitle>{t('permission.planTitle')}</DialogTitle>
+              <DialogDescription className="sr-only">{t('permission.planDescription')}</DialogDescription>
             </DialogHeader>
             <div className="overflow-y-auto flex-1 min-h-0">
               <MessageResponse>{planContent}</MessageResponse>
@@ -169,6 +171,7 @@ export function ExitPlanModeUI({
 }
 
 export function ToolInputDisplay({ input }: { input: Record<string, unknown> }) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
 
   const formatToolInput = (inp: Record<string, unknown>): string => {
@@ -216,7 +219,7 @@ export function ToolInputDisplay({ input }: { input: Record<string, unknown> }) 
           onClick={() => setExpanded(!expanded)}
           className="w-full border-t border-border/30 px-3 py-1 text-[10px] text-muted-foreground hover:bg-muted/80 transition-colors"
         >
-          {expanded ? '▲ Collapse' : '▼ Show more'}
+          {expanded ? `▲ ${t('common.collapse')}` : `▼ ${t('common.showMore')}`}
         </Button>
       )}
     </div>

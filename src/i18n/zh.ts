@@ -330,6 +330,8 @@ const zh: Record<TranslationKey, string> = {
   'common.close': '关闭',
   'common.enabled': '已启用',
   'common.disabled': '已禁用',
+  'common.collapse': '收起',
+  'common.showMore': '显示更多',
 
   // ── Error boundary ────────────────────────────────────────
   'error.title': '出错了',
@@ -600,6 +602,21 @@ const zh: Record<TranslationKey, string> = {
   'permission.fullAccessWarning': '完全访问模式将自动批准此对话的所有权限请求，包括文件写入、命令执行等潜在危险操作。确定要开启吗？',
   'permission.sessionPermission': '权限设置',
   'permission.pathOutsideWorkspace': '路径位于工作区外',
+  'permission.allowOnce': '允许一次',
+  'permission.deny': '拒绝',
+  'permission.planApproved': '计划已批准 — 执行中',
+  'permission.planRejected': '计划已拒绝',
+  'permission.answerSubmitted': '回答已提交',
+  'permission.planComplete': '计划完成 — 准备执行',
+  'permission.requestedPermissions': '请求的权限：',
+  'permission.reject': '拒绝',
+  'permission.viewPlan': '查看计划',
+  'permission.approveExecute': '批准并执行',
+  'permission.feedbackPlaceholder': '对计划提供反馈...',
+  'permission.doThisInstead': '改为执行此操作',
+  'permission.planTitle': '计划',
+  'permission.planDescription': '执行计划预览',
+  'permission.failedToLoadPlan': '加载计划失败',
 
   // ── Context Usage ─────────────────────────────────────────
   'context.model': '模型',
@@ -875,6 +892,13 @@ const zh: Record<TranslationKey, string> = {
   'quickTasks.hrRecruitment.description': '我想招聘一名销售总监，现在帮我开始自动化招聘。',
   'quickTasks.hrRecruitment.prompt': '我想招聘一名销售总监，现在帮我开始自动化招聘。',
   'quickTasks.sectionTitle': '选一个任务，快速开始',
+
+  // ── User Question Panel ────────────────────────────────────
+  'userQuestion.other': '其他',
+  'userQuestion.back': '上一题',
+  'userQuestion.exit': '退出',
+  'userQuestion.submit': '提交',
+  'userQuestion.placeholder': '输入你的回答...',
 };
 
 export default zh;
