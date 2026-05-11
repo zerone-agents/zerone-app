@@ -367,9 +367,6 @@ const zh: Record<TranslationKey, string> = {
   'cli.field.theme': '主题',
   'cli.formatError': '无法格式化：无效的 JSON',
 
-  // ── Split screen ─────────────────────────────────────────────
-  'split.closeSplit': '关闭分屏',
-  'split.splitGroup': '分屏',
 
   // ── Telegram (Bridge) ──────────────────────────────────────
   'telegram.credentials': 'Bot 凭据',

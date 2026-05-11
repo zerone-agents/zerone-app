@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import fs from 'fs/promises';
 import path from 'path';
 import os from 'os';
+import { isRootPath } from '@/lib/files';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -101,12 +102,28 @@ export async function GET(request: NextRequest) {
   const resolved = path.resolve(filePath);
   const homeDir = os.homedir();
 
-  // Only allow reading files within the user's home directory
-  if (!isPathSafe(homeDir, resolved)) {
-    return new Response(JSON.stringify({ error: 'File is outside the allowed scope' }), {
-      status: 403,
-      headers: { 'Content-Type': 'application/json' },
-    });
+  const baseDir = request.nextUrl.searchParams.get('baseDir');
+  if (baseDir) {
+    const resolvedBase = path.resolve(baseDir);
+    if (isRootPath(resolvedBase)) {
+      return new Response(JSON.stringify({ error: 'Cannot use filesystem root as base directory' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (!isPathSafe(resolvedBase, resolved)) {
+      return new Response(JSON.stringify({ error: 'File is outside the project scope' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+  } else {
+    if (!isPathSafe(homeDir, resolved)) {
+      return new Response(JSON.stringify({ error: 'File is outside the allowed scope' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
   }
 
   try {

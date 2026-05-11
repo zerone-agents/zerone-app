@@ -371,9 +371,6 @@ const en = {
   'cli.field.theme': 'Theme',
   'cli.formatError': 'Cannot format: invalid JSON',
 
-  // ── Split screen ─────────────────────────────────────────────
-  'split.closeSplit': 'Close Split',
-  'split.splitGroup': 'Split',
 
   // ── Telegram (Bridge) ──────────────────────────────────────
   'telegram.credentials': 'Bot Credentials',
