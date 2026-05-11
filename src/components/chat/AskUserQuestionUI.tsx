@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import {
   Confirmation,
   ConfirmationTitle,
@@ -10,6 +10,14 @@ import {
 } from '@/components/ai-elements/confirmation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { translate, type Locale, type TranslationKey } from '@/i18n';
+
+const CJK_RANGE = /[\u4e00-\u9fff\u3400-\u4dbf\u3000-\u303f\uff00-\uffef]/;
+
+function detectLocale(text: string): Locale {
+  const cjk = (text.match(CJK_RANGE) || []).length;
+  return cjk > 0 ? 'zh' : 'en';
+}
 
 export function AskUserQuestionUI({
   toolInput,
@@ -27,6 +35,11 @@ export function AskUserQuestionUI({
     header?: string;
   }>;
 
+  const qt = useMemo(() => {
+    const allText = questions.map(q => q.question).join(' ');
+    const locale = detectLocale(allText);
+    return (key: TranslationKey) => translate(locale, key);
+  }, [questions]);
   const [selections, setSelections] = useState<Record<string, Set<string>>>({});
   const [otherTexts, setOtherTexts] = useState<Record<string, string>>({});
   const [useOther, setUseOther] = useState<Record<string, boolean>>({});
@@ -123,13 +136,13 @@ export function AskUserQuestionUI({
                     : 'border-border bg-background text-foreground hover:bg-muted'
                   }
                 >
-                  Other
+                  {qt('userQuestion.other')}
                 </Button>
               </div>
               {useOther[qIdx] && (
                 <Input
                   type="text"
-                  placeholder="Type your answer..."
+                  placeholder={qt('userQuestion.placeholder')}
                   value={otherTexts[qIdx] || ''}
                   onChange={(e) => setOtherTexts((prev) => ({ ...prev, [qIdx]: e.target.value }))}
                   className="text-xs"
@@ -147,14 +160,14 @@ export function AskUserQuestionUI({
             variant="outline"
             onClick={onDismiss}
           >
-            Exit
+            {qt('userQuestion.exit')}
           </ConfirmationAction>
           <ConfirmationAction
             variant="default"
             onClick={handleSubmit}
             disabled={!hasAnswer}
           >
-            Submit
+            {qt('userQuestion.submit')}
           </ConfirmationAction>
         </ConfirmationActions>
       </ConfirmationRequest>

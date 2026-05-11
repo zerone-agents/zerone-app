@@ -1,9 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { translate, type Locale, type TranslationKey } from '@/i18n';
+
+const CJK_RANGE = /[\u4e00-\u9fff\u3400-\u4dbf\u3000-\u303f\uff00-\uffef]/;
+
+function detectLocale(text: string): Locale {
+  const cjk = (text.match(CJK_RANGE) || []).length;
+  return cjk > 0 ? 'zh' : 'en';
+}
 
 interface PendingQuestion {
   questionId: string;
@@ -26,6 +34,10 @@ function FreeTextQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
   onGoBack?: (questionId: string) => void;
   hasPrevious?: boolean;
 }) {
+  const qt = useMemo(() => {
+    const locale = detectLocale(q.question);
+    return (key: TranslationKey) => translate(locale, key);
+  }, [q.question]);
   const [value, setValue] = useState('');
 
   const submit = () => {
@@ -37,7 +49,7 @@ function FreeTextQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
     <div className="flex items-center gap-2">
       <Input
         type="text"
-        placeholder="输入你的回答 / Type your answer..."
+        placeholder={qt('userQuestion.placeholder')}
         className="text-xs flex-1"
         value={value}
         onChange={(e) => setValue(e.target.value)}
@@ -47,7 +59,7 @@ function FreeTextQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
         }}
       />
       <Button size="sm" onClick={submit} disabled={!value.trim()}>
-        提交 / Submit
+        {qt('userQuestion.submit')}
       </Button>
       {hasPrevious && onGoBack && (
         <Button
@@ -56,7 +68,7 @@ function FreeTextQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
           onClick={() => onGoBack(q.questionId)}
           className="text-muted-foreground"
         >
-          上一题 / Back
+          {qt('userQuestion.back')}
         </Button>
       )}
       <Button
@@ -65,7 +77,7 @@ function FreeTextQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
         onClick={() => onDismiss(q.questionId)}
         className="text-muted-foreground"
       >
-        退出 / Exit
+        {qt('userQuestion.exit')}
       </Button>
     </div>
   );
@@ -78,6 +90,10 @@ function OptionsQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
   onGoBack?: (questionId: string) => void;
   hasPrevious?: boolean;
 }) {
+  const qt = useMemo(() => {
+    const locale = detectLocale(q.question);
+    return (key: TranslationKey) => translate(locale, key);
+  }, [q.question]);
   const [showOther, setShowOther] = useState(false);
   const [otherValue, setOtherValue] = useState('');
 
@@ -100,7 +116,7 @@ function OptionsQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
           onClick={() => setShowOther(!showOther)}
           className={showOther ? 'border-primary bg-primary/10 text-primary' : ''}
         >
-          其他 / Other
+          {qt('userQuestion.other')}
         </Button>
         {hasPrevious && onGoBack && (
           <Button
@@ -109,7 +125,7 @@ function OptionsQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
             onClick={() => onGoBack(q.questionId)}
             className="text-muted-foreground"
           >
-            上一题 / Back
+            {qt('userQuestion.back')}
           </Button>
         )}
         <Button
@@ -118,14 +134,14 @@ function OptionsQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
           onClick={() => onDismiss(q.questionId)}
           className="ml-auto text-muted-foreground"
         >
-          退出 / Exit
+          {qt('userQuestion.exit')}
         </Button>
       </div>
       {showOther && (
         <div className="flex items-center gap-2">
           <Input
             type="text"
-            placeholder="输入你的回答 / Type your answer..."
+            placeholder={qt('userQuestion.placeholder')}
             className="text-xs flex-1"
             value={otherValue}
             onChange={(e) => setOtherValue(e.target.value)}
@@ -143,7 +159,7 @@ function OptionsQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
             }}
             disabled={!otherValue.trim()}
           >
-            提交 / Submit
+            {qt('userQuestion.submit')}
           </Button>
         </div>
       )}

@@ -82,10 +82,10 @@ export function PermissionPrompt({
         />
       )}
       {pendingPermission?.toolName === 'ExitPlanMode' && permissionResolved === 'allow' && (
-        <p className="py-1 text-xs text-status-success-foreground">Plan approved — executing</p>
+        <p className="py-1 text-xs text-status-success-foreground">{t('permission.planApproved')}</p>
       )}
       {pendingPermission?.toolName === 'ExitPlanMode' && permissionResolved === 'deny' && (
-        <p className="py-1 text-xs text-status-error-foreground">Plan rejected</p>
+        <p className="py-1 text-xs text-status-error-foreground">{t('permission.planRejected')}</p>
       )}
 
       {pendingPermission?.toolName === 'AskUserQuestion' && !isResolved && (
@@ -96,7 +96,7 @@ export function PermissionPrompt({
         />
       )}
       {pendingPermission?.toolName === 'AskUserQuestion' && isResolved && (
-        <p className="py-1 text-xs text-status-success-foreground">Answer submitted</p>
+        <p className="py-1 text-xs text-status-success-foreground">{t('permission.answerSubmitted')}</p>
       )}
 
       {pendingPermission?.toolName !== 'AskUserQuestion' && pendingPermission?.toolName !== 'ExitPlanMode' && pendingPermission && !isResolved && (
@@ -134,13 +134,13 @@ export function PermissionPrompt({
                 variant="outline"
                 onClick={() => onPermissionResponse('deny')}
               >
-                Deny
+                {t('common.cancel')}
               </ConfirmationAction>
               <ConfirmationAction
                 variant="outline"
                 onClick={() => onPermissionResponse('allow')}
               >
-                Allow Once
+                {t('permission.allowOnce')}
               </ConfirmationAction>
               {pendingPermission.suggestions && pendingPermission.suggestions.length > 0 && (
                 <ConfirmationAction
