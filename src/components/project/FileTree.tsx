@@ -328,8 +328,8 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
 
   if (!isExpanded) return null;
 
-  return (
-    <div className="flex-1 min-h-0 overflow-auto">
+    return (
+    <div className="flex-1 min-h-0 overflow-y-auto">
       {loading && tree.length === 0 ? (
         <div className="flex items-center justify-center py-4">
           <ArrowsClockwise size={14} className="animate-spin text-muted-foreground" />
@@ -416,14 +416,13 @@ function ResizeHandle({ containerRef, onRatioChange }: ResizeHandleProps) {
 
 export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, onFileAdd }: FileTreeProps) {
   const [searchQuery, setSearchQuery] = useState("");
+  const hasWorkspace = !!workspaceDirectory;
+  const hasWorkingDir = !!workingDirectory;
   const [workingDirExpanded, setWorkingDirExpanded] = useState(true);
-  const [workspaceExpanded, setWorkspaceExpanded] = useState(false);
+  const [workspaceExpanded, setWorkspaceExpanded] = useState(!hasWorkingDir);
   const [splitRatio, setSplitRatio] = useState(0.5);
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
-
-  const hasWorkspace = !!workspaceDirectory;
-  const hasWorkingDir = !!workingDirectory;
 
   const bothExpanded = workingDirExpanded && workspaceExpanded;
   const bothCollapsed = !workingDirExpanded && !workspaceExpanded;
@@ -461,7 +460,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
       </div>
 
       {/* Main Content - Split Panel */}
-      <div ref={containerRef} className="flex-1 flex flex-col min-h-0 overflow-hidden">
+      <div ref={containerRef} className="flex-1 flex flex-col min-h-0">
         {!hasWorkingDir && !hasWorkspace ? (
           <p className="py-4 text-center text-xs text-muted-foreground">
             {t('fileTree.selectFolder')}

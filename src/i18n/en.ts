@@ -334,6 +334,8 @@ const en = {
   'common.close': 'Close',
   'common.enabled': 'Enabled',
   'common.disabled': 'Disabled',
+  'common.collapse': 'Collapse',
+  'common.showMore': 'Show more',
 
   // ── Error boundary ────────────────────────────────────────
   'error.title': 'Something went wrong',
@@ -604,6 +606,21 @@ const en = {
   'permission.fullAccessWarning': 'Full Access mode will automatically approve all permission requests without confirmation. This includes file writes, shell commands, and network requests. Only enable this if you fully trust the current task.',
   'permission.sessionPermission': 'Permission Settings',
   'permission.pathOutsideWorkspace': 'Path outside workspace',
+  'permission.allowOnce': 'Allow Once',
+  'permission.deny': 'Deny',
+  'permission.planApproved': 'Plan approved — executing',
+  'permission.planRejected': 'Plan rejected',
+  'permission.answerSubmitted': 'Answer submitted',
+  'permission.planComplete': 'Plan complete — ready to execute',
+  'permission.requestedPermissions': 'Requested permissions:',
+  'permission.reject': 'Reject',
+  'permission.viewPlan': 'View Plan',
+  'permission.approveExecute': 'Approve & Execute',
+  'permission.feedbackPlaceholder': 'Provide feedback on the plan...',
+  'permission.doThisInstead': 'Do this instead',
+  'permission.planTitle': 'Plan',
+  'permission.planDescription': 'Execution plan preview',
+  'permission.failedToLoadPlan': 'Failed to load plan',
 
   // ── Context Usage ─────────────────────────────────────────
   'context.model': 'Model',
@@ -879,6 +896,13 @@ const en = {
   'quickTasks.hrRecruitment.description': 'I want to hire a Sales Director. Help me start the automated recruitment process.',
   'quickTasks.hrRecruitment.prompt': 'I want to hire a Sales Director. Help me start the automated recruitment process.',
   'quickTasks.sectionTitle': 'Pick a task to get started',
+
+  // ── User Question Panel ────────────────────────────────────
+  'userQuestion.other': 'Other',
+  'userQuestion.back': 'Back',
+  'userQuestion.exit': 'Exit',
+  'userQuestion.submit': 'Submit',
+  'userQuestion.placeholder': 'Type your answer...',
 } as const;
 
 export type TranslationKey = keyof typeof en;
