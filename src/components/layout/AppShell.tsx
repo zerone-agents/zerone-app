@@ -6,8 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { NavRail } from "./NavRail";
 import { ChatListPanel } from "./ChatListPanel";
 import { PanelContext } from "@/hooks/usePanel";
-import { SplitContext } from "@/hooks/useSplit";
-import { SplitChatContainer } from "./SplitChatContainer";
+
 import { ErrorBoundary } from "./ErrorBoundary";
 
 import { useCronScheduler } from "@/hooks/useCronScheduler";
@@ -16,7 +15,7 @@ import { showToast } from "@/hooks/useToast";
 import { Toaster } from '@/components/ui/toast';
 import { UpdateNotification } from '@/components/ui/UpdateNotification';
 import { useCronHandler } from "./use-cron-handler";
-import { useSplitSessions } from "@/hooks/useSplitSessions";
+
 import type { CronTask } from '@zerone-agent/open-agent-sdk';
 
 const getPreviewOpenKey = (sid: string) => `yione:preview-open:${sid}`;
@@ -150,8 +149,6 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
     window.addEventListener('session-created', handler);
     return () => window.removeEventListener('session-created', handler);
   }, [selectedAgentId]);
-
-  const { isSplitActive, splitContextValue } = useSplitSessions(sessionId, sessionTitle, workingDirectory);
 
   useEffect(() => {
     if (activeStreamingSessions.size === 0) return;
@@ -307,8 +304,7 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
 
   return (
     <PanelContext.Provider value={panelContextValue}>
-      <SplitContext.Provider value={splitContextValue}>
-        <TooltipProvider delayDuration={300}>
+      <TooltipProvider delayDuration={300}>
           <div className="flex h-screen overflow-hidden">
             <div className="relative flex h-full">
               <NavRail
@@ -378,11 +374,7 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
               )}
               <div className="flex flex-1 min-h-0 overflow-hidden">
                 <main className="relative flex-1 overflow-hidden">
-                  {isSplitActive ? (
-                    <SplitChatContainer />
-                  ) : (
-                    <ErrorBoundary>{children}</ErrorBoundary>
-                  )}
+                  <ErrorBoundary>{children}</ErrorBoundary>
                 </main>
               </div>
             </div>
@@ -391,7 +383,6 @@ const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
           <UpdateNotification />
 
         </TooltipProvider>
-      </SplitContext.Provider>
     </PanelContext.Provider>
   );
 }

@@ -29,7 +29,6 @@ export {
   Clock,
   Code,
   Coins,
-  Columns,
   Copy,
   Crown,
   Desktop,

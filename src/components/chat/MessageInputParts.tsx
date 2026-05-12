@@ -129,32 +129,31 @@ export function FolderButton({ onClick, highlight, disabled, disabledTooltip }: 
 export function FileTreeAttachmentBridge() {
   const attachments = usePromptInputAttachments();
 
-  const handleAttach = useCallback(async (filePath: string) => {
+  const handleAttach = useCallback(async (filePath: string, baseDir?: string) => {
     try {
-      const res = await fetch(`/api/files/raw?path=${encodeURIComponent(filePath)}`);
+      const params = new URLSearchParams({ path: filePath });
+      if (baseDir) params.set('baseDir', baseDir);
+      const res = await fetch(`/api/files/raw?${params}`);
       if (!res.ok) {
-        // Fallback: insert as @mention if the raw API fails
         window.dispatchEvent(new CustomEvent('insert-file-mention', { detail: { path: filePath } }));
         return;
       }
       const blob = await res.blob();
       const fileName = filePath.split('/').pop() || 'file';
-      // Use the content-type from the server response (it resolves from extension)
       const contentType = res.headers.get('content-type') || 'application/octet-stream';
       const file = new File([blob], fileName, { type: contentType });
       attachments.add([file], filePath);
     } catch {
-      // Fallback: insert as @mention if fetch fails
       window.dispatchEvent(new CustomEvent('insert-file-mention', { detail: { path: filePath } }));
     }
   }, [attachments]);
 
   useEffect(() => {
     const handler = (e: Event) => {
-      const customEvent = e as CustomEvent<{ path: string }>;
+      const customEvent = e as CustomEvent<{ path: string; baseDir?: string }>;
       const filePath = customEvent.detail?.path;
       if (!filePath) return;
-      handleAttach(filePath);
+      handleAttach(filePath, customEvent.detail?.baseDir);
     };
 
     window.addEventListener('attach-file-to-chat', handler);

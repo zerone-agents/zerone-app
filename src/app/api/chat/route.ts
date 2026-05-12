@@ -118,7 +118,7 @@ export async function POST(request: NextRequest) {
     let userMessageId: string | undefined;
     if (!autoTrigger) {
       if (files && files.length > 0) {
-        const workDir = session.working_directory;
+        const workDir = session.working_directory || session.workspace_directory;
         let uploadDir: string | undefined;
         fileMeta = files.map((f) => {
           const normalizedName = normalizeAttachmentFilename(f.name, f.type);

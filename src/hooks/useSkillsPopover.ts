@@ -155,7 +155,9 @@ export function useSkillsPopover(opts: {
     }
 
     if (result.action === 'set_badge') {
-      setInputValue('');
+      const before = inputValue.slice(0, triggerPos);
+      const after = inputValue.slice(triggerPos + popoverFilter.length + 1);
+      setInputValue((before + after).trimStart());
       closePopover();
       setCliBadge({ id: item.value, name: item.label, type: 'skill' });
       setTimeout(() => textareaRef.current?.focus(), 0);

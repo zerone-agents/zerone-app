@@ -168,7 +168,7 @@ export async function processMessage(
     // on-disk copies (matching the desktop route behavior, preventing duplicate writes).
     let savedContent = text;
     if (files && files.length > 0) {
-      const workDir = binding.workingDirectory || session?.working_directory || '';
+      const workDir = binding.workingDirectory || session?.working_directory || session?.workspace_directory || '';
       if (workDir) {
         try {
           const uploadDir = path.join(workDir, '.yione-uploads');

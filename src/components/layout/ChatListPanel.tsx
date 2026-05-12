@@ -4,9 +4,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { usePanel } from "@/hooks/usePanel";
-import { useSplit } from "@/hooks/useSplit";
 import { useTranslation } from "@/hooks/useTranslation";
-import { SessionListItem, SplitGroupSection } from "./SessionListItem";
+import { SessionListItem } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
 import { DeleteSessionDialog } from "./DeleteSessionDialog";
@@ -35,7 +34,6 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
   const pathname = usePathname();
   const router = useRouter();
   const { streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds } = usePanel();
-  const { splitSessions, isSplitActive, activeColumnId, addToSplit, removeFromSplit, setActiveColumn, isInSplit } = useSplit();
   const { t } = useTranslation();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [hoveredSession, setHoveredSession] = useState<string | null>(null);
@@ -182,9 +180,6 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
       });
         if (res.ok) {
         setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-        if (isInSplit(sessionId)) {
-          removeFromSplit(sessionId);
-        }
         if (pathname === `/chat/${sessionId}`) {
           router.push("/chat");
         }
@@ -220,11 +215,6 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
 
   const isSearching = searchQuery.length > 0;
 
-  const splitSessionIds = useMemo(
-    () => new Set(splitSessions.map((s) => s.sessionId)),
-    [splitSessions]
-  );
-
   const filteredSessions = useMemo(() => {
     let result = sessions;
     if (agentFilter && agentFilter !== "general") {
@@ -240,12 +230,8 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
             s.project_name.toLowerCase().includes(searchQuery.toLowerCase()))
       );
     }
-    // Exclude sessions in split group (they are shown in the split section)
-    if (isSplitActive) {
-      result = result.filter((s) => !splitSessionIds.has(s.id));
-    }
     return result;
-  }, [sessions, searchQuery, isSplitActive, splitSessionIds, agentFilter]);
+  }, [sessions, searchQuery, agentFilter]);
 
   const projectGroups = useMemo(
     () => groupSessionsByProject(filteredSessions, t),
@@ -303,22 +289,7 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
               </span>
             </div>
 
-            {/* Split group section */}
-            {isSplitActive && (
-              <SplitGroupSection
-                splitSessions={splitSessions}
-                activeColumnId={activeColumnId}
-                streamingSessionId={streamingSessionId}
-                pendingApprovalSessionId={pendingApprovalSessionId}
-                activeStreamingSessions={activeStreamingSessions}
-                pendingApprovalSessionIds={pendingApprovalSessionIds}
-                t={t}
-                setActiveColumn={setActiveColumn}
-                removeFromSplit={removeFromSplit}
-              />
-            )}
-
-            {filteredSessions.length === 0 && (!isSplitActive || splitSessions.length === 0) ? (
+            {filteredSessions.length === 0 ? (
               <p className="px-2.5 py-3 text-[11px] text-muted-foreground/60">
                 {searchQuery ? "No matching threads" : t('chatList.noSessions')}
               </p>
@@ -327,7 +298,6 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
               <div className="mt-0.5 flex flex-col gap-0.5">
                 {filteredSessions.map((session) => {
                   const isActive = pathname === `/chat/${session.id}`;
-                  const canSplit = !isActive && !isInSplit(session.id);
 
                   return (
                     <SessionListItem
@@ -338,20 +308,12 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
                       isDeleting={deletingSession === session.id}
                       isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
                       needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
-                      canSplit={canSplit}
                       formatRelativeTime={formatRelativeTime}
                       t={t}
                       onMouseEnter={() => setHoveredSession(session.id)}
                       onMouseLeave={() => setHoveredSession(null)}
                       onDelete={handleDeleteSession}
                       onNavigate={handleSessionNavigate}
-                      onAddToSplit={(s) => addToSplit({
-                        sessionId: s.id,
-                        title: s.title,
-                        workingDirectory: s.working_directory || "",
-                        projectName: s.project_name || "",
-                        mode: s.mode,
-                      })}
                     />
                   );
                 })}
@@ -387,7 +349,6 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
                       <div className="mt-0.5 flex flex-col gap-0.5">
                         {group.sessions.map((session) => {
                           const isActive = pathname === `/chat/${session.id}`;
-                          const canSplit = !isActive && !isInSplit(session.id);
 
                           return (
                             <SessionListItem
@@ -398,20 +359,12 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
                               isDeleting={deletingSession === session.id}
                               isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
                               needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
-                              canSplit={canSplit}
                               formatRelativeTime={formatRelativeTime}
                               t={t}
                               onMouseEnter={() => setHoveredSession(session.id)}
                               onMouseLeave={() => setHoveredSession(null)}
                               onDelete={handleDeleteSession}
                               onNavigate={handleSessionNavigate}
-                              onAddToSplit={(s) => addToSplit({
-                                sessionId: s.id,
-                                title: s.title,
-                                workingDirectory: s.working_directory || "",
-                                projectName: s.project_name || "",
-                                mode: s.mode,
-                              })}
                             />
                           );
                         })}
