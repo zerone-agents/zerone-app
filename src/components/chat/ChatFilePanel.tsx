@@ -96,9 +96,9 @@ export function ChatFilePanel({ open }: { open: boolean }) {
       />
       <div
         className="flex h-full shrink-0 overflow-hidden transition-[width] duration-200"
-        style={{ width: open ? PANEL_WIDTH : 0 }}
+        style={{ width: open ? PANEL_WIDTH : 0, minWidth: open ? PANEL_WIDTH : 0, maxWidth: open ? PANEL_WIDTH : 0 }}
       >
-        <div className="flex h-full flex-1 flex-col border-l border-border/40 bg-background">
+        <div className="flex h-full flex-1 flex-col border-l border-border/40 bg-background overflow-hidden">
           <FileTree
             workingDirectory={workingDirectory}
             workspaceDirectory={workspaceDirectory}

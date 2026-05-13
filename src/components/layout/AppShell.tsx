@@ -34,7 +34,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   });
   const [chatListHoverOpen, setChatListHoverOpen] = useState(false);
 
-const isChatRoute = pathname.startsWith("/chat/") || pathname === "/chat";
   const isSpecificChatPage = pathname.startsWith("/chat/") && pathname !== "/chat";
   const chatListOpen = chatListOpenRaw && isSpecificChatPage;
 

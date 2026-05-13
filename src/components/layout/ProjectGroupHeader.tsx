@@ -24,7 +24,7 @@ interface ProjectGroupHeaderProps {
   onToggle: () => void;
   onMouseEnter: () => void;
   onMouseLeave: () => void;
-  onCreateSession: (e: React.MouseEvent) => void;
+  onCreateSession?: (e: React.MouseEvent) => void;
 }
 
 export function ProjectGroupHeader({
@@ -65,28 +65,30 @@ export function ProjectGroupHeader({
             {displayName}
           </span>
           {/* New chat in project button (on hover) */}
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className={cn(
-                  "h-5 w-5 shrink-0 text-muted-foreground hover:text-foreground transition-opacity",
-                  isFolderHovered ? "opacity-100" : "opacity-0"
-                )}
-                tabIndex={isFolderHovered ? 0 : -1}
-                onClick={onCreateSession}
-              >
-                <Plus size={14} />
-                <span className="sr-only">
-                  {t('chatList.newConversation')}
-                </span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="right">
-              {t('chatList.newConversation')}
-            </TooltipContent>
-          </Tooltip>
+          {onCreateSession && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  className={cn(
+                    "h-5 w-5 shrink-0 text-muted-foreground hover:text-foreground transition-opacity",
+                    isFolderHovered ? "opacity-100" : "opacity-0"
+                  )}
+                  tabIndex={isFolderHovered ? 0 : -1}
+                  onClick={onCreateSession}
+                >
+                  <Plus size={14} />
+                  <span className="sr-only">
+                    {t('chatList.newConversation')}
+                  </span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                {t('chatList.newConversation')}
+              </TooltipContent>
+            </Tooltip>
+          )}
         </div>
       </TooltipTrigger>
       <TooltipContent side="right" className="max-w-xs">

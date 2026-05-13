@@ -336,12 +336,10 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
                       onToggle={() => toggleProject(group.workingDirectory)}
                       onMouseEnter={() => setHoveredFolder(group.workingDirectory)}
                       onMouseLeave={() => setHoveredFolder(null)}
-                      onCreateSession={(e) => {
-                        const wd = group.workingDirectory && group.workingDirectory !== "__no_project"
-                          ? group.workingDirectory
-                          : (sessions.find(s => s.working_directory)?.working_directory || "");
-                        handleCreateSessionInProject(e, wd);
-                      }}
+                      onCreateSession={group.workingDirectory && group.workingDirectory !== "__no_project"
+                        ? (e) => handleCreateSessionInProject(e, group.workingDirectory)
+                        : undefined
+                      }
                     />
 
                     {/* Session items */}
