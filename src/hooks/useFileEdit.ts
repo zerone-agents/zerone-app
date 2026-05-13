@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 
 interface UseFileEditOptions {
   filePath: string;
@@ -27,17 +27,23 @@ export function useFileEdit({ filePath, workingDirectory }: UseFileEditOptions):
   const [editSaving, setEditSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
 
+  const filePathRef = useRef(filePath);
+  filePathRef.current = filePath;
+
   const handleEnterEdit = useCallback(async () => {
     setEditLoading(true);
+    const targetPath = filePath;
     try {
       const res = await fetch(
-        `/api/files/content?path=${encodeURIComponent(filePath)}${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
+        `/api/files/content?path=${encodeURIComponent(targetPath)}${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
       );
       if (!res.ok) {
         const data = await res.json();
         throw new Error(data.error || 'Failed to load file');
       }
       const data = await res.json();
+      // Race-condition guard: ignore stale response if filePath has changed
+      if (targetPath !== filePathRef.current) return;
       setEditContent(data.content);
       setEditOriginal(data.content);
       setDirty(false);

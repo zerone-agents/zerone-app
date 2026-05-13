@@ -329,7 +329,7 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
   if (!isExpanded) return null;
 
     return (
-    <div className="flex-1 min-h-0 overflow-y-auto">
+    <div className="flex-1 min-h-0 min-w-0 overflow-auto">
       {loading && tree.length === 0 ? (
         <div className="flex items-center justify-center py-4">
           <ArrowsClockwise size={14} className="animate-spin text-muted-foreground" />
@@ -419,7 +419,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
   const hasWorkspace = !!workspaceDirectory;
   const hasWorkingDir = !!workingDirectory;
   const [workingDirExpanded, setWorkingDirExpanded] = useState(true);
-  const [workspaceExpanded, setWorkspaceExpanded] = useState(!hasWorkingDir);
+  const [workspaceExpanded, setWorkspaceExpanded] = useState(true);
   const [splitRatio, setSplitRatio] = useState(0.5);
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
@@ -436,7 +436,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
   const bottomFlex = 1 - splitRatio;
 
   return (
-    <div className="flex flex-col h-full min-h-0">
+    <div className="flex flex-col h-full min-h-0 overflow-hidden">
       {/* Search Bar */}
       <div className="flex items-center gap-1.5 px-2 py-1.5 shrink-0">
         <div className="relative flex-1 min-w-0">
@@ -460,7 +460,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
       </div>
 
       {/* Main Content - Split Panel */}
-      <div ref={containerRef} className="flex-1 flex flex-col min-h-0">
+      <div ref={containerRef} className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {!hasWorkingDir && !hasWorkspace ? (
           <p className="py-4 text-center text-xs text-muted-foreground">
             {t('fileTree.selectFolder')}
@@ -478,7 +478,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
               >
                 <DirectoryGroupHeader
                   directory={workingDirectory}
-                  label={`${dirLabel(workingDirectory)} ${t('fileTree.currentWorkspace')}`}
+                  label={dirLabel(workingDirectory)}
                   isExpanded={workingDirExpanded}
                   onToggle={() => setWorkingDirExpanded(!workingDirExpanded)}
                 />
@@ -510,7 +510,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
               >
                 <DirectoryGroupHeader
                   directory={workspaceDirectory}
-                  label={`${t('fileTree.defaultWorkspace')}`}
+                  label={t('fileTree.defaultWorkspace')}
                   isExpanded={workspaceExpanded}
                   onToggle={() => setWorkspaceExpanded(!workspaceExpanded)}
                 />

@@ -23,6 +23,7 @@ import { useChatSendMessage } from '@/hooks/useChatSendMessage';
 import {
   stopStream,
   getSnapshot,
+  clearSnapshot,
   respondToPermission,
 } from '@/lib/stream-session-manager';
 import { UserQuestionPanel } from './UserQuestionPanel';
@@ -289,30 +290,24 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   const stopStreaming = useCallback(() => { stopStream(sessionId); }, [sessionId]);
 
-  const handleRollback = useCallback((keepUpToRowid: number, promptToRestore?: string | null) => {
+  const handleRollback = useCallback(async (keepUpToRowid: number, promptToRestore?: string | null) => {
     if (isStreaming) {
       stopStream(sessionId);
     }
-    setMessages(prev => {
-      const idx = prev.findIndex(m => (m as Message & { _rowid?: number })._rowid === keepUpToRowid);
-      if (idx >= 0) {
-        return prev.slice(0, idx + 1);
+    clearSnapshot(sessionId);
+    setStreamSnapshot(null);
+    try {
+      const res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=50&_t=${Date.now()}`);
+      const data = res.ok ? await res.json() : null;
+      if (data?.messages) {
+        setMessages(data.messages);
       }
-      return prev;
-    });
-    fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`)
-      .then(res => res.ok ? res.json() : null)
-      .then(data => {
-        if (data?.messages) {
-          setMessages(data.messages);
-        }
-      })
-      .catch(() => { });
+    } catch {}
     window.dispatchEvent(new CustomEvent('session-updated'));
     if (promptToRestore) {
       window.dispatchEvent(new CustomEvent('restore-input', { detail: promptToRestore }));
     }
-}, [sessionId, isStreaming]);
+  }, [sessionId, isStreaming, setStreamSnapshot]);
 
 const handlePermissionResponse = useCallback(
     async (decision: 'allow' | 'allow_session' | 'deny', updatedInput?: Record<string, unknown>, denyMessage?: string) => {
