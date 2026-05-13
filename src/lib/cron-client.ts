@@ -87,15 +87,39 @@ export const cronClient = {
     };
   },
 
-  getExecutions: async (cronTaskId: string, limit = 20, offset = 0): Promise<CronExecution[]> => {
+  onExecutionUpdated: (callback: (data: { cronTaskId: string; executionId: string; status: string }) => void): (() => void) => {
+    const eventSource = getSharedEventSource();
+    const listener = (event: Event) => {
+      if (!(event instanceof MessageEvent)) {
+        return;
+      }
+      const data = JSON.parse(event.data) as { cronTaskId?: string; executionId?: string; status?: string };
+      if (data.cronTaskId && data.executionId) {
+        callback({
+          cronTaskId: data.cronTaskId,
+          executionId: data.executionId,
+          status: data.status ?? 'unknown',
+        });
+      }
+    };
+
+    eventSource.addEventListener('cron:execution-updated', listener);
+
+    return () => {
+      eventSource.removeEventListener('cron:execution-updated', listener);
+      releaseSharedEventSource();
+    };
+  },
+
+  getExecutions: async (cronTaskId: string, limit = 20, offset = 0): Promise<{ executions: CronExecution[]; total: number }> => {
     const query = new URLSearchParams({
       cronTaskId,
       limit: String(limit),
       offset: String(offset),
     });
 
-    const data = await getJson<{ executions: CronExecution[] }>(`${BASE}/executions?${query.toString()}`);
-    return data.executions ?? [];
+    const data = await getJson<{ executions: CronExecution[]; total: number }>(`${BASE}/executions?${query.toString()}`);
+    return { executions: data.executions ?? [], total: data.total ?? 0 };
   },
 
   fireNow: async (cronTaskId: string): Promise<{ success: boolean; message?: string }> => {

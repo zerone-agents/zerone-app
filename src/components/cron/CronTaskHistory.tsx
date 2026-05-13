@@ -3,6 +3,7 @@
 import { useState, useMemo, useRef } from 'react';
 import { ArrowLeft, SpinnerGap, Clock, Calendar as CalendarIcon, CaretLeft, CaretRight } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import {
   Popover,
@@ -105,7 +106,16 @@ function StatusBadge({ status }: { status: CronExecution['status'] }) {
 
 export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
   const { t } = useTranslation();
-  const { executions, loading, hasMore, loadMore } = useCronExecutions(task.id);
+  const {
+    executions,
+    loading,
+    page,
+    pageSize,
+    total,
+    totalPages,
+    setPageSize,
+    goToPage,
+  } = useCronExecutions(task.id);
   const [manuallySelected, setManuallySelected] = useState<CronExecution | null>(null);
   const dateRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
@@ -238,18 +248,64 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
                   </div>
                 </div>
               ))}
-              {hasMore && (
-                <div className="flex justify-center pt-4">
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="text-xs text-muted-foreground"
-                    onClick={loadMore}
-                    disabled={loading}
-                  >
-                    {loading ? <SpinnerGap size={14} className="animate-spin mr-1" /> : null}
-                    {t('cron.loadMore')}
-                  </Button>
+              {/* Pagination */}
+              {total > 0 && (
+                <div className="flex items-center justify-between pt-4 px-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-muted-foreground">{t('cron.pageSize')}</span>
+                    <select
+                      value={pageSize}
+                      onChange={(e) => setPageSize(Number(e.target.value))}
+                      className="h-7 text-xs rounded-md border border-input bg-background px-2 py-1"
+                    >
+                      <option value={20}>20</option>
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      onClick={() => goToPage(page - 1)}
+                      disabled={page <= 1 || loading}
+                    >
+                      <CaretLeft size={14} />
+                    </Button>
+
+                    <div className="flex items-center gap-1">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={totalPages}
+                        value={page}
+                        onChange={(e) => {
+                          const val = parseInt(e.target.value, 10);
+                          if (!Number.isNaN(val)) {
+                            goToPage(val);
+                          }
+                        }}
+                        className="h-7 w-14 text-center text-xs"
+                      />
+                      <span className="text-xs text-muted-foreground">/ {totalPages}</span>
+                    </div>
+
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      onClick={() => goToPage(page + 1)}
+                      disabled={page >= totalPages || loading}
+                    >
+                      <CaretRight size={14} />
+                    </Button>
+                  </div>
+
+                  <span className="text-xs text-muted-foreground">
+                    {t('cron.totalItems', { count: total })}
+                  </span>
                 </div>
               )}
             </div>

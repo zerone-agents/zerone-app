@@ -882,6 +882,8 @@ const en = {
   'cron.nameUpdateFailed': 'Failed to update task name',
   'cron.allDates': 'All dates',
   'cron.loadMore': 'Load More',
+  'cron.pageSize': 'Per page',
+  'cron.totalItems': 'Total {count} items',
 
   // ── Quick Tasks ──────────────────────────────────────────────
   'quickTasks.skillMarket.title': 'Manage Skills',

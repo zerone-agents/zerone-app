@@ -208,15 +208,15 @@ describe('cronClient HTTP/SSE client', () => {
   });
 
   describe('getExecutions()', () => {
-    it('fetches GET /api/cron/executions and returns the array', async () => {
+    it('fetches GET /api/cron/executions and returns executions with total', async () => {
       const executions = [{ id: 'e1', status: 'succeeded' }];
       mockFetchWith(new Map([
-        ['/api/cron/executions', () => new Response(JSON.stringify({ executions }), { headers: { 'Content-Type': 'application/json' } })],
+        ['/api/cron/executions', () => new Response(JSON.stringify({ executions, total: 5 }), { headers: { 'Content-Type': 'application/json' } })],
       ]));
       const cronClient = await freshImport();
 
       const result = await cronClient.getExecutions('task-1', 10, 0);
-      assert.deepEqual(result, executions as unknown as typeof result);
+      assert.deepEqual(result, { executions, total: 5 });
     });
   });
 

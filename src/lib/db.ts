@@ -2913,6 +2913,14 @@ export function getCronExecutions(cronTaskId: string, limit = 20, offset = 0): C
   ).all(cronTaskId, limit, offset) as CronExecution[];
 }
 
+export function getCronExecutionsCount(cronTaskId: string): number {
+  const db = getDb();
+  const row = db.prepare(
+    'SELECT COUNT(*) as count FROM cron_executions WHERE cron_task_id = ?'
+  ).get(cronTaskId) as { count: number } | undefined;
+  return row?.count ?? 0;
+}
+
 export function getCronExecution(id: string): CronExecution | undefined {
   const db = getDb();
   return db.prepare('SELECT * FROM cron_executions WHERE id = ?').get(id) as CronExecution | undefined;
