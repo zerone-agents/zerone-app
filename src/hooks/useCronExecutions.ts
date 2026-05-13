@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { cronClient } from '@/lib/cron-client';
 import type { CronExecution } from '@/types';
 
