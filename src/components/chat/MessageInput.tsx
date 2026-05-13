@@ -74,6 +74,8 @@ interface MessageInputProps {
   extraDirectories?: string[];
   /** Callback when extra directories change */
   onExtraDirectoriesChange?: (dirs: string[]) => void;
+  /** Unbind the working directory, switching back to default workspace */
+  onUnbindDirectory?: () => void;
 }
 
 export function MessageInput({
@@ -103,6 +105,7 @@ export function MessageInput({
   agentId,
   extraDirectories,
   onExtraDirectoriesChange,
+  onUnbindDirectory,
 }: MessageInputProps) {
   const { t, locale } = useTranslation();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -419,6 +422,7 @@ export function MessageInput({
                 onExtraDirectoriesChange?.(updated);
               }}
               locked={!!sessionId}
+              onUnbind={onUnbindDirectory}
             />
             <PromptInputTextarea
               ref={textareaRef}

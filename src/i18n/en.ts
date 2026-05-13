@@ -58,6 +58,7 @@ const en = {
   'chatList.addProjectFolder': 'Add project folder',
   'chatList.threads': 'Threads',
   'chatList.noProject': 'No Project',
+  'chatList.defaultWorkspace': 'Default Workspace',
 
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': 'Load earlier messages',
