@@ -27,7 +27,7 @@ const PREVIEW_DEFAULT_WIDTH = 480;
 
 export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
   const { resolvedTheme } = useTheme();
-  const { workingDirectory, previewFile, setPreviewFile, setPreviewOpen } = usePanel();
+  const { workingDirectory, workspaceDirectory, previewFile, setPreviewFile, setPreviewOpen } = usePanel();
   const { t } = useTranslation();
   const isDark = resolvedTheme === "dark";
   const [preview, setPreview] = useState<FilePreviewType | null>(null);
@@ -38,6 +38,10 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const [resizing, setResizing] = useState(false);
   const [mdViewMode, setMdViewMode] = useState<'preview' | 'source'>('preview');
   const filePath = previewFile || "";
+  const effectiveBaseDir = (workspaceDirectory && filePath.startsWith(workspaceDirectory))
+    ? workspaceDirectory
+    : workingDirectory;
+
   const {
     editMode,
     editContent,
@@ -50,7 +54,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     resetEditState,
   } = useFileEdit({
     filePath,
-    workingDirectory: workingDirectory || undefined,
+    workingDirectory: effectiveBaseDir || undefined,
   });
 
   const hasMounted = useRef(false);
@@ -98,9 +102,12 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     if (!filePath) return;
     setLoading(true);
     setError(null);
+    const baseDir = (workspaceDirectory && filePath.startsWith(workspaceDirectory))
+      ? workspaceDirectory
+      : workingDirectory;
     try {
       const res = await fetch(
-        `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
+        `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${baseDir ? `&baseDir=${encodeURIComponent(baseDir)}` : ''}`
       );
       if (!res.ok) {
         const data = await res.json();
@@ -113,11 +120,11 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     } finally {
       setLoading(false);
     }
-  }, [filePath, workingDirectory]);
+  }, [filePath, workingDirectory, workspaceDirectory]);
 
   useFileWatcher({
     filePath,
-    baseDir: workingDirectory || undefined,
+    baseDir: effectiveBaseDir || undefined,
     onChange: loadPreview,
     enabled: !!filePath && !editMode,
   });
@@ -137,7 +144,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     resetEditState();
     loadPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filePath, workingDirectory]);
+  }, [filePath, effectiveBaseDir]);
 
   const handleCopyContent = async () => {
     const text = editMode ? editContent : (preview?.content || filePath);
@@ -176,8 +183,9 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   };
 
   const handleCopyRelativePath = async () => {
-    const relative = workingDirectory && filePath.startsWith(workingDirectory)
-      ? filePath.slice(workingDirectory.length + 1)
+    const base = effectiveBaseDir;
+    const relative = base && filePath.startsWith(base)
+      ? filePath.slice(base.length + 1)
       : filePath;
     await navigator.clipboard.writeText(relative);
   };

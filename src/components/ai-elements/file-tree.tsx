@@ -118,7 +118,7 @@ export const FileTree = ({
         role="tree"
         {...props}
       >
-        <div className="p-1 min-w-max">{children}</div>
+        <div className="p-1 overflow-x-auto">{children}</div>
       </div>
     </FileTreeContext.Provider>
   );
@@ -203,7 +203,7 @@ export const FileTreeFolder = ({
                   <Folder size={16} className="text-muted-foreground" />
                 )}
               </FileTreeIcon>
-              <FileTreeName title={name}>{name}</FileTreeName>
+              <FileTreeName className="min-w-0 flex-1" title={name}>{name}</FileTreeName>
             </div>
           </CollapsibleTrigger>
           <CollapsibleContent>
@@ -285,7 +285,7 @@ export const FileTreeFile = ({
             <FileTreeIcon>
               {icon ?? <File size={16} className="text-muted-foreground" />}
             </FileTreeIcon>
-            <FileTreeName title={name}>{name}</FileTreeName>
+            <FileTreeName className="min-w-0 flex-1" title={name}>{name}</FileTreeName>
             {onAdd && (
               <button
                 type="button"
@@ -343,7 +343,7 @@ export const FileTreeName = ({
   const content = (
     <span
       ref={ref}
-      className={cn("whitespace-nowrap", className)}
+      className={cn("truncate min-w-0 flex-1", className)}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       {...props}

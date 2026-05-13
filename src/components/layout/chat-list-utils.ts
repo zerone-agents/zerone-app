@@ -33,7 +33,6 @@ export function groupSessionsByProject(
 ): ProjectGroup[] {
   const map = new Map<string, ChatSession[]>();
   for (const session of sessions) {
-    // Group by working_directory if it exists (regardless of is_user_bound), otherwise group all non-bound sessions together
     const key = session.working_directory || "__no_project";
     if (!map.has(key)) map.set(key, []);
     map.get(key)!.push(session);
@@ -41,7 +40,6 @@ export function groupSessionsByProject(
 
   const groups: ProjectGroup[] = [];
   for (const [wd, groupSessions] of map) {
-    // Sort sessions within group by updated_at DESC
     groupSessions.sort(
       (a, b) =>
         parseDBDate(b.updated_at).getTime() - parseDBDate(a.updated_at).getTime()
@@ -49,9 +47,9 @@ export function groupSessionsByProject(
     
     let displayName: string;
     if (wd === "__no_project") {
-      displayName = t('chatList.noProject');
+      displayName = t('chatList.defaultWorkspace');
     } else if (wd === "") {
-      displayName = t('chatList.noProject');
+      displayName = t('chatList.defaultWorkspace');
     } else {
       displayName = groupSessions[0]?.project_name || wd.split("/").pop() || wd;
     }
@@ -65,7 +63,6 @@ export function groupSessionsByProject(
     });
   }
 
-  // Sort groups by most recently active first
   groups.sort((a, b) => b.latestUpdatedAt - a.latestUpdatedAt);
   return groups;
 }

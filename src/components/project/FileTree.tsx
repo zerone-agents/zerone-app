@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect, useRef } from "react";
-import { ArrowsClockwise, MagnifyingGlass, FileCode, Code, File, FolderOpen } from "@/components/ui/icon";
+import { ArrowsClockwise, MagnifyingGlass, FileCode, Code, File, FolderOpen, Plus } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { FileTreeNode } from "@/types";
@@ -159,6 +159,7 @@ function DirectoryGroupHeader({ directory, label, isExpanded, onToggle }: Direct
         variant="ghost"
         onClick={onToggle}
         className="flex items-center gap-2 w-full px-3 py-2 bg-muted/40 hover:bg-muted/60 rounded-none transition-colors text-left justify-start shrink-0 h-auto"
+        title={directory}
       >
         <span
           className="shrink-0 cursor-pointer hover:text-foreground transition-colors"
@@ -178,11 +179,11 @@ function DirectoryGroupHeader({ directory, label, isExpanded, onToggle }: Direct
         >
           <FolderOpen size={14} className="text-muted-foreground" />
         </span>
-        <span className="text-[12px] font-medium truncate flex-1">
+        <span className="text-[12px] font-medium truncate min-w-0 flex-1">
           {label}
         </span>
         <svg
-          className={`w-3 h-3 text-muted-foreground transition-transform ${isExpanded ? 'rotate-90' : ''}`}
+          className={`shrink-0 w-3 h-3 text-muted-foreground transition-transform ${isExpanded ? 'rotate-90' : ''}`}
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"

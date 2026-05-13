@@ -193,6 +193,21 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     setFolderPickerOpen(false);
   }, [localIsUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory, setPanelIsUserBound]);
 
+  const handleUnbindDirectory = useCallback(() => {
+    setWorkingDirectory('');
+    localStorage.removeItem("yione:last-working-directory");
+    fetch(`/api/chat/sessions/${sessionId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ unbind_working_directory: true }),
+    }).then(() => {
+      setLocalIsUserBound(false);
+      setPanelIsUserBound(false);
+      window.dispatchEvent(new Event('refresh-file-tree'));
+      window.dispatchEvent(new CustomEvent('session-updated'));
+    }).catch(() => { /* silent */ });
+  }, [sessionId, setWorkingDirectory, setPanelIsUserBound]);
+
   const handleModeChange = useCallback((newMode: string) => {
     setMode(newMode);
     if (sessionId) {
@@ -395,6 +410,7 @@ const handlePermissionResponse = useCallback(
             agentId={agentId}
             extraDirectories={extraDirectories}
             onExtraDirectoriesChange={persistAndNotifyExtraDirs}
+            onUnbindDirectory={handleUnbindDirectory}
           />
 
           <p className="text-center text-xs text-muted-foreground py-1 shrink-0">
