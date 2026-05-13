@@ -1228,12 +1228,9 @@ export function setDefaultProviderId(id: string): void {
 export function updateSessionWorkingDirectory(id: string, workingDirectory: string): void {
   const db = getDb();
   const projectName = path.basename(workingDirectory);
+  // Sync sdk_cwd + clear sdk_session_id — old session context is invalid
+  // Set is_user_bound = 1 to indicate user has bound a project directory
   db.prepare('UPDATE chat_sessions SET working_directory = ?, sdk_cwd = ?, project_name = ?, sdk_session_id = ?, is_user_bound = 1 WHERE id = ?').run(workingDirectory, workingDirectory, projectName, '', id);
-}
-
-export function unbindSessionWorkingDirectory(id: string): void {
-  const db = getDb();
-  db.prepare('UPDATE chat_sessions SET working_directory = ?, sdk_cwd = ?, project_name = ?, sdk_session_id = ?, is_user_bound = 0 WHERE id = ?').run('', '', '', '', id);
 }
 
 export function updateSessionMode(id: string, mode: string): void {

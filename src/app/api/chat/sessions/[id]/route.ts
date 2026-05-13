@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { deleteSession, getSession, updateSessionWorkingDirectory, unbindSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories } from '@/lib/db';
+import { deleteSession, getSession, updateSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories } from '@/lib/db';
 import { autoApprovePendingForSession } from '@/lib/bridge/permission-broker';
 
 export async function GET(
@@ -34,9 +34,6 @@ export async function PATCH(
 
     if (body.working_directory) {
       updateSessionWorkingDirectory(id, body.working_directory);
-    }
-    if (body.unbind_working_directory) {
-      unbindSessionWorkingDirectory(id);
     }
     if (body.title) {
       updateSessionTitle(id, body.title);
