@@ -11,8 +11,8 @@ export async function GET(request: NextRequest) {
     }
     const limit = parseInt(searchParams.get('limit') || '20', 10);
     const offset = parseInt(searchParams.get('offset') || '0', 10);
-    const executions = getCronService().getExecutions(cronTaskId, limit, offset);
-    return Response.json({ executions });
+    const { executions, total } = getCronService().getExecutions(cronTaskId, limit, offset);
+    return Response.json({ executions, total });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     return Response.json({ error: message }, { status: 500 });

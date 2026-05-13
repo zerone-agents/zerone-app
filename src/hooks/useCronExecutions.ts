@@ -4,27 +4,31 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { cronClient } from '@/lib/cron-client';
 import type { CronExecution } from '@/types';
 
-const PAGE_SIZE = 20;
+const DEFAULT_PAGE_SIZE = 20;
 
 export function useCronExecutions(cronTaskId: string | null) {
   const [executions, setExecutions] = useState<CronExecution[]>([]);
   const [loading, setLoading] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  const offsetRef = useRef(0);
-
-  const load = useCallback(async () => {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSizeState] = useState(DEFAULT_PAGE_SIZE);
+  const [total, setTotal] = useState(0);
+  const load = useCallback(async (p: number, ps: number) => {
     if (!cronTaskId) {
       setExecutions([]);
-      setHasMore(false);
+      setTotal(0);
       return;
     }
     setLoading(true);
-    offsetRef.current = 0;
     try {
-      const result = await cronClient.getExecutions(cronTaskId, PAGE_SIZE, 0);
-      setExecutions(result);
-      offsetRef.current = result.length;
-      setHasMore(result.length >= PAGE_SIZE);
+      const offset = (p - 1) * ps;
+      const { executions: data, total: count } = await cronClient.getExecutions(cronTaskId, ps, offset);
+      if (data.length === 0 && p > 1 && count > 0) {
+        const lastPage = Math.max(1, Math.ceil(count / ps));
+        setPage(lastPage);
+        return;
+      }
+      setExecutions(data);
+      setTotal(count);
     } catch {
       // silently fail
     } finally {
@@ -32,38 +36,54 @@ export function useCronExecutions(cronTaskId: string | null) {
     }
   }, [cronTaskId]);
 
-  const loadMore = useCallback(async () => {
-    if (!cronTaskId || loading) return;
-    setLoading(true);
-    try {
-      const result = await cronClient.getExecutions(cronTaskId, PAGE_SIZE, offsetRef.current);
-      if (result.length > 0) {
-        setExecutions(prev => [...prev, ...result]);
-      }
-      offsetRef.current += result.length;
-      setHasMore(result.length >= PAGE_SIZE);
-    } catch {
-      // silently fail
-    } finally {
-      setLoading(false);
-    }
-  }, [cronTaskId, loading]);
-
-  useEffect(() => { load(); }, [load]);
-
+  // Load data when page changes
   useEffect(() => {
-    if (!cronTaskId || executions.length === 0) return;
-    const hasRunning = executions.some(e => e.status === 'running');
-    if (!hasRunning) return;
+    load(page, pageSize);
+  }, [load, page, pageSize]);
 
-    const timer = setInterval(load, 5000);
-    return () => clearInterval(timer);
-  }, [cronTaskId, executions, load]);
+  // Reset page when cronTaskId or pageSize changes
+  useEffect(() => {
+    setPage(1);
+  }, [cronTaskId, pageSize]);
+
+  // Real-time updates via SSE
+  useEffect(() => {
+    if (!cronTaskId) return;
+    const unsubscribe = cronClient.onExecutionUpdated((data) => {
+      if (data.cronTaskId === cronTaskId) {
+        load(page, pageSize);
+      }
+    });
+    return unsubscribe;
+  }, [cronTaskId, page, pageSize, load]);
+
+  const goToPage = useCallback((targetPage: number) => {
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const clamped = Math.max(1, Math.min(targetPage, totalPages));
+    setPage(clamped);
+  }, [total, pageSize]);
+
+  const setPageSize = useCallback((ps: number) => {
+    setPageSizeState(ps);
+  }, []);
 
   const deleteExecution = useCallback(async (id: string) => {
     await cronClient.deleteExecution(id);
-    setExecutions(prev => prev.filter(e => e.id !== id));
-  }, []);
+    load(page, pageSize);
+  }, [page, pageSize, load]);
 
-  return { executions, loading, hasMore, reload: load, loadMore, deleteExecution };
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  return {
+    executions,
+    loading,
+    page,
+    pageSize,
+    total,
+    totalPages,
+    setPageSize,
+    goToPage,
+    reload: () => load(page, pageSize),
+    deleteExecution,
+  };
 }

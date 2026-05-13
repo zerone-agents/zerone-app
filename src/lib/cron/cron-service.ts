@@ -9,6 +9,7 @@ import {
   createExecutionIfNotExists,
   getActiveCronExecutionTaskIds,
   getCronExecutions,
+  getCronExecutionsCount,
   getStaleCronExecutions,
   recoverStaleExecutions,
   updateCronExecution,
@@ -109,8 +110,10 @@ export class CronService {
     sseEmitter.broadcast('cron:tasks-changed', { action: 'updated', id });
   }
 
-  getExecutions(cronTaskId: string, limit = 20, offset = 0): CronExecution[] {
-    return getCronExecutions(cronTaskId, limit, offset);
+  getExecutions(cronTaskId: string, limit = 20, offset = 0): { executions: CronExecution[]; total: number } {
+    const executions = getCronExecutions(cronTaskId, limit, offset);
+    const total = getCronExecutionsCount(cronTaskId);
+    return { executions, total };
   }
 
   start(): void {

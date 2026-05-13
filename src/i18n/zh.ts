@@ -877,6 +877,8 @@ const zh: Record<TranslationKey, string> = {
   'cron.nameUpdateFailed': '更新任务名称失败',
   'cron.allDates': '全部日期',
   'cron.loadMore': '加载更多',
+  'cron.pageSize': '每页',
+  'cron.totalItems': '共 {count} 条',
 
   // ── 快捷任务 ──────────────────────────────────────────────────
   'quickTasks.skillMarket.title': '进行技能管理',

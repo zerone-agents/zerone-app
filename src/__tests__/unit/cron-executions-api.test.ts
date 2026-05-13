@@ -85,6 +85,7 @@ describe('cron execution API routes', () => {
     assert.equal(executions.length, 1);
     assert.equal(executions[0].cron_task_id, 'cron-task-1');
     assert.equal(executions[0].prompt, 'Run daily report');
+    assert.equal(listedBody.total, 1);
   });
 
   it('gets and updates a cron execution by id using awaited params', async () => {
