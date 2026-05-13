@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useCallback } from 'react';
-import { ArrowUp, Plus, X, Stop, Terminal, Lightning, FolderOpen, Lock, LockOpen } from '@/components/ui/icon';
+import { ArrowUp, Plus, X, Stop, Terminal, Lightning, FolderOpen, Lock } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
@@ -273,49 +273,55 @@ export function DirectoryCapsules({
   extraDirectories,
   onRemove,
   locked,
-  onUnbind,
 }: {
   workingDirectory: string;
   extraDirectories: string[];
   onRemove: (dir: string) => void;
   locked?: boolean;
-  onUnbind?: () => void;
 }) {
+  if (!workingDirectory && extraDirectories.length === 0) return null;
+  if (locked) {
+    if (extraDirectories.length === 0) return null;
+    return (
+      <div className="flex w-full flex-wrap items-center gap-1.5 px-3 pt-2 pb-0 order-first">
+        {extraDirectories.map((dir) => (
+          <span
+            key={dir}
+            className="inline-flex items-center gap-1.5 rounded-full bg-status-warning-muted text-status-warning-foreground pl-2 pr-1 py-0.5 text-xs font-medium border border-status-warning-border"
+          >
+            <FolderOpen size={12} />
+            <span className="max-w-[200px] truncate text-[11px]" title={dir}>
+              {dirLabel(dir)}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => onRemove(dir)}
+              className="ml-0.5 h-auto w-auto rounded-full p-0.5 hover:bg-status-warning-border"
+            >
+              <X size={12} />
+            </Button>
+          </span>
+        ))}
+      </div>
+    );
+  }
+
   const dirLabel = (p: string) => {
     const parts = p.replace(/\\/g, '/').split('/');
     return parts[parts.length - 1] || p;
   };
 
-  if (!workingDirectory && extraDirectories.length === 0) return null;
-
-  if (locked && !workingDirectory && extraDirectories.length === 0) return null;
-
   return (
     <div className="flex w-full flex-wrap items-center gap-1.5 px-3 pt-2 pb-0 order-first">
       {workingDirectory && (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-status-info-muted text-status-info-foreground pl-2 pr-1 py-0.5 text-xs font-medium border border-status-info-border">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-status-info-muted text-status-info-foreground pl-2 pr-2 py-0.5 text-xs font-medium border border-status-info-border">
           <FolderOpen size={12} />
           <span className="max-w-[200px] truncate text-[11px]" title={workingDirectory}>
             {dirLabel(workingDirectory)}
           </span>
-          {locked ? (
-            onUnbind ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onUnbind}
-                className="ml-0.5 h-auto w-auto rounded-full p-0.5 hover:bg-status-info-border"
-                title={locked ? 'Unbind working directory' : undefined}
-              >
-                <LockOpen size={12} />
-              </Button>
-            ) : (
-              <Lock size={10} className="opacity-50" />
-            )
-          ) : (
-            <Lock size={10} className="opacity-50" />
-          )}
+          <Lock size={10} className="opacity-50" />
         </span>
       )}
       {extraDirectories.map((dir) => (

@@ -55,7 +55,6 @@ const zh: Record<TranslationKey, string> = {
   'chatList.addProjectFolder': '添加项目文件夹',
   'chatList.threads': '对话列表',
   'chatList.noProject': '未分组',
-  'chatList.defaultWorkspace': '默认工作区',
 
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': '加载更早的消息',
