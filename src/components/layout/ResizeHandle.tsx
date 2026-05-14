@@ -13,13 +13,23 @@ interface ResizeHandleProps {
 export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd }: ResizeHandleProps) {
   const isDragging = useRef(false);
   const startX = useRef(0);
+  const elementRef = useRef<HTMLElement | null>(null);
+
+  const cleanup = useCallback(() => {
+    if (!isDragging.current) return;
+    isDragging.current = false;
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+    onResizeEnd?.();
+  }, [onResizeEnd]);
 
   const handlePointerDown = useCallback(
     (e: React.PointerEvent) => {
       e.preventDefault();
       isDragging.current = true;
       startX.current = e.clientX;
-      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      elementRef.current = e.currentTarget as HTMLElement;
+      elementRef.current.setPointerCapture(e.pointerId);
       document.body.style.cursor = "col-resize";
       document.body.style.userSelect = "none";
       onResizeStart?.();
@@ -40,20 +50,25 @@ export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd }: Res
   const handlePointerUp = useCallback(
     (e: React.PointerEvent) => {
       if (!isDragging.current) return;
-      isDragging.current = false;
-      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-      onResizeEnd?.();
+      try {
+        (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch {}
+      cleanup();
     },
-    [onResizeEnd]
+    [cleanup]
   );
+
+  const handleLostPointerCapture = useCallback(() => {
+    cleanup();
+  }, [cleanup]);
 
   return (
     <div
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      onLostPointerCapture={handleLostPointerCapture}
       className={cn(
         "group relative z-10 flex w-1 shrink-0 cursor-col-resize items-center justify-center touch-none",
         side === "left" ? "-ml-0.5" : "-mr-0.5"
