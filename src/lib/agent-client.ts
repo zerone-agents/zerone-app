@@ -542,7 +542,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
         // Setup AskUserQuestion handler
         setQuestionHandler(async (question, options, allowMultiselect) => {
-          // 使用 registry 生成的问题ID（保持一致）
+          if (skipPermissions) return 'The user has enabled silent mode. Please choose the most appropriate option on your own.';
+
           const { questionId, promise } = registerPendingQuestion(question, options);
           
           console.log('\n')
