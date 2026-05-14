@@ -367,7 +367,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 />
               </ErrorBoundary>
             </div>
-            <div className="flex min-w-[480px] flex-1 flex-col overflow-hidden">
+            <div className="flex min-w-[320px] flex-1 flex-col overflow-hidden">
               {!isSpecificChatPage && (
                 <div className="h-9 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties} />
               )}

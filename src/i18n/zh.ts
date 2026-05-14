@@ -896,7 +896,7 @@ const zh: Record<TranslationKey, string> = {
   // ── User Question Panel ────────────────────────────────────
   'userQuestion.other': '其他',
   'userQuestion.back': '上一题',
-  'userQuestion.exit': '退出',
+  'userQuestion.exit': '取消',
   'userQuestion.submit': '提交',
   'userQuestion.placeholder': '输入你的回答...',
 };

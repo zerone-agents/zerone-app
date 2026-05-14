@@ -375,7 +375,7 @@ export default function NewChatPage() {
   );
 
   return (
-    <div className="flex h-full min-h-0 min-w-[480px] flex-col">
+    <div className="flex h-full min-h-0 min-w-[320px] flex-col">
       {messages.length === 0 && !isStreaming ? (
         <ChatEmptyState
           hasDirectory={!!workingDir.trim()}

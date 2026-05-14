@@ -571,6 +571,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
             questionId: questionData.questionId,
             question: questionData.question,
             options: questionData.options,
+            multiSelect: questionData.multiSelect,
           }],
         };
         window.dispatchEvent(new CustomEvent('user-question', { 

@@ -541,7 +541,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         registerConversation(sessionId, sdkAgent);
 
         // Setup AskUserQuestion handler
-        setQuestionHandler(async (question, options) => {
+        setQuestionHandler(async (question, options, allowMultiselect) => {
           // 使用 registry 生成的问题ID（保持一致）
           const { questionId, promise } = registerPendingQuestion(question, options);
           
@@ -552,6 +552,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           console.log(`║  Question ID: ${questionId}`)
           console.log(`║  Question: ${question}`)
           console.log(`║  Options: ${options ? options.join(', ') : 'none'}`)
+          console.log(`║  MultiSelect: ${!!allowMultiselect}`)
           console.log('╚══════════════════════════════════════════════════════════════╝')
           console.log('\n')
           
@@ -562,6 +563,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
               questionId,
               question,
               options,
+              allow_multiselect: !!allowMultiselect,
             }),
           }));
           

@@ -98,6 +98,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     if (!filePath) return;
     setLoading(true);
     setError(null);
+    setPreview(null);
     try {
       const res = await fetch(
         `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
@@ -124,6 +125,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
   useEffect(() => {
     if (!preview || editMode || loading) return;
+    if (preview.path !== filePath) return;
     if (preview.type === 'text' && !isRenderable(filePath)) {
       handleEnterEdit().catch((err) => {
         setError(err instanceof Error ? err.message : 'Failed to load file');

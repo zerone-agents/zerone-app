@@ -17,22 +17,19 @@ interface PendingQuestion {
   questionId: string;
   question: string;
   options?: string[];
+  multiSelect?: boolean;
 }
 
 interface UserQuestionPanelProps {
   questions: PendingQuestion[];
   onAnswer: (questionId: string, answer: string) => void;
   onDismiss: (questionId: string) => void;
-  onGoBack?: (questionId: string) => void;
-  hasPrevious?: boolean;
 }
 
-function FreeTextQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
+function FreeTextQuestion({ q, onAnswer, onDismiss }: {
   q: PendingQuestion;
   onAnswer: (questionId: string, answer: string) => void;
   onDismiss: (questionId: string) => void;
-  onGoBack?: (questionId: string) => void;
-  hasPrevious?: boolean;
 }) {
   const qt = useMemo(() => {
     const locale = detectLocale(q.question);
@@ -61,16 +58,6 @@ function FreeTextQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
       <Button size="sm" onClick={submit} disabled={!value.trim()}>
         {qt('userQuestion.submit')}
       </Button>
-      {hasPrevious && onGoBack && (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => onGoBack(q.questionId)}
-          className="text-muted-foreground"
-        >
-          {qt('userQuestion.back')}
-        </Button>
-      )}
       <Button
         variant="ghost"
         size="sm"
@@ -83,56 +70,89 @@ function FreeTextQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
   );
 }
 
-function OptionsQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
+function OptionsQuestion({ q, onAnswer, onDismiss }: {
   q: PendingQuestion;
   onAnswer: (questionId: string, answer: string) => void;
   onDismiss: (questionId: string) => void;
-  onGoBack?: (questionId: string) => void;
-  hasPrevious?: boolean;
 }) {
   const qt = useMemo(() => {
     const locale = detectLocale(q.question);
     return (key: TranslationKey) => translate(locale, key);
   }, [q.question]);
+  const multi = !!q.multiSelect;
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [showOther, setShowOther] = useState(false);
   const [otherValue, setOtherValue] = useState('');
+
+  const toggleOption = (opt: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (multi) {
+        if (next.has(opt)) next.delete(opt); else next.add(opt);
+      } else {
+        next.clear();
+        next.add(opt);
+      }
+      return next;
+    });
+    setShowOther(false);
+  };
+
+  const handleSubmit = () => {
+    const parts = Array.from(selected);
+    if (showOther && otherValue.trim()) parts.push(otherValue.trim());
+    if (parts.length === 0) return;
+    onAnswer(q.questionId, parts.join(', '));
+  };
+
+  const canSubmit = showOther ? selected.size > 0 || !!otherValue.trim() : selected.size > 0;
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        {q.options!.map((opt) => (
-          <Button
-            key={opt}
-            variant="outline"
-            size="sm"
-            onClick={() => onAnswer(q.questionId, opt)}
-          >
-            {opt}
-          </Button>
-        ))}
+        {q.options!.map((opt) => {
+          const isSelected = selected.has(opt);
+          return (
+            <Button
+              key={opt}
+              variant="outline"
+              size="sm"
+              onClick={() => toggleOption(opt)}
+              className={isSelected
+                ? 'border-primary bg-primary/10 text-primary'
+                : 'border-border bg-background text-foreground hover:bg-muted'
+              }
+            >
+              {multi && (
+                <span className="mr-1.5">{isSelected ? '☑' : '☐'}</span>
+              )}
+              {opt}
+            </Button>
+          );
+        })}
         <Button
           variant="outline"
           size="sm"
-          onClick={() => setShowOther(!showOther)}
+          onClick={() => {
+            setShowOther(!showOther);
+          }}
           className={showOther ? 'border-primary bg-primary/10 text-primary' : ''}
         >
           {qt('userQuestion.other')}
         </Button>
-        {hasPrevious && onGoBack && (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => onGoBack(q.questionId)}
-            className="text-muted-foreground"
-          >
-            {qt('userQuestion.back')}
-          </Button>
-        )}
+        <Button
+          size="sm"
+          onClick={handleSubmit}
+          disabled={!canSubmit}
+          className="ml-auto"
+        >
+          {qt('userQuestion.submit')}
+        </Button>
         <Button
           variant="ghost"
           size="sm"
           onClick={() => onDismiss(q.questionId)}
-          className="ml-auto text-muted-foreground"
+          className="text-muted-foreground"
         >
           {qt('userQuestion.exit')}
         </Button>
@@ -147,27 +167,16 @@ function OptionsQuestion({ q, onAnswer, onDismiss, onGoBack, hasPrevious }: {
             onChange={(e) => setOtherValue(e.target.value)}
             autoFocus
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && otherValue.trim()) {
-                onAnswer(q.questionId, otherValue.trim());
-              }
+              if (e.key === 'Enter') handleSubmit();
             }}
           />
-          <Button
-            size="sm"
-            onClick={() => {
-              if (otherValue.trim()) onAnswer(q.questionId, otherValue.trim());
-            }}
-            disabled={!otherValue.trim()}
-          >
-            {qt('userQuestion.submit')}
-          </Button>
         </div>
       )}
     </div>
   );
 }
 
-export function UserQuestionPanel({ questions, onAnswer, onDismiss, onGoBack, hasPrevious }: UserQuestionPanelProps) {
+export function UserQuestionPanel({ questions, onAnswer, onDismiss }: UserQuestionPanelProps) {
   if (questions.length === 0) return null;
 
   return (
@@ -177,9 +186,9 @@ export function UserQuestionPanel({ questions, onAnswer, onDismiss, onGoBack, ha
           <div className="col-start-2 space-y-2">
             <p className="text-sm font-medium leading-snug">{q.question}</p>
             {q.options && q.options.length > 0 ? (
-              <OptionsQuestion q={q} onAnswer={onAnswer} onDismiss={onDismiss} onGoBack={onGoBack} hasPrevious={hasPrevious} />
+              <OptionsQuestion q={q} onAnswer={onAnswer} onDismiss={onDismiss} />
             ) : (
-              <FreeTextQuestion q={q} onAnswer={onAnswer} onDismiss={onDismiss} onGoBack={onGoBack} hasPrevious={hasPrevious} />
+              <FreeTextQuestion q={q} onAnswer={onAnswer} onDismiss={onDismiss} />
             )}
           </div>
         </Alert>

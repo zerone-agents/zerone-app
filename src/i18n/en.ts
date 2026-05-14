@@ -900,7 +900,7 @@ const en = {
   // ── User Question Panel ────────────────────────────────────
   'userQuestion.other': 'Other',
   'userQuestion.back': 'Back',
-  'userQuestion.exit': 'Exit',
+  'userQuestion.exit': 'Cancel',
   'userQuestion.submit': 'Submit',
   'userQuestion.placeholder': 'Type your answer...',
 } as const;

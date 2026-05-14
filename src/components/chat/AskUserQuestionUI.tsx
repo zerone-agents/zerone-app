@@ -28,12 +28,14 @@ export function AskUserQuestionUI({
   onSubmit: (decision: 'allow', updatedInput: Record<string, unknown>) => void;
   onDismiss: () => void;
 }) {
-  const questions = useMemo(() => (toolInput.questions || []) as Array<{
-    question: string;
-    options: Array<{ label: string; description?: string }>;
-    multiSelect: boolean;
-    header?: string;
-  }>, [toolInput.questions]);
+  const questions = useMemo(() => ((toolInput.questions || []) as Array<Record<string, unknown>>).map((q) => ({
+    question: String(q.question || ''),
+    options: Array.isArray(q.options) ? (q.options as Array<unknown>).map((opt) =>
+      typeof opt === 'string' ? { label: opt } : opt as { label: string; description?: string }
+    ) : [],
+    multiSelect: !!q.allow_multiselect || !!q.multiSelect,
+    header: q.header ? String(q.header) : undefined,
+  })), [toolInput.questions]);
 
   const qt = useMemo(() => {
     const allText = questions.map(q => q.question).join(' ');

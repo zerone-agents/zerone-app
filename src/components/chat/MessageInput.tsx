@@ -505,16 +505,16 @@ export function MessageInput({
                   />
                 )}
 
-                {/* Permission selector */}
-                {permissionProfile && onPermissionChange && (
-                  <PermissionSelectorDropdown
-                    sessionId={sessionId}
-                    permissionProfile={permissionProfile}
-                    onPermissionChange={onPermissionChange}
-                  />
-                )}
-
               </PromptInputTools>
+
+              {/* Permission selector — placed next to submit button */}
+              {permissionProfile && onPermissionChange && (
+                <PermissionSelectorDropdown
+                  sessionId={sessionId}
+                  permissionProfile={permissionProfile}
+                  onPermissionChange={onPermissionChange}
+                />
+              )}
 
               <FileAwareSubmitButton
                 status={chatStatus}
