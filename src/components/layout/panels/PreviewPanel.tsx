@@ -27,7 +27,7 @@ const PREVIEW_DEFAULT_WIDTH = 480;
 
 export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
   const { resolvedTheme } = useTheme();
-  const { workingDirectory, previewFile, setPreviewFile, setPreviewOpen } = usePanel();
+  const { workingDirectory, resolveBaseDir, previewFile, setPreviewFile, setPreviewOpen } = usePanel();
   const { t } = useTranslation();
   const isDark = resolvedTheme === "dark";
   const [preview, setPreview] = useState<FilePreviewType | null>(null);
@@ -38,6 +38,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const [resizing, setResizing] = useState(false);
   const [mdViewMode, setMdViewMode] = useState<'preview' | 'source'>('preview');
   const filePath = previewFile || "";
+  const baseDir = resolveBaseDir(filePath);
   const {
     editMode,
     editContent,
@@ -50,7 +51,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     resetEditState,
   } = useFileEdit({
     filePath,
-    workingDirectory: workingDirectory || undefined,
+    workingDirectory: baseDir,
   });
 
   const hasMounted = useRef(false);
@@ -101,7 +102,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     setPreview(null);
     try {
       const res = await fetch(
-        `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
+        `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${baseDir ? `&baseDir=${encodeURIComponent(baseDir)}` : ''}`
       );
       if (!res.ok) {
         const data = await res.json();
@@ -114,11 +115,11 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     } finally {
       setLoading(false);
     }
-  }, [filePath, workingDirectory]);
+  }, [filePath, baseDir]);
 
   useFileWatcher({
     filePath,
-    baseDir: workingDirectory || undefined,
+    baseDir,
     onChange: loadPreview,
     enabled: !!filePath && !editMode,
   });
@@ -139,7 +140,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     resetEditState();
     loadPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filePath, workingDirectory]);
+  }, [filePath, baseDir]);
 
   const handleCopyContent = async () => {
     const text = editMode ? editContent : (preview?.content || filePath);
