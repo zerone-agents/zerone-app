@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { Switch } from "@/components/ui/switch";
 import { useTranslation } from "@/hooks/useTranslation";
 import { showToast } from "@/hooks/useToast";
@@ -14,10 +14,12 @@ export function AutoStartToggle() {
   const [error, setError] = useState<string | null>(null);
   const { t } = useTranslation();
 
-  if (!window.electronAPI?.autoStart) {
-    setSupported(false);
-    setLoading(false);
-  } else {
+  useEffect(() => {
+    if (!window.electronAPI?.autoStart) {
+      setSupported(false);
+      setLoading(false);
+      return;
+    }
     window.electronAPI.autoStart
       .get()
       .then((status) => {
@@ -26,24 +28,26 @@ export function AutoStartToggle() {
       })
       .catch(() => setSupported(false))
       .finally(() => setLoading(false));
-  }
+  }, []);
 
   const handleToggle = useCallback(
     async (checked: boolean) => {
       setError(null);
+      setEnabled(checked);
       try {
         const result = await window.electronAPI?.autoStart?.set(checked);
         if (result?.success) {
-          setEnabled(checked);
           showToast({
             type: "success",
             message: t(checked ? "settings.autoStartEnabled" : "settings.autoStartDisabled"),
           });
         } else {
+          setEnabled(!checked);
           setError(result?.errorCode || "unknown");
           showToast({ type: "error", message: t("settings.autoStartError") });
         }
       } catch {
+        setEnabled(!checked);
         setError("unknown");
         showToast({ type: "error", message: t("settings.autoStartError") });
       }
