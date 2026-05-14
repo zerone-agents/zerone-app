@@ -9,17 +9,13 @@ import { StatusBanner } from "@/components/patterns/StatusBanner";
 
 export function AutoStartToggle() {
   const [enabled, setEnabled] = useState(false);
-  const [supported, setSupported] = useState(true);
-  const [loading, setLoading] = useState(true);
+  const [supported, setSupported] = useState(() => !!window.electronAPI?.autoStart);
+  const [loading, setLoading] = useState(() => !!window.electronAPI?.autoStart);
   const [error, setError] = useState<string | null>(null);
   const { t } = useTranslation();
 
   useEffect(() => {
-    if (!window.electronAPI?.autoStart) {
-      setSupported(false);
-      setLoading(false);
-      return;
-    }
+    if (!window.electronAPI?.autoStart) return;
     window.electronAPI.autoStart
       .get()
       .then((status) => {

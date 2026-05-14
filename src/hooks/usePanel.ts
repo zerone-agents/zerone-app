@@ -42,6 +42,8 @@ export interface PanelContextValue {
   setIsUserBound: (bound: boolean) => void;
   maxPreviewWidth: number;
   setMaxPreviewWidth: (width: number) => void;
+  /** Resolve the correct baseDir for a file based on which directory it belongs to */
+  resolveBaseDir: (filePath: string) => string | undefined;
 }
 
 export const PanelContext = createContext<PanelContextValue | null>(null);

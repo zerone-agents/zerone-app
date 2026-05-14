@@ -261,6 +261,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const resolveBaseDir = useCallback(
+    (filePath: string): string | undefined => {
+      const normalize = (p: string) => p.replace(/\\/g, '/');
+      const normalizedPath = normalize(filePath);
+      const dirs = [
+        workingDirectory,
+        workspaceDirectory,
+        ...extraDirectories,
+      ].filter(Boolean);
+      for (const dir of dirs) {
+        const normalizedDir = normalize(dir);
+        if (normalizedPath.startsWith(normalizedDir + '/') || normalizedPath === normalizedDir) {
+          return dir;
+        }
+      }
+      return undefined;
+    },
+    [workingDirectory, workspaceDirectory, extraDirectories]
+  );
+
   const panelContextValue = useMemo(
     () => ({
       chatListOpen,
@@ -293,8 +313,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setIsUserBound,
       maxPreviewWidth,
       setMaxPreviewWidth,
+      resolveBaseDir,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, isUserBound, maxPreviewWidth]
+    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, resolveBaseDir]
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

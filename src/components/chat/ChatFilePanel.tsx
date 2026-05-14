@@ -62,14 +62,14 @@ function PreviewWarningDialog({
 }
 
 export function ChatFilePanel({ open }: { open: boolean }) {
-  const { workingDirectory, workspaceDirectory, previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth } = usePanel();
+  const { workingDirectory, workspaceDirectory, resolveBaseDir, previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth } = usePanel();
   const { t } = useTranslation();
   const [previewWarningOpen, setPreviewWarningOpen] = useState(false);
   const [previewWarningPath, setPreviewWarningPath] = useState('');
 
   const handleFileAdd = useCallback((path: string) => {
-    window.dispatchEvent(new CustomEvent('attach-file-to-chat', { detail: { path, baseDir: workingDirectory } }));
-  }, [workingDirectory]);
+    window.dispatchEvent(new CustomEvent('attach-file-to-chat', { detail: { path, baseDir: resolveBaseDir(path) } }));
+  }, [resolveBaseDir]);
 
   const handleFileSelect = useCallback((path: string) => {
     if (maxPreviewWidth < 320) {
