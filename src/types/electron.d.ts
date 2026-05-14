@@ -105,10 +105,16 @@ interface ElectronAPI {
   bridge?: {
     isActive: () => Promise<boolean>;
   };
+  agents?: {
+    fetch: (path: string) => Promise<{ ok: boolean; status: number; data: unknown }>;
+  };
   auth?: {
     logout: () => Promise<void>;
     login: () => Promise<import('./index').UserInfo | null>;
     getUserInfo: () => Promise<import('./index').UserInfo | null>;
+    getAccessToken: () => Promise<string | null>;
+    getBackendUrl: () => Promise<string>;
+    getAgentsApiUrl: () => Promise<string>;
     fetchAvatar: (url: string) => Promise<string | null>;
     onInitialized: (callback: (success: boolean) => void) => () => void;
   };

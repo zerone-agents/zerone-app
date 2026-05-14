@@ -33,10 +33,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   bridge: {
     isActive: () => ipcRenderer.invoke('bridge:is-active'),
   },
+  agents: {
+    fetch: (path: string) => ipcRenderer.invoke('agents:fetch', path),
+  },
   auth: {
     logout: () => ipcRenderer.invoke('auth:logout'),
     login: () => ipcRenderer.invoke('auth:login'),
     getUserInfo: () => ipcRenderer.invoke('auth:get-user-info'),
+    getAccessToken: () => ipcRenderer.invoke('auth:get-access-token'),
+    getBackendUrl: () => ipcRenderer.invoke('auth:get-backend-url'),
+    getAgentsApiUrl: () => ipcRenderer.invoke('auth:get-agents-api-url'),
     fetchAvatar: (url: string) => ipcRenderer.invoke('auth:fetch-avatar', url),
     onInitialized: (callback: (success: boolean) => void) => {
       const listener = (_event: unknown, success: boolean) => callback(success);

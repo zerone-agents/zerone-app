@@ -33,7 +33,7 @@ import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useProviderModels } from '@/hooks/useProviderModels';
 import { CronSchedulePicker } from './CronSchedulePicker';
-import { agents } from '@/lib/agent-catalog';
+import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import type { CreateCronTaskParams } from '@/types';
 
 interface CronTaskCreateDialogProps {
@@ -52,6 +52,7 @@ export function CronTaskCreateDialog({
   onSubmit,
 }: CronTaskCreateDialogProps) {
   const { t } = useTranslation();
+  const { agents, resolveName } = useRemoteAgents();
 
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -186,9 +187,9 @@ export function CronTaskCreateDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {agents.map((agent) => (
+                {agents.filter(a => a.enabled).map((agent) => (
                   <SelectItem key={agent.id} value={agent.id}>
-                    {t(agent.titleKey)}
+                    {resolveName(agent.config.title)}
                   </SelectItem>
                 ))}
               </SelectContent>
