@@ -14,7 +14,6 @@ import {
 import { cn } from '@/lib/utils';
 import type { ToolUIPart } from 'ai';
 import type { PermissionRequestEvent } from '@/types';
-import { AskUserQuestionUI } from './AskUserQuestionUI';
 import { ExitPlanModeUI, ToolInputDisplay, type ToolUseInfo } from './PermissionSubComponents';
 
 interface PermissionPromptProps {
@@ -88,18 +87,7 @@ export function PermissionPrompt({
         <p className="py-1 text-xs text-status-error-foreground">{t('permission.planRejected')}</p>
       )}
 
-      {pendingPermission?.toolName === 'AskUserQuestion' && !isResolved && (
-        <AskUserQuestionUI
-          toolInput={pendingPermission.toolInput as Record<string, unknown>}
-          onSubmit={(decision, updatedInput) => onPermissionResponse(decision, updatedInput)}
-          onDismiss={() => onPermissionResponse('deny')}
-        />
-      )}
-      {pendingPermission?.toolName === 'AskUserQuestion' && isResolved && (
-        <p className="py-1 text-xs text-status-success-foreground">{t('permission.answerSubmitted')}</p>
-      )}
-
-      {pendingPermission?.toolName !== 'AskUserQuestion' && pendingPermission?.toolName !== 'ExitPlanMode' && pendingPermission && !isResolved && (
+      {pendingPermission?.toolName !== 'ExitPlanMode' && pendingPermission && !isResolved && (
         <Confirmation
           approval={getApproval()}
           state={getConfirmationState()}
@@ -163,7 +151,7 @@ export function PermissionPrompt({
         </Confirmation>
       )}
 
-      {pendingPermission?.toolName !== 'AskUserQuestion' && pendingPermission?.toolName !== 'ExitPlanMode' && isResolved && (
+      {pendingPermission?.toolName !== 'ExitPlanMode' && isResolved && (
         <p className={cn(
           "py-1 text-xs",
           permissionResolved === 'allow' ? 'text-status-success-foreground' : 'text-status-error-foreground'
