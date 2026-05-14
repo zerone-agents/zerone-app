@@ -785,7 +785,7 @@ export interface SessionStreamSnapshot {
   /** Final message content built at stream completion for ChatView to consume */
   finalMessageContent: string | null;
   /** Pending AskUserQuestion questions awaiting user response */
-  pendingQuestions: Array<{ questionId: string; question: string; options?: string[] }>;
+  pendingQuestions: Array<{ questionId: string; question: string; options?: string[]; multiSelect?: boolean }>;
 }
 
 export interface StreamEvent {

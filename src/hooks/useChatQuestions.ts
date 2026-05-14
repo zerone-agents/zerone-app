@@ -6,6 +6,7 @@ interface PendingQuestion {
   questionId: string;
   question: string;
   options?: string[];
+  multiSelect?: boolean;
 }
 
 interface UseChatQuestionsReturn {
@@ -27,8 +28,8 @@ export function useChatQuestions(sessionId: string): UseChatQuestionsReturn {
 
   useEffect(() => {
     const handleUserQuestion = (event: CustomEvent) => {
-      const { questionId, question, options } = event.detail;
-      setPendingQuestions((prev) => [...prev, { questionId, question, options }]);
+      const { questionId, question, options, multiSelect } = event.detail;
+      setPendingQuestions((prev) => [...prev, { questionId, question, options, multiSelect }]);
     };
 
     window.addEventListener('user-question', handleUserQuestion as EventListener);

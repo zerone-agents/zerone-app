@@ -62,7 +62,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     return () => observer.disconnect();
   }, []);
 
-  const CONVERSATION_MIN_WIDTH = 480;
+  const CONVERSATION_MIN_WIDTH = 320;
   const FILE_TREE_WIDTH = 240;
   const maxPreviewWidth = contentAreaWidth > 0
     ? contentAreaWidth - CONVERSATION_MIN_WIDTH - (fileTreeOpen ? FILE_TREE_WIDTH : 0)
@@ -134,10 +134,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   const {
     pendingQuestions,
-    answeredQuestionCount,
     handleAnswerQuestion,
     handleDismissQuestion,
-    handleGoBack,
   } = useChatQuestions(sessionId);
 
   const isStreaming = streamSnapshot?.phase === 'active';
@@ -329,7 +327,7 @@ const handlePermissionResponse = useCallback(
     <div className="flex h-full min-h-0 flex-col">
       <ChatToolbar />
       <div className="flex flex-1 min-h-0 overflow-hidden" ref={contentAreaRef}>
-        <div className="flex flex-1 flex-col min-w-[480px]">
+        <div className="flex flex-1 flex-col min-w-[320px]">
           <MessageList
             messages={messages}
             streamingBlocks={streamingBlocks}
@@ -359,8 +357,6 @@ const handlePermissionResponse = useCallback(
             questions={pendingQuestions}
             onAnswer={handleAnswerQuestion}
             onDismiss={handleDismissQuestion}
-            onGoBack={handleGoBack}
-            hasPrevious={answeredQuestionCount > 0}
           />
 
           <MessageInput
@@ -384,7 +380,7 @@ const handlePermissionResponse = useCallback(
             onDraftSave={updateDraft}
             onOpenFolder={handleSelectFolder}
             folderLocked={isUserBound}
-            attachFileDisabled={isUserBound}
+            attachFileDisabled={false}
             permissionProfile={permissionProfile}
             onPermissionChange={setPermissionProfile}
             agentId={agentId}

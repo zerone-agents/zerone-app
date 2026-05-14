@@ -541,8 +541,9 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         registerConversation(sessionId, sdkAgent);
 
         // Setup AskUserQuestion handler
-        setQuestionHandler(async (question, options) => {
-          // 使用 registry 生成的问题ID（保持一致）
+        setQuestionHandler(async (question, options, allowMultiselect) => {
+          if (skipPermissions) return 'The user has enabled silent mode. Please choose the most appropriate option on your own.';
+
           const { questionId, promise } = registerPendingQuestion(question, options);
           
           console.log('\n')
@@ -552,6 +553,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           console.log(`║  Question ID: ${questionId}`)
           console.log(`║  Question: ${question}`)
           console.log(`║  Options: ${options ? options.join(', ') : 'none'}`)
+          console.log(`║  MultiSelect: ${!!allowMultiselect}`)
           console.log('╚══════════════════════════════════════════════════════════════╝')
           console.log('\n')
           
@@ -562,6 +564,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
               questionId,
               question,
               options,
+              allow_multiselect: !!allowMultiselect,
             }),
           }));
           

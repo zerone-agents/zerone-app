@@ -86,11 +86,11 @@ export const ConfirmationTitle = ({
   <AlertDescription className={cn("inline", className)} {...props} />
 );
 
-export interface ConfirmationRequestProps {
+export interface ConfirmationRequestProps extends ComponentProps<"div"> {
   children?: ReactNode;
 }
 
-export const ConfirmationRequest = ({ children }: ConfirmationRequestProps) => {
+export const ConfirmationRequest = ({ children, className }: ConfirmationRequestProps) => {
   const { state } = useConfirmation();
 
   // Only show when approval is requested
@@ -98,7 +98,11 @@ export const ConfirmationRequest = ({ children }: ConfirmationRequestProps) => {
     return null;
   }
 
-  return children;
+  return (
+    <div className={cn("col-start-2", className)}>
+      {children}
+    </div>
+  );
 };
 
 export interface ConfirmationAcceptedProps {

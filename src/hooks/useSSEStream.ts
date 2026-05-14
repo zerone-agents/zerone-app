@@ -24,7 +24,7 @@ export interface SSECallbacks {
   onToolProgress: (toolName: string, elapsedSeconds: number) => void;
   onStatus: (text: string | undefined) => void;
   onPermissionRequest: (data: PermissionRequestEvent) => void;
-  onUserQuestion?: (data: { questionId: string; question: string; options?: string[] }) => void;
+  onUserQuestion?: (data: { questionId: string; question: string; options?: string[]; multiSelect?: boolean }) => void;
   onToolTimeout: (toolName: string, elapsedSeconds: number) => void;
   onModeChanged: (mode: string) => void;
   onTaskUpdate: (sessionId: string) => void;
@@ -181,6 +181,7 @@ function handleSSEEvent(
           questionId: questionData.questionId,
           question: questionData.question,
           options: questionData.options,
+          multiSelect: questionData.allow_multiselect ?? questionData.multiSelect,
         });
       } catch {
         // skip malformed user_question data
