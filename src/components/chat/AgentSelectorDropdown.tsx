@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, useEffect, useCallback } from 'react';
+import Image from 'next/image';
 import { CaretDown } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -142,7 +143,7 @@ function AgentMiniIcon({ agentId, iconUrl }: { agentId: string; iconUrl: string 
   const Icon = branding.icon;
 
   if (iconUrl) {
-    return <img src={iconUrl} alt="" className="shrink-0 w-4 h-4 object-contain" />;
+    return <Image src={iconUrl} alt="" width={16} height={16} className="shrink-0 w-4 h-4 object-contain" />;
   }
 
   return (

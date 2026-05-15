@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { getAgentBranding } from '@/lib/agent-branding';
@@ -45,7 +46,7 @@ export function AgentSelectorTrigger({ selectedAgentId, onClick }: AgentSelector
           style={{ backgroundColor: `${branding.color}20` }}
         >
           {selectedAgent.config.icon ? (
-            <img src={selectedAgent.config.icon} alt="" className="w-3.5 h-3.5 object-contain" />
+            <Image src={selectedAgent.config.icon} alt="" width={14} height={14} className="w-3.5 h-3.5 object-contain" />
           ) : (
             <span className="w-3.5 h-3.5" style={{ color: branding.color }}>
               <branding.icon c={branding.color} />

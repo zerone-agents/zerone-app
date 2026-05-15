@@ -95,7 +95,7 @@ export function ChatFilePanel({ open }: { open: boolean }) {
         t={t}
       />
       <div
-        className="flex h-full shrink-0 overflow-hidden transition-[width] duration-200"
+        className="flex h-full shrink-0 overflow-hidden transition-[width,min-width] duration-200"
         style={{ width: open ? PANEL_WIDTH : 0, minWidth: open ? PANEL_WIDTH : 0, maxWidth: open ? PANEL_WIDTH : 0 }}
       >
         <div className="flex h-full flex-1 flex-col border-l border-border/40 bg-background overflow-hidden">

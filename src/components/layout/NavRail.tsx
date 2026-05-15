@@ -377,7 +377,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
                     <div className={NAV_ICON_WRAP}>
                       <span className="shrink-0" style={{ color: isSelected ? 'inherit' : branding.color }}>
                         {agent.config.icon ? (
-                          <img src={agent.config.icon} alt="" className="w-[16px] h-[16px] object-contain" />
+                          <Image src={agent.config.icon} alt="" width={16} height={16} className="w-[16px] h-[16px] object-contain" />
                         ) : (
                           <branding.icon c={agent.id === 'general' ? 'currentColor' : branding.color} />
                         )}
