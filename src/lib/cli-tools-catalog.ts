@@ -10,6 +10,7 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     categories: ['media'],
     installMethods: [
       { method: 'brew', command: 'brew install ffmpeg', platforms: ['darwin', 'linux'] },
+      { method: 'winget', command: 'winget install ffmpeg', platforms: ['win32'] },
     ],
     setupType: 'simple',
     detailIntro: {
@@ -42,6 +43,7 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     categories: ['data'],
     installMethods: [
       { method: 'brew', command: 'brew install jq', platforms: ['darwin', 'linux'] },
+      { method: 'winget', command: 'winget install jqlang.jq', platforms: ['win32'] },
     ],
     setupType: 'simple',
     detailIntro: {
@@ -136,6 +138,7 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     categories: ['document'],
     installMethods: [
       { method: 'brew', command: 'brew install pandoc', platforms: ['darwin', 'linux'] },
+      { method: 'winget', command: 'winget install --id JohnMacFarlane.Pandoc', platforms: ['win32'] },
     ],
     setupType: 'simple',
     detailIntro: {
@@ -167,6 +170,7 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     categories: ['media'],
     installMethods: [
       { method: 'brew', command: 'brew install imagemagick', platforms: ['darwin', 'linux'] },
+      { method: 'winget', command: 'winget install ImageMagick.ImageMagick', platforms: ['win32'] },
     ],
     setupType: 'simple',
     detailIntro: {
@@ -227,6 +231,7 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     categories: ['data', 'productivity'],
     installMethods: [
       { method: 'brew', command: 'brew install python3', platforms: ['darwin', 'linux'] },
+      { method: 'winget', command: 'winget install Python.Python.3', platforms: ['win32'] },
     ],
     setupType: 'simple',
     detailIntro: {
@@ -258,6 +263,7 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     categories: ['productivity'],
     installMethods: [
       { method: 'brew', command: 'brew install node', platforms: ['darwin', 'linux'] },
+      { method: 'winget', command: 'winget install OpenJS.NodeJS.LTS', platforms: ['win32'] },
     ],
     setupType: 'simple',
     detailIntro: {
@@ -289,6 +295,7 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     categories: ['productivity'],
     installMethods: [
       { method: 'brew', command: 'brew install gh', platforms: ['darwin', 'linux'] },
+      { method: 'winget', command: 'winget install GitHub.cli', platforms: ['win32'] },
     ],
     setupType: 'simple',
     detailIntro: {
