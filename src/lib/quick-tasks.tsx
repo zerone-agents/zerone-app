@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { Icon } from '@/components/ui/icon';
 import { getAgentBranding } from '@/lib/agent-branding';
-import { getCachedAgent, getCachedAgentByBackendId } from '@/lib/remote-agents';
+import { getCachedAgent } from '@/lib/remote-agents';
 
 const DISPLAY_COUNT = 3;
 
@@ -42,11 +42,9 @@ export function getBackendIdForAgent(agentName: string): number | undefined {
   return REVERSE_AGENT_ID_MAP[agentName];
 }
 
-function mapAgentId(raw: unknown): string | null {
-  if (raw == null || raw === 0) return null;
-  const num = typeof raw === 'string' ? parseInt(raw, 10) : raw;
-  if (typeof num !== 'number' || Number.isNaN(num)) return null;
-  return AGENT_ID_MAP[num] ?? null;
+function mapAgentField(raw: unknown): string | null {
+  if (raw == null || raw === '') return null;
+  return typeof raw === 'string' ? raw : null;
 }
 
 function pickRandom<T>(arr: T[], count: number): T[] {
@@ -66,8 +64,7 @@ export function useQuickTasks() {
   const resolveAgentName = useCallback(
     (agentId: string | null): string => {
       if (!agentId) return t('chat.yiAssistant');
-      const agent = getCachedAgent(agentId)
-        ?? getCachedAgentByBackendId(REVERSE_AGENT_ID_MAP[agentId] ?? -1);
+      const agent = getCachedAgent(agentId);
       if (agent?.config.title) {
         const titles = agent.config.title as unknown as Record<string, string>;
         return titles[locale] ?? titles.zh ?? titles.en ?? agentId;
@@ -106,7 +103,7 @@ export function useQuickTasks() {
         const mapped: QuickTask[] = scenes
           .filter((s) => s.enabled !== false)
           .map((scene) => {
-            const mappedId = mapAgentId(scene.agentId);
+            const mappedId = mapAgentField(scene.agent);
             const branding = getAgentBranding(mappedId ?? '');
             return {
               id: String(scene.name ?? scene.id ?? ''),
