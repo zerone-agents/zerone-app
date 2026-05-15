@@ -22,28 +22,8 @@ import {
 } from "@/components/layout/NavIcons";
 import type { NavIconProps } from "@/components/layout/NavIcons";
 import { useRemoteAgents } from "@/hooks/useRemoteAgents";
+import { getAgentBranding } from "@/lib/agent-branding";
 import type { TranslationKey } from "@/i18n";
-
-// ── Local icon/color fallbacks for sidebar agent list ──
-
-function GeneralSvgIcon({ c }: { c: string }) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d="M12 3C7.03 3 3 6.58 3 11c0 2.13.98 4.04 2.54 5.42L4.5 21l4.92-1.73C10.38 19.42 11.17 19.5 12 19.5c4.97 0 9-3.58 9-8.5S16.97 3 12 3z" stroke={c} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="8.5" cy="11" r="1" fill={c} /><circle cx="12" cy="11" r="1" fill={c} /><circle cx="15.5" cy="11" r="1" fill={c} />
-    </svg>
-  );
-}
-
-const SIDEBAR_AGENT_COLORS: Record<string, string> = {
-  general: '#3B82F6',
-  bid: '#3B82F6',
-  legal: '#8B5CF6',
-  policy: '#10B981',
-  hr: '#F97316',
-  finance: '#EF4444',
-  business: '#14B8A6',
-};
 
 const SIDEBAR_KEY = "yione:sidebar-collapsed";
 
@@ -354,7 +334,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
       <div className="flex-1 overflow-y-auto px-2">
         <div className="flex flex-col gap-0.5">
           {agents.filter((agent) => activeAgentIds.has(agent.id) && agent.enabled).map((agent) => {
-            const iconColor = SIDEBAR_AGENT_COLORS[agent.id] ?? '#6B7280';
+            const branding = getAgentBranding(agent.id);
             const isSelected = isChatRoute && selectedAgentId === agent.id;
             return (
               <div key={agent.id} className="group">
@@ -395,13 +375,11 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
                 >
                   <div className="flex items-center flex-1 min-w-0 gap-2">
                     <div className={NAV_ICON_WRAP}>
-                      <span className="shrink-0" style={{ color: isSelected ? 'inherit' : iconColor }}>
+                      <span className="shrink-0" style={{ color: isSelected ? 'inherit' : branding.color }}>
                         {agent.config.icon ? (
                           <img src={agent.config.icon} alt="" className="w-[16px] h-[16px] object-contain" />
-                        ) : agent.id === 'general' ? (
-                          <GeneralSvgIcon c="currentColor" />
                         ) : (
-                          <span className="block w-[16px] h-[16px] rounded-full" style={{ backgroundColor: `${iconColor}20` }} />
+                          <branding.icon c={agent.id === 'general' ? 'currentColor' : branding.color} />
                         )}
                       </span>
                     </div>
