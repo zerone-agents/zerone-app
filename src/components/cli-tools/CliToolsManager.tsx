@@ -17,6 +17,7 @@ export function CliToolsManager() {
   const [extraDetected, setExtraDetected] = useState<CliToolRuntimeInfo[]>([]);
   const [platform, setPlatform] = useState<string>('');
   const [hasBrew, setHasBrew] = useState(true);
+  const [hasGit, setHasGit] = useState(true);
   const [loading, setLoading] = useState(true);
 
   // Dialog state
@@ -37,6 +38,7 @@ export function CliToolsManager() {
       setExtraDetected(installedData.extra || []);
       setPlatform(installedData.platform || '');
       setHasBrew(installedData.hasBrew !== false);
+      setHasGit(installedData.hasGit !== false);
     } catch (err) {
       console.error('Failed to fetch CLI tools data:', err);
     } finally {
@@ -148,6 +150,25 @@ export function CliToolsManager() {
           </div>
         )}
 
+        {/* Git not installed warning - Windows only */}
+        {!hasGit && platform === 'win32' && (
+          <div className="flex items-start gap-2 rounded-lg border border-status-warning-border bg-status-warning-muted px-3 py-2.5 mb-3">
+            <Warning size={16} className="text-status-warning-foreground shrink-0 mt-0.5" />
+            <div className="text-xs text-muted-foreground">
+              <p className="font-medium text-foreground mb-1">{t('cliTools.gitNotInstalled')}</p>
+              <p>{t('cliTools.gitInstallGuide')}</p>
+              <a
+                href="https://cos.yioneai.cn/apps/Git-2.54.0-64-bit.exe"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 mt-2 text-primary hover:underline"
+              >
+                {t('cliTools.downloadGit')} →
+              </a>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
           {recommendedTools.map(tool => (
             <CliToolCard
@@ -156,7 +177,7 @@ export function CliToolsManager() {
               runtimeInfo={getRuntimeInfo(tool.id)}
               variant="recommended"
               onDetail={() => setDetailTool({ tool, canInstall: true })}
-              onInstall={handleInstall}
+              onInstall={platform !== 'win32' ? handleInstall : undefined}
               locale={locale}
               platform={platform}
             />
@@ -174,7 +195,7 @@ export function CliToolsManager() {
           onOpenChange={(open) => !open && setDetailTool(null)}
           tool={detailTool.tool}
           locale={locale}
-          onInstall={detailTool.canInstall ? handleInstall : undefined}
+          onInstall={detailTool.canInstall && platform !== 'win32' ? handleInstall : undefined}
           platform={platform}
         />
       )}
@@ -189,8 +210,8 @@ export function CliToolsManager() {
         />
       )}
 
-      {/* Install dialog */}
-      {installTool && (
+      {/* Install dialog — not shown on Windows */}
+      {installTool && platform !== 'win32' && (
         <CliToolInstallDialog
           open={!!installTool}
           onOpenChange={(open) => !open && setInstallTool(null)}
