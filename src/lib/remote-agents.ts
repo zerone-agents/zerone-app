@@ -118,6 +118,11 @@ export function getCachedAgent(id: string): RemoteAgent | undefined {
   return agentsCache?.find((a) => a.id === id);
 }
 
+/** Get cached agent by backend numeric ID. Returns undefined if not cached. */
+export function getCachedAgentByBackendId(backendId: number): RemoteAgent | undefined {
+  return agentsCache?.find((a) => a.backendId === backendId);
+}
+
 /** Get all cached agents. Returns empty array if not cached. */
 export function getCachedAgents(): RemoteAgent[] {
   return agentsCache ?? [];

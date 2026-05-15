@@ -3,7 +3,8 @@
 import { useTranslation } from '@/hooks/useTranslation';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { getAgentBranding } from '@/lib/agent-branding';
-import { getCachedAgent } from '@/lib/remote-agents';
+import { getCachedAgent, getCachedAgentByBackendId } from '@/lib/remote-agents';
+import { getBackendIdForAgent } from '@/lib/quick-tasks';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { CaretDown } from '@/components/ui/icon';
@@ -18,7 +19,8 @@ export function AgentSelectorTrigger({ selectedAgentId, onClick }: AgentSelector
   const { agents, resolveName } = useRemoteAgents();
 
   const selectedAgent = agents.find((a) => a.id === selectedAgentId)
-    ?? (selectedAgentId ? getCachedAgent(selectedAgentId) : undefined);
+    ?? (selectedAgentId ? getCachedAgent(selectedAgentId) : undefined)
+    ?? (selectedAgentId ? getCachedAgentByBackendId(getBackendIdForAgent(selectedAgentId) ?? -1) : undefined);
   const branding = selectedAgent ? getAgentBranding(selectedAgent.id) : null;
   const displayName = selectedAgent
     ? resolveName(selectedAgent.config.title)
