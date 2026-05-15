@@ -85,6 +85,38 @@ export interface AgentManifestEntry {
 }
 
 // ==========================================
+// Agent Activation Types
+// ==========================================
+
+/** Per-agent activation state for cloud skill download tracking */
+export type AgentActivationStatus = 'pending' | 'downloading' | 'activated' | 'error';
+
+/** Per-skill download status within an agent */
+export type SkillDownloadStatus = 'pending' | 'downloading' | 'done' | 'skipped' | 'error';
+
+export interface AgentActivationState {
+  status: AgentActivationStatus;
+  skillStatuses: Record<string, SkillDownloadStatus>;
+  error?: string;
+  completedCount: number;
+  totalCount: number;
+}
+
+/** Response from GET /api/v1/skills/:name */
+export interface BackendSkillMeta {
+  id: number;
+  name: string;
+  type: string;
+  title: string;
+  description: string;
+  url: string;
+  fileHash: string;
+  fileSize: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ==========================================
 // Database Models
 // ==========================================
 

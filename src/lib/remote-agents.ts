@@ -1,6 +1,7 @@
 'use client';
 
 import type { RemoteAgent, AgentConfig, AgentManifestEntry } from '@/types';
+import { ipcFetch } from '@/lib/ipc-fetch';
 
 // ── Module-level cache ──
 
@@ -15,29 +16,6 @@ function computeManifestHash(entries: AgentManifestEntry[]): string {
     .map((e) => `${e.id}:${e.contentHash}`)
     .sort()
     .join('|');
-}
-
-/**
- * Fetch via Electron IPC proxy (avoids CORS).
- * Returns parsed JSON data, or null on failure.
- */
-async function ipcFetch(path: string): Promise<unknown | null> {
-  const agentsApi = window.electronAPI?.agents;
-  if (!agentsApi?.fetch) {
-    console.warn('[remote-agents] electronAPI.agents.fetch not available');
-    return null;
-  }
-  try {
-    const result = await agentsApi.fetch(path) as { ok: boolean; status: number; data: unknown };
-    if (!result.ok) {
-      console.warn('[remote-agents] IPC fetch failed:', path, result.status);
-      return null;
-    }
-    return result.data;
-  } catch (err) {
-    console.error('[remote-agents] IPC fetch error:', path, err);
-    return null;
-  }
 }
 
 // ── Public API ──

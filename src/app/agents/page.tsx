@@ -4,11 +4,12 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
+import { useAgentActivation } from '@/hooks/useAgentActivation';
 import { Button } from '@/components/ui/button';
-import { Plus, SpinnerGap } from '@/components/ui/icon';
+import { Plus, SpinnerGap, ArrowClockwise } from '@/components/ui/icon';
 import { getAgentBranding } from '@/lib/agent-branding';
 import { AgentSkillDialog } from '@/components/agents/AgentSkillDialog';
-import type { RemoteAgent } from '@/types';
+import type { RemoteAgent, AgentActivationState } from '@/types';
 
 // ── Agent Icon Component ──
 
@@ -30,6 +31,28 @@ function AgentIcon({ agent }: { agent: RemoteAgent }) {
   return <FallbackIcon c={branding.color} />;
 }
 
+// ── Progress Bar ──
+
+function ActivationProgress({ current, total }: { current: number; total: number }) {
+  const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+  return (
+    <div className="w-full">
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-xs text-muted-foreground">
+          正在下载技能... ({current}/{total})
+        </span>
+        <span className="text-xs text-muted-foreground">{pct}%</span>
+      </div>
+      <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+        <div
+          className="h-full rounded-full bg-primary transition-all duration-300 ease-out"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 // ── Agent Card ──
 
 function AgentCard({
@@ -37,19 +60,29 @@ function AgentCard({
   resolveName,
   onNewChat,
   onConfigureSkills,
+  onRetry,
   enabledCloudCount,
   enabledLocalCount,
+  activationState,
 }: {
   agent: RemoteAgent;
   resolveName: (name: { zh: string; en: string }) => string;
   onNewChat: (id: string) => void;
   onConfigureSkills: (agent: RemoteAgent) => void;
+  onRetry: (agent: RemoteAgent) => void;
   enabledCloudCount: number;
   enabledLocalCount: number;
+  activationState?: AgentActivationState;
 }) {
   const branding = getAgentBranding(agent.id);
   const title = resolveName(agent.config.title);
   const description = resolveName(agent.config.description);
+
+  const isActivated = activationState?.status === 'activated';
+  const isDownloading =
+    activationState?.status === 'downloading' ||
+    activationState?.status === 'pending';
+  const isError = activationState?.status === 'error';
 
   return (
     <div className="group rounded-2xl border bg-card p-6 shadow-sm transition-[shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md">
@@ -67,11 +100,15 @@ function AgentCard({
             <div className="flex items-center gap-1.5 mt-1">
               <span
                 className={`inline-block h-2 w-2 rounded-full ${
-                  agent.enabled ? 'bg-green-500' : 'bg-gray-400'
+                  isActivated
+                    ? 'bg-green-500'
+                    : isError
+                      ? 'bg-red-500'
+                      : 'bg-gray-400'
                 }`}
               />
               <span className="text-xs text-muted-foreground">
-                {agent.enabled ? '已激活' : '已禁用'}
+                {isActivated ? '已激活' : isError ? '激活失败' : '未激活'}
               </span>
             </div>
           </div>
@@ -84,35 +121,63 @@ function AgentCard({
             {description}
           </p>
 
-          {/* Skills count — enabled cloud + local */}
-          <div className="flex items-center justify-center gap-2 mb-4">
-            <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
-              云端 {enabledCloudCount}
-            </span>
-            <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
-              本地 {enabledLocalCount}
-            </span>
-          </div>
+          {/* State-specific content */}
+          {isDownloading && (
+            <div className="w-full mb-4">
+              <ActivationProgress
+                current={activationState?.completedCount ?? 0}
+                total={activationState?.totalCount ?? 0}
+              />
+            </div>
+          )}
 
-          {/* Actions */}
-          <div className="flex items-center gap-2 w-full">
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex-1"
-              onClick={() => onConfigureSkills(agent)}
-            >
-              技能配置
-            </Button>
-            <Button
-              size="sm"
-              className="flex-1 gap-1.5"
-              onClick={() => onNewChat(agent.id)}
-            >
-              <Plus size={16} weight="bold" />
-              对话
-            </Button>
-          </div>
+          {isError && (
+            <div className="w-full mb-4">
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => onRetry(agent)}
+              >
+                <ArrowClockwise size={14} />
+                重试
+              </Button>
+            </div>
+          )}
+
+          {isActivated && (
+            <>
+              {/* Skills count */}
+              <div className="flex items-center justify-center gap-2 mb-4">
+                <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
+                  云端 {enabledCloudCount}
+                </span>
+                <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
+                  本地 {enabledLocalCount}
+                </span>
+              </div>
+
+              {/* Actions */}
+              <div className="flex items-center gap-2 w-full">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="flex-1"
+                  onClick={() => onConfigureSkills(agent)}
+                >
+                  技能配置
+                </Button>
+                <Button
+                  size="sm"
+                  className="flex-1 gap-1.5"
+                  onClick={() => onNewChat(agent.id)}
+                >
+                  <Plus size={16} weight="bold" />
+                  对话
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -125,20 +190,24 @@ export default function AgentsPage() {
   const { t } = useTranslation();
   const router = useRouter();
   const { agents, loading, error, refresh, resolveName } = useRemoteAgents();
+  const { activationMap, retryAgent } = useAgentActivation(agents);
   const [skillDialogAgent, setSkillDialogAgent] = useState<RemoteAgent | null>(null);
   const [enabledSkillsMap, setEnabledSkillsMap] = useState<Record<string, string[]>>({});
   const [skillsVersion, setSkillsVersion] = useState(0);
 
+  // Fetch skill counts for activated agents
   useEffect(() => {
-    if (agents.length === 0) return;
-    const agentIds = agents.map((a) => a.id).join(',');
-    fetch(`/api/agents/skills-count?agentIds=${encodeURIComponent(agentIds)}`)
+    const activatedAgentIds = agents
+      .filter((a) => activationMap[a.id]?.status === 'activated')
+      .map((a) => a.id);
+    if (activatedAgentIds.length === 0) return;
+    fetch(`/api/agents/skills-count?agentIds=${encodeURIComponent(activatedAgentIds.join(','))}`)
       .then((r) => r.json())
       .then((data: { skills?: Record<string, string[]> }) => {
         if (data.skills) setEnabledSkillsMap(data.skills);
       })
       .catch(() => {});
-  }, [agents, skillsVersion]);
+  }, [agents, activationMap, skillsVersion]);
 
   const handleNewChat = (agentId: string) => {
     router.push(`/chat?agent=${encodeURIComponent(agentId)}`);
@@ -178,13 +247,13 @@ export default function AgentsPage() {
         {agents.length > 0 && (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {agents
-              .filter((a) => a.enabled)
               .sort((a, b) => (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0))
               .map((agent) => {
+                const activationState = activationMap[agent.id];
                 const enabledSkills = enabledSkillsMap[agent.id] ?? [];
-                const enabledCloudCount = (agent.config.defaultSkills ?? []).filter(
-                  (s) => enabledSkills.includes(s)
-                ).length;
+                const enabledCloudCount = (
+                  agent.config.defaultSkills ?? []
+                ).filter((s) => enabledSkills.includes(s)).length;
                 const enabledLocalCount = enabledSkills.filter(
                   (s) => !(agent.config.defaultSkills ?? []).includes(s)
                 ).length;
@@ -196,8 +265,10 @@ export default function AgentsPage() {
                     resolveName={resolveName}
                     onNewChat={handleNewChat}
                     onConfigureSkills={handleConfigureSkills}
+                    onRetry={retryAgent}
                     enabledCloudCount={enabledCloudCount}
                     enabledLocalCount={enabledLocalCount}
+                    activationState={activationState}
                   />
                 );
               })}
