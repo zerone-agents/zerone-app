@@ -83,8 +83,7 @@
     "streamdown": "^2.1.0",
     "tailwind-merge": "^3.4.0",
     "use-stick-to-bottom": "^1.1.2",
-    "ws": "^8.19.0",
-    "zlib-sync": "^0.1.10"
+    "ws": "^8.19.0"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.0.3",
