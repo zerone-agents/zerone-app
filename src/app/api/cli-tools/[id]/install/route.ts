@@ -29,17 +29,9 @@ export async function POST(
 
     // Platform check: reject if this method doesn't support the current platform
     const currentPlatform = process.platform as 'darwin' | 'linux' | 'win32';
-    if (!installMethod.platforms.includes(currentPlatform)) {
+    if (currentPlatform === 'win32' || !installMethod.platforms.includes(currentPlatform)) {
       return NextResponse.json(
         { error: `Install method "${method}" is not supported on ${currentPlatform}` },
-        { status: 400 }
-      );
-    }
-
-    // Windows is not supported for automated installation
-    if (currentPlatform === 'win32') {
-      return NextResponse.json(
-        { error: 'Automated installation is not supported on Windows. Please install manually using the provided command.' },
         { status: 400 }
       );
     }

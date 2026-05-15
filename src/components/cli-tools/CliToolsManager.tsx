@@ -217,8 +217,8 @@ export function CliToolsManager() {
         />
       )}
 
-      {/* Install dialog */}
-      {installTool && (
+      {/* Install dialog — not shown on Windows */}
+      {installTool && platform !== 'win32' && (
         <CliToolInstallDialog
           open={!!installTool}
           onOpenChange={(open) => !open && setInstallTool(null)}

@@ -81,8 +81,8 @@ export function CliToolCard({
         </p>
       </div>
 
-      {/* Right action - hide install button on Windows */}
-      {variant === 'recommended' && onInstall && availableMethods.length > 0 && platform !== 'win32' && (
+      {/* Right action */}
+      {variant === 'recommended' && onInstall && availableMethods.length > 0 && (
         <div className="shrink-0 relative">
           <Button
             variant="ghost"
