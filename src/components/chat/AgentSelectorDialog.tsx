@@ -103,7 +103,7 @@ function AgentOption({ agent, resolveName, onClick }: AgentOptionProps) {
         {agent.config.icon ? (
           <Image src={agent.config.icon} alt="" width={28} height={28} className="h-7 w-7 object-contain" />
         ) : (
-          <FallbackIcon c={branding.color} />
+          <FallbackIcon size={24} color={branding.color} />
         )}
       </div>
       <div className="flex-1 min-w-0 pt-0.5">

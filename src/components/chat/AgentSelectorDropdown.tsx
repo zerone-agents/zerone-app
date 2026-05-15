@@ -148,7 +148,7 @@ function AgentMiniIcon({ agentId, iconUrl }: { agentId: string; iconUrl: string 
 
   return (
     <span className="shrink-0 w-4 h-4 flex items-center justify-center" style={{ color: branding.color }}>
-      <Icon c={branding.color} />
+      <Icon size={16} color={branding.color} />
     </span>
   );
 }

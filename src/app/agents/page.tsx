@@ -31,7 +31,7 @@ function AgentIcon({ agent }: { agent: RemoteAgent }) {
     );
   }
 
-  return <FallbackIcon c={branding.color} />;
+  return <FallbackIcon size={24} color={branding.color} />;
 }
 
 // ── Progress Bar ──

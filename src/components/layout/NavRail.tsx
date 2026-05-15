@@ -379,7 +379,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
                         {agent.config.icon ? (
                           <Image src={agent.config.icon} alt="" width={16} height={16} className="w-[16px] h-[16px] object-contain" />
                         ) : (
-                          <branding.icon c={agent.id === 'general' ? 'currentColor' : branding.color} />
+                          <branding.icon size={16} color={agent.id === 'general' ? 'currentColor' : branding.color} />
                         )}
                       </span>
                     </div>

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
+import type { Icon } from '@/components/ui/icon';
 import { getAgentBranding } from '@/lib/agent-branding';
 import { getCachedAgent, getCachedAgentByBackendId } from '@/lib/remote-agents';
 
@@ -14,7 +15,7 @@ export interface QuickTask {
   title: string;
   description: string;
   prompt: string;
-  icon: React.ComponentType<{ c: string }>;
+  icon: Icon;
   iconBg: string;
   iconColor: string;
 }

@@ -35,7 +35,7 @@ export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
           style={{ backgroundColor: task.iconBg }}
         >
           <span className="w-3.5 h-3.5" style={{ color: task.iconColor }}>
-            <AgentIconComp c="currentColor" />
+            <AgentIconComp size={14} color="currentColor" />
           </span>
         </span>
         <span className="text-sm font-medium text-foreground">
