@@ -41,6 +41,82 @@ export interface UserInfo {
 }
 
 // ==========================================
+// Remote Agent Types (from backend API)
+// ==========================================
+
+/** Localized string from backend */
+export interface LocalizedName {
+  zh: string;
+  en: string;
+}
+
+/** Backend agent configuration */
+export interface AgentConfig {
+  systemPrompt: string;
+  allowedTools: string[];
+  permissionMode: 'auto' | 'plan' | 'bypassPermissions';
+  maxTurns: number;
+  defaultSkills: string[];
+  title: LocalizedName;
+  description: LocalizedName;
+  icon: string;
+}
+
+  /** Full agent object from GET /api/v1/agents (normalized from backend response) */
+export interface RemoteAgent {
+  /** String identifier used in URLs and session storage (maps to backend `name`) */
+  id: string;
+  /** Backend numeric ID */
+  backendId: number;
+  name: string;
+  contentHash: string;
+  config: AgentConfig;
+  subagents: string[];
+  tools: string[];
+  skills: string[];
+  enabled: boolean;
+  isDefault: boolean;
+}
+
+/** Lightweight manifest entry from GET /api/v1/agents/manifest */
+export interface AgentManifestEntry {
+  id: string;
+  contentHash: string;
+}
+
+// ==========================================
+// Agent Activation Types
+// ==========================================
+
+/** Per-agent activation state for cloud skill download tracking */
+export type AgentActivationStatus = 'pending' | 'downloading' | 'activated' | 'error';
+
+/** Per-skill download status within an agent */
+export type SkillDownloadStatus = 'pending' | 'downloading' | 'done' | 'skipped' | 'error';
+
+export interface AgentActivationState {
+  status: AgentActivationStatus;
+  skillStatuses: Record<string, SkillDownloadStatus>;
+  error?: string;
+  completedCount: number;
+  totalCount: number;
+}
+
+/** Response from GET /api/v1/skills/:name */
+export interface BackendSkillMeta {
+  id: number;
+  name: string;
+  type: string;
+  title: string;
+  description: string;
+  url: string;
+  fileHash: string;
+  fileSize: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ==========================================
 // Database Models
 // ==========================================
 
@@ -831,6 +907,14 @@ export interface AgentStreamOptions {
   agent?: string;
   /** Agent ID — triggers agent-specific systemPrompt, tools, permissionMode, maxTurns */
   agentId?: string;
+  /** Remote agent config from backend API — overrides local getAgentConfig() when provided */
+  remoteAgentConfig?: {
+    systemPrompt: string;
+    allowedTools: string[];
+    permissionMode: string;
+    maxTurns: number;
+    defaultSkills: string[];
+  };
   /** Enable file checkpointing for rewind support */
   enableFileCheckpointing?: boolean;
   /** When true, this is an auto-trigger turn (invisible to user) — skip rewind point emission */

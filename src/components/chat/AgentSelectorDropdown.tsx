@@ -1,11 +1,12 @@
 'use client';
 
-import { useRef, useState, useEffect, useCallback, startTransition } from 'react';
+import { useRef, useState, useEffect, useCallback } from 'react';
 import { CaretDown } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { getAgentBranding } from '@/lib/agent-branding';
 import { useTranslation } from '@/hooks/useTranslation';
-import { agents } from '@/lib/agent-catalog';
+import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 
 interface AgentSelectorDropdownProps {
   selectedAgentId: string | null;
@@ -16,32 +17,7 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
   const { t } = useTranslation();
   const menuRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
-  const [activatedAgents, setActivatedAgents] = useState<Set<string>>(new Set());
-
-  const fetchAgentStates = useCallback(async () => {
-    try {
-      const res = await fetch('/api/agents/states');
-      if (res.ok) {
-        const data = await res.json();
-        const states = data.states as Record<string, boolean>;
-        const activated = new Set<string>();
-        for (const [agentId, isActive] of Object.entries(states)) {
-          if (isActive) {
-            activated.add(agentId);
-          }
-        }
-        startTransition(() => {
-          setActivatedAgents(activated);
-        });
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchAgentStates();
-  }, [fetchAgentStates]);
+  const { agents, resolveName } = useRemoteAgents();
 
   // Close on outside click
   useEffect(() => {
@@ -68,8 +44,8 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
   }, [isOpen]);
 
   const selectedAgent = agents.find((a) => a.id === selectedAgentId);
-  const displayName = selectedAgentId
-    ? t(selectedAgent?.titleKey ?? 'chat.yiAssistant')
+  const displayName = selectedAgent
+    ? resolveName(selectedAgent.config.title)
     : t('chat.yiAssistant');
 
   const handleSelect = useCallback((agentId: string | null) => {
@@ -77,7 +53,7 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
     setIsOpen(false);
   }, [onAgentSelect]);
 
-  const availableAgents = agents.filter((agent) => activatedAgents.has(agent.id));
+  const availableAgents = agents.filter((a) => a.enabled);
 
   return (
     <div ref={menuRef} className="relative inline-flex">
@@ -92,45 +68,25 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
         )}
       >
         {selectedAgentId && selectedAgent ? (
-          <span className="shrink-0 w-4 h-4 flex items-center justify-center" style={{ color: selectedAgent.iconColor }}>
-            <selectedAgent.icon c="currentColor" />
-          </span>
+          <AgentMiniIcon agentId={selectedAgent.id} iconUrl={selectedAgent.config.icon} />
         ) : (
           <span className="text-primary w-4 h-4 flex items-center justify-center">
-            {/* Default Yi-One icon */}
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="shrink-0">
-              <path
-                d="M12 3C7.03 3 3 6.58 3 11c0 2.13.98 4.04 2.54 5.42L4.5 21l4.92-1.73C10.38 19.42 11.17 19.5 12 19.5c4.97 0 9-3.58 9-8.5S16.97 3 12 3z"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <circle cx="8.5" cy="11" r="1" fill="currentColor" />
-              <circle cx="12" cy="11" r="1" fill="currentColor" />
-              <circle cx="15.5" cy="11" r="1" fill="currentColor" />
+              <path d="M12 3C7.03 3 3 6.58 3 11c0 2.13.98 4.04 2.54 5.42L4.5 21l4.92-1.73C10.38 19.42 11.17 19.5 12 19.5c4.97 0 9-3.58 9-8.5S16.97 3 12 3z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx="8.5" cy="11" r="1" fill="currentColor" /><circle cx="12" cy="11" r="1" fill="currentColor" /><circle cx="15.5" cy="11" r="1" fill="currentColor" />
             </svg>
           </span>
         )}
         <span>{displayName}</span>
-        <CaretDown
-          size={14}
-          className={cn(
-            'shrink-0 transition-transform duration-200',
-            isOpen && 'rotate-180'
-          )}
-        />
+        <CaretDown size={14} className={cn('shrink-0 transition-transform duration-200', isOpen && 'rotate-180')} />
       </Button>
 
       {isOpen && (
-        <div
-          className={cn(
-            'absolute left-1/2 -translate-x-1/2 bottom-full mb-1',
-            'w-48 rounded-md border bg-popover p-1 shadow-md',
-            'z-50 max-h-60 overflow-auto'
-          )}
-        >
+        <div className={cn(
+          'absolute left-1/2 -translate-x-1/2 bottom-full mb-1',
+          'w-48 rounded-md border bg-popover p-1 shadow-md',
+          'z-50 max-h-60 overflow-auto'
+        )}>
           {/* Default Yi-One Assistant */}
           <Button
             type="button"
@@ -139,24 +95,13 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
             className={cn(
               'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm',
               'transition-colors text-left justify-start',
-              !selectedAgentId
-                ? 'bg-accent text-accent-foreground'
-                : 'hover:bg-accent/50 text-popover-foreground'
+              !selectedAgentId ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50 text-popover-foreground'
             )}
           >
             <span className="text-primary w-4 h-4 flex items-center justify-center">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="shrink-0">
-                <path
-                  d="M12 3C7.03 3 3 6.58 3 11c0 2.13.98 4.04 2.54 5.42L4.5 21l4.92-1.73C10.38 19.42 11.17 19.5 12 19.5c4.97 0 9-3.58 9-8.5S16.97 3 12 3z"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-                <circle cx="8.5" cy="11" r="1" fill="currentColor" />
-                <circle cx="12" cy="11" r="1" fill="currentColor" />
-                <circle cx="15.5" cy="11" r="1" fill="currentColor" />
+                <path d="M12 3C7.03 3 3 6.58 3 11c0 2.13.98 4.04 2.54 5.42L4.5 21l4.92-1.73C10.38 19.42 11.17 19.5 12 19.5c4.97 0 9-3.58 9-8.5S16.97 3 12 3z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                <circle cx="8.5" cy="11" r="1" fill="currentColor" /><circle cx="12" cy="11" r="1" fill="currentColor" /><circle cx="15.5" cy="11" r="1" fill="currentColor" />
               </svg>
             </span>
             <span>{t('chat.yiAssistant')}</span>
@@ -166,7 +111,6 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
 
           {/* Agent list */}
           {availableAgents.map((agent) => {
-            const AgentIcon = agent.icon;
             const isSelected = selectedAgentId === agent.id;
             return (
               <Button
@@ -177,20 +121,33 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
                 className={cn(
                   'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm',
                   'transition-colors text-left justify-start',
-                  isSelected
-                    ? 'bg-accent text-accent-foreground'
-                    : 'hover:bg-accent/50 text-popover-foreground'
+                  isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50 text-popover-foreground'
                 )}
               >
-                <span className="shrink-0 w-4 h-4 flex items-center justify-center" style={{ color: agent.iconColor }}>
-                  <AgentIcon c="currentColor" />
-                </span>
-                <span>{t(agent.titleKey)}</span>
+                <AgentMiniIcon agentId={agent.id} iconUrl={agent.config.icon} />
+                <span>{resolveName(agent.config.title)}</span>
               </Button>
             );
           })}
         </div>
       )}
     </div>
+  );
+}
+
+// ── Mini icon for dropdown items ──
+
+function AgentMiniIcon({ agentId, iconUrl }: { agentId: string; iconUrl: string }) {
+  const branding = getAgentBranding(agentId);
+  const Icon = branding.icon;
+
+  if (iconUrl) {
+    return <img src={iconUrl} alt="" className="shrink-0 w-4 h-4 object-contain" />;
+  }
+
+  return (
+    <span className="shrink-0 w-4 h-4 flex items-center justify-center" style={{ color: branding.color }}>
+      <Icon c={branding.color} />
+    </span>
   );
 }

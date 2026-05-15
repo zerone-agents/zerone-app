@@ -276,22 +276,31 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           path.join(os.homedir(), '.yione', 'skills'),
         ];
 
+        // Use remote agent config from backend API if provided, otherwise fallback to local config
+        const remoteCfg = options.remoteAgentConfig;
         const agentCfg = agentId
           ? getAgentConfig(agentId, { cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] })
           : null;
-        if (agentCfg) {
-          agentOptions.systemPrompt = agentCfg.systemPrompt;
-          agentOptions.maxTurns = agentCfg.maxTurns;
+        const effectiveCfg = remoteCfg ?? agentCfg;
+        if (effectiveCfg) {
+          agentOptions.systemPrompt = effectiveCfg.systemPrompt;
+          agentOptions.maxTurns = effectiveCfg.maxTurns;
           if (!skipPermissions && !permissionMode) {
-            agentOptions.permissionMode = agentCfg.permissionMode as AgentOptions['permissionMode'];
+            agentOptions.permissionMode = (effectiveCfg.permissionMode || 'auto') as AgentOptions['permissionMode'];
           }
-          if (agentCfg.allowedTools.length > 0) {
-            agentOptions.allowedTools = agentCfg.allowedTools;
+          if (effectiveCfg.allowedTools.length > 0) {
+            agentOptions.allowedTools = effectiveCfg.allowedTools;
           }
+          // For both remote and local config, read enabled skills from DB
           const dbSkills = agentId ? getAgentSkills(agentId) : [];
-          const enabledDbSkills = dbSkills.filter(s => s.enabled);
-          if (enabledDbSkills.length > 0) {
-            agentOptions.allowedSkills = enabledDbSkills.map(s => s.skillName);
+          if (dbSkills.length > 0) {
+            const enabledDbSkills = dbSkills.filter(s => s.enabled);
+            if (enabledDbSkills.length > 0) {
+              agentOptions.allowedSkills = enabledDbSkills.map(s => s.skillName);
+            }
+          } else if (remoteCfg && remoteCfg.defaultSkills?.length > 0) {
+            // Fallback to defaultSkills for remote agents if no DB records exist
+            agentOptions.allowedSkills = remoteCfg.defaultSkills;
           }
         } else {
           agentOptions.systemPrompt = DEFAULT_SYSTEM_PROMPT;

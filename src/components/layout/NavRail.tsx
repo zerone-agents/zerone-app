@@ -21,7 +21,8 @@ import {
   CronIcon,
 } from "@/components/layout/NavIcons";
 import type { NavIconProps } from "@/components/layout/NavIcons";
-import { agents } from "@/lib/agent-catalog";
+import { useRemoteAgents } from "@/hooks/useRemoteAgents";
+import { getAgentBranding } from "@/lib/agent-branding";
 import type { TranslationKey } from "@/i18n";
 
 const SIDEBAR_KEY = "yione:sidebar-collapsed";
@@ -66,6 +67,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
+  const { agents, resolveName } = useRemoteAgents();
 
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -331,8 +333,8 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
 
       <div className="flex-1 overflow-y-auto px-2">
         <div className="flex flex-col gap-0.5">
-          {agents.filter((agent) => activeAgentIds.has(agent.id)).map((agent) => {
-            const AgentIconComp = agent.icon;
+          {agents.filter((agent) => activeAgentIds.has(agent.id) && agent.enabled).map((agent) => {
+            const branding = getAgentBranding(agent.id);
             const isSelected = isChatRoute && selectedAgentId === agent.id;
             return (
               <div key={agent.id} className="group">
@@ -373,12 +375,16 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
                 >
                   <div className="flex items-center flex-1 min-w-0 gap-2">
                     <div className={NAV_ICON_WRAP}>
-                      <span className="shrink-0" style={{ color: isSelected ? 'inherit' : agent.iconColor }}>
-                        <AgentIconComp c="currentColor" />
+                      <span className="shrink-0" style={{ color: isSelected ? 'inherit' : branding.color }}>
+                        {agent.config.icon ? (
+                          <img src={agent.config.icon} alt="" className="w-[16px] h-[16px] object-contain" />
+                        ) : (
+                          <branding.icon c={agent.id === 'general' ? 'currentColor' : branding.color} />
+                        )}
                       </span>
                     </div>
                     <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
-                      {t(agent.titleKey)}
+                      {resolveName(agent.config.title)}
                     </span>
                   </div>
                   {!collapsed && (

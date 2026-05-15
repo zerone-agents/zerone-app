@@ -1,7 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, startTransition } from 'react';
-import { X } from '@/components/ui/icon';
+import { X, SpinnerGap } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -10,9 +9,10 @@ import {
   DialogTitle,
   DialogDescription,
 } from '@/components/ui/dialog';
-import { useTranslation } from '@/hooks/useTranslation';
-import { agents } from '@/lib/agent-catalog';
+import { useRemoteAgents } from '@/hooks/useRemoteAgents';
+import { getAgentBranding } from '@/lib/agent-branding';
 import { cn } from '@/lib/utils';
+import type { RemoteAgent, LocalizedName } from '@/types';
 
 interface AgentSelectorDialogProps {
   open: boolean;
@@ -25,83 +25,43 @@ export function AgentSelectorDialog({
   onOpenChange,
   onSelectAgent,
 }: AgentSelectorDialogProps) {
-  const { t } = useTranslation();
-  const [activatedAgents, setActivatedAgents] = useState<Set<string>>(new Set());
+  const { agents, loading, resolveName } = useRemoteAgents();
 
-  const fetchAgentStates = useCallback(async () => {
-    try {
-      const res = await fetch('/api/agents/states');
-      if (res.ok) {
-        const data = await res.json();
-        const states = data.states as Record<string, boolean>;
-        const activated = new Set<string>();
-        for (const [agentId, isActive] of Object.entries(states)) {
-          if (isActive) {
-            activated.add(agentId);
-          }
-        }
-        startTransition(() => {
-          setActivatedAgents(activated);
-        });
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  useEffect(() => {
-    if (open) {
-      fetchAgentStates();
-    }
-  }, [open, fetchAgentStates]);
-
-  const availableAgents = agents.filter((agent) => activatedAgents.has(agent.id));
+  const availableAgents = agents.filter((a) => a.enabled);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
-        className="sm:max-w-[480px] p-0 gap-0 overflow-hidden [&>button]:hidden"
-      >
+      <DialogContent className="sm:max-w-[480px] p-0 gap-0 overflow-hidden [&>button]:hidden">
         <DialogHeader className="px-6 pt-6 pb-4">
           <div className="flex items-center justify-between">
             <DialogTitle className="text-xl font-semibold text-foreground">
               开始新会话
             </DialogTitle>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 rounded-full"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" onClick={() => onOpenChange(false)}>
               <X size={18} />
             </Button>
           </div>
           <DialogDescription className="text-muted-foreground text-sm mt-2">
-            选择一个智能体开始对话。已有的会话将直接打开。
+            选择一个智能体开始对话。
           </DialogDescription>
         </DialogHeader>
 
         <div className="px-6 pb-6 max-h-[400px] overflow-y-auto">
-          {/* Agent list */}
+          {loading && availableAgents.length === 0 && (
+            <div className="flex items-center justify-center py-12">
+              <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-2">
-            {availableAgents.map((agent) => {
-              const AgentIconComp = agent.icon;
-              return (
-                <AgentOption
-                  key={agent.id}
-                  agentId={agent.id}
-                  title={t(agent.titleKey)}
-                  description={t(agent.descKey)}
-                  iconBg={agent.iconBg}
-                  icon={
-                    <span style={{ color: agent.iconColor }}>
-                      <AgentIconComp c="currentColor" />
-                    </span>
-                  }
-                  onClick={() => onSelectAgent(agent.id)}
-                />
-              );
-            })}
+            {availableAgents.map((agent) => (
+              <AgentOption
+                key={agent.id}
+                agent={agent}
+                resolveName={resolveName}
+                onClick={() => onSelectAgent(agent.id)}
+              />
+            ))}
           </div>
         </div>
       </DialogContent>
@@ -109,16 +69,21 @@ export function AgentSelectorDialog({
   );
 }
 
+// ── Agent Option ──
+
 interface AgentOptionProps {
-  agentId: string | null;
-  title: string;
-  description: string;
-  icon: React.ReactNode;
-  iconBg?: string;
+  agent: RemoteAgent;
+  resolveName: (name: LocalizedName) => string;
   onClick: () => void;
 }
 
-function AgentOption({ title, description, icon, iconBg, onClick }: AgentOptionProps) {
+function AgentOption({ agent, resolveName, onClick }: AgentOptionProps) {
+  const branding = getAgentBranding(agent.id);
+  const title = resolveName(agent.config.title);
+  const description = resolveName(agent.config.description);
+  const skills = agent.config.defaultSkills ?? [];
+  const FallbackIcon = branding.icon;
+
   return (
     <Button
       type="button"
@@ -130,22 +95,29 @@ function AgentOption({ title, description, icon, iconBg, onClick }: AgentOptionP
         'text-left justify-start'
       )}
     >
-      <div 
+      <div
         className="shrink-0 w-12 h-12 rounded-full flex items-center justify-center overflow-hidden"
-        style={{ backgroundColor: iconBg || 'hsl(var(--muted))' }}
+        style={{ backgroundColor: branding.bg }}
       >
-        {icon}
+        {agent.config.icon ? (
+          <img src={agent.config.icon} alt="" className="h-7 w-7 object-contain" />
+        ) : (
+          <FallbackIcon c={branding.color} />
+        )}
       </div>
       <div className="flex-1 min-w-0 pt-0.5">
-        <h3 className="font-semibold text-foreground text-base leading-tight">
-          {title}
-        </h3>
-        <p className="text-muted-foreground text-sm mt-1 leading-relaxed line-clamp-2">
-          {description}
-        </p>
+        <h3 className="font-semibold text-foreground text-base leading-tight">{title}</h3>
+        <p className="text-muted-foreground text-sm mt-1 leading-relaxed line-clamp-2">{description}</p>
+        {skills.length > 0 && (
+          <div className="flex flex-wrap gap-1 mt-2">
+            {skills.map((skill) => (
+              <span key={skill} className="inline-block rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                {skill}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </Button>
   );
 }
-
-

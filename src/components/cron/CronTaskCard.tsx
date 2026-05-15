@@ -16,7 +16,8 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { cronToHuman, formatNextRunTime } from '@/lib/cron-human';
 import type { TranslateFn } from '@/lib/cron-human';
 import { nextCronRunMs } from '@/lib/cron-parser';
-import { getAgentById } from '@/lib/agent-catalog';
+import { useRemoteAgents } from '@/hooks/useRemoteAgents';
+import { getAgentBranding } from '@/lib/agent-branding';
 import type { CronTask } from '@/types';
 
 interface CronTaskCardProps {
@@ -49,6 +50,7 @@ function extractTitle(prompt: string): string {
 
 export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow, onToggle }: CronTaskCardProps) {
   const { t } = useTranslation();
+  const { getAgentById, resolveName } = useRemoteAgents();
   const tr = t as TranslateFn;
   const enabled = task.enabled !== false;
 
@@ -78,12 +80,12 @@ export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow,
               <Badge
                 className="text-[10px] shrink-0 px-1.5 py-0"
                 style={{
-                  backgroundColor: agent.iconBg,
-                  color: agent.iconColor,
+                  backgroundColor: getAgentBranding(agent.id).bg,
+                  color: getAgentBranding(agent.id).color,
                   border: 'none',
                 }}
               >
-                {t(agent.titleKey)}
+                {resolveName(agent.config.title)}
               </Badge>
             )}
           </div>

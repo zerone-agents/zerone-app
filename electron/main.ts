@@ -884,6 +884,54 @@ app.whenReady().then(async () => {
     }
   });
 
+  ipcMain.handle('auth:get-access-token', async () => {
+    try {
+      const { loadTokens, refreshAccessToken } = await import('./auth');
+      const tokens = await loadTokens();
+      if (!tokens) return null;
+      // Auto-refresh if token expires within 5 minutes
+      if (tokens.expiresAt < Date.now() + 5 * 60 * 1000) {
+        const result = await refreshAccessToken();
+        if (result.success) {
+          const refreshed = await loadTokens();
+          return refreshed?.accessToken ?? null;
+        }
+      }
+      return tokens.accessToken;
+    } catch (err) {
+      console.error('[main] auth:get-access-token failed:', err);
+      return null;
+    }
+  });
+
+  ipcMain.handle('auth:get-backend-url', async () => {
+    const { getBackendUrl } = await import('./config');
+    return getBackendUrl();
+  });
+
+  ipcMain.handle('auth:get-agents-api-url', async () => {
+    const { getAgentsApiUrl } = await import('./config');
+    return getAgentsApiUrl();
+  });
+
+  ipcMain.handle('agents:fetch', async (_event, apiPath: string) => {
+    const { getAgentsApiUrl } = await import('./config');
+    const { loadTokens } = await import('./auth');
+    const baseUrl = getAgentsApiUrl();
+    const tokens = await loadTokens();
+    if (!tokens) return { ok: false, status: 401, data: null };
+    try {
+      const res = await fetch(`${baseUrl}${apiPath}`, {
+        headers: { Authorization: `Bearer ${tokens.accessToken}` },
+      });
+      const data = await res.json();
+      return { ok: res.ok, status: res.status, data };
+    } catch (err) {
+      console.error('[main] agents:fetch failed:', err);
+      return { ok: false, status: 0, data: null };
+    }
+  });
+
   ipcMain.handle('auth:fetch-avatar', async (_event, url: string) => {
     try {
       const res = await fetch(url);

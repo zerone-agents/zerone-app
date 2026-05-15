@@ -135,7 +135,7 @@ linux:
       StartupWMClass: yione
   # arch is NOT specified here — controlled by CI via --x64 / --arm64 CLI flags.
   # Listing both arches here causes electron-builder to build both on every job,
-  # which fails when cross-compiling native modules (zlib-sync -m64 on arm64).
+  # which fails when cross-compiling native modules on arm64.
   target:
     - AppImage
     - deb

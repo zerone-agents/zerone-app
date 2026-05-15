@@ -78,7 +78,7 @@ export default function NewChatPage() {
   const searchParams = useSearchParams();
   const { setPendingApprovalSessionId } = usePanel();
   const { t } = useTranslation();
-  const { tasks: quickTasks } = useQuickTasks();
+  const { tasks: quickTasks, loading: quickTasksLoading } = useQuickTasks();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const providerVersion = useProviderVersion();
   const [messages] = useState<Message[]>([]);
@@ -125,10 +125,10 @@ export default function NewChatPage() {
   const [agentDialogOpen, setAgentDialogOpen] = useState(false);
 
   // Sync selectedAgentId when URL query param changes (e.g. clicking different agent in sidebar)
+  const agentParam = searchParams.get('agent');
   useEffect(() => {
-    const agentFromUrl = searchParams.get('agent');
-    setSelectedAgentId(agentFromUrl || null);
-  }, [searchParams]);
+    setSelectedAgentId(agentParam || null);
+  }, [agentParam]);
   const abortControllerRef = useRef<AbortController | null>(null);
   // Effort level — lifted here so the first message includes it
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
@@ -459,7 +459,7 @@ export default function NewChatPage() {
       />
       
       {/* Quick tasks section - shown below input for new chats */}
-      {messages.length === 0 && !isStreaming && showQuickTasks && (
+      {messages.length === 0 && !isStreaming && showQuickTasks && !quickTasksLoading && (
         <div className="px-8 pb-2">
           <QuickTasksSection
             tasks={quickTasks}

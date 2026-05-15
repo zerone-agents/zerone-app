@@ -1,7 +1,10 @@
 'use client';
 
 import { useTranslation } from '@/hooks/useTranslation';
-import { agents } from '@/lib/agent-catalog';
+import { useRemoteAgents } from '@/hooks/useRemoteAgents';
+import { getAgentBranding } from '@/lib/agent-branding';
+import { getCachedAgent, getCachedAgentByBackendId } from '@/lib/remote-agents';
+import { getBackendIdForAgent } from '@/lib/quick-tasks';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { CaretDown } from '@/components/ui/icon';
@@ -13,10 +16,14 @@ interface AgentSelectorTriggerProps {
 
 export function AgentSelectorTrigger({ selectedAgentId, onClick }: AgentSelectorTriggerProps) {
   const { t } = useTranslation();
+  const { agents, resolveName } = useRemoteAgents();
 
-  const selectedAgent = agents.find((a) => a.id === selectedAgentId);
-  const displayName = selectedAgentId
-    ? t(selectedAgent?.titleKey ?? 'chat.yiAssistant')
+  const selectedAgent = agents.find((a) => a.id === selectedAgentId)
+    ?? (selectedAgentId ? getCachedAgent(selectedAgentId) : undefined)
+    ?? (selectedAgentId ? getCachedAgentByBackendId(getBackendIdForAgent(selectedAgentId) ?? -1) : undefined);
+  const branding = selectedAgent ? getAgentBranding(selectedAgent.id) : null;
+  const displayName = selectedAgent
+    ? resolveName(selectedAgent.config.title)
     : t('chat.yiAssistant');
 
   return (
@@ -32,14 +39,18 @@ export function AgentSelectorTrigger({ selectedAgentId, onClick }: AgentSelector
         'border border-border/50'
       )}
     >
-      {selectedAgentId && selectedAgent ? (
+      {selectedAgentId && selectedAgent && branding ? (
         <span
           className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
-          style={{ backgroundColor: selectedAgent.iconBg }}
+          style={{ backgroundColor: `${branding.color}20` }}
         >
-          <span className="w-3.5 h-3.5" style={{ color: selectedAgent.iconColor }}>
-            <selectedAgent.icon c="currentColor" />
-          </span>
+          {selectedAgent.config.icon ? (
+            <img src={selectedAgent.config.icon} alt="" className="w-3.5 h-3.5 object-contain" />
+          ) : (
+            <span className="w-3.5 h-3.5" style={{ color: branding.color }}>
+              <branding.icon c={branding.color} />
+            </span>
+          )}
         </span>
       ) : (
         <span className="w-5 h-5 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
