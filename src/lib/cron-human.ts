@@ -1,3 +1,5 @@
+import { parseCronExpression } from './cron-parser';
+
 const DAY_KEYS = [
   'cron.day.0',
   'cron.day.1',
@@ -27,6 +29,14 @@ function formatNextRunTime(ms: number, t: TranslateFn): string {
   });
 }
 
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const WEEKDAYS = [1, 2, 3, 4, 5];
+
+function arrEq(a: number[], b: number[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((v, i) => v === b[i]);
+}
+
 export function cronToHuman(cron: string, t?: TranslateFn): string {
   const tr: TranslateFn = t ?? ((_key: string, params?: Record<string, string | number>) => {
     const defaults: Record<string, string> = {
@@ -39,6 +49,7 @@ export function cronToHuman(cron: string, t?: TranslateFn): string {
       'cron.schedule.everyDayAt': 'Every day at {time}',
       'cron.schedule.everyDayNameAt': 'Every {day} at {time}',
       'cron.schedule.weekdaysAt': 'Weekdays at {time}',
+      'cron.schedule.multiDaysAt': 'Every {days} at {time}',
       'cron.day.0': 'Sun', 'cron.day.1': 'Mon', 'cron.day.2': 'Tue',
       'cron.day.3': 'Wed', 'cron.day.4': 'Thu', 'cron.day.5': 'Fri', 'cron.day.6': 'Sat',
     };
@@ -95,14 +106,36 @@ export function cronToHuman(cron: string, t?: TranslateFn): string {
     return tr('cron.schedule.everyDayAt', { time });
   }
 
-  if (dayOfMonth === '*' && month === '*' && /^\d$/.test(dayOfWeek)) {
+  if (dayOfMonth !== '*' || month !== '*') return cron;
+
+  if (/^\d$/.test(dayOfWeek)) {
     const dayIndex = parseInt(dayOfWeek, 10) % 7;
     const day = tr(DAY_KEYS[dayIndex]!);
     return tr('cron.schedule.everyDayNameAt', { day, time });
   }
 
-  if (dayOfMonth === '*' && month === '*' && dayOfWeek === '1-5') {
+  if (dayOfWeek === '1-5') {
     return tr('cron.schedule.weekdaysAt', { time });
+  }
+
+  const fields = parseCronExpression(cron);
+  if (!fields || fields.dayOfMonth.length !== 31 || fields.month.length !== 12) return cron;
+
+  const dow = fields.dayOfWeek;
+  if (arrEq(dow, ALL_DAYS)) {
+    return tr('cron.schedule.everyDayAt', { time });
+  }
+  if (arrEq(dow, WEEKDAYS)) {
+    return tr('cron.schedule.weekdaysAt', { time });
+  }
+  if (dow.length === 1) {
+    const day = tr(DAY_KEYS[dow[0] % 7]!);
+    return tr('cron.schedule.everyDayNameAt', { day, time });
+  }
+  if (dow.length > 1 && dow.length < 7) {
+    const dayNames = dow.map(d => tr(DAY_KEYS[d % 7]!));
+    const days = dayNames.join(tr('cron.schedule.daySeparator'));
+    return tr('cron.schedule.multiDaysAt', { days, time });
   }
 
   return cron;
