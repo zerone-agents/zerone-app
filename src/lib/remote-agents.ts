@@ -69,7 +69,6 @@ function normalizeAgent(raw: Record<string, unknown>): RemoteAgent {
     id: name,
     backendId: Number(raw.id ?? 0),
     name,
-    version: String(raw.version ?? '1'),
     contentHash: String(raw.contentHash ?? ''),
     config: {
       systemPrompt: String(config.systemPrompt ?? ''),

@@ -291,17 +291,16 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           if (effectiveCfg.allowedTools.length > 0) {
             agentOptions.allowedTools = effectiveCfg.allowedTools;
           }
-          // For remote config, use defaultSkills directly; for local config, read from DB
-          if (remoteCfg) {
-            if (remoteCfg.defaultSkills?.length > 0) {
-              agentOptions.allowedSkills = remoteCfg.defaultSkills;
-            }
-          } else {
-            const dbSkills = agentId ? getAgentSkills(agentId) : [];
+          // For both remote and local config, read enabled skills from DB
+          const dbSkills = agentId ? getAgentSkills(agentId) : [];
+          if (dbSkills.length > 0) {
             const enabledDbSkills = dbSkills.filter(s => s.enabled);
             if (enabledDbSkills.length > 0) {
               agentOptions.allowedSkills = enabledDbSkills.map(s => s.skillName);
             }
+          } else if (remoteCfg && remoteCfg.defaultSkills?.length > 0) {
+            // Fallback to defaultSkills for remote agents if no DB records exist
+            agentOptions.allowedSkills = remoteCfg.defaultSkills;
           }
         } else {
           agentOptions.systemPrompt = DEFAULT_SYSTEM_PROMPT;

@@ -62,14 +62,13 @@ export interface AgentConfig {
   icon: string;
 }
 
-/** Full agent object from GET /api/v1/agents (normalized from backend response) */
+  /** Full agent object from GET /api/v1/agents (normalized from backend response) */
 export interface RemoteAgent {
   /** String identifier used in URLs and session storage (maps to backend `name`) */
   id: string;
   /** Backend numeric ID */
   backendId: number;
   name: string;
-  version: string;
   contentHash: string;
   config: AgentConfig;
   subagents: string[];
