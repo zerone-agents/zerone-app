@@ -17,6 +17,7 @@ export function CliToolsManager() {
   const [extraDetected, setExtraDetected] = useState<CliToolRuntimeInfo[]>([]);
   const [platform, setPlatform] = useState<string>('');
   const [hasBrew, setHasBrew] = useState(true);
+  const [hasGit, setHasGit] = useState(true);
   const [loading, setLoading] = useState(true);
 
   // Dialog state
@@ -37,6 +38,7 @@ export function CliToolsManager() {
       setExtraDetected(installedData.extra || []);
       setPlatform(installedData.platform || '');
       setHasBrew(installedData.hasBrew !== false);
+      setHasGit(installedData.hasGit !== false);
     } catch (err) {
       console.error('Failed to fetch CLI tools data:', err);
     } finally {
@@ -52,12 +54,19 @@ export function CliToolsManager() {
     return runtimeInfos.find(r => r.id === toolId);
   };
 
+  const isToolSupportedOnPlatform = (tool: CliToolDefinition): boolean => {
+    if (platform !== 'win32') return true;
+    return tool.installMethods.some(m => m.platforms.includes('win32'));
+  };
+
   const installedCatalogTools = catalog.filter(t => {
+    if (!isToolSupportedOnPlatform(t)) return false;
     const info = getRuntimeInfo(t.id);
     return info && info.status !== 'not_installed';
   });
 
   const recommendedTools = catalog.filter(t => {
+    if (!isToolSupportedOnPlatform(t)) return false;
     const info = getRuntimeInfo(t.id);
     return !info || info.status === 'not_installed';
   });
@@ -144,6 +153,25 @@ export function CliToolsManager() {
               <code className="block mt-1.5 bg-muted/50 rounded px-2 py-1 text-[11px] font-mono select-all">
                 /bin/bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)&quot;
               </code>
+            </div>
+          </div>
+        )}
+
+        {/* Git not installed warning - Windows only */}
+        {!hasGit && platform === 'win32' && (
+          <div className="flex items-start gap-2 rounded-lg border border-status-warning-border bg-status-warning-muted px-3 py-2.5 mb-3">
+            <Warning size={16} className="text-status-warning-foreground shrink-0 mt-0.5" />
+            <div className="text-xs text-muted-foreground">
+              <p className="font-medium text-foreground mb-1">{t('cliTools.gitNotInstalled')}</p>
+              <p>{t('cliTools.gitInstallGuide')}</p>
+              <a
+                href="https://git-scm.com/download/win"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 mt-2 text-primary hover:underline"
+              >
+                {t('cliTools.downloadGit')} →
+              </a>
             </div>
           </div>
         )}
