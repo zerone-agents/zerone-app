@@ -3,7 +3,6 @@
 import { useState, useMemo, useRef } from 'react';
 import { ArrowLeft, SpinnerGap, Clock, Calendar as CalendarIcon, CaretLeft, CaretRight } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import {
   Popover,
@@ -20,6 +19,131 @@ interface CronTaskHistoryProps {
   task: CronTask;
   onBack: () => void;
 }
+
+// ── Pagination Logic ──
+
+interface PaginationProps {
+  page: number;
+  totalPages: number;
+  pageSize: number;
+  total: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+  loading: boolean;
+}
+
+function getPageNumbers(currentPage: number, totalPages: number): (number | string)[] {
+  const pages: (number | string)[] = [];
+
+  if (totalPages <= 6) {
+    // Show all pages when total is 6 or less
+    for (let i = 1; i <= totalPages; i++) {
+      pages.push(i);
+    }
+  } else {
+    // Always show first page
+    pages.push(1);
+
+    if (currentPage <= 3) {
+      // Current page is near the start
+      pages.push(2, 3, 4);
+      pages.push('...');
+      pages.push(totalPages);
+    } else if (currentPage >= totalPages - 2) {
+      // Current page is near the end
+      pages.push('...');
+      pages.push(totalPages - 3, totalPages - 2, totalPages - 1, totalPages);
+    } else {
+      // Current page is in the middle
+      pages.push('...');
+      pages.push(currentPage - 1, currentPage, currentPage + 1);
+      pages.push('...');
+      pages.push(totalPages);
+    }
+  }
+
+  return pages;
+}
+
+function Pagination({
+  page,
+  totalPages,
+  pageSize,
+  total,
+  onPageChange,
+  onPageSizeChange,
+  loading,
+}: PaginationProps) {
+  const { t } = useTranslation();
+  const pageNumbers = getPageNumbers(page, totalPages);
+
+  return (
+    <div className="flex items-center justify-between pt-4 px-1">
+      <div className="flex items-center gap-2">
+        <span className="text-xs text-muted-foreground">{t('cron.pageSize')}</span>
+        <select
+          value={pageSize}
+          onChange={(e) => onPageSizeChange(Number(e.target.value))}
+          className="h-7 text-xs rounded-md border border-input bg-background px-2 py-1"
+        >
+          <option value={20}>20</option>
+          <option value={50}>50</option>
+          <option value={100}>100</option>
+        </select>
+      </div>
+
+      <div className="flex items-center gap-1">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          onClick={() => onPageChange(page - 1)}
+          disabled={page <= 1 || loading}
+        >
+          <CaretLeft size={14} />
+        </Button>
+
+        {pageNumbers.map((pageNum, index) => (
+          pageNum === '...' ? (
+            <span key={`ellipsis-${index}`} className="px-2 text-xs text-muted-foreground">
+              ...
+            </span>
+          ) : (
+            <Button
+              key={pageNum}
+              variant={page === pageNum ? 'default' : 'ghost'}
+              size="sm"
+              className={cn(
+                'h-7 min-w-[28px] px-2 text-xs',
+                page === pageNum && 'bg-primary text-primary-foreground'
+              )}
+              onClick={() => onPageChange(pageNum as number)}
+              disabled={loading}
+            >
+              {pageNum}
+            </Button>
+          )
+        ))}
+
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          onClick={() => onPageChange(page + 1)}
+          disabled={page >= totalPages || loading}
+        >
+          <CaretRight size={14} />
+        </Button>
+      </div>
+
+      <span className="text-xs text-muted-foreground">
+        {t('cron.totalItems', { count: total })}
+      </span>
+    </div>
+  );
+}
+
+// ── Helper Functions ──
 
 function extractTextOutput(raw: string): string {
   if (!raw) return '';
@@ -250,63 +374,15 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
               ))}
               {/* Pagination */}
               {total > 0 && (
-                <div className="flex items-center justify-between pt-4 px-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">{t('cron.pageSize')}</span>
-                    <select
-                      value={pageSize}
-                      onChange={(e) => setPageSize(Number(e.target.value))}
-                      className="h-7 text-xs rounded-md border border-input bg-background px-2 py-1"
-                    >
-                      <option value={20}>20</option>
-                      <option value={50}>50</option>
-                      <option value={100}>100</option>
-                    </select>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7"
-                      onClick={() => goToPage(page - 1)}
-                      disabled={page <= 1 || loading}
-                    >
-                      <CaretLeft size={14} />
-                    </Button>
-
-                    <div className="flex items-center gap-1">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={totalPages}
-                        value={page}
-                        onChange={(e) => {
-                          const val = parseInt(e.target.value, 10);
-                          if (!Number.isNaN(val)) {
-                            goToPage(val);
-                          }
-                        }}
-                        className="h-7 w-14 text-center text-xs"
-                      />
-                      <span className="text-xs text-muted-foreground">/ {totalPages}</span>
-                    </div>
-
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7"
-                      onClick={() => goToPage(page + 1)}
-                      disabled={page >= totalPages || loading}
-                    >
-                      <CaretRight size={14} />
-                    </Button>
-                  </div>
-
-                  <span className="text-xs text-muted-foreground">
-                    {t('cron.totalItems', { count: total })}
-                  </span>
-                </div>
+                <Pagination
+                  page={page}
+                  totalPages={totalPages}
+                  pageSize={pageSize}
+                  total={total}
+                  onPageChange={goToPage}
+                  onPageSizeChange={setPageSize}
+                  loading={loading}
+                />
               )}
             </div>
           )}
@@ -361,6 +437,7 @@ interface DatePickerProps {
 }
 
 function DatePicker({ dates, selectedDate, onSelect, placeholder }: DatePickerProps) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [currentMonth, setCurrentMonth] = useState(() => {
     if (dates.length > 0) {
@@ -371,8 +448,17 @@ function DatePicker({ dates, selectedDate, onSelect, placeholder }: DatePickerPr
     return new Date();
   });
 
-  const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 
-    'July', 'August', 'September', 'October', 'November', 'December'];
+  const monthNames = [
+    t('cron.month.0'), t('cron.month.1'), t('cron.month.2'), t('cron.month.3'),
+    t('cron.month.4'), t('cron.month.5'), t('cron.month.6'), t('cron.month.7'),
+    t('cron.month.8'), t('cron.month.9'), t('cron.month.10'), t('cron.month.11'),
+  ];
+
+  const weekdayShort = [
+    t('cron.weekdayShort.0'), t('cron.weekdayShort.1'), t('cron.weekdayShort.2'),
+    t('cron.weekdayShort.3'), t('cron.weekdayShort.4'), t('cron.weekdayShort.5'),
+    t('cron.weekdayShort.6'),
+  ];
 
   const availableDates = useMemo(() => {
     return new Set(dates);
@@ -393,10 +479,8 @@ function DatePicker({ dates, selectedDate, onSelect, placeholder }: DatePickerPr
 
   const handleSelect = (day: number) => {
     const dateStr = `${year}/${String(month + 1).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
-    if (availableDates.has(dateStr)) {
-      onSelect(dateStr);
-      setOpen(false);
-    }
+    onSelect(dateStr);
+    setOpen(false);
   };
 
   const displayValue = selectedDate || placeholder;
@@ -428,8 +512,8 @@ function DatePicker({ dates, selectedDate, onSelect, placeholder }: DatePickerPr
 
         {/* Weekday Headers */}
         <div className="grid grid-cols-7 gap-0 mb-2">
-          {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(day => (
-            <div key={day} className="text-center text-[10px] text-muted-foreground py-1">
+          {weekdayShort.map((day, index) => (
+            <div key={index} className="text-center text-[10px] text-muted-foreground py-1">
               {day}
             </div>
           ))}
@@ -446,21 +530,20 @@ function DatePicker({ dates, selectedDate, onSelect, placeholder }: DatePickerPr
           {Array.from({ length: daysInMonth }).map((_, i) => {
             const day = i + 1;
             const dateStr = `${year}/${String(month + 1).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
-            const isAvailable = availableDates.has(dateStr);
+            const hasData = availableDates.has(dateStr);
             const isSelected = dateStr === selectedDate;
 
             return (
               <button
                 key={day}
-                onClick={() => isAvailable && handleSelect(day)}
-                disabled={!isAvailable}
+                onClick={() => handleSelect(day)}
                 className={cn(
                   'h-7 w-7 text-xs rounded-md flex items-center justify-center transition-colors',
                   isSelected
                     ? 'bg-primary text-primary-foreground'
-                    : isAvailable
-                    ? 'hover:bg-muted cursor-pointer'
-                    : 'text-muted-foreground/30 cursor-not-allowed'
+                    : hasData
+                    ? 'bg-primary/10 text-primary font-medium hover:bg-primary/20 cursor-pointer'
+                    : 'hover:bg-muted cursor-pointer'
                 )}
               >
                 {day}
@@ -472,7 +555,7 @@ function DatePicker({ dates, selectedDate, onSelect, placeholder }: DatePickerPr
         {/* Footer */}
         <div className="flex justify-between items-center mt-3 pt-2 border-t">
           <span className="text-[10px] text-muted-foreground">
-            {dates.length} dates
+            {t('cron.dateCount', { count: dates.length })}
           </span>
           <Button
             variant="ghost"
@@ -485,7 +568,7 @@ function DatePicker({ dates, selectedDate, onSelect, placeholder }: DatePickerPr
               }
             }}
           >
-            Latest
+            {t('cron.latest')}
           </Button>
         </div>
       </PopoverContent>
