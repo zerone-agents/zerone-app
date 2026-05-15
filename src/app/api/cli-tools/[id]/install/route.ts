@@ -36,6 +36,14 @@ export async function POST(
       );
     }
 
+    // Windows is not supported for automated installation
+    if (currentPlatform === 'win32') {
+      return NextResponse.json(
+        { error: 'Automated installation is not supported on Windows. Please install manually using the provided command.' },
+        { status: 400 }
+      );
+    }
+
     // Parse the command into executable and args
     const parts = installMethod.command.split(/\s+/);
     const cmd = parts[0];

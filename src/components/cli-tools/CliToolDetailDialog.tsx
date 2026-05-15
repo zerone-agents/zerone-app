@@ -160,8 +160,8 @@ export function CliToolDetailDialog({
           )}
         </div>
 
-        {/* Install button — only for recommended (not installed) tools */}
-        {onInstall && availableMethods.length > 0 && (
+        {/* Install button — only for recommended (not installed) tools, hidden on Windows */}
+        {onInstall && availableMethods.length > 0 && platform !== 'win32' && (
           <DialogFooter className="relative">
             <Button
               size="sm"
