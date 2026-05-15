@@ -24,6 +24,7 @@ interface AgentSkillDialogProps {
   agentId: string;
   agentName: string;
   cloudSkills: string[];
+  onSkillsChanged?: () => void;
 }
 
 export function AgentSkillDialog({
@@ -32,6 +33,7 @@ export function AgentSkillDialog({
   agentId,
   agentName,
   cloudSkills,
+  onSkillsChanged,
 }: AgentSkillDialogProps) {
   const [skills, setSkills] = useState<SkillItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -80,6 +82,7 @@ export function AgentSkillDialog({
       setSkills((prev) =>
         prev.map((s) => (s.name === skillName ? { ...s, enabled } : s))
       );
+      onSkillsChanged?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : '更新技能失败');
     }

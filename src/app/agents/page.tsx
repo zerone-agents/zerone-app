@@ -37,84 +37,82 @@ function AgentCard({
   resolveName,
   onNewChat,
   onConfigureSkills,
-  localSkillCount,
+  enabledCloudCount,
+  enabledLocalCount,
 }: {
   agent: RemoteAgent;
   resolveName: (name: { zh: string; en: string }) => string;
   onNewChat: (id: string) => void;
   onConfigureSkills: (agent: RemoteAgent) => void;
-  localSkillCount: number;
+  enabledCloudCount: number;
+  enabledLocalCount: number;
 }) {
   const branding = getAgentBranding(agent.id);
   const title = resolveName(agent.config.title);
   const description = resolveName(agent.config.description);
-  const cloudSkills = agent.config.defaultSkills ?? [];
 
   return (
     <div className="group rounded-2xl border bg-card p-6 shadow-sm transition-[shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md">
-      <div className="flex flex-col items-center text-center">
-        {/* Icon */}
-        <div
-          className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl mb-3 overflow-hidden"
-          style={{ backgroundColor: branding.bg }}
-        >
-          <AgentIcon agent={agent} />
-        </div>
-
-        {/* Title */}
-        <h2 className="text-base font-semibold text-foreground mb-1">{title}</h2>
-
-        {/* Status indicator */}
-        <div className="flex items-center gap-1.5 mb-2">
-          <span
-            className={`inline-block h-2 w-2 rounded-full ${
-              agent.enabled ? 'bg-green-500' : 'bg-gray-400'
-            }`}
-          />
-          <span className="text-xs text-muted-foreground">
-            {agent.enabled ? '已激活' : '已禁用'}
-          </span>
-        </div>
-
-        {/* Description */}
-        <p className="text-xs leading-relaxed text-muted-foreground mb-3 line-clamp-3">
-          {description}
-        </p>
-
-        {/* Skills count — cloud + local */}
-        {(cloudSkills.length > 0 || localSkillCount > 0) && (
-          <div className="flex items-center justify-center gap-2 mb-4">
-            {cloudSkills.length > 0 && (
-              <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
-                云端 {cloudSkills.length}
-              </span>
-            )}
-            {localSkillCount > 0 && (
-              <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
-                本地 {localSkillCount}
-              </span>
-            )}
+      <div className="flex flex-col">
+        {/* Icon + Title row */}
+        <div className="flex items-start gap-3 mb-4">
+          <div
+            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl overflow-hidden"
+            style={{ backgroundColor: branding.bg }}
+          >
+            <AgentIcon agent={agent} />
           </div>
-        )}
+          <div className="flex-1 min-w-0 pt-0.5">
+            <h2 className="text-base font-semibold text-foreground truncate">{title}</h2>
+            <div className="flex items-center gap-1.5 mt-1">
+              <span
+                className={`inline-block h-2 w-2 rounded-full ${
+                  agent.enabled ? 'bg-green-500' : 'bg-gray-400'
+                }`}
+              />
+              <span className="text-xs text-muted-foreground">
+                {agent.enabled ? '已激活' : '已禁用'}
+              </span>
+            </div>
+          </div>
+        </div>
 
-        {/* Actions */}
-        <div className="flex items-center gap-2 w-full">
-          <Button
-            variant="outline"
-            size="sm"
-            className="flex-1"
-            onClick={() => onConfigureSkills(agent)}
-          >
-            技能配置
-          </Button>
-          <Button
-            size="sm"
-            className="flex-1 gap-1.5"
-            onClick={() => onNewChat(agent.id)}
-          >
-            <Plus size={16} weight="bold" />
-            对话
-          </Button>
+        {/* Centered content */}
+        <div className="flex flex-col items-center text-center">
+          {/* Description */}
+          <p className="text-xs leading-relaxed text-muted-foreground mb-3 line-clamp-3">
+            {description}
+          </p>
+
+          {/* Skills count — enabled cloud + local */}
+          <div className="flex items-center justify-center gap-2 mb-4">
+            <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
+              云端 {enabledCloudCount}
+            </span>
+            <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
+              本地 {enabledLocalCount}
+            </span>
+          </div>
+
+          {/* Actions */}
+          <div className="flex items-center gap-2 w-full">
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1"
+              onClick={() => onConfigureSkills(agent)}
+            >
+              技能配置
+            </Button>
+            <Button
+              size="sm"
+              className="flex-1 gap-1.5"
+              onClick={() => onNewChat(agent.id)}
+            >
+              <Plus size={16} weight="bold" />
+              对话
+            </Button>
+          </div>
         </div>
       </div>
     </div>
@@ -128,16 +126,19 @@ export default function AgentsPage() {
   const router = useRouter();
   const { agents, loading, error, refresh, resolveName } = useRemoteAgents();
   const [skillDialogAgent, setSkillDialogAgent] = useState<RemoteAgent | null>(null);
-  const [localSkillCount, setLocalSkillCount] = useState(0);
+  const [enabledSkillsMap, setEnabledSkillsMap] = useState<Record<string, string[]>>({});
+  const [skillsVersion, setSkillsVersion] = useState(0);
 
   useEffect(() => {
-    fetch('/api/skills?scope=global')
+    if (agents.length === 0) return;
+    const agentIds = agents.map((a) => a.id).join(',');
+    fetch(`/api/agents/skills-count?agentIds=${encodeURIComponent(agentIds)}`)
       .then((r) => r.json())
-      .then((data: { skills?: Array<{ name: string }> }) => {
-        setLocalSkillCount(data.skills?.length ?? 0);
+      .then((data: { skills?: Record<string, string[]> }) => {
+        if (data.skills) setEnabledSkillsMap(data.skills);
       })
-      .catch(() => setLocalSkillCount(0));
-  }, []);
+      .catch(() => {});
+  }, [agents, skillsVersion]);
 
   const handleNewChat = (agentId: string) => {
     router.push(`/chat?agent=${encodeURIComponent(agentId)}`);
@@ -179,16 +180,27 @@ export default function AgentsPage() {
             {agents
               .filter((a) => a.enabled)
               .sort((a, b) => (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0))
-              .map((agent) => (
-                <AgentCard
-                  key={agent.id}
-                  agent={agent}
-                  resolveName={resolveName}
-                  onNewChat={handleNewChat}
-                  onConfigureSkills={handleConfigureSkills}
-                  localSkillCount={localSkillCount}
-                />
-              ))}
+              .map((agent) => {
+                const enabledSkills = enabledSkillsMap[agent.id] ?? [];
+                const enabledCloudCount = (agent.config.defaultSkills ?? []).filter(
+                  (s) => enabledSkills.includes(s)
+                ).length;
+                const enabledLocalCount = enabledSkills.filter(
+                  (s) => !(agent.config.defaultSkills ?? []).includes(s)
+                ).length;
+
+                return (
+                  <AgentCard
+                    key={agent.id}
+                    agent={agent}
+                    resolveName={resolveName}
+                    onNewChat={handleNewChat}
+                    onConfigureSkills={handleConfigureSkills}
+                    enabledCloudCount={enabledCloudCount}
+                    enabledLocalCount={enabledLocalCount}
+                  />
+                );
+              })}
           </div>
         )}
       </div>
@@ -203,6 +215,7 @@ export default function AgentsPage() {
           agentId={skillDialogAgent.id}
           agentName={resolveName(skillDialogAgent.config.title)}
           cloudSkills={skillDialogAgent.config.defaultSkills ?? []}
+          onSkillsChanged={() => setSkillsVersion((v) => v + 1)}
         />
       )}
     </div>
