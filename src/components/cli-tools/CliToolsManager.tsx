@@ -54,19 +54,12 @@ export function CliToolsManager() {
     return runtimeInfos.find(r => r.id === toolId);
   };
 
-  const isToolSupportedOnPlatform = (tool: CliToolDefinition): boolean => {
-    if (platform !== 'win32') return true;
-    return tool.installMethods.some(m => m.platforms.includes('win32'));
-  };
-
   const installedCatalogTools = catalog.filter(t => {
-    if (!isToolSupportedOnPlatform(t)) return false;
     const info = getRuntimeInfo(t.id);
     return info && info.status !== 'not_installed';
   });
 
   const recommendedTools = catalog.filter(t => {
-    if (!isToolSupportedOnPlatform(t)) return false;
     const info = getRuntimeInfo(t.id);
     return !info || info.status === 'not_installed';
   });
