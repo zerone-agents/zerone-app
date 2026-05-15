@@ -12,7 +12,6 @@ interface QuickTaskCardProps {
 }
 
 export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
-  const { t } = useTranslation();
   const AgentIconComp = task.icon;
 
   return (
@@ -40,7 +39,7 @@ export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
           </span>
         </span>
         <span className="text-sm font-medium text-foreground">
-          {task.agentId === 'hr' ? t('agents.hr.title') : t('chat.yiAssistant')}
+          {task.agentName}
         </span>
       </div>
 
