@@ -97,7 +97,7 @@ export function CronTaskEditDialog({
     setSelectedProviderId(pid);
     const models = providerGroups.find(g => g.provider_id === pid)?.models ?? [];
     setSelectedModel(task.model || globalDefaultModel || models[0]?.value || '');
-  }, [open, task, globalDefaultModel, globalDefaultProvider, providerGroups]);
+  }, [open, task, agents, globalDefaultModel, globalDefaultProvider, providerGroups]);
 
   const handleModelSelect = useCallback((value: string) => {
     if (value === '__manage__') {

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
@@ -19,16 +20,18 @@ function AgentIcon({ agent }: { agent: RemoteAgent }) {
 
   if (agent.config.icon) {
     return (
-      <img
+      <Image
         src={agent.config.icon}
         alt=""
+        width={32}
+        height={32}
         className="h-8 w-8 object-contain"
-        onError={(e) => { e.currentTarget.style.display = 'none'; }}
+        onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
       />
     );
   }
 
-  return <FallbackIcon c={branding.color} />;
+  return <FallbackIcon size={24} color={branding.color} />;
 }
 
 // ── Progress Bar ──

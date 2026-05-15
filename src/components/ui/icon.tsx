@@ -89,8 +89,11 @@ export {
   Wrench,
   X,
   XCircle,
+  ChatCircleDots,
   CloudArrowUp,
+  Crosshair,
   ArrowsInLineVertical,
+  ShieldCheck,
 } from "@phosphor-icons/react";
 
 export type { Icon, IconProps } from "@phosphor-icons/react";
