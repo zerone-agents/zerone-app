@@ -693,7 +693,7 @@ const en = {
   'cliTools.brewNotInstalled': 'Homebrew not detected',
   'cliTools.brewInstallGuide': 'Most recommended tools require Homebrew. Run this command in your terminal to install it:',
   'cliTools.gitNotInstalled': 'Git is not installed',
-  'cliTools.gitInstallGuide': 'Git is required for version control and many AI-assisted workflows. Please download and install Git from the official website.',
+  'cliTools.gitInstallGuide': 'Git is required for version control and many AI-assisted workflows. Please download and install Git, then restart Yi-One.',
   'cliTools.downloadGit': 'Download Git for Windows',
   'cliTools.viewDocs': 'View Yi-One documentation',
   'cliTools.searchPlaceholder': 'Search CLI tools...',

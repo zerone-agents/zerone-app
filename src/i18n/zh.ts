@@ -689,7 +689,7 @@ const zh: Record<TranslationKey, string> = {
   'cliTools.brewNotInstalled': '未检测到 Homebrew',
   'cliTools.brewInstallGuide': '大部分推荐工具依赖 Homebrew 安装，请先在终端中运行以下命令安装：',
   'cliTools.gitNotInstalled': '未检测到 Git',
-  'cliTools.gitInstallGuide': 'Git 是版本控制和许多 AI 辅助工作流的必备工具。请从官方网站下载并安装 Git。',
+  'cliTools.gitInstallGuide': 'Git 是版本控制和许多 AI 辅助工作流的必备工具。请下载安装 Git，完成后重启 Yi-One。',
   'cliTools.downloadGit': '下载 Windows 版 Git',
   'cliTools.viewDocs': '查看 Yi-One 官方文档',
   'cliTools.searchPlaceholder': '搜索 CLI 工具...',
