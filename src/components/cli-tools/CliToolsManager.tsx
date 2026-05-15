@@ -177,7 +177,7 @@ export function CliToolsManager() {
               runtimeInfo={getRuntimeInfo(tool.id)}
               variant="recommended"
               onDetail={() => setDetailTool({ tool, canInstall: true })}
-              onInstall={handleInstall}
+              onInstall={platform !== 'win32' ? handleInstall : undefined}
               locale={locale}
               platform={platform}
             />
@@ -195,7 +195,7 @@ export function CliToolsManager() {
           onOpenChange={(open) => !open && setDetailTool(null)}
           tool={detailTool.tool}
           locale={locale}
-          onInstall={detailTool.canInstall ? handleInstall : undefined}
+          onInstall={detailTool.canInstall && platform !== 'win32' ? handleInstall : undefined}
           platform={platform}
         />
       )}
