@@ -3,7 +3,6 @@
 import type { Message, SessionStreamSnapshot } from '@/types';
 import { useContextUsage } from '@/hooks/useContextUsage';
 import { useTranslation } from '@/hooks/useTranslation';
-import { Button } from '@/components/ui/button';
 import {
   HoverCard,
   HoverCardTrigger,
@@ -41,7 +40,7 @@ export function ContextUsageIndicator({ messages, modelName, snapshot }: Context
   return (
     <HoverCard openDelay={200} closeDelay={100}>
       <HoverCardTrigger asChild>
-        <Button variant="ghost" size="icon-xs" className="p-1">
+        <span className="inline-flex items-center justify-center p-1">
           <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="block">
             <circle
               cx={size / 2}
@@ -67,7 +66,7 @@ export function ContextUsageIndicator({ messages, modelName, snapshot }: Context
               />
             )}
           </svg>
-        </Button>
+        </span>
       </HoverCardTrigger>
       <HoverCardContent side="top" align="center" className="w-56 p-3 text-xs">
         {!usage.hasData ? (
