@@ -521,6 +521,7 @@ export function MessageInput({
                 />
               )}
 
+              <div className="ml-auto flex items-center gap-1">
               {modelName && messages && (
                 <ContextUsageIndicator
                   messages={messages}
@@ -535,6 +536,7 @@ export function MessageInput({
                 inputValue={inputValue}
                 hasBadge={!!cliBadge}
               />
+            </div>
             </PromptInputFooter>
           </PromptInput>
         </div>

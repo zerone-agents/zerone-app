@@ -40,7 +40,7 @@ export function ContextUsageIndicator({ messages, modelName, snapshot }: Context
   return (
     <HoverCard openDelay={200} closeDelay={100}>
       <HoverCardTrigger asChild>
-        <span className="inline-flex items-center justify-center p-1 cursor-default ml-auto mr-1">
+        <span className="inline-flex items-center justify-center p-1 cursor-default">
           <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="block">
             <circle
               cx={size / 2}
