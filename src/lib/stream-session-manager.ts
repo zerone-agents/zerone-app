@@ -19,7 +19,6 @@ import type {
   StreamEvent,
   StreamEventListener,
   FileAttachment,
-  TokenUsage,
 } from '@/types';
 
 // ==========================================
