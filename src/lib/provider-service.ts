@@ -39,7 +39,6 @@ import {
   getPreset,
   getDefaultModelsForProvider,
 } from './provider-catalog';
-import { getContextWindow } from './model-context';
 
 // ── Builtin Provider Merge ─────────────────────────────────────────
 
@@ -299,7 +298,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
         models.push({
           value: cm.modelId,
           label: cm.displayName || cm.modelId,
-          contextWindow: cm.contextWindow ?? getContextWindow(cm.modelId) ?? undefined,
+          contextWindow: cm.contextWindow ?? undefined,
         });
       }
     }

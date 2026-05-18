@@ -825,6 +825,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 hasResult: !!resultMsg.result,
                 resultPreview: resultMsg.result?.slice(0, 100),
                 resultKeys: Object.keys(resultMsg),
+                usage: resultMsg.usage,
+                model_usage: resultMsg.model_usage,
               });
               controller.enqueue(formatSSE({
                 type: 'result',

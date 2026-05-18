@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
-import { getContextWindow } from '@/lib/model-context';
 import type { Message, TokenUsage, SessionStreamSnapshot } from '@/types';
+
+const DEFAULT_CONTEXT_WINDOW = 200_000;
 
 export interface ContextUsageData {
   modelName: string;
@@ -26,7 +27,7 @@ export function useContextUsage(
   snapshot?: SessionStreamSnapshot | null,
 ): ContextUsageData {
   return useMemo(() => {
-    const contextWindow = getContextWindow(modelName);
+    const contextWindow = DEFAULT_CONTEXT_WINDOW;
     const usage: TokenUsage | null = snapshot?.lastUsage ?? extractUsage(messages);
 
     if (!usage) {
