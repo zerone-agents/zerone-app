@@ -242,6 +242,13 @@ export interface TaskItem {
   updated_at: string;
 }
 
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+}
+
 export interface Message {
   id: string;
   session_id: string;
@@ -251,6 +258,7 @@ export interface Message {
   sdk_checkpoint_uuid?: string | null;
   hidden?: number;
   _rowid?: number; // SQLite rowid, used for cursor pagination
+  token_usage?: TokenUsage | null;
 }
 
 // Structured message content blocks (stored as JSON in messages.content)
@@ -862,6 +870,7 @@ export interface SessionStreamSnapshot {
   finalMessageContent: string | null;
   /** Pending AskUserQuestion questions awaiting user response */
   pendingQuestions: Array<{ questionId: string; question: string; options?: string[]; multiSelect?: boolean }>;
+  lastUsage?: TokenUsage | null;
 }
 
 export interface StreamEvent {

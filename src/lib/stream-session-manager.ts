@@ -19,6 +19,7 @@ import type {
   StreamEvent,
   StreamEventListener,
   FileAttachment,
+  TokenUsage,
 } from '@/types';
 
 // ==========================================
@@ -127,6 +128,7 @@ function buildSnapshot(stream: ActiveStream): SessionStreamSnapshot {
     errorParams: stream.snapshot.errorParams ?? null,
     finalMessageContent: stream.snapshot.finalMessageContent,
     pendingQuestions: stream.snapshot.pendingQuestions,
+    lastUsage: stream.snapshot.lastUsage,
   };
 }
 
@@ -618,6 +620,11 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       onSkillsUpdated: (data) => {
         markActive();
         params.onSkillsUpdated?.(data);
+      },
+      onResult: (usage) => {
+        markActive();
+        stream.snapshot = { ...stream.snapshot, lastUsage: usage ?? null };
+        emit(stream, 'snapshot-updated');
       },
     });
 
