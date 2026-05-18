@@ -834,6 +834,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                   num_turns: resultMsg.num_turns,
                   duration_ms: resultMsg.duration_ms,
                   session_id: resultMsg.session_id,
+                  usage: resultMsg.usage,
                 }),
               }));
               // Notify on conversation-level errors (e.g. rate limit, auth failure)
