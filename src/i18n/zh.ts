@@ -197,6 +197,7 @@ const zh: Record<TranslationKey, string> = {
   'provider.customModels': '自定义模型',
   'provider.addCustomModel': '添加自定义模型',
   'provider.customModelPlaceholder': '模型 ID',
+  'provider.contextWindow': '上下文',
 
   'provider.preset.yione-working-plan.description': 'Yi-One Working Plan — 内置（限免）',
   'provider.preset.anthropic-thirdparty.description': 'Anthropic 兼容 API — 填写地址和密钥',

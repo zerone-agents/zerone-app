@@ -201,6 +201,7 @@ const en = {
   'provider.customModels': 'Custom Models',
   'provider.addCustomModel': 'Add Custom Model',
   'provider.customModelPlaceholder': 'model-id',
+  'provider.contextWindow': 'Context',
 
   'provider.preset.yione-working-plan.description': 'Yi-One Working Plan — built-in (limited free)',
   'provider.preset.anthropic-thirdparty.description': 'Anthropic-compatible API — provide URL and Key',

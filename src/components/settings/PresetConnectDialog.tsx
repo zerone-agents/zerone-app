@@ -365,6 +365,7 @@ export function PresetConnectDialog({
                         placeholder={t('provider.customModelPlaceholder' as TranslationKey)}
                         className="text-sm font-mono h-8 flex-1"
                       />
+                      <span className="text-xs text-muted-foreground whitespace-nowrap">{t('provider.contextWindow' as TranslationKey)}</span>
                       <Input
                         value={model.contextWindow != null ? model.contextWindow.toLocaleString() : ''}
                         onChange={(e) => {
@@ -373,8 +374,8 @@ export function PresetConnectDialog({
                           next[idx] = { ...next[idx], contextWindow: digits ? Number(digits) : undefined };
                           setCustomModels(next);
                         }}
-                        placeholder={isZh ? '上下文 (如 200,000)' : 'Context (e.g. 200,000)'}
-                        className="text-sm h-8 w-36"
+                        placeholder="200,000"
+                        className="text-sm h-8 w-28"
                         inputMode="numeric"
                       />
                       <Button
