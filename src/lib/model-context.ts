@@ -10,5 +10,5 @@ export const MODEL_CONTEXT_WINDOWS: Record<string, number> = {
 export function getContextWindow(model: string): number | null {
   return MODEL_CONTEXT_WINDOWS[model]
     ?? MODEL_CONTEXT_WINDOWS[Object.keys(MODEL_CONTEXT_WINDOWS).find(k => model.includes(k)) ?? '']
-    ?? null;
+    ?? 200000;
 }
