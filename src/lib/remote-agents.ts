@@ -45,7 +45,6 @@ function normalizeAgent(raw: Record<string, unknown>): RemoteAgent {
 
   return {
     id: name,
-    backendId: Number(raw.id ?? 0),
     name,
     contentHash: String(raw.contentHash ?? ''),
     config: {
@@ -63,6 +62,8 @@ function normalizeAgent(raw: Record<string, unknown>): RemoteAgent {
     skills: Array.isArray(raw.skills) ? (raw.skills as string[]) : [],
     enabled: raw.enabled !== false,
     isDefault: raw.isDefault === true,
+    createdAt: raw.createdAt as string | undefined,
+    updatedAt: raw.updatedAt as string | undefined,
   };
 }
 
@@ -116,11 +117,6 @@ export async function refreshAgentsIfNeeded(): Promise<{
 /** Get cached agent by ID. Returns undefined if not cached. */
 export function getCachedAgent(id: string): RemoteAgent | undefined {
   return agentsCache?.find((a) => a.id === id);
-}
-
-/** Get cached agent by backend numeric ID. Returns undefined if not cached. */
-export function getCachedAgentByBackendId(backendId: number): RemoteAgent | undefined {
-  return agentsCache?.find((a) => a.backendId === backendId);
 }
 
 /** Get all cached agents. Returns empty array if not cached. */

@@ -31,12 +31,16 @@ export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
       {/* Header with icon and agent name */}
       <div className="flex items-center gap-2">
         <span
-          className="w-6 h-6 rounded-full flex items-center justify-center shrink-0"
+          className="w-6 h-6 rounded-full flex items-center justify-center shrink-0 overflow-hidden"
           style={{ backgroundColor: task.iconBg }}
         >
-          <span className="w-3.5 h-3.5" style={{ color: task.iconColor }}>
-            <AgentIconComp size={14} color="currentColor" />
-          </span>
+          {task.iconUrl ? (
+            <img src={task.iconUrl} alt="" className="w-3.5 h-3.5 object-contain" />
+          ) : (
+            <span className="w-3.5 h-3.5" style={{ color: task.iconColor }}>
+              <AgentIconComp c="currentColor" />
+            </span>
+          )}
         </span>
         <span className="text-sm font-medium text-foreground">
           {task.agentName}

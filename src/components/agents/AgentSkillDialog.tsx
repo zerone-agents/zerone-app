@@ -10,6 +10,8 @@ import {
 } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
 import { SpinnerGap } from '@/components/ui/icon';
+import { useTranslation } from '@/hooks/useTranslation';
+import { fetchCloudSkills } from '@/lib/skill-api';
 
 interface SkillItem {
   name: string;
@@ -27,6 +29,49 @@ interface AgentSkillDialogProps {
   onSkillsChanged?: () => void;
 }
 
+type SkillCategory = 'expert' | 'community' | 'custom';
+
+function getSkillCategory(type: string | undefined): SkillCategory {
+  if (type === 'expert') return 'expert';
+  if (type === 'community') return 'community';
+  return 'custom';
+}
+
+function SkillGroup({
+  title,
+  skills,
+  onToggle,
+}: {
+  title: string;
+  skills: SkillItem[];
+  onToggle: (name: string, enabled: boolean) => void;
+}) {
+  if (skills.length === 0) return null;
+
+  return (
+    <div>
+      <h3 className="text-sm font-medium text-foreground mb-2">{title}</h3>
+      <div className="space-y-2">
+        {skills.map((skill) => (
+          <div
+            key={skill.name}
+            className="flex items-center justify-between rounded-lg border p-3"
+          >
+            <div className="flex-1 min-w-0 mr-3">
+              <p className="text-sm font-medium text-foreground">{skill.name}</p>
+              <p className="text-xs text-muted-foreground truncate">{skill.description}</p>
+            </div>
+            <Switch
+              checked={skill.enabled}
+              onCheckedChange={(checked) => onToggle(skill.name, checked)}
+            />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function AgentSkillDialog({
   open,
   onOpenChange,
@@ -35,7 +80,12 @@ export function AgentSkillDialog({
   cloudSkills,
   onSkillsChanged,
 }: AgentSkillDialogProps) {
+  const { t } = useTranslation();
   const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<
+    string,
+    { type: string; description: string }
+  >>(new Map());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,7 +97,10 @@ export function AgentSkillDialog({
       const query = cloudSkills.length > 0
         ? `?cloudSkills=${encodeURIComponent(cloudSkills.join(','))}`
         : '';
-      const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}/skills${query}`);
+      const [res, cloudResult] = await Promise.all([
+        fetch(`/api/agents/${encodeURIComponent(agentId)}/skills${query}`),
+        fetchCloudSkills(),
+      ]);
       if (!res.ok) {
         throw new Error('Failed to fetch skills');
       }
@@ -55,7 +108,31 @@ export function AgentSkillDialog({
         cloudSkills: SkillItem[];
         localSkills: SkillItem[];
       };
-      setSkills([...data.cloudSkills, ...data.localSkills]);
+
+      const { skills: cloudMap, error: cloudError } = cloudResult;
+      // Deduplicate: local skills take precedence over cloud skills
+      const skillMap = new Map<string, SkillItem>();
+      for (const skill of data.cloudSkills) {
+        skillMap.set(skill.name, skill);
+      }
+      for (const skill of data.localSkills) {
+        skillMap.set(skill.name, skill);
+      }
+      const allSkills = Array.from(skillMap.values());
+      const mergedSkills = allSkills.map((skill) => {
+        const cloudMeta = cloudMap.get(skill.name);
+        return {
+          ...skill,
+          description: cloudMeta?.description || skill.description,
+        };
+      });
+
+      setCloudSkillsMap(cloudMap);
+      setSkills(mergedSkills);
+
+      if (cloudError) {
+        setError(cloudError);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载技能失败');
     } finally {
@@ -88,16 +165,23 @@ export function AgentSkillDialog({
     }
   };
 
-  const cloudSkillsList = skills.filter((s) => s.source === 'cloud');
-  const localSkillsList = skills.filter((s) => s.source === 'local');
+  const expertSkills = skills.filter(
+    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type) === 'expert'
+  );
+  const communitySkills = skills.filter(
+    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type) === 'community'
+  );
+  const customSkills = skills.filter(
+    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type) === 'custom'
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>技能配置 — {agentName}</DialogTitle>
+          <DialogTitle>{t('agents.skills.title')} — {agentName}</DialogTitle>
           <DialogDescription>
-            启用或禁用该智能体可使用的技能
+            {t('agents.skills.subtitle', { name: agentName })}
           </DialogDescription>
         </DialogHeader>
 
@@ -113,55 +197,25 @@ export function AgentSkillDialog({
 
         {!loading && !error && (
           <div className="space-y-4 max-h-[60vh] overflow-y-auto">
-            {cloudSkillsList.length > 0 && (
-              <div>
-                <h3 className="text-sm font-medium text-foreground mb-2">云端技能</h3>
-                <div className="space-y-2">
-                  {cloudSkillsList.map((skill) => (
-                    <div
-                      key={skill.name}
-                      className="flex items-center justify-between rounded-lg border p-3"
-                    >
-                      <div className="flex-1 min-w-0 mr-3">
-                        <p className="text-sm font-medium text-foreground">{skill.name}</p>
-                        <p className="text-xs text-muted-foreground truncate">{skill.description}</p>
-                      </div>
-                      <Switch
-                        checked={skill.enabled}
-                        onCheckedChange={(checked) => toggleSkill(skill.name, checked)}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {localSkillsList.length > 0 && (
-              <div>
-                <h3 className="text-sm font-medium text-foreground mb-2">本地技能</h3>
-                <div className="space-y-2">
-                  {localSkillsList.map((skill) => (
-                    <div
-                      key={skill.name}
-                      className="flex items-center justify-between rounded-lg border p-3"
-                    >
-                      <div className="flex-1 min-w-0 mr-3">
-                        <p className="text-sm font-medium text-foreground">{skill.name}</p>
-                        <p className="text-xs text-muted-foreground truncate">{skill.description}</p>
-                      </div>
-                      <Switch
-                        checked={skill.enabled}
-                        onCheckedChange={(checked) => toggleSkill(skill.name, checked)}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
+            <SkillGroup
+              title={t('skills.expertSkills')}
+              skills={expertSkills}
+              onToggle={toggleSkill}
+            />
+            <SkillGroup
+              title={t('skills.communitySkills')}
+              skills={communitySkills}
+              onToggle={toggleSkill}
+            />
+            <SkillGroup
+              title={t('skills.customSkills')}
+              skills={customSkills}
+              onToggle={toggleSkill}
+            />
 
             {skills.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-4">
-                暂无可用技能
+                {t('agents.skills.empty')}
               </p>
             )}
           </div>

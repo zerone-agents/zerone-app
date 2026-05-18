@@ -3000,6 +3000,14 @@ export function addAgentSkill(agentId: string, skillName: string): void {
   db.prepare('INSERT OR REPLACE INTO agent_skills (agent_id, skill_name, enabled) VALUES (?, ?, 1)').run(agentId, skillName);
 }
 
+export function syncAgentSkills(agentId: string, skillNames: string[]): void {
+  const db = getDb();
+  const stmt = db.prepare('INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled) VALUES (?, ?, 1)');
+  for (const name of skillNames) {
+    stmt.run(agentId, name);
+  }
+}
+
 export function setAgentSkillEnabled(agentId: string, skillName: string, enabled: boolean): void {
   const db = getDb();
   db.prepare('UPDATE agent_skills SET enabled = ? WHERE agent_id = ? AND skill_name = ?').run(enabled ? 1 : 0, agentId, skillName);
