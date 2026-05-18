@@ -552,6 +552,9 @@ function migrateDb(db: Database.Database): void {
   if (!msgColNames.includes('hidden')) {
     db.exec("ALTER TABLE messages ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
   }
+  if (!msgColNames.includes('token_usage')) {
+    db.exec("ALTER TABLE messages ADD COLUMN token_usage TEXT");
+  }
 
   // Migrate messages role CHECK constraint to include 'error'
   const msgTableInfo = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='messages'").get() as { sql: string } | undefined;
