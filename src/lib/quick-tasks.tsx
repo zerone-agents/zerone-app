@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
+import type { Icon } from '@/components/ui/icon';
 import { getAgentBranding } from '@/lib/agent-branding';
 import { getCachedAgent } from '@/lib/remote-agents';
 import type { LocalizedName } from '@/types';

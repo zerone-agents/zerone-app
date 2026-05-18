@@ -1,6 +1,7 @@
 'use client';
 
 import { X, SpinnerGap } from '@/components/ui/icon';
+import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -100,9 +101,9 @@ function AgentOption({ agent, resolveName, onClick }: AgentOptionProps) {
         style={{ backgroundColor: branding.bg }}
       >
         {agent.config.icon ? (
-          <img src={agent.config.icon} alt="" className="h-7 w-7 object-contain" />
+          <Image src={agent.config.icon} alt="" width={28} height={28} className="h-7 w-7 object-contain" />
         ) : (
-          <FallbackIcon c={branding.color} />
+          <FallbackIcon size={24} color={branding.color} />
         )}
       </div>
       <div className="flex-1 min-w-0 pt-0.5">

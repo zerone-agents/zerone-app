@@ -14,9 +14,9 @@ export async function GET(request: NextRequest) {
     }
 
     const url = new URL(`${SCENES_BACKEND_URL}/api/v1/scenes`);
-    const agentId = request.nextUrl.searchParams.get("agentId");
-    if (agentId) {
-      url.searchParams.set("agentId", agentId);
+    const agent = request.nextUrl.searchParams.get("agent");
+    if (agent) {
+      url.searchParams.set("agent", agent);
     }
 
     const res = await fetch(url.toString(), {

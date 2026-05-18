@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { detectAllCliTools } from '@/lib/cli-tools-detect';
-import { getExpandedPath } from '@/lib/platform';
+import { getExpandedPath, isWindows } from '@/lib/platform';
 
 const execFileAsync = promisify(execFile);
 
@@ -20,17 +20,33 @@ async function detectBrew(): Promise<boolean> {
   }
 }
 
+async function detectGit(): Promise<boolean> {
+  try {
+    const whichCmd = isWindows ? 'where' : '/usr/bin/which';
+    await execFileAsync(whichCmd, ['git'], {
+      timeout: 3000,
+      env: { ...process.env, PATH: getExpandedPath() },
+      shell: isWindows,
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function GET() {
   try {
-    const [{ catalog, extra }, hasBrew] = await Promise.all([
+    const [{ catalog, extra }, hasBrew, hasGit] = await Promise.all([
       detectAllCliTools(),
       detectBrew(),
+      detectGit(),
     ]);
     return NextResponse.json({
       tools: catalog,
       extra,
       platform: process.platform,
       hasBrew,
+      hasGit,
     });
   } catch (error) {
     console.error('[cli-tools/installed] Error:', error);

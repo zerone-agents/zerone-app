@@ -1,25 +1,23 @@
 'use client';
 
 import { useState, useMemo, useRef } from 'react';
-import { ArrowLeft, SpinnerGap, Clock, Calendar as CalendarIcon, CaretLeft, CaretRight } from '@/components/ui/icon';
+import { ArrowLeft, SpinnerGap, Clock } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover';
 import { useCronExecutions } from '@/hooks/useCronExecutions';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import { MarkdownContent } from '@/components/ui/markdown-content';
+import { Pagination } from './CronTaskHistoryPagination';
+import { DatePicker } from './CronTaskHistoryDatePicker';
 import type { CronTask, CronExecution } from '@/types';
 
 interface CronTaskHistoryProps {
   task: CronTask;
   onBack: () => void;
 }
+
+// ── Helper Functions ──
 
 function extractTextOutput(raw: string): string {
   if (!raw) return '';
@@ -250,63 +248,15 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
               ))}
               {/* Pagination */}
               {total > 0 && (
-                <div className="flex items-center justify-between pt-4 px-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">{t('cron.pageSize')}</span>
-                    <select
-                      value={pageSize}
-                      onChange={(e) => setPageSize(Number(e.target.value))}
-                      className="h-7 text-xs rounded-md border border-input bg-background px-2 py-1"
-                    >
-                      <option value={20}>20</option>
-                      <option value={50}>50</option>
-                      <option value={100}>100</option>
-                    </select>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7"
-                      onClick={() => goToPage(page - 1)}
-                      disabled={page <= 1 || loading}
-                    >
-                      <CaretLeft size={14} />
-                    </Button>
-
-                    <div className="flex items-center gap-1">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={totalPages}
-                        value={page}
-                        onChange={(e) => {
-                          const val = parseInt(e.target.value, 10);
-                          if (!Number.isNaN(val)) {
-                            goToPage(val);
-                          }
-                        }}
-                        className="h-7 w-14 text-center text-xs"
-                      />
-                      <span className="text-xs text-muted-foreground">/ {totalPages}</span>
-                    </div>
-
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7"
-                      onClick={() => goToPage(page + 1)}
-                      disabled={page >= totalPages || loading}
-                    >
-                      <CaretRight size={14} />
-                    </Button>
-                  </div>
-
-                  <span className="text-xs text-muted-foreground">
-                    {t('cron.totalItems', { count: total })}
-                  </span>
-                </div>
+                <Pagination
+                  page={page}
+                  totalPages={totalPages}
+                  pageSize={pageSize}
+                  total={total}
+                  onPageChange={goToPage}
+                  onPageSizeChange={setPageSize}
+                  loading={loading}
+                />
               )}
             </div>
           )}
@@ -349,146 +299,5 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
         </div>
       </div>
     </div>
-  );
-}
-
-// Date Picker Component
-interface DatePickerProps {
-  dates: string[];
-  selectedDate: string | null;
-  onSelect: (date: string) => void;
-  placeholder: string;
-}
-
-function DatePicker({ dates, selectedDate, onSelect, placeholder }: DatePickerProps) {
-  const [open, setOpen] = useState(false);
-  const [currentMonth, setCurrentMonth] = useState(() => {
-    if (dates.length > 0) {
-      const latest = dates[0];
-      const [year, month] = latest.split('/').map(Number);
-      return new Date(year, month - 1, 1);
-    }
-    return new Date();
-  });
-
-  const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 
-    'July', 'August', 'September', 'October', 'November', 'December'];
-
-  const availableDates = useMemo(() => {
-    return new Set(dates);
-  }, [dates]);
-
-  const year = currentMonth.getFullYear();
-  const month = currentMonth.getMonth();
-  const firstDayOfMonth = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-  const prevMonth = () => {
-    setCurrentMonth(new Date(year, month - 1, 1));
-  };
-
-  const nextMonth = () => {
-    setCurrentMonth(new Date(year, month + 1, 1));
-  };
-
-  const handleSelect = (day: number) => {
-    const dateStr = `${year}/${String(month + 1).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
-    if (availableDates.has(dateStr)) {
-      onSelect(dateStr);
-      setOpen(false);
-    }
-  };
-
-  const displayValue = selectedDate || placeholder;
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          className="w-44 h-8 text-xs justify-between font-normal"
-        >
-          <span className="truncate">{displayValue}</span>
-          <CalendarIcon size={14} className="text-muted-foreground" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent className="w-64 p-3" align="end">
-        {/* Calendar Header */}
-        <div className="flex items-center justify-between mb-3">
-          <Button variant="ghost" size="icon" onClick={prevMonth} className="h-7 w-7">
-            <CaretLeft size={16} />
-          </Button>
-          <span className="text-sm font-medium">
-            {monthNames[month]} {year}
-          </span>
-          <Button variant="ghost" size="icon" onClick={nextMonth} className="h-7 w-7">
-            <CaretRight size={16} />
-          </Button>
-        </div>
-
-        {/* Weekday Headers */}
-        <div className="grid grid-cols-7 gap-0 mb-2">
-          {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(day => (
-            <div key={day} className="text-center text-[10px] text-muted-foreground py-1">
-              {day}
-            </div>
-          ))}
-        </div>
-
-        {/* Calendar Days */}
-        <div className="grid grid-cols-7 gap-1">
-          {/* Empty cells for days before the 1st */}
-          {Array.from({ length: firstDayOfMonth }).map((_, i) => (
-            <div key={`empty-${i}`} className="h-7" />
-          ))}
-          
-          {/* Days of the month */}
-          {Array.from({ length: daysInMonth }).map((_, i) => {
-            const day = i + 1;
-            const dateStr = `${year}/${String(month + 1).padStart(2, '0')}/${String(day).padStart(2, '0')}`;
-            const isAvailable = availableDates.has(dateStr);
-            const isSelected = dateStr === selectedDate;
-
-            return (
-              <button
-                key={day}
-                onClick={() => isAvailable && handleSelect(day)}
-                disabled={!isAvailable}
-                className={cn(
-                  'h-7 w-7 text-xs rounded-md flex items-center justify-center transition-colors',
-                  isSelected
-                    ? 'bg-primary text-primary-foreground'
-                    : isAvailable
-                    ? 'hover:bg-muted cursor-pointer'
-                    : 'text-muted-foreground/30 cursor-not-allowed'
-                )}
-              >
-                {day}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Footer */}
-        <div className="flex justify-between items-center mt-3 pt-2 border-t">
-          <span className="text-[10px] text-muted-foreground">
-            {dates.length} dates
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 text-xs"
-            onClick={() => {
-              if (dates.length > 0) {
-                onSelect(dates[0]);
-                setOpen(false);
-              }
-            }}
-          >
-            Latest
-          </Button>
-        </div>
-      </PopoverContent>
-    </Popover>
   );
 }
