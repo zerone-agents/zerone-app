@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Plus, SpinnerGap, ArrowClockwise } from '@/components/ui/icon';
 import { getAgentBranding } from '@/lib/agent-branding';
 import { AgentSkillDialog } from '@/components/agents/AgentSkillDialog';
+import { fetchCloudSkills } from '@/lib/skill-api';
 import type { RemoteAgent, AgentActivationState } from '@/types';
 
 // ── Agent Icon Component ──
@@ -61,8 +62,9 @@ function AgentCard({
   onNewChat,
   onConfigureSkills,
   onRetry,
-  enabledCloudCount,
-  enabledLocalCount,
+  enabledExpertCount,
+  enabledCommunityCount,
+  enabledCustomCount,
   activationState,
 }: {
   agent: RemoteAgent;
@@ -70,10 +72,12 @@ function AgentCard({
   onNewChat: (id: string) => void;
   onConfigureSkills: (agent: RemoteAgent) => void;
   onRetry: (agent: RemoteAgent) => void;
-  enabledCloudCount: number;
-  enabledLocalCount: number;
+  enabledExpertCount: number;
+  enabledCommunityCount: number;
+  enabledCustomCount: number;
   activationState?: AgentActivationState;
 }) {
+  const { t } = useTranslation();
   const branding = getAgentBranding(agent.id);
   const title = resolveName(agent.config.title);
   const description = resolveName(agent.config.description);
@@ -149,12 +153,21 @@ function AgentCard({
             <>
               {/* Skills count */}
               <div className="flex items-center justify-center gap-2 mb-4">
-                <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
-                  云端 {enabledCloudCount}
-                </span>
-                <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
-                  本地 {enabledLocalCount}
-                </span>
+                {enabledExpertCount > 0 && (
+                  <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
+                    {t('skills.expert')} {enabledExpertCount}
+                  </span>
+                )}
+                {enabledCommunityCount > 0 && (
+                  <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
+                    {t('skills.community')} {enabledCommunityCount}
+                  </span>
+                )}
+                {enabledCustomCount > 0 && (
+                  <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
+                    {t('skills.custom')} {enabledCustomCount}
+                  </span>
+                )}
               </div>
 
               {/* Actions */}
@@ -194,6 +207,19 @@ export default function AgentsPage() {
   const [skillDialogAgent, setSkillDialogAgent] = useState<RemoteAgent | null>(null);
   const [enabledSkillsMap, setEnabledSkillsMap] = useState<Record<string, string[]>>({});
   const [skillsVersion, setSkillsVersion] = useState(0);
+  const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<
+    string,
+    { type: string; description: string }
+  >>(new Map());
+
+  // Fetch cloud skills metadata
+  useEffect(() => {
+    fetchCloudSkills().then((result) => {
+      if (result.skills.size > 0) {
+        setCloudSkillsMap(result.skills);
+      }
+    }).catch(() => {});
+  }, []);
 
   // Fetch skill counts for activated agents
   useEffect(() => {
@@ -251,12 +277,22 @@ export default function AgentsPage() {
               .map((agent) => {
                 const activationState = activationMap[agent.id];
                 const enabledSkills = enabledSkillsMap[agent.id] ?? [];
-                const enabledCloudCount = (
-                  agent.config.defaultSkills ?? []
-                ).filter((s) => enabledSkills.includes(s)).length;
-                const enabledLocalCount = enabledSkills.filter(
-                  (s) => !(agent.config.defaultSkills ?? []).includes(s)
-                ).length;
+
+                // Count by category
+                let enabledExpertCount = 0;
+                let enabledCommunityCount = 0;
+                let enabledCustomCount = 0;
+
+                for (const skillName of enabledSkills) {
+                  const skillType = cloudSkillsMap.get(skillName)?.type;
+                  if (skillType === 'expert') {
+                    enabledExpertCount++;
+                  } else if (skillType === 'community') {
+                    enabledCommunityCount++;
+                  } else {
+                    enabledCustomCount++;
+                  }
+                }
 
                 return (
                   <AgentCard
@@ -266,8 +302,9 @@ export default function AgentsPage() {
                     onNewChat={handleNewChat}
                     onConfigureSkills={handleConfigureSkills}
                     onRetry={retryAgent}
-                    enabledCloudCount={enabledCloudCount}
-                    enabledLocalCount={enabledLocalCount}
+                    enabledExpertCount={enabledExpertCount}
+                    enabledCommunityCount={enabledCommunityCount}
+                    enabledCustomCount={enabledCustomCount}
                     activationState={activationState}
                   />
                 );

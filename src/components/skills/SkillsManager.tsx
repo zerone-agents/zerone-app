@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { MagnifyingGlass, Lightning, SpinnerGap, ArrowSquareOut } from "@/components/ui/icon";
+import { MagnifyingGlass, Lightning, SpinnerGap, ArrowSquareOut, Warning } from "@/components/ui/icon";
 import { SkillListItem, type SkillItem } from "./SkillListItem";
 import { SkillPreview, type SkillPreviewItem } from "./SkillPreview";
 import { MarketplacePlaceholder } from "./MarketplacePlaceholder";
@@ -11,18 +11,27 @@ import { UninstallSkillDialog } from "./UninstallSkillDialog";
 import { useTranslation } from "@/hooks/useTranslation";
 import { openExternal } from "@/lib/shell";
 import { cn } from "@/lib/utils";
+import { fetchCloudSkills } from "@/lib/skill-api";
 
 type ViewTab = "local" | "marketplace" | "agent";
 
-const SOURCE_LABELS: Record<string, string> = {
-  global: "Global",
-  yione: "YiOne",
-  project: "Project",
-};
+type SkillCategory = "expert" | "community" | "custom";
+
+function getSkillCategory(type: string | undefined): SkillCategory {
+  if (type === "expert") return "expert";
+  if (type === "community") return "community";
+  return "custom";
+}
+
+const CATEGORY_ORDER: SkillCategory[] = ["expert", "community", "custom"];
 
 export function SkillsManager() {
   const { t } = useTranslation();
   const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<
+    string,
+    { type: string; description: string }
+  >>(new Map());
   const [selected, setSelected] = useState<SkillItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -31,14 +40,29 @@ export function SkillsManager() {
   const [selectedAgentSkill, setSelectedAgentSkill] = useState<SkillItem | null>(null);
   const [agentSearch, setAgentSearch] = useState("");
   const [previewReloadKey, setPreviewReloadKey] = useState(0);
+  const [cloudDescError, setCloudDescError] = useState<string | null>(null);
 
   const fetchSkills = useCallback(async () => {
     try {
-      const res = await fetch("/api/skills?scope=global");
+      const [res, cloudResult] = await Promise.all([
+        fetch("/api/skills?scope=global"),
+        fetchCloudSkills(),
+      ]);
+
       if (res.ok) {
         const data = await res.json();
-        setSkills(data.skills || []);
-        return data.skills || [];
+        const skillList = (data.skills || []) as SkillItem[];
+
+        const { skills: cloudMap, error: descError } = cloudResult;
+        const mergedSkills = skillList.map((skill) => ({
+          ...skill,
+          description: cloudMap.get(skill.name)?.description || skill.description,
+        }));
+
+        setSkills(mergedSkills);
+        setCloudSkillsMap(cloudMap);
+        setCloudDescError(descError);
+        return mergedSkills;
       }
     } catch {
       // ignore
@@ -87,27 +111,81 @@ export function SkillsManager() {
     return () => window.removeEventListener("uninstall-skill", handleUninstallSkill);
   }, []);
 
-  const filtered = skills
-    .filter(s => s.source !== "yione")
-    .filter(
-      (s) =>
-        s.name.toLowerCase().includes(search.toLowerCase()) ||
-        s.description.toLowerCase().includes(search.toLowerCase())
-    );
+  // Group skills by category based on cloud skills map
+  const groupByCategory = (skillList: SkillItem[]) => {
+    const grouped = new Map<SkillCategory, SkillItem[]>();
+    for (const category of CATEGORY_ORDER) {
+      grouped.set(category, []);
+    }
+    for (const skill of skillList) {
+      const category = getSkillCategory(cloudSkillsMap.get(skill.name)?.type);
+      grouped.get(category)!.push(skill);
+    }
+    return grouped;
+  };
 
-  const grouped = new Map<string, SkillItem[]>();
-  for (const skill of filtered) {
-    const group = skill.source;
-    if (!grouped.has(group)) grouped.set(group, []);
-    grouped.get(group)!.push(skill);
-  }
+  // Filter and group for local view (all skills)
+  const localFiltered = skills.filter(
+    (s) =>
+      s.name.toLowerCase().includes(search.toLowerCase()) ||
+      s.description.toLowerCase().includes(search.toLowerCase())
+  );
+  const localGrouped = groupByCategory(localFiltered);
 
-  const agentSkillList = skills
-    .filter(s => s.source === "yione")
+  // Filter and group for agent view
+  const agentFiltered = skills
     .filter(s =>
       s.name.toLowerCase().includes(agentSearch.toLowerCase()) ||
       s.description.toLowerCase().includes(agentSearch.toLowerCase())
     );
+  const agentGrouped = groupByCategory(agentFiltered);
+
+  const renderSkillList = (
+    grouped: Map<SkillCategory, SkillItem[]>,
+    selectedSkill: SkillItem | null,
+    onSelect: (skill: SkillItem) => void
+  ) => {
+    const hasSkills = Array.from(grouped.values()).some((items) => items.length > 0);
+
+    if (!hasSkills) {
+      return (
+        <div className="flex flex-col items-center gap-2 py-8 text-muted-foreground">
+          <Lightning size={32} className="opacity-40" />
+          <p className="text-xs">{t('skills.noSkillsFound')}</p>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        {CATEGORY_ORDER.map((category) => {
+          const items = grouped.get(category)!;
+          if (items.length === 0) return null;
+          const titleKey =
+            category === "expert"
+              ? "skills.expertSkills"
+              : category === "community"
+              ? "skills.communitySkills"
+              : "skills.customSkills";
+          return (
+            <div key={category} className="mb-1">
+              <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
+                {t(titleKey)} ({items.length})
+              </span>
+              {items.map((skill) => (
+                <SkillListItem
+                  key={skill.filePath}
+                  skill={skill}
+                  selected={selectedSkill?.filePath === skill.filePath}
+                  onSelect={() => onSelect(skill)}
+                />
+              ))}
+            </div>
+          );
+        })}
+      </>
+    );
+  };
 
   if (loading) {
     return (
@@ -122,6 +200,12 @@ export function SkillsManager() {
 
   return (
     <div className="flex flex-col h-full">
+      {cloudDescError && (
+        <div className="mb-3 p-2 rounded-md bg-status-warning-background border border-status-warning-border flex items-center gap-2">
+          <Warning size={14} className="text-status-warning-foreground shrink-0" />
+          <p className="text-xs text-status-warning-foreground">{cloudDescError}</p>
+        </div>
+      )}
       <div className="flex items-center gap-3 mb-4">
         <h3 className="text-lg font-semibold">{t('extensions.skills')}</h3>
         <div className="flex items-center bg-muted rounded-md p-0.5">
@@ -198,26 +282,7 @@ export function SkillsManager() {
             </div>
             <div className="flex-1 overflow-y-auto min-h-0">
               <div className="p-1">
-                {agentSkillList.length > 0 ? (
-                  <>
-                    <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
-                      YiOne ({agentSkillList.length})
-                    </span>
-                    {agentSkillList.map((skill) => (
-                      <SkillListItem
-                        key={skill.filePath}
-                        skill={skill}
-                        selected={selectedAgentSkill?.filePath === skill.filePath}
-                        onSelect={() => setSelectedAgentSkill(skill)}
-                      />
-                    ))}
-                  </>
-                ) : (
-                  <div className="flex flex-col items-center gap-2 py-8 text-muted-foreground">
-                    <Lightning size={32} className="opacity-40" />
-                    <p className="text-xs">{t('skills.noSkillsFound')}</p>
-                  </div>
-                )}
+                {renderSkillList(agentGrouped, selectedAgentSkill, setSelectedAgentSkill)}
               </div>
             </div>
           </div>
@@ -260,30 +325,7 @@ export function SkillsManager() {
             </div>
             <div className="flex-1 overflow-y-auto min-h-0">
               <div className="p-1">
-                {filtered.length > 0 ? (
-                  Array.from(grouped.entries()).map(([source, items]) => (
-                    <div key={source} className="mb-1">
-                      <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
-                        {SOURCE_LABELS[source] || source} ({items.length})
-                      </span>
-                      {items.map((skill) => (
-                        <SkillListItem
-                          key={skill.filePath}
-                          skill={skill}
-                          selected={selected?.filePath === skill.filePath}
-                          onSelect={() => setSelected(skill)}
-                        />
-                      ))}
-                    </div>
-                  ))
-                ) : (
-                  <div className="flex flex-col items-center gap-2 py-8 text-muted-foreground">
-                    <Lightning size={32} className="opacity-40" />
-                    <p className="text-xs">
-                      {t('skills.noSkillsFound')}
-                    </p>
-                  </div>
-                )}
+                {renderSkillList(localGrouped, selected, setSelected)}
               </div>
             </div>
           </div>

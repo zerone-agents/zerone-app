@@ -165,6 +165,17 @@ export function useAgentActivation(agents: RemoteAgent[]) {
       );
       await Promise.all(workers);
 
+      // Sync skills to DB before marking as activated
+      try {
+        await fetch('/api/agents/sync-skills', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ agentId: agent.id, skillNames }),
+        });
+      } catch {
+        // Non-critical: skill files are on disk, user can still use the agent
+      }
+
       // Final state check
       setActivationMap((prev) => {
         const current = prev[agent.id];

@@ -257,6 +257,12 @@ const en = {
   'extensions.mcpServers': 'MCP',
 
   // ── Skills ──────────────────────────────────────────────────
+  'skills.expertSkills': 'Expert Skills',
+  'skills.expert': 'Expert',
+  'skills.community': 'Community',
+  'skills.custom': 'Custom',
+  'skills.communitySkills': 'Community Skills',
+  'skills.customSkills': 'Custom Skills',
   'skills.loadingSkills': 'Loading skills...',
   'skills.noSkillsFound': 'No skills found',
   'skills.mySkills': 'Installed Skills',

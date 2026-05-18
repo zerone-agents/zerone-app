@@ -253,6 +253,12 @@ const zh: Record<TranslationKey, string> = {
   'extensions.mcpServers': 'MCP',
 
   // ── Skills ──────────────────────────────────────────────────
+  'skills.expertSkills': '专家技能',
+  'skills.expert': '专家',
+  'skills.community': '社区',
+  'skills.custom': '自定义',
+  'skills.communitySkills': '通用技能',
+  'skills.customSkills': '自定义技能',
   'skills.loadingSkills': '加载技能中...',
   'skills.noSkillsFound': '未找到技能',
   'skills.mySkills': '已安装技能',
