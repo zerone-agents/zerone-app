@@ -366,17 +366,16 @@ export function PresetConnectDialog({
                         className="text-sm font-mono h-8 flex-1"
                       />
                       <Input
-                        value={model.contextWindow ?? ''}
+                        value={model.contextWindow != null ? model.contextWindow.toLocaleString() : ''}
                         onChange={(e) => {
                           const next = [...customModels];
-                          const val = e.target.value.trim();
-                          next[idx] = { ...next[idx], contextWindow: val ? Number(val) : undefined };
+                          const digits = e.target.value.replace(/[^0-9]/g, '');
+                          next[idx] = { ...next[idx], contextWindow: digits ? Number(digits) : undefined };
                           setCustomModels(next);
                         }}
-                        placeholder={isZh ? '上下文(K)' : 'Ctx(K)'}
-                        className="text-sm h-8 w-24"
-                        type="number"
-                        min={1}
+                        placeholder={isZh ? '上下文 (如 200,000)' : 'Context (e.g. 200,000)'}
+                        className="text-sm h-8 w-36"
+                        inputMode="numeric"
                       />
                       <Button
                         type="button"
