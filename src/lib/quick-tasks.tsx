@@ -1,9 +1,10 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getAgentBranding } from '@/lib/agent-branding';
-import { getCachedAgent, getCachedAgentByBackendId } from '@/lib/remote-agents';
+import { getCachedAgent } from '@/lib/remote-agents';
+import type { LocalizedName } from '@/types';
 
 const DISPLAY_COUNT = 3;
 
@@ -14,38 +15,10 @@ export interface QuickTask {
   title: string;
   description: string;
   prompt: string;
+  iconUrl?: string;
   icon: React.ComponentType<{ c: string }>;
   iconBg: string;
   iconColor: string;
-}
-
-// ── Numeric agentId → local string ID mapping ──
-const AGENT_ID_MAP: Record<number, string | null> = {
-  1: 'general',
-  2: 'bid',
-  3: 'legal',
-  4: 'policy',
-  5: 'hr',
-  6: 'finance',
-  7: 'business',
-};
-
-// Reverse: local string ID → numeric backend agentId
-const REVERSE_AGENT_ID_MAP: Record<string, number> = Object.fromEntries(
-  Object.entries(AGENT_ID_MAP)
-    .filter(([, v]) => v !== null)
-    .map(([k, v]) => [v!, Number(k)]),
-);
-
-export function getBackendIdForAgent(agentName: string): number | undefined {
-  return REVERSE_AGENT_ID_MAP[agentName];
-}
-
-function mapAgentId(raw: unknown): string | null {
-  if (raw == null || raw === 0) return null;
-  const num = typeof raw === 'string' ? parseInt(raw, 10) : raw;
-  if (typeof num !== 'number' || Number.isNaN(num)) return null;
-  return AGENT_ID_MAP[num] ?? null;
 }
 
 function pickRandom<T>(arr: T[], count: number): T[] {
@@ -57,24 +30,16 @@ function pickRandom<T>(arr: T[], count: number): T[] {
   return shuffled.slice(0, count);
 }
 
+function resolveLocalizedName(name: LocalizedName | undefined, locale: string, fallback: string): string {
+  if (!name) return fallback;
+  const record = name as unknown as Record<string, string>;
+  return record[locale] ?? record.zh ?? record.en ?? fallback;
+}
+
 export function useQuickTasks() {
   const { t, locale } = useTranslation();
   const [tasks, setTasks] = useState<QuickTask[]>([]);
   const [loading, setLoading] = useState(true);
-
-  const resolveAgentName = useCallback(
-    (agentId: string | null): string => {
-      if (!agentId) return t('chat.yiAssistant');
-      const agent = getCachedAgent(agentId)
-        ?? getCachedAgentByBackendId(REVERSE_AGENT_ID_MAP[agentId] ?? -1);
-      if (agent?.config.title) {
-        const titles = agent.config.title as unknown as Record<string, string>;
-        return titles[locale] ?? titles.zh ?? titles.en ?? agentId;
-      }
-      return t('chat.yiAssistant');
-    },
-    [t, locale],
-  );
 
   useEffect(() => {
     let cancelled = false;
@@ -105,15 +70,17 @@ export function useQuickTasks() {
         const mapped: QuickTask[] = scenes
           .filter((s) => s.enabled !== false)
           .map((scene) => {
-            const mappedId = mapAgentId(scene.agentId);
-            const branding = getAgentBranding(mappedId ?? '');
+            const agentId = (scene.agent as string) || null;
+            const agent = agentId ? getCachedAgent(agentId) : null;
+            const branding = getAgentBranding(agentId ?? '');
             return {
-              id: String(scene.name ?? scene.id ?? ''),
-              agentId: mappedId,
-              agentName: resolveAgentName(mappedId),
+              id: String(scene.id ?? ''),
+              agentId,
+              agentName: resolveLocalizedName(agent?.config.title, locale, agentId ?? t('chat.yiAssistant')),
               title: String(scene.title ?? ''),
               description: String(scene.prompt ?? ''),
               prompt: String(scene.prompt ?? ''),
+              iconUrl: agent?.config.icon || undefined,
               icon: branding.icon,
               iconBg: branding.bg,
               iconColor: branding.color,
@@ -132,7 +99,7 @@ export function useQuickTasks() {
 
     fetchScenes();
     return () => { cancelled = true; };
-  }, [resolveAgentName]);
+  }, [t, locale]);
 
   const getByAgent = (agentId: string | null) => {
     if (!agentId) return tasks.filter(task => task.agentId === null);

@@ -66,7 +66,7 @@ function AgentCard({
   activationState,
 }: {
   agent: RemoteAgent;
-  resolveName: (name: { zh: string; en: string }) => string;
+  resolveName: (name: { zh: string; en?: string }) => string;
   onNewChat: (id: string) => void;
   onConfigureSkills: (agent: RemoteAgent) => void;
   onRetry: (agent: RemoteAgent) => void;

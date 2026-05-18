@@ -47,7 +47,7 @@ export interface UserInfo {
 /** Localized string from backend */
 export interface LocalizedName {
   zh: string;
-  en: string;
+  en?: string;
 }
 
 /** Backend agent configuration */
@@ -66,8 +66,6 @@ export interface AgentConfig {
 export interface RemoteAgent {
   /** String identifier used in URLs and session storage (maps to backend `name`) */
   id: string;
-  /** Backend numeric ID */
-  backendId: number;
   name: string;
   contentHash: string;
   config: AgentConfig;
@@ -76,6 +74,8 @@ export interface RemoteAgent {
   skills: string[];
   enabled: boolean;
   isDefault: boolean;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 /** Lightweight manifest entry from GET /api/v1/agents/manifest */
