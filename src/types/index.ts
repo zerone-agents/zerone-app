@@ -351,6 +351,11 @@ export interface CreateProviderRequest {
   is_builtin?: number;
 }
 
+export interface CustomModelEntry {
+  modelId: string;
+  contextWindow?: number;
+}
+
 export interface UpdateProviderRequest {
   name?: string;
   protocol?: Protocol;
@@ -362,7 +367,7 @@ export interface UpdateProviderRequest {
   options_json?: string;
   notes?: string;
   preset_key?: string;
-  custom_models?: string[];
+  custom_models?: CustomModelEntry[];
 }
 
 /** Provider options stored in options_json (per-provider) or settings (global) */

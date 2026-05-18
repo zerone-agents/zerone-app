@@ -23,7 +23,7 @@ import { SpinnerGap } from "@/components/ui/icon";
 import { ProviderIcon } from "./provider-icons";
 import type { VendorPreset, AuthStyle } from "@/lib/provider-catalog";
 import { VENDOR_PRESETS } from "@/lib/provider-catalog";
-import type { ApiProvider } from "@/types";
+import type { ApiProvider, CustomModelEntry } from "@/types";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 
@@ -49,7 +49,7 @@ interface PresetConnectDialogProps {
   onOpenChange: (open: boolean) => void;
   onSave: (data: Record<string, unknown>) => Promise<void>;
   editProvider?: ApiProvider | null;
-  initialCustomModels?: string[];
+  initialCustomModels?: CustomModelEntry[];
 }
 
 export function PresetConnectDialog({
@@ -67,7 +67,7 @@ export function PresetConnectDialog({
   const [modelName, setModelName] = useState("");
   const [authStyle, setAuthStyle] = useState<AuthStyle>("api_key");
   const [initialAuthStyle, setInitialAuthStyle] = useState<AuthStyle>("api_key");
-  const [customModels, setCustomModels] = useState<string[]>([]);
+  const [customModels, setCustomModels] = useState<CustomModelEntry[]>([]);
   const showModelCatalog = (preset?.defaultModels.length ?? 0) > 0 || preset?.key === 'anthropic-thirdparty' || preset?.key === 'openai-thirdparty';
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -127,7 +127,7 @@ export function PresetConnectDialog({
 
     const needsCustomModel = preset.defaultModels.length === 0 && showModelCatalog;
     const testModel = needsCustomModel
-      ? customModels.find(m => m.trim())
+      ? customModels.find(m => m.modelId.trim())?.modelId
       : preset.defaultModels[0]?.modelId;
 
     if (needsCustomModel && !testModel) {
@@ -190,7 +190,7 @@ export function PresetConnectDialog({
       const finalRoleModelsJson = showModelCatalog && customModels.length > 0
         ? (() => {
             const existing = (() => { try { return JSON.parse(roleModelsJson); } catch { return {}; } })();
-            return JSON.stringify({ ...existing, _custom_models: customModels });
+            return JSON.stringify({ ...existing, _custom_models: customModels.map(m => m.modelId) });
           })()
         : roleModelsJson;
 
@@ -356,14 +356,27 @@ export function PresetConnectDialog({
                   {customModels.map((model, idx) => (
                     <div key={idx} className="flex items-center gap-2">
                       <Input
-                        value={model}
+                        value={model.modelId}
                         onChange={(e) => {
                           const next = [...customModels];
-                          next[idx] = e.target.value;
+                          next[idx] = { ...next[idx], modelId: e.target.value };
                           setCustomModels(next);
                         }}
                         placeholder={t('provider.customModelPlaceholder' as TranslationKey)}
-                        className="text-sm font-mono h-8"
+                        className="text-sm font-mono h-8 flex-1"
+                      />
+                      <Input
+                        value={model.contextWindow ?? ''}
+                        onChange={(e) => {
+                          const next = [...customModels];
+                          const val = e.target.value.trim();
+                          next[idx] = { ...next[idx], contextWindow: val ? Number(val) : undefined };
+                          setCustomModels(next);
+                        }}
+                        placeholder={isZh ? '上下文(K)' : 'Ctx(K)'}
+                        className="text-sm h-8 w-24"
+                        type="number"
+                        min={1}
                       />
                       <Button
                         type="button"
@@ -382,7 +395,7 @@ export function PresetConnectDialog({
                     variant="ghost"
                     size="xs"
                     className="text-xs text-muted-foreground"
-                    onClick={() => setCustomModels([...customModels, ''])}
+                    onClick={() => setCustomModels([...customModels, { modelId: '', contextWindow: 200000 }])}
                   >
                     + {t('provider.addCustomModel' as TranslationKey)}
                   </Button>

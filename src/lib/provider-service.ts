@@ -38,6 +38,7 @@ import {
   VENDOR_PRESETS,
   getPreset,
   getDefaultModelsForProvider,
+  type CatalogModel,
 } from './provider-catalog';
 
 // ── Builtin Provider Merge ─────────────────────────────────────────
@@ -85,13 +86,15 @@ export function getProvider(id: string): ApiProvider | undefined {
 
 // ── Create ──────────────────────────────────────────────────────────
 
+import type { CustomModelEntry } from '@/types';
+
 export interface CreateFromPresetInput {
   name?: string;
   api_key?: string;
   base_url?: string;
   role_models_json?: string;
   options_json?: string;
-  custom_models?: string[];
+  custom_models?: CustomModelEntry[];
 }
 
 export function createFromPreset(presetKey: string, input: CreateFromPresetInput = {}): ApiProvider {
@@ -134,12 +137,15 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
   if (input.custom_models && input.custom_models.length > 0) {
     const startOrder = preset.defaultModels.length;
     for (let i = 0; i < input.custom_models.length; i++) {
-      const modelId = input.custom_models[i].trim();
+      const entry = input.custom_models[i];
+      const modelId = entry.modelId.trim();
       if (!modelId) continue;
+      const caps = entry.contextWindow ? JSON.stringify({ contextWindow: entry.contextWindow }) : '{}';
       upsertProviderModel({
         provider_id: provider.id,
         model_id: modelId,
         display_name: modelId,
+        capabilities_json: caps,
         sort_order: startOrder + i,
       });
     }
@@ -163,21 +169,24 @@ export function updateProvider(id: string, data: UpdateProviderRequest): ApiProv
 
     // Remove custom models that are no longer in the list
     const existing = getModelsForProvider(id);
+    const customIds = new Set(data.custom_models.map(e => e.modelId.trim()));
     for (const m of existing) {
-      if (!presetModelIds.has(m.model_id) && !data.custom_models.includes(m.model_id)) {
+      if (!presetModelIds.has(m.model_id) && !customIds.has(m.model_id)) {
         deleteProviderModel(id, m.model_id);
       }
     }
 
     // Upsert new custom models
     const startOrder = preset?.defaultModels.length ?? 0;
-    data.custom_models.forEach((modelId, i) => {
-      const trimmed = modelId.trim();
+    data.custom_models.forEach((entry, i) => {
+      const trimmed = entry.modelId.trim();
       if (!trimmed) return;
+      const caps = entry.contextWindow ? JSON.stringify({ contextWindow: entry.contextWindow }) : '{}';
       upsertProviderModel({
         provider_id: id,
         model_id: trimmed,
         display_name: trimmed,
+        capabilities_json: caps,
         sort_order: startOrder + i,
       });
     });
@@ -329,13 +338,15 @@ export function getAllModelGroups(): ProviderModelGroup[] {
 // ── Internal Helpers ───────────────────────────────────────────────
 
 
-function seedDefaultModels(providerId: string, models: Array<{ modelId: string; displayName: string }>): void {
+function seedDefaultModels(providerId: string, models: CatalogModel[]): void {
   for (let i = 0; i < models.length; i++) {
     const m = models[i];
+    const caps = m.contextWindow ? JSON.stringify({ contextWindow: m.contextWindow }) : '{}';
     upsertProviderModel({
       provider_id: providerId,
       model_id: m.modelId,
       display_name: m.displayName,
+      capabilities_json: caps,
       sort_order: i,
     });
   }

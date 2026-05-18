@@ -25,15 +25,16 @@ export function useContextUsage(
   messages: Message[],
   modelName: string,
   snapshot?: SessionStreamSnapshot | null,
+  contextWindow?: number,
 ): ContextUsageData {
   return useMemo(() => {
-    const contextWindow = DEFAULT_CONTEXT_WINDOW;
+    const effectiveContextWindow = contextWindow ?? DEFAULT_CONTEXT_WINDOW;
     const usage: TokenUsage | null = snapshot?.lastUsage ?? extractUsage(messages);
 
     if (!usage) {
       return {
         modelName,
-        contextWindow,
+        contextWindow: effectiveContextWindow,
         used: 0,
         ratio: 0,
         outputTokens: 0,
@@ -42,15 +43,15 @@ export function useContextUsage(
     }
 
     const used = usage.inputTokens + usage.outputTokens;
-    const ratio = contextWindow ? Math.min(used / contextWindow, 1) : 0;
+    const ratio = effectiveContextWindow ? Math.min(used / effectiveContextWindow, 1) : 0;
 
     return {
       modelName,
-      contextWindow,
+      contextWindow: effectiveContextWindow,
       used,
       ratio,
       outputTokens: usage.outputTokens,
       hasData: true,
     };
-  }, [messages, modelName, snapshot?.lastUsage]);
+  }, [messages, modelName, snapshot?.lastUsage, contextWindow]);
 }

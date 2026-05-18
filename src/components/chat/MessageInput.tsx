@@ -527,6 +527,7 @@ export function MessageInput({
                   messages={messages}
                   modelName={modelName}
                   snapshot={streamSnapshot}
+                  contextWindow={currentModelOption?.contextWindow}
                 />
               )}
               <FileAwareSubmitButton

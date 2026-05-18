@@ -13,6 +13,7 @@ interface ContextUsageIndicatorProps {
   messages: Message[];
   modelName: string;
   snapshot?: SessionStreamSnapshot | null;
+  contextWindow?: number;
 }
 
 function formatTokens(n: number): string {
@@ -20,9 +21,9 @@ function formatTokens(n: number): string {
   return String(n);
 }
 
-export function ContextUsageIndicator({ messages, modelName, snapshot }: ContextUsageIndicatorProps) {
+export function ContextUsageIndicator({ messages, modelName, snapshot, contextWindow }: ContextUsageIndicatorProps) {
   const { t } = useTranslation();
-  const usage = useContextUsage(messages, modelName, snapshot);
+  const usage = useContextUsage(messages, modelName, snapshot, contextWindow);
 
   const size = 16;
   const strokeWidth = 2.5;
