@@ -32,6 +32,8 @@ export interface CatalogModel {
   modelId: string;
   /** Display name for UI */
   displayName: string;
+  /** Context window size in tokens (defaults to 200000 if omitted) */
+  contextWindow?: number;
 }
 
 // ── Vendor preset definition ────────────────────────────────────

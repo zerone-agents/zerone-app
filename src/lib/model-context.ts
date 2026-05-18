@@ -7,10 +7,8 @@ export const MODEL_CONTEXT_WINDOWS: Record<string, number> = {
   'claude-haiku-4-5-20251001': 200000,
 };
 
-const DEFAULT_CONTEXT_WINDOW = 200_000;
-
 export function getContextWindow(model: string): number | null {
   return MODEL_CONTEXT_WINDOWS[model]
     ?? MODEL_CONTEXT_WINDOWS[Object.keys(MODEL_CONTEXT_WINDOWS).find(k => model.includes(k)) ?? '']
-    ?? DEFAULT_CONTEXT_WINDOW;
+    ?? 200000;
 }

@@ -299,7 +299,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
         models.push({
           value: cm.modelId,
           label: cm.displayName || cm.modelId,
-          contextWindow: getContextWindow(cm.modelId) ?? undefined,
+          contextWindow: cm.contextWindow ?? getContextWindow(cm.modelId) ?? undefined,
         });
       }
     }
