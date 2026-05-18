@@ -13,13 +13,14 @@ import {
   PromptInputButton,
 } from '@/components/ai-elements/prompt-input';
 import type { ChatStatus } from 'ai';
-import type { FileAttachment } from '@/types';
+import type { FileAttachment, Message, SessionStreamSnapshot } from '@/types';
 
 import { SkillsPopover } from './SkillsPopover';
 import { CliToolsPopover } from './CliToolsPopover';
 import { ModelSelectorDropdown } from './ModelSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
 import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
+import { ContextUsageIndicator } from './ContextUsageIndicator';
 import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, FileAttachmentsCapsules, CliBadge, SkillBadge, DirectoryCapsules } from './MessageInputParts';
 import {
   Tooltip,
@@ -74,6 +75,8 @@ interface MessageInputProps {
   extraDirectories?: string[];
   /** Callback when extra directories change */
   onExtraDirectoriesChange?: (dirs: string[]) => void;
+  messages?: Message[];
+  streamSnapshot?: SessionStreamSnapshot | null;
 }
 
 export function MessageInput({
@@ -103,6 +106,8 @@ export function MessageInput({
   agentId,
   extraDirectories,
   onExtraDirectoriesChange,
+  messages,
+  streamSnapshot,
 }: MessageInputProps) {
   const { t, locale } = useTranslation();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -516,6 +521,13 @@ export function MessageInput({
                 />
               )}
 
+              {modelName && messages && (
+                <ContextUsageIndicator
+                  messages={messages}
+                  modelName={modelName}
+                  snapshot={streamSnapshot}
+                />
+              )}
               <FileAwareSubmitButton
                 status={chatStatus}
                 onStop={onStop}

@@ -401,6 +401,8 @@ const handlePermissionResponse = useCallback(
             agentId={agentId}
             extraDirectories={extraDirectories}
             onExtraDirectoriesChange={persistAndNotifyExtraDirs}
+            messages={messages}
+            streamSnapshot={streamSnapshot}
           />
 
           <p className="text-center text-xs text-muted-foreground py-1 shrink-0">
