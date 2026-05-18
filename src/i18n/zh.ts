@@ -618,13 +618,10 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Context Usage ─────────────────────────────────────────
   'context.model': '模型',
-  'context.used': '已用',
-  'context.total': '总计',
-  'context.percentage': '占用',
-  'context.cacheRead': '缓存读取',
-  'context.cacheCreation': '缓存创建',
-  'context.outputTokens': '输出 Token',
-  'context.estimate': '基于最近一轮响应估算',
+  'context.contextWindow': '上下文窗口',
+  'context.usageRatio': '已使用 {used}%（剩余 {left}%）',
+  'context.tokenCount': '已使用 {used} / {total} tokens',
+  'context.autoCompact': 'Yi-One 会自动压缩上下文',
   'context.noData': '暂无上下文统计',
   'context.unknown': '未知上下文窗口',
 

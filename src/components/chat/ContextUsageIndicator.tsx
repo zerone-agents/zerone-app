@@ -1,6 +1,6 @@
 'use client';
 
-import type { Message } from '@/types';
+import type { Message, SessionStreamSnapshot } from '@/types';
 import { useContextUsage } from '@/hooks/useContextUsage';
 import { useTranslation } from '@/hooks/useTranslation';
 import { Button } from '@/components/ui/button';
@@ -13,6 +13,7 @@ import {
 interface ContextUsageIndicatorProps {
   messages: Message[];
   modelName: string;
+  snapshot?: SessionStreamSnapshot | null;
 }
 
 function formatTokens(n: number): string {
@@ -20,9 +21,9 @@ function formatTokens(n: number): string {
   return String(n);
 }
 
-export function ContextUsageIndicator({ messages, modelName }: ContextUsageIndicatorProps) {
+export function ContextUsageIndicator({ messages, modelName, snapshot }: ContextUsageIndicatorProps) {
   const { t } = useTranslation();
-  const usage = useContextUsage(messages, modelName);
+  const usage = useContextUsage(messages, modelName, snapshot);
 
   const size = 16;
   const strokeWidth = 2.5;
@@ -30,7 +31,6 @@ export function ContextUsageIndicator({ messages, modelName }: ContextUsageIndic
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - usage.ratio * circumference;
 
-  // Color based on usage ratio — used portion is dark gray by default
   let strokeColor = 'text-muted-foreground';
   if (usage.hasData) {
     if (usage.ratio > 0.8) strokeColor = 'text-status-error-foreground';
@@ -43,7 +43,6 @@ export function ContextUsageIndicator({ messages, modelName }: ContextUsageIndic
       <HoverCardTrigger asChild>
         <Button variant="ghost" size="icon-xs" className="p-1">
           <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="block">
-            {/* Background circle */}
             <circle
               cx={size / 2}
               cy={size / 2}
@@ -52,7 +51,6 @@ export function ContextUsageIndicator({ messages, modelName }: ContextUsageIndic
               strokeWidth={strokeWidth}
               className="stroke-muted"
             />
-            {/* Usage arc */}
             {usage.hasData && usage.ratio > 0 && (
               <circle
                 cx={size / 2}
@@ -76,42 +74,15 @@ export function ContextUsageIndicator({ messages, modelName }: ContextUsageIndic
           <p className="text-muted-foreground">{t('context.noData')}</p>
         ) : (
           <div className="space-y-1.5">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">{t('context.model')}</span>
-              <span className="font-medium">{usage.modelName}</span>
+            <p className="font-medium">{t('context.contextWindow')}</p>
+            <div>
+              {t('context.usageRatio', { used: Math.round(usage.ratio * 100), left: Math.round((1 - usage.ratio) * 100) })}
             </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">{t('context.used')}</span>
-              <span className="font-medium">{formatTokens(usage.used)}</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">{t('context.total')}</span>
-              <span className="font-medium">
-                {usage.contextWindow ? formatTokens(usage.contextWindow) : t('context.unknown')}
-              </span>
-            </div>
-            {usage.contextWindow && (
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t('context.percentage')}</span>
-                <span className="font-medium">{(usage.ratio * 100).toFixed(1)}%</span>
-              </div>
-            )}
-            <div className="border-t border-border pt-1.5 mt-1.5 space-y-1">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t('context.cacheRead')}</span>
-                <span>{formatTokens(usage.cacheReadTokens)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t('context.cacheCreation')}</span>
-                <span>{formatTokens(usage.cacheCreationTokens)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">{t('context.outputTokens')}</span>
-                <span>{formatTokens(usage.outputTokens)}</span>
-              </div>
+            <div>
+              {t('context.tokenCount', { used: formatTokens(usage.used), total: usage.contextWindow ? formatTokens(usage.contextWindow) : t('context.unknown') })}
             </div>
             <p className="text-[10px] text-muted-foreground pt-1 border-t border-border">
-              {t('context.estimate')}
+              {t('context.autoCompact')}
             </p>
           </div>
         )}

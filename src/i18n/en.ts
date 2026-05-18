@@ -622,13 +622,10 @@ const en = {
 
   // ── Context Usage ─────────────────────────────────────────
   'context.model': 'Model',
-  'context.used': 'Used',
-  'context.total': 'Total',
-  'context.percentage': 'Usage',
-  'context.cacheRead': 'Cache Read',
-  'context.cacheCreation': 'Cache Creation',
-  'context.outputTokens': 'Output Tokens',
-  'context.estimate': 'Estimated from the most recent response',
+  'context.contextWindow': 'Context window',
+  'context.usageRatio': '{used}% used ({left}% left)',
+  'context.tokenCount': '{used} / {total} tokens used',
+  'context.autoCompact': 'Yi-One automatically compacts its context',
   'context.noData': 'No context usage data yet',
   'context.unknown': 'Unknown',
 
