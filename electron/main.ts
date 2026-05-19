@@ -417,11 +417,15 @@ function getPort(): Promise<number> {
   });
 }
 
-async function waitForServer(port: number, timeout = 30000): Promise<void> {
+async function waitForServer(port: number, timeout = 45000): Promise<void> {
   const start = Date.now();
+
+  if (process.platform === 'win32') {
+    await new Promise(r => setTimeout(r, 2000));
+  }
+
   let lastError = '';
   while (Date.now() - start < timeout) {
-    // If the server process already exited, fail fast
     if (serverExited) {
       throw new Error(
         `Server process exited with code ${serverExitCode}.\n\n${serverErrors.join('\n')}`
@@ -431,14 +435,12 @@ async function waitForServer(port: number, timeout = 30000): Promise<void> {
       await new Promise<void>((resolve, reject) => {
         // eslint-disable-next-line @typescript-eslint/no-require-imports
         const http = require('http');
-        // Use options object with family:4 to force IPv4 — avoids Windows
-        // IPv6 resolution issues where 127.0.0.1 may fail to connect.
         const req = http.get({
           hostname: '127.0.0.1',
           port,
           path: '/api/health',
           family: 4,
-          timeout: 2000,
+          timeout: process.platform === 'win32' ? 8000 : 3000,
         }, (res: { statusCode?: number }) => {
           if (res.statusCode === 200) resolve();
           else reject(new Error(`Status ${res.statusCode}`));
@@ -452,7 +454,7 @@ async function waitForServer(port: number, timeout = 30000): Promise<void> {
       return;
     } catch (err) {
       lastError = err instanceof Error ? err.message : String(err);
-      await new Promise(r => setTimeout(r, 300));
+      await new Promise(r => setTimeout(r, 500));
     }
   }
   throw new Error(
@@ -616,9 +618,6 @@ function createWindow(url?: string) {
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     console.log('[main] render-process-gone:', JSON.stringify(details));
   });
-  mainWindow.webContents.on('crashed', () => {
-    console.log('[main] webContents crashed');
-  });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     shell.openExternal(url);
@@ -696,13 +695,13 @@ function createWindow(url?: string) {
     }
     if (closeBehavior === 'minimize-to-tray') {
       e.preventDefault();
-      mainWindow.hide();
+      mainWindow?.hide();
       return;
     }
 
     // 超过三秒还不关，就强制摧毁窗口
     setTimeout(() => {
-      if (!mainWindow.isDestroyed()) {
+      if (mainWindow && !mainWindow.isDestroyed()) {
         process.stderr.write('[main] close timeout — forcing destroy (renderer may have blocked via beforeunload)\n');
         mainWindow.destroy();
       }
@@ -768,7 +767,7 @@ app.on('open-url', (event, url) => {
 app.whenReady().then(async () => {
   // Load user's full shell environment (API keys, PATH, etc.)
   if (isAutoStartMode) {
-    loadUserShellEnv().then(env => { userShellEnv = env; });
+    loadUserShellEnv();
   } else {
     userShellEnv = loadUserShellEnv();
   }

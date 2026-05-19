@@ -1,6 +1,6 @@
 import { useRef, useCallback } from 'react';
 import type { SSEEvent, PermissionRequestEvent, TokenUsage } from '@/types';
-import { getSdkResultErrorMessage } from '@/lib/error-classifier';
+import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 
 interface ToolUseInfo {
   id: string;
@@ -167,8 +167,9 @@ function handleSSEEvent(
     case 'result': {
       try {
         const resultData = JSON.parse(event.data);
-        if (resultData.is_error && resultData.subtype) {
-          const errorText = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+        if (isSdkResultError(resultData) && resultData.subtype) {
+          const sdkError = resultData.errors?.join('\n') || '';
+          const errorText = sdkError || getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
           const next = accumulated + '\n\n**Error:** ' + errorText;
           callbacks.onError(next);
           callbacks.onStatus(undefined);

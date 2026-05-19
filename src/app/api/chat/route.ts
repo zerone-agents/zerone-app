@@ -3,7 +3,7 @@ import { streamChat } from '@/lib/agent-client';
 import { addMessage, getMessages, getSession, updateSessionTitle, updateSdkSessionId, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, acquireSessionLock, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus, syncSdkTasks } from '@/lib/db';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { notifySessionStart, notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
-import { getSdkResultErrorMessage } from '@/lib/error-classifier';
+import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 import type { SendMessageRequest, SSEEvent, MessageContentBlock, FileAttachment, AgentStreamOptions, TokenUsage } from '@/types';
 import { normalizeAttachmentFilename } from '@/lib/file-utils';
 import { isPathInWorkspace } from '@/lib/permission-policy';
@@ -513,9 +513,9 @@ async function collectStreamResponse(
             } else if (event.type === 'result') {
               try {
                 const resultData = JSON.parse(event.data);
-                if (resultData.is_error && resultData.subtype) {
+                if (isSdkResultError(resultData) && resultData.subtype) {
                   hasError = true;
-                  errorMessage = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+                  errorMessage = resultData.errors?.join('\n') || getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
                   if (currentText.trim()) {
                     contentBlocks.push({ type: 'text', text: currentText });
                     currentText = '';

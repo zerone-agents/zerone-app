@@ -28,7 +28,7 @@ import {
   getSetting,
 } from '../db';
 import { resolveProvider as resolveProviderUnified } from '../provider-resolver';
-import { getSdkResultErrorMessage } from '../error-classifier';
+import { getSdkResultErrorMessage, isSdkResultError } from '../error-classifier';
 import crypto from 'crypto';
 
 /** Read MCP server configs from ~/.yione/settings.json and project .mcp.json */
@@ -456,9 +456,9 @@ async function consumeStream(
           case 'result': {
             try {
               const resultData = JSON.parse(event.data);
-              if (resultData.is_error && resultData.subtype) {
+              if (isSdkResultError(resultData) && resultData.subtype) {
                 hasError = true;
-                errorMessage = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+                errorMessage = resultData.errors?.join('\n') || getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
               }
               if (resultData.session_id) {
                 capturedSdkSessionId = resultData.session_id;
