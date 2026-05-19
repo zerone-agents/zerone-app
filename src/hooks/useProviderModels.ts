@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
-import type { ProviderModelGroup } from '@/types';
+import type { ProviderModelGroup, ProviderModelEntry } from '@/types';
 import { useProviderVersion } from './useProviderContext';
 
 // Default Claude model options — used as fallback when API is unavailable
@@ -12,8 +12,8 @@ export const DEFAULT_MODEL_OPTIONS = [
 export interface UseProviderModelsReturn {
   providerGroups: ProviderModelGroup[];
   currentProviderIdValue: string;
-  modelOptions: (typeof DEFAULT_MODEL_OPTIONS)[number][];
-  currentModelOption: (typeof DEFAULT_MODEL_OPTIONS)[number] | undefined;
+  modelOptions: ProviderModelEntry[];
+  currentModelOption: ProviderModelEntry | undefined;
   /** Global default model (model value) */
   globalDefaultModel: string | undefined;
   /** Global default model's provider ID */

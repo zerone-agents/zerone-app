@@ -14,7 +14,6 @@ import type {
 } from '@zerone-agent/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
-import { DEFAULT_SYSTEM_PROMPT, getAgentConfig, buildSubagentRegistry, AGENT_DESCRIPTIONS, SUBAGENT_IDS } from '@/constants/systemPrompt';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
@@ -29,14 +28,9 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 
-// Initialize SDK cron tools with SQLite storage backend and agent descriptions.
-const cronAgentMap: Record<string, { description: string }> = {};
-for (const id of SUBAGENT_IDS) {
-  cronAgentMap[id] = {
-    description: `[Select this agent only if the user explicitly specifies it; otherwise, set the default agent (agentId:general).] ${AGENT_DESCRIPTIONS[id]}`,
-  };
-}
-initCronTools(new SqliteCronStorage(), cronAgentMap);
+// Initialize SDK cron tools with SQLite storage backend.
+// Agent descriptions come from the cloud API cache; fall back to ID-only if not yet cached.
+initCronTools(new SqliteCronStorage(), {});
 
 /**
  * No-op: open-agent-sdk is in-process and does not use a CLI binary.
@@ -276,40 +270,29 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           path.join(os.homedir(), '.yione', 'skills'),
         ];
 
-        // Use remote agent config from backend API if provided, otherwise fallback to local config
+        // Use remote agent config from cloud API
         const remoteCfg = options.remoteAgentConfig;
-        const agentCfg = agentId
-          ? getAgentConfig(agentId, { cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] })
-          : null;
-        const effectiveCfg = remoteCfg ?? agentCfg;
-        if (effectiveCfg) {
-          agentOptions.systemPrompt = effectiveCfg.systemPrompt;
-          agentOptions.maxTurns = effectiveCfg.maxTurns;
+        if (remoteCfg) {
+          agentOptions.systemPrompt = remoteCfg.systemPrompt;
+          agentOptions.maxTurns = remoteCfg.maxTurns;
           if (!skipPermissions && !permissionMode) {
-            agentOptions.permissionMode = (effectiveCfg.permissionMode || 'auto') as AgentOptions['permissionMode'];
+            agentOptions.permissionMode = (remoteCfg.permissionMode || 'auto') as AgentOptions['permissionMode'];
           }
-          if (effectiveCfg.allowedTools.length > 0) {
-            agentOptions.allowedTools = effectiveCfg.allowedTools;
+          if (remoteCfg.allowedTools.length > 0) {
+            agentOptions.allowedTools = remoteCfg.allowedTools;
           }
-          // For both remote and local config, read enabled skills from DB
           const dbSkills = agentId ? getAgentSkills(agentId) : [];
           if (dbSkills.length > 0) {
             const enabledDbSkills = dbSkills.filter(s => s.enabled);
             if (enabledDbSkills.length > 0) {
               agentOptions.allowedSkills = enabledDbSkills.map(s => s.skillName);
             }
-          } else if (remoteCfg && remoteCfg.defaultSkills?.length > 0) {
-            // Fallback to defaultSkills for remote agents if no DB records exist
+          } else if (remoteCfg.defaultSkills?.length > 0) {
             agentOptions.allowedSkills = remoteCfg.defaultSkills;
           }
-        } else {
-          agentOptions.systemPrompt = DEFAULT_SYSTEM_PROMPT;
         }
         console.log('[agent-client] agentOptions.allowedTools:', agentOptions.allowedTools);
 
-        // Use preset append mode to keep Claude Code's default system prompt
-        // (which includes skills, working directory awareness, etc.)
-        // Note: systemPrompt is already set above (agent-specific or DEFAULT_SYSTEM_PROMPT)
         agentOptions.appendSystemPrompt = appendSystemPrompt
 
         // MCP servers: only pass explicitly provided config (e.g. from Yi-One UI).
@@ -340,13 +323,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
         if (agents) {
           agentOptions.agents = agents as AgentOptions['agents'];
-        }
-        const subagents = buildSubagentRegistry(
-          { cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] },
-          Object.fromEntries(SUBAGENT_IDS.map(id => [id, getAgentSkills(id).filter(s => s.enabled).map(s => s.skillName)])),
-        );
-        if (Object.keys(subagents).length > 0) {
-          agentOptions.agents = { ...subagents, ...(agentOptions.agents as Record<string, unknown> ?? {}) } as AgentOptions['agents'];
         }
         if (agent) {
           agentOptions.agent = agent;
@@ -825,6 +801,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 hasResult: !!resultMsg.result,
                 resultPreview: resultMsg.result?.slice(0, 100),
                 resultKeys: Object.keys(resultMsg),
+                usage: resultMsg.usage,
+                model_usage: resultMsg.model_usage,
               });
               controller.enqueue(formatSSE({
                 type: 'result',
@@ -834,6 +812,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                   num_turns: resultMsg.num_turns,
                   duration_ms: resultMsg.duration_ms,
                   session_id: resultMsg.session_id,
+                  usage: resultMsg.usage,
                 }),
               }));
               // Notify on conversation-level errors (e.g. rate limit, auth failure)

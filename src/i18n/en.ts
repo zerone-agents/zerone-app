@@ -201,6 +201,7 @@ const en = {
   'provider.customModels': 'Custom Models',
   'provider.addCustomModel': 'Add Custom Model',
   'provider.customModelPlaceholder': 'model-id',
+  'provider.contextWindow': 'Context',
 
   'provider.preset.yione-working-plan.description': 'Yi-One Working Plan — built-in (limited free)',
   'provider.preset.anthropic-thirdparty.description': 'Anthropic-compatible API — provide URL and Key',
@@ -628,13 +629,10 @@ const en = {
 
   // ── Context Usage ─────────────────────────────────────────
   'context.model': 'Model',
-  'context.used': 'Used',
-  'context.total': 'Total',
-  'context.percentage': 'Usage',
-  'context.cacheRead': 'Cache Read',
-  'context.cacheCreation': 'Cache Creation',
-  'context.outputTokens': 'Output Tokens',
-  'context.estimate': 'Estimated from the most recent response',
+  'context.contextWindow': 'Context window',
+  'context.usageRatio': '{used}% used ({left}% left)',
+  'context.tokenCount': '{used} / {total} tokens used',
+  'context.autoCompact': 'Yi-One automatically compacts its context',
   'context.noData': 'No context usage data yet',
   'context.unknown': 'Unknown',
 
@@ -935,6 +933,7 @@ const en = {
   'userQuestion.exit': 'Cancel',
   'userQuestion.submit': 'Submit',
   'userQuestion.placeholder': 'Type your answer...',
+  'chat.inputPlaceholder': 'Ask a question (/ for skills)',
 } as const;
 
 export type TranslationKey = keyof typeof en;

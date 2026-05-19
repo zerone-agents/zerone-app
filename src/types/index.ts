@@ -242,6 +242,13 @@ export interface TaskItem {
   updated_at: string;
 }
 
+export interface TokenUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheCreationTokens: number;
+}
+
 export interface Message {
   id: string;
   session_id: string;
@@ -251,6 +258,7 @@ export interface Message {
   sdk_checkpoint_uuid?: string | null;
   hidden?: number;
   _rowid?: number; // SQLite rowid, used for cursor pagination
+  token_usage?: TokenUsage | null;
 }
 
 // Structured message content blocks (stored as JSON in messages.content)
@@ -343,6 +351,11 @@ export interface CreateProviderRequest {
   is_builtin?: number;
 }
 
+export interface CustomModelEntry {
+  modelId: string;
+  contextWindow?: number;
+}
+
 export interface UpdateProviderRequest {
   name?: string;
   protocol?: Protocol;
@@ -354,7 +367,7 @@ export interface UpdateProviderRequest {
   options_json?: string;
   notes?: string;
   preset_key?: string;
-  custom_models?: string[];
+  custom_models?: CustomModelEntry[];
 }
 
 /** Provider options stored in options_json (per-provider) or settings (global) */
@@ -604,7 +617,6 @@ export interface SettingsMap {
 // Well-known setting keys
 export const SETTING_KEYS = {
   DEFAULT_MODEL: 'default_model',
-  DEFAULT_SYSTEM_PROMPT: 'default_system_prompt',
   THEME: 'theme',
   PERMISSION_MODE: 'permission_mode',
   MAX_THINKING_TOKENS: 'max_thinking_tokens',
@@ -862,6 +874,7 @@ export interface SessionStreamSnapshot {
   finalMessageContent: string | null;
   /** Pending AskUserQuestion questions awaiting user response */
   pendingQuestions: Array<{ questionId: string; question: string; options?: string[]; multiSelect?: boolean }>;
+  lastUsage?: TokenUsage | null;
 }
 
 export interface StreamEvent {

@@ -4,7 +4,7 @@ import { addMessage, getMessages, getSession, updateSessionTitle, updateSdkSessi
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { notifySessionStart, notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
 import { getSdkResultErrorMessage } from '@/lib/error-classifier';
-import type { SendMessageRequest, SSEEvent, MessageContentBlock, FileAttachment, AgentStreamOptions } from '@/types';
+import type { SendMessageRequest, SSEEvent, MessageContentBlock, FileAttachment, AgentStreamOptions, TokenUsage } from '@/types';
 import { normalizeAttachmentFilename } from '@/lib/file-utils';
 import { isPathInWorkspace } from '@/lib/permission-policy';
 import crypto from 'crypto';
@@ -365,6 +365,7 @@ async function collectStreamResponse(
   const seenToolResultIds = new Set<string>();
   // Track reasoning block timing for duration
   let reasoningStartTime: number | null = null;
+  let tokenUsage: TokenUsage | undefined;
 
   try {
     while (true) {
@@ -494,6 +495,14 @@ async function collectStreamResponse(
                 if (resultData.session_id) {
                   updateSdkSessionId(sessionId, resultData.session_id);
                 }
+                if (resultData.usage) {
+                  tokenUsage = {
+                    inputTokens: resultData.usage.input_tokens ?? 0,
+                    outputTokens: resultData.usage.output_tokens ?? 0,
+                    cacheReadTokens: resultData.usage.cache_read_input_tokens ?? 0,
+                    cacheCreationTokens: resultData.usage.cache_creation_input_tokens ?? 0,
+                  };
+                }
               } catch {
                 // skip malformed result data
               }
@@ -538,7 +547,7 @@ async function collectStreamResponse(
 
       if (content) {
         try {
-          addMessage(sessionId, 'assistant', content);
+          addMessage(sessionId, 'assistant', content, tokenUsage);
         } catch (dbError) {
           console.warn('[collectStreamResponse] Failed to save assistant message (session may have been deleted):', dbError instanceof Error ? dbError.message : dbError);
         }
@@ -564,7 +573,7 @@ async function collectStreamResponse(
           .trim();
       if (content) {
         try {
-          addMessage(sessionId, 'assistant', content);
+          addMessage(sessionId, 'assistant', content, tokenUsage);
         } catch {
           // Session deleted during streaming — nothing to save
         }

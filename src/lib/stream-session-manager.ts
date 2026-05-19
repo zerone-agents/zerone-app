@@ -127,6 +127,7 @@ function buildSnapshot(stream: ActiveStream): SessionStreamSnapshot {
     errorParams: stream.snapshot.errorParams ?? null,
     finalMessageContent: stream.snapshot.finalMessageContent,
     pendingQuestions: stream.snapshot.pendingQuestions,
+    lastUsage: stream.snapshot.lastUsage,
   };
 }
 
@@ -609,6 +610,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       onError: (acc) => {
         markActive();
         stream.accumulatedText = acc;
+        updateOrAppendTextBlock(stream, 'text', acc);
         emit(stream, 'snapshot-updated');
       },
       onInitMeta: (meta) => {
@@ -618,6 +620,11 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       onSkillsUpdated: (data) => {
         markActive();
         params.onSkillsUpdated?.(data);
+      },
+      onResult: (usage) => {
+        markActive();
+        stream.snapshot = { ...stream.snapshot, lastUsage: usage ?? null };
+        emit(stream, 'snapshot-updated');
       },
     });
 

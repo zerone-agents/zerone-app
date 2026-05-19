@@ -161,10 +161,18 @@ function buildResolution(
     const dbModels = getModelsForProvider(provider.id);
     if (dbModels.length > 0) {
       // Convert DB rows to CatalogModel and merge (DB models override catalog by modelId)
-      const dbCatalog: CatalogModel[] = dbModels.map(m => ({
-        modelId: m.model_id,
-        displayName: m.display_name || m.model_id,
-      }));
+      const dbCatalog: CatalogModel[] = dbModels.map(m => {
+        let ctx: number | undefined;
+        try {
+          const caps = JSON.parse(m.capabilities_json || '{}');
+          if (caps && typeof caps.contextWindow === 'number') ctx = caps.contextWindow;
+        } catch { /* ignore */ }
+        return {
+          modelId: m.model_id,
+          displayName: m.display_name || m.model_id,
+          contextWindow: ctx,
+        };
+      });
       // Merge: DB models first, then catalog models not already in DB
       const dbIds = new Set(dbCatalog.map(m => m.modelId));
       availableModels = [...dbCatalog, ...availableModels.filter(m => !dbIds.has(m.modelId))];

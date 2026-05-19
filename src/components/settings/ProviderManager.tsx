@@ -53,7 +53,7 @@ export function ProviderManager() {
   const [connectPreset, setConnectPreset] = useState<VendorPreset | null>(null);
   const [connectDialogOpen, setConnectDialogOpen] = useState(false);
   const [presetEditProvider, setPresetEditProvider] = useState<ApiProvider | null>(null);
-  const [editInitialCustomModels, setEditInitialCustomModels] = useState<string[]>([]);
+  const [editInitialCustomModels, setEditInitialCustomModels] = useState<import('@/types').CustomModelEntry[]>([]);
 
   const [deleteTarget, setDeleteTarget] = useState<ApiProvider | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -111,7 +111,9 @@ export function ProviderManager() {
       const presetModelIds = new Set(matchedPreset.defaultModels.map(m => m.modelId));
       const group = providerGroups.find(g => g.provider_id === provider.id);
       const customModels = group
-        ? group.models.filter(m => !presetModelIds.has(m.value)).map(m => m.value)
+        ? group.models
+            .filter(m => !presetModelIds.has(m.value))
+            .map(m => ({ modelId: m.value, contextWindow: m.contextWindow }))
         : [];
       setEditInitialCustomModels(customModels);
       setEditingProvider(null);

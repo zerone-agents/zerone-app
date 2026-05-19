@@ -315,14 +315,14 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       if (data?.messages) {
         setMessages(data.messages);
       }
-    } catch {}
+    } catch { }
     window.dispatchEvent(new CustomEvent('session-updated'));
     if (promptToRestore) {
       window.dispatchEvent(new CustomEvent('restore-input', { detail: promptToRestore }));
     }
   }, [sessionId, isStreaming, setStreamSnapshot]);
 
-const handlePermissionResponse = useCallback(
+  const handlePermissionResponse = useCallback(
     async (decision: 'allow' | 'allow_session' | 'deny', updatedInput?: Record<string, unknown>, denyMessage?: string) => {
       setPendingApprovalSessionId('');
       await respondToPermission(sessionId, decision, updatedInput, denyMessage);
@@ -401,9 +401,11 @@ const handlePermissionResponse = useCallback(
             agentId={agentId}
             extraDirectories={extraDirectories}
             onExtraDirectoriesChange={persistAndNotifyExtraDirs}
+            messages={messages}
+            streamSnapshot={streamSnapshot}
           />
 
-          <p className="text-center text-xs text-muted-foreground py-1 shrink-0">
+          <p className="text-center text-xs text-muted-foreground pt-0 pb-2 shrink-0">
             {t('messageInput.aiDisclaimer')}
           </p>
 

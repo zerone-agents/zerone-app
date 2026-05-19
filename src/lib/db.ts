@@ -3,7 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
-import type { ChatSession, Message, SettingsMap, TaskItem, TaskStatus, ApiProvider, CreateProviderRequest, UpdateProviderRequest, MediaJob, MediaJobStatus, MediaJobItem, MediaJobItemStatus, MediaContextEvent, BatchConfig, CronExecution } from '@/types';
+import type { ChatSession, Message, SettingsMap, TaskItem, TaskStatus, ApiProvider, CreateProviderRequest, UpdateProviderRequest, MediaJob, MediaJobStatus, MediaJobItem, MediaJobItemStatus, MediaContextEvent, BatchConfig, CronExecution, TokenUsage } from '@/types';
 
 /**
  * Slugify a string for use in IDs.
@@ -551,6 +551,9 @@ function migrateDb(db: Database.Database): void {
   }
   if (!msgColNames.includes('hidden')) {
     db.exec("ALTER TABLE messages ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0");
+  }
+  if (!msgColNames.includes('token_usage')) {
+    db.exec("ALTER TABLE messages ADD COLUMN token_usage TEXT");
   }
 
   // Migrate messages role CHECK constraint to include 'error'
@@ -1280,6 +1283,17 @@ export function getMessages(
 
   // Reverse to chronological order (ASC)
   rows.reverse();
+
+  for (const row of rows) {
+    if (row.token_usage && typeof row.token_usage === 'string') {
+      try {
+        (row as unknown as Record<string, unknown>).token_usage = JSON.parse(row.token_usage);
+      } catch {
+        row.token_usage = null;
+      }
+    }
+  }
+
   return { messages: rows, hasMore };
 }
 
@@ -1287,14 +1301,16 @@ export function addMessage(
   sessionId: string,
   role: 'user' | 'assistant' | 'error',
   content: string,
+  tokenUsage?: TokenUsage | null,
 ): Message {
   const db = getDb();
   const id = crypto.randomBytes(16).toString('hex');
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  const tokenUsageJson = tokenUsage ? JSON.stringify(tokenUsage) : null;
 
   db.prepare(
-    'INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)'
-  ).run(id, sessionId, role, content, now);
+    'INSERT INTO messages (id, session_id, role, content, created_at, token_usage) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(id, sessionId, role, content, now, tokenUsageJson);
 
   updateSessionTimestamp(sessionId);
 

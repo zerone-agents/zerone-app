@@ -1,5 +1,5 @@
 import { useRef, useCallback } from 'react';
-import type { SSEEvent, PermissionRequestEvent } from '@/types';
+import type { SSEEvent, PermissionRequestEvent, TokenUsage } from '@/types';
 import { getSdkResultErrorMessage } from '@/lib/error-classifier';
 
 interface ToolUseInfo {
@@ -42,6 +42,7 @@ export interface SSECallbacks {
     added?: string[];
     removed?: string[];
   }) => void;
+  onResult?: (usage?: TokenUsage) => void;
 }
 
 /**
@@ -155,8 +156,19 @@ function handleSSEEvent(
           const errorText = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
           const next = accumulated + '\n\n**Error:** ' + errorText;
           callbacks.onError(next);
+          callbacks.onStatus(undefined);
           return next;
         }
+        let usage: TokenUsage | undefined;
+        if (resultData.usage) {
+          usage = {
+            inputTokens: resultData.usage.input_tokens ?? 0,
+            outputTokens: resultData.usage.output_tokens ?? 0,
+            cacheReadTokens: resultData.usage.cache_read_input_tokens ?? 0,
+            cacheCreationTokens: resultData.usage.cache_creation_input_tokens ?? 0,
+          };
+        }
+        callbacks.onResult?.(usage);
       } catch {
         // skip
       }
@@ -352,6 +364,7 @@ export function useSSEStream() {
         onError: (a) => callbacksRef.current?.onError(a),
         onInitMeta: (m) => callbacksRef.current?.onInitMeta?.(m),
         onSkillsUpdated: (d) => callbacksRef.current?.onSkillsUpdated?.(d),
+        onResult: (u) => callbacksRef.current?.onResult?.(u),
       };
 
       return consumeSSEStream(reader, proxied);
