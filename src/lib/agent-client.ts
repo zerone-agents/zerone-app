@@ -14,7 +14,6 @@ import type {
 } from '@zerone-agent/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
-import { buildSubagentRegistry } from '@/constants/systemPrompt';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
@@ -326,13 +325,16 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         if (agents) {
           agentOptions.agents = agents as AgentOptions['agents'];
         }
-        const cachedSubagentIds = getCachedAgents()
-          .filter(a => a.enabled && a.subagents.length > 0)
-          .flatMap(a => a.subagents);
-        const uniqueSubagentIds = [...new Set(cachedSubagentIds)];
-        const subagents = buildSubagentRegistry(
-          Object.fromEntries(uniqueSubagentIds.map(id => [id, getAgentSkills(id).filter(s => s.enabled).map(s => s.skillName)])),
-        );
+        const cachedSubagentIds = [...new Set(
+          getCachedAgents()
+            .filter(a => a.enabled && a.subagents.length > 0)
+            .flatMap(a => a.subagents)
+        )];
+        const subagents: Record<string, { skills?: string[] }> = {};
+        for (const id of cachedSubagentIds) {
+          const skills = getAgentSkills(id).filter(s => s.enabled).map(s => s.skillName);
+          if (skills.length > 0) subagents[id] = { skills };
+        }
         if (Object.keys(subagents).length > 0) {
           agentOptions.agents = { ...subagents, ...(agentOptions.agents as Record<string, unknown> ?? {}) } as AgentOptions['agents'];
         }
