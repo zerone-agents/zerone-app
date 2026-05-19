@@ -927,6 +927,7 @@ const en = {
   'userQuestion.exit': 'Cancel',
   'userQuestion.submit': 'Submit',
   'userQuestion.placeholder': 'Type your answer...',
+  'chat.inputPlaceholder': 'Ask a question (/ for skills)',
 } as const;
 
 export type TranslationKey = keyof typeof en;

@@ -427,7 +427,7 @@ export function MessageInput({
             />
             <PromptInputTextarea
               ref={textareaRef}
-              placeholder={"输入问题（/ 使用技能）"}
+              placeholder={t('chat.inputPlaceholder')}
               value={inputValue}
               onChange={(e) => skillsPopover.handleInputChange(e.currentTarget.value)}
               onKeyDown={handleKeyDown}

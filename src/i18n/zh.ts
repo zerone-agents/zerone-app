@@ -923,6 +923,7 @@ const zh: Record<TranslationKey, string> = {
   'userQuestion.exit': '取消',
   'userQuestion.submit': '提交',
   'userQuestion.placeholder': '输入你的回答...',
+  'chat.inputPlaceholder': '输入问题（/ 使用技能）',
 };
 
 export default zh;

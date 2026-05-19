@@ -152,6 +152,8 @@ export function useStreamSubscription({
             .then(data => {
               if (!data?.messages) return;
               setMessages(data.messages);
+              clearSnapshot(sessionId);
+              setStreamSnapshot(null);
             })
             .catch(() => {});
         }, 200);

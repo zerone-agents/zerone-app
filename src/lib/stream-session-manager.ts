@@ -610,6 +610,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       onError: (acc) => {
         markActive();
         stream.accumulatedText = acc;
+        updateOrAppendTextBlock(stream, 'text', acc);
         emit(stream, 'snapshot-updated');
       },
       onInitMeta: (meta) => {
