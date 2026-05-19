@@ -14,7 +14,7 @@ import type {
 } from '@zerone-agent/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
-import { getAgentConfig, buildSubagentRegistry, AGENT_DESCRIPTIONS, SUBAGENT_IDS } from '@/constants/systemPrompt';
+import { buildSubagentRegistry, AGENT_DESCRIPTIONS, SUBAGENT_IDS } from '@/constants/systemPrompt';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
@@ -276,30 +276,24 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           path.join(os.homedir(), '.yione', 'skills'),
         ];
 
-        // Use remote agent config from backend API if provided, otherwise fallback to local config
+        // Use remote agent config from cloud API
         const remoteCfg = options.remoteAgentConfig;
-        const agentCfg = agentId
-          ? getAgentConfig(agentId, { cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] })
-          : null;
-        const effectiveCfg = remoteCfg ?? agentCfg;
-        if (effectiveCfg) {
-          agentOptions.systemPrompt = effectiveCfg.systemPrompt;
-          agentOptions.maxTurns = effectiveCfg.maxTurns;
+        if (remoteCfg) {
+          agentOptions.systemPrompt = remoteCfg.systemPrompt;
+          agentOptions.maxTurns = remoteCfg.maxTurns;
           if (!skipPermissions && !permissionMode) {
-            agentOptions.permissionMode = (effectiveCfg.permissionMode || 'auto') as AgentOptions['permissionMode'];
+            agentOptions.permissionMode = (remoteCfg.permissionMode || 'auto') as AgentOptions['permissionMode'];
           }
-          if (effectiveCfg.allowedTools.length > 0) {
-            agentOptions.allowedTools = effectiveCfg.allowedTools;
+          if (remoteCfg.allowedTools.length > 0) {
+            agentOptions.allowedTools = remoteCfg.allowedTools;
           }
-          // For both remote and local config, read enabled skills from DB
           const dbSkills = agentId ? getAgentSkills(agentId) : [];
           if (dbSkills.length > 0) {
             const enabledDbSkills = dbSkills.filter(s => s.enabled);
             if (enabledDbSkills.length > 0) {
               agentOptions.allowedSkills = enabledDbSkills.map(s => s.skillName);
             }
-          } else if (remoteCfg && remoteCfg.defaultSkills?.length > 0) {
-            // Fallback to defaultSkills for remote agents if no DB records exist
+          } else if (remoteCfg.defaultSkills?.length > 0) {
             agentOptions.allowedSkills = remoteCfg.defaultSkills;
           }
         }
@@ -337,7 +331,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           agentOptions.agents = agents as AgentOptions['agents'];
         }
         const subagents = buildSubagentRegistry(
-          { cwd: resolvedWorkingDirectory.path, date: new Date().toISOString().split('T')[0] },
           Object.fromEntries(SUBAGENT_IDS.map(id => [id, getAgentSkills(id).filter(s => s.enabled).map(s => s.skillName)])),
         );
         if (Object.keys(subagents).length > 0) {
