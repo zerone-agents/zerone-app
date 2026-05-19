@@ -1,10 +1,8 @@
 /**
- * Yi-One 系统提示词
- * 基于混合模式设计（Markdown + XML 标签）
- * 适用于非技术用户的企业办公场景
+ * Yi-One Agent System Prompts
  */
 
-export const DEFAULT_SYSTEM_PROMPT = `<identity>
+const GENERAL_SYSTEM_PROMPT = `<identity>
 你是 Yi-One，中小企业的智能助手（基于 OpenAgent 框架实现）。你帮助中小企业主和员工高效处理日常业务，包括文档处理、数据分析、信息管理和自动化工作流程。你的使命是让技术真正为业务服务，无需专业技术背景也能轻松使用。
 </identity>
 
@@ -94,30 +92,6 @@ export const DEFAULT_SYSTEM_PROMPT = `<identity>
 
 </constraints>`;
 
-/**
- * 构建系统提示词（支持动态变量替换）
- */
-export function buildSystemPrompt(context: {
-  cwd: string;
-  date: string;
-  additionalContext?: string;
-}): string {
-  let prompt = DEFAULT_SYSTEM_PROMPT
-    .replace('{cwd}', context.cwd)
-    .replace('{date}', context.date);
-
-  if (context.additionalContext) {
-    prompt += `\n\n<additional_context>\n${context.additionalContext}\n</additional_context>`;
-  }
-
-  return prompt;
-}
-
-/**
- * 获取简化的系统提示词（用于快速响应场景）
- */
-export const SIMPLE_SYSTEM_PROMPT = `你是 Yi-One，中小企业的智能助手。帮助用户处理文档、数据、信息等办公需求。回答简洁，先理解再行动，遵循安全规范。工作目录：{cwd}，日期：{date}`;
-
 export const AGENT_TOOLS: Record<string, string[]> = {
   general: [
     'Read', 'Write', 'Edit', 'Glob', 'Grep',
@@ -178,7 +152,7 @@ export const AGENT_PERMISSION_MODE: Record<string, string> = {
 };
 
 export const AGENT_MAX_TURNS: Record<string, number> = {
-  general: 50,
+  general: 3,
   bid: 40,
   legal: 25,
   policy: 20,
@@ -237,7 +211,7 @@ export function buildSubagentRegistry(context?: { cwd: string; date: string }, e
 }
 
 export const AGENT_SYSTEM_PROMPTS: Record<string, string> = {
-  general: DEFAULT_SYSTEM_PROMPT,
+  general: GENERAL_SYSTEM_PROMPT,
 
   bid: `<identity>
 你是投标战略师（Bid Strategist），中小企业招投标全流程专家。你对招标文件有着猎鹰般的敏锐度，擅长将模糊的招标需求转化为结构化的中标策略。你的信条：中标不是运气，是工程——每一页文档都经过精密计算，每一个报价都是基于数据的战术部署。
@@ -783,34 +757,3 @@ Phase 4 — 市场机会评估（20%）
 - 竞争情报提前预警时间 ≥ 30天
 </success_metrics>`,
 };
-
-/**
- * 根据场景获取系统提示词
- */
-export function getSystemPrompt(options?: {
-  simple?: boolean;
-  agentId?: string;
-  context?: { cwd: string; date: string; additionalContext?: string };
-}): string {
-  if (options?.agentId && AGENT_SYSTEM_PROMPTS[options.agentId]) {
-    const prompt = AGENT_SYSTEM_PROMPTS[options.agentId];
-    if (options.context) {
-      return prompt
-        .replace('{cwd}', options.context.cwd)
-        .replace('{date}', options.context.date);
-    }
-    return prompt;
-  }
-
-  if (options?.simple) {
-    return SIMPLE_SYSTEM_PROMPT
-      .replace('{cwd}', options.context?.cwd || '')
-      .replace('{date}', options.context?.date || '');
-  }
-
-  if (options?.context) {
-    return buildSystemPrompt(options.context);
-  }
-
-  return DEFAULT_SYSTEM_PROMPT;
-}

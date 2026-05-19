@@ -617,7 +617,6 @@ export interface SettingsMap {
 // Well-known setting keys
 export const SETTING_KEYS = {
   DEFAULT_MODEL: 'default_model',
-  DEFAULT_SYSTEM_PROMPT: 'default_system_prompt',
   THEME: 'theme',
   PERMISSION_MODE: 'permission_mode',
   MAX_THINKING_TOKENS: 'max_thinking_tokens',
