@@ -529,6 +529,7 @@ async function collectStreamResponse(
                   tokenUsage = {
                     inputTokens: resultData.usage.input_tokens ?? 0,
                     outputTokens: resultData.usage.output_tokens ?? 0,
+                    totalInputTokens: resultData.usage.total_input_tokens ?? 0,
                     cacheReadTokens: resultData.usage.cache_read_input_tokens ?? 0,
                     cacheCreationTokens: resultData.usage.cache_creation_input_tokens ?? 0,
                   };

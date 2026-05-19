@@ -132,9 +132,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     key: 'xiaomi-mimo',
     name: 'Xiaomi MIMO',
     descriptionKey: 'provider.preset.xiaomi-mimo.description',
-    protocol: 'anthropic',
-    authStyle: 'api_key',
-    baseUrl: 'https://token-plan-cn.xiaomimimo.com/anthropic',
+    protocol: 'openai',
+    authStyle: 'auth_token',
+    baseUrl: 'https://token-plan-cn.xiaomimimo.com/v1',
     defaultModels: [
       { modelId: 'mimo-v2.5', displayName: 'MiMo-V2.5', contextWindow: 1000000 },
       { modelId: 'mimo-v2.5-pro', displayName: 'MiMo-V2.5-Pro', contextWindow: 1000000 },

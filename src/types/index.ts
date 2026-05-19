@@ -245,6 +245,7 @@ export interface TaskItem {
 export interface TokenUsage {
   inputTokens: number;
   outputTokens: number;
+  totalInputTokens: number;
   cacheReadTokens: number;
   cacheCreationTokens: number;
 }
