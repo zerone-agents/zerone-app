@@ -18,7 +18,6 @@ import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId, getAgentSkills } from './db';
-import { getCachedAgents } from './remote-agents';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { registerPendingQuestion } from './question-registry';
 import { resolveForClaudeCode } from './provider-resolver';
@@ -324,19 +323,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
         if (agents) {
           agentOptions.agents = agents as AgentOptions['agents'];
-        }
-        const cachedSubagentIds = [...new Set(
-          getCachedAgents()
-            .filter(a => a.enabled && a.subagents.length > 0)
-            .flatMap(a => a.subagents)
-        )];
-        const subagents: Record<string, { skills?: string[] }> = {};
-        for (const id of cachedSubagentIds) {
-          const skills = getAgentSkills(id).filter(s => s.enabled).map(s => s.skillName);
-          if (skills.length > 0) subagents[id] = { skills };
-        }
-        if (Object.keys(subagents).length > 0) {
-          agentOptions.agents = { ...subagents, ...(agentOptions.agents as Record<string, unknown> ?? {}) } as AgentOptions['agents'];
         }
         if (agent) {
           agentOptions.agent = agent;
