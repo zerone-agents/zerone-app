@@ -369,6 +369,51 @@ function insertChildToolResultBlock(
   updateParentChildren(stream, parentToolUseId, updated);
 }
 
+function updateOrCreateCompactBlock(
+  stream: ActiveStream,
+  phase: string,
+  text?: string,
+  summary?: string,
+): void {
+  const existingIdx = stream.streamingBlocksArray.findIndex(
+    b => b.type === 'compact' && b.isStreaming
+  );
+
+  if (existingIdx !== -1) {
+    const existing = stream.streamingBlocksArray[existingIdx];
+    const updated = { ...existing };
+    if (text) {
+      updated.content = existing.content + text;
+    }
+    if (phase === 'end') {
+      updated.isStreaming = false;
+      updated.compactPhase = 'end';
+      updated.compactSummary = summary || '';
+      if (existing._startedAt) {
+        updated.durationMs = Date.now() - existing._startedAt;
+      }
+    }
+    const newBlocks = [...stream.streamingBlocksArray];
+    newBlocks[existingIdx] = updated;
+    stream.streamingBlocksArray = newBlocks;
+  } else if (phase === 'start' || phase === 'progress') {
+    if (stream.streamingBlocksArray.length > 0) {
+      closeLastStreamingBlock(stream);
+    }
+    stream.streamingBlocksArray = [
+      ...stream.streamingBlocksArray,
+      {
+        type: 'compact',
+        id: `compact-${Date.now()}`,
+        content: text || '',
+        isStreaming: true,
+        compactPhase: phase as 'start' | 'progress',
+        _startedAt: Date.now(),
+      },
+    ];
+  }
+}
+
 
 // ==========================================
 // Public API
@@ -542,6 +587,20 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         stream.toolOutputAccumulated = next.length > 5000 ? next.slice(-5000) : next;
         emit(stream, 'snapshot-updated');
       },
+      onCompact: (data) => {
+        markActive();
+        updateOrCreateCompactBlock(stream, data.phase, data.text, data.summary);
+        const lastBlock = stream.streamingBlocksArray[stream.streamingBlocksArray.length - 1];
+        if (lastBlock?.type === 'compact') {
+          stream.snapshot = {
+            ...stream.snapshot,
+            statusText: lastBlock.isStreaming
+              ? `Compressing context...`
+              : (lastBlock.compactSummary ? `Context compressed` : undefined),
+          };
+        }
+        emit(stream, 'snapshot-updated');
+      },
       onToolProgress: (toolName, elapsed) => {
         markActive();
         stream.snapshot = { ...stream.snapshot, statusText: `Running ${toolName}... (${elapsed}s)` };
@@ -661,6 +720,14 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
             tool_use_id: block.toolId!,
             content: block.content,
             ...(block.isError ? { is_error: true } : {}),
+          });
+        } else if (block.type === 'compact') {
+          contentBlocks.push({
+            type: 'compact',
+            phase: block.compactPhase,
+            summary: block.compactSummary,
+            content: block.content,
+            duration: Math.ceil((block.durationMs ?? 0) / 1000) || undefined,
           });
         }
       }

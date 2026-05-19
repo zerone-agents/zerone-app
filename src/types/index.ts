@@ -534,7 +534,8 @@ export type SSEEventType =
   | 'tool_result'        // tool execution result
   | 'tool_output'        // streaming tool output (stderr from SDK process)
   | 'tool_timeout'       // tool execution timed out
-  | 'status'             // status update (compacting, etc.)
+  | 'compact'            // auto-compact streaming event (start/progress/end)
+  | 'status'             // status update (connected, notification, etc.)
   | 'result'             // final result with usage stats
   | 'error'              // error occurred
   | 'permission_request' // permission approval needed
@@ -837,7 +838,7 @@ export interface ToolResultInfo {
 }
 
 export interface StreamingBlock {
-  type: 'text' | 'reasoning' | 'tool_use' | 'tool_result';
+  type: 'text' | 'reasoning' | 'tool_use' | 'tool_result' | 'compact';
   id: string;
   content: string;
   toolName?: string;
@@ -849,6 +850,8 @@ export interface StreamingBlock {
   parentToolUseId?: string;
   children?: StreamingBlock[];
   agentName?: string;
+  compactPhase?: 'start' | 'progress' | 'end' | 'boundary';
+  compactSummary?: string;
 }
 
 export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped';

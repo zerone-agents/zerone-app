@@ -22,6 +22,7 @@ export interface SSECallbacks {
   onToolResult: (result: ToolResultInfo) => void;
   onToolOutput: (data: string) => void;
   onToolProgress: (toolName: string, elapsedSeconds: number) => void;
+  onCompact: (data: { phase: string; text?: string; summary?: string }) => void;
   onStatus: (text: string | undefined) => void;
   onPermissionRequest: (data: PermissionRequestEvent) => void;
   onUserQuestion?: (data: { questionId: string; question: string; options?: string[]; multiSelect?: boolean }) => void;
@@ -113,6 +114,20 @@ function handleSSEEvent(
         // Not JSON - raw stderr output, fall through
       }
       callbacks.onToolOutput(event.data);
+      return accumulated;
+    }
+
+    case 'compact': {
+      try {
+        const compactData = JSON.parse(event.data);
+        callbacks.onCompact({
+          phase: compactData.phase,
+          text: compactData.text,
+          summary: compactData.summary,
+        });
+      } catch {
+        // skip malformed compact data
+      }
       return accumulated;
     }
 
@@ -354,6 +369,7 @@ export function useSSEStream() {
         onToolResult: (r) => callbacksRef.current?.onToolResult(r),
         onToolOutput: (d) => callbacksRef.current?.onToolOutput(d),
         onToolProgress: (n, s) => callbacksRef.current?.onToolProgress(n, s),
+        onCompact: (d) => callbacksRef.current?.onCompact(d),
         onStatus: (t) => callbacksRef.current?.onStatus(t),
         onPermissionRequest: (d) => callbacksRef.current?.onPermissionRequest(d),
         onUserQuestion: (d) => callbacksRef.current?.onUserQuestion?.(d),

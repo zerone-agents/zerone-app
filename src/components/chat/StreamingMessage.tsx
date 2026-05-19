@@ -11,6 +11,7 @@ import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-e
 import { Button } from '@/components/ui/button';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { ToolCallBlock } from './ToolCallBlock';
+import { CompactBlock } from './CompactBlock';
 import { CopyButton } from './message-actions';
 import { parseDBDate } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
@@ -155,6 +156,8 @@ export function StreamingMessage({
               }
               case 'text':
                 return <Fragment key={block.id}>{renderTextBlock(block, isStreaming)}</Fragment>;
+              case 'compact':
+                return <CompactBlock key={block.id} block={block} />;
               default:
                 return null;
             }

@@ -636,6 +636,11 @@ const en = {
   'context.noData': 'No context usage data yet',
   'context.unknown': 'Unknown',
 
+  'compact.title': 'Compressing context...',
+  'compact.completed': 'Context compressed',
+  'compact.summary': 'Summary',
+  'compact.inProgress': 'Generating compressed summary...',
+
   // ── SDK Capabilities: Effort ──────────────────────────────
   'messageInput.effort.label': 'Effort Level',
   'messageInput.effort.low': 'Low',

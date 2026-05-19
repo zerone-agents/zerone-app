@@ -717,6 +717,20 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
               break;
             }
 
+            case 'compact': {
+              const compactMsg = message as { type: 'compact'; phase: string; text?: string; summary?: string };
+              console.log('[agent-client] Compact event:', compactMsg.phase);
+              controller.enqueue(formatSSE({
+                type: 'compact',
+                data: JSON.stringify({
+                  phase: compactMsg.phase,
+                  text: compactMsg.text,
+                  summary: compactMsg.summary,
+                }),
+              }));
+              break;
+            }
+
             case 'system': {
               console.log('[agent-client] system message:', message);
               const sysMsg = message as {
@@ -755,9 +769,16 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                   // session that had plugins doesn't leak into a session without plugins.
                   setCachedPlugins(resolved.provider?.id || '', Array.isArray(initMsg.plugins) ? initMsg.plugins : []);
                 } else if (sysMsg.subtype === 'status') {
-                  // open-agent-sdk status messages carry a plain 'message' string.
-                  // mode_changed events are not emitted by open-agent-sdk.
-                  void sysMsg; // suppress unused variable warning
+                  void sysMsg;
+                } else if (sysMsg.subtype === 'compact_boundary') {
+                  const boundaryMsg = sysMsg as typeof sysMsg & { summary?: string };
+                  controller.enqueue(formatSSE({
+                    type: 'compact',
+                    data: JSON.stringify({
+                      phase: 'boundary',
+                      summary: boundaryMsg.summary,
+                    }),
+                  }));
                 } else if (sysMsg.subtype === 'task_notification') {
                   // Agent task completed/failed/stopped — surface as notification
                   const taskMsg = sysMsg as typeof sysMsg & {
