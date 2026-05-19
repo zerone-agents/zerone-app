@@ -114,6 +114,23 @@ export async function refreshAgentsIfNeeded(): Promise<{
   return { agents, updated: !!agents };
 }
 
+export function resolveSubagentDefs(agent: RemoteAgent): Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> | undefined {
+  if (!agent.subagents || agent.subagents.length === 0) return undefined;
+  const defs: Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> = {};
+  for (const subId of agent.subagents) {
+    const sub = getCachedAgent(subId);
+    if (!sub) continue;
+    defs[sub.id] = {
+      description: sub.config.description.en || sub.config.description.zh || sub.name,
+      prompt: sub.config.systemPrompt,
+      ...(sub.config.allowedTools.length > 0 ? { tools: sub.config.allowedTools } : {}),
+      ...(sub.config.defaultSkills.length > 0 ? { skills: sub.config.defaultSkills } : {}),
+      ...(sub.config.maxTurns ? { maxTurns: sub.config.maxTurns } : {}),
+    };
+  }
+  return Object.keys(defs).length > 0 ? defs : undefined;
+}
+
 /** Get cached agent by ID. Returns undefined if not cached. */
 export function getCachedAgent(id: string): RemoteAgent | undefined {
   return agentsCache?.find((a) => a.id === id);

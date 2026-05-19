@@ -5,6 +5,7 @@ import { ChatCircleText } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import type { QuickTask } from '@/lib/quick-tasks';
+import Image from 'next/image';
 
 interface QuickTaskCardProps {
   task: QuickTask;
@@ -35,10 +36,10 @@ export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
           style={{ backgroundColor: task.iconBg }}
         >
           {task.iconUrl ? (
-            <img src={task.iconUrl} alt="" className="w-3.5 h-3.5 object-contain" />
+            <Image src={task.iconUrl} alt="" width={14} height={14} className="w-3.5 h-3.5 object-contain" />
           ) : (
             <span className="w-3.5 h-3.5" style={{ color: task.iconColor }}>
-              <AgentIconComp c="currentColor" />
+              <AgentIconComp size="100%" weight="regular" />
             </span>
           )}
         </span>

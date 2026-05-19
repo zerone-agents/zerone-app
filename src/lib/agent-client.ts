@@ -281,6 +281,9 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           if (remoteCfg.allowedTools.length > 0) {
             agentOptions.allowedTools = remoteCfg.allowedTools;
           }
+          if (remoteCfg.subagentDefs && Object.keys(remoteCfg.subagentDefs).length > 0) {
+            agentOptions.agents = remoteCfg.subagentDefs as AgentOptions['agents'];
+          }
           const dbSkills = agentId ? getAgentSkills(agentId) : [];
           if (dbSkills.length > 0) {
             const enabledDbSkills = dbSkills.filter(s => s.enabled);
