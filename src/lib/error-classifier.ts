@@ -341,11 +341,22 @@ export function serializeClassifiedError(err: ClassifiedError): string {
 }
 
 /**
+ * Determine if an SDK result message represents an error.
+ * Some providers (e.g. Xiaomi) set subtype='error' but leave is_error undefined,
+ * so we check both fields.
+ */
+export function isSdkResultError(result: { is_error?: boolean; subtype?: string }): boolean {
+  if (result.is_error) return true;
+  return !!result.subtype && result.subtype !== 'success';
+}
+
+/**
  * Map SDK result subtype to user-friendly error message.
  * Used when the SDK returns is_error=true with a subtype like 'error_max_turns'.
  */
 export function getSdkResultErrorMessage(subtype: string, numTurns?: number, maxBudgetUsd?: number): string {
   const errorMap: Record<string, string> = {
+    'error': 'The model encountered an error and stopped generating.',
     'error_max_turns': `Maximum turns (${numTurns || 10}) reached. The conversation was stopped to prevent runaway execution.`,
     'error_max_budget_usd': `Budget limit ($${maxBudgetUsd || 0}) reached. The conversation was stopped.`,
     'error_during_execution': 'An error occurred during execution.',

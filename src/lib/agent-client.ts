@@ -22,7 +22,7 @@ import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-p
 import { registerPendingQuestion } from './question-registry';
 import { resolveForClaudeCode } from './provider-resolver';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
-import { classifyError, formatClassifiedError } from './error-classifier';
+import { classifyError, formatClassifiedError, isSdkResultError } from './error-classifier';
 import { resolveWorkingDirectory } from './working-directory';
 import fs from 'fs';
 import path from 'path';
@@ -843,7 +843,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 }),
               }));
               // Notify on conversation-level errors (e.g. rate limit, auth failure)
-              if (resultMsg.is_error) {
+              if (isSdkResultError(resultMsg)) {
                 const errTitle = 'Conversation error';
                 const errMsg = resultMsg.subtype || 'The conversation ended with an error';
                 controller.enqueue(formatSSE({
