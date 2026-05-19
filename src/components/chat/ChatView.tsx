@@ -20,7 +20,7 @@ import { useChatSideEffects } from '@/hooks/useChatSideEffects';
 import { useDraft } from '@/hooks/useDraft';
 import { useChatQuestions } from '@/hooks/useChatQuestions';
 import { useChatSendMessage } from '@/hooks/useChatSendMessage';
-import { getCachedAgent, refreshAgentsIfNeeded } from '@/lib/remote-agents';
+import { getCachedAgent, refreshAgentsIfNeeded, resolveSubagentDefs } from '@/lib/remote-agents';
 import {
   stopStream,
   getSnapshot,
@@ -227,7 +227,12 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   // Resolve remote agent config from cache; trigger background fetch if cache is empty
   const remoteAgentCfg = useMemo(() => {
     if (!agentId) return undefined;
-    return getCachedAgent(agentId)?.config;
+    const agent = getCachedAgent(agentId);
+    if (!agent?.config) return undefined;
+    return {
+      ...agent.config,
+      subagentDefs: resolveSubagentDefs(agent),
+    };
   }, [agentId]);
 
   useEffect(() => {

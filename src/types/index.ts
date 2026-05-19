@@ -927,6 +927,7 @@ export interface AgentStreamOptions {
     permissionMode: string;
     maxTurns: number;
     defaultSkills: string[];
+    subagentDefs?: Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }>;
   };
   /** Enable file checkpointing for rewind support */
   enableFileCheckpointing?: boolean;

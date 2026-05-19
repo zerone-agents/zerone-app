@@ -17,7 +17,7 @@ export interface QuickTask {
   description: string;
   prompt: string;
   iconUrl?: string;
-  icon: React.ComponentType<{ c: string }>;
+  icon: Icon;
   iconBg: string;
   iconColor: string;
 }
