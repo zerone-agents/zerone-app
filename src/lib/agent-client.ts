@@ -14,7 +14,7 @@ import type {
 } from '@zerone-agent/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
-import { buildSubagentRegistry, AGENT_DESCRIPTIONS, SUBAGENT_IDS } from '@/constants/systemPrompt';
+import { buildSubagentRegistry, SUBAGENT_IDS } from '@/constants/systemPrompt';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
@@ -29,14 +29,9 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 
-// Initialize SDK cron tools with SQLite storage backend and agent descriptions.
-const cronAgentMap: Record<string, { description: string }> = {};
-for (const id of SUBAGENT_IDS) {
-  cronAgentMap[id] = {
-    description: `[Select this agent only if the user explicitly specifies it; otherwise, set the default agent (agentId:general).] ${AGENT_DESCRIPTIONS[id]}`,
-  };
-}
-initCronTools(new SqliteCronStorage(), cronAgentMap);
+// Initialize SDK cron tools with SQLite storage backend.
+// Agent descriptions come from the cloud API cache; fall back to ID-only if not yet cached.
+initCronTools(new SqliteCronStorage(), {});
 
 /**
  * No-op: open-agent-sdk is in-process and does not use a CLI binary.
