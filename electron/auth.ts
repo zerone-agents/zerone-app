@@ -40,7 +40,7 @@ let electronStore: {
 async function getStore() {
   if (!electronStore) {
     const { default: Store } = await import('electron-store');
-    electronStore = new Store({ name: 'auth' });
+    electronStore = new Store({ name: 'auth' }) as unknown as typeof electronStore;
   }
   return electronStore!;
 }
