@@ -267,7 +267,8 @@ export type MessageContentBlock =
   | { type: 'reasoning'; reasoning: string; duration?: number }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
-  | { type: 'code'; language: string; code: string };
+  | { type: 'code'; language: string; code: string }
+  | { type: 'compact'; phase?: string; summary?: string; content?: string; duration?: number };
 
 // Helper to parse message content - returns blocks or wraps plain text
 export function parseMessageContent(content: string): MessageContentBlock[] {
@@ -534,7 +535,8 @@ export type SSEEventType =
   | 'tool_result'        // tool execution result
   | 'tool_output'        // streaming tool output (stderr from SDK process)
   | 'tool_timeout'       // tool execution timed out
-  | 'status'             // status update (compacting, etc.)
+  | 'compact'            // auto-compact streaming event (start/progress/end)
+  | 'status'             // status update (connected, notification, etc.)
   | 'result'             // final result with usage stats
   | 'error'              // error occurred
   | 'permission_request' // permission approval needed
@@ -837,7 +839,7 @@ export interface ToolResultInfo {
 }
 
 export interface StreamingBlock {
-  type: 'text' | 'reasoning' | 'tool_use' | 'tool_result';
+  type: 'text' | 'reasoning' | 'tool_use' | 'tool_result' | 'compact';
   id: string;
   content: string;
   toolName?: string;
@@ -849,6 +851,8 @@ export interface StreamingBlock {
   parentToolUseId?: string;
   children?: StreamingBlock[];
   agentName?: string;
+  compactPhase?: 'start' | 'progress' | 'end' | 'boundary';
+  compactSummary?: string;
 }
 
 export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped';

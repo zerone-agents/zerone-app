@@ -454,6 +454,36 @@ async function collectStreamResponse(
               } catch {
                 // skip malformed tool_result data
               }
+            } else if (event.type === 'compact') {
+              if (currentText.trim()) {
+                contentBlocks.push({ type: 'text', text: currentText });
+                currentText = '';
+              }
+              try {
+                const compactData = JSON.parse(event.data);
+                const existingIdx = contentBlocks.findIndex(
+                  (b) => b.type === 'compact' && b.phase !== 'end'
+                );
+                if (existingIdx >= 0) {
+                  const block = contentBlocks[existingIdx];
+                  if (block.type === 'compact') {
+                    if (compactData.text) block.content = (block.content ?? '') + compactData.text;
+                    if (compactData.phase === 'end') {
+                      block.phase = 'end';
+                      block.summary = compactData.summary ?? '';
+                    }
+                  }
+                } else {
+                  contentBlocks.push({
+                    type: 'compact',
+                    phase: compactData.phase,
+                    summary: compactData.summary,
+                    content: compactData.text,
+                  });
+                }
+              } catch {
+                // skip malformed compact data
+              }
             } else if (event.type === 'status') {
               // Capture SDK session_id and model from init event and persist them
               try {
@@ -534,7 +564,7 @@ async function collectStreamResponse(
       // for backward compatibility with existing message rendering.
       // If it contains tool calls, store as structured JSON.
       const hasStructuredBlocks = contentBlocks.some(
-        (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning'
+        (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning' || b.type === 'compact'
       );
 
       const content = hasStructuredBlocks

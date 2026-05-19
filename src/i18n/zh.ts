@@ -632,6 +632,11 @@ const zh: Record<TranslationKey, string> = {
   'context.noData': '暂无上下文统计',
   'context.unknown': '未知上下文窗口',
 
+  'compact.title': '正在压缩上下文...',
+  'compact.completed': '上下文已压缩',
+  'compact.summary': '摘要',
+  'compact.inProgress': '正在生成压缩摘要...',
+
   // ── SDK Capabilities: Effort ──────────────────────────────
   'messageInput.effort.label': '推理力度',
   'messageInput.effort.low': '低',

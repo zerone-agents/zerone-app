@@ -4,7 +4,8 @@ export type ParsedContentBlock =
   | { type: 'text'; content: string }
   | { type: 'reasoning'; content: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
-  | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean };
+  | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
+  | { type: 'compact'; phase?: string; summary?: string; content?: string };
 
 export function parseContentBlocks(content: string): ParsedContentBlock[] {
   if (!content.startsWith('[')) {
@@ -22,6 +23,8 @@ export function parseContentBlocks(content: string): ParsedContentBlock[] {
       tool_use_id?: string;
       content?: string;
       is_error?: boolean;
+      phase?: string;
+      summary?: string;
     }>;
 
     const result: ParsedContentBlock[] = [];
@@ -34,6 +37,8 @@ export function parseContentBlocks(content: string): ParsedContentBlock[] {
         result.push({ type: 'tool_use', id: block.id, name: block.name, input: block.input ?? {} });
       } else if (block.type === 'tool_result' && block.tool_use_id) {
         result.push({ type: 'tool_result', tool_use_id: block.tool_use_id, content: block.content ?? '', is_error: block.is_error });
+      } else if (block.type === 'compact') {
+        result.push({ type: 'compact', phase: block.phase, summary: block.summary, content: block.content });
       }
     }
     return result;
@@ -89,6 +94,15 @@ export function parsedToStreamingBlocks(content: string): StreamingBlock[] {
           content: block.content,
           isError: block.is_error,
           isStreaming: false,
+        };
+      case 'compact':
+        return {
+          type: 'compact',
+          id: `compact-${index}`,
+          content: block.content || '',
+          isStreaming: false,
+          compactPhase: (block.phase as 'start' | 'progress' | 'end' | 'boundary') ?? 'end',
+          compactSummary: block.summary,
         };
     }
   });
