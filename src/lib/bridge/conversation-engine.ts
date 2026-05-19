@@ -458,7 +458,7 @@ async function consumeStream(
               const resultData = JSON.parse(event.data);
               if (isSdkResultError(resultData) && resultData.subtype) {
                 hasError = true;
-                errorMessage = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+                errorMessage = resultData.errors?.join('\n') || getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
               }
               if (resultData.session_id) {
                 capturedSdkSessionId = resultData.session_id;

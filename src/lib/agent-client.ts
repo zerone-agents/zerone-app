@@ -830,6 +830,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 resultKeys: Object.keys(resultMsg),
                 usage: resultMsg.usage,
                 model_usage: resultMsg.model_usage,
+                errors: resultMsg.errors,
               });
               controller.enqueue(formatSSE({
                 type: 'result',
@@ -840,12 +841,14 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                   duration_ms: resultMsg.duration_ms,
                   session_id: resultMsg.session_id,
                   usage: resultMsg.usage,
+                  errors: resultMsg.errors,
                 }),
               }));
               // Notify on conversation-level errors (e.g. rate limit, auth failure)
               if (isSdkResultError(resultMsg)) {
                 const errTitle = 'Conversation error';
-                const errMsg = resultMsg.subtype || 'The conversation ended with an error';
+                const errDetail = resultMsg.errors?.join('\n') || '';
+                const errMsg = errDetail || resultMsg.subtype || 'The conversation ended with an error';
                 controller.enqueue(formatSSE({
                   type: 'status',
                   data: JSON.stringify({ notification: true, title: errTitle, message: errMsg }),

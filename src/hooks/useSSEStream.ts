@@ -168,7 +168,8 @@ function handleSSEEvent(
       try {
         const resultData = JSON.parse(event.data);
         if (isSdkResultError(resultData) && resultData.subtype) {
-          const errorText = getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+          const sdkError = resultData.errors?.join('\n') || '';
+          const errorText = sdkError || getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
           const next = accumulated + '\n\n**Error:** ' + errorText;
           callbacks.onError(next);
           callbacks.onStatus(undefined);
