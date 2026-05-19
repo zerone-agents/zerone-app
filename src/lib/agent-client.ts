@@ -14,7 +14,7 @@ import type {
 } from '@zerone-agent/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
-import { DEFAULT_SYSTEM_PROMPT, getAgentConfig, buildSubagentRegistry, AGENT_DESCRIPTIONS, SUBAGENT_IDS } from '@/constants/systemPrompt';
+import { getAgentConfig, buildSubagentRegistry, AGENT_DESCRIPTIONS, SUBAGENT_IDS } from '@/constants/systemPrompt';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
@@ -302,14 +302,9 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             // Fallback to defaultSkills for remote agents if no DB records exist
             agentOptions.allowedSkills = remoteCfg.defaultSkills;
           }
-        } else {
-          agentOptions.systemPrompt = DEFAULT_SYSTEM_PROMPT;
         }
         console.log('[agent-client] agentOptions.allowedTools:', agentOptions.allowedTools);
 
-        // Use preset append mode to keep Claude Code's default system prompt
-        // (which includes skills, working directory awareness, etc.)
-        // Note: systemPrompt is already set above (agent-specific or DEFAULT_SYSTEM_PROMPT)
         agentOptions.appendSystemPrompt = appendSystemPrompt
 
         // MCP servers: only pass explicitly provided config (e.g. from Yi-One UI).
