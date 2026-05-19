@@ -520,6 +520,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           baseURL: agentOptions.baseURL,
           apiType: agentOptions.apiType,
           model: agentOptions.model,
+          contextWindow: agentOptions.contextWindow,
           appendSystemPrompt: !!appendSystemPrompt,
           thinking: agentOptions.thinking,
           effort: agentOptions.effort,
@@ -723,7 +724,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
             case 'compact': {
               const compactMsg = message as { type: 'compact'; phase: string; text?: string; summary?: string };
-              console.log('[agent-client] Compact event:', compactMsg.phase);
               controller.enqueue(formatSSE({
                 type: 'compact',
                 data: JSON.stringify({
@@ -821,7 +821,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
             case 'result': {
               const resultMsg = message as SDKResultMessage;
-              console.log('[agent-client] Received result (raw):', JSON.stringify(resultMsg, null, 2));
               console.log('[agent-client] Received result (fields):', {
                 subtype: resultMsg.subtype,
                 is_error: resultMsg.is_error,

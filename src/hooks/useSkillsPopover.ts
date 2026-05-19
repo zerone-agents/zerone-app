@@ -170,14 +170,11 @@ export function useSkillsPopover(opts: {
 
     const textarea = textareaRef.current;
     if (!textarea) {
-      console.log('[useSkillsPopover] textarea ref is null');
       return;
     }
 
     const cursorPos = textarea.selectionStart;
-    console.log('[useSkillsPopover] handleInputChange called:', { val, cursorPos });
     const trigger = detectPopoverTrigger(val, cursorPos);
-    console.log('[useSkillsPopover] detectPopoverTrigger result:', trigger);
 
     if (trigger) {
       setPopoverMode(trigger.mode!);

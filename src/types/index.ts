@@ -267,7 +267,8 @@ export type MessageContentBlock =
   | { type: 'reasoning'; reasoning: string; duration?: number }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
-  | { type: 'code'; language: string; code: string };
+  | { type: 'code'; language: string; code: string }
+  | { type: 'compact'; phase?: string; summary?: string; content?: string; duration?: number };
 
 // Helper to parse message content - returns blocks or wraps plain text
 export function parseMessageContent(content: string): MessageContentBlock[] {

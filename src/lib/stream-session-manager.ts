@@ -482,9 +482,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
   // Idle timeout checker
   stream.idleCheckTimer = setInterval(() => {
     const elapsed = Date.now() - stream.lastEventTime;
-    console.log('[idle-check] elapsed:', Math.round(elapsed / 1000) + 's, threshold:', Math.round(STREAM_IDLE_TIMEOUT_MS / 1000) + 's');
     if (elapsed >= STREAM_IDLE_TIMEOUT_MS) {
-      console.log('[idle-check] TIMEOUT triggered');
       cleanupTimers(stream);
       stream.isIdleTimeout = true;
       stream.abortController.abort();
