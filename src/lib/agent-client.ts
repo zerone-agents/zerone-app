@@ -249,6 +249,9 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         const globalSkip = getSetting('dangerously_skip_permissions') === 'true';
         const skipPermissions = globalSkip || !!options.bypassPermissions;
 
+        const currentModel = model || resolved.model;
+        const catalogEntry = resolved.availableModels.find(m => m.modelId === currentModel);
+
         const agentOptions: AgentOptions = {
           cwd: resolvedWorkingDirectory.path,
           abortController,
@@ -259,7 +262,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           apiKey: resolved.provider?.api_key ?? undefined,
           baseURL: resolved.provider?.base_url ?? undefined,
           apiType: resolved.apiType,
-          model: model || resolved.model,
+          model: currentModel,
+          contextWindow: catalogEntry?.contextWindow,
           includePartialMessages: true,
           maxTurns: 100,
         };
