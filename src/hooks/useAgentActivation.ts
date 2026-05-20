@@ -11,7 +11,6 @@ import { ipcFetch } from '@/lib/ipc-fetch';
 
 const CONCURRENCY = 3;
 
-/** Check if a skill is already installed locally */
 async function isSkillInstalled(name: string): Promise<boolean> {
   try {
     const res = await fetch(
@@ -27,7 +26,6 @@ async function isSkillInstalled(name: string): Promise<boolean> {
   return false;
 }
 
-/** Fetch skill metadata from backend via Electron IPC (JWT auth) */
 async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | null> {
   const json = (await ipcFetch(
     `/api/v1/skills/${encodeURIComponent(name)}`
@@ -38,7 +36,6 @@ async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | null> {
   return data as unknown as BackendSkillMeta;
 }
 
-/** Install a single cloud skill via the install-cloud API route */
 async function installCloudSkill(
   name: string,
   url: string,
@@ -56,11 +53,36 @@ async function installCloudSkill(
   }
 }
 
+async function persistActivation(agentId: string, isActive: boolean): Promise<void> {
+  try {
+    await fetch('/api/agents/activation-states', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentId, isActive }),
+    });
+  } catch {
+    // ignore
+  }
+}
+
+async function loadActivationStates(): Promise<Record<string, boolean>> {
+  try {
+    const res = await fetch('/api/agents/activation-states');
+    if (res.ok) {
+      const data = (await res.json()) as { states: Record<string, boolean> };
+      return data.states;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
 export function useAgentActivation(agents: RemoteAgent[]) {
   const [activationMap, setActivationMap] = useState<
     Record<string, AgentActivationState>
   >({});
-  const runningRef = useRef(false);
+  const initializedRef = useRef(false);
   const agentsRef = useRef(agents);
   agentsRef.current = agents;
 
@@ -106,7 +128,6 @@ export function useAgentActivation(agents: RemoteAgent[]) {
     async (agent: RemoteAgent) => {
       const skillNames = agent.config.defaultSkills ?? [];
 
-      // Initialize state
       const initialState: AgentActivationState = {
         status: skillNames.length === 0 ? 'activated' : 'downloading',
         skillStatuses: {},
@@ -115,99 +136,108 @@ export function useAgentActivation(agents: RemoteAgent[]) {
       };
       setActivationMap((prev) => ({ ...prev, [agent.id]: initialState }));
 
-      // Agents with no skills are immediately activated
-      if (skillNames.length === 0) return;
+      if (skillNames.length > 0) {
+        let index = 0;
+        const nextSkill = async (): Promise<void> => {
+          while (index < skillNames.length) {
+            const i = index++;
+            const skillName = skillNames[i];
+            updateSkillStatus(agent.id, skillName, 'downloading');
 
-      // Process skills with concurrency control
-      let index = 0;
-      const nextSkill = async (): Promise<void> => {
-        while (index < skillNames.length) {
-          const i = index++;
-          const skillName = skillNames[i];
-          updateSkillStatus(agent.id, skillName, 'downloading');
+            try {
+              const installed = await isSkillInstalled(skillName);
+              if (installed) {
+                updateSkillStatus(agent.id, skillName, 'skipped');
+                continue;
+              }
 
-          try {
-            // Check if already installed
-            const installed = await isSkillInstalled(skillName);
-            if (installed) {
-              updateSkillStatus(agent.id, skillName, 'skipped');
-              continue;
-            }
+              const meta = await fetchSkillMeta(skillName);
+              if (!meta) {
+                updateSkillStatus(agent.id, skillName, 'error');
+                continue;
+              }
 
-            // Fetch metadata from backend
-            const meta = await fetchSkillMeta(skillName);
-            if (!meta) {
+              const success = await installCloudSkill(
+                meta.name,
+                meta.url,
+                meta.fileHash
+              );
+              updateSkillStatus(
+                agent.id,
+                skillName,
+                success ? 'done' : 'error'
+              );
+            } catch {
               updateSkillStatus(agent.id, skillName, 'error');
-              continue;
             }
-
-            // Install via API route
-            const success = await installCloudSkill(
-              meta.name,
-              meta.url,
-              meta.fileHash
-            );
-            updateSkillStatus(
-              agent.id,
-              skillName,
-              success ? 'done' : 'error'
-            );
-          } catch {
-            updateSkillStatus(agent.id, skillName, 'error');
           }
+        };
+
+        const workers = Array.from(
+          { length: Math.min(CONCURRENCY, skillNames.length) },
+          () => nextSkill()
+        );
+        await Promise.all(workers);
+
+        try {
+          await fetch('/api/agents/sync-skills', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ agentId: agent.id, skillNames }),
+          });
+        } catch {
+          // Non-critical
         }
-      };
 
-      // Run with concurrency limit
-      const workers = Array.from(
-        { length: Math.min(CONCURRENCY, skillNames.length) },
-        () => nextSkill()
-      );
-      await Promise.all(workers);
-
-      // Sync skills to DB before marking as activated
-      try {
-        await fetch('/api/agents/sync-skills', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ agentId: agent.id, skillNames }),
+        setActivationMap((prev) => {
+          const current = prev[agent.id];
+          if (!current) return prev;
+          const hasError = Object.values(current.skillStatuses).some(
+            (s) => s === 'error'
+          );
+          return {
+            ...prev,
+            [agent.id]: {
+              ...current,
+              status: hasError ? 'error' : 'activated',
+            },
+          };
         });
-      } catch {
-        // Non-critical: skill files are on disk, user can still use the agent
       }
 
-      // Final state check
-      setActivationMap((prev) => {
-        const current = prev[agent.id];
-        if (!current) return prev;
-        const hasError = Object.values(current.skillStatuses).some(
-          (s) => s === 'error'
-        );
-        return {
-          ...prev,
-          [agent.id]: {
-            ...current,
-            status: hasError ? 'error' : 'activated',
-          },
-        };
-      });
+      await persistActivation(agent.id, true);
     },
     [updateSkillStatus]
   );
 
-  // Auto-activate all agents when agents list changes
   useEffect(() => {
-    if (agents.length === 0 || runningRef.current) return;
-    runningRef.current = true;
+    if (agents.length === 0 || initializedRef.current) return;
+    initializedRef.current = true;
 
-    const activateAll = async () => {
+    const initialize = async () => {
+      const dbStates = await loadActivationStates();
+
       for (const agent of agentsRef.current) {
-        await activateAgent(agent);
+        if (dbStates[agent.id]) {
+          setActivationMap((prev) => ({
+            ...prev,
+            [agent.id]: {
+              status: 'activated',
+              skillStatuses: {},
+              completedCount: 0,
+              totalCount: 0,
+            },
+          }));
+        }
       }
-      runningRef.current = false;
+
+      const defaultAgent = agentsRef.current.find((a) => a.isDefault);
+      if (defaultAgent && !dbStates[defaultAgent.id]) {
+        await activateAgent(defaultAgent);
+      }
     };
 
-    void activateAll();
+    void initialize();
   }, [agents, activateAgent]);
 
   const retryAgent = useCallback(
@@ -222,5 +252,5 @@ export function useAgentActivation(agents: RemoteAgent[]) {
     [activateAgent]
   );
 
-  return { activationMap, retryAgent };
+  return { activationMap, activateAgent, retryAgent };
 }

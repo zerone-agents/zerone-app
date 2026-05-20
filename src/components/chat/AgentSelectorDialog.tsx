@@ -11,6 +11,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
+import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
 import { getAgentVisualBranding } from '@/lib/agent-branding';
 import { cn } from '@/lib/utils';
 import type { RemoteAgent, LocalizedName } from '@/types';
@@ -27,8 +28,9 @@ export function AgentSelectorDialog({
   onSelectAgent,
 }: AgentSelectorDialogProps) {
   const { agents, loading, resolveName } = useRemoteAgents();
+  const { activationStates } = useAgentActivationStates();
 
-  const availableAgents = agents.filter((a) => a.enabled);
+  const availableAgents = agents.filter((a) => a.enabled && activationStates[a.id]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

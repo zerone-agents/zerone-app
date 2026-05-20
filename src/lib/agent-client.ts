@@ -17,7 +17,8 @@ import { isImageFile } from '@/types';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
-import { getSetting, updateSdkSessionId, getAgentSkills } from './db';
+import { getSetting, updateSdkSessionId, getAgentSkills, getAgentConfig } from './db';
+import { getCachedAgentById, resolveSubagentDefsFromCache } from './agent-config-cache';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { registerPendingQuestion } from './question-registry';
 import { resolveForClaudeCode } from './provider-resolver';
@@ -183,6 +184,24 @@ function buildPromptWithHistory(
   return lines.join('\n');
 }
 
+function resolveDbSubagentDefs(subagentIds: string[]): Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> | undefined {
+  const defs: Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> = {};
+  for (const subId of subagentIds) {
+    const sub = getAgentConfig(subId);
+    if (!sub) continue;
+    const cfg = sub.config as Record<string, unknown>;
+    const desc = cfg.description as Record<string, string> | undefined;
+    defs[sub.id] = {
+      description: desc?.en || desc?.zh || sub.id,
+      prompt: String(cfg.systemPrompt ?? ''),
+      ...(Array.isArray(cfg.allowedTools) && (cfg.allowedTools as string[]).length > 0 ? { tools: cfg.allowedTools as string[] } : {}),
+      ...(Array.isArray(cfg.defaultSkills) && (cfg.defaultSkills as string[]).length > 0 ? { skills: cfg.defaultSkills as string[] } : {}),
+      ...(cfg.maxTurns ? { maxTurns: Number(cfg.maxTurns) } : {}),
+    };
+  }
+  return Object.keys(defs).length > 0 ? defs : undefined;
+}
+
 export function streamChat(options: AgentStreamOptions): ReadableStream<string> {
   const {
     prompt,
@@ -206,6 +225,32 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
     enableFileCheckpointing,
     agentId,
   } = options;
+
+  let resolvedRemoteConfig = options.remoteAgentConfig;
+  if (agentId && !resolvedRemoteConfig) {
+    const cached = getCachedAgentById(agentId);
+    if (cached?.config) {
+      resolvedRemoteConfig = {
+        ...cached.config,
+        subagentDefs: resolveSubagentDefsFromCache(cached),
+      };
+    } else {
+      const dbConfig = getAgentConfig(agentId);
+      if (dbConfig?.config) {
+        const cfg = dbConfig.config as Record<string, unknown>;
+        const allowedTools = Array.isArray(cfg.allowedTools) ? cfg.allowedTools as string[] : [];
+        const defaultSkills = Array.isArray(cfg.defaultSkills) ? cfg.defaultSkills as string[] : [];
+        resolvedRemoteConfig = {
+          systemPrompt: String(cfg.systemPrompt ?? ''),
+          allowedTools,
+          permissionMode: String(cfg.permissionMode ?? 'auto'),
+          maxTurns: Number(cfg.maxTurns ?? 50),
+          defaultSkills,
+          ...(Array.isArray(dbConfig.subagents) && dbConfig.subagents.length > 0 ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents) } : {}),
+        };
+      }
+    }
+  }
 
   return new ReadableStream<string>({
     async start(controller) {
@@ -274,8 +319,17 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           path.join(os.homedir(), '.yione', 'skills'),
         ];
 
-        // Use remote agent config from cloud API
-        const remoteCfg = options.remoteAgentConfig;
+        // Use remote agent config from cloud API (or resolved from cache for cron/headless)
+        const remoteCfg = resolvedRemoteConfig;
+        console.log('[agent-client] remoteCfg status:', {
+          hasRemoteCfg: !!remoteCfg,
+          systemPrompt: remoteCfg?.systemPrompt?.slice(0, 100),
+          maxTurns: remoteCfg?.maxTurns,
+          allowedTools: remoteCfg?.allowedTools,
+          defaultSkills: remoteCfg?.defaultSkills,
+          hasSubagentDefs: !!remoteCfg?.subagentDefs,
+          subagentKeys: remoteCfg?.subagentDefs ? Object.keys(remoteCfg.subagentDefs) : [],
+        });
         if (remoteCfg) {
           agentOptions.systemPrompt = remoteCfg.systemPrompt;
           agentOptions.maxTurns = remoteCfg.maxTurns;

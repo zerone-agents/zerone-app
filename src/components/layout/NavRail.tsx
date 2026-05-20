@@ -23,6 +23,7 @@ import {
 } from "@/components/layout/NavIcons";
 import type { NavIconProps } from "@/components/layout/NavIcons";
 import { useRemoteAgents } from "@/hooks/useRemoteAgents";
+import { useAgentActivationStates } from "@/hooks/useAgentActivationStates";
 import { getAgentVisualBranding } from "@/lib/agent-branding";
 import type { TranslationKey } from "@/i18n";
 
@@ -69,6 +70,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
   const router = useRouter();
   const { t } = useTranslation();
   const { agents, resolveName } = useRemoteAgents();
+  const { activationStates } = useAgentActivationStates();
 
   const [collapsed, setCollapsed] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -334,7 +336,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
 
       <div className="flex-1 overflow-y-auto px-2">
         <div className="flex flex-col gap-0.5">
-          {agents.filter((agent) => activeAgentIds.has(agent.id) && agent.enabled).map((agent) => {
+          {agents.filter((agent) => activeAgentIds.has(agent.id) && agent.enabled && activationStates[agent.id]).map((agent) => {
             const branding = getAgentVisualBranding(agent.id, agent.config);
             const isSelected = isChatRoute && selectedAgentId === agent.id;
             return (

@@ -1,15 +1,90 @@
 'use client';
 
-import type { RemoteAgent, AgentConfig, AgentManifestEntry } from '@/types';
+import type { RemoteAgent, AgentConfig, AgentManifestEntry, BackendSkillMeta } from '@/types';
 import { ipcFetch } from '@/lib/ipc-fetch';
-
-// ── Module-level cache ──
+import { setAgentCache } from '@/lib/agent-config-cache';
 
 let agentsCache: RemoteAgent[] | null = null;
-let manifestHash = ''; // Composite hash of all agent contentHashes
+let manifestHash = '';
 let lastFetchAt = 0;
+let updaterTimer: ReturnType<typeof setInterval> | null = null;
 
-// ── Helpers ──
+function persistAgentConfigs(agents: RemoteAgent[]): void {
+  fetch('/api/agents/persist-configs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ agents: agents.map(a => ({ id: a.id, config: a.config, subagents: a.subagents })) }),
+  }).catch(() => { });
+}
+
+async function loadActivationStates(): Promise<Set<string>> {
+  try {
+    const res = await fetch('/api/agents/activation-states');
+    if (res.ok) {
+      const data = (await res.json()) as { states: Record<string, boolean> };
+      return new Set(Object.entries(data.states).filter(([, v]) => v).map(([k]) => k));
+    }
+  } catch { /* ignore */ }
+  return new Set();
+}
+
+async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
+  const allSkills = new Set<string>();
+  for (const agent of agents) {
+    for (const skill of (agent.config.defaultSkills ?? [])) {
+      allSkills.add(skill);
+    }
+  }
+
+  for (const skillName of allSkills) {
+    try {
+      const meta = await fetchSkillMeta(skillName);
+      if (!meta?.fileHash) continue;
+
+      const hashRes = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(skillName)}`);
+      if (!hashRes.ok) continue;
+      const { installed } = (await hashRes.json()) as { installed: boolean };
+      if (!installed) continue;
+
+      const localHash = await readLocalSkillHash(skillName);
+      if (localHash === meta.fileHash) continue;
+
+      const installRes = await fetch('/api/skills/install-cloud', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: meta.name, url: meta.url, fileHash: meta.fileHash }),
+      });
+      if (installRes.ok) {
+        console.log(`[agent-updater] Updated skill: ${skillName}`);
+      } else {
+        console.warn(`[agent-updater] Failed to update skill: ${skillName}`);
+      }
+    } catch {
+      console.warn(`[agent-updater] Error checking skill: ${skillName}`);
+    }
+  }
+}
+
+async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | null> {
+  const json = (await ipcFetch(
+    `/api/v1/skills/${encodeURIComponent(name)}`
+  )) as Record<string, unknown> | null;
+  if (!json) return null;
+  const data = json.data as Record<string, unknown> | undefined;
+  if (!json.success || !data) return null;
+  return data as unknown as BackendSkillMeta;
+}
+
+async function readLocalSkillHash(skillName: string): Promise<string | null> {
+  try {
+    const res = await fetch(`/api/skills/read-hash?name=${encodeURIComponent(skillName)}`);
+    if (res.ok) {
+      const data = (await res.json()) as { hash: string | null };
+      return data.hash;
+    }
+  } catch { /* ignore */ }
+  return null;
+}
 
 function computeManifestHash(entries: AgentManifestEntry[]): string {
   return entries
@@ -18,9 +93,6 @@ function computeManifestHash(entries: AgentManifestEntry[]): string {
     .join('|');
 }
 
-// ── Public API ──
-
-/** Fetch the lightweight manifest. Returns null on failure. */
 export async function fetchAgentManifest(): Promise<AgentManifestEntry[] | null> {
   const json = await ipcFetch('/api/v1/agents/manifest') as Record<string, unknown> | null;
   if (!json) return null;
@@ -33,10 +105,6 @@ export async function fetchAgentManifest(): Promise<AgentManifestEntry[] | null>
   }));
 }
 
-/**
- * Normalize a raw backend agent object into the frontend RemoteAgent shape.
- * Backend returns `name` as identifier, `tools`/`skills` at top level, numeric `id`.
- */
 function normalizeAgent(raw: Record<string, unknown>): RemoteAgent {
   const config = (raw.config ?? {}) as Record<string, unknown>;
   const title = (config.title ?? {}) as Record<string, string>;
@@ -69,7 +137,6 @@ function normalizeAgent(raw: Record<string, unknown>): RemoteAgent {
   };
 }
 
-/** Fetch all agents with full config. Returns null on failure. */
 export async function fetchAllAgents(): Promise<RemoteAgent[] | null> {
   const json = await ipcFetch('/api/v1/agents') as Record<string, unknown> | null;
   if (!json) return null;
@@ -85,35 +152,69 @@ export async function fetchAllAgents(): Promise<RemoteAgent[] | null> {
   return agents;
 }
 
-/**
- * Smart refresh: call manifest first, only fetch full data if contentHash changed.
- * Returns the cached/fetched agents, or null on failure.
- * Returns { agents, updated } where updated=true means new data was fetched.
- */
 export async function refreshAgentsIfNeeded(): Promise<{
   agents: RemoteAgent[] | null;
   updated: boolean;
 }> {
-  // If we have a recent cache (< 60s), return it directly
   if (agentsCache && Date.now() - lastFetchAt < 60_000) {
     return { agents: agentsCache, updated: false };
   }
 
-  // Try manifest first for incremental check
   const manifest = await fetchAgentManifest();
   if (manifest) {
     const newHash = computeManifestHash(manifest);
     if (agentsCache && newHash === manifestHash) {
-      // No change — return cache
       lastFetchAt = Date.now();
       return { agents: agentsCache, updated: false };
     }
     manifestHash = newHash;
   }
 
-  // Fetch full data
   const agents = await fetchAllAgents();
+  if (agents) {
+    const activatedIds = await loadActivationStates();
+    const activatedAgents = agents.filter(a => activatedIds.has(a.id));
+    setAgentCache(activatedAgents);
+    persistAgentConfigs(activatedAgents);
+  }
   return { agents, updated: !!agents };
+}
+
+async function updateActivatedAgents(): Promise<void> {
+  const agents = await fetchAllAgents();
+  if (!agents) return;
+
+  const activatedIds = await loadActivationStates();
+  const activatedAgents = agents.filter(a => activatedIds.has(a.id));
+
+  setAgentCache(activatedAgents);
+  persistAgentConfigs(activatedAgents);
+
+  if (activatedAgents.length > 0) {
+    await checkSkillUpdates(activatedAgents);
+  }
+
+  console.log(`[agent-updater] Updated ${activatedAgents.length} activated agents`);
+}
+
+export function startAgentUpdater(): void {
+  if (updaterTimer) return;
+
+  void refreshAgentsIfNeeded();
+
+  updaterTimer = setInterval(() => {
+    void updateActivatedAgents();
+  }, 60 * 60 * 1000);
+
+  console.log('[agent-updater] Started (interval: 1 hour)');
+}
+
+export function stopAgentUpdater(): void {
+  if (updaterTimer) {
+    clearInterval(updaterTimer);
+    updaterTimer = null;
+    console.log('[agent-updater] Stopped');
+  }
 }
 
 export function resolveSubagentDefs(agent: RemoteAgent): Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> | undefined {
@@ -133,17 +234,14 @@ export function resolveSubagentDefs(agent: RemoteAgent): Record<string, { descri
   return Object.keys(defs).length > 0 ? defs : undefined;
 }
 
-/** Get cached agent by ID. Returns undefined if not cached. */
 export function getCachedAgent(id: string): RemoteAgent | undefined {
   return agentsCache?.find((a) => a.id === id);
 }
 
-/** Get all cached agents. Returns empty array if not cached. */
 export function getCachedAgents(): RemoteAgent[] {
   return agentsCache ?? [];
 }
 
-/** Force clear the cache (e.g., on logout). */
 export function clearAgentCache(): void {
   agentsCache = null;
   manifestHash = '';

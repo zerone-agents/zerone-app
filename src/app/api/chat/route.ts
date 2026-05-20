@@ -73,6 +73,7 @@ export async function POST(request: NextRequest) {
     const effectiveThinking = thinking ?? { type: 'adaptive' };
     console.log('[chat API] thinking:', effectiveThinking);
     console.log('[chat API] effort:', effort);
+    console.log('[chat API] remoteAgentConfig:', remoteAgentConfig ? `present (systemPrompt: ${remoteAgentConfig.systemPrompt?.slice(0, 60)}..., tools: ${remoteAgentConfig.allowedTools?.length}, skills: ${remoteAgentConfig.defaultSkills?.length})` : 'MISSING');
 
     if (!session_id || !content) {
       return new Response(JSON.stringify({ error: 'session_id and content are required' }), {
@@ -88,6 +89,7 @@ export async function POST(request: NextRequest) {
         headers: { 'Content-Type': 'application/json' },
       });
     }
+    console.log('[chat API] session agent_id:', session.agent_id || 'NONE', 'model:', session.model, 'provider_id:', session.provider_id);
 
     // Acquire exclusive lock for this session to prevent concurrent requests
     const lockId = crypto.randomBytes(8).toString('hex');

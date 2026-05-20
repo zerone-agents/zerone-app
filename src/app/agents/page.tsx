@@ -13,15 +13,10 @@ import { AgentSkillDialog } from '@/components/agents/AgentSkillDialog';
 import { fetchCloudSkills } from '@/lib/skill-api';
 import type { RemoteAgent, AgentActivationState } from '@/types';
 
-// ── Agent Icon Component ──
-
 function AgentIcon({ agent }: { agent: RemoteAgent }) {
   const branding = getAgentVisualBranding(agent.id, agent.config);
-
   return <DynamicIcon name={agent.config.iconName} fallback={branding.icon} size={24} color={branding.color} />;
 }
-
-// ── Progress Bar ──
 
 function ActivationProgress({ current, total }: { current: number; total: number }) {
   const pct = total > 0 ? Math.round((current / total) * 100) : 0;
@@ -43,13 +38,12 @@ function ActivationProgress({ current, total }: { current: number; total: number
   );
 }
 
-// ── Agent Card ──
-
 function AgentCard({
   agent,
   resolveName,
   onNewChat,
   onConfigureSkills,
+  onActivate,
   onRetry,
   enabledExpertCount,
   enabledCommunityCount,
@@ -60,6 +54,7 @@ function AgentCard({
   resolveName: (name: { zh: string; en?: string }) => string;
   onNewChat: (id: string) => void;
   onConfigureSkills: (agent: RemoteAgent) => void;
+  onActivate: (agent: RemoteAgent) => void;
   onRetry: (agent: RemoteAgent) => void;
   enabledExpertCount: number;
   enabledCommunityCount: number;
@@ -76,11 +71,11 @@ function AgentCard({
     activationState?.status === 'downloading' ||
     activationState?.status === 'pending';
   const isError = activationState?.status === 'error';
+  const isInactive = !isActivated && !isDownloading && !isError;
 
   return (
     <div className="group rounded-2xl border bg-card p-6 shadow-sm transition-[shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md">
       <div className="flex flex-col">
-        {/* Icon + Title row */}
         <div className="flex items-start gap-3 mb-4">
           <div
             className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl overflow-hidden"
@@ -101,20 +96,29 @@ function AgentCard({
                 }`}
               />
               <span className="text-xs text-muted-foreground">
-                {isActivated ? '已激活' : isError ? '激活失败' : '未激活'}
+                {isActivated ? t('agents.activated') : isError ? t('agents.activationError') : t('agents.notActivated')}
               </span>
             </div>
           </div>
         </div>
 
-        {/* Centered content */}
         <div className="flex flex-col items-center text-center">
-          {/* Description */}
           <p className="text-xs leading-relaxed text-muted-foreground mb-3 line-clamp-3">
             {description}
           </p>
 
-          {/* State-specific content */}
+          {isInactive && (
+            <div className="w-full mb-4">
+              <Button
+                size="sm"
+                className="w-full gap-1.5"
+                onClick={() => onActivate(agent)}
+              >
+                {t('agents.activate')}
+              </Button>
+            </div>
+          )}
+
           {isDownloading && (
             <div className="w-full mb-4">
               <ActivationProgress
@@ -140,7 +144,6 @@ function AgentCard({
 
           {isActivated && (
             <>
-              {/* Skills count */}
               <div className="flex items-center justify-center gap-2 mb-4">
                 {enabledExpertCount > 0 && (
                   <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
@@ -159,7 +162,6 @@ function AgentCard({
                 )}
               </div>
 
-              {/* Actions */}
               <div className="flex items-center gap-2 w-full">
                 <Button
                   variant="outline"
@@ -186,13 +188,11 @@ function AgentCard({
   );
 }
 
-// ── Page ──
-
 export default function AgentsPage() {
   const { t } = useTranslation();
   const router = useRouter();
   const { agents, loading, error, refresh, resolveName } = useRemoteAgents();
-  const { activationMap, retryAgent } = useAgentActivation(agents);
+  const { activationMap, activateAgent, retryAgent } = useAgentActivation(agents);
   const [skillDialogAgent, setSkillDialogAgent] = useState<RemoteAgent | null>(null);
   const [enabledSkillsMap, setEnabledSkillsMap] = useState<Record<string, string[]>>({});
   const [skillsVersion, setSkillsVersion] = useState(0);
@@ -201,7 +201,6 @@ export default function AgentsPage() {
     { type: string; description: string }
   >>(new Map());
 
-  // Fetch cloud skills metadata
   useEffect(() => {
     fetchCloudSkills().then((result) => {
       if (result.skills.size > 0) {
@@ -210,7 +209,6 @@ export default function AgentsPage() {
     }).catch(() => {});
   }, []);
 
-  // Fetch skill counts for activated agents
   useEffect(() => {
     const activatedAgentIds = agents
       .filter((a) => activationMap[a.id]?.status === 'activated')
@@ -235,20 +233,17 @@ export default function AgentsPage() {
   return (
     <div className="flex h-full flex-col overflow-y-auto">
       <div className="mx-auto w-full max-w-5xl px-8 py-8">
-        {/* Header */}
         <div className="mb-8">
           <h1 className="text-2xl font-bold text-foreground">{t('agents.title')}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{t('agents.subtitle')}</p>
         </div>
 
-        {/* Loading */}
         {loading && agents.length === 0 && (
           <div className="flex items-center justify-center py-20">
             <SpinnerGap size={24} className="animate-spin text-muted-foreground" />
           </div>
         )}
 
-        {/* Error */}
         {error && !loading && agents.length === 0 && (
           <div className="flex flex-col items-center justify-center py-20 gap-4">
             <p className="text-sm text-destructive">{error}</p>
@@ -258,7 +253,6 @@ export default function AgentsPage() {
           </div>
         )}
 
-        {/* Card Grid */}
         {agents.length > 0 && (
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {agents
@@ -267,7 +261,6 @@ export default function AgentsPage() {
                 const activationState = activationMap[agent.id];
                 const enabledSkills = enabledSkillsMap[agent.id] ?? [];
 
-                // Count by category
                 let enabledExpertCount = 0;
                 let enabledCommunityCount = 0;
                 let enabledCustomCount = 0;
@@ -290,6 +283,7 @@ export default function AgentsPage() {
                     resolveName={resolveName}
                     onNewChat={handleNewChat}
                     onConfigureSkills={handleConfigureSkills}
+                    onActivate={activateAgent}
                     onRetry={retryAgent}
                     enabledExpertCount={enabledExpertCount}
                     enabledCommunityCount={enabledCommunityCount}
@@ -302,7 +296,6 @@ export default function AgentsPage() {
         )}
       </div>
 
-      {/* Skill Config Dialog */}
       {skillDialogAgent && (
         <AgentSkillDialog
           open={!!skillDialogAgent}

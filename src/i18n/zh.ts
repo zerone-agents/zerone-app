@@ -38,6 +38,7 @@ const zh: Record<TranslationKey, string> = {
   'agents.skills.startChat': '开始对话',
   'agents.activated': '已激活',
   'agents.notActivated': '未激活',
+  'agents.activationError': '激活失败',
   'agents.activate': '激活',
   'agents.newChat': '对话',
   'agents.activating': '激活中...',
