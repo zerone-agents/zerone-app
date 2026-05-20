@@ -952,6 +952,7 @@ const en = {
   'quickTasks.hrRecruitment.description': 'I want to hire a Sales Director. Help me start the automated recruitment process.',
   'quickTasks.hrRecruitment.prompt': 'I want to hire a Sales Director. Help me start the automated recruitment process.',
   'quickTasks.sectionTitle': 'Pick a task to get started',
+  'quickTasks.refresh': 'Refresh',
 
   // ── User Question Panel ────────────────────────────────────
   'userQuestion.other': 'Other',

@@ -948,6 +948,7 @@ const zh: Record<TranslationKey, string> = {
   'quickTasks.hrRecruitment.description': '我想招聘一名销售总监，现在帮我开始自动化招聘。',
   'quickTasks.hrRecruitment.prompt': '我想招聘一名销售总监，现在帮我开始自动化招聘。',
   'quickTasks.sectionTitle': '选一个任务，快速开始',
+  'quickTasks.refresh': '换一批',
 
   // ── User Question Panel ────────────────────────────────────
   'userQuestion.other': '其他',

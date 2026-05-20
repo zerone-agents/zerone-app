@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Dialog,
   DialogContent,
@@ -53,6 +54,7 @@ export function CronTaskCreateDialog({
   onSubmit,
 }: CronTaskCreateDialogProps) {
   const { t } = useTranslation();
+  const router = useRouter();
   const { agents, resolveName } = useRemoteAgents();
   const { activationStates } = useAgentActivationStates();
 
@@ -91,11 +93,12 @@ export function CronTaskCreateDialog({
     setSelectedProviderId(pid);
     const models = providerGroups.find(g => g.provider_id === pid)?.models ?? [];
     setSelectedModel(globalDefaultModel || models[0]?.value || '');
-  }, [open, activatedAgents, globalDefaultModel, globalDefaultProvider, providerGroups]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- activatedAgents is derived (.filter) and must not be a dep; reset only on open change
+  }, [open, globalDefaultModel, globalDefaultProvider, providerGroups]);
 
   const handleModelSelect = useCallback((value: string) => {
     if (value === '__manage__') {
-      window.location.href = '/settings';
+      router.push('/settings#providers');
       return;
     }
     for (const group of providerGroups) {

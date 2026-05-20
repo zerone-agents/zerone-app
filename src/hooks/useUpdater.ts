@@ -27,13 +27,14 @@ export function useUpdater(): UseUpdaterReturn {
     const api = window.electronAPI?.updater;
     if (!api) return;
 
-    // Get current status (including lastCheckTime) on mount
+    // Get current status on mount — skip stale error state
     api.getStatus()
       .then((status: UpdateStatusEvent) => {
-        setStatus(status.status);
-        setInfo(status.info);
-        setProgress(status.progress);
-        setError(status.error);
+        if (status.status !== 'error') {
+          setStatus(status.status);
+          setInfo(status.info);
+          setProgress(status.progress);
+        }
         if (status.lastCheckTime !== undefined) {
           setLastCheckTime(status.lastCheckTime);
         }
