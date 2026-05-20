@@ -223,7 +223,7 @@ export function GeneralSection() {
   };
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="space-y-6">
       {/* General settings card */}
       <SettingsCard className={skipPermissions ? "border-status-warning-border bg-status-warning-muted" : undefined}>
         {/* Auto-approve toggle */}

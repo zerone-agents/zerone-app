@@ -154,12 +154,12 @@ export function UnsupportedView({ preview }: { preview: FilePreviewType }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
       <p className="text-sm text-muted-foreground">{t('preview.unsupported')}</p>
-      <div className="flex gap-2">
-        <Button variant="outline" size="sm" onClick={handleOpenInDefault}>
+      <div className="flex flex-col gap-2">
+        <Button variant="outline" size="sm" onClick={handleOpenInDefault} className="justify-start w-full">
           <ArrowSquareOut size={14} className="mr-1.5" />
           {t('preview.openInDefault')}
         </Button>
-        <Button variant="outline" size="sm" onClick={handleOpenFolder}>
+        <Button variant="outline" size="sm" onClick={handleOpenFolder} className="justify-start w-full">
           <FolderOpen size={14} className="mr-1.5" />
           {t('preview.openFolder')}
         </Button>

@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SpinnerGap } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { fetchCloudSkills, resolveLocalizedField, type CloudSkillEntry } from '@/lib/skill-api';
@@ -51,19 +52,29 @@ function SkillGroup({
   return (
     <div>
       <h3 className="text-sm font-medium text-foreground mb-2">{title}</h3>
-      <div className="space-y-2">
+      <div className="grid grid-cols-3 gap-2">
         {skills.map((skill) => (
           <div
             key={skill.name}
-            className="flex items-center justify-between rounded-lg border p-3"
+            className="flex items-center justify-between rounded-lg border p-2"
           >
-            <div className="flex-1 min-w-0 mr-3">
-              <p className="text-sm font-medium text-foreground">{skill.name}</p>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div className="flex-1 min-w-0 mr-2">
+              <p className="text-sm font-medium text-foreground truncate">{skill.name}</p>
               <p className="text-xs text-muted-foreground truncate">{skill.description}</p>
-            </div>
+                </div>
+              </TooltipTrigger>
+              {skill.description && (
+                <TooltipContent side="bottom" className="max-w-[200px] text-xs">
+                  {skill.description}
+                </TooltipContent>
+              )}
+            </Tooltip>
             <Switch
               checked={skill.enabled}
               onCheckedChange={(checked) => onToggle(skill.name, checked)}
+              className="scale-75 origin-right"
             />
           </div>
         ))}
@@ -131,11 +142,11 @@ export function AgentSkillDialog({
         setError(cloudError);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载技能失败');
+      setError(err instanceof Error ? err.message : t('agents.skills.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [agentId, cloudSkills, locale]);
+  }, [agentId, cloudSkills, locale, t]);
 
   useEffect(() => {
     if (open) {
@@ -158,7 +169,7 @@ export function AgentSkillDialog({
       );
       onSkillsChanged?.();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '更新技能失败');
+      setError(err instanceof Error ? err.message : t('agents.skills.updateFailed'));
     }
   };
 
@@ -174,7 +185,7 @@ export function AgentSkillDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t('agents.skills.title')} — {agentName}</DialogTitle>
           <DialogDescription>
@@ -193,7 +204,7 @@ export function AgentSkillDialog({
         )}
 
         {!loading && !error && (
-          <div className="space-y-4 max-h-[60vh] overflow-y-auto">
+          <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-2">
             <SkillGroup
               title={t('skills.expertSkills')}
               skills={expertSkills}

@@ -64,7 +64,7 @@ function ThemeModePills({
 // ── Main Appearance Section ─────────────────────────────────────────
 
 export function AppearanceSection() {
-  const { theme, setTheme, resolvedTheme } = useTheme();
+  const { theme, setTheme } = useTheme();
   const { family, setFamily, families } = useThemeFamily();
   const { t } = useTranslation();
 
@@ -96,12 +96,6 @@ export function AppearanceSection() {
       >
         <ThemeModePills value={theme || "system"} onChange={handleSetTheme} />
       </FieldRow>
-
-      {theme === "system" && resolvedTheme && (
-        <p className="text-[11px] text-muted-foreground pl-1">
-          {resolvedTheme === "dark" ? t("settings.modeDark") : t("settings.modeLight")}
-        </p>
-      )}
 
       {/* Family */}
       <FieldRow

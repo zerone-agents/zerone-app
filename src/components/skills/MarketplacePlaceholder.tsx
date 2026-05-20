@@ -9,6 +9,7 @@ import {
   SpinnerGap,
   DownloadSimple,
   ArrowsClockwise,
+  Check,
 } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { cn } from "@/lib/utils";
@@ -28,6 +29,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
   const [search, setSearch] = useState("");
   const [installing, setInstalling] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
+  const [localHashes, setLocalHashes] = useState<Record<string, string | null>>({});
 
   const r = useCallback(
     (zh: string, en: string) => resolveLocalizedField(zh, en, locale),
@@ -43,13 +45,29 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
 
       if (json?.success && Array.isArray(json.data)) {
         setSkills(json.data);
+
+        const hashes: Record<string, string | null> = {};
+        for (const skill of json.data) {
+          if (installedSkillNames.includes(skill.name)) {
+            try {
+              const res = await fetch(`/api/skills/read-hash?name=${encodeURIComponent(skill.name)}`);
+              if (res.ok) {
+                const data = await res.json() as { hash: string | null };
+                hashes[skill.name] = data.hash;
+              }
+            } catch {
+              hashes[skill.name] = null;
+            }
+          }
+        }
+        setLocalHashes(hashes);
       }
     } catch {
       // ignore
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [installedSkillNames]);
 
   useEffect(() => {
     fetchSkills();
@@ -70,6 +88,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
       });
       if (res.ok) {
         clearCloudSkillsCache();
+        setLocalHashes((prev) => ({ ...prev, [skill.name]: skill.fileHash }));
         onInstalled?.();
       } else {
         const data = await res.json();
@@ -115,6 +134,8 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
             {communitySkills.map((skill) => {
               const isInstalled = installedSkillNames.includes(skill.name);
               const isInstallingThis = installing === skill.name;
+              const needsUpdate = isInstalled && localHashes[skill.name] !== skill.fileHash;
+              const isUpToDate = isInstalled && localHashes[skill.name] === skill.fileHash;
               const displayName = r(skill.title, skill.titleEn) || skill.name;
               const displayDesc = r(skill.description, skill.descriptionEn);
 
@@ -132,7 +153,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
                     </div>
                   </div>
 
-                  <p className="text-xs text-muted-foreground mb-4 line-clamp-2 flex-1 min-h-[2rem]">
+                  <p className="text-xs text-muted-foreground mb-4 line-clamp-2 leading-relaxed">
                     {displayDesc}
                   </p>
 
@@ -145,34 +166,41 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
                           )
                         : ""}
                     </span>
-                    <Button
-                      size="sm"
-                      variant={isInstalled ? "outline" : "default"}
-                      className={cn(
-                        "h-7 text-xs gap-1",
-                        isInstalled &&
-                          "text-status-info-foreground border-status-info-border hover:bg-status-info-muted"
-                      )}
-                      disabled={isInstallingThis}
-                      onClick={() => handleInstall(skill)}
-                    >
-                      {isInstallingThis ? (
-                        <>
-                          <SpinnerGap size={12} className="animate-spin" />
-                          {t("skills.installing")}
-                        </>
-                      ) : isInstalled ? (
-                        <>
-                          <ArrowsClockwise size={12} />
-                          {t("skills.update")}
-                        </>
-                      ) : (
-                        <>
-                          <DownloadSimple size={12} />
-                          {t("skills.install")}
-                        </>
-                      )}
-                    </Button>
+                    {isUpToDate ? (
+                      <span className="inline-flex items-center gap-1 text-xs text-status-success-foreground">
+                        <Check size={12} />
+                        {t("skills.installed")}
+                      </span>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant={needsUpdate ? "outline" : "default"}
+                        className={cn(
+                          "h-7 text-xs gap-1",
+                          needsUpdate &&
+                            "text-status-info-foreground border-status-info-border hover:bg-status-info-muted"
+                        )}
+                        disabled={isInstallingThis}
+                        onClick={() => handleInstall(skill)}
+                      >
+                        {isInstallingThis ? (
+                          <>
+                            <SpinnerGap size={12} className="animate-spin" />
+                            {t("skills.installing")}
+                          </>
+                        ) : needsUpdate ? (
+                          <>
+                            <ArrowsClockwise size={12} />
+                            {t("skills.update")}
+                          </>
+                        ) : (
+                          <>
+                            <DownloadSimple size={12} />
+                            {t("skills.install")}
+                          </>
+                        )}
+                      </Button>
+                    )}
                   </div>
                 </div>
               );
