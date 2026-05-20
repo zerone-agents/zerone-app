@@ -59,7 +59,12 @@ export interface AgentConfig {
   defaultSkills: string[];
   title: LocalizedName;
   description: LocalizedName;
-  icon: string;
+  /** Phosphor icon name, e.g. "ChatCircleDots" */
+  iconName: string;
+  /** Background color for icon container, e.g. "#EBF0FF" */
+  iconBgColor: string;
+  /** Icon foreground color, e.g. "#3B82F6" */
+  iconColor: string;
 }
 
   /** Full agent object from GET /api/v1/agents (normalized from backend response) */

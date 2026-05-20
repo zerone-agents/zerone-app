@@ -1,7 +1,7 @@
 'use client';
 
 import { X, SpinnerGap } from '@/components/ui/icon';
-import Image from 'next/image';
+import { DynamicIcon } from '@/components/ui/dynamic-icon';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -11,7 +11,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
-import { getAgentBranding } from '@/lib/agent-branding';
+import { getAgentVisualBranding } from '@/lib/agent-branding';
 import { cn } from '@/lib/utils';
 import type { RemoteAgent, LocalizedName } from '@/types';
 
@@ -79,11 +79,10 @@ interface AgentOptionProps {
 }
 
 function AgentOption({ agent, resolveName, onClick }: AgentOptionProps) {
-  const branding = getAgentBranding(agent.id);
+  const branding = getAgentVisualBranding(agent.id, agent.config);
   const title = resolveName(agent.config.title);
   const description = resolveName(agent.config.description);
   const skills = agent.config.defaultSkills ?? [];
-  const FallbackIcon = branding.icon;
 
   return (
     <Button
@@ -100,11 +99,7 @@ function AgentOption({ agent, resolveName, onClick }: AgentOptionProps) {
         className="shrink-0 w-12 h-12 rounded-full flex items-center justify-center overflow-hidden"
         style={{ backgroundColor: branding.bg }}
       >
-        {agent.config.icon ? (
-          <Image src={agent.config.icon} alt="" width={28} height={28} className="h-7 w-7 object-contain" />
-        ) : (
-          <FallbackIcon size={24} color={branding.color} />
-        )}
+        <DynamicIcon name={agent.config.iconName} fallback={branding.icon} size={24} color={branding.color} />
       </div>
       <div className="flex-1 min-w-0 pt-0.5">
         <h3 className="font-semibold text-foreground text-base leading-tight">{title}</h3>

@@ -1,11 +1,11 @@
 'use client';
 
 import { useRef, useState, useEffect, useCallback } from 'react';
-import Image from 'next/image';
 import { CaretDown } from '@/components/ui/icon';
+import { DynamicIcon } from '@/components/ui/dynamic-icon';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { getAgentBranding } from '@/lib/agent-branding';
+import { getAgentVisualBranding } from '@/lib/agent-branding';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 
@@ -69,7 +69,7 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
         )}
       >
         {selectedAgentId && selectedAgent ? (
-          <AgentMiniIcon agentId={selectedAgent.id} iconUrl={selectedAgent.config.icon} />
+          <AgentMiniIcon agentId={selectedAgent.id} iconName={selectedAgent.config.iconName} iconColor={selectedAgent.config.iconColor} />
         ) : (
           <span className="text-primary w-4 h-4 flex items-center justify-center">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="shrink-0">
@@ -125,7 +125,7 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
                   isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50 text-popover-foreground'
                 )}
               >
-                <AgentMiniIcon agentId={agent.id} iconUrl={agent.config.icon} />
+                <AgentMiniIcon agentId={agent.id} iconName={agent.config.iconName} iconColor={agent.config.iconColor} />
                 <span>{resolveName(agent.config.title)}</span>
               </Button>
             );
@@ -138,17 +138,12 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
 
 // ── Mini icon for dropdown items ──
 
-function AgentMiniIcon({ agentId, iconUrl }: { agentId: string; iconUrl: string }) {
-  const branding = getAgentBranding(agentId);
-  const Icon = branding.icon;
-
-  if (iconUrl) {
-    return <Image src={iconUrl} alt="" width={16} height={16} className="shrink-0 w-4 h-4 object-contain" />;
-  }
+function AgentMiniIcon({ agentId, iconName, iconColor }: { agentId: string; iconName?: string; iconColor?: string }) {
+  const branding = getAgentVisualBranding(agentId, { iconName, iconColor });
 
   return (
     <span className="shrink-0 w-4 h-4 flex items-center justify-center" style={{ color: branding.color }}>
-      <Icon size={16} color={branding.color} />
+      <DynamicIcon name={iconName} fallback={branding.icon} size={16} color={branding.color} />
     </span>
   );
 }
