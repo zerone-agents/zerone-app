@@ -13,7 +13,7 @@ import { openExternal } from "@/lib/shell";
 import { cn } from "@/lib/utils";
 import { fetchCloudSkills } from "@/lib/skill-api";
 
-type ViewTab = "local" | "marketplace" | "agent";
+type ViewTab = "local" | "marketplace";
 
 type SkillCategory = "expert" | "community" | "custom";
 
@@ -37,9 +37,6 @@ export function SkillsManager() {
   const [search, setSearch] = useState("");
   const [viewTab, setViewTab] = useState<ViewTab>("local");
   const [uninstallSkill, setUninstallSkill] = useState<string | null>(null);
-  const [selectedAgentSkill, setSelectedAgentSkill] = useState<SkillItem | null>(null);
-  const [agentSearch, setAgentSearch] = useState("");
-  const [previewReloadKey, setPreviewReloadKey] = useState(0);
   const [cloudDescError, setCloudDescError] = useState<string | null>(null);
 
   const fetchSkills = useCallback(async () => {
@@ -72,22 +69,6 @@ export function SkillsManager() {
     return [];
   }, []);
 
-  const handleAgentSkillVersionChanged = useCallback(async (skillName: string) => {
-    const updated = await fetchSkills();
-    const refreshed = (updated as SkillItem[]).find(s => s.name === skillName);
-    if (refreshed) {
-      setSelectedAgentSkill({ ...refreshed });
-      setPreviewReloadKey(k => k + 1);
-    } else {
-      const retry = await fetchSkills();
-      const retrySkill = (retry as SkillItem[]).find(s => s.name === skillName);
-      if (retrySkill) {
-        setSelectedAgentSkill({ ...retrySkill });
-        setPreviewReloadKey(k => k + 1);
-      }
-    }
-  }, [fetchSkills]);
-
   useEffect(() => {
     fetchSkills();
   }, [fetchSkills]);
@@ -111,7 +92,6 @@ export function SkillsManager() {
     return () => window.removeEventListener("uninstall-skill", handleUninstallSkill);
   }, []);
 
-  // Group skills by category based on cloud skills map
   const groupByCategory = (skillList: SkillItem[]) => {
     const grouped = new Map<SkillCategory, SkillItem[]>();
     for (const category of CATEGORY_ORDER) {
@@ -124,21 +104,12 @@ export function SkillsManager() {
     return grouped;
   };
 
-  // Filter and group for local view (all skills)
   const localFiltered = skills.filter(
     (s) =>
       s.name.toLowerCase().includes(search.toLowerCase()) ||
       s.description.toLowerCase().includes(search.toLowerCase())
   );
   const localGrouped = groupByCategory(localFiltered);
-
-  // Filter and group for agent view
-  const agentFiltered = skills
-    .filter(s =>
-      s.name.toLowerCase().includes(agentSearch.toLowerCase()) ||
-      s.description.toLowerCase().includes(agentSearch.toLowerCase())
-    );
-  const agentGrouped = groupByCategory(agentFiltered);
 
   const renderSkillList = (
     grouped: Map<SkillCategory, SkillItem[]>,
@@ -227,19 +198,6 @@ export function SkillsManager() {
             size="sm"
             className={cn(
               "px-3 py-1 text-xs font-medium rounded h-auto",
-              viewTab === "agent"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-            onClick={() => setViewTab("agent")}
-          >
-            {t('skills.agentSkills')}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className={cn(
-              "px-3 py-1 text-xs font-medium rounded h-auto",
               viewTab === "marketplace"
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
@@ -266,45 +224,7 @@ export function SkillsManager() {
         </div>
       </div>
 
-      {viewTab === "agent" ? (
-        <div className="flex gap-4 flex-1 min-h-0">
-          <div className="w-64 shrink-0 flex flex-col border border-border rounded-lg overflow-hidden">
-            <div className="p-2 border-b border-border">
-              <div className="relative">
-                <MagnifyingGlass size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  placeholder={t('skills.searchPlaceholder')}
-                  value={agentSearch}
-                  onChange={(e) => setAgentSearch(e.target.value)}
-                  className="pl-7 h-8 text-sm"
-                />
-              </div>
-            </div>
-            <div className="flex-1 overflow-y-auto min-h-0">
-              <div className="p-1">
-                {renderSkillList(agentGrouped, selectedAgentSkill, setSelectedAgentSkill)}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex-1 min-w-0 border border-border rounded-lg overflow-hidden">
-            {selectedAgentSkill ? (
-              <SkillPreview
-                key={previewReloadKey}
-                skill={selectedAgentSkill as SkillPreviewItem}
-                onVersionChanged={() => handleAgentSkillVersionChanged(selectedAgentSkill.name)}
-              />
-            ) : (
-              <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
-                <Lightning size={48} className="opacity-30" />
-                <div className="text-center">
-                  <p className="text-sm font-medium">{t('skills.noSkillSelected')}</p>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      ) : viewTab === "marketplace" ? (
+      {viewTab === "marketplace" ? (
         <MarketplacePlaceholder
           installedSkillNames={skills.map((s) => s.name)}
           onInstalled={fetchSkills}
@@ -351,7 +271,6 @@ export function SkillsManager() {
         onConfirm={() => {
           fetchSkills();
           setSelected(null);
-          setSelectedAgentSkill(null);
         }}
       />
     </div>

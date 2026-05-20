@@ -288,6 +288,11 @@ const en = {
   'skills.installPrompt': 'Use skill-market to install {name}',
   'skills.updatePrompt': 'Use skill-market to update {name}',
   'skills.installSkillMarketPrompt': 'Visit https://api.zerone.market/api/skills/skill-market/install?framework=openagent&lang=en and follow the guide to install',
+  'skills.installFailed': 'Failed to install skill',
+  'skills.installing': 'Installing...',
+  'skills.expertSkillHint': 'Expert skills are managed through agents. Go to the Agents page to activate this skill for specific agents.',
+  'skills.goToAgents': 'Go to Agents',
+  'skills.description': 'Description',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': 'Add Server',

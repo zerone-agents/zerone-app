@@ -284,6 +284,11 @@ const zh: Record<TranslationKey, string> = {
   'skills.installPrompt': '使用 skill-market 安装 {name}',
   'skills.updatePrompt': '使用 skill-market 更新 {name}',
   'skills.installSkillMarketPrompt': '访问 https://api.zerone.market/api/skills/skill-market/install?framework=openagent&lang=zh 并根据教程安装',
+  'skills.installFailed': '安装技能失败',
+  'skills.installing': '安装中...',
+  'skills.expertSkillHint': '专家技能通过智能体管理。请前往智能体页面为特定智能体激活此技能。',
+  'skills.goToAgents': '前往智能体',
+  'skills.description': '描述',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': '添加服务器',
