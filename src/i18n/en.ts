@@ -376,6 +376,7 @@ const en = {
   'update.readyToInstall': 'Yi-One v{version} is ready — restart to update',
   'update.installUpdate': 'Download & Install',
   'update.later': 'Later',
+  'update.updateFailed': 'Update Failed',
 
   // ── Image Generation ──────────────────────────────────────
 

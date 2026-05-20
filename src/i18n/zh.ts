@@ -372,6 +372,7 @@ const zh: Record<TranslationKey, string> = {
   'update.readyToInstall': 'Yi-One v{version} 已就绪 — 重启以完成更新',
   'update.installUpdate': '下载并安装',
   'update.later': '稍后',
+  'update.updateFailed': '更新失败',
 
   // ── Image Generation ──────────────────────────────────────
 

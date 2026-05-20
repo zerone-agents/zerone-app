@@ -100,53 +100,54 @@ describe('cron-parser: parseCronExpression', () => {
 describe('cron-parser: computeNextCronRun', () => {
   it('finds next minute for * * * * *', () => {
     const fields = parseCronExpression('* * * * *')!;
-    const from = new Date('2026-01-01T12:00:00Z');
+    const from = new Date(2026, 0, 1, 12, 0, 0);
     const next = computeNextCronRun(fields, from);
     assert.ok(next);
-    assert.equal(next!.getUTCMinutes(), 1);
+    assert.equal(next!.getMinutes(), 1);
   });
 
   it('finds next hour for 0 * * * *', () => {
     const fields = parseCronExpression('0 * * * *')!;
-    const from = new Date('2026-01-01T12:30:00Z');
+    const from = new Date(2026, 0, 1, 12, 30, 0);
     const next = computeNextCronRun(fields, from);
     assert.ok(next);
-    assert.equal(next!.getUTCMinutes(), 0);
-    assert.equal(next!.getUTCHours(), 13);
+    assert.equal(next!.getMinutes(), 0);
+    assert.equal(next!.getHours(), 13);
   });
 
   it('finds same day when before target time', () => {
     const fields = parseCronExpression('0 9 * * *')!;
-    const from = new Date('2026-01-01T08:00:00Z');
+    const from = new Date(2026, 0, 1, 8, 0, 0);
     const next = computeNextCronRun(fields, from);
     assert.ok(next);
-    assert.equal(next!.getUTCHours(), 9);
+    assert.equal(next!.getHours(), 9);
   });
 
   it('rolls to next day when after target time', () => {
     const fields = parseCronExpression('0 9 * * *')!;
-    const from = new Date('2026-01-01T10:00:00Z');
+    const from = new Date(2026, 0, 1, 10, 0, 0);
     const next = computeNextCronRun(fields, from);
     assert.ok(next);
-    assert.equal(next!.getUTCDate(), 2);
-    assert.equal(next!.getUTCHours(), 9);
+    assert.equal(next!.getDate(), 2);
+    assert.equal(next!.getHours(), 9);
   });
 
   it('handles month boundary for 0 0 1 * *', () => {
     const fields = parseCronExpression('0 0 1 * *')!;
-    const from = new Date('2026-01-15T00:00:00Z');
+    const from = new Date(2026, 0, 15, 0, 0, 0);
     const next = computeNextCronRun(fields, from);
     assert.ok(next);
-    assert.equal(next!.getUTCMonth(), 1); // February
-    assert.equal(next!.getUTCDate(), 1);
+    assert.equal(next!.getMonth(), 1);
+    assert.equal(next!.getDate(), 1);
   });
 });
 
 describe('cron-parser: nextCronRunMs', () => {
   it('returns ms timestamp', () => {
-    const result = nextCronRunMs('* * * * *', Date.UTC(2026, 0, 1, 12, 0, 0));
+    const from = new Date(2026, 0, 1, 12, 0, 0).getTime();
+    const result = nextCronRunMs('* * * * *', from);
     assert.equal(typeof result, 'number');
-    assert.ok(result! > Date.UTC(2026, 0, 1, 12, 0, 0));
+    assert.ok(result! > from);
   });
 
   it('returns null for invalid expression', () => {
