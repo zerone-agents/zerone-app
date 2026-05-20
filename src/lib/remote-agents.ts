@@ -230,8 +230,6 @@ async function updateActivatedAgents(): Promise<void> {
 export function startAgentUpdater(): void {
   if (updaterTimer) return;
 
-  void updateActivatedAgents();
-
   updaterTimer = setInterval(() => {
     void updateActivatedAgents();
   }, 60 * 60 * 1000);

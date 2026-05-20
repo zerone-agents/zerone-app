@@ -168,10 +168,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
         }
       }
 
-      const defaultAgent = agentsRef.current.find((a) => a.isDefault);
-      if (defaultAgent && !dbStates[defaultAgent.id]) {
-        await activateAgent(defaultAgent);
-      }
+
     };
 
     void initialize();
