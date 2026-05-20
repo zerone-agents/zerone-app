@@ -113,7 +113,9 @@ export interface BackendSkillMeta {
   name: string;
   type: string;
   title: string;
+  titleEn: string;
   description: string;
+  descriptionEn: string;
   url: string;
   fileHash: string;
   fileSize: number;

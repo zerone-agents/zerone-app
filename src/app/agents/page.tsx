@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { getAgentVisualBranding } from '@/lib/agent-branding';
 import { DynamicIcon } from '@/components/ui/dynamic-icon';
 import { useRouter } from 'next/navigation';
@@ -10,7 +10,7 @@ import { useAgentActivation } from '@/hooks/useAgentActivation';
 import { Button } from '@/components/ui/button';
 import { Plus, SpinnerGap, ArrowClockwise } from '@/components/ui/icon';
 import { AgentSkillDialog } from '@/components/agents/AgentSkillDialog';
-import { fetchCloudSkills } from '@/lib/skill-api';
+import { checkAgentNeedsUpdate, updateAgentSkills } from '@/lib/remote-agents';
 import type { RemoteAgent, AgentActivationState } from '@/types';
 
 function AgentIcon({ agent }: { agent: RemoteAgent }) {
@@ -19,12 +19,13 @@ function AgentIcon({ agent }: { agent: RemoteAgent }) {
 }
 
 function ActivationProgress({ current, total }: { current: number; total: number }) {
+  const { t } = useTranslation();
   const pct = total > 0 ? Math.round((current / total) * 100) : 0;
   return (
     <div className="w-full">
       <div className="flex items-center justify-between mb-1.5">
         <span className="text-xs text-muted-foreground">
-          正在下载技能... ({current}/{total})
+          {t('agents.downloadingSkills', { current, total })}
         </span>
         <span className="text-xs text-muted-foreground">{pct}%</span>
       </div>
@@ -45,10 +46,10 @@ function AgentCard({
   onConfigureSkills,
   onActivate,
   onRetry,
-  enabledExpertCount,
-  enabledCommunityCount,
-  enabledCustomCount,
+  onUpdateSkills,
   activationState,
+  needsUpdate,
+  updating,
 }: {
   agent: RemoteAgent;
   resolveName: (name: { zh: string; en?: string }) => string;
@@ -56,10 +57,10 @@ function AgentCard({
   onConfigureSkills: (agent: RemoteAgent) => void;
   onActivate: (agent: RemoteAgent) => void;
   onRetry: (agent: RemoteAgent) => void;
-  enabledExpertCount: number;
-  enabledCommunityCount: number;
-  enabledCustomCount: number;
+  onUpdateSkills: (agent: RemoteAgent) => void;
   activationState?: AgentActivationState;
+  needsUpdate?: boolean;
+  updating?: boolean;
 }) {
   const { t } = useTranslation();
   const branding = getAgentVisualBranding(agent.id, agent.config);
@@ -74,9 +75,9 @@ function AgentCard({
   const isInactive = !isActivated && !isDownloading && !isError;
 
   return (
-    <div className="group rounded-2xl border bg-card p-6 shadow-sm transition-[shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md">
-      <div className="flex flex-col">
-        <div className="flex items-start gap-3 mb-4">
+    <div className="group rounded-2xl border bg-card p-6 shadow-sm transition-[shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md flex flex-col justify-between">
+      <div>
+        <div className="flex items-start gap-3 mb-3">
           <div
             className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl overflow-hidden"
             style={{ backgroundColor: branding.bg }}
@@ -96,93 +97,96 @@ function AgentCard({
                 }`}
               />
               <span className="text-xs text-muted-foreground">
-                {isActivated ? t('agents.activated') : isError ? t('agents.activationError') : t('agents.notActivated')}
+                {isActivated && needsUpdate
+                  ? t('agents.skillsAvailable')
+                  : isActivated
+                    ? t('agents.activated')
+                    : isError
+                      ? t('agents.activationError')
+                      : t('agents.notActivated')}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-col items-center text-center">
-          <p className="text-xs leading-relaxed text-muted-foreground mb-3 line-clamp-3">
+        <div className="flex flex-col text-center">
+          <p className="text-xs leading-relaxed text-muted-foreground mb-3 line-clamp-3 text-left">
             {description}
           </p>
-
-          {isInactive && (
-            <div className="w-full mb-4">
-              <Button
-                size="sm"
-                className="w-full gap-1.5"
-                onClick={() => onActivate(agent)}
-              >
-                {t('agents.activate')}
-              </Button>
-            </div>
-          )}
-
-          {isDownloading && (
-            <div className="w-full mb-4">
-              <ActivationProgress
-                current={activationState?.completedCount ?? 0}
-                total={activationState?.totalCount ?? 0}
-              />
-            </div>
-          )}
-
-          {isError && (
-            <div className="w-full mb-4">
-              <Button
-                variant="outline"
-                size="sm"
-                className="gap-1.5"
-                onClick={() => onRetry(agent)}
-              >
-                <ArrowClockwise size={14} />
-                重试
-              </Button>
-            </div>
-          )}
-
-          {isActivated && (
-            <>
-              <div className="flex items-center justify-center gap-2 mb-4">
-                {enabledExpertCount > 0 && (
-                  <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
-                    {t('skills.expert')} {enabledExpertCount}
-                  </span>
-                )}
-                {enabledCommunityCount > 0 && (
-                  <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
-                    {t('skills.community')} {enabledCommunityCount}
-                  </span>
-                )}
-                {enabledCustomCount > 0 && (
-                  <span className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-[10px] text-muted-foreground">
-                    {t('skills.custom')} {enabledCustomCount}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-2 w-full">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="flex-1"
-                  onClick={() => onConfigureSkills(agent)}
-                >
-                  技能配置
-                </Button>
-                <Button
-                  size="sm"
-                  className="flex-1 gap-1.5"
-                  onClick={() => onNewChat(agent.id)}
-                >
-                  <Plus size={16} weight="bold" />
-                  对话
-                </Button>
-              </div>
-            </>
-          )}
         </div>
+      </div>
+
+      <div className="flex flex-col items-center text-center">
+        {isInactive && (
+          <Button
+            size="sm"
+            className="w-full gap-1.5"
+            onClick={() => onActivate(agent)}
+          >
+            {t('agents.activate')}
+          </Button>
+        )}
+
+        {isDownloading && (
+          <ActivationProgress
+            current={activationState?.completedCount ?? 0}
+            total={activationState?.totalCount ?? 0}
+          />
+        )}
+
+        {isError && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => onRetry(agent)}
+          >
+            <ArrowClockwise size={14} />
+            {t('agents.retry')}
+          </Button>
+        )}
+
+        {isActivated && needsUpdate && (
+          <Button
+            size="sm"
+            className="w-full gap-1.5"
+            disabled={updating}
+            onClick={() => onUpdateSkills(agent)}
+          >
+            {updating ? (
+              <>
+                <SpinnerGap size={14} className="animate-spin" />
+                {t('agents.updatingSkills')}
+              </>
+            ) : (
+              <>
+                <ArrowClockwise size={14} />
+                {t('agents.updateSkills')}
+              </>
+            )}
+          </Button>
+        )}
+
+        {isActivated && !needsUpdate && (
+          <div className="flex items-center gap-2 w-full">
+            <Button
+              variant="outline"
+              size="sm"
+              className="flex-1"
+              onClick={() => onConfigureSkills(agent)}
+            >
+              {t('agents.skillConfig')}
+            </Button>
+            <Button
+              size="sm"
+              className="flex-1 gap-1.5"
+              onClick={() => onNewChat(agent.id)}
+            >
+              <Plus size={16} weight="bold" />
+              {t('agents.newChat')}
+            </Button>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -194,33 +198,34 @@ export default function AgentsPage() {
   const { agents, loading, error, refresh, resolveName } = useRemoteAgents();
   const { activationMap, activateAgent, retryAgent } = useAgentActivation(agents);
   const [skillDialogAgent, setSkillDialogAgent] = useState<RemoteAgent | null>(null);
-  const [enabledSkillsMap, setEnabledSkillsMap] = useState<Record<string, string[]>>({});
-  const [skillsVersion, setSkillsVersion] = useState(0);
-  const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<
-    string,
-    { type: string; description: string }
-  >>(new Map());
+  const [needsUpdateMap, setNeedsUpdateMap] = useState<Record<string, boolean>>({});
+  const [updatingAgentId, setUpdatingAgentId] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchCloudSkills().then((result) => {
-      if (result.skills.size > 0) {
-        setCloudSkillsMap(result.skills);
+    const checkUpdates = async () => {
+      const activatedAgents = agents.filter(
+        (a) => activationMap[a.id]?.status === 'activated'
+      );
+      const results: Record<string, boolean> = {};
+      for (const agent of activatedAgents) {
+        results[agent.id] = await checkAgentNeedsUpdate(agent);
       }
-    }).catch(() => {});
-  }, []);
+      setNeedsUpdateMap(results);
+    };
+    if (agents.length > 0) {
+      void checkUpdates();
+    }
+  }, [agents, activationMap]);
 
-  useEffect(() => {
-    const activatedAgentIds = agents
-      .filter((a) => activationMap[a.id]?.status === 'activated')
-      .map((a) => a.id);
-    if (activatedAgentIds.length === 0) return;
-    fetch(`/api/agents/skills-count?agentIds=${encodeURIComponent(activatedAgentIds.join(','))}`)
-      .then((r) => r.json())
-      .then((data: { skills?: Record<string, string[]> }) => {
-        if (data.skills) setEnabledSkillsMap(data.skills);
-      })
-      .catch(() => {});
-  }, [agents, activationMap, skillsVersion]);
+  const handleUpdateSkills = useCallback(async (agent: RemoteAgent) => {
+    setUpdatingAgentId(agent.id);
+    try {
+      await updateAgentSkills(agent);
+      setNeedsUpdateMap((prev) => ({ ...prev, [agent.id]: false }));
+    } finally {
+      setUpdatingAgentId(null);
+    }
+  }, []);
 
   const handleNewChat = (agentId: string) => {
     router.push(`/chat?agent=${encodeURIComponent(agentId)}`);
@@ -248,7 +253,7 @@ export default function AgentsPage() {
           <div className="flex flex-col items-center justify-center py-20 gap-4">
             <p className="text-sm text-destructive">{error}</p>
             <Button variant="outline" size="sm" onClick={() => void refresh()}>
-              重试
+              {t('agents.retry')}
             </Button>
           </div>
         )}
@@ -259,22 +264,6 @@ export default function AgentsPage() {
               .sort((a, b) => (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0))
               .map((agent) => {
                 const activationState = activationMap[agent.id];
-                const enabledSkills = enabledSkillsMap[agent.id] ?? [];
-
-                let enabledExpertCount = 0;
-                let enabledCommunityCount = 0;
-                let enabledCustomCount = 0;
-
-                for (const skillName of enabledSkills) {
-                  const skillType = cloudSkillsMap.get(skillName)?.type;
-                  if (skillType === 'expert') {
-                    enabledExpertCount++;
-                  } else if (skillType === 'community') {
-                    enabledCommunityCount++;
-                  } else {
-                    enabledCustomCount++;
-                  }
-                }
 
                 return (
                   <AgentCard
@@ -285,10 +274,10 @@ export default function AgentsPage() {
                     onConfigureSkills={handleConfigureSkills}
                     onActivate={activateAgent}
                     onRetry={retryAgent}
-                    enabledExpertCount={enabledExpertCount}
-                    enabledCommunityCount={enabledCommunityCount}
-                    enabledCustomCount={enabledCustomCount}
+                    onUpdateSkills={handleUpdateSkills}
                     activationState={activationState}
+                    needsUpdate={needsUpdateMap[agent.id]}
+                    updating={updatingAgentId === agent.id}
                   />
                 );
               })}
@@ -305,7 +294,7 @@ export default function AgentsPage() {
           agentId={skillDialogAgent.id}
           agentName={resolveName(skillDialogAgent.config.title)}
           cloudSkills={skillDialogAgent.config.defaultSkills ?? []}
-          onSkillsChanged={() => setSkillsVersion((v) => v + 1)}
+          onSkillsChanged={() => {}}
         />
       )}
     </div>

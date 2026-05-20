@@ -180,12 +180,12 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
   return (
     <aside
       className={cn(
-        "flex shrink-0 flex-col overflow-hidden border-r border-sidebar-border bg-sidebar transition-[width] duration-200",
+        "flex shrink-0 flex-col overflow-hidden border-r border-border/50 bg-sidebar transition-[width] duration-200",
         collapsed ? "w-[68px]" : "w-[160px]",
       )}
     >
       {/* Logo */}
-      <div className="flex items-center border-b border-sidebar-border px-2 pt-14 pb-4">
+      <div className="flex items-center px-2 pt-14 pb-4">
         <div className="flex w-[52px] shrink-0 justify-center">
           <Image
             src="/yi-one.png"
@@ -202,7 +202,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
       </div>
 
       {/* Main navigation */}
-      <nav className="flex shrink-0 flex-col gap-1 px-2 pt-4">
+      <nav className="flex shrink-0 flex-col gap-1 px-2 pt-2">
         {/* New chat button */}
         <Button
           className={cn(
@@ -291,7 +291,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
               {item.href === "/tools" && (
                 <div
                   className={cn(
-                    "ml-4 mt-1 flex flex-col gap-0.5 border-l border-sidebar-border pl-3 overflow-hidden transition-all duration-200",
+                    "ml-4 mt-1 flex flex-col gap-0.5 border-l border-border/50 pl-3 overflow-hidden transition-all duration-200",
                     collapsed && "pointer-events-none"
                   )}
                   style={{
@@ -332,7 +332,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
         })}
       </nav>
 
-      <div className="mx-3 my-2 border-t border-sidebar-border" />
+      <div className="mx-3 my-2 border-t border-border/50" />
 
       <div className="flex-1 overflow-y-auto px-2">
         <div className="flex flex-col gap-0.5">
@@ -409,8 +409,10 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
         </div>
       </div>
 
+      <div className="mx-3 border-t border-border/50" />
+
       {/* Bottom section */}
-      <div className="flex flex-col gap-1 border-t border-sidebar-border px-2 py-3">
+      <div className="flex flex-col gap-1 px-2 py-2">
         <Button
           variant="ghost"
           className={cn(

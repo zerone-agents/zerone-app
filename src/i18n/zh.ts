@@ -41,8 +41,16 @@ const zh: Record<TranslationKey, string> = {
   'agents.activationError': '激活失败',
   'agents.activate': '激活',
   'agents.newChat': '对话',
+  'agents.retry': '重试',
+  'agents.skillConfig': '技能配置',
+  'agents.updateSkills': '更新技能',
+  'agents.updatingSkills': '正在更新技能...',
+  'agents.skillsAvailable': '有技能更新',
+  'agents.downloadingSkills': '正在下载技能... ({current}/{total})',
   'agents.activating': '激活中...',
   'agents.installingSkill': '正在安装 {name}...',
+  'agents.skills.loadFailed': '加载技能失败',
+  'agents.skills.updateFailed': '更新技能失败',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.justNow': '刚刚',
@@ -270,6 +278,7 @@ const zh: Record<TranslationKey, string> = {
   'skills.uninstallSkillWarning': '此技能正在被以下智能体使用：',
   'skills.uninstallSkillConfirm': '确认卸载',
   'skills.marketplace': '技能市场',
+  'skills.installed': '已安装',
   'skills.installedCount': '已安装 ({count})',
   'skills.noSkillSelected': '选择一个技能以预览',
   'skills.searchPlaceholder': '过滤技能...',
@@ -284,6 +293,11 @@ const zh: Record<TranslationKey, string> = {
   'skills.installPrompt': '使用 skill-market 安装 {name}',
   'skills.updatePrompt': '使用 skill-market 更新 {name}',
   'skills.installSkillMarketPrompt': '访问 https://api.zerone.market/api/skills/skill-market/install?framework=openagent&lang=zh 并根据教程安装',
+  'skills.installFailed': '安装技能失败',
+  'skills.installing': '安装中...',
+  'skills.expertSkillHint': '专家技能通过智能体管理。请前往智能体页面为特定智能体激活此技能。',
+  'skills.goToAgents': '前往智能体',
+  'skills.description': '描述',
 
   // ── MCP ─────────────────────────────────────────────────────
   'mcp.addServer': '添加服务器',

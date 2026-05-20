@@ -3,24 +3,28 @@
 import { ipcFetch } from '@/lib/ipc-fetch';
 import type { BackendSkillMeta } from '@/types';
 
-// ── Module-level cache ──
+export type CloudSkillEntry = {
+  type: string;
+  title: string;
+  titleEn: string;
+  description: string;
+  descriptionEn: string;
+};
 
-let skillsCache: Map<string, { type: string; description: string }> | null = null;
+let skillsCache: Map<string, CloudSkillEntry> | null = null;
 let lastFetchAt = 0;
-const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const CACHE_TTL_MS = 5 * 60 * 1000;
 
 export interface CloudSkillsResult {
-  skills: Map<string, { type: string; description: string }>;
+  skills: Map<string, CloudSkillEntry>;
   error: string | null;
 }
 
-// ── Public API ──
+export function resolveLocalizedField(zh: string, en: string, locale: string): string {
+  if (locale === 'en' && en) return en;
+  return zh || en || '';
+}
 
-/**
- * Fetch skill metadata (type + description) from backend via Electron IPC.
- * Returns a map of skillName -> { type, description }.
- * Uses 5-minute cache. Returns empty map on failure.
- */
 export async function fetchCloudSkills(): Promise<CloudSkillsResult> {
   const now = Date.now();
   if (skillsCache && now - lastFetchAt < CACHE_TTL_MS) {
@@ -33,7 +37,6 @@ export async function fetchCloudSkills(): Promise<CloudSkillsResult> {
   } | null;
 
   if (!json) {
-    // IPC not available (e.g. browser dev mode) — silent fallback
     return { skills: new Map(), error: null };
   }
 
@@ -43,14 +46,22 @@ export async function fetchCloudSkills(): Promise<CloudSkillsResult> {
   }
 
   skillsCache = new Map(
-    json.data.map((skill) => [skill.name, { type: skill.type, description: skill.description }])
+    json.data.map((skill) => [
+      skill.name,
+      {
+        type: skill.type,
+        title: skill.title,
+        titleEn: skill.titleEn,
+        description: skill.description,
+        descriptionEn: skill.descriptionEn,
+      },
+    ])
   );
   lastFetchAt = now;
 
   return { skills: skillsCache, error: null };
 }
 
-/** Clear the skills cache (e.g. after skill install/update). */
 export function clearCloudSkillsCache(): void {
   skillsCache = null;
   lastFetchAt = 0;

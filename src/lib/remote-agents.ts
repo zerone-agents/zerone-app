@@ -44,10 +44,11 @@ async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
       const hashRes = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(skillName)}`);
       if (!hashRes.ok) continue;
       const { installed } = (await hashRes.json()) as { installed: boolean };
-      if (!installed) continue;
 
-      const localHash = await readLocalSkillHash(skillName);
-      if (localHash === meta.fileHash) continue;
+      if (installed) {
+        const localHash = await readLocalSkillHash(skillName);
+        if (localHash === meta.fileHash) continue;
+      }
 
       const installRes = await fetch('/api/skills/install-cloud', {
         method: 'POST',
@@ -63,6 +64,35 @@ async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
       console.warn(`[agent-updater] Error checking skill: ${skillName}`);
     }
   }
+}
+
+export async function checkAgentNeedsUpdate(agent: RemoteAgent): Promise<boolean> {
+  const skillNames = agent.config.defaultSkills ?? [];
+  if (skillNames.length === 0) return false;
+
+  for (const skillName of skillNames) {
+    try {
+      const meta = await fetchSkillMeta(skillName);
+      if (!meta?.fileHash) continue;
+
+      const hashRes = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(skillName)}`);
+      if (!hashRes.ok) continue;
+      const { installed } = (await hashRes.json()) as { installed: boolean };
+
+      if (!installed) return true;
+
+      const localHash = await readLocalSkillHash(skillName);
+      if (localHash !== meta.fileHash) return true;
+    } catch {
+      // ignore
+    }
+  }
+
+  return false;
+}
+
+export async function updateAgentSkills(agent: RemoteAgent): Promise<void> {
+  await checkSkillUpdates([agent]);
 }
 
 async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | null> {
@@ -200,7 +230,7 @@ async function updateActivatedAgents(): Promise<void> {
 export function startAgentUpdater(): void {
   if (updaterTimer) return;
 
-  void refreshAgentsIfNeeded();
+  void updateActivatedAgents();
 
   updaterTimer = setInterval(() => {
     void updateActivatedAgents();
