@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { getAgentVisualBranding } from '@/lib/agent-branding';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
+import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
 
 interface AgentSelectorDropdownProps {
   selectedAgentId: string | null;
@@ -19,6 +20,7 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
   const menuRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const { agents, resolveName } = useRemoteAgents();
+  const { activationStates } = useAgentActivationStates();
 
   // Close on outside click
   useEffect(() => {
@@ -54,7 +56,7 @@ export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentS
     setIsOpen(false);
   }, [onAgentSelect]);
 
-  const availableAgents = agents.filter((a) => a.enabled);
+  const availableAgents = agents.filter((a) => a.enabled && activationStates[a.id]);
 
   return (
     <div ref={menuRef} className="relative inline-flex">

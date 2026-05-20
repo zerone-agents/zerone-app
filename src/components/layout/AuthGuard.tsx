@@ -4,7 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { UserInfo } from '@/types';
 import { SpinnerGap } from '@/components/ui/icon';
 import { AuthRequiredState } from '@/components/chat/AuthRequiredState';
-import { refreshAgentsIfNeeded } from '@/lib/remote-agents';
+import { startAgentUpdater, stopAgentUpdater } from '@/lib/remote-agents';
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -29,12 +29,14 @@ export function AuthGuard({ children }: AuthGuardProps) {
     try {
       const user = await window.electronAPI.auth.getUserInfo();
       setUserInfo(user ?? null);
-      // Preload remote agents in background after successful auth
       if (user) {
-        refreshAgentsIfNeeded();
+        startAgentUpdater();
+      } else {
+        stopAgentUpdater();
       }
     } catch {
       setUserInfo(null);
+      stopAgentUpdater();
     }
     setChecking(false);
   };
@@ -53,6 +55,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
 
     return () => {
       if (unsubscribe) unsubscribe();
+      stopAgentUpdater();
     };
   }, []);
 

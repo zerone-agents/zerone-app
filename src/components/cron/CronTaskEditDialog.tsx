@@ -34,6 +34,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useProviderModels } from '@/hooks/useProviderModels';
 import { CronSchedulePicker } from './CronSchedulePicker';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
+import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
 import type { CronTask } from '@/types';
 
 interface CronTaskEditDialogProps {
@@ -67,11 +68,14 @@ export function CronTaskEditDialog({
 }: CronTaskEditDialogProps) {
   const { t } = useTranslation();
   const { agents, resolveName } = useRemoteAgents();
+  const { activationStates } = useAgentActivationStates();
+
+  const activatedAgents = agents.filter(a => a.enabled && activationStates[a.id]);
 
   const [name, setName] = useState('');
   const [scheduleValue, setScheduleValue] = useState('');
   const [prompt, setPrompt] = useState('');
-  const [agentId, setAgentId] = useState<string>(agents[0]?.id ?? '');
+  const [agentId, setAgentId] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<{ prompt?: boolean; name?: boolean }>({});
 
@@ -196,7 +200,7 @@ export function CronTaskEditDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {agents.filter(a => a.enabled).map((agent) => (
+                {activatedAgents.map((agent) => (
                   <SelectItem key={agent.id} value={agent.id}>
                     {resolveName(agent.config.title)}
                   </SelectItem>

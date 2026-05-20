@@ -1,0 +1,40 @@
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
+
+export function useAgentActivationStates() {
+  const [activationStates, setActivationStates] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/agents/activation-states')
+      .then((res) => res.json())
+      .then((data: { states: Record<string, boolean> }) => {
+        if (!cancelled) setActivationStates(data.states);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch('/api/agents/activation-states');
+      if (!res.ok) return;
+      const data = (await res.json()) as { states: Record<string, boolean> };
+      setActivationStates(data.states);
+    } catch {}
+  }, []);
+
+  const setActivation = useCallback(async (agentId: string, isActive: boolean) => {
+    setActivationStates(prev => ({ ...prev, [agentId]: isActive }));
+    try {
+      await fetch('/api/agents/activation-states', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agentId, isActive }),
+      });
+    } catch {}
+  }, []);
+
+  return { activationStates, refresh, setActivation };
+}

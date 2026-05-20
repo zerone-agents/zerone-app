@@ -41,6 +41,7 @@ const en = {
   'agents.skills.startChat': 'Start Chat',
   'agents.activated': 'Activated',
   'agents.notActivated': 'Not Activated',
+  'agents.activationError': 'Activation failed',
   'agents.activate': 'Activate',
   'agents.newChat': 'Chat',
   'agents.activating': 'Activating...',

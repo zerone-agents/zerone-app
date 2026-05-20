@@ -34,6 +34,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useProviderModels } from '@/hooks/useProviderModels';
 import { CronSchedulePicker } from './CronSchedulePicker';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
+import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
 import type { CreateCronTaskParams } from '@/types';
 
 interface CronTaskCreateDialogProps {
@@ -53,6 +54,9 @@ export function CronTaskCreateDialog({
 }: CronTaskCreateDialogProps) {
   const { t } = useTranslation();
   const { agents, resolveName } = useRemoteAgents();
+  const { activationStates } = useAgentActivationStates();
+
+  const activatedAgents = agents.filter(a => a.enabled && activationStates[a.id]);
 
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -61,7 +65,7 @@ export function CronTaskCreateDialog({
   const [name, setName] = useState('');
   const [scheduleValue, setScheduleValue] = useState('@once:' + defaultDateTime);
   const [prompt, setPrompt] = useState('');
-  const [agentId, setAgentId] = useState<string>(agents[0]?.id ?? '');
+  const [agentId, setAgentId] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<{ prompt?: boolean; name?: boolean }>({});
 
@@ -79,7 +83,7 @@ export function CronTaskCreateDialog({
     setName('');
     setScheduleValue('@once:' + dt);
     setPrompt('');
-    setAgentId(agents[0]?.id ?? '');
+    setAgentId(activatedAgents[0]?.id ?? '');
     setSubmitting(false);
     setErrors({});
     setAdvancedOpen(false);
@@ -87,7 +91,7 @@ export function CronTaskCreateDialog({
     setSelectedProviderId(pid);
     const models = providerGroups.find(g => g.provider_id === pid)?.models ?? [];
     setSelectedModel(globalDefaultModel || models[0]?.value || '');
-  }, [open, agents, globalDefaultModel, globalDefaultProvider, providerGroups]);
+  }, [open, activatedAgents, globalDefaultModel, globalDefaultProvider, providerGroups]);
 
   const handleModelSelect = useCallback((value: string) => {
     if (value === '__manage__') {
@@ -187,7 +191,7 @@ export function CronTaskCreateDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {agents.filter(a => a.enabled).map((agent) => (
+                {activatedAgents.map((agent) => (
                   <SelectItem key={agent.id} value={agent.id}>
                     {resolveName(agent.config.title)}
                   </SelectItem>

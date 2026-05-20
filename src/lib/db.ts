@@ -395,6 +395,12 @@ function runMigrations(db: Database.Database): void {
       is_active INTEGER NOT NULL DEFAULT 0,
       activated_at TEXT
     );
+
+    CREATE TABLE IF NOT EXISTS agent_configs (
+      agent_id TEXT PRIMARY KEY,
+      config_json TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
   `);
 
   ensureCronExecutionsMigration(db);
@@ -1083,6 +1089,17 @@ function migrateDb(db: Database.Database): void {
     if (!colNames.includes('enabled')) {
       db.exec("ALTER TABLE agent_skills ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1");
     }
+  }
+
+  // ── Agent Configs: ensure table ──
+  {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS agent_configs (
+        agent_id TEXT PRIMARY KEY,
+        config_json TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )
+    `);
   }
 }
 
@@ -3049,4 +3066,39 @@ export function getAgentsUsingSkill(skillName: string): string[] {
 export function removeSkillFromAllAgents(skillName: string): void {
   const db = getDb();
   db.prepare('DELETE FROM agent_skills WHERE skill_name = ?').run(skillName);
+}
+
+export function saveAgentConfigs(agents: Array<{ id: string; config: unknown; subagents?: string[] }>): void {
+  const db = getDb();
+  const upsert = db.prepare(`
+    INSERT INTO agent_configs (agent_id, config_json, updated_at)
+    VALUES (?, ?, datetime('now'))
+    ON CONFLICT(agent_id) DO UPDATE SET config_json = excluded.config_json, updated_at = excluded.updated_at
+  `);
+  for (const agent of agents) {
+    upsert.run(agent.id, JSON.stringify(agent));
+  }
+}
+
+export function getAgentConfig(agentId: string): { id: string; config: Record<string, unknown>; subagents?: string[] } | null {
+  const db = getDb();
+  const row = db.prepare('SELECT config_json FROM agent_configs WHERE agent_id = ?').get(agentId) as { config_json: string } | undefined;
+  if (!row) return null;
+  try {
+    return JSON.parse(row.config_json) as { id: string; config: Record<string, unknown>; subagents?: string[] };
+  } catch {
+    return null;
+  }
+}
+
+export function getAllAgentConfigs(): Array<{ id: string; config: Record<string, unknown>; subagents?: string[] }> {
+  const db = getDb();
+  const rows = db.prepare('SELECT config_json FROM agent_configs').all() as { config_json: string }[];
+  const result: Array<{ id: string; config: Record<string, unknown>; subagents?: string[] }> = [];
+  for (const row of rows) {
+    try {
+      result.push(JSON.parse(row.config_json) as { id: string; config: Record<string, unknown>; subagents?: string[] });
+    } catch { /* skip corrupt rows */ }
+  }
+  return result;
 }

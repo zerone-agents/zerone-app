@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, startTransition } from 'react';
+import { useState, useCallback, useEffect, startTransition } from 'react';
 import type { RemoteAgent, LocalizedName } from '@/types';
 import { refreshAgentsIfNeeded, getCachedAgent, getCachedAgents } from '@/lib/remote-agents';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -11,14 +11,13 @@ interface UseRemoteAgentsReturn {
   error: string | null;
   refresh: () => Promise<void>;
   getAgentById: (id: string) => RemoteAgent | undefined;
-  /** Resolve a LocalizedName object using the current locale */
   resolveName: (name: LocalizedName) => string;
 }
 
 export function useRemoteAgents(): UseRemoteAgentsReturn {
   const { locale } = useTranslation();
   const [agents, setAgents] = useState<RemoteAgent[]>(getCachedAgents());
-  const [loading, setLoading] = useState(getCachedAgents().length === 0);
+  const [loading, setLoading] = useState(() => getCachedAgents().length === 0);
   const [error, setError] = useState<string | null>(null);
 
   const doRefresh = useCallback(async () => {
@@ -43,6 +42,7 @@ export function useRemoteAgents(): UseRemoteAgentsReturn {
   }, []);
 
   useEffect(() => {
+    if (getCachedAgents().length > 0) return;
     void doRefresh();
   }, [doRefresh]);
 
