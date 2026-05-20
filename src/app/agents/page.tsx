@@ -10,7 +10,7 @@ import { useAgentActivation } from '@/hooks/useAgentActivation';
 import { Button } from '@/components/ui/button';
 import { Plus, SpinnerGap, ArrowClockwise } from '@/components/ui/icon';
 import { AgentSkillDialog } from '@/components/agents/AgentSkillDialog';
-import { fetchCloudSkills } from '@/lib/skill-api';
+import { fetchCloudSkills, type CloudSkillEntry } from '@/lib/skill-api';
 import type { RemoteAgent, AgentActivationState } from '@/types';
 
 function AgentIcon({ agent }: { agent: RemoteAgent }) {
@@ -196,10 +196,7 @@ export default function AgentsPage() {
   const [skillDialogAgent, setSkillDialogAgent] = useState<RemoteAgent | null>(null);
   const [enabledSkillsMap, setEnabledSkillsMap] = useState<Record<string, string[]>>({});
   const [skillsVersion, setSkillsVersion] = useState(0);
-  const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<
-    string,
-    { type: string; description: string }
-  >>(new Map());
+  const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<string, CloudSkillEntry>>(new Map());
 
   useEffect(() => {
     fetchCloudSkills().then((result) => {

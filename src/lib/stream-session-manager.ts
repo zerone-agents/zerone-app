@@ -240,8 +240,6 @@ function insertToolResultBlock(stream: ActiveStream, result: ToolResultInfo): vo
     b => b.toolId === result.tool_use_id && b.type === 'tool_use'
   );
 
-  console.log('[insertToolResultBlock] result.tool_use_id:', result.tool_use_id, 'toolUseIdx:', toolUseIdx, 'blocks:', stream.streamingBlocksArray.map(b => ({ type: b.type, toolId: b.toolId, isStreaming: b.isStreaming })));
-
   if (toolUseIdx !== -1) {
     const newBlocks = [...stream.streamingBlocksArray];
     newBlocks[toolUseIdx] = { ...newBlocks[toolUseIdx], isStreaming: false };

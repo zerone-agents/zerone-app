@@ -4,18 +4,16 @@ import { useState, useEffect, useCallback } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MagnifyingGlass, Lightning, SpinnerGap, ArrowSquareOut, Warning } from "@/components/ui/icon";
-import { SkillListItem, type SkillItem } from "./SkillListItem";
+import { SkillListItem, type SkillItem, type SkillCategory } from "./SkillListItem";
 import { SkillPreview, type SkillPreviewItem } from "./SkillPreview";
 import { MarketplacePlaceholder } from "./MarketplacePlaceholder";
 import { UninstallSkillDialog } from "./UninstallSkillDialog";
 import { useTranslation } from "@/hooks/useTranslation";
 import { openExternal } from "@/lib/shell";
 import { cn } from "@/lib/utils";
-import { fetchCloudSkills } from "@/lib/skill-api";
+import { fetchCloudSkills, resolveLocalizedField, type CloudSkillEntry } from "@/lib/skill-api";
 
 type ViewTab = "local" | "marketplace";
-
-type SkillCategory = "expert" | "community" | "custom";
 
 function getSkillCategory(type: string | undefined): SkillCategory {
   if (type === "expert") return "expert";
@@ -26,12 +24,9 @@ function getSkillCategory(type: string | undefined): SkillCategory {
 const CATEGORY_ORDER: SkillCategory[] = ["expert", "community", "custom"];
 
 export function SkillsManager() {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [skills, setSkills] = useState<SkillItem[]>([]);
-  const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<
-    string,
-    { type: string; description: string }
-  >>(new Map());
+  const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<string, CloudSkillEntry>>(new Map());
   const [selected, setSelected] = useState<SkillItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -51,10 +46,13 @@ export function SkillsManager() {
         const skillList = (data.skills || []) as SkillItem[];
 
         const { skills: cloudMap, error: descError } = cloudResult;
-        const mergedSkills = skillList.map((skill) => ({
-          ...skill,
-          description: cloudMap.get(skill.name)?.description || skill.description,
-        }));
+        const mergedSkills = skillList.map((skill) => {
+          const cloud = cloudMap.get(skill.name);
+          return {
+            ...skill,
+            description: cloud ? resolveLocalizedField(cloud.description, cloud.descriptionEn, locale) : skill.description,
+          };
+        });
 
         setSkills(mergedSkills);
         setCloudSkillsMap(cloudMap);
@@ -67,7 +65,7 @@ export function SkillsManager() {
       setLoading(false);
     }
     return [];
-  }, []);
+  }, [locale]);
 
   useEffect(() => {
     fetchSkills();
@@ -147,6 +145,7 @@ export function SkillsManager() {
                 <SkillListItem
                   key={skill.filePath}
                   skill={skill}
+                  category={category}
                   selected={selectedSkill?.filePath === skill.filePath}
                   onSelect={() => onSelect(skill)}
                 />
@@ -184,7 +183,7 @@ export function SkillsManager() {
             variant="ghost"
             size="sm"
             className={cn(
-              "px-3 py-1 text-xs font-medium rounded h-auto",
+              "px-3 py-1 text-xs font-medium rounded-md h-auto",
               viewTab === "local"
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"
@@ -197,7 +196,7 @@ export function SkillsManager() {
             variant="ghost"
             size="sm"
             className={cn(
-              "px-3 py-1 text-xs font-medium rounded h-auto",
+              "px-3 py-1 text-xs font-medium rounded-md h-auto",
               viewTab === "marketplace"
                 ? "bg-background text-foreground shadow-sm"
                 : "text-muted-foreground hover:text-foreground"

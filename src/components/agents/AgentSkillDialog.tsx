@@ -11,7 +11,7 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { SpinnerGap } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
-import { fetchCloudSkills } from '@/lib/skill-api';
+import { fetchCloudSkills, resolveLocalizedField, type CloudSkillEntry } from '@/lib/skill-api';
 
 interface SkillItem {
   name: string;
@@ -80,12 +80,9 @@ export function AgentSkillDialog({
   cloudSkills,
   onSkillsChanged,
 }: AgentSkillDialogProps) {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const [skills, setSkills] = useState<SkillItem[]>([]);
-  const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<
-    string,
-    { type: string; description: string }
-  >>(new Map());
+  const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<string, CloudSkillEntry>>(new Map());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -123,7 +120,7 @@ export function AgentSkillDialog({
         const cloudMeta = cloudMap.get(skill.name);
         return {
           ...skill,
-          description: cloudMeta?.description || skill.description,
+          description: cloudMeta ? resolveLocalizedField(cloudMeta.description, cloudMeta.descriptionEn, locale) : skill.description,
         };
       });
 
@@ -138,7 +135,7 @@ export function AgentSkillDialog({
     } finally {
       setLoading(false);
     }
-  }, [agentId, cloudSkills]);
+  }, [agentId, cloudSkills, locale]);
 
   useEffect(() => {
     if (open) {

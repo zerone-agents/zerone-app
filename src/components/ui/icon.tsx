@@ -113,6 +113,8 @@ export {
   Rocket,
   Scales,
   ShieldCheck,
+  Medal,
+  UsersThree,
 } from "@phosphor-icons/react";
 
 export type { Icon, IconProps } from "@phosphor-icons/react";

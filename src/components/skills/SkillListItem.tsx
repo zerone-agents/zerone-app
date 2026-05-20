@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import { Lightning } from "@/components/ui/icon";
+import { Lightning, Medal, UsersThree } from "@/components/ui/icon";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+
+export type SkillCategory = "expert" | "community" | "custom";
 
 export interface SkillItem {
   name: string;
@@ -19,12 +21,20 @@ export interface SkillItem {
 
 interface SkillListItemProps {
   skill: SkillItem;
+  category: SkillCategory;
   selected: boolean;
   onSelect: () => void;
 }
 
-export function SkillListItem({ skill, selected, onSelect }: SkillListItemProps) {
+const CATEGORY_ICONS: Record<SkillCategory, typeof Lightning> = {
+  expert: Medal,
+  community: UsersThree,
+  custom: Lightning,
+};
+
+export function SkillListItem({ skill, category, selected, onSelect }: SkillListItemProps) {
   const [hovered, setHovered] = useState(false);
+  const Icon = CATEGORY_ICONS[category] ?? Lightning;
 
   return (
     <Tooltip>
@@ -40,9 +50,9 @@ export function SkillListItem({ skill, selected, onSelect }: SkillListItemProps)
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
         >
-          <Lightning size={16} className="shrink-0 text-muted-foreground" />
+          <Icon size={16} className="shrink-0 text-muted-foreground" />
           <div className={cn("flex-1 min-w-0", hovered && "min-w-0")}>
-            <span className="text-sm font-medium truncate block">/{skill.name}</span>
+            <span className="text-sm font-medium truncate block">{skill.name}</span>
             <p className="text-xs text-muted-foreground truncate">
               {skill.description}
             </p>
