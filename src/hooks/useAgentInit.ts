@@ -1,0 +1,105 @@
+'use client';
+
+import { useState, useEffect, useRef, useCallback } from 'react';
+import type { RemoteAgent } from '@/types';
+import { refreshAgentsIfNeeded } from '@/lib/remote-agents';
+import {
+  loadActivationStates,
+  activateAgentSkills,
+  persistActivation,
+} from '@/lib/agent-activation';
+import type { ActivateProgress } from '@/lib/agent-activation';
+
+export type AgentInitStatus = 'idle' | 'loading' | 'activating' | 'done' | 'error';
+
+export interface AgentInitState {
+  status: AgentInitStatus;
+  agent: RemoteAgent | null;
+  completedCount: number;
+  totalCount: number;
+  error: string | null;
+}
+
+export function useAgentInit() {
+  const [state, setState] = useState<AgentInitState>({
+    status: 'idle',
+    agent: null,
+    completedCount: 0,
+    totalCount: 0,
+    error: null,
+  });
+  const initializedRef = useRef(false);
+
+  const doInit = useCallback(async () => {
+    if (initializedRef.current) return;
+    initializedRef.current = true;
+
+    setState((prev) => ({ ...prev, status: 'loading', error: null }));
+
+    try {
+      const result = await refreshAgentsIfNeeded();
+      if (!result.agents || result.agents.length === 0) {
+        setState((prev) => ({ ...prev, status: 'done' }));
+        return;
+      }
+
+      const dbStates = await loadActivationStates();
+      const defaultAgent = result.agents.find((a) => a.isDefault);
+
+      if (!defaultAgent) {
+        setState((prev) => ({ ...prev, status: 'done' }));
+        return;
+      }
+
+      if (dbStates[defaultAgent.id]) {
+        setState((prev) => ({ ...prev, status: 'done' }));
+        return;
+      }
+
+      const totalCount = defaultAgent.config.defaultSkills?.length ?? 0;
+      setState((prev) => ({
+        ...prev,
+        status: 'activating',
+        agent: defaultAgent,
+        totalCount,
+        completedCount: 0,
+      }));
+
+      await activateAgentSkills(defaultAgent, (progress: ActivateProgress) => {
+        setState((prev) => ({
+          ...prev,
+          completedCount: progress.completedCount,
+          totalCount: progress.totalCount,
+        }));
+      });
+
+      await persistActivation(defaultAgent.id, true);
+
+      setState((prev) => ({ ...prev, status: 'done' }));
+    } catch {
+      setState((prev) => ({
+        ...prev,
+        status: 'error',
+        error: 'Network error',
+      }));
+    }
+  }, []);
+
+  useEffect(() => {
+    void doInit();
+  }, [doInit]);
+
+  const retry = useCallback(() => {
+    initializedRef.current = false;
+    setState({
+      status: 'idle',
+      agent: null,
+      completedCount: 0,
+      totalCount: 0,
+      error: null,
+    });
+    void doInit();
+  }, [doInit]);
+
+  return { state, retry };
+}
