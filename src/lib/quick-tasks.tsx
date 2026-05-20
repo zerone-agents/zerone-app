@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { Icon } from '@/components/ui/icon';
-import { getAgentBranding } from '@/lib/agent-branding';
+import { getAgentVisualBranding } from '@/lib/agent-branding';
 import { getCachedAgent } from '@/lib/remote-agents';
 import type { LocalizedName } from '@/types';
 
@@ -73,7 +73,7 @@ export function useQuickTasks() {
           .map((scene) => {
             const agentId = (scene.agent as string) || null;
             const agent = agentId ? getCachedAgent(agentId) : null;
-            const branding = getAgentBranding(agentId ?? '');
+            const branding = getAgentVisualBranding(agentId ?? '', agent?.config);
             return {
               id: String(scene.id ?? ''),
               agentId,
@@ -81,7 +81,7 @@ export function useQuickTasks() {
               title: String(scene.title ?? ''),
               description: String(scene.prompt ?? ''),
               prompt: String(scene.prompt ?? ''),
-              iconUrl: agent?.config.icon || undefined,
+              iconUrl: undefined,
               icon: branding.icon,
               iconBg: branding.bg,
               iconColor: branding.color,

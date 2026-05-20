@@ -1,11 +1,11 @@
 'use client';
 
-import Image from 'next/image';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
-import { getAgentBranding } from '@/lib/agent-branding';
+import { getAgentVisualBranding } from '@/lib/agent-branding';
 import { getCachedAgent } from '@/lib/remote-agents';
 import { Button } from '@/components/ui/button';
+import { DynamicIcon } from '@/components/ui/dynamic-icon';
 import { cn } from '@/lib/utils';
 import { CaretDown, ChatCircleDots } from '@/components/ui/icon';
 
@@ -20,7 +20,7 @@ export function AgentSelectorTrigger({ selectedAgentId, onClick }: AgentSelector
 
   const selectedAgent = agents.find((a) => a.id === selectedAgentId)
     ?? (selectedAgentId ? getCachedAgent(selectedAgentId) : undefined);
-  const branding = selectedAgent ? getAgentBranding(selectedAgent.id) : null;
+  const branding = selectedAgent ? getAgentVisualBranding(selectedAgent.id, selectedAgent.config) : null;
   const displayName = selectedAgent
     ? resolveName(selectedAgent.config.title)
     : t('chat.yiAssistant');
@@ -43,12 +43,10 @@ export function AgentSelectorTrigger({ selectedAgentId, onClick }: AgentSelector
           className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
           style={{ backgroundColor: `${branding.color}20` }}
         >
-          {selectedAgent.config.icon ? (
-            <Image src={selectedAgent.config.icon} alt="" width={14} height={14} className="w-3.5 h-3.5 object-contain" />
+          {selectedAgent.config.iconName ? (
+            <DynamicIcon name={selectedAgent.config.iconName} size={14} color={branding.color} />
           ) : (
-            <span className="w-3.5 h-3.5" style={{ color: branding.color }}>
-              <branding.icon size={14} color={branding.color} />
-            </span>
+            <DynamicIcon fallback={branding.icon} size={14} color={branding.color} />
           )}
         </span>
       ) : (

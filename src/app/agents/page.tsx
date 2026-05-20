@@ -1,14 +1,14 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Image from 'next/image';
+import { getAgentVisualBranding } from '@/lib/agent-branding';
+import { DynamicIcon } from '@/components/ui/dynamic-icon';
 import { useRouter } from 'next/navigation';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivation } from '@/hooks/useAgentActivation';
 import { Button } from '@/components/ui/button';
 import { Plus, SpinnerGap, ArrowClockwise } from '@/components/ui/icon';
-import { getAgentBranding } from '@/lib/agent-branding';
 import { AgentSkillDialog } from '@/components/agents/AgentSkillDialog';
 import { fetchCloudSkills } from '@/lib/skill-api';
 import type { RemoteAgent, AgentActivationState } from '@/types';
@@ -16,23 +16,9 @@ import type { RemoteAgent, AgentActivationState } from '@/types';
 // ── Agent Icon Component ──
 
 function AgentIcon({ agent }: { agent: RemoteAgent }) {
-  const branding = getAgentBranding(agent.id);
-  const FallbackIcon = branding.icon;
+  const branding = getAgentVisualBranding(agent.id, agent.config);
 
-  if (agent.config.icon) {
-    return (
-      <Image
-        src={agent.config.icon}
-        alt=""
-        width={32}
-        height={32}
-        className="h-8 w-8 object-contain"
-        onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-      />
-    );
-  }
-
-  return <FallbackIcon size={24} color={branding.color} />;
+  return <DynamicIcon name={agent.config.iconName} fallback={branding.icon} size={24} color={branding.color} />;
 }
 
 // ── Progress Bar ──
@@ -81,7 +67,7 @@ function AgentCard({
   activationState?: AgentActivationState;
 }) {
   const { t } = useTranslation();
-  const branding = getAgentBranding(agent.id);
+  const branding = getAgentVisualBranding(agent.id, agent.config);
   const title = resolveName(agent.config.title);
   const description = resolveName(agent.config.description);
 

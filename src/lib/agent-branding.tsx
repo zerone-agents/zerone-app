@@ -1,11 +1,7 @@
 'use client';
 
-/**
- * Shared agent visual branding — colors and fallback icons by agent name.
- * All components that render agent badges/icons should import from here.
- */
-
 import type { Icon } from '@/components/ui/icon';
+import { resolveIcon } from '@/components/ui/dynamic-icon';
 import {
   ChartBar,
   ChatCircleDots,
@@ -14,8 +10,6 @@ import {
   Terminal,
   UserCircle,
 } from '@/components/ui/icon';
-
-// ── Shared Branding Maps ──
 
 export interface AgentBranding {
   bg: string;
@@ -29,7 +23,7 @@ const DEFAULT_BRANDING: AgentBranding = {
   icon: UserCircle,
 };
 
-export const AGENT_BRANDING: Record<string, AgentBranding> = {
+const AGENT_BRANDING: Record<string, AgentBranding> = {
   general: { bg: 'rgba(59, 130, 246, 0.1)', color: '#3B82F6', icon: ChatCircleDots },
   bid:     { bg: 'rgba(59, 130, 246, 0.1)', color: '#3B82F6', icon: ChartBar },
   legal:   { bg: 'rgba(139, 92, 246, 0.1)', color: '#8B5CF6', icon: ShieldCheck },
@@ -40,7 +34,25 @@ export const AGENT_BRANDING: Record<string, AgentBranding> = {
   devops:  { bg: 'rgba(99, 102, 241, 0.1)', color: '#6366F1', icon: Terminal },
 };
 
-/** Get branding for an agent by name, with sensible defaults. */
 export function getAgentBranding(name: string): AgentBranding {
   return AGENT_BRANDING[name] ?? DEFAULT_BRANDING;
+}
+
+export interface AgentIconConfig {
+  iconName?: string;
+  iconBgColor?: string;
+  iconColor?: string;
+}
+
+export function getAgentVisualBranding(agentId: string, config?: AgentIconConfig): AgentBranding {
+  const local = AGENT_BRANDING[agentId] ?? DEFAULT_BRANDING;
+
+  if (!config) return local;
+
+  return {
+    // lint-allow-raw-color: colors from remote API config
+    bg: config.iconBgColor || local.bg,
+    color: config.iconColor || local.color,
+    icon: resolveIcon(config.iconName, local.icon),
+  };
 }

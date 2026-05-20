@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CaretDown, CaretLeft, Plus } from "@/components/ui/icon";
+import { DynamicIcon } from "@/components/ui/dynamic-icon";
 import { Button } from "@/components/ui/button";
 
 import { cn } from "@/lib/utils";
@@ -22,7 +23,7 @@ import {
 } from "@/components/layout/NavIcons";
 import type { NavIconProps } from "@/components/layout/NavIcons";
 import { useRemoteAgents } from "@/hooks/useRemoteAgents";
-import { getAgentBranding } from "@/lib/agent-branding";
+import { getAgentVisualBranding } from "@/lib/agent-branding";
 import type { TranslationKey } from "@/i18n";
 
 const SIDEBAR_KEY = "yione:sidebar-collapsed";
@@ -334,7 +335,7 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
       <div className="flex-1 overflow-y-auto px-2">
         <div className="flex flex-col gap-0.5">
           {agents.filter((agent) => activeAgentIds.has(agent.id) && agent.enabled).map((agent) => {
-            const branding = getAgentBranding(agent.id);
+            const branding = getAgentVisualBranding(agent.id, agent.config);
             const isSelected = isChatRoute && selectedAgentId === agent.id;
             return (
               <div key={agent.id} className="group">
@@ -376,11 +377,12 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
                   <div className="flex items-center flex-1 min-w-0 gap-2">
                     <div className={NAV_ICON_WRAP}>
                       <span className="shrink-0" style={{ color: isSelected ? 'inherit' : branding.color }}>
-                        {agent.config.icon ? (
-                          <Image src={agent.config.icon} alt="" width={16} height={16} className="w-[16px] h-[16px] object-contain" />
-                        ) : (
-                          <branding.icon size={16} color={agent.id === 'general' ? 'currentColor' : branding.color} />
-                        )}
+                        <DynamicIcon
+                          name={agent.config.iconName}
+                          fallback={branding.icon}
+                          size={16}
+                          color={agent.id === 'general' ? 'currentColor' : branding.color}
+                        />
                       </span>
                     </div>
                     <span className={NAV_LABEL} style={{ opacity: textOpacity }}>
