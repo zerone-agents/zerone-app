@@ -5,78 +5,15 @@ import type {
   RemoteAgent,
   AgentActivationState,
   SkillDownloadStatus,
-  BackendSkillMeta,
 } from '@/types';
-import { ipcFetch } from '@/lib/ipc-fetch';
-
-const CONCURRENCY = 3;
-
-async function isSkillInstalled(name: string): Promise<boolean> {
-  try {
-    const res = await fetch(
-      `/api/skills/check-installed?name=${encodeURIComponent(name)}`
-    );
-    if (res.ok) {
-      const data = (await res.json()) as { installed: boolean };
-      return data.installed;
-    }
-  } catch {
-    // ignore
-  }
-  return false;
-}
-
-async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | null> {
-  const json = (await ipcFetch(
-    `/api/v1/skills/${encodeURIComponent(name)}`
-  )) as Record<string, unknown> | null;
-  if (!json) return null;
-  const data = json.data as Record<string, unknown> | undefined;
-  if (!json.success || !data) return null;
-  return data as unknown as BackendSkillMeta;
-}
-
-async function installCloudSkill(
-  name: string,
-  url: string,
-  fileHash?: string
-): Promise<boolean> {
-  try {
-    const res = await fetch('/api/skills/install-cloud', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, url, fileHash }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
-async function persistActivation(agentId: string, isActive: boolean): Promise<void> {
-  try {
-    await fetch('/api/agents/activation-states', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agentId, isActive }),
-    });
-  } catch {
-    // ignore
-  }
-}
-
-async function loadActivationStates(): Promise<Record<string, boolean>> {
-  try {
-    const res = await fetch('/api/agents/activation-states');
-    if (res.ok) {
-      const data = (await res.json()) as { states: Record<string, boolean> };
-      return data.states;
-    }
-  } catch {
-    // ignore
-  }
-  return {};
-}
+import {
+  isSkillInstalled,
+  fetchSkillMeta,
+  installCloudSkill,
+  persistActivation,
+  loadActivationStates,
+  CONCURRENCY,
+} from '@/lib/agent-activation';
 
 export function useAgentActivation(agents: RemoteAgent[]) {
   const [activationMap, setActivationMap] = useState<
