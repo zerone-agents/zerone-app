@@ -51,6 +51,11 @@ const zh: Record<TranslationKey, string> = {
   'agents.installingSkill': '正在安装 {name}...',
   'agents.skills.loadFailed': '加载技能失败',
   'agents.skills.updateFailed': '更新技能失败',
+  'agents.init.title': '正在初始化智能助手',
+  'agents.init.desc': '首次使用需要下载技能包，请稍候...',
+  'agents.init.complete': '初始化完成',
+  'agents.init.error': '初始化失败',
+  'agents.init.errorNetwork': '网络连接失败，请检查网络后重试',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.justNow': '刚刚',

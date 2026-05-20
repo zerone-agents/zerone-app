@@ -54,6 +54,11 @@ const en = {
   'agents.installingSkill': 'Installing {name}...',
   'agents.skills.loadFailed': 'Failed to load skills',
   'agents.skills.updateFailed': 'Failed to update skill',
+  'agents.init.title': 'Initializing Assistant',
+  'agents.init.desc': 'Downloading skill packages for first-time use...',
+  'agents.init.complete': 'Initialization Complete',
+  'agents.init.error': 'Initialization Failed',
+  'agents.init.errorNetwork': 'Network connection failed. Please check your network and retry.',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.justNow': 'just now',
