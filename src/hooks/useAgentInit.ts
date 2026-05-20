@@ -78,6 +78,7 @@ export function useAgentInit() {
         });
 
         await persistActivation(defaultAgent.id, true);
+        window.dispatchEvent(new CustomEvent('agent-activation-changed'));
 
         setState((prev) => ({ ...prev, status: 'done' }));
       } catch {

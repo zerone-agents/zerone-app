@@ -7,13 +7,21 @@ export function useAgentActivationStates() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/agents/activation-states')
-      .then((res) => res.json())
-      .then((data: { states: Record<string, boolean> }) => {
-        if (!cancelled) setActivationStates(data.states);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
+    const doFetch = () => {
+      fetch('/api/agents/activation-states')
+        .then((res) => res.json())
+        .then((data: { states: Record<string, boolean> }) => {
+          if (!cancelled) setActivationStates(data.states);
+        })
+        .catch(() => {});
+    };
+    doFetch();
+    const handleChanged = () => doFetch();
+    window.addEventListener('agent-activation-changed', handleChanged);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('agent-activation-changed', handleChanged);
+    };
   }, []);
 
   const refresh = useCallback(async () => {
