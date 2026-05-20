@@ -1,0 +1,138 @@
+import type { RemoteAgent, BackendSkillMeta } from '@/types';
+import { ipcFetch } from '@/lib/ipc-fetch';
+
+export const CONCURRENCY = 3;
+
+export async function isSkillInstalled(name: string): Promise<boolean> {
+  try {
+    const res = await fetch(
+      `/api/skills/check-installed?name=${encodeURIComponent(name)}`
+    );
+    if (res.ok) {
+      const data = (await res.json()) as { installed: boolean };
+      return data.installed;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | null> {
+  const json = (await ipcFetch(
+    `/api/v1/skills/${encodeURIComponent(name)}`
+  )) as Record<string, unknown> | null;
+  if (!json) return null;
+  const data = json.data as Record<string, unknown> | undefined;
+  if (!json.success || !data) return null;
+  return data as unknown as BackendSkillMeta;
+}
+
+export async function installCloudSkill(
+  name: string,
+  url: string,
+  fileHash?: string
+): Promise<boolean> {
+  try {
+    const res = await fetch('/api/skills/install-cloud', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, url, fileHash }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function persistActivation(agentId: string, isActive: boolean): Promise<void> {
+  try {
+    await fetch('/api/agents/activation-states', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentId, isActive }),
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function loadActivationStates(): Promise<Record<string, boolean>> {
+  try {
+    const res = await fetch('/api/agents/activation-states');
+    if (res.ok) {
+      const data = (await res.json()) as { states: Record<string, boolean> };
+      return data.states;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+export interface ActivateProgress {
+  completedCount: number;
+  totalCount: number;
+}
+
+export async function activateAgentSkills(
+  agent: RemoteAgent,
+  onProgress?: (progress: ActivateProgress) => void
+): Promise<{ success: boolean; completedCount: number; totalCount: number }> {
+  const skillNames = agent.config.defaultSkills ?? [];
+  const totalCount = skillNames.length;
+
+  if (totalCount === 0) {
+    return { success: true, completedCount: 0, totalCount: 0 };
+  }
+
+  let completedCount = 0;
+  let index = 0;
+
+  const nextSkill = async (): Promise<void> => {
+    while (index < skillNames.length) {
+      const skillName = skillNames[index++];
+
+      try {
+        const installed = await isSkillInstalled(skillName);
+        if (installed) {
+          completedCount++;
+          onProgress?.({ completedCount, totalCount });
+          continue;
+        }
+
+        const meta = await fetchSkillMeta(skillName);
+        if (!meta) {
+          completedCount++;
+          onProgress?.({ completedCount, totalCount });
+          continue;
+        }
+
+        await installCloudSkill(meta.name, meta.url, meta.fileHash);
+        completedCount++;
+        onProgress?.({ completedCount, totalCount });
+      } catch {
+        completedCount++;
+        onProgress?.({ completedCount, totalCount });
+      }
+    }
+  };
+
+  const workers = Array.from(
+    { length: Math.min(CONCURRENCY, skillNames.length) },
+    () => nextSkill()
+  );
+  await Promise.all(workers);
+
+  try {
+    await fetch('/api/agents/sync-skills', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentId: agent.id, skillNames }),
+    });
+  } catch {
+    // Non-critical
+  }
+
+  return { success: true, completedCount, totalCount };
+}
