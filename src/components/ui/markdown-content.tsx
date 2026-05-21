@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 const fullPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
 const simplePlugins = { cjk, code: safeCode };
 
-const BASE_CLASS = '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3 [&_p]:mb-4 [&_li_p]:mb-0';
+const BASE_CLASS = '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3 [&_p]:mb-4 [&_li>p]:inline [&_li>p]:my-0';
 
 type StreamdownProps = ComponentProps<typeof Streamdown>;
 
