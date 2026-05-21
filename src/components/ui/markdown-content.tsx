@@ -13,6 +13,13 @@ import { cn } from '@/lib/utils';
 const fullPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
 const simplePlugins = { cjk, code: safeCode };
 
+function normalizeListBlankLines(md: string): string {
+  const parts = md.split(/(```[\s\S]*?```)/g);
+  return parts
+    .map((part, i) => (i % 2 === 0 ? part.replace(/\n{2,}(?=\d+\.)/g, '\n') : part))
+    .join('');
+}
+
 const BASE_CLASS = '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3 [&_p]:mb-4 [&_li_p]:mb-0';
 
 type StreamdownProps = ComponentProps<typeof Streamdown>;
@@ -30,7 +37,7 @@ export function MarkdownContent({
 }: MarkdownContentProps) {
   const plugins = variant === 'full' ? fullPlugins : simplePlugins;
   const raw = typeof children === 'string' ? children : '';
-  const content = raw.replace(/(\d+\.\s[^\n]+)\n\n(?=\d+\.)/g, '$1\n');
+  const content = normalizeListBlankLines(raw);
   const frontmatter = extractFrontmatter(content);
 
   return (
