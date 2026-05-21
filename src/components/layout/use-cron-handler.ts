@@ -5,7 +5,7 @@ import { getActiveSessionIds, getSnapshot } from "@/lib/stream-session-manager";
 
 const EMPTY_SET = new Set<string>();
 
-export function useCronHandler() {
+export function useCronHandler(activeSessionId?: string) {
   const [activeStreamingSessions, setActiveStreamingSessions] = useState<Set<string>>(EMPTY_SET);
   const [pendingApprovalSessionIds, setPendingApprovalSessionIds] = useState<Set<string>>(EMPTY_SET);
   const [completedSessions, setCompletedSessions] = useState<Set<string>>(EMPTY_SET);
@@ -13,6 +13,9 @@ export function useCronHandler() {
   const activeStreamingSessionsRef = useRef<Set<string>>(EMPTY_SET);
 
   useEffect(() => {
+    const activeSessionIdRef = { current: activeSessionId };
+    activeSessionIdRef.current = activeSessionId;
+
     const handler = (e: Event) => {
       const detail = (e as CustomEvent).detail;
       const activeIds = getActiveSessionIds();
@@ -30,6 +33,7 @@ export function useCronHandler() {
       setPendingApprovalSessionIds(approvals.size > 0 ? approvals : EMPTY_SET);
 
       if (detail?.type === 'completed' && detail?.sessionId) {
+        if (detail.sessionId === activeSessionIdRef.current) return;
         setCompletedSessions(prev => {
           if (prev.has(detail.sessionId)) return prev;
           const next = new Set(prev);
@@ -40,7 +44,7 @@ export function useCronHandler() {
     };
     window.addEventListener('stream-session-event', handler);
     return () => window.removeEventListener('stream-session-event', handler);
-  }, []);
+  }, [activeSessionId]);
 
   const markSessionRead = useCallback((sessionId: string) => {
     setCompletedSessions(prev => {

@@ -89,6 +89,17 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
       if (res.ok) {
         clearCloudSkillsCache();
         setLocalHashes((prev) => ({ ...prev, [skill.name]: skill.fileHash }));
+
+        try {
+          await fetch('/api/agents/add-skill-default', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ skillName: skill.name }),
+          });
+        } catch {
+          // Non-critical: skill files installed but auto-enable failed
+        }
+
         onInstalled?.();
       } else {
         const data = await res.json();
