@@ -65,49 +65,23 @@ export function AboutSection() {
 
       {/* Links Section */}
       <div className="rounded-lg border border-border/50 p-4 space-y-1">
-        {/* Official Website */}
-        <a
-          href="https://www.yioneai.cn/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-100 hover:opacity-60 transition-opacity border-b border-border/30 last:border-b-0"
-        >
-          <Globe size={16} />
-          {t('settings.officialWebsite')}
-        </a>
-
-        {/* Documentation */}
-        <a
-          href="https://zcnndghl2ytk.feishu.cn/wiki/VSIBwOPCAiE3RzkE0edcfhoMnJ8"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-100 hover:opacity-60 transition-opacity border-b border-border/30 last:border-b-0"
-        >
-          <Book size={16} />
-          {t('settings.documentation')}
-        </a>
-
-        {/* Service Agreement */}
-        <a 
-          href="https://zcnndghl2ytk.feishu.cn/wiki/XlakwaPaSillwnk4FrHcq3i7nP1?fromScene=spaceOverview" 
-          target="_blank" 
-          rel="noopener noreferrer"
-          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-100 hover:opacity-60 transition-opacity border-b border-border/30 last:border-b-0"
-        >
-          <File size={16} />
-          {t('settings.serviceAgreement')}
-        </a>
-
-        {/* Privacy Policy */}
-        <a 
-          href="https://zcnndghl2ytk.feishu.cn/wiki/ERbqwnGzQinBRfkO5Ooc5AhQnIc?fromScene=spaceOverview" 
-          target="_blank" 
-          rel="noopener noreferrer"
-          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-100 hover:opacity-60 transition-opacity border-b border-border/30 last:border-b-0"
-        >
-          <Lock size={16} />
-          {t('settings.privacyPolicy')}
-        </a>
+        {([
+          { href: 'https://www.yioneai.cn/', icon: <Globe size={16} />, label: t('settings.officialWebsite') },
+          { href: 'https://zcnndghl2ytk.feishu.cn/wiki/VSIBwOPCAiE3RzkE0edcfhoMnJ8', icon: <Book size={16} />, label: t('settings.documentation') },
+          { href: 'https://zcnndghl2ytk.feishu.cn/wiki/XlakwaPaSillwnk4FrHcq3i7nP1?fromScene=spaceOverview', icon: <File size={16} />, label: t('settings.serviceAgreement') },
+          { href: 'https://zcnndghl2ytk.feishu.cn/wiki/ERbqwnGzQinBRfkO5Ooc5AhQnIc?fromScene=spaceOverview', icon: <Lock size={16} />, label: t('settings.privacyPolicy') },
+        ] as const).map(({ href, icon, label }) => (
+          <a
+            key={href}
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-60 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0"
+          >
+            {icon}
+            {label}
+          </a>
+        ))}
       </div>
     </div>
   );

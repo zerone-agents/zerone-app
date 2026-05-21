@@ -33,7 +33,7 @@ interface ChatListPanelProps {
 export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnter, onHoverLeave, agentFilter }: ChatListPanelProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds } = usePanel();
+  const { streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = usePanel();
   const { t } = useTranslation();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [hoveredSession, setHoveredSession] = useState<string | null>(null);
@@ -308,12 +308,16 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
                       isDeleting={deletingSession === session.id}
                       isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
                       needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
+                      hasCompletedResponse={completedSessions.has(session.id)}
                       formatRelativeTime={formatRelativeTime}
                       t={t}
                       onMouseEnter={() => setHoveredSession(session.id)}
                       onMouseLeave={() => setHoveredSession(null)}
                       onDelete={handleDeleteSession}
-                      onNavigate={handleSessionNavigate}
+                      onNavigate={() => {
+                        markSessionRead(session.id);
+                        handleSessionNavigate();
+                      }}
                     />
                   );
                 })}
@@ -357,12 +361,16 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
                               isDeleting={deletingSession === session.id}
                               isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
                               needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
+                              hasCompletedResponse={completedSessions.has(session.id)}
                               formatRelativeTime={formatRelativeTime}
                               t={t}
                               onMouseEnter={() => setHoveredSession(session.id)}
                               onMouseLeave={() => setHoveredSession(null)}
                               onDelete={handleDeleteSession}
-                              onNavigate={handleSessionNavigate}
+                              onNavigate={() => {
+                                markSessionRead(session.id);
+                                handleSessionNavigate();
+                              }}
                             />
                           );
                         })}

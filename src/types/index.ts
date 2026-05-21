@@ -932,7 +932,7 @@ export interface AgentStreamOptions {
   agent?: string;
   /** Agent ID — triggers agent-specific systemPrompt, tools, permissionMode, maxTurns */
   agentId?: string;
-  /** Remote agent config from backend API — overrides local getAgentConfig() when provided */
+  /** @deprecated Backend resolves agent config from DB via agentId. Kept for backward compat. */
   remoteAgentConfig?: {
     systemPrompt: string;
     allowedTools: string[];

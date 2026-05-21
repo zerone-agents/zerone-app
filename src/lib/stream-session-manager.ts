@@ -69,14 +69,6 @@ export interface StartStreamParams {
   onSkillsUpdated?: (data: { skills?: string[]; added?: string[]; removed?: string[] }) => void;
   /** Display-only content for user message (e.g. /skillName instead of expanded prompt) */
   displayOverride?: string;
-  /** Remote agent config from backend API */
-  remoteAgentConfig?: {
-    systemPrompt: string;
-    allowedTools: string[];
-    permissionMode: string;
-    maxTurns: number;
-    defaultSkills: string[];
-  };
 }
 
 // ==========================================
@@ -510,7 +502,6 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         ...(params.effort ? { effort: params.effort } : {}),
         ...(params.thinking ? { thinking: params.thinking } : {}),
         ...(params.displayOverride ? { displayOverride: params.displayOverride } : {}),
-        ...(params.remoteAgentConfig ? { remoteAgentConfig: params.remoteAgentConfig } : {}),
       }),
       signal: stream.abortController.signal,
     });

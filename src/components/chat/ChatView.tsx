@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
@@ -20,7 +20,6 @@ import { useChatSideEffects } from '@/hooks/useChatSideEffects';
 import { useDraft } from '@/hooks/useDraft';
 import { useChatQuestions } from '@/hooks/useChatQuestions';
 import { useChatSendMessage } from '@/hooks/useChatSendMessage';
-import { getCachedAgent, resolveSubagentDefs } from '@/lib/remote-agents';
 import {
   stopStream,
   getSnapshot,
@@ -224,17 +223,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   // ── Extracted hooks ──
 
-  // Resolve remote agent config from cache; trigger background fetch if cache is empty
-  const remoteAgentCfg = useMemo(() => {
-    if (!agentId) return undefined;
-    const agent = getCachedAgent(agentId);
-    if (!agent?.config) return undefined;
-    return {
-      ...agent.config,
-      subagentDefs: resolveSubagentDefs(agent),
-    };
-  }, [agentId]);
-
   const { sendMessage, sendMessageRef, initMetaRef } = useChatSendMessage({
     sessionId,
     mode,
@@ -245,7 +233,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     isStreaming,
     pendingImageNoticesRef,
     setMessages,
-    remoteAgentConfig: remoteAgentCfg,
   });
 
   useStreamSubscription({

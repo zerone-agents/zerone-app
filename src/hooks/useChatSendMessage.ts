@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { FileAttachment, Message, AgentStreamOptions } from '@/types';
+import type { FileAttachment, Message } from '@/types';
 import {
   startStream,
   clearSnapshot,
@@ -15,7 +15,6 @@ interface UseChatSendMessageOptions {
   isStreaming: boolean;
   pendingImageNoticesRef: React.MutableRefObject<string[]>;
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
-  remoteAgentConfig?: AgentStreamOptions['remoteAgentConfig'];
 }
 
 export function useChatSendMessage({
@@ -28,7 +27,6 @@ export function useChatSendMessage({
   isStreaming,
   pendingImageNoticesRef,
   setMessages,
-  remoteAgentConfig,
 }: UseChatSendMessageOptions) {
   const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => Promise<void>>(undefined);
   const initMetaRef = useRef<{ tools?: unknown; slash_commands?: unknown; skills?: unknown } | null>(null);
@@ -77,7 +75,6 @@ export function useChatSendMessage({
         pendingImageNotices: notices,
         effort: selectedEffort,
         displayOverride,
-        remoteAgentConfig,
         onModeChanged: (sdkMode) => {
           const uiMode = sdkMode === 'plan' ? 'plan' : 'code';
           handleModeChange(uiMode);
@@ -100,7 +97,7 @@ export function useChatSendMessage({
         },
       });
     },
-    [sessionId, isStreaming, mode, currentModel, currentProviderId, selectedEffort, handleModeChange, setMessages, pendingImageNoticesRef, remoteAgentConfig]
+    [sessionId, isStreaming, mode, currentModel, currentProviderId, selectedEffort, handleModeChange, setMessages, pendingImageNoticesRef]
   );
 
   useEffect(() => {

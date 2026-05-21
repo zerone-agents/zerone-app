@@ -100,7 +100,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [pendingApprovalSessionId, setPendingApprovalSessionId] = useState("");
   const [isUserBound, setIsUserBound] = useState(false);
 
-  const { activeStreamingSessions, pendingApprovalSessionIds } = useCronHandler();
+  const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useCronHandler();
   const { t } = useTranslation();
 
 
@@ -289,6 +289,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setPendingApprovalSessionId,
       activeStreamingSessions,
       pendingApprovalSessionIds,
+      completedSessions,
+      markSessionRead,
       previewFile,
       setPreviewFile,
       isUserBound,
@@ -297,7 +299,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setMaxPreviewWidth,
       resolveBaseDir,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, resolveBaseDir]
+    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, resolveBaseDir]
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
