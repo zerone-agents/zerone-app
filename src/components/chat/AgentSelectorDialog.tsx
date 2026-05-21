@@ -84,7 +84,6 @@ function AgentOption({ agent, resolveName, onClick }: AgentOptionProps) {
   const branding = getAgentVisualBranding(agent.id, agent.config);
   const title = resolveName(agent.config.title);
   const description = resolveName(agent.config.description);
-  const skills = agent.config.defaultSkills ?? [];
 
   return (
     <Button
@@ -106,15 +105,6 @@ function AgentOption({ agent, resolveName, onClick }: AgentOptionProps) {
       <div className="flex-1 min-w-0 pt-0.5">
         <h3 className="font-semibold text-foreground text-base leading-tight">{title}</h3>
         <p className="text-muted-foreground text-sm mt-1 leading-relaxed line-clamp-2">{description}</p>
-        {skills.length > 0 && (
-          <div className="flex flex-wrap gap-1 mt-2">
-            {skills.map((skill) => (
-              <span key={skill} className="inline-block rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
-                {skill}
-              </span>
-            ))}
-          </div>
-        )}
       </div>
     </Button>
   );
