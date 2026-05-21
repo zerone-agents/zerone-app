@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useRef, useEffect } from 'react';
+import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { Message, SessionResponse, FileAttachment, StreamingBlock, PermissionRequestEvent } from '@/types';
 import { MessageList } from '@/components/chat/MessageList';
@@ -19,6 +19,8 @@ import { AgentSelectorDialog } from '@/components/chat/AgentSelectorDialog';
 import { AgentSelectorTrigger } from '@/components/chat/AgentSelectorTrigger';
 import { useQuickTasks, type QuickTask } from '@/lib/quick-tasks';
 import { QuickTasksSection } from '@/components/chat/QuickTaskCards';
+import { useRemoteAgents } from '@/hooks/useRemoteAgents';
+import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
 async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
   const fallback = {
     model: localStorage.getItem('yione:last-model') || '',
@@ -78,7 +80,16 @@ export default function NewChatPage() {
   const searchParams = useSearchParams();
   const { setPendingApprovalSessionId } = usePanel();
   const { t } = useTranslation();
-  const { tasks: quickTasks, loading: quickTasksLoading } = useQuickTasks();
+  const { agents } = useRemoteAgents();
+  const { activationStates } = useAgentActivationStates();
+  const activeAgentIds = useMemo(() => {
+    const s = new Set<string>();
+    for (const a of agents) {
+      if (a.enabled && activationStates[a.id]) s.add(a.id);
+    }
+    return s;
+  }, [agents, activationStates]);
+  const { tasks: quickTasks, loading: quickTasksLoading, refresh: refreshQuickTasks } = useQuickTasks(activeAgentIds);
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const providerVersion = useProviderVersion();
   const [messages] = useState<Message[]>([]);
@@ -458,13 +469,16 @@ export default function NewChatPage() {
         prefill={prefillContent}
       />
       
-      {/* Quick tasks section - shown below input for new chats */}
-      {messages.length === 0 && !isStreaming && showQuickTasks && !quickTasksLoading && (
-        <div className="px-8 pb-2">
-          <QuickTasksSection
-            tasks={quickTasks}
-            onSelectTask={handleSelectQuickTask}
-          />
+      {/* Quick tasks section - reserve space to avoid layout shift */}
+      {messages.length === 0 && !isStreaming && showQuickTasks && (
+        <div className="px-8 pb-2 min-h-[200px]">
+          {!quickTasksLoading && (
+            <QuickTasksSection
+              tasks={quickTasks}
+              onSelectTask={handleSelectQuickTask}
+              onRefresh={refreshQuickTasks}
+            />
+          )}
         </div>
       )}
       

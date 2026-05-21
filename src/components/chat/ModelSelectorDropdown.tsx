@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState, useEffect, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { CaretDown, Gear } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -48,6 +49,7 @@ export function ModelSelectorDropdown({
   globalDefaultProvider,
 }: ModelSelectorDropdownProps) {
   const { t } = useTranslation();
+  const router = useRouter();
   const isZh = t('nav.settings') === '设置';
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
@@ -166,7 +168,7 @@ export function ModelSelectorDropdown({
             )}
           </CommandListItems>
           <CommandListFooter>
-            <CommandListFooterAction onClick={() => { setModelMenuOpen(false); setModelSearch(''); window.location.href = '/settings'; }}>
+            <CommandListFooterAction onClick={() => { setModelMenuOpen(false); setModelSearch(''); router.push('/settings#providers'); }}>
               <Gear size={14} />
               {t('composer.manageProviders' as TranslationKey)}
             </CommandListFooterAction>

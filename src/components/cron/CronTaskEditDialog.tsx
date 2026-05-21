@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Dialog,
   DialogContent,
@@ -67,6 +68,7 @@ export function CronTaskEditDialog({
   onSubmit,
 }: CronTaskEditDialogProps) {
   const { t } = useTranslation();
+  const router = useRouter();
   const { agents, resolveName } = useRemoteAgents();
   const { activationStates } = useAgentActivationStates();
 
@@ -101,11 +103,11 @@ export function CronTaskEditDialog({
     setSelectedProviderId(pid);
     const models = providerGroups.find(g => g.provider_id === pid)?.models ?? [];
     setSelectedModel(task.model || globalDefaultModel || models[0]?.value || '');
-  }, [open, task, agents, globalDefaultModel, globalDefaultProvider, providerGroups]);
+  }, [open, task, globalDefaultModel, globalDefaultProvider, providerGroups]);
 
   const handleModelSelect = useCallback((value: string) => {
     if (value === '__manage__') {
-      window.location.href = '/settings';
+      router.push('/settings#providers');
       return;
     }
     for (const group of providerGroups) {

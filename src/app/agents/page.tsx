@@ -259,29 +259,61 @@ export default function AgentsPage() {
         )}
 
         {agents.length > 0 && (
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-            {agents
-              .sort((a, b) => (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0))
-              .map((agent) => {
-                const activationState = activationMap[agent.id];
+          (() => {
+            const activated = agents
+              .filter((a) => activationMap[a.id]?.status === 'activated')
+              .sort((a, b) => (b.isDefault ? 1 : 0) - (a.isDefault ? 1 : 0));
+            const notActivated = agents.filter(
+              (a) => activationMap[a.id]?.status !== 'activated'
+            );
 
-                return (
-                  <AgentCard
-                    key={agent.id}
-                    agent={agent}
-                    resolveName={resolveName}
-                    onNewChat={handleNewChat}
-                    onConfigureSkills={handleConfigureSkills}
-                    onActivate={activateAgent}
-                    onRetry={retryAgent}
-                    onUpdateSkills={handleUpdateSkills}
-                    activationState={activationState}
-                    needsUpdate={needsUpdateMap[agent.id]}
-                    updating={updatingAgentId === agent.id}
-                  />
-                );
-              })}
-          </div>
+            return (
+              <>
+                {activated.length > 0 && (
+                  <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                    {activated.map((agent) => (
+                      <AgentCard
+                        key={agent.id}
+                        agent={agent}
+                        resolveName={resolveName}
+                        onNewChat={handleNewChat}
+                        onConfigureSkills={handleConfigureSkills}
+                        onActivate={activateAgent}
+                        onRetry={retryAgent}
+                        onUpdateSkills={handleUpdateSkills}
+                        activationState={activationMap[agent.id]}
+                        needsUpdate={needsUpdateMap[agent.id]}
+                        updating={updatingAgentId === agent.id}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                {notActivated.length > 0 && (
+                  <>
+                    <div className="my-6 h-px bg-border/50" />
+                    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                      {notActivated.map((agent) => (
+                        <AgentCard
+                          key={agent.id}
+                          agent={agent}
+                          resolveName={resolveName}
+                          onNewChat={handleNewChat}
+                          onConfigureSkills={handleConfigureSkills}
+                          onActivate={activateAgent}
+                          onRetry={retryAgent}
+                          onUpdateSkills={handleUpdateSkills}
+                          activationState={activationMap[agent.id]}
+                          needsUpdate={needsUpdateMap[agent.id]}
+                          updating={updatingAgentId === agent.id}
+                        />
+                      ))}
+                    </div>
+                  </>
+                )}
+              </>
+            );
+          })()
         )}
       </div>
 

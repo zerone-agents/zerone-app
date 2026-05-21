@@ -49,12 +49,11 @@ export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
       </div>
 
       {/* Task title */}
-      <h3 className="font-semibold text-foreground text-[15px] leading-snug text-left whitespace-normal break-words">
+      <h3 className="font-semibold text-foreground text-[15px] leading-snug text-left whitespace-normal break-words line-clamp-2">
         {task.title}
       </h3>
 
-      {/* Task description */}
-      <p className="text-muted-foreground text-sm leading-relaxed text-left whitespace-normal break-words line-clamp-3">
+      <p className="text-muted-foreground text-sm leading-relaxed text-left whitespace-normal break-words line-clamp-2">
         {task.description}
       </p>
     </Button>
@@ -64,6 +63,7 @@ export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
 interface QuickTasksSectionProps {
   tasks: QuickTask[];
   onSelectTask: (task: QuickTask) => void;
+  onRefresh?: () => void;
   onClose?: () => void;
   className?: string;
 }
@@ -71,6 +71,7 @@ interface QuickTasksSectionProps {
 export function QuickTasksSection({
   tasks,
   onSelectTask,
+  onRefresh,
   className
 }: QuickTasksSectionProps) {
   const { t } = useTranslation();
@@ -78,12 +79,16 @@ export function QuickTasksSection({
 
   return (
     <div className={cn("w-full", className)}>
-      {/* Header */}
-      <div className="flex items-center mb-4">
+      <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2 text-muted-foreground">
           <ChatCircleText size={16} />
           <span className="text-sm font-medium">{t('quickTasks.sectionTitle')}</span>
         </div>
+        {onRefresh && (
+          <Button variant="ghost" size="sm" className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground" onClick={onRefresh}>
+            {t('quickTasks.refresh')}
+          </Button>
+        )}
       </div>
 
       {/* Task cards - left aligned with flex wrap */}

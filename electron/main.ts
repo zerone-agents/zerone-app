@@ -1253,9 +1253,12 @@ app.on('before-quit', async (e) => {
   if (isQuitting) return;
 
   process.stderr.write('[main] before-quit fired, isQuitting: ' + isQuitting + ' forceQuit: ' + forceQuit + '\n');
+
+  if (forceQuit) return;
+
   e.preventDefault();
-  forceQuit = true;
   isQuitting = true;
+  forceQuit = true;
   globalShortcut.unregisterAll();
   terminalManager.killAll();
 

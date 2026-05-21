@@ -37,12 +37,12 @@ export function ChatEmptyState({
 
         {/* Title */}
         <h1 className="text-2xl font-semibold text-foreground mb-2">
-          你好，准备就绪
+          {t('chat.empty.welcome')}
         </h1>
 
         {/* Subtitle */}
         <p className="text-muted-foreground text-sm text-center max-w-md mb-2">
-          开始与 Yi-One 对话。提问、获取代码帮助或探索想法。
+          {t('chat.empty.subtitle')}
         </p>
       </div>
     );
@@ -80,10 +80,10 @@ export function ChatEmptyState({
         />
       </div>
       <h1 className="text-2xl font-semibold text-foreground mb-2">
-        你好，准备就绪
+        {t('chat.empty.welcome')}
       </h1>
       <p className="text-muted-foreground text-sm text-center max-w-md mb-2">
-        开始与 Yi-One 对话。提问、获取代码帮助或探索想法。
+        {t('chat.empty.subtitle')}
       </p>
     </div>
   );

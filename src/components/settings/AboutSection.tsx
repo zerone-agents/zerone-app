@@ -2,11 +2,26 @@
 
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
-import { Globe, Book, File, Lock } from "@/components/ui/icon";
+import { Globe, Book, File, Lock, SpinnerGap } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
+import { useUpdater } from "@/hooks/useUpdater";
 
 export function AboutSection() {
   const { t } = useTranslation();
+  const { status, info, checkForUpdates } = useUpdater();
+
+  const statusText =
+    status === 'checking'
+      ? t('settings.checking')
+      : status === 'available' || status === 'downloading' || status === 'downloaded'
+        ? info?.version
+          ? t('settings.updateAvailable', { version: info.version })
+          : null
+        : status === 'not-available'
+          ? t('settings.latestVersion')
+          : status === 'error'
+            ? null
+            : null;
 
   return (
     <div className="space-y-6">
@@ -31,13 +46,18 @@ export function AboutSection() {
             <h3 className="text-sm font-medium">{t('settings.currentVersion')}</h3>
             <p className="text-xs text-muted-foreground mt-0.5">
               v{process.env.NEXT_PUBLIC_APP_VERSION || '0.0.0'}
+              {statusText && (
+                <span className="ml-2 text-primary">{statusText}</span>
+              )}
             </p>
           </div>
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={() => window.electronAPI?.updater?.checkForUpdates?.()}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={status === 'checking'}
+            onClick={checkForUpdates}
           >
+            {status === 'checking' && <SpinnerGap size={14} className="mr-1 animate-spin" />}
             {t('settings.checkForUpdates')}
           </Button>
         </div>
@@ -50,7 +70,7 @@ export function AboutSection() {
           href="https://www.yioneai.cn/"
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-3 py-2.5 px-1 text-sm text-muted-foreground hover:text-foreground transition-colors border-b border-border/30 last:border-b-0"
+          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-100 hover:opacity-60 transition-opacity border-b border-border/30 last:border-b-0"
         >
           <Globe size={16} />
           {t('settings.officialWebsite')}
@@ -61,7 +81,7 @@ export function AboutSection() {
           href="https://zcnndghl2ytk.feishu.cn/wiki/VSIBwOPCAiE3RzkE0edcfhoMnJ8"
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-3 py-2.5 px-1 text-sm text-muted-foreground hover:text-foreground transition-colors border-b border-border/30 last:border-b-0"
+          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-100 hover:opacity-60 transition-opacity border-b border-border/30 last:border-b-0"
         >
           <Book size={16} />
           {t('settings.documentation')}
@@ -72,7 +92,7 @@ export function AboutSection() {
           href="https://zcnndghl2ytk.feishu.cn/wiki/XlakwaPaSillwnk4FrHcq3i7nP1?fromScene=spaceOverview" 
           target="_blank" 
           rel="noopener noreferrer"
-          className="flex items-center gap-3 py-2.5 px-1 text-sm text-muted-foreground hover:text-foreground transition-colors border-b border-border/30 last:border-b-0"
+          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-100 hover:opacity-60 transition-opacity border-b border-border/30 last:border-b-0"
         >
           <File size={16} />
           {t('settings.serviceAgreement')}
@@ -83,7 +103,7 @@ export function AboutSection() {
           href="https://zcnndghl2ytk.feishu.cn/wiki/ERbqwnGzQinBRfkO5Ooc5AhQnIc?fromScene=spaceOverview" 
           target="_blank" 
           rel="noopener noreferrer"
-          className="flex items-center gap-3 py-2.5 px-1 text-sm text-muted-foreground hover:text-foreground transition-colors border-b border-border/30 last:border-b-0"
+          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-100 hover:opacity-60 transition-opacity border-b border-border/30 last:border-b-0"
         >
           <Lock size={16} />
           {t('settings.privacyPolicy')}

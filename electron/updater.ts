@@ -13,7 +13,10 @@ let lastCheckTime = 0;
 const HOURLY_CHECK_INTERVAL = 60 * 60 * 1000; // 1 hour
 let hourlyCheckTimer: NodeJS.Timeout | null = null;
 
+let lastStatusEvent: UpdateStatusEvent = { status: 'idle', lastCheckTime: null };
+
 function sendStatus(event: UpdateStatusEvent) {
+  lastStatusEvent = event;
   win?.webContents.send('updater:status', event);
 }
 
@@ -168,13 +171,7 @@ export async function handleQuitAndInstall(): Promise<void> {
 }
 
 export function getUpdaterStatus(): UpdateStatusEvent {
-  return {
-    status: isChecking ? 'checking' : 'idle',
-    lastCheckTime: lastCheckTime || null,
-    info: undefined,
-    progress: undefined,
-    error: undefined,
-  };
+  return lastStatusEvent;
 }
 
 export function cleanupAutoUpdater() {

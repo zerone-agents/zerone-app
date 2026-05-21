@@ -6,6 +6,7 @@ import { ThemeFamilyProvider } from "@/components/layout/ThemeFamilyProvider";
 import { I18nProvider } from "@/components/layout/I18nProvider";
 import { AppShell } from "@/components/layout/AppShell";
 import { AuthGuard } from "@/components/layout/AuthGuard";
+import { AgentInitProvider } from "@/components/layout/AgentInitProvider";
 import { ProviderProvider } from "@/hooks/useProviderContext";
 import { getAllThemeFamilies, getThemeFamilyMetas } from "@/lib/theme/loader";
 import { renderThemeFamilyCSS } from "@/lib/theme/render-css";
@@ -61,7 +62,9 @@ export default function RootLayout({
 <I18nProvider>
               <ProviderProvider>
                 <AuthGuard>
-                  <AppShell>{children}</AppShell>
+                  <AgentInitProvider>
+                    <AppShell>{children}</AppShell>
+                  </AgentInitProvider>
                 </AuthGuard>
               </ProviderProvider>
             </I18nProvider>

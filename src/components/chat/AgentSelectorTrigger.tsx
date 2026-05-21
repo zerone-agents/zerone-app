@@ -18,8 +18,10 @@ export function AgentSelectorTrigger({ selectedAgentId, onClick }: AgentSelector
   const { t } = useTranslation();
   const { agents, resolveName } = useRemoteAgents();
 
-  const selectedAgent = agents.find((a) => a.id === selectedAgentId)
-    ?? (selectedAgentId ? getCachedAgent(selectedAgentId) : undefined);
+  const resolvedAgentId = selectedAgentId || 'general';
+  const selectedAgent = agents.find((a) => a.id === resolvedAgentId)
+    ?? getCachedAgent(resolvedAgentId)
+    ?? agents.find((a) => a.isDefault);
   const branding = selectedAgent ? getAgentVisualBranding(selectedAgent.id, selectedAgent.config) : null;
   const displayName = selectedAgent
     ? resolveName(selectedAgent.config.title)
@@ -38,7 +40,7 @@ export function AgentSelectorTrigger({ selectedAgentId, onClick }: AgentSelector
         'border border-border/50'
       )}
     >
-      {selectedAgentId && selectedAgent && branding ? (
+      {selectedAgent && branding ? (
         <span
           className="w-5 h-5 rounded-full flex items-center justify-center shrink-0"
           style={{ backgroundColor: `${branding.color}20` }}
