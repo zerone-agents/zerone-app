@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 const fullPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
 const simplePlugins = { cjk, code: safeCode };
 
-const BASE_CLASS = '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3 [&_p]:mb-4 [&_li>p]:inline [&_li>p]:my-0';
+const BASE_CLASS = '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3 [&_p]:mb-4 [&_li_p]:mb-0';
 
 type StreamdownProps = ComponentProps<typeof Streamdown>;
 
@@ -29,7 +29,8 @@ export function MarkdownContent({
   ...rest
 }: MarkdownContentProps) {
   const plugins = variant === 'full' ? fullPlugins : simplePlugins;
-  const content = typeof children === 'string' ? children : '';
+  const raw = typeof children === 'string' ? children : '';
+  const content = raw.replace(/(\d+\.\s[^\n]+)\n\n(?=\d+\.)/g, '$1\n');
   const frontmatter = extractFrontmatter(content);
 
   return (
