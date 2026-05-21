@@ -188,7 +188,10 @@ function resolveDbSubagentDefs(subagentIds: string[]): Record<string, { descript
   const defs: Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> = {};
   for (const subId of subagentIds) {
     const sub = getAgentConfig(subId);
-    if (!sub) continue;
+    if (!sub) {
+      console.warn(`[agent-client] Sub-agent "${subId}" not found in DB — skipping`);
+      continue;
+    }
     const cfg = sub.config as Record<string, unknown>;
     const desc = cfg.description as Record<string, string> | undefined;
     defs[sub.id] = {
