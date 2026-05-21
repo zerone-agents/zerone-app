@@ -18,7 +18,6 @@ import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId, getAgentSkills, getAgentConfig } from './db';
-import { getCachedAgentById, resolveSubagentDefsFromCache } from './agent-config-cache';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { registerPendingQuestion } from './question-registry';
 import { resolveForClaudeCode } from './provider-resolver';
@@ -205,6 +204,29 @@ function resolveDbSubagentDefs(subagentIds: string[]): Record<string, { descript
   return Object.keys(defs).length > 0 ? defs : undefined;
 }
 
+function resolveAgentConfig(
+  agentId: string | undefined,
+  remoteAgentConfig: AgentStreamOptions['remoteAgentConfig'],
+): AgentStreamOptions['remoteAgentConfig'] | undefined {
+  if (remoteAgentConfig) return remoteAgentConfig;
+  if (!agentId) return undefined;
+  const dbConfig = getAgentConfig(agentId);
+  if (!dbConfig?.config) return undefined;
+  const cfg = dbConfig.config as Record<string, unknown>;
+  const allowedTools = Array.isArray(cfg.allowedTools) ? cfg.allowedTools as string[] : [];
+  const defaultSkills = Array.isArray(cfg.defaultSkills) ? cfg.defaultSkills as string[] : [];
+  return {
+    systemPrompt: String(cfg.systemPrompt ?? ''),
+    allowedTools,
+    permissionMode: String(cfg.permissionMode ?? 'auto'),
+    maxTurns: Number(cfg.maxTurns ?? 50),
+    defaultSkills,
+    ...(Array.isArray(dbConfig.subagents) && dbConfig.subagents.length > 0
+      ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents) }
+      : {}),
+  };
+}
+
 export function streamChat(options: AgentStreamOptions): ReadableStream<string> {
   const {
     prompt,
@@ -229,31 +251,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
     agentId,
   } = options;
 
-  let resolvedRemoteConfig = options.remoteAgentConfig;
-  if (agentId && !resolvedRemoteConfig) {
-    const cached = getCachedAgentById(agentId);
-    if (cached?.config) {
-      resolvedRemoteConfig = {
-        ...cached.config,
-        subagentDefs: resolveSubagentDefsFromCache(cached),
-      };
-    } else {
-      const dbConfig = getAgentConfig(agentId);
-      if (dbConfig?.config) {
-        const cfg = dbConfig.config as Record<string, unknown>;
-        const allowedTools = Array.isArray(cfg.allowedTools) ? cfg.allowedTools as string[] : [];
-        const defaultSkills = Array.isArray(cfg.defaultSkills) ? cfg.defaultSkills as string[] : [];
-        resolvedRemoteConfig = {
-          systemPrompt: String(cfg.systemPrompt ?? ''),
-          allowedTools,
-          permissionMode: String(cfg.permissionMode ?? 'auto'),
-          maxTurns: Number(cfg.maxTurns ?? 50),
-          defaultSkills,
-          ...(Array.isArray(dbConfig.subagents) && dbConfig.subagents.length > 0 ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents) } : {}),
-        };
-      }
-    }
-  }
+  const resolvedRemoteConfig = resolveAgentConfig(agentId, options.remoteAgentConfig);
 
   return new ReadableStream<string>({
     async start(controller) {
