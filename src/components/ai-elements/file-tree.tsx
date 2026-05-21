@@ -289,7 +289,7 @@ export const FileTreeFile = ({
             {onAdd && (
               <button
                 type="button"
-                className="flex size-5 shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-muted group-hover/file:opacity-100"
+                className="flex size-5 shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-muted group-hover/file:opacity-100 cursor-pointer"
                 onClick={handleAdd}
                 title="Add to chat"
               >
