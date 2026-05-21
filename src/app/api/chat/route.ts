@@ -65,15 +65,15 @@ export async function POST(request: NextRequest) {
   let activeLockId: string | undefined;
 
   try {
-    const body: SendMessageRequest & { files?: FileAttachment[]; toolTimeout?: number; provider_id?: string; userPromptAppend?: string; autoTrigger?: boolean; thinking?: unknown; effort?: string; enableFileCheckpointing?: boolean; displayOverride?: string; remoteAgentConfig?: AgentStreamOptions['remoteAgentConfig'] } = await request.json();
-    const { session_id, content, model, files, toolTimeout, provider_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride, remoteAgentConfig } = body;
+    const body: SendMessageRequest & { files?: FileAttachment[]; toolTimeout?: number; provider_id?: string; userPromptAppend?: string; autoTrigger?: boolean; thinking?: unknown; effort?: string; enableFileCheckpointing?: boolean; displayOverride?: string } = await request.json();
+    const { session_id, content, model, files, toolTimeout, provider_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
 
     console.log('[chat API] content length:', content.length, 'first 200 chars:', content.slice(0, 200));
     console.log('[chat API] userPromptAppend:', userPromptAppend ? `${userPromptAppend.length} chars` : 'none');
     const effectiveThinking = thinking ?? { type: 'adaptive' };
     console.log('[chat API] thinking:', effectiveThinking);
     console.log('[chat API] effort:', effort);
-    console.log('[chat API] remoteAgentConfig:', remoteAgentConfig ? `present (systemPrompt: ${remoteAgentConfig.systemPrompt?.slice(0, 60)}..., tools: ${remoteAgentConfig.allowedTools?.length}, skills: ${remoteAgentConfig.defaultSkills?.length})` : 'MISSING');
+
 
     if (!session_id || !content) {
       return new Response(JSON.stringify({ error: 'session_id and content are required' }), {
@@ -306,7 +306,6 @@ export async function POST(request: NextRequest) {
       autoTrigger: !!autoTrigger,
       currentUserMessageId: userMessageId,
       agentId: session.agent_id || undefined,
-      remoteAgentConfig: remoteAgentConfig ?? undefined,
       onRuntimeStatusChange: (status: string) => {
         try { setSessionRuntimeStatus(session_id, status); } catch { /* best effort */ }
       },
