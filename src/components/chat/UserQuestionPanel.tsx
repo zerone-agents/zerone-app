@@ -134,6 +134,7 @@ function OptionsQuestion({ q, onAnswer, onDismiss }: {
           variant="outline"
           size="sm"
           onClick={() => {
+            if (!multi) setSelected(new Set());
             setShowOther(!showOther);
           }}
           className={showOther ? 'border-primary bg-primary/10 text-primary' : ''}
