@@ -17,6 +17,7 @@ interface SessionListItemProps {
   isDeleting: boolean;
   isSessionStreaming: boolean;
   needsApproval: boolean;
+  hasCompletedResponse: boolean;
   formatRelativeTime: (dateStr: string, t: (key: TranslationKey, params?: Record<string, string | number>) => string) => string;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
   onMouseEnter: () => void;
@@ -32,6 +33,7 @@ export function SessionListItem({
   isDeleting,
   isSessionStreaming,
   needsApproval,
+  hasCompletedResponse,
   formatRelativeTime,
   t,
   onMouseEnter,
@@ -58,9 +60,12 @@ export function SessionListItem({
         <span className="relative flex h-3.5 w-3.5 shrink-0 items-center justify-center">
           {isSessionStreaming && (
             <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-status-success opacity-75" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-status-success" />
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-status-warning opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-status-warning" />
             </span>
+          )}
+          {!isSessionStreaming && hasCompletedResponse && !isActive && (
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-status-success" />
           )}
           {needsApproval && !isSessionStreaming && (
             <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-warning-muted">

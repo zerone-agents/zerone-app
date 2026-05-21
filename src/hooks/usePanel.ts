@@ -36,6 +36,10 @@ export interface PanelContextValue {
   activeStreamingSessions: Set<string>;
   /** All sessions with pending permission approval */
   pendingApprovalSessionIds: Set<string>;
+  /** Sessions that completed streaming but user hasn't opened yet */
+  completedSessions: Set<string>;
+  /** Mark a session as read (remove from completedSessions) */
+  markSessionRead: (sessionId: string) => void;
   previewFile: string | null;
   setPreviewFile: (path: string | null) => void;
   isUserBound: boolean;
