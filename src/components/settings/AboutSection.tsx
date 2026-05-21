@@ -70,7 +70,7 @@ export function AboutSection() {
           href="https://www.yioneai.cn/"
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-80 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0"
+          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-60 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0"
         >
           <Globe size={16} />
           {t('settings.officialWebsite')}
@@ -81,7 +81,7 @@ export function AboutSection() {
           href="https://zcnndghl2ytk.feishu.cn/wiki/VSIBwOPCAiE3RzkE0edcfhoMnJ8"
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-80 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0"
+          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-60 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0"
         >
           <Book size={16} />
           {t('settings.documentation')}
@@ -92,7 +92,7 @@ export function AboutSection() {
           href="https://zcnndghl2ytk.feishu.cn/wiki/XlakwaPaSillwnk4FrHcq3i7nP1?fromScene=spaceOverview" 
           target="_blank" 
           rel="noopener noreferrer"
-          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-80 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0"
+          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-60 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0"
         >
           <File size={16} />
           {t('settings.serviceAgreement')}
@@ -103,7 +103,7 @@ export function AboutSection() {
           href="https://zcnndghl2ytk.feishu.cn/wiki/ERbqwnGzQinBRfkO5Ooc5AhQnIc?fromScene=spaceOverview" 
           target="_blank" 
           rel="noopener noreferrer"
-          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-80 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0"
+          className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-60 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0"
         >
           <Lock size={16} />
           {t('settings.privacyPolicy')}
