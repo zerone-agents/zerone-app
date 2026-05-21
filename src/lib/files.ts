@@ -140,11 +140,6 @@ async function scanDirectoryRecursive(dir: string, depth: number): Promise<FileT
   });
 
   for (const entry of sorted) {
-    // Skip hidden files/dirs (except common config files)
-    if (entry.name.startsWith('.') && !entry.name.startsWith('.env')) {
-      continue;
-    }
-
     const fullPath = path.join(dir, entry.name);
 
     if (entry.isDirectory()) {

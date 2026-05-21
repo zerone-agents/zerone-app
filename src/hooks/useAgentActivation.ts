@@ -143,6 +143,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
       }
 
       await persistActivation(agent.id, true);
+      window.dispatchEvent(new CustomEvent('agent-activation-changed'));
     },
     [updateSkillStatus]
   );

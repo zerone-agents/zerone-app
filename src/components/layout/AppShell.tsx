@@ -69,7 +69,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setPrevPathname(pathname);
     if (pathname === '/chat') {
       const params = new URLSearchParams(window.location.search);
-      setSelectedAgentId(params.get('agent') || 'general');
+      const agentParam = params.get('agent');
+      setSelectedAgentId(agentParam || undefined);
     } else if (!pathname.startsWith('/chat/')) {
       setSelectedAgentId(undefined);
     }
@@ -100,9 +101,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [pendingApprovalSessionId, setPendingApprovalSessionId] = useState("");
   const [isUserBound, setIsUserBound] = useState(false);
 
-  const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useCronHandler();
+  const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useCronHandler(sessionId);
   const { t } = useTranslation();
 
+  useEffect(() => {
+    if (streamingSessionId && !activeStreamingSessions.has(streamingSessionId)) {
+      setStreamingSessionId('');
+    }
+  }, [activeStreamingSessions, streamingSessionId]);
 
   // Cron fire events now arrive via SSE from the server-side CronService.
   // Execution (session creation, message stream) is handled entirely server-side.
@@ -354,6 +360,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <ChatListPanel
                   open={chatListOpen || chatListHoverOpen}
                   isFloating={!chatListOpen && chatListHoverOpen}
+                  onSessionSelected={() => {
+                    preHoverAgentRef.current = undefined;
+                    if (hoverTimerRef.current) {
+                      clearTimeout(hoverTimerRef.current);
+                      hoverTimerRef.current = null;
+                    }
+                    setChatListHoverOpen(false);
+                  }}
                   onHoverLeave={() => {
                     setChatListHoverOpen(false);
                     const saved = preHoverAgentRef.current;
