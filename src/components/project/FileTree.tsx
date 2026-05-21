@@ -352,12 +352,7 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
           onAdd={onFileAdd}
           className="border-0 rounded-none"
         >
-          {/* Skip root directory, render children directly */}
-          {tree.length === 1 && tree[0].type === 'directory' ? (
-            <RenderTreeNodes nodes={tree[0].children || []} searchQuery={searchQuery} />
-          ) : (
-            <RenderTreeNodes nodes={tree} searchQuery={searchQuery} />
-          )}
+          <RenderTreeNodes nodes={tree} searchQuery={searchQuery} />
         </AIFileTree>
       )}
     </div>
