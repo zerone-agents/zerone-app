@@ -56,6 +56,8 @@ const zh: Record<TranslationKey, string> = {
   'agents.init.complete': '初始化完成',
   'agents.init.error': '初始化失败',
   'agents.init.errorNetwork': '网络连接失败，请检查网络后重试',
+  'agents.init.installingTools': '正在安装内置工具...',
+  'agents.init.toolReady': '内置工具已就绪',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.justNow': '刚刚',

@@ -59,6 +59,8 @@ const en = {
   'agents.init.complete': 'Initialization Complete',
   'agents.init.error': 'Initialization Failed',
   'agents.init.errorNetwork': 'Network connection failed. Please check your network and retry.',
+  'agents.init.installingTools': 'Installing built-in tools...',
+  'agents.init.toolReady': 'Built-in tools ready',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.justNow': 'just now',
