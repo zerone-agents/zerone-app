@@ -27,6 +27,16 @@ export function AgentActivationModal({ state, onRetry }: AgentActivationModalPro
       ? Math.round((state.completedCount / state.totalCount) * 100)
       : 0;
 
+  const progressLabel = state.status === 'installing-tools' && state.toolInstallProgress
+    ? state.toolInstallProgress.status === 'done'
+      ? t('agents.init.toolReady')
+      : state.toolInstallProgress.toolId
+        ? `${state.toolInstallProgress.toolId}: ${state.toolInstallProgress.status}`
+        : state.toolInstallProgress.status
+    : state.status === 'activating'
+      ? `${state.completedCount}/${state.totalCount}`
+      : '';
+
   return (
     <Dialog open>
       <DialogContent
@@ -74,9 +84,7 @@ export function AgentActivationModal({ state, onRetry }: AgentActivationModalPro
           <div className="mt-4">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-xs text-muted-foreground">
-                {state.status === 'activating'
-                  ? `${state.completedCount}/${state.totalCount}`
-                  : ''}
+                {progressLabel}
               </span>
               <span className="text-xs text-muted-foreground">{pct}%</span>
             </div>
