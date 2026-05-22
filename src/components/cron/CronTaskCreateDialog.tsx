@@ -108,7 +108,7 @@ export function CronTaskCreateDialog({
         return;
       }
     }
-  }, [providerGroups]);
+  }, [providerGroups, router]);
 
   const validate = useCallback(() => {
     const next: typeof errors = {};
