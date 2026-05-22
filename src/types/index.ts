@@ -276,7 +276,8 @@ export type MessageContentBlock =
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
   | { type: 'code'; language: string; code: string }
-  | { type: 'compact'; phase?: string; summary?: string; content?: string; duration?: number };
+  | { type: 'compact'; phase?: string; summary?: string; content?: string; duration?: number }
+  | { type: 'warning'; content: string };
 
 // Helper to parse message content - returns blocks or wraps plain text
 export function parseMessageContent(content: string): MessageContentBlock[] {
@@ -847,7 +848,7 @@ export interface ToolResultInfo {
 }
 
 export interface StreamingBlock {
-  type: 'text' | 'reasoning' | 'tool_use' | 'tool_result' | 'compact';
+  type: 'text' | 'reasoning' | 'tool_use' | 'tool_result' | 'compact' | 'warning';
   id: string;
   content: string;
   toolName?: string;

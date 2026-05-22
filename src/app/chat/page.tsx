@@ -353,11 +353,34 @@ export default function NewChatPage() {
         // Wait a short moment for ChatListPanel to refresh and render the new session
         await new Promise(resolve => setTimeout(resolve, 150));
 
-        // Navigate to the session page with content to auto-send
+        // Upload files to server first if present, then store lightweight metadata
+        let pendingFiles: FileAttachment[] | undefined;
+        if (_files && _files.length > 0) {
+          const uploadRes = await fetch('/api/chat/files', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sessionId,
+              files: _files.map(f => ({ id: f.id, name: f.name, type: f.type, data: f.data, sourcePath: f.sourcePath })),
+            }),
+          });
+          if (uploadRes.ok) {
+            const { files: persistedFiles } = await uploadRes.json();
+            pendingFiles = persistedFiles.map((f: { id: string; name: string; type: string; size: number; filePath: string }) => ({
+              id: f.id,
+              name: f.name,
+              type: f.type,
+              size: f.size,
+              data: '',
+              filePath: f.filePath,
+            }));
+          }
+        }
+
         const pendingKey = `yione:pending-msg:${sessionId}`;
         sessionStorage.setItem(pendingKey, JSON.stringify({
           content,
-          files: _files && _files.length > 0 ? _files : undefined,
+          files: pendingFiles,
           userPromptAppend: _userPromptAppend || undefined,
           displayOverride: _displayOverride || undefined,
         }));

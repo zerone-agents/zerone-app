@@ -662,6 +662,8 @@ const zh: Record<TranslationKey, string> = {
   'compact.summary': '摘要',
   'compact.inProgress': '正在生成压缩摘要...',
 
+  'warning.imageNotSupported': '当前模型不支持图片输入。模型可能会产生幻觉描述，请不要相信其与图片相关的回复。可以切换到支持视觉的模型（如 Kimi-K2.5、Qwen3.6-Plus）重试。',
+
   // ── SDK Capabilities: Effort ──────────────────────────────
   'messageInput.effort.label': '推理力度',
   'messageInput.effort.low': '低',

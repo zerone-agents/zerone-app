@@ -610,6 +610,18 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           emit(stream, 'snapshot-updated');
         }
       },
+      onWarning: (message) => {
+        markActive();
+        stream.streamingBlocksArray = [
+          ...stream.streamingBlocksArray,
+          {
+            type: 'warning',
+            id: `warning-${Date.now()}`,
+            content: message,
+          },
+        ];
+        emit(stream, 'snapshot-updated');
+      },
       onPermissionRequest: (permData) => {
         markActive();
         stream.snapshot = {
@@ -716,6 +728,8 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
             content: block.content,
             duration: Math.ceil((block.durationMs ?? 0) / 1000) || undefined,
           });
+        } else if (block.type === 'warning') {
+          contentBlocks.push({ type: 'warning', content: block.content });
         }
       }
       // Append accumulated error message if present (e.g. max_turns error)

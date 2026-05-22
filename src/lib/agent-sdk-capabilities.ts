@@ -132,7 +132,6 @@ export function getCapabilityCacheAge(
  * Signature preserved for call-site compatibility.
  */
 export async function refreshMcpStatus(
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _sessionId?: string,
   providerId?: string,
 ): Promise<McpServerStatus[]> {

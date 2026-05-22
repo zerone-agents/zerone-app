@@ -666,6 +666,8 @@ const en = {
   'compact.summary': 'Summary',
   'compact.inProgress': 'Generating compressed summary...',
 
+  'warning.imageNotSupported': 'This model does not support image input. The model may produce hallucinated descriptions — do not trust its image-related responses. Try switching to a model with vision support (e.g. Kimi-K2.5, Qwen3.6-Plus).',
+
   // ── SDK Capabilities: Effort ──────────────────────────────
   'messageInput.effort.label': 'Effort Level',
   'messageInput.effort.low': 'Low',
