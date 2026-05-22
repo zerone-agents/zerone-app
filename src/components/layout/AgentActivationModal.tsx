@@ -21,9 +21,21 @@ export function AgentActivationModal({ state, onRetry }: AgentActivationModalPro
   const agent = state.agent;
   const branding = agent ? getAgentVisualBranding(agent.id, agent.config) : null;
 
-  const pct = state.totalCount > 0
-    ? Math.round((state.completedCount / state.totalCount) * 100)
-    : 0;
+  const pct = state.status === 'installing-tools'
+    ? (state.toolInstallProgress?.percent ?? 0)
+    : state.totalCount > 0
+      ? Math.round((state.completedCount / state.totalCount) * 100)
+      : 0;
+
+  const progressLabel = state.status === 'installing-tools' && state.toolInstallProgress
+    ? state.toolInstallProgress.status === 'done'
+      ? t('agents.init.toolReady')
+      : state.toolInstallProgress.toolId
+        ? `${state.toolInstallProgress.toolId}: ${state.toolInstallProgress.status}`
+        : state.toolInstallProgress.status
+    : state.status === 'activating'
+      ? `${state.completedCount}/${state.totalCount}`
+      : '';
 
   return (
     <Dialog open>
@@ -53,26 +65,26 @@ export function AgentActivationModal({ state, onRetry }: AgentActivationModalPro
               : t('agents.init.title')}
           </DialogTitle>
           <DialogDescription>
-            {state.status === 'loading'
-              ? t('agents.init.desc')
-              : state.status === 'activating'
-                ? t('agents.downloadingSkills', {
-                    current: state.completedCount,
-                    total: state.totalCount,
-                  })
-                : state.status === 'error'
-                  ? t('agents.init.errorNetwork')
-                  : ''}
+            {state.status === 'installing-tools'
+              ? t('agents.init.installingTools')
+              : state.status === 'loading'
+                ? t('agents.init.desc')
+                : state.status === 'activating'
+                  ? t('agents.downloadingSkills', {
+                      current: state.completedCount,
+                      total: state.totalCount,
+                    })
+                  : state.status === 'error'
+                    ? t('agents.init.errorNetwork')
+                    : ''}
           </DialogDescription>
         </DialogHeader>
 
-        {(state.status === 'loading' || state.status === 'activating') && (
+        {(state.status === 'loading' || state.status === 'activating' || state.status === 'installing-tools') && (
           <div className="mt-4">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-xs text-muted-foreground">
-                {state.status === 'activating'
-                  ? `${state.completedCount}/${state.totalCount}`
-                  : ''}
+                {progressLabel}
               </span>
               <span className="text-xs text-muted-foreground">{pct}%</span>
             </div>

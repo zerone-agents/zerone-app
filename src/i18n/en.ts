@@ -59,6 +59,8 @@ const en = {
   'agents.init.complete': 'Initialization Complete',
   'agents.init.error': 'Initialization Failed',
   'agents.init.errorNetwork': 'Network connection failed. Please check your network and retry.',
+  'agents.init.installingTools': 'Installing built-in tools...',
+  'agents.init.toolReady': 'Built-in tools ready',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.justNow': 'just now',
@@ -627,6 +629,8 @@ const en = {
   // ── Permission ────────────────────────────────────────────
   'permission.default': 'Default',
   'permission.defaultDesc': 'Standard permission mode',
+  'permission.relaxed': 'Relaxed',
+  'permission.relaxedDesc': 'Auto-approve medium-risk actions',
   'permission.fullAccess': 'Full Access',
   'permission.fullAccessDesc': 'Auto-approve all actions',
   'permission.fullAccessWarning': 'Full Access mode will automatically approve all permission requests without confirmation. This includes file writes, shell commands, and network requests. Only enable this if you fully trust the current task.',

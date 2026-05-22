@@ -56,6 +56,8 @@ const zh: Record<TranslationKey, string> = {
   'agents.init.complete': '初始化完成',
   'agents.init.error': '初始化失败',
   'agents.init.errorNetwork': '网络连接失败，请检查网络后重试',
+  'agents.init.installingTools': '正在安装内置工具...',
+  'agents.init.toolReady': '内置工具已就绪',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.justNow': '刚刚',
@@ -623,6 +625,8 @@ const zh: Record<TranslationKey, string> = {
   // ── Permission ────────────────────────────────────────────
   'permission.default': '默认权限',
   'permission.defaultDesc': '标准权限模式',
+  'permission.relaxed': '宽松',
+  'permission.relaxedDesc': '自动批准中等风险操作',
   'permission.fullAccess': '完全访问',
   'permission.fullAccessDesc': '自动批准所有操作',
   'permission.fullAccessWarning': '完全访问模式将自动批准此对话的所有权限请求，包括文件写入、命令执行等潜在危险操作。确定要开启吗？',

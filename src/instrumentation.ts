@@ -4,6 +4,14 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
+    const path = await import('node:path');
+    const os = await import('node:os');
+    const binDir = path.join(os.homedir(), '.yione', 'bin');
+    const currentPath = process.env.PATH || '';
+    if (!currentPath.includes(binDir)) {
+      process.env.PATH = `${binDir}${path.delimiter}${currentPath}`;
+    }
+
     const { initRuntimeLog } = await import('@/lib/runtime-log');
     initRuntimeLog();
   }

@@ -34,6 +34,29 @@ describe('permission-policy', () => {
       assert.equal(getRiskLevel('UnknownTool'), 'low');
       assert.equal(getRiskLevel('SomeRandomTool'), 'low');
     });
+
+    it('returns "medium" for Bash with mapped commands', () => {
+      assert.equal(getRiskLevel('Bash', { command: 'officecli create docx test.docx' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: 'git status' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: 'python script.py' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: 'python3 -m pip install' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: 'node server.js' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: 'bun run dev' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: 'npm install' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: 'npx tsx test.ts' }), 'medium');
+    });
+
+    it('returns "high" for Bash with other commands', () => {
+      assert.equal(getRiskLevel('Bash', { command: 'rm -rf /' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'curl https://example.com' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'chmod 777 /etc/passwd' }), 'high');
+    });
+
+    it('returns "high" for Bash without input', () => {
+      assert.equal(getRiskLevel('Bash'), 'high');
+      assert.equal(getRiskLevel('Bash', undefined), 'high');
+      assert.equal(getRiskLevel('Bash', {}), 'high');
+    });
   });
 
   describe('extractPathFromInput', () => {

@@ -53,7 +53,9 @@ export async function POST(request: NextRequest) {
       if (decision.behavior === 'allow_session') {
         const session = getSession(dbRecord.session_id);
         if (session) {
-          const riskLevel = getRiskLevel(dbRecord.tool_name);
+          let toolInput: unknown;
+          try { toolInput = JSON.parse(dbRecord.tool_input); } catch { toolInput = undefined; }
+          const riskLevel = getRiskLevel(dbRecord.tool_name, toolInput);
           SessionApprovedRegistry.approve(dbRecord.session_id, riskLevel);
           console.log('[permission API] Session-level approval cached:', dbRecord.session_id, riskLevel);
         }

@@ -34,7 +34,7 @@ interface ChatViewProps {
   initialHasMore?: boolean;
   modelName?: string;
   providerId?: string;
-  initialPermissionProfile?: 'default' | 'full_access';
+  initialPermissionProfile?: 'default' | 'relaxed' | 'full_access';
   agentId?: string;
   isUserBound?: boolean;
 }
@@ -108,7 +108,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     }, 3000);
   }, [sessionId, setExtraDirectories]);
   const [messages, setMessages] = useState<Message[]>(initialMessages);
-  const [permissionProfile, setPermissionProfile] = useState<'default' | 'full_access'>(initialPermissionProfile || 'default');
+  const [permissionProfile, setPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>(initialPermissionProfile || 'default');
 
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [loadingMore, setLoadingMore] = useState(false);

@@ -44,6 +44,7 @@ export function getExtraPathDirs(): string[] {
     const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
     const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
     return [
+      path.join(home, '.yione', 'bin'),
       path.join(home, '.local', 'bin'),
       path.join(home, '.bun', 'bin'),
       path.join(appData, 'npm'),
@@ -54,6 +55,7 @@ export function getExtraPathDirs(): string[] {
     ];
   }
   return [
+    path.join(home, '.yione', 'bin'),
     path.join(home, '.local', 'bin'),
     '/usr/local/bin',
     '/opt/homebrew/bin',

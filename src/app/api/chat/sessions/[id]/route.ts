@@ -51,8 +51,8 @@ export async function PATCH(
       updateSdkSessionId(id, body.sdk_session_id);
     }
     if (body.permission_profile !== undefined) {
-      if (body.permission_profile !== 'default' && body.permission_profile !== 'full_access') {
-        return Response.json({ error: 'permission_profile must be "default" or "full_access"' }, { status: 400 });
+      if (body.permission_profile !== 'default' && body.permission_profile !== 'relaxed' && body.permission_profile !== 'full_access') {
+        return Response.json({ error: 'permission_profile must be "default", "relaxed", or "full_access"' }, { status: 400 });
       }
       // When switching to full_access, auto-approve any pending bridge permissions
       const previousProfile = session.permission_profile || 'default';

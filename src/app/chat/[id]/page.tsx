@@ -21,7 +21,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [sessionModel, setSessionModel] = useState<string>('');
   const [sessionProviderId, setSessionProviderId] = useState<string>('');
   const [sessionInfoLoaded, setSessionInfoLoaded] = useState(false);
-  const [sessionPermissionProfile, setSessionPermissionProfile] = useState<'default' | 'full_access'>('default');
+  const [sessionPermissionProfile, setSessionPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>('default');
   const [sessionAgentId, setSessionAgentId] = useState<string | undefined>(undefined);
   const [isUserBound, setIsUserBound] = useState<boolean>(false);
   const { setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound } = usePanel();

@@ -1,4 +1,5 @@
 import type { CliToolDefinition } from '@/types';
+import { CDN } from '@/lib/cdn';
 
 export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
   {
@@ -147,8 +148,8 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
       en: ['Markdown to PDF/DOCX', 'HTML to Markdown', 'Batch document conversion', 'Generate ebooks (EPUB)'],
     },
     guideSteps: {
-      zh: ['安装 Pandoc', '运行 pandoc --version 验证安装', '使用 pandoc input.md -o output.pdf 转换文件'],
-      en: ['Install Pandoc', 'Verify with pandoc --version', 'Use pandoc input.md -o output.pdf to convert files'],
+      zh: ['应用会自动下载安装 Pandoc', '安装完成后即可在对话中使用', '让 AI 帮你转换文档格式'],
+      en: ['Pandoc is auto-installed by the app', 'Once installed, use it in conversations', 'Ask AI to convert document formats for you'],
     },
     examplePrompts: [
       { label: 'MD to PDF', promptZh: '用 pandoc 把 README.md 转成 PDF', promptEn: 'Use pandoc to convert README.md to PDF' },
@@ -157,6 +158,9 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     homepage: 'https://pandoc.org',
     repoUrl: 'https://github.com/jgm/pandoc',
     officialDocsUrl: 'https://pandoc.org/MANUAL.html',
+    bundled: {
+      versionJsonUrl: `${CDN.APPS}/pandoc-version.json`,
+    },
   },
   {
     id: 'imagemagick',
@@ -310,6 +314,38 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     homepage: 'https://cli.github.com',
     repoUrl: 'https://github.com/cli/cli',
     officialDocsUrl: 'https://docs.github.com/en/github-cli',
+  },
+  {
+    id: 'officecli',
+    name: 'officecli',
+    binNames: ['officecli'],
+    summaryZh: 'AI 友好的 Office 文档 CLI，支持创建、编辑、查看 .docx/.xlsx/.pptx',
+    summaryEn: 'AI-friendly CLI for Office documents — create, edit, view .docx/.xlsx/.pptx',
+    categories: ['document'],
+    installMethods: [],
+    setupType: 'simple',
+    detailIntro: {
+      zh: 'officecli 是一个单二进制文件的命令行工具，无需安装 Office 即可创建、编辑和查看 Word、Excel、PowerPoint 文档。支持 L1 读取、L2 DOM 编辑、L3 原始 XML 三层操作模式，完全 AI 友好。',
+      en: 'officecli is a single-binary CLI tool for creating, editing, and viewing Word, Excel, and PowerPoint documents without Office installed. Supports L1 read, L2 DOM edit, and L3 raw XML operation modes — fully AI-friendly.',
+    },
+    useCases: {
+      zh: ['创建 Word/Excel/PPT 文档', '编辑文档内容和格式', '提取文档文本和结构', '批量文档处理', '查看文档统计和格式问题'],
+      en: ['Create Word/Excel/PPT documents', 'Edit document content and formatting', 'Extract text and structure from documents', 'Batch document processing', 'View document stats and formatting issues'],
+    },
+    guideSteps: {
+      zh: ['应用会自动下载安装 officecli', '安装完成后即可在对话中使用', '让 AI 帮你创建或编辑 Office 文档'],
+      en: ['officecli is auto-installed by the app', 'Once installed, use it in conversations', 'Ask AI to create or edit Office documents for you'],
+    },
+    examplePrompts: [
+      { label: 'Create report', promptZh: '用 officecli 创建一个 Word 文档，包含标题和段落', promptEn: 'Use officecli to create a Word document with title and paragraphs' },
+      { label: 'Edit slides', promptZh: '用 officecli 修改 PPT 中的文字和颜色', promptEn: 'Use officecli to edit text and colors in a PPT' },
+      { label: 'Extract data', promptZh: '用 officecli 从 Excel 中提取特定列的数据', promptEn: 'Use officecli to extract specific column data from Excel' },
+    ],
+    homepage: 'https://github.com/iOfficeAI/OfficeCLI',
+    repoUrl: 'https://github.com/iOfficeAI/OfficeCLI',
+    bundled: {
+      versionJsonUrl: `${CDN.APPS}/officecli-version.json`,
+    },
   },
 ];
 

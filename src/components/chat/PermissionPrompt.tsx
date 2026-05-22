@@ -21,7 +21,7 @@ interface PermissionPromptProps {
   permissionResolved: 'allow' | 'deny' | null;
   onPermissionResponse: (decision: 'allow' | 'allow_session' | 'deny', updatedInput?: Record<string, unknown>, denyMessage?: string) => void;
   toolUses?: ToolUseInfo[];
-  permissionProfile?: 'default' | 'full_access';
+  permissionProfile?: 'default' | 'relaxed' | 'full_access';
 }
 
 export function PermissionPrompt({

@@ -147,7 +147,7 @@ export interface ChatSession {
   runtime_status: string;
   runtime_updated_at: string;
   runtime_error: string;
-  permission_profile?: 'default' | 'full_access';
+  permission_profile?: 'default' | 'relaxed' | 'full_access';
   agent_id?: string;
   extra_directories?: string[];
   workspace_directory: string; // Auto-created workspace directory (~/.yione/workspace/{sessionId})
@@ -920,6 +920,8 @@ export interface AgentStreamOptions {
   onRuntimeStatusChange?: (status: string) => void;
   /** Per-session bypass: when true, skip all permission checks for this session */
   bypassPermissions?: boolean;
+  /** Permission profile for this session */
+  permissionProfile?: 'default' | 'relaxed' | 'full_access';
   /** Thinking configuration for the query */
   thinking?: { type: 'adaptive' } | { type: 'enabled'; budgetTokens?: number } | { type: 'disabled' };
   /** Effort level for the query */
@@ -973,6 +975,10 @@ export interface CliToolExamplePrompt {
   promptEn: string;
 }
 
+export interface CliToolBundledConfig {
+  versionJsonUrl: string;
+}
+
 export interface CliToolDefinition {
   id: string;
   name: string;
@@ -989,6 +995,7 @@ export interface CliToolDefinition {
   homepage?: string;
   repoUrl?: string;
   officialDocsUrl?: string;
+  bundled?: CliToolBundledConfig;
 }
 
 export interface CliToolRuntimeInfo {

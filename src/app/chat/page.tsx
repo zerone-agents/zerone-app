@@ -126,7 +126,7 @@ export default function NewChatPage() {
   });
   const [pendingPermission, setPendingPermission] = useState<PermissionRequestEvent | null>(null);
   const [permissionResolved, setPermissionResolved] = useState<'allow' | 'deny' | null>(null);
-  const [permissionProfile, setPermissionProfile] = useState<'default' | 'full_access'>('default');
+  const [permissionProfile, setPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>('default');
   const [createdSessionId, setCreatedSessionId] = useState<string | undefined>();
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(() => {
     // Read agent from URL query params

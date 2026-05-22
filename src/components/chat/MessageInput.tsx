@@ -66,9 +66,9 @@ interface MessageInputProps {
   /** Callback to save draft when input changes */
   onDraftSave?: (text: string) => void;
   /** Permission profile for this session */
-  permissionProfile?: 'default' | 'full_access';
+  permissionProfile?: 'default' | 'relaxed' | 'full_access';
   /** Callback when permission profile changes */
-  onPermissionChange?: (profile: 'default' | 'full_access') => void;
+  onPermissionChange?: (profile: 'default' | 'relaxed' | 'full_access') => void;
   /** Agent ID for skill filtering */
   agentId?: string;
   /** Extra directories added to the session */

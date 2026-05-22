@@ -21,7 +21,24 @@ export const TOOL_RISK_LEVELS = {
 
 export type RiskLevel = 'high' | 'medium' | 'low';
 
-export function getRiskLevel(toolName: string): RiskLevel {
+const BASH_COMMAND_RISK_MAP: Record<RiskLevel, string[]> = {
+  high: [],
+  medium: ['officecli', 'pandoc', 'git', 'python', 'python3', 'node', 'bun', 'npm', 'npx'],
+  low: ['ls', 'll', 'pwd', 'cwd', 'which', 'where', 'whoami', 'date', 'df', 'du', 'env', 'printenv', 'file', 'find'],
+};
+
+export function getRiskLevel(toolName: string, input?: unknown): RiskLevel {
+  if (toolName === 'Bash' && input) {
+    const inp = input as Record<string, unknown>;
+    if (inp.command && typeof inp.command === 'string') {
+      const firstToken = inp.command.trim().split(/\s+/)[0];
+      const baseName = path.basename(firstToken);
+      if (BASH_COMMAND_RISK_MAP.high.includes(baseName)) return 'high';
+      if (BASH_COMMAND_RISK_MAP.medium.includes(baseName)) return 'medium';
+      if (BASH_COMMAND_RISK_MAP.low.includes(baseName)) return 'low';
+    }
+  }
+
   if (TOOL_RISK_LEVELS.high.includes(toolName as typeof TOOL_RISK_LEVELS.high[number])) return 'high';
   if (TOOL_RISK_LEVELS.medium.includes(toolName as typeof TOOL_RISK_LEVELS.medium[number])) return 'medium';
   return 'low';
@@ -121,6 +138,8 @@ interface CanUseToolHandlerOptions {
   notifyPermissionRequest?: (toolName: string, input: Record<string, unknown>) => void;
   /** When true, auto-approve all tool calls without creating permission requests */
   bypassPermissions?: boolean;
+  /** Permission profile: 'default' | 'relaxed' | 'full_access'. Relaxed auto-approves medium+low. */
+  permissionProfile?: 'default' | 'relaxed' | 'full_access';
 }
 
 export function createCanUseToolHandler(
@@ -128,14 +147,14 @@ export function createCanUseToolHandler(
 ): (tool: { name: string }, input: unknown) => Promise<CanUseToolResult> {
   return async (tool, input) => {
     const toolName = tool.name;
-    const riskLevel = getRiskLevel(toolName);
+    const riskLevel = getRiskLevel(toolName, input);
 
     // Auto-approve everything when bypass is requested (e.g. full_access sessions)
-    if (options.bypassPermissions) {
+    if (options.bypassPermissions || options.permissionProfile === 'full_access') {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
 
-    if (riskLevel === 'low') {
+    if (riskLevel === 'low' || (riskLevel === 'medium' && options.permissionProfile === 'relaxed')) {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
 

@@ -57,6 +57,7 @@ export {
   List,
   ListMagnifyingGlass,
   Lock,
+  LockKey,
   LockOpen,
   MagnifyingGlass,
   Minus,

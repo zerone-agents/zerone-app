@@ -300,6 +300,7 @@ export async function POST(request: NextRequest) {
       mcpServers,
       conversationHistory: historyMsgs,
       bypassPermissions: session.permission_profile === 'full_access',
+      permissionProfile: (session.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
       thinking: effectiveThinking as AgentStreamOptions['thinking'],
       effort: effort as AgentStreamOptions['effort'],
       enableFileCheckpointing: enableFileCheckpointing ?? true,
