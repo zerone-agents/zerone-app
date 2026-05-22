@@ -9,11 +9,13 @@ import {
   persistActivation,
 } from '@/lib/agent-activation';
 import type { ActivateProgress } from '@/lib/agent-activation';
-import { CLI_TOOLS_CATALOG } from '@/lib/cli-tools-catalog';
-import { isBundledTool, ensureBundledTool } from '@/lib/cli-tools-installer';
-import type { InstallProgress } from '@/lib/cli-tools-installer';
-
 export type AgentInitStatus = 'idle' | 'loading' | 'activating' | 'installing-tools' | 'done' | 'error';
+
+export interface ToolInstallProgress {
+  status: 'checking' | 'downloading' | 'installing' | 'verifying' | 'done' | 'skipped' | 'error';
+  percent?: number;
+  error?: string;
+}
 
 export interface AgentInitState {
   status: AgentInitStatus;
@@ -21,7 +23,7 @@ export interface AgentInitState {
   completedCount: number;
   totalCount: number;
   error: string | null;
-  toolInstallProgress: InstallProgress | null;
+  toolInstallProgress: ToolInstallProgress | null;
 }
 
 export function useAgentInit() {
@@ -84,22 +86,22 @@ export function useAgentInit() {
 
         await persistActivation(defaultAgent.id, true);
 
-        const bundledTools = CLI_TOOLS_CATALOG.filter(isBundledTool);
-        if (bundledTools.length > 0) {
+        try {
           setState((prev) => ({
             ...prev,
             status: 'installing-tools',
-            toolInstallProgress: null,
+            toolInstallProgress: { status: 'downloading', percent: 0 },
           }));
 
-          for (const tool of bundledTools) {
-            await ensureBundledTool(tool, (progress) => {
-              setState((prev) => ({
-                ...prev,
-                toolInstallProgress: progress,
-              }));
-            });
+          const res = await fetch('/api/cli-tools/install-bundled', { method: 'POST' });
+          if (res.ok) {
+            setState((prev) => ({
+              ...prev,
+              toolInstallProgress: { status: 'done', percent: 100 },
+            }));
           }
+        } catch {
+          // Non-critical: bundled tool installation failure should not block startup
         }
 
         window.dispatchEvent(new CustomEvent('agent-activation-changed'));
