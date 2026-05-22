@@ -224,7 +224,7 @@ const zh: Record<TranslationKey, string> = {
   'provider.preset.glm-cn.description': '智谱 GLM 编程套餐',
   'provider.preset.kimi-cn.description': '月之暗面 Kimi 编程套餐',
   'provider.preset.bailian.description': '阿里云百炼 Coding Plan — 通义千问、GLM、Kimi、MiniMax',
-  'provider.preset.xiaomi-mimo.description': '小米 MiMo — 内置（限免）',
+  'provider.preset.xiaomi-mimo.description': '小米 MiMo',
   'provider.field.name': '名称',
   'provider.field.base_url': '基础 URL',
   'provider.field.api_key': 'API 密钥',

@@ -228,7 +228,7 @@ const en = {
   'provider.preset.glm-cn.description': 'Zhipu GLM Coding Plan',
   'provider.preset.kimi-cn.description': 'Moonshot Kimi For Coding',
   'provider.preset.bailian.description': 'Aliyun Bailian Coding Plan — Qwen, GLM, Kimi, MiniMax',
-  'provider.preset.xiaomi-mimo.description': 'Xiaomi MiMo — built-in (limited free)',
+  'provider.preset.xiaomi-mimo.description': 'Xiaomi MiMo',
   'provider.field.name': 'Name',
   'provider.field.base_url': 'Base URL',
   'provider.field.api_key': 'API Key',
