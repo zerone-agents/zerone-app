@@ -12,9 +12,11 @@ import { Button } from '@/components/ui/button';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { ToolCallBlock } from './ToolCallBlock';
 import { CompactBlock } from './CompactBlock';
+import { Warning } from '@/components/ui/icon';
 import { CopyButton } from './message-actions';
 import { parseDBDate } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
+import type { TranslationKey } from '@/i18n';
 
 interface StreamingMessageProps {
   streamingBlocks: StreamingBlock[];
@@ -158,6 +160,13 @@ export function StreamingMessage({
                 return <Fragment key={block.id}>{renderTextBlock(block, isStreaming)}</Fragment>;
               case 'compact':
                 return <CompactBlock key={block.id} block={block} />;
+              case 'warning':
+                return (
+                  <div key={block.id} className="flex items-start gap-2 rounded-md border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-600 dark:text-yellow-400">
+                    <Warning size={16} className="shrink-0 mt-0.5" weight="fill" />
+                    <span>{localizeWarning(block.content, t)}</span>
+                  </div>
+                );
               default:
                 return null;
             }
@@ -196,4 +205,16 @@ function renderTextBlock(block: StreamingBlock, isStreaming: boolean): React.Rea
   }
   const stripped = content.trim();
   return stripped ? <MessageResponse key={blockKey}>{stripped}</MessageResponse> : null;
+}
+
+const KNOWN_WARNINGS: Record<string, TranslationKey> = {
+  'Provider does not support image input; images were stripped from the request': 'warning.imageNotSupported',
+};
+
+function localizeWarning(
+  raw: string,
+  t: (key: TranslationKey) => string,
+): string {
+  const key = KNOWN_WARNINGS[raw];
+  return key ? t(key) : raw;
 }

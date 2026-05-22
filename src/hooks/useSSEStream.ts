@@ -24,6 +24,7 @@ export interface SSECallbacks {
   onToolProgress: (toolName: string, elapsedSeconds: number) => void;
   onCompact: (data: { phase: string; text?: string; summary?: string }) => void;
   onStatus: (text: string | undefined) => void;
+  onWarning?: (message: string) => void;
   onPermissionRequest: (data: PermissionRequestEvent) => void;
   onUserQuestion?: (data: { questionId: string; question: string; options?: string[]; multiSelect?: boolean }) => void;
   onToolTimeout: (toolName: string, elapsedSeconds: number) => void;
@@ -154,6 +155,9 @@ function handleSSEEvent(
             removed: statusData.removed,
           });
         } else if (statusData.notification) {
+          if (statusData.title === 'Warning' && statusData.message) {
+            callbacks.onWarning?.(statusData.message);
+          }
           callbacks.onStatus(statusData.message || statusData.title || undefined);
         } else {
           callbacks.onStatus(typeof event.data === 'string' ? event.data : undefined);
@@ -373,6 +377,7 @@ export function useSSEStream() {
         onToolProgress: (n, s) => callbacksRef.current?.onToolProgress(n, s),
         onCompact: (d) => callbacksRef.current?.onCompact(d),
         onStatus: (t) => callbacksRef.current?.onStatus(t),
+        onWarning: (m) => callbacksRef.current?.onWarning?.(m),
         onPermissionRequest: (d) => callbacksRef.current?.onPermissionRequest(d),
         onUserQuestion: (d) => callbacksRef.current?.onUserQuestion?.(d),
         onToolTimeout: (n, s) => callbacksRef.current?.onToolTimeout(n, s),

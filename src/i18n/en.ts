@@ -228,7 +228,7 @@ const en = {
   'provider.preset.glm-cn.description': 'Zhipu GLM Coding Plan',
   'provider.preset.kimi-cn.description': 'Moonshot Kimi For Coding',
   'provider.preset.bailian.description': 'Aliyun Bailian Coding Plan — Qwen, GLM, Kimi, MiniMax',
-  'provider.preset.xiaomi-mimo.description': 'Xiaomi MiMo — built-in (limited free)',
+  'provider.preset.xiaomi-mimo.description': 'Xiaomi MiMo',
   'provider.field.name': 'Name',
   'provider.field.base_url': 'Base URL',
   'provider.field.api_key': 'API Key',
@@ -665,6 +665,8 @@ const en = {
   'compact.completed': 'Context compressed',
   'compact.summary': 'Summary',
   'compact.inProgress': 'Generating compressed summary...',
+
+  'warning.imageNotSupported': 'This model does not support image input. The model may produce hallucinated descriptions — do not trust its image-related responses. Try switching to a model with vision support (e.g. Kimi-K2.5, Qwen3.6-Plus).',
 
   // ── SDK Capabilities: Effort ──────────────────────────────
   'messageInput.effort.label': 'Effort Level',

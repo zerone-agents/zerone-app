@@ -856,6 +856,15 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                       removed: skillsMsg.removed,
                     }),
                   }));
+                } else if (sysMsg.subtype === 'warning') {
+                  controller.enqueue(formatSSE({
+                    type: 'status',
+                    data: JSON.stringify({
+                      notification: true,
+                      title: 'Warning',
+                      message: (sysMsg as unknown as { message: string }).message,
+                    }),
+                  }));
                 }
               }
               break;

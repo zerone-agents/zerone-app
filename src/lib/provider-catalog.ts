@@ -139,10 +139,10 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'mimo-v2.5', displayName: 'MiMo-V2.5', contextWindow: 1000000 },
       { modelId: 'mimo-v2.5-pro', displayName: 'MiMo-V2.5-Pro', contextWindow: 1000000 },
     ],
-    fields: [],
+    fields: [
+      { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
+    ],
     iconKey: 'xiaomi',
-    builtin: true,
-    lockedApiKey: 'tp-ckrnv6sjtwt7m920zo0gim1wvncz5iqlm35v2mrfmxzzo0iz',
   },
 
   {

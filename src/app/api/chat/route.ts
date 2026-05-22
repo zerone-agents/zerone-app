@@ -6,10 +6,10 @@ import { notifySessionStart, notifySessionComplete, notifySessionError } from '@
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 import type { SendMessageRequest, SSEEvent, MessageContentBlock, FileAttachment, AgentStreamOptions, TokenUsage } from '@/types';
 import { normalizeAttachmentFilename } from '@/lib/file-utils';
+import { persistFileToUploadsDir, readImageBase64 } from '@/lib/file-upload';
 import { isPathInWorkspace } from '@/lib/permission-policy';
 import crypto from 'crypto';
 import fs from 'fs';
-import path from 'path';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -75,7 +75,6 @@ export async function POST(request: NextRequest) {
     if (!autoTrigger) {
       if (files && files.length > 0) {
         const workDir = session.working_directory || session.workspace_directory;
-        let uploadDir: string | undefined;
         fileMeta = files.map((f) => {
           const normalizedName = normalizeAttachmentFilename(f.name, f.type);
           if (
@@ -92,17 +91,14 @@ export async function POST(request: NextRequest) {
               filePath: f.sourcePath,
             };
           }
-          if (!uploadDir) {
-            uploadDir = path.join(workDir, '.yione-uploads');
-            if (!fs.existsSync(uploadDir)) {
-              fs.mkdirSync(uploadDir, { recursive: true });
-            }
+          if (f.data) {
+            return persistFileToUploadsDir({ id: f.id, name: f.name, type: f.type, data: f.data }, workDir);
           }
-          const safeName = path.basename(normalizedName).replace(/[\\/:*?"<>|]/g, '_');
-          const filePath = path.join(uploadDir, `${Date.now()}-${safeName}`);
-          const buffer = Buffer.from(f.data, 'base64');
-          fs.writeFileSync(filePath, buffer);
-          return { id: f.id, name: normalizedName, type: f.type, size: buffer.length, filePath };
+          if (f.filePath && fs.existsSync(f.filePath)) {
+            const stat = fs.statSync(f.filePath);
+            return { id: f.id, name: normalizedName, type: f.type, size: stat.size, filePath: f.filePath };
+          }
+          return { id: f.id || `file-${Date.now()}`, name: normalizedName, type: f.type, size: f.size || 0, filePath: '' };
         });
         savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayOverride || content}`;
       }
@@ -178,13 +174,18 @@ export async function POST(request: NextRequest) {
     const fileAttachments: FileAttachment[] | undefined = files && files.length > 0
       ? files.map((f, i) => {
         const meta = fileMeta?.find((m: { id: string }) => m.id === f.id);
+        const resolvedFilePath = meta?.filePath;
+        let resolvedData = f.data;
+        if (resolvedFilePath && f.type.startsWith('image/') && !resolvedData) {
+          resolvedData = readImageBase64(resolvedFilePath);
+        }
         return {
           id: f.id || `file-${Date.now()}-${i}`,
           name: normalizeAttachmentFilename(f.name, f.type),
           type: f.type,
           size: f.size,
-          data: (meta?.filePath && !f.type.startsWith('image/')) ? '' : f.data, // Keep base64 for images (needed for vision); clear for non-images (read from disk)
-          filePath: meta?.filePath,
+          data: (resolvedFilePath && !f.type.startsWith('image/')) ? '' : resolvedData,
+          filePath: resolvedFilePath,
         };
       })
       : undefined;
@@ -436,7 +437,6 @@ async function collectStreamResponse(
                 // skip malformed compact data
               }
             } else if (event.type === 'status') {
-              // Capture SDK session_id and model from init event and persist them
               try {
                 const statusData = JSON.parse(event.data);
                 if (statusData.session_id) {
@@ -444,6 +444,9 @@ async function collectStreamResponse(
                 }
                 if (statusData.model) {
                   updateSessionModel(sessionId, statusData.model);
+                }
+                if (statusData.notification && statusData.title === 'Warning' && statusData.message) {
+                  contentBlocks.push({ type: 'warning', content: statusData.message });
                 }
               } catch {
                 // skip malformed status data
@@ -516,7 +519,7 @@ async function collectStreamResponse(
       // for backward compatibility with existing message rendering.
       // If it contains tool calls, store as structured JSON.
       const hasStructuredBlocks = contentBlocks.some(
-        (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning' || b.type === 'compact'
+        (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning' || b.type === 'compact' || b.type === 'warning'
       );
 
       const content = hasStructuredBlocks
