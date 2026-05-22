@@ -148,8 +148,8 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
       en: ['Markdown to PDF/DOCX', 'HTML to Markdown', 'Batch document conversion', 'Generate ebooks (EPUB)'],
     },
     guideSteps: {
-      zh: ['安装 Pandoc', '运行 pandoc --version 验证安装', '使用 pandoc input.md -o output.pdf 转换文件'],
-      en: ['Install Pandoc', 'Verify with pandoc --version', 'Use pandoc input.md -o output.pdf to convert files'],
+      zh: ['应用会自动下载安装 Pandoc', '安装完成后即可在对话中使用', '让 AI 帮你转换文档格式'],
+      en: ['Pandoc is auto-installed by the app', 'Once installed, use it in conversations', 'Ask AI to convert document formats for you'],
     },
     examplePrompts: [
       { label: 'MD to PDF', promptZh: '用 pandoc 把 README.md 转成 PDF', promptEn: 'Use pandoc to convert README.md to PDF' },
@@ -158,6 +158,9 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     homepage: 'https://pandoc.org',
     repoUrl: 'https://github.com/jgm/pandoc',
     officialDocsUrl: 'https://pandoc.org/MANUAL.html',
+    bundled: {
+      versionJsonUrl: `${CDN.APPS}/pandoc-version.json`,
+    },
   },
   {
     id: 'imagemagick',
