@@ -591,6 +591,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
         console.log('[agent-client] Final agent options:', logAgentOptions());
         console.log('[agent-client] Creating agent...');
+        console.log('[agent-client] process.env.PATH:', process.env.PATH);
+        console.log('[agent-client] ~/.yione/bin exists:', fs.existsSync(path.join(os.homedir(), '.yione', 'bin', 'officecli')));
         sdkAgent = createAgent(agentOptions);
         // Register the agent so mode/interrupt routes can call setPermissionMode/interrupt
         registerConversation(sessionId, sdkAgent);
