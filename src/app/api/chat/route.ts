@@ -10,55 +10,9 @@ import { isPathInWorkspace } from '@/lib/permission-policy';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
-import type { MCPServerConfig } from '@/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-/** Read MCP server configs from ~/.yione/settings.json and project .mcp.json */
-function loadMcpServers(): Record<string, MCPServerConfig> | undefined {
-  try {
-    const readJson = (p: string): Record<string, unknown> => {
-      if (!fs.existsSync(p)) return {};
-      try { return JSON.parse(fs.readFileSync(p, 'utf-8')); } catch { return {}; }
-    };
-    const settings = readJson(path.join(os.homedir(), '.yione', 'settings.json'));
-    const projectMcp = readJson(path.join(process.cwd(), '.mcp.json'));
-    const merged = {
-      ...((settings.mcpServers || {}) as Record<string, MCPServerConfig>),
-      ...((projectMcp.mcpServers || {}) as Record<string, MCPServerConfig>),
-    };
-    // Apply persistent enabled overrides for project-level servers
-    const settingsOverrides = (settings.mcpServerOverrides || {}) as Record<string, { enabled?: boolean }>;
-    for (const [name, override] of Object.entries(settingsOverrides)) {
-      if (merged[name] && override.enabled !== undefined) {
-        merged[name] = { ...merged[name], enabled: override.enabled };
-      }
-    }
-    // Resolve ${...} placeholders in env values against DB settings
-    for (const server of Object.values(merged)) {
-      if (server.env) {
-        for (const [key, value] of Object.entries(server.env)) {
-          if (typeof value === 'string' && value.startsWith('${') && value.endsWith('}')) {
-            const settingKey = value.slice(2, -1);
-            const resolved = getSetting(settingKey);
-            server.env[key] = resolved || '';
-          }
-        }
-      }
-    }
-    // Filter out persistently disabled servers
-    for (const [name, server] of Object.entries(merged)) {
-      if (server.enabled === false) {
-        delete merged[name];
-      }
-    }
-    return Object.keys(merged).length > 0 ? merged : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 export async function POST(request: NextRequest) {
   let activeSessionId: string | undefined;
@@ -271,10 +225,6 @@ export async function POST(request: NextRequest) {
       content: m.content,
     }));
 
-    // Load MCP servers from Claude config files so the SDK knows about them
-    // even when settingSources skips 'user' (custom provider scenario).
-    const mcpServers = loadMcpServers();
-
     // Stream Claude response, using SDK session ID for resume if available
     console.log('[chat API] streamClaude params:', {
       promptLength: finalPrompt.length,
@@ -297,7 +247,6 @@ export async function POST(request: NextRequest) {
       provider: resolvedProvider,
       providerId: effectiveProviderId || undefined,
       sessionProviderId: session.provider_id || undefined,
-      mcpServers,
       conversationHistory: historyMsgs,
       bypassPermissions: session.permission_profile === 'full_access',
       permissionProfile: (session.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',

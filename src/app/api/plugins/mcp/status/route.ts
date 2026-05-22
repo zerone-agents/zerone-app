@@ -29,6 +29,11 @@ export async function GET(request: NextRequest) {
 
     const cacheAge = getCapabilityCacheAge(providerId);
     const cachedAt = cacheAge === Infinity ? null : Date.now() - cacheAge;
+    console.log('[mcp-load] status route response', {
+      sessionId: sessionId || '',
+      providerId,
+      serverCount: servers.length,
+    });
 
     return NextResponse.json({ servers, cached_at: cachedAt });
   } catch (error) {
