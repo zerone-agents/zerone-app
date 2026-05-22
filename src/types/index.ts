@@ -973,6 +973,19 @@ export interface CliToolExamplePrompt {
   promptEn: string;
 }
 
+export type CliToolArch = 'arm64' | 'x64';
+
+export interface CliToolBundledPlatformPaths {
+  arm64?: string;
+  x64?: string;
+}
+
+export interface CliToolBundledConfig {
+  cdnBase: string;
+  version: string;
+  platforms: Partial<Record<CliToolPlatform, CliToolBundledPlatformPaths>>;
+}
+
 export interface CliToolDefinition {
   id: string;
   name: string;
@@ -989,6 +1002,7 @@ export interface CliToolDefinition {
   homepage?: string;
   repoUrl?: string;
   officialDocsUrl?: string;
+  bundled?: CliToolBundledConfig;
 }
 
 export interface CliToolRuntimeInfo {
