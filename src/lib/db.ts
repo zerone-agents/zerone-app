@@ -3035,9 +3035,17 @@ export function addAgentSkill(agentId: string, skillName: string): void {
 
 export function syncAgentSkills(agentId: string, skillNames: string[]): void {
   const db = getDb();
-  const stmt = db.prepare('INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled) VALUES (?, ?, 1)');
+  const current = db.prepare('SELECT skill_name FROM agent_skills WHERE agent_id = ?').all(agentId) as { skill_name: string }[];
+  const newNameSet = new Set(skillNames);
+  const deleteStmt = db.prepare('DELETE FROM agent_skills WHERE agent_id = ? AND skill_name = ?');
+  for (const row of current) {
+    if (!newNameSet.has(row.skill_name)) {
+      deleteStmt.run(agentId, row.skill_name);
+    }
+  }
+  const insertStmt = db.prepare('INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled) VALUES (?, ?, 1)');
   for (const name of skillNames) {
-    stmt.run(agentId, name);
+    insertStmt.run(agentId, name);
   }
 }
 
@@ -3066,6 +3074,16 @@ export function getAgentsUsingSkill(skillName: string): string[] {
 export function removeSkillFromAllAgents(skillName: string): void {
   const db = getDb();
   db.prepare('DELETE FROM agent_skills WHERE skill_name = ?').run(skillName);
+}
+
+export function pruneStaleSkillsFromAllAgents(validSkillNames: string[]): void {
+  const db = getDb();
+  if (validSkillNames.length === 0) {
+    db.prepare('DELETE FROM agent_skills').run();
+    return;
+  }
+  const placeholders = validSkillNames.map(() => '?').join(',');
+  db.prepare(`DELETE FROM agent_skills WHERE skill_name NOT IN (${placeholders})`).run(...validSkillNames);
 }
 
 export function saveAgentConfigs(agents: Array<{ id: string; config: unknown; subagents?: string[] }>): void {

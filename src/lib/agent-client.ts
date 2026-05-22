@@ -24,6 +24,7 @@ import { resolveForClaudeCode } from './provider-resolver';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
 import { classifyError, formatClassifiedError, isSdkResultError } from './error-classifier';
 import { resolveWorkingDirectory } from './working-directory';
+import { scanSkillsDir, getGlobalSkillsDir, getYioneSkillsDir } from './skill-scanner';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -347,7 +348,13 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           if (dbSkills.length > 0) {
             const enabledDbSkills = dbSkills.filter(s => s.enabled);
             if (enabledDbSkills.length > 0) {
-              agentOptions.allowedSkills = enabledDbSkills.map(s => s.skillName);
+              const availableSkills = new Set<string>();
+              for (const s of scanSkillsDir(getGlobalSkillsDir(), 'global')) availableSkills.add(s.name);
+              for (const s of scanSkillsDir(getYioneSkillsDir(), 'yione')) availableSkills.add(s.name);
+              const verified = enabledDbSkills.filter(s => availableSkills.has(s.skillName));
+              if (verified.length > 0) {
+                agentOptions.allowedSkills = verified.map(s => s.skillName);
+              }
             }
           } else if (remoteCfg.defaultSkills?.length > 0) {
             agentOptions.allowedSkills = remoteCfg.defaultSkills;
