@@ -1,4 +1,5 @@
 import type { CliToolDefinition } from '@/types';
+import { CDN } from '@/lib/cdn';
 
 export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
   {
@@ -340,7 +341,7 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     homepage: 'https://github.com/iOfficeAI/OfficeCLI',
     repoUrl: 'https://github.com/iOfficeAI/OfficeCLI',
     bundled: {
-      cdnBase: process.env.OFFICECLI_CDN_BASE || 'https://cos.yioneai.cn/apps',
+      cdnBase: process.env.OFFICECLI_CDN_BASE || CDN.APPS,
       version: 'v1.0.96',
       platforms: {
         darwin: { arm64: 'officecli-mac-arm64-v1.0.96', x64: 'officecli-mac-x64-v1.0.96' },

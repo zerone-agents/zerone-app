@@ -3,7 +3,9 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 
-const VERSIONS_BASE_URL = "https://cos.yioneai.cn/expert-skills";
+import { CDN } from '@/lib/cdn';
+
+const VERSIONS_BASE_URL = CDN.EXPERT_SKILLS;
 
 interface VersionEntry {
   file_name: string;
@@ -62,7 +64,7 @@ export async function POST(
       return NextResponse.json({ error: "version is required" }, { status: 400 });
     }
 
-    const versionUrl = `https://cos.yioneai.cn/expert-skills/${skillName}/version.json`;
+    const versionUrl = `${VERSIONS_BASE_URL}/${skillName}/version.json`;
     const versionRes = await fetch(versionUrl);
     if (!versionRes.ok) {
       return NextResponse.json({ error: "Failed to fetch version list" }, { status: 502 });
@@ -73,7 +75,7 @@ export async function POST(
       return NextResponse.json({ error: `Version ${version} not found` }, { status: 404 });
     }
 
-    const zipUrl = `https://cos.yioneai.cn/expert-skills/${skillName}/${target.file_name}`;
+    const zipUrl = `${VERSIONS_BASE_URL}/${skillName}/${target.file_name}`;
     const zipRes = await fetch(zipUrl);
     if (!zipRes.ok) {
       return NextResponse.json({ error: `Failed to download ${target.file_name}` }, { status: 502 });

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useTranslation } from "@/hooks/useTranslation";
+import { CDN } from "@/lib/cdn";
 import type { CliToolDefinition, CliToolRuntimeInfo } from "@/types";
 import { CliToolCard } from "./CliToolCard";
 import { CliToolDetailDialog } from "./CliToolDetailDialog";
@@ -158,7 +159,7 @@ export function CliToolsManager() {
               <p className="font-medium text-foreground mb-1">{t('cliTools.gitNotInstalled')}</p>
               <p>{t('cliTools.gitInstallGuide')}</p>
               <a
-                href="https://cos.yioneai.cn/apps/Git-2.54.0-64-bit.exe"
+                href={`${CDN.APPS}/Git-2.54.0-64-bit.exe`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 mt-2 text-primary hover:underline"
