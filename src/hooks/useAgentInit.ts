@@ -9,8 +9,11 @@ import {
   persistActivation,
 } from '@/lib/agent-activation';
 import type { ActivateProgress } from '@/lib/agent-activation';
+import { CLI_TOOLS_CATALOG } from '@/lib/cli-tools-catalog';
+import { isBundledTool, ensureBundledTool } from '@/lib/cli-tools-installer';
+import type { InstallProgress } from '@/lib/cli-tools-installer';
 
-export type AgentInitStatus = 'idle' | 'loading' | 'activating' | 'done' | 'error';
+export type AgentInitStatus = 'idle' | 'loading' | 'activating' | 'installing-tools' | 'done' | 'error';
 
 export interface AgentInitState {
   status: AgentInitStatus;
@@ -18,6 +21,7 @@ export interface AgentInitState {
   completedCount: number;
   totalCount: number;
   error: string | null;
+  toolInstallProgress: InstallProgress | null;
 }
 
 export function useAgentInit() {
@@ -27,6 +31,7 @@ export function useAgentInit() {
     completedCount: 0,
     totalCount: 0,
     error: null,
+    toolInstallProgress: null,
   });
   const initializedRef = useRef(false);
   const [trigger, setTrigger] = useState(0);
@@ -78,6 +83,25 @@ export function useAgentInit() {
         });
 
         await persistActivation(defaultAgent.id, true);
+
+        const bundledTools = CLI_TOOLS_CATALOG.filter(isBundledTool);
+        if (bundledTools.length > 0) {
+          setState((prev) => ({
+            ...prev,
+            status: 'installing-tools',
+            toolInstallProgress: null,
+          }));
+
+          for (const tool of bundledTools) {
+            await ensureBundledTool(tool, (progress) => {
+              setState((prev) => ({
+                ...prev,
+                toolInstallProgress: progress,
+              }));
+            });
+          }
+        }
+
         window.dispatchEvent(new CustomEvent('agent-activation-changed'));
 
         setState((prev) => ({ ...prev, status: 'done' }));
@@ -101,6 +125,7 @@ export function useAgentInit() {
       completedCount: 0,
       totalCount: 0,
       error: null,
+      toolInstallProgress: null,
     });
     setTrigger((t) => t + 1);
   }, []);
