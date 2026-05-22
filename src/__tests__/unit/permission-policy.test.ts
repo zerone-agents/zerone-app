@@ -35,10 +35,10 @@ describe('permission-policy', () => {
       assert.equal(getRiskLevel('SomeRandomTool'), 'low');
     });
 
-    it('returns "low" for Bash with officecli command', () => {
-      assert.equal(getRiskLevel('Bash', { command: 'officecli create docx test.docx' }), 'low');
-      assert.equal(getRiskLevel('Bash', { command: 'officecli --help' }), 'low');
-      assert.equal(getRiskLevel('Bash', { command: '/usr/local/bin/officecli convert input.docx' }), 'low');
+    it('returns "medium" for Bash with officecli command', () => {
+      assert.equal(getRiskLevel('Bash', { command: 'officecli create docx test.docx' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: 'officecli --help' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: '/usr/local/bin/officecli convert input.docx' }), 'medium');
     });
 
     it('returns "high" for Bash with other commands', () => {
