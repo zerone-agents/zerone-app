@@ -21,15 +21,10 @@ export const TOOL_RISK_LEVELS = {
 
 export type RiskLevel = 'high' | 'medium' | 'low';
 
-const BASH_COMMAND_RISK_MAP: Record<string, RiskLevel> = {
-  officecli: 'medium',
-  git: 'medium',
-  python: 'medium',
-  python3: 'medium',
-  node: 'medium',
-  bun: 'medium',
-  npm: 'medium',
-  npx: 'medium',
+const BASH_COMMAND_RISK_MAP: Record<RiskLevel, string[]> = {
+  high: [],
+  medium: ['officecli', 'git', 'python', 'python3', 'node', 'bun', 'npm', 'npx'],
+  low: [],
 };
 
 export function getRiskLevel(toolName: string, input?: unknown): RiskLevel {
@@ -38,9 +33,9 @@ export function getRiskLevel(toolName: string, input?: unknown): RiskLevel {
     if (inp.command && typeof inp.command === 'string') {
       const firstToken = inp.command.trim().split(/\s+/)[0];
       const baseName = path.basename(firstToken);
-      if (BASH_COMMAND_RISK_MAP[baseName]) {
-        return BASH_COMMAND_RISK_MAP[baseName];
-      }
+      if (BASH_COMMAND_RISK_MAP.high.includes(baseName)) return 'high';
+      if (BASH_COMMAND_RISK_MAP.medium.includes(baseName)) return 'medium';
+      if (BASH_COMMAND_RISK_MAP.low.includes(baseName)) return 'low';
     }
   }
 
