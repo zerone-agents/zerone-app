@@ -21,7 +21,22 @@ export const TOOL_RISK_LEVELS = {
 
 export type RiskLevel = 'high' | 'medium' | 'low';
 
-export function getRiskLevel(toolName: string): RiskLevel {
+const BASH_COMMAND_RISK_MAP: Record<string, RiskLevel> = {
+  officecli: 'medium',
+};
+
+export function getRiskLevel(toolName: string, input?: unknown): RiskLevel {
+  if (toolName === 'Bash' && input) {
+    const inp = input as Record<string, unknown>;
+    if (inp.command && typeof inp.command === 'string') {
+      const firstToken = inp.command.trim().split(/\s+/)[0];
+      const baseName = path.basename(firstToken);
+      if (BASH_COMMAND_RISK_MAP[baseName]) {
+        return BASH_COMMAND_RISK_MAP[baseName];
+      }
+    }
+  }
+
   if (TOOL_RISK_LEVELS.high.includes(toolName as typeof TOOL_RISK_LEVELS.high[number])) return 'high';
   if (TOOL_RISK_LEVELS.medium.includes(toolName as typeof TOOL_RISK_LEVELS.medium[number])) return 'medium';
   return 'low';
@@ -128,7 +143,7 @@ export function createCanUseToolHandler(
 ): (tool: { name: string }, input: unknown) => Promise<CanUseToolResult> {
   return async (tool, input) => {
     const toolName = tool.name;
-    const riskLevel = getRiskLevel(toolName);
+    const riskLevel = getRiskLevel(toolName, input);
 
     // Auto-approve everything when bypass is requested (e.g. full_access sessions)
     if (options.bypassPermissions) {

@@ -34,6 +34,24 @@ describe('permission-policy', () => {
       assert.equal(getRiskLevel('UnknownTool'), 'low');
       assert.equal(getRiskLevel('SomeRandomTool'), 'low');
     });
+
+    it('returns "medium" for Bash with officecli command', () => {
+      assert.equal(getRiskLevel('Bash', { command: 'officecli create docx test.docx' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: 'officecli --help' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: '/usr/local/bin/officecli convert input.docx' }), 'medium');
+    });
+
+    it('returns "high" for Bash with other commands', () => {
+      assert.equal(getRiskLevel('Bash', { command: 'rm -rf /' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'npm install' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'python script.py' }), 'high');
+    });
+
+    it('returns "high" for Bash without input', () => {
+      assert.equal(getRiskLevel('Bash'), 'high');
+      assert.equal(getRiskLevel('Bash', undefined), 'high');
+      assert.equal(getRiskLevel('Bash', {}), 'high');
+    });
   });
 
   describe('extractPathFromInput', () => {

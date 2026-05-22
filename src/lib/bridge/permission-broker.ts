@@ -197,13 +197,15 @@ export function handlePermissionCallback(
 
     case 'allow_session': {
       const permRequest = getDb().prepare(
-        'SELECT session_id, tool_name FROM permission_requests WHERE id = ?'
-      ).get(permissionRequestId) as { session_id: string; tool_name: string } | undefined;
+        'SELECT session_id, tool_name, tool_input FROM permission_requests WHERE id = ?'
+      ).get(permissionRequestId) as { session_id: string; tool_name: string; tool_input: string } | undefined;
       
       if (permRequest) {
         const session = getSession(permRequest.session_id);
         if (session) {
-          const riskLevel = getRiskLevel(permRequest.tool_name);
+          let toolInput: unknown;
+          try { toolInput = JSON.parse(permRequest.tool_input); } catch { toolInput = undefined; }
+          const riskLevel = getRiskLevel(permRequest.tool_name, toolInput);
           SessionApprovedRegistry.approve(permRequest.session_id, riskLevel);
           console.log('[permission-broker] Session-level approval cached:', permRequest.session_id, riskLevel);
         }
