@@ -629,6 +629,8 @@ const en = {
   // ── Permission ────────────────────────────────────────────
   'permission.default': 'Default',
   'permission.defaultDesc': 'Standard permission mode',
+  'permission.relaxed': 'Relaxed',
+  'permission.relaxedDesc': 'Auto-approve medium-risk actions',
   'permission.fullAccess': 'Full Access',
   'permission.fullAccessDesc': 'Auto-approve all actions',
   'permission.fullAccessWarning': 'Full Access mode will automatically approve all permission requests without confirmation. This includes file writes, shell commands, and network requests. Only enable this if you fully trust the current task.',

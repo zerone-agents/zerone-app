@@ -19,12 +19,13 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { Lock, LockOpen, CaretDown } from '@/components/ui/icon';
+import { Lock, LockOpen, LockKey, CaretDown } from '@/components/ui/icon';
+import { cn } from '@/lib/utils';
 
 interface ChatPermissionSelectorProps {
   sessionId?: string;
-  permissionProfile: 'default' | 'full_access';
-  onPermissionChange: (profile: 'default' | 'full_access') => void;
+  permissionProfile: 'default' | 'relaxed' | 'full_access';
+  onPermissionChange: (profile: 'default' | 'relaxed' | 'full_access') => void;
 }
 
 export function ChatPermissionSelector({
@@ -35,7 +36,7 @@ export function ChatPermissionSelector({
   const { t } = useTranslation();
   const [showWarning, setShowWarning] = useState(false);
 
-  const handleSelect = (profile: 'default' | 'full_access') => {
+  const handleSelect = (profile: 'default' | 'relaxed' | 'full_access') => {
     if (profile === 'full_access' && permissionProfile !== 'full_access') {
       setShowWarning(true);
       return;
@@ -43,7 +44,7 @@ export function ChatPermissionSelector({
     applyChange(profile);
   };
 
-  const applyChange = async (profile: 'default' | 'full_access') => {
+  const applyChange = async (profile: 'default' | 'relaxed' | 'full_access') => {
     // No sessionId yet (new chat) — local-only update
     if (!sessionId) {
       onPermissionChange(profile);
@@ -67,6 +68,13 @@ export function ChatPermissionSelector({
 
   const isFullAccess = permissionProfile === 'full_access';
 
+  const profileLabel = isFullAccess
+    ? t('permission.fullAccess')
+    : permissionProfile === 'relaxed'
+      ? t('permission.relaxed')
+      : t('permission.default');
+  const ProfileIcon = isFullAccess ? LockOpen : permissionProfile === 'relaxed' ? LockKey : Lock;
+
   return (
     <>
       <DropdownMenu>
@@ -77,17 +85,19 @@ export function ChatPermissionSelector({
             className={`gap-1 px-2 py-1 text-xs font-medium ${
               isFullAccess
                 ? 'bg-status-error-muted text-status-error-foreground hover:bg-status-error-muted'
-                : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                : permissionProfile === 'relaxed'
+                  ? 'bg-status-info-muted text-status-info-foreground hover:bg-status-info-muted'
+                  : 'bg-muted text-muted-foreground hover:bg-muted/80'
             }`}
           >
-            {isFullAccess ? (
-              <LockOpen size={14} className="text-status-error-foreground" />
-            ) : (
-              <Lock size={14} />
-            )}
-            <span>
-              {isFullAccess ? t('permission.fullAccess') : t('permission.default')}
-            </span>
+            <ProfileIcon
+              size={14}
+              className={cn(
+                isFullAccess && 'text-status-error-foreground',
+                permissionProfile === 'relaxed' && 'text-status-info-foreground',
+              )}
+            />
+            <span>{profileLabel}</span>
             <CaretDown size={10} className="opacity-60" />
           </Button>
         </DropdownMenuTrigger>
@@ -95,6 +105,10 @@ export function ChatPermissionSelector({
           <DropdownMenuItem onClick={() => handleSelect('default')}>
             <Lock size={14} />
             <span>{t('permission.default')}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => handleSelect('relaxed')}>
+            <LockKey size={14} />
+            <span>{t('permission.relaxed')}</span>
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => handleSelect('full_access')}>
             <LockOpen size={14} className="text-status-error-foreground" />

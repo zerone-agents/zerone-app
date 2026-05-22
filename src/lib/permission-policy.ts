@@ -138,6 +138,8 @@ interface CanUseToolHandlerOptions {
   notifyPermissionRequest?: (toolName: string, input: Record<string, unknown>) => void;
   /** When true, auto-approve all tool calls without creating permission requests */
   bypassPermissions?: boolean;
+  /** Permission profile: 'default' | 'relaxed' | 'full_access'. Relaxed auto-approves medium+low. */
+  permissionProfile?: 'default' | 'relaxed' | 'full_access';
 }
 
 export function createCanUseToolHandler(
@@ -148,11 +150,11 @@ export function createCanUseToolHandler(
     const riskLevel = getRiskLevel(toolName, input);
 
     // Auto-approve everything when bypass is requested (e.g. full_access sessions)
-    if (options.bypassPermissions) {
+    if (options.bypassPermissions || options.permissionProfile === 'full_access') {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
 
-    if (riskLevel === 'low') {
+    if (riskLevel === 'low' || (riskLevel === 'medium' && options.permissionProfile === 'relaxed')) {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
 

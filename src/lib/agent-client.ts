@@ -454,6 +454,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           agentOptions.canUseTool = createCanUseToolHandler({
             sessionId,
             workingDir: resolvedWorkingDirectory.path,
+            permissionProfile: options.permissionProfile || 'default',
             sendSSE: (event) => {
               controller.enqueue(formatSSE({
                 type: 'permission_request',

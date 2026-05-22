@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState, useEffect, useCallback } from 'react';
-import { CaretDown, Lock, LockOpen } from '@/components/ui/icon';
+import { CaretDown, Lock, LockOpen, LockKey } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
@@ -25,11 +25,11 @@ import {
 
 interface PermissionSelectorDropdownProps {
   sessionId?: string;
-  permissionProfile: 'default' | 'full_access';
-  onPermissionChange: (profile: 'default' | 'full_access') => void;
+  permissionProfile: 'default' | 'relaxed' | 'full_access';
+  onPermissionChange: (profile: 'default' | 'relaxed' | 'full_access') => void;
 }
 
-async function persistProfile(sessionId: string | undefined, profile: 'default' | 'full_access') {
+async function persistProfile(sessionId: string | undefined, profile: 'default' | 'relaxed' | 'full_access') {
   if (!sessionId) return;
   try {
     const res = await fetch(`/api/chat/sessions/${sessionId}`, {
@@ -69,7 +69,7 @@ export function PermissionSelectorDropdown({
     return () => document.removeEventListener('mousedown', handler);
   }, [menuOpen]);
 
-  const handleSelect = useCallback((profile: 'default' | 'full_access') => {
+  const handleSelect = useCallback((profile: 'default' | 'relaxed' | 'full_access') => {
     if (profile === 'full_access' && permissionProfile !== 'full_access') {
       setShowWarning(true);
       setMenuOpen(false);
@@ -94,6 +94,12 @@ export function PermissionSelectorDropdown({
       description: t('permission.defaultDesc' as TranslationKey),
     },
     {
+      value: 'relaxed' as const,
+      label: t('permission.relaxed' as TranslationKey),
+      icon: LockKey,
+      description: t('permission.relaxedDesc' as TranslationKey),
+    },
+    {
       value: 'full_access' as const,
       label: t('permission.fullAccess' as TranslationKey),
       icon: LockOpen,
@@ -111,10 +117,11 @@ export function PermissionSelectorDropdown({
           onClick={() => setMenuOpen((prev) => !prev)}
           className={cn(
             "gap-1",
-            isFullAccess && "bg-status-error-muted text-status-error-foreground hover:bg-status-error-muted/80"
+            isFullAccess && "bg-status-error-muted text-status-error-foreground hover:bg-status-error-muted/80",
+            permissionProfile === 'relaxed' && "bg-status-info-muted text-status-info-foreground hover:bg-status-info-muted/80"
           )}
         >
-          <Icon size={14} className={cn(isFullAccess && "text-status-error-foreground")} />
+          <Icon size={14} className={cn(isFullAccess && "text-status-error-foreground", permissionProfile === 'relaxed' && "text-status-info-foreground")} />
           <span className="text-xs">{currentOption.label}</span>
           <CaretDown size={10} className={cn("transition-transform duration-200", menuOpen && "rotate-180")} />
         </PromptInputButton>
@@ -138,7 +145,8 @@ export function PermissionSelectorDropdown({
                           <OptIcon
                             size={14}
                             className={cn(
-                              opt.value === 'full_access' && "text-status-error-foreground"
+                              opt.value === 'full_access' && "text-status-error-foreground",
+                              opt.value === 'relaxed' && "text-status-info-foreground"
                             )}
                           />
                           <span className="flex flex-col">

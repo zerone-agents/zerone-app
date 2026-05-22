@@ -227,6 +227,7 @@ export async function processMessage(
 
     // Bypass permissions entirely when session has full_access profile
     const bypassPermissions = session?.permission_profile === 'full_access';
+    const permissionProfile = (session?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default';
 
     // Load conversation history for context
     const { messages: recentMsgs } = getMessages(sessionId, { limit: 50 });
@@ -288,6 +289,7 @@ export async function processMessage(
       conversationHistory: historyMsgs,
       files,
       bypassPermissions,
+      permissionProfile,
       onRuntimeStatusChange: (status: string) => {
         try { setSessionRuntimeStatus(sessionId, status); } catch { /* best effort */ }
       },
