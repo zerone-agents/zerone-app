@@ -10,7 +10,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import type { ChannelBinding } from './types';
-import type { SSEEvent, MessageContentBlock, FileAttachment, MCPServerConfig } from '@/types';
+import type { SSEEvent, MessageContentBlock, FileAttachment } from '@/types';
 import { streamChat } from '../agent-client';
 import {
   addMessage,
@@ -30,50 +30,6 @@ import {
 import { resolveProvider as resolveProviderUnified } from '../provider-resolver';
 import { getSdkResultErrorMessage, isSdkResultError } from '../error-classifier';
 import crypto from 'crypto';
-
-/** Read MCP server configs from ~/.yione/settings.json and project .mcp.json */
-function loadMcpServers(): Record<string, MCPServerConfig> | undefined {
-  try {
-    const readJson = (p: string): Record<string, unknown> => {
-      if (!fs.existsSync(p)) return {};
-      try { return JSON.parse(fs.readFileSync(p, 'utf-8')); } catch { return {}; }
-    };
-    const settings = readJson(path.join(os.homedir(), '.yione', 'settings.json'));
-    const projectMcp = readJson(path.join(process.cwd(), '.mcp.json'));
-    const merged = {
-      ...((settings.mcpServers || {}) as Record<string, MCPServerConfig>),
-      ...((projectMcp.mcpServers || {}) as Record<string, MCPServerConfig>),
-    };
-    // Apply persistent enabled overrides for project-level servers
-    const settingsOverrides = (settings.mcpServerOverrides || {}) as Record<string, { enabled?: boolean }>;
-    for (const [name, override] of Object.entries(settingsOverrides)) {
-      if (merged[name] && override.enabled !== undefined) {
-        merged[name] = { ...merged[name], enabled: override.enabled };
-      }
-    }
-    // Resolve ${...} placeholders in env values against DB settings
-    for (const server of Object.values(merged)) {
-      if (server.env) {
-        for (const [key, value] of Object.entries(server.env)) {
-          if (typeof value === 'string' && value.startsWith('${') && value.endsWith('}')) {
-            const settingKey = value.slice(2, -1);
-            const resolved = getSetting(settingKey);
-            server.env[key] = resolved || '';
-          }
-        }
-      }
-    }
-    // Filter out persistently disabled servers
-    for (const [name, server] of Object.entries(merged)) {
-      if (server.enabled === false) {
-        delete merged[name];
-      }
-    }
-    return Object.keys(merged).length > 0 ? merged : undefined;
-  } catch {
-    return undefined;
-  }
-}
 
 export interface PermissionRequestInfo {
   permissionRequestId: string;
@@ -244,10 +200,6 @@ export async function processMessage(
       }
     }
 
-    // Load MCP servers from Claude config files so the SDK has access to
-    // user-level MCP tools, matching the desktop chat route behavior.
-    const mcpServers = loadMcpServers();
-
     // Resolve a valid working directory from multiple candidates
     const effectiveCwd = resolveWorkingDirectory(
       binding.workingDirectory,
@@ -284,7 +236,6 @@ export async function processMessage(
       permissionMode,
       provider: resolvedProvider,
       sessionProviderId: session?.provider_id || undefined,
-      mcpServers,
       conversationHistory: historyMsgs,
       files,
       bypassPermissions,

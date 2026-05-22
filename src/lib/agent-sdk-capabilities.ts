@@ -24,6 +24,7 @@ export interface AccountInfo {
 export interface McpServerStatus {
   name: string;
   status: string;
+  toolCount?: number;
 }
 
 // ── Cache freshness (always stale — capture is disabled) ─────────────────────
@@ -74,10 +75,27 @@ export function getCachedAccountInfo(
 }
 
 export function getCachedMcpStatus(
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _providerId?: string,
+  providerId?: string,
 ): McpServerStatus[] {
-  return [];
+  return mcpStatusCache.get(providerId ?? '') ?? [];
+}
+
+const mcpStatusCache = new Map<string, McpServerStatus[]>();
+
+export function setCachedMcpStatus(
+  providerId?: string,
+  servers?: McpServerStatus[],
+): void {
+  const safeServers = servers ?? [];
+  mcpStatusCache.set(providerId ?? '', safeServers);
+  for (const server of safeServers) {
+    console.log('[mcp-load] cached runtime status', {
+      providerId: providerId || '',
+      name: server.name,
+      status: server.status,
+      toolCount: server.toolCount ?? 0,
+    });
+  }
 }
 
 // ── Plugin cache ──────────────────────────────────────────────────────────────
@@ -116,10 +134,15 @@ export function getCapabilityCacheAge(
 export async function refreshMcpStatus(
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   _sessionId?: string,
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  _providerId?: string,
+  providerId?: string,
 ): Promise<McpServerStatus[]> {
-  return [];
+  const servers = getCachedMcpStatus(providerId);
+  console.log('[mcp-load] refresh runtime status', {
+    sessionId: _sessionId || '',
+    providerId: providerId || '',
+    serverCount: servers.length,
+  });
+  return servers;
 }
 
 // ── Conversation type re-export (used by conversation-registry callers) ────────

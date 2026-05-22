@@ -6,17 +6,13 @@ import type {
   SDKPartialMessage,
   SDKSubagentMessage,
   AgentOptions,
-  McpStdioConfig,
-  McpSseConfig,
-  McpHttpConfig,
-  McpServerConfig,
   ContentBlockParam,
 } from '@zerone-agent/open-agent-sdk';
-import type { AgentStreamOptions, SSEEvent, MCPServerConfig, FileAttachment } from '@/types';
+import type { AgentStreamOptions, SSEEvent, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
-import { setCachedPlugins } from './agent-sdk-capabilities';
+import { setCachedMcpStatus, setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId, getAgentSkills, getAgentConfig } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { registerPendingQuestion } from './question-registry';
@@ -25,6 +21,7 @@ import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
 import { classifyError, formatClassifiedError, isSdkResultError } from './error-classifier';
 import { resolveWorkingDirectory } from './working-directory';
 import { scanSkillsDir, getGlobalSkillsDir, getYioneSkillsDir } from './skill-scanner';
+import { buildMcpSystemPromptBlock, getYioneProjectMcpPath, loadMcpConfig, toSdkMcpConfig } from './mcp-config';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -39,69 +36,6 @@ initCronTools(new SqliteCronStorage(), {});
  */
 export function invalidateClientCache(): void {
   // No-op: no CLI path cache to invalidate
-}
-
-/**
- * Convert our MCPServerConfig to the SDK's McpServerConfig format.
- * Supports stdio, sse, and http transport types.
- */
-function toSdkMcpConfig(
-  servers: Record<string, MCPServerConfig>
-): Record<string, McpServerConfig> {
-  const result: Record<string, McpServerConfig> = {};
-  for (const [name, config] of Object.entries(servers)) {
-    const transport = config.type || 'stdio';
-
-    switch (transport) {
-      case 'sse': {
-        if (!config.url) {
-          console.warn(`[mcp] SSE server "${name}" is missing url, skipping`);
-          continue;
-        }
-        const sseConfig: McpSseConfig = {
-          type: 'sse',
-          url: config.url,
-        };
-        if (config.headers && Object.keys(config.headers).length > 0) {
-          sseConfig.headers = config.headers;
-        }
-        result[name] = sseConfig;
-        break;
-      }
-
-      case 'http': {
-        if (!config.url) {
-          console.warn(`[mcp] HTTP server "${name}" is missing url, skipping`);
-          continue;
-        }
-        const httpConfig: McpHttpConfig = {
-          type: 'http',
-          url: config.url,
-        };
-        if (config.headers && Object.keys(config.headers).length > 0) {
-          httpConfig.headers = config.headers;
-        }
-        result[name] = httpConfig;
-        break;
-      }
-
-      case 'stdio':
-      default: {
-        if (!config.command) {
-          console.warn(`[mcp] stdio server "${name}" is missing command, skipping`);
-          continue;
-        }
-        const stdioConfig: McpStdioConfig = {
-          command: config.command,
-          args: config.args,
-          env: config.env,
-        };
-        result[name] = stdioConfig;
-        break;
-      }
-    }
-  }
-  return result;
 }
 
 /**
@@ -236,7 +170,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
     model,
     appendSystemPrompt,
     workingDirectory,
-    mcpServers,
     abortController,
     permissionMode,
     files,
@@ -299,7 +232,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         const currentModel = model || resolved.model;
         const catalogEntry = resolved.availableModels.find(m => m.modelId === currentModel);
 
-        const agentOptions: AgentOptions = {
+        const agentOptions: AgentOptions & { contextWindow?: number } = {
           cwd: resolvedWorkingDirectory.path,
           abortController,
           permissionMode: skipPermissions
@@ -362,14 +295,32 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
         console.log('[agent-client] agentOptions.allowedTools:', agentOptions.allowedTools);
 
-        agentOptions.appendSystemPrompt = appendSystemPrompt
-
-        // MCP servers: only pass explicitly provided config (e.g. from Yi-One UI).
-        // User-level MCP config from ~/.yione/settings.json
-        // is now automatically loaded by the SDK via settingSources: ['user', 'project', 'local'].
-        if (mcpServers && Object.keys(mcpServers).length > 0) {
-          agentOptions.mcpServers = toSdkMcpConfig(mcpServers);
+        console.log('[mcp-load] context', {
+          cwd: resolvedWorkingDirectory.path,
+          settingsPath: path.join(os.homedir(), '.yione', 'settings.json'),
+          projectPath: getYioneProjectMcpPath(resolvedWorkingDirectory.path),
+        });
+        const loadedMcp = loadMcpConfig({
+          projectDir: resolvedWorkingDirectory.path,
+          resolveSetting: getSetting,
+        });
+        const sdkMcpServers = toSdkMcpConfig(loadedMcp.servers);
+        if (Object.keys(sdkMcpServers).length > 0) {
+          agentOptions.mcpServers = sdkMcpServers;
         }
+        console.log('[mcp-load] enabled servers for agent', {
+          serverNames: Object.keys(sdkMcpServers),
+        });
+
+        const mcpPromptBlock = buildMcpSystemPromptBlock(loadedMcp);
+        agentOptions.appendSystemPrompt = [appendSystemPrompt, mcpPromptBlock]
+          .filter((part): part is string => !!part)
+          .join('\n\n') || undefined;
+        console.log('[mcp-load] system prompt injection', {
+          injected: !!mcpPromptBlock,
+          serverCount: Object.keys(loadedMcp.servers).length,
+          blockLength: mcpPromptBlock?.length || 0,
+        });
 
         // Pass through SDK-specific options from ClaudeStreamOptions
         console.log('[agent-client] Before setting thinking:', { thinking, hasThinking: !!thinking });
@@ -583,15 +534,22 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           apiType: agentOptions.apiType,
           model: agentOptions.model,
           contextWindow: agentOptions.contextWindow,
-          appendSystemPrompt: !!appendSystemPrompt,
+          appendSystemPrompt: !!agentOptions.appendSystemPrompt,
           thinking: agentOptions.thinking,
           effort: agentOptions.effort,
           settingSources: agentOptions.settingSources,
+          mcpServers: agentOptions.mcpServers ? Object.keys(agentOptions.mcpServers) : [],
         });
 
         console.log('[agent-client] Final agent options:', logAgentOptions());
         console.log('[agent-client] Creating agent...');
         sdkAgent = createAgent(agentOptions);
+        const pendingMcpStatus = Object.keys(agentOptions.mcpServers || {}).map((name) => ({
+          name,
+          status: 'pending',
+          toolCount: 0,
+        }));
+        setCachedMcpStatus(resolved.provider?.id || '', pendingMcpStatus);
         // Register the agent so mode/interrupt routes can call setPermissionMode/interrupt
         registerConversation(sessionId, sdkAgent);
 
@@ -653,7 +611,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             break;
           }
 
-          switch (message.type) {
+          switch ((message as { type: string }).type) {
             case 'assistant': {
               const assistantMsg = message as SDKAssistantMessage;
               console.log('[agent-client] Received assistant message, blocks:', assistantMsg.message.content.map(b => ({
@@ -785,7 +743,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             }
 
             case 'compact': {
-              const compactMsg = message as { type: 'compact'; phase: string; text?: string; summary?: string };
+              const compactMsg = message as unknown as { type: 'compact'; phase: string; text?: string; summary?: string };
               controller.enqueue(formatSSE({
                 type: 'compact',
                 data: JSON.stringify({
@@ -813,8 +771,29 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                     skills?: unknown;
                     plugins?: Array<{ name: string; path: string }>;
                     mcp_servers?: unknown;
-                    output_style?: string;
+                      output_style?: string;
                   };
+                  const toolNames = Array.isArray(sysMsg.tools) ? sysMsg.tools.filter((tool): tool is string => typeof tool === 'string') : [];
+                  const mcpToolNames = toolNames.filter((tool) => tool.startsWith('mcp__'));
+                  const mcpLinks = ((sdkAgent as unknown as {
+                    mcpLinks?: Array<{ name: string; status: string; tools?: unknown[] }>;
+                  })?.mcpLinks || []);
+                  const mcpStatus = Object.keys(agentOptions.mcpServers || {}).map((name) => {
+                    const prefix = `mcp__${name}__`;
+                    const link = mcpLinks.find((item) => item.name === name);
+                    const toolCount = link?.tools?.length ?? mcpToolNames.filter((tool) => tool.startsWith(prefix)).length;
+                    return {
+                      name,
+                      status: link?.status === 'error' ? 'failed' : (link?.status || (toolCount > 0 ? 'connected' : 'pending')),
+                      toolCount,
+                    };
+                  });
+                  console.log('[agent-client] system init mcp tools', {
+                    toolCount: mcpToolNames.length,
+                    toolNames: mcpToolNames,
+                    statuses: mcpStatus,
+                  });
+                  setCachedMcpStatus(resolved.provider?.id || '', mcpStatus);
                   controller.enqueue(formatSSE({
                     type: 'status',
                     data: JSON.stringify({

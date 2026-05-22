@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { getYioneProjectMcpPath } from '@/lib/mcp-config';
 import type {
   MCPServerConfig,
   MCPConfigResponse,
@@ -40,15 +41,15 @@ export async function GET(): Promise<NextResponse<MCPConfigResponse | ErrorRespo
     const settings = readSettings();
     const settingsServers = (settings.mcpServers || {}) as Record<string, MCPServerConfig>;
 
-    const projectMcp = readJsonFile(path.join(process.cwd(), '.mcp.json'));
+    const projectMcp = readJsonFile(getYioneProjectMcpPath(process.cwd()));
     const projectServers = (projectMcp.mcpServers || {}) as Record<string, MCPServerConfig>;
 
     const mcpServers: Record<string, MCPServerConfig & { _source?: string }> = {};
-    for (const [name, server] of Object.entries(projectServers)) {
-      mcpServers[name] = { ...server, _source: 'project' };
-    }
     for (const [name, server] of Object.entries(settingsServers)) {
       mcpServers[name] = { ...server, _source: 'settings.json' };
+    }
+    for (const [name, server] of Object.entries(projectServers)) {
+      mcpServers[name] = { ...server, _source: 'project' };
     }
 
     const settingsOverrides = (settings.mcpServerOverrides || {}) as Record<string, { enabled?: boolean }>;
