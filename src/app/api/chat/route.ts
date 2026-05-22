@@ -69,7 +69,6 @@ export async function POST(request: NextRequest) {
     const { session_id, content, model, files, toolTimeout, provider_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
 
     console.log('[chat API] content length:', content.length, 'first 200 chars:', content.slice(0, 200));
-    console.log('[chat API] PATH:', process.env.PATH);
     console.log('[chat API] userPromptAppend:', userPromptAppend ? `${userPromptAppend.length} chars` : 'none');
     const effectiveThinking = thinking ?? { type: 'adaptive' };
     console.log('[chat API] thinking:', effectiveThinking);
