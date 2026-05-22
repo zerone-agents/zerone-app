@@ -49,42 +49,36 @@ export function useAgentInit() {
 
       try {
         const result = await refreshAgentsIfNeeded();
-        if (!result.agents || result.agents.length === 0) {
-          setState((prev) => ({ ...prev, status: 'done' }));
-          return;
+
+        const defaultAgent = result.agents?.length
+          ? result.agents.find((a) => a.isDefault)
+          : null;
+
+        if (defaultAgent) {
+          const dbStates = await loadActivationStates();
+
+          if (!dbStates[defaultAgent.id]) {
+            const totalCount = defaultAgent.config.defaultSkills?.length ?? 0;
+            setState((prev) => ({
+              ...prev,
+              status: 'activating',
+              agent: defaultAgent,
+              totalCount,
+              completedCount: 0,
+            }));
+
+            await activateAgentSkills(defaultAgent, (progress: ActivateProgress) => {
+              setState((prev) => ({
+                ...prev,
+                completedCount: progress.completedCount,
+                totalCount: progress.totalCount,
+              }));
+            });
+
+            await persistActivation(defaultAgent.id, true);
+            window.dispatchEvent(new CustomEvent('agent-activation-changed'));
+          }
         }
-
-        const dbStates = await loadActivationStates();
-        const defaultAgent = result.agents.find((a) => a.isDefault);
-
-        if (!defaultAgent) {
-          setState((prev) => ({ ...prev, status: 'done' }));
-          return;
-        }
-
-        if (dbStates[defaultAgent.id]) {
-          setState((prev) => ({ ...prev, status: 'done' }));
-          return;
-        }
-
-        const totalCount = defaultAgent.config.defaultSkills?.length ?? 0;
-        setState((prev) => ({
-          ...prev,
-          status: 'activating',
-          agent: defaultAgent,
-          totalCount,
-          completedCount: 0,
-        }));
-
-        await activateAgentSkills(defaultAgent, (progress: ActivateProgress) => {
-          setState((prev) => ({
-            ...prev,
-            completedCount: progress.completedCount,
-            totalCount: progress.totalCount,
-          }));
-        });
-
-        await persistActivation(defaultAgent.id, true);
 
         try {
           setState((prev) => ({
@@ -103,8 +97,6 @@ export function useAgentInit() {
         } catch {
           // Non-critical: bundled tool installation failure should not block startup
         }
-
-        window.dispatchEvent(new CustomEvent('agent-activation-changed'));
 
         setState((prev) => ({ ...prev, status: 'done' }));
       } catch {

@@ -340,12 +340,11 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     homepage: 'https://github.com/iOfficeAI/OfficeCLI',
     repoUrl: 'https://github.com/iOfficeAI/OfficeCLI',
     bundled: {
-      cdnBase: process.env.OFFICECLI_CDN_BASE || 'https://cdn.zerone.cloud/officecli',
-      version: '1.0.0',
+      cdnBase: process.env.OFFICECLI_CDN_BASE || 'https://cos.yioneai.cn/apps',
+      version: 'v1.0.96',
       platforms: {
-        darwin: { arm64: 'darwin-arm64.tar.gz', x64: 'darwin-x64.tar.gz' },
-        linux: { x64: 'linux-x64.tar.gz' },
-        win32: { x64: 'win32-x64.zip' },
+        darwin: { arm64: 'officecli-mac-arm64-v1.0.96', x64: 'officecli-mac-x64-v1.0.96' },
+        win32: { x64: 'officecli-win-x64-v1.0.96.exe' },
       },
     },
   },
