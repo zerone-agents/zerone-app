@@ -22,15 +22,6 @@ export interface QuickTask {
   iconColor: string;
 }
 
-function pickRandom<T>(arr: T[], count: number): T[] {
-  const shuffled = [...arr];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
-  return shuffled.slice(0, count);
-}
-
 function resolveLocalizedName(name: LocalizedName | undefined, locale: string, fallback: string): string {
   if (!name) return fallback;
   const record = name as unknown as Record<string, string>;
@@ -41,7 +32,7 @@ export function useQuickTasks(activeAgentIds?: Set<string>) {
   const { t, locale } = useTranslation();
   const [allMapped, setAllMapped] = useState<QuickTask[]>([]);
   const [loading, setLoading] = useState(true);
-  const [seed, setSeed] = useState(0);
+  const [shuffleKey, setShuffleKey] = useState(0);
 
   const eligible = useMemo(() => {
     if (!activeAgentIds) return allMapped;
@@ -49,14 +40,16 @@ export function useQuickTasks(activeAgentIds?: Set<string>) {
   }, [allMapped, activeAgentIds]);
 
   const tasks = useMemo(() => {
-    if (eligible.length === 0) return [];
+    if (eligible.length === 0) return [] as QuickTask[];
     const shuffled = [...eligible];
+    let s = shuffleKey;
     for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      s = (s * 1103515245 + 12345) & 0x7fffffff;
+      const j = s % (i + 1);
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
     return shuffled.slice(0, DISPLAY_COUNT);
-  }, [eligible, seed]);
+  }, [eligible, shuffleKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,7 +115,7 @@ export function useQuickTasks(activeAgentIds?: Set<string>) {
   }, [t, locale]);
 
   const refresh = useCallback(() => {
-    setSeed(s => s + 1);
+    setShuffleKey(s => s + 1);
   }, []);
 
   const getByAgent = useCallback((agentId: string | null) => {

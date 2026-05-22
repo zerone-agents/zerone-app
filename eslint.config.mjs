@@ -21,6 +21,14 @@ const eslintConfig = defineConfig([
     "资料/**",
   ]),
 
+  // ── Electron (main process) ──
+  {
+    files: ["electron/**/*.ts"],
+    rules: {
+      "no-console": "off",
+    },
+  },
+
   // ── Governance rules for business components ──
   {
     files: [

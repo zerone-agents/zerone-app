@@ -104,11 +104,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useCronHandler(sessionId);
   const { t } = useTranslation();
 
-  useEffect(() => {
-    if (streamingSessionId && !activeStreamingSessions.has(streamingSessionId)) {
-      setStreamingSessionId('');
-    }
-  }, [activeStreamingSessions, streamingSessionId]);
+  const effectiveStreamingSessionId = streamingSessionId && activeStreamingSessions.has(streamingSessionId)
+    ? streamingSessionId
+    : '';
 
   // Cron fire events now arrive via SSE from the server-side CronService.
   // Execution (session creation, message stream) is handled entirely server-side.
@@ -289,7 +287,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setSessionId,
       sessionTitle,
       setSessionTitle,
-      streamingSessionId,
+      streamingSessionId: effectiveStreamingSessionId,
       setStreamingSessionId,
       pendingApprovalSessionId,
       setPendingApprovalSessionId,
@@ -305,7 +303,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setMaxPreviewWidth,
       resolveBaseDir,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, resolveBaseDir]
+    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, resolveBaseDir]
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
