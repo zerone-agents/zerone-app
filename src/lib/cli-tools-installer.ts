@@ -25,6 +25,11 @@ export interface EnsureResult {
   skipped: boolean;
 }
 
+interface VersionManifest {
+  version: string;
+  files: Record<string, string>;
+}
+
 export async function getInstalledBundledVersion(toolId: string): Promise<string | null> {
   const versionFile = path.join(BIN_DIR, `.${toolId}-version`);
   try {
@@ -39,24 +44,25 @@ export function isBundledTool(tool: CliToolDefinition): boolean {
   return tool.bundled != null;
 }
 
-function resolvePlatformArch(): { platform: string; arch: string } | null {
+function getPlatformArchKey(): string {
   const platform = isWindows ? 'win32' : process.platform === 'darwin' ? 'darwin' : 'linux';
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
-  return { platform, arch };
+  return `${platform}-${arch}`;
 }
 
-function getDownloadUrl(tool: CliToolDefinition): string | null {
-  if (!tool.bundled) return null;
-  const resolved = resolvePlatformArch();
-  if (!resolved) return null;
+async function fetchVersionManifest(url: string): Promise<VersionManifest | null> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!res.ok) return null;
+    return (await res.json()) as VersionManifest;
+  } catch {
+    return null;
+  }
+}
 
-  const platformPaths = tool.bundled.platforms[resolved.platform as keyof typeof tool.bundled.platforms];
-  if (!platformPaths) return null;
-
-  const fileName = platformPaths[resolved.arch as keyof typeof platformPaths];
-  if (!fileName) return null;
-
-  return `${tool.bundled.cdnBase}/${fileName}`;
+function resolveDownloadUrl(manifestUrl: string, fileName: string): string {
+  const base = manifestUrl.substring(0, manifestUrl.lastIndexOf('/') + 1);
+  return `${base}${fileName}`;
 }
 
 async function downloadFile(
@@ -113,23 +119,32 @@ export async function ensureBundledTool(
     return { installed: false, version: null, skipped: false };
   }
 
-  try {
-    const currentVersion = await getInstalledBundledVersion(tool.id);
-    const binName = isWindows ? `${tool.binNames[0]}.exe` : tool.binNames[0];
-    const targetPath = path.join(BIN_DIR, binName);
+  const binName = isWindows ? `${tool.binNames[0]}.exe` : tool.binNames[0];
+  const targetPath = path.join(BIN_DIR, binName);
 
-    if (currentVersion === tool.bundled.version && fs.existsSync(targetPath)) {
+  try {
+    onProgress?.({ status: 'checking' });
+
+    const manifest = await fetchVersionManifest(tool.bundled.versionJsonUrl);
+    if (!manifest) {
+      onProgress?.({ status: 'error', error: 'Failed to fetch version manifest' });
+      return { installed: false, version: null, skipped: false };
+    }
+
+    const currentVersion = await getInstalledBundledVersion(tool.id);
+    if (currentVersion === manifest.version && fs.existsSync(targetPath)) {
       onProgress?.({ status: 'skipped' });
       return { installed: true, version: currentVersion, skipped: true };
     }
 
-    onProgress?.({ status: 'checking' });
-
-    const downloadUrl = getDownloadUrl(tool);
-    if (!downloadUrl) {
-      onProgress?.({ status: 'error', error: 'No download URL for current platform' });
+    const platformKey = getPlatformArchKey();
+    const fileName = manifest.files[platformKey];
+    if (!fileName) {
+      onProgress?.({ status: 'error', error: `No binary for ${platformKey}` });
       return { installed: false, version: null, skipped: false };
     }
+
+    const downloadUrl = resolveDownloadUrl(tool.bundled.versionJsonUrl, fileName);
 
     fs.mkdirSync(BIN_DIR, { recursive: true });
 
@@ -152,7 +167,7 @@ export async function ensureBundledTool(
       const verifiedVersion = await verifyBinary(targetPath);
 
       const versionFile = path.join(BIN_DIR, `.${tool.id}-version`);
-      fs.writeFileSync(versionFile, tool.bundled.version, 'utf-8');
+      fs.writeFileSync(versionFile, manifest.version, 'utf-8');
 
       onProgress?.({ status: 'done' });
       return { installed: true, version: verifiedVersion, skipped: false };

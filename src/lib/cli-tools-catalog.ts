@@ -341,12 +341,7 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     homepage: 'https://github.com/iOfficeAI/OfficeCLI',
     repoUrl: 'https://github.com/iOfficeAI/OfficeCLI',
     bundled: {
-      cdnBase: process.env.OFFICECLI_CDN_BASE || CDN.APPS,
-      version: 'v1.0.96',
-      platforms: {
-        darwin: { arm64: 'officecli-mac-arm64-v1.0.96', x64: 'officecli-mac-x64-v1.0.96' },
-        win32: { x64: 'officecli-win-x64-v1.0.96.exe' },
-      },
+      versionJsonUrl: `${CDN.APPS}/officecli-version.json`,
     },
   },
 ];

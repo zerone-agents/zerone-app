@@ -973,17 +973,8 @@ export interface CliToolExamplePrompt {
   promptEn: string;
 }
 
-export type CliToolArch = 'arm64' | 'x64';
-
-export interface CliToolBundledPlatformPaths {
-  arm64?: string;
-  x64?: string;
-}
-
 export interface CliToolBundledConfig {
-  cdnBase: string;
-  version: string;
-  platforms: Partial<Record<CliToolPlatform, CliToolBundledPlatformPaths>>;
+  versionJsonUrl: string;
 }
 
 export interface CliToolDefinition {
