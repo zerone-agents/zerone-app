@@ -385,6 +385,7 @@ function getExpandedShellPath(): string {
     const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
     const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
     const winExtra = [
+      path.join(home, '.yione', 'bin'),
       path.join(appData, 'npm'),
       path.join(localAppData, 'npm'),
       path.join(home, '.npm-global', 'bin'),
@@ -394,7 +395,7 @@ function getExpandedShellPath(): string {
     return [...new Set(allParts)].join(sep);
   } else {
     const basePath = `/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`;
-    const raw = `${basePath}:${home}/.npm-global/bin:${home}/.local/bin:${shellPath}`;
+    const raw = `${basePath}:${home}/.yione/bin:${home}/.npm-global/bin:${home}/.local/bin:${shellPath}`;
     const allParts = raw.split(':').filter(Boolean);
     return [...new Set(allParts)].join(':');
   }
