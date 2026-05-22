@@ -52,21 +52,21 @@ function SkillGroup({
   return (
     <div>
       <h3 className="text-sm font-medium text-foreground mb-2">{title}</h3>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-3">
         {skills.map((skill) => (
           <div
             key={skill.name}
-            className="flex items-center justify-between rounded-lg border p-2"
+            className="flex items-center justify-between rounded-lg border p-3"
           >
             <Tooltip>
               <TooltipTrigger asChild>
-                <div className="flex-1 min-w-0 mr-2">
+                <div className="flex-1 min-w-0 mr-3">
               <p className="text-sm font-medium text-foreground truncate">{skill.name}</p>
-              <p className="text-xs text-muted-foreground truncate">{skill.description}</p>
+              <p className="text-xs text-muted-foreground line-clamp-2">{skill.description}</p>
                 </div>
               </TooltipTrigger>
               {skill.description && (
-                <TooltipContent side="bottom" className="max-w-[200px] text-xs">
+                <TooltipContent side="bottom" className="max-w-[240px] text-xs">
                   {skill.description}
                 </TooltipContent>
               )}
@@ -74,7 +74,7 @@ function SkillGroup({
             <Switch
               checked={skill.enabled}
               onCheckedChange={(checked) => onToggle(skill.name, checked)}
-              className="scale-75 origin-right"
+              className="scale-90 origin-right"
             />
           </div>
         ))}
@@ -185,7 +185,7 @@ export function AgentSkillDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
           <DialogTitle>{t('agents.skills.title')} — {agentName}</DialogTitle>
           <DialogDescription>

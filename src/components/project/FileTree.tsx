@@ -413,8 +413,21 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
   const [searchQuery, setSearchQuery] = useState("");
   const hasWorkspace = !!workspaceDirectory;
   const hasWorkingDir = !!workingDirectory;
-  const [workingDirExpanded, setWorkingDirExpanded] = useState(true);
-  const [workspaceExpanded, setWorkspaceExpanded] = useState(true);
+  const [workingDirExpanded, setWorkingDirExpanded] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const saved = localStorage.getItem('yione:working-dir-expanded');
+      return saved !== null ? saved === 'true' : true;
+    } catch { return true; }
+  });
+  const [workspaceExpanded, setWorkspaceExpanded] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const saved = localStorage.getItem('yione:workspace-expanded');
+      if (saved !== null) return saved === 'true';
+      return !hasWorkingDir;
+    } catch { return !hasWorkingDir; }
+  });
   const [splitRatio, setSplitRatio] = useState(0.5);
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
@@ -475,7 +488,11 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
                   directory={workingDirectory}
                   label={dirLabel(workingDirectory)}
                   isExpanded={workingDirExpanded}
-                  onToggle={() => setWorkingDirExpanded(!workingDirExpanded)}
+                  onToggle={() => {
+                    const next = !workingDirExpanded;
+                    setWorkingDirExpanded(next);
+                    localStorage.setItem('yione:working-dir-expanded', String(next));
+                  }}
                 />
                 {workingDirExpanded && (
                   <DirectoryGroupContent
@@ -507,7 +524,11 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
                   directory={workspaceDirectory}
                   label={t('fileTree.defaultWorkspace')}
                   isExpanded={workspaceExpanded}
-                  onToggle={() => setWorkspaceExpanded(!workspaceExpanded)}
+                  onToggle={() => {
+                    const next = !workspaceExpanded;
+                    setWorkspaceExpanded(next);
+                    localStorage.setItem('yione:workspace-expanded', String(next));
+                  }}
                 />
                 {workspaceExpanded && (
                   <DirectoryGroupContent
