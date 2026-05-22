@@ -23,6 +23,13 @@ export type RiskLevel = 'high' | 'medium' | 'low';
 
 const BASH_COMMAND_RISK_MAP: Record<string, RiskLevel> = {
   officecli: 'medium',
+  git: 'medium',
+  python: 'medium',
+  python3: 'medium',
+  node: 'medium',
+  bun: 'medium',
+  npm: 'medium',
+  npx: 'medium',
 };
 
 export function getRiskLevel(toolName: string, input?: unknown): RiskLevel {
