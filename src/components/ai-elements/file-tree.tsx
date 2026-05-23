@@ -110,13 +110,13 @@ export const FileTree = ({
     <FileTreeContext.Provider value={contextValue}>
       <div
         className={cn(
-          "rounded-lg border bg-background font-mono text-xs",
+          "rounded-lg border bg-background font-mono text-[13px]",
           className
         )}
         role="tree"
         {...props}
       >
-        <div className="p-0.5 min-w-max">{children}</div>
+        <div className="p-0.5 min-w-max flex flex-col gap-0.25">{children}</div>
       </div>
     </FileTreeContext.Provider>
   );
@@ -198,7 +198,7 @@ export const FileTreeFolder = ({
             </div>
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <div className="ml-2 p-0">{children}</div>
+            <div className="ml-2 p-0 pt-0.25 flex flex-col gap-0.25">{children}</div>
           </CollapsibleContent>
         </div>
       </Collapsible>
