@@ -289,7 +289,17 @@ export function MessageInput({
     const skillName = cliBadge?.type === 'skill' ? cliBadge.name : undefined;
     if (cliBadge) setCliBadge(null);
 
-    onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, badgeAppend, undefined, skillName);
+    const blocks: Array<{ type: string; name?: string; text?: string }> = [];
+    if (skillName) {
+      blocks.push({ type: 'skill', name: skillName });
+    }
+    if (hasFiles && files.length > 0) {
+      const fileMeta = files.map(f => ({ id: f.id, name: f.name, type: f.type, size: f.size }));
+      blocks.push({ type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${content || 'Please review the attached file(s).'}` });
+    } else {
+      blocks.push({ type: 'text', text: content || 'Please review the attached file(s).' });
+    }
+    onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, badgeAppend, JSON.stringify(blocks), skillName);
     setInputValue('');
     onDraftClear?.();
   }, [onSend, disabled, isStreaming, popover, cliBadge, setCliBadge, onDraftClear]);
