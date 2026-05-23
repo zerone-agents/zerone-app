@@ -141,15 +141,10 @@ export function resolveKeyAction(
   },
 ): KeyAction {
   // Popover navigation (file mode)
-  if (state.popoverMode && state.popoverMode !== 'cli' && state.popoverHasItems) {
+  if (state.popoverMode && state.popoverHasItems) {
     if (key === 'ArrowDown') return { type: 'popover_navigate', direction: 'down' };
     if (key === 'ArrowUp') return { type: 'popover_navigate', direction: 'up' };
     if (key === 'Enter' || key === 'Tab') return { type: 'popover_select' };
-    if (key === 'Escape') return { type: 'close_popover' };
-  }
-
-  // CLI popover
-  if (state.popoverMode === 'cli') {
     if (key === 'Escape') return { type: 'close_popover' };
   }
 
@@ -162,8 +157,5 @@ export function resolveKeyAction(
  */
 export function buildBadgeAppend(badge: CliBadge | null): string | undefined {
   if (!badge) return undefined;
-  if (badge.type === 'skill') {
-    return `The user wants to use the skill "${badge.name}" for this task.`;
-  }
-  return `The user wants to use the installed CLI tool "${badge.name}" if appropriate for this task. Prefer using "${badge.name}" when suitable.`;
+  return `The user wants to use the skill "${badge.name}" for this task.`;
 }

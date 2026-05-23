@@ -129,16 +129,6 @@ describe('Escape closes popover', () => {
     });
     assert.equal(action.type, 'close_popover');
   });
-
-  it('Escape in CLI popover returns close_popover', () => {
-    const action = resolveKeyAction('Escape', {
-      popoverMode: 'cli',
-      popoverHasItems: true,
-      inputValue: '',
-      hasCliBadge: false,
-    });
-    assert.equal(action.type, 'close_popover');
-  });
 });
 
 // --- 2. Model Selector (using real DEFAULT_MODEL_OPTIONS) ------------
@@ -275,17 +265,9 @@ describe('Submit gating logic', () => {
   });
 });
 
-// --- 5. CLI Badge ----------------------------------------------------
+// --- 5. Badge ----------------------------------------------------
 
 describe('Badge behavior', () => {
-  it('CLI append is generated when badge is set', () => {
-    const cliBadge: CliBadge = { id: 'jq', name: 'jq', type: 'cli' };
-    const append = buildBadgeAppend(cliBadge);
-    assert.ok(append);
-    assert.ok(append.includes('jq'));
-    assert.ok(append.includes('CLI tool'));
-  });
-
   it('Skill append is generated when skill badge is set', () => {
     const skillBadge: CliBadge = { id: '/compact', name: 'compact', type: 'skill' };
     const append = buildBadgeAppend(skillBadge);
@@ -299,7 +281,7 @@ describe('Badge behavior', () => {
     assert.equal(append, undefined);
   });
 
-  it('Backspace on empty input does NOT remove CLI badge', () => {
+  it('Backspace on empty input does NOT remove badge', () => {
     const action = resolveKeyAction('Backspace', {
       popoverMode: null,
       popoverHasItems: false,
@@ -309,7 +291,7 @@ describe('Badge behavior', () => {
     assert.equal(action.type, 'passthrough');
   });
 
-  it('Backspace on non-empty input does NOT remove CLI badge', () => {
+  it('Backspace on non-empty input does NOT remove badge', () => {
     const action = resolveKeyAction('Backspace', {
       popoverMode: null,
       popoverHasItems: false,
@@ -319,7 +301,7 @@ describe('Badge behavior', () => {
     assert.equal(action.type, 'passthrough');
   });
 
-  it('Escape does NOT remove CLI badge when no popover', () => {
+  it('Escape does NOT remove badge when no popover', () => {
     const action = resolveKeyAction('Escape', {
       popoverMode: null,
       popoverHasItems: false,

@@ -215,13 +215,13 @@ export interface PopoverItem {
 }
 
 /** Which popover is currently active in the command input. */
-export type PopoverMode = 'file' | 'skill' | 'cli' | null;
+export type PopoverMode = 'file' | 'skill' | null;
 
-/** Active badge shown above the textarea (CLI tool or Skill). */
+/** Active badge shown above the textarea (Skill). */
 export interface CliBadge {
   id: string;
   name: string;
-  type: 'cli' | 'skill';
+  type: 'skill';
 }
 
 /** A detected CLI tool available for use. */

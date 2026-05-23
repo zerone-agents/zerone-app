@@ -390,7 +390,6 @@ const en = {
   // ── Batch Image Generation ─────────────────────────────────
 
   // ── Badge ─────────────────────────────────────────────────────
-  'badge.cli': 'CLI: {name}',
   'badge.skill': 'Skill: {name}',
 
   // ── Provider: Gemini Image ──────────────────────────────────
