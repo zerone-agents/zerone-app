@@ -100,7 +100,22 @@ export async function POST(request: NextRequest) {
           }
           return { id: f.id || `file-${Date.now()}`, name: normalizedName, type: f.type, size: f.size || 0, filePath: '' };
         });
-        savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayOverride || content}`;
+        if (displayOverride) {
+          try {
+            const blocks = JSON.parse(displayOverride);
+            if (Array.isArray(blocks)) {
+              const textBlock = blocks.find((b: { type: string }) => b.type === 'text');
+              if (textBlock) {
+                textBlock.text = `<!--files:${JSON.stringify(fileMeta)}-->${textBlock.text || ''}`;
+              }
+              savedContent = JSON.stringify(blocks);
+            }
+          } catch {
+            savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayOverride}`;
+          }
+        } else {
+          savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${content}`;
+        }
       }
       const userMsg = addMessage(session_id, 'user', savedContent);
       userMessageId = userMsg.id;
