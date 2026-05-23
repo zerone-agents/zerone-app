@@ -36,7 +36,7 @@ import { useSkillsPopover } from '@/hooks/useSkillsPopover';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
 
 interface MessageInputProps {
-  onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => void;
+  onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => void;
   onStop?: () => void;
   disabled?: boolean;
   isStreaming?: boolean;
@@ -275,9 +275,10 @@ export function MessageInput({
 
     // If CLI badge is active, inject userPromptAppend to guide model
     const badgeAppend = buildBadgeAppend(cliBadge);
+    const skillName = cliBadge?.type === 'skill' ? cliBadge.name : undefined;
     if (cliBadge) setCliBadge(null);
 
-    onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, badgeAppend);
+    onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, badgeAppend, undefined, skillName);
     setInputValue('');
     onDraftClear?.();
   }, [onSend, disabled, isStreaming, popover, cliBadge, setCliBadge, onDraftClear]);

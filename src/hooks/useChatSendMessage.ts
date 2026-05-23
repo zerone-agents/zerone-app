@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { FileAttachment, Message } from '@/types';
+import type { FileAttachment, Message, MessageContentBlock } from '@/types';
 import {
   startStream,
   clearSnapshot,
@@ -28,17 +28,20 @@ export function useChatSendMessage({
   pendingImageNoticesRef,
   setMessages,
 }: UseChatSendMessageOptions) {
-  const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => Promise<void>>(undefined);
+  const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => Promise<void>>(undefined);
   const initMetaRef = useRef<{ tools?: unknown; slash_commands?: unknown; skills?: unknown } | null>(null);
 
   const sendMessage = useCallback(
-    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => {
+    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => {
       if (isStreaming) return;
 
       clearSnapshot(sessionId);
 
       const displayUserContent = displayOverride || content;
-      let displayContent = displayUserContent;
+      const contentBlocks: MessageContentBlock[] = [];
+      if (skillName) {
+        contentBlocks.push({ type: 'skill', name: skillName });
+      }
       if (files && files.length > 0) {
         const fileMeta = files.map(f => ({
           id: f.id,
@@ -47,14 +50,16 @@ export function useChatSendMessage({
           size: f.size,
           ...(f.type.startsWith('image/') ? { data: f.data } : {}),
         }));
-        displayContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayUserContent}`;
+        contentBlocks.push({ type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${displayUserContent}` });
+      } else {
+        contentBlocks.push({ type: 'text', text: displayUserContent });
       }
 
       const userMessage: Message = {
         id: 'temp-' + Date.now(),
         session_id: sessionId,
         role: 'user',
-        content: displayContent,
+        content: JSON.stringify(contentBlocks),
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, userMessage]);
