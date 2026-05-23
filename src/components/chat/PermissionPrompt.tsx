@@ -36,11 +36,16 @@ export function PermissionPrompt({
   const autoApprovedRef = useRef<string | null>(null);
   useEffect(() => {
     if (
-      permissionProfile === 'full_access' &&
-      pendingPermission &&
-      !permissionResolved &&
-      autoApprovedRef.current !== pendingPermission.permissionRequestId
-    ) {
+      !pendingPermission ||
+      permissionResolved ||
+      autoApprovedRef.current === pendingPermission.permissionRequestId
+    ) return;
+
+    const isFullAccess = permissionProfile === 'full_access';
+    const isRelaxedAutoApprove = permissionProfile === 'relaxed' &&
+      (pendingPermission.riskLevel === 'low' || pendingPermission.riskLevel === 'medium');
+
+    if (isFullAccess || isRelaxedAutoApprove) {
       autoApprovedRef.current = pendingPermission.permissionRequestId;
       onPermissionResponse('allow');
     }

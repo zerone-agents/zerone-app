@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { FileAttachment, Message } from '@/types';
+import type { FileAttachment, Message, MessageContentBlock } from '@/types';
 import {
   startStream,
   clearSnapshot,
@@ -28,33 +28,52 @@ export function useChatSendMessage({
   pendingImageNoticesRef,
   setMessages,
 }: UseChatSendMessageOptions) {
-  const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => Promise<void>>(undefined);
+  const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => Promise<void>>(undefined);
   const initMetaRef = useRef<{ tools?: unknown; slash_commands?: unknown; skills?: unknown } | null>(null);
 
   const sendMessage = useCallback(
-    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => {
+    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => {
       if (isStreaming) return;
 
       clearSnapshot(sessionId);
 
-      const displayUserContent = displayOverride || content;
-      let displayContent = displayUserContent;
-      if (files && files.length > 0) {
-        const fileMeta = files.map(f => ({
-          id: f.id,
-          name: f.name,
-          type: f.type,
-          size: f.size,
-          ...(f.type.startsWith('image/') ? { data: f.data } : {}),
-        }));
-        displayContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayUserContent}`;
+      let blocksJson: string;
+      if (displayOverride) {
+        try {
+          const parsed = JSON.parse(displayOverride);
+          if (Array.isArray(parsed)) {
+            blocksJson = displayOverride;
+          } else {
+            throw new Error('not blocks');
+          }
+        } catch {
+          blocksJson = JSON.stringify([{ type: 'text' as const, text: displayOverride }]);
+        }
+      } else {
+        const contentBlocks: MessageContentBlock[] = [];
+        if (skillName) {
+          contentBlocks.push({ type: 'skill', name: skillName });
+        }
+        if (files && files.length > 0) {
+          const fileMeta = files.map(f => ({
+            id: f.id,
+            name: f.name,
+            type: f.type,
+            size: f.size,
+            ...(f.type.startsWith('image/') ? { data: f.data } : {}),
+          }));
+          contentBlocks.push({ type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${content}` });
+        } else {
+          contentBlocks.push({ type: 'text', text: content });
+        }
+        blocksJson = JSON.stringify(contentBlocks);
       }
 
       const userMessage: Message = {
         id: 'temp-' + Date.now(),
         session_id: sessionId,
         role: 'user',
-        content: displayContent,
+        content: blocksJson,
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, userMessage]);
@@ -74,7 +93,7 @@ export function useChatSendMessage({
         userPromptAppend,
         pendingImageNotices: notices,
         effort: selectedEffort,
-        displayOverride,
+        displayOverride: blocksJson,
         onModeChanged: (sdkMode) => {
           const uiMode = sdkMode === 'plan' ? 'plan' : 'code';
           handleModeChange(uiMode);

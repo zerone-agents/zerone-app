@@ -104,7 +104,7 @@ export function SkillsPopover({
     </CommandListItem>
   );
 
-  if (!popoverMode || popoverMode === 'cli') {
+  if (!popoverMode) {
     return null;
   }
   if (filteredItems.length === 0) {

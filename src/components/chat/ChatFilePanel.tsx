@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { usePanel } from '@/hooks/usePanel';
 import { FileTree } from '@/components/project/FileTree';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
+import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,7 +17,9 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 
-const PANEL_WIDTH = 240;
+const MIN_PANEL_WIDTH = 240;
+const FALLBACK_MAX_WIDTH = 400;
+const STORAGE_KEY = 'yione:file-tree-width';
 
 function PreviewWarningDialog({
   open,
@@ -61,11 +64,42 @@ function PreviewWarningDialog({
   );
 }
 
-export function ChatFilePanel({ open }: { open: boolean }) {
+export function ChatFilePanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
   const { workingDirectory, workspaceDirectory, resolveBaseDir, previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth } = usePanel();
   const { t } = useTranslation();
+  const effectiveMax = Math.max(MIN_PANEL_WIDTH, maxWidth ?? FALLBACK_MAX_WIDTH);
+
   const [previewWarningOpen, setPreviewWarningOpen] = useState(false);
   const [previewWarningPath, setPreviewWarningPath] = useState('');
+  const [panelWidth, setPanelWidth] = useState(() => {
+    if (typeof window === 'undefined') return MIN_PANEL_WIDTH;
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) return Math.max(MIN_PANEL_WIDTH, Math.min(FALLBACK_MAX_WIDTH, parseInt(saved, 10)));
+    } catch { /* ignore */ }
+    return MIN_PANEL_WIDTH;
+  });
+  const [resizing, setResizing] = useState(false);
+
+  useEffect(() => {
+    setPanelWidth((w) => Math.min(w, effectiveMax));
+  }, [effectiveMax]);
+
+  const handleResize = useCallback((delta: number) => {
+    setPanelWidth((w) => {
+      const next = Math.max(MIN_PANEL_WIDTH, Math.min(effectiveMax, w - delta));
+      try { localStorage.setItem(STORAGE_KEY, String(next)); } catch { /* ignore */ }
+      return next;
+    });
+  }, [effectiveMax]);
+
+  const handleResizeStart = useCallback(() => {
+    setResizing(true);
+  }, []);
+
+  const handleResizeEnd = useCallback(() => {
+    setResizing(false);
+  }, []);
 
   const handleFileAdd = useCallback((path: string) => {
     window.dispatchEvent(new CustomEvent('attach-file-to-chat', { detail: { path, baseDir: resolveBaseDir(path) } }));
@@ -86,6 +120,8 @@ export function ChatFilePanel({ open }: { open: boolean }) {
     }
   }, [previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth]);
 
+  const effectiveWidth = open ? panelWidth : 0;
+
   return (
     <>
       <PreviewWarningDialog
@@ -95,10 +131,11 @@ export function ChatFilePanel({ open }: { open: boolean }) {
         t={t}
       />
       <div
-        className="flex h-full shrink-0 overflow-hidden transition-[width,min-width] duration-200"
-        style={{ width: open ? PANEL_WIDTH : 0, minWidth: open ? PANEL_WIDTH : 0, maxWidth: open ? PANEL_WIDTH : 0 }}
+        className={`flex h-full shrink-0 overflow-hidden ${resizing ? '' : 'transition-[width,min-width] duration-200'}`}
+        style={{ width: effectiveWidth, minWidth: effectiveWidth, maxWidth: effectiveWidth }}
       >
-        <div className="flex h-full flex-1 flex-col border-l border-border/40 bg-background overflow-hidden">
+        {open && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
+        <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
           <FileTree
             workingDirectory={workingDirectory}
             workspaceDirectory={workspaceDirectory}

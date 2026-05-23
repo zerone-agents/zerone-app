@@ -215,13 +215,13 @@ export interface PopoverItem {
 }
 
 /** Which popover is currently active in the command input. */
-export type PopoverMode = 'file' | 'skill' | 'cli' | null;
+export type PopoverMode = 'file' | 'skill' | null;
 
-/** Active badge shown above the textarea (CLI tool or Skill). */
+/** Active badge shown above the textarea (Skill). */
 export interface CliBadge {
   id: string;
   name: string;
-  type: 'cli' | 'skill';
+  type: 'skill';
 }
 
 /** A detected CLI tool available for use. */
@@ -277,7 +277,8 @@ export type MessageContentBlock =
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
   | { type: 'code'; language: string; code: string }
   | { type: 'compact'; phase?: string; summary?: string; content?: string; duration?: number }
-  | { type: 'warning'; content: string };
+  | { type: 'warning'; content: string }
+  | { type: 'skill'; name: string };
 
 // Helper to parse message content - returns blocks or wraps plain text
 export function parseMessageContent(content: string): MessageContentBlock[] {
@@ -921,8 +922,8 @@ export interface AgentStreamOptions {
   onRuntimeStatusChange?: (status: string) => void;
   /** Per-session bypass: when true, skip all permission checks for this session */
   bypassPermissions?: boolean;
-  /** Permission profile for this session */
-  permissionProfile?: 'default' | 'relaxed' | 'full_access';
+  /** Dynamic getter — re-reads profile from DB on each tool call so mid-stream changes take effect immediately */
+  getPermissionProfile?: () => 'default' | 'relaxed' | 'full_access';
   /** Thinking configuration for the query */
   thinking?: { type: 'adaptive' } | { type: 'enabled'; budgetTokens?: number } | { type: 'disabled' };
   /** Effort level for the query */

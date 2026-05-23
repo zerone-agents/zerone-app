@@ -386,7 +386,6 @@ const zh: Record<TranslationKey, string> = {
   // ── Batch Image Generation ─────────────────────────────────
 
   // ── Badge ─────────────────────────────────────────────────────
-  'badge.cli': 'CLI: {name}',
   'badge.skill': '技能: {name}',
 
   // ── Provider: Gemini Image ──────────────────────────────────

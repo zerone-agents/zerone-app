@@ -68,13 +68,29 @@ const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'b
 const PDF_EXTENSIONS = new Set(['pdf']);
 const DOCX_EXTENSIONS = new Set(['docx']);
 
-const NON_PREVIEWABLE_EXTENSIONS = new Set([
-  'mp4', 'mov', 'avi', 'mkv', 'webm', 'flv', 'wmv',
-  'mp3', 'wav', 'ogg', 'flac', 'aac', 'wma',
-  'zip', 'tar', 'gz', 'rar', '7z', 'bz2',
-  'doc', 'xls', 'xlsx', 'ppt', 'pptx', 'key',
-  'exe', 'dll', 'so', 'dylib', 'bin', 'dmg', 'iso',
-  'woff', 'woff2', 'ttf', 'otf', 'eot',
+const TEXT_EXTENSIONS = new Set([
+  'txt', 'md', 'mdx', 'rst', 'adoc',
+  'json', 'jsonc', 'json5',
+  'yaml', 'yml', 'toml', 'ini', 'cfg', 'conf',
+  'xml', 'html', 'htm', 'xhtml', 'css', 'scss', 'less', 'sass',
+  'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs',
+  'py', 'pyw', 'rb', 'rs', 'go', 'java', 'kt', 'kts',
+  'c', 'cpp', 'h', 'hpp', 'cs', 'swift', 'zig',
+  'sh', 'bash', 'zsh', 'fish', 'ps1', 'bat', 'cmd',
+  'sql', 'graphql', 'gql',
+  'vue', 'svelte', 'astro',
+  'prisma', 'graphqls',
+  'env', 'gitignore', 'dockerignore', 'editorconfig',
+  'dockerfile', 'makefile', 'cmake',
+  'lua', 'r', 'php', 'dart',
+  'log', 'csv', 'tsv',
+  'lock',
+  'proto', 'tf', 'hcl',
+  'dockerignore', 'npmrc', 'babelrc', 'eslintrc', 'prettierrc',
+  'gradle', 'properties',
+  'plist', 'svg',
+  'patch', 'diff',
+  ...Object.keys(LANGUAGE_MAP),
 ]);
 
 const IMAGE_MIME_TYPES: Record<string, string> = {
@@ -211,9 +227,20 @@ export async function readDocxFile(filePath: string): Promise<{ content: string 
   return { content: result.value };
 }
 
-export function isUnsupportedFile(filePath: string): boolean {
+export function isTextFile(filePath: string): boolean {
   const ext = path.extname(filePath).replace(/^\./, '').toLowerCase();
-  return NON_PREVIEWABLE_EXTENSIONS.has(ext);
+  const name = path.basename(filePath).toLowerCase();
+  if (TEXT_EXTENSIONS.has(ext)) return true;
+  const TEXT_FILENAMES = new Set([
+    'dockerfile', 'makefile', 'rakefile', 'gemfile', 'procfile',
+    'vagrantfile', 'jenkinsfile', 'brewfile', 'podfile', 'fastfile',
+    'cmakelists.txt', 'makefile.am', 'configure.ac', 'readme',
+    'license', 'copying', 'authors', 'contributors', 'changelog',
+    '.gitignore', '.dockerignore', '.npmrc', '.babelrc', '.eslintrc',
+    '.prettierrc', '.editorconfig', '.env', '.env.local', '.env.production',
+    '.gitattributes', '.gitmodules',
+  ]);
+  return TEXT_FILENAMES.has(name);
 }
 
 export function getImageMimeType(filePath: string): string {

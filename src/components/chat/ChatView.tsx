@@ -67,6 +67,9 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   const maxPreviewWidth = contentAreaWidth > 0
     ? contentAreaWidth - CONVERSATION_MIN_WIDTH - (fileTreeOpen ? FILE_TREE_WIDTH : 0)
     : 800;
+  const maxFileTreeWidth = contentAreaWidth > 0
+    ? contentAreaWidth - CONVERSATION_MIN_WIDTH - (previewOpen ? 480 : 0)
+    : 600;
 
   useEffect(() => {
     setMaxPreviewWidth(maxPreviewWidth);
@@ -303,7 +306,36 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     } catch { }
     window.dispatchEvent(new CustomEvent('session-updated'));
     if (promptToRestore) {
-      window.dispatchEvent(new CustomEvent('restore-input', { detail: promptToRestore }));
+      let textToRestore = promptToRestore;
+      let skillToRestore: string | null = null;
+      let filesToRestore: Array<{ id: string; name: string; type: string; size: number; filePath?: string }> | null = null;
+      try {
+        const parsed = JSON.parse(promptToRestore);
+        if (Array.isArray(parsed)) {
+          const skillBlock = parsed.find((b: { type: string }) => b.type === 'skill');
+          const textBlock = parsed.find((b: { type: string }) => b.type === 'text');
+          if (skillBlock && 'name' in skillBlock) skillToRestore = skillBlock.name;
+          let rawText = '';
+          if (textBlock && 'text' in textBlock) rawText = textBlock.text;
+          else if (textBlock && 'content' in textBlock) rawText = textBlock.content;
+          if (rawText) {
+            const fileMatch = rawText.match(/^<!--files:(.*?)-->\n?/);
+            if (fileMatch) {
+              try { filesToRestore = JSON.parse(fileMatch[1]); } catch { }
+              textToRestore = rawText.slice(fileMatch[0].length);
+            } else {
+              textToRestore = rawText;
+            }
+          }
+        }
+      } catch { }
+      window.dispatchEvent(new CustomEvent('restore-input', { detail: textToRestore }));
+      if (skillToRestore) {
+        window.dispatchEvent(new CustomEvent('restore-badge', { detail: skillToRestore }));
+      }
+      if (filesToRestore && filesToRestore.length > 0) {
+        window.dispatchEvent(new CustomEvent('restore-files', { detail: filesToRestore }));
+      }
     }
   }, [sessionId, isStreaming, setStreamSnapshot]);
 
@@ -401,7 +433,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
           />
         </div>
         <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
-        <ChatFilePanel open={fileTreeOpen} />
+        <ChatFilePanel open={fileTreeOpen} maxWidth={maxFileTreeWidth} />
       </div>
     </div>
   );

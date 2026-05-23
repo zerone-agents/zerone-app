@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState, useCallback, useEffect, type KeyboardEvent, type FormEvent } from 'react';
-import { Terminal, Lightning } from "@/components/ui/icon";
+import { Lightning } from "@/components/ui/icon";
 import type { TranslationKey } from '@/i18n';
 import { useTranslation } from '@/hooks/useTranslation';
 
@@ -16,12 +16,11 @@ import type { ChatStatus } from 'ai';
 import type { FileAttachment, Message, SessionStreamSnapshot } from '@/types';
 
 import { SkillsPopover } from './SkillsPopover';
-import { CliToolsPopover } from './CliToolsPopover';
 import { ModelSelectorDropdown } from './ModelSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
 import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
-import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, FileAttachmentsCapsules, CliBadge, SkillBadge, DirectoryCapsules } from './MessageInputParts';
+import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, RestoreFilesBridge, FileAttachmentsCapsules, SkillBadge, DirectoryCapsules } from './MessageInputParts';
 import {
   Tooltip,
   TooltipContent,
@@ -31,12 +30,11 @@ import { dataUrlToFileAttachment } from '@/lib/file-utils';
 import { usePopoverState } from '@/hooks/usePopoverState';
 import { useProviderModels } from '@/hooks/useProviderModels';
 import { useCommandBadge } from '@/hooks/useCommandBadge';
-import { useCliToolsFetch } from '@/hooks/useCliToolsFetch';
 import { useSkillsPopover } from '@/hooks/useSkillsPopover';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
 
 interface MessageInputProps {
-  onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => void;
+  onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => void;
   onStop?: () => void;
   disabled?: boolean;
   isStreaming?: boolean;
@@ -109,10 +107,9 @@ export function MessageInput({
   messages,
   streamSnapshot,
 }: MessageInputProps) {
-  const { t, locale } = useTranslation();
+  const { t } = useTranslation();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const cliSearchRef = useRef<HTMLInputElement>(null);
   const [inputValue, setInputValue] = useState('');
   const draftAppliedRef = useRef(false);
 
@@ -176,19 +173,6 @@ export function MessageInput({
 
   const { cliBadge, setCliBadge, removeCliBadge } = useCommandBadge(textareaRef);
 
-  const cliToolsFetch = useCliToolsFetch({
-    popoverMode: popover.popoverMode,
-    closePopover: popover.closePopover,
-    setPopoverMode: popover.setPopoverMode,
-    setSelectedIndex: popover.setSelectedIndex,
-    inputValue,
-    locale,
-    textareaRef,
-    cliSearchRef,
-    setCliBadge,
-    setInputValue,
-  });
-
   const skillsPopover = useSkillsPopover({
     sessionId,
     workingDirectory,
@@ -227,7 +211,6 @@ export function MessageInput({
     return () => window.removeEventListener('insert-file-mention', handler);
   }, []);
 
-  // Listen for rollback: restore user message content into input
   useEffect(() => {
     const handler = (e: Event) => {
       const prompt = (e as CustomEvent<string>).detail;
@@ -239,6 +222,18 @@ export function MessageInput({
     window.addEventListener('restore-input', handler);
     return () => window.removeEventListener('restore-input', handler);
   }, []);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const name = (e as CustomEvent<string>).detail;
+      if (name) {
+        setCliBadge({ id: `skill-${name}`, name, type: 'skill' });
+        setTimeout(() => textareaRef.current?.focus(), 0);
+      }
+    };
+    window.addEventListener('restore-badge', handler);
+    return () => window.removeEventListener('restore-badge', handler);
+  }, [setCliBadge]);
 
   const handleSubmit = useCallback(async (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -275,9 +270,20 @@ export function MessageInput({
 
     // If CLI badge is active, inject userPromptAppend to guide model
     const badgeAppend = buildBadgeAppend(cliBadge);
+    const skillName = cliBadge?.type === 'skill' ? cliBadge.name : undefined;
     if (cliBadge) setCliBadge(null);
 
-    onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, badgeAppend);
+    const blocks: Array<{ type: string; name?: string; text?: string }> = [];
+    if (skillName) {
+      blocks.push({ type: 'skill', name: skillName });
+    }
+    if (hasFiles && files.length > 0) {
+      const fileMeta = files.map(f => ({ id: f.id, name: f.name, type: f.type, size: f.size }));
+      blocks.push({ type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${content || 'Please review the attached file(s).'}` });
+    } else {
+      blocks.push({ type: 'text', text: content || 'Please review the attached file(s).' });
+    }
+    onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, badgeAppend, JSON.stringify(blocks), skillName);
     setInputValue('');
     onDraftClear?.();
   }, [onSend, disabled, isStreaming, popover, cliBadge, setCliBadge, onDraftClear]);
@@ -320,32 +326,8 @@ export function MessageInput({
           break;
       }
 
-      // CLI popover keyboard navigation (not covered by resolveKeyAction)
-      if (popover.popoverMode === 'cli' && cliToolsFetch.cliTools.length > 0) {
-        const q = cliToolsFetch.cliFilter.toLowerCase();
-        const filtered = cliToolsFetch.cliTools.filter(t =>
-          t.name.toLowerCase().includes(q) || t.summary.toLowerCase().includes(q)
-        );
-        if (filtered.length > 0) {
-          if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            popover.setSelectedIndex((prev) => Math.min(prev + 1, filtered.length - 1));
-            return;
-          }
-          if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            popover.setSelectedIndex((prev) => Math.max(prev - 1, 0));
-            return;
-          }
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            if (filtered[popover.selectedIndex]) cliToolsFetch.handleCliSelect(filtered[popover.selectedIndex]);
-            return;
-          }
-        }
-      }
     },
-    [popover, skillsPopover, cliToolsFetch, cliBadge, inputValue, removeCliBadge]
+    [popover, skillsPopover, cliBadge, inputValue, removeCliBadge]
   );
 
   // Effort selector state — guard against undefined when model not found in current provider's list
@@ -383,22 +365,6 @@ export function MessageInput({
             onFocusTextarea={() => textareaRef.current?.focus()}
           />
 
-          {/* CLI Tools Popover */}
-          {popover.popoverMode === 'cli' && (
-            <CliToolsPopover
-              popoverRef={popover.popoverRef}
-              cliTools={cliToolsFetch.cliTools}
-              cliFilter={cliToolsFetch.cliFilter}
-              selectedIndex={popover.selectedIndex}
-              cliSearchRef={cliSearchRef}
-              onSetCliFilter={cliToolsFetch.setCliFilter}
-              onSetSelectedIndex={popover.setSelectedIndex}
-              onCliSelect={cliToolsFetch.handleCliSelect}
-              onClosePopover={popover.closePopover}
-              onFocusTextarea={() => textareaRef.current?.focus()}
-            />
-          )}
-
           {/* PromptInput replaces the old input area */}
           <PromptInput
             onSubmit={handleSubmit}
@@ -407,12 +373,11 @@ export function MessageInput({
           >
             {/* Bridge: listens for file tree "+" button events */}
             <FileTreeAttachmentBridge />
-            {/* Badge (CLI tool or Skill) */}
-            {cliBadge && cliBadge.type === 'skill' ? (
+            <RestoreFilesBridge />
+            {/* Badge (Skill) */}
+            {cliBadge && cliBadge.type === 'skill' && (
               <SkillBadge name={cliBadge.name} onRemove={removeCliBadge} />
-            ) : cliBadge ? (
-              <CliBadge name={cliBadge.name} onRemove={removeCliBadge} />
-            ) : null}
+            )}
             {/* File attachment capsules */}
             <FileAttachmentsCapsules />
             {/* Directory capsules */}
@@ -474,18 +439,6 @@ export function MessageInput({
                   </TooltipTrigger>
                   <TooltipContent>
                     {t('composer.slashCommand' as TranslationKey)}
-                  </TooltipContent>
-                </Tooltip>
-
-                {/* CLI tools button */}
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <PromptInputButton onClick={cliToolsFetch.handleOpenCliPopover}>
-                      <Terminal size={16} />
-                    </PromptInputButton>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    {t('cliTools.selectTool' as TranslationKey)}
                   </TooltipContent>
                 </Tooltip>
 

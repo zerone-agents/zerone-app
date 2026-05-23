@@ -100,7 +100,23 @@ export async function POST(request: NextRequest) {
           }
           return { id: f.id || `file-${Date.now()}`, name: normalizedName, type: f.type, size: f.size || 0, filePath: '' };
         });
-        savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayOverride || content}`;
+        if (displayOverride) {
+          try {
+            const blocks = JSON.parse(displayOverride);
+            if (Array.isArray(blocks)) {
+              const textBlock = blocks.find((b: { type: string }) => b.type === 'text');
+              if (textBlock && typeof textBlock.text === 'string') {
+                const stripped = textBlock.text.replace(/^<!--files:.*?-->\n?/, '');
+                textBlock.text = `<!--files:${JSON.stringify(fileMeta)}-->${stripped}`;
+              }
+              savedContent = JSON.stringify(blocks);
+            }
+          } catch {
+            savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${displayOverride}`;
+          }
+        } else {
+          savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${content}`;
+        }
       }
       const userMsg = addMessage(session_id, 'user', savedContent);
       userMessageId = userMsg.id;
@@ -250,7 +266,7 @@ export async function POST(request: NextRequest) {
       sessionProviderId: session.provider_id || undefined,
       conversationHistory: historyMsgs,
       bypassPermissions: session.permission_profile === 'full_access',
-      permissionProfile: (session.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
+      getPermissionProfile: () => (getSession(session_id)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
       thinking: effectiveThinking as AgentStreamOptions['thinking'],
       effort: effort as AgentStreamOptions['effort'],
       enableFileCheckpointing: enableFileCheckpointing ?? true,

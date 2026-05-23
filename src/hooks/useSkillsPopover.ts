@@ -27,7 +27,7 @@ export function useSkillsPopover(opts: {
   setSelectedIndex: React.Dispatch<React.SetStateAction<number>>;
   setTriggerPos: (pos: number | null) => void;
   closePopover: () => void;
-  setCliBadge: (badge: { id: string; name: string; type: 'cli' | 'skill' } | null) => void;
+  setCliBadge: (badge: { id: string; name: string; type: 'skill' } | null) => void;
 }): UseSkillsPopoverReturn {
   const {
     sessionId,
@@ -192,7 +192,7 @@ export function useSkillsPopover(opts: {
       return;
     }
 
-    if (popoverMode && popoverMode !== 'cli') {
+    if (popoverMode) {
       closePopover();
     }
   }, [fetchFiles, fetchSkills, popoverMode, closePopover, textareaRef, setInputValue, setPopoverMode, setPopoverFilter, setTriggerPos, setSelectedIndex, setPopoverItems]);

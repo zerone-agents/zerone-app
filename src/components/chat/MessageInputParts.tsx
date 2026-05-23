@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useCallback } from 'react';
-import { ArrowUp, Plus, X, Stop, Terminal, Lightning, FolderOpen, Lock } from '@/components/ui/icon';
+import { ArrowUp, Plus, X, Stop, Lightning, FolderOpen, Lock } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
@@ -163,6 +163,32 @@ export function FileTreeAttachmentBridge() {
   return null;
 }
 
+export function RestoreFilesBridge() {
+  const attachments = usePromptInputAttachments();
+
+  useEffect(() => {
+    const handler = async (e: Event) => {
+      const files = (e as CustomEvent<Array<{ id: string; name: string; type: string; size: number; filePath?: string }>>).detail;
+      if (!files || files.length === 0) return;
+      for (const f of files) {
+        if (!f.filePath) continue;
+        try {
+          const params = new URLSearchParams({ path: f.filePath });
+          const res = await fetch(`/api/files/raw?${params}`);
+          if (!res.ok) continue;
+          const blob = await res.blob();
+          const file = new File([blob], f.name, { type: f.type || 'application/octet-stream' });
+          attachments.add([file], f.filePath);
+        } catch { }
+      }
+    };
+    window.addEventListener('restore-files', handler);
+    return () => window.removeEventListener('restore-files', handler);
+  }, [attachments]);
+
+  return null;
+}
+
 /**
  * Capsule display for attached files, rendered inside PromptInput context.
  */
@@ -209,36 +235,6 @@ export function FileAttachmentsCapsules() {
 
 
 /**
- * CLI tool badge displayed above the textarea.
- */
-export function CliBadge({
-  name,
-  onRemove,
-}: {
-  name: string;
-  onRemove: () => void;
-}) {
-  const { t } = useTranslation();
-  return (
-    <div className="flex w-full items-center gap-1.5 px-3 pt-2.5 pb-0 order-first">
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-status-success-muted text-status-success-foreground pl-2.5 pr-1.5 py-1 text-xs font-medium border border-status-success-border">
-        <Terminal size={12} />
-        <span>{t('badge.cli', { name })}</span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          onClick={onRemove}
-          className="ml-0.5 h-auto w-auto rounded-full p-0.5 hover:bg-status-success-border"
-        >
-          <X size={12} />
-        </Button>
-      </span>
-    </div>
-  );
-}
-
-/**
  * Skill badge displayed above the textarea.
  */
 export function SkillBadge({
@@ -265,6 +261,16 @@ export function SkillBadge({
         </Button>
       </span>
     </div>
+  );
+}
+
+export function SkillCard({ name }: { name: string }) {
+  const { t } = useTranslation();
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-status-info-muted text-status-info-foreground pl-2.5 pr-2.5 py-1 text-xs font-medium border border-status-info-border mb-1.5">
+      <Lightning size={12} />
+      <span>{t('badge.skill', { name })}</span>
+    </span>
   );
 }
 

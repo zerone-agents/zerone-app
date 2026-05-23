@@ -14,8 +14,6 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
-  Folder,
-  FolderOpen,
   File,
   CaretRight,
   Plus,
@@ -112,13 +110,13 @@ export const FileTree = ({
     <FileTreeContext.Provider value={contextValue}>
       <div
         className={cn(
-          "rounded-lg border bg-background font-mono text-sm",
+          "rounded-lg border bg-background font-mono text-xs",
           className
         )}
         role="tree"
         {...props}
       >
-        <div className="p-1 min-w-max">{children}</div>
+        <div className="p-0.5 min-w-max">{children}</div>
       </div>
     </FileTreeContext.Provider>
   );
@@ -175,7 +173,7 @@ export const FileTreeFolder = ({
           <CollapsibleTrigger asChild>
             <div
               className={cn(
-                "flex w-full cursor-pointer items-center gap-1 rounded px-1 py-1 text-left transition-colors hover:bg-muted/50",
+                "flex w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left transition-colors hover:bg-muted/50",
                 isSelected && "bg-muted"
               )}
               role="button"
@@ -187,7 +185,7 @@ export const FileTreeFolder = ({
                 }
               }}
             >
-              <span className="shrink-0 rounded p-0.5">
+              <span className="shrink-0 rounded p-0">
                 <CaretRight
                   size={16}
                   className={cn(
@@ -196,18 +194,11 @@ export const FileTreeFolder = ({
                   )}
                 />
               </span>
-              <FileTreeIcon>
-                {isExpanded ? (
-                  <FolderOpen size={16} className="text-muted-foreground" />
-                ) : (
-                  <Folder size={16} className="text-muted-foreground" />
-                )}
-              </FileTreeIcon>
               <FileTreeName title={name}>{name}</FileTreeName>
             </div>
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <div className="ml-2 pl-2">{children}</div>
+            <div className="ml-2 p-0">{children}</div>
           </CollapsibleContent>
         </div>
       </Collapsible>
@@ -269,7 +260,7 @@ export const FileTreeFile = ({
     <FileTreeFileContext.Provider value={fileContextValue}>
       <div
         className={cn(
-          "group/file flex cursor-pointer items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted/50",
+          "group/file flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted/50",
           isSelected && "bg-muted",
           className
         )}
