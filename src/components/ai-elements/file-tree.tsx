@@ -185,7 +185,7 @@ export const FileTreeFolder = ({
                 }
               }}
             >
-              <span className="shrink-0 rounded p-0.5">
+              <span className="shrink-0 rounded p-0">
                 <CaretRight
                   size={16}
                   className={cn(
