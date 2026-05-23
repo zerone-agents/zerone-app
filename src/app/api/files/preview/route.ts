@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
 import os from 'os';
-import { readFilePreview, isPathSafe, isRootPath, isImageFile, readImageFile, isPdfFile, readPdfFile, isDocxFile, readDocxFile, isUnsupportedFile, getUnsupportedPreview } from '@/lib/files';
+import { readFilePreview, isPathSafe, isRootPath, isImageFile, readImageFile, isPdfFile, readPdfFile, isDocxFile, readDocxFile, isTextFile, getUnsupportedPreview } from '@/lib/files';
 import type { FilePreviewResponse, ErrorResponse } from '@/types';
 
 export async function GET(request: NextRequest) {
@@ -87,15 +87,15 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // Handle unsupported file types
-    if (isUnsupportedFile(resolvedPath)) {
-      return NextResponse.json<FilePreviewResponse>({
-        preview: getUnsupportedPreview(resolvedPath),
-      });
+    // Handle supported text files
+    if (isTextFile(resolvedPath)) {
+      const preview = await readFilePreview(resolvedPath, Math.min(maxLines, 1000));
+      return NextResponse.json<FilePreviewResponse>({ preview });
     }
 
-    const preview = await readFilePreview(resolvedPath, Math.min(maxLines, 1000));
-    return NextResponse.json<FilePreviewResponse>({ preview });
+    return NextResponse.json<FilePreviewResponse>({
+      preview: getUnsupportedPreview(resolvedPath),
+    });
   } catch (error) {
     return NextResponse.json<ErrorResponse>(
       { error: error instanceof Error ? error.message : 'Failed to read file' },

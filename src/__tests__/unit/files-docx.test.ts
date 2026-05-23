@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'path';
 import fs from 'fs/promises';
 
-import { isDocxFile, isUnsupportedFile, readDocxFile } from '../../lib/files';
+import { isDocxFile, isTextFile, readDocxFile } from '../../lib/files';
 
 describe('isDocxFile', () => {
   it('returns true for .docx extension', () => {
@@ -31,13 +31,41 @@ describe('isDocxFile', () => {
   });
 });
 
-describe('isUnsupportedFile — docx removed from unsupported', () => {
-  it('returns false for .docx (no longer unsupported)', () => {
-    assert.equal(isUnsupportedFile('document.docx'), false);
+describe('isTextFile — whitelist logic', () => {
+  it('returns true for .ts', () => {
+    assert.equal(isTextFile('src/app.ts'), true);
   });
 
-  it('returns true for .doc (still unsupported)', () => {
-    assert.equal(isUnsupportedFile('legacy.doc'), true);
+  it('returns true for .json', () => {
+    assert.equal(isTextFile('package.json'), true);
+  });
+
+  it('returns true for .md', () => {
+    assert.equal(isTextFile('README.md'), true);
+  });
+
+  it('returns true for .log', () => {
+    assert.equal(isTextFile('debug.log'), true);
+  });
+
+  it('returns true for .csv', () => {
+    assert.equal(isTextFile('data.csv'), true);
+  });
+
+  it('returns true for .conf', () => {
+    assert.equal(isTextFile('nginx.conf'), true);
+  });
+
+  it('returns false for .docx (not text)', () => {
+    assert.equal(isTextFile('document.docx'), false);
+  });
+
+  it('returns false for .exe (binary)', () => {
+    assert.equal(isTextFile('app.exe'), false);
+  });
+
+  it('returns false for .DS_Store (no extension match)', () => {
+    assert.equal(isTextFile('.DS_Store'), false);
   });
 });
 
