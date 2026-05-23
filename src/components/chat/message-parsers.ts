@@ -6,7 +6,8 @@ export type ParsedContentBlock =
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
   | { type: 'compact'; phase?: string; summary?: string; content?: string }
-  | { type: 'warning'; content: string };
+  | { type: 'warning'; content: string }
+  | { type: 'skill'; name: string };
 
 export function parseContentBlocks(content: string): ParsedContentBlock[] {
   if (!content.startsWith('[')) {
@@ -42,6 +43,8 @@ export function parseContentBlocks(content: string): ParsedContentBlock[] {
         result.push({ type: 'compact', phase: block.phase, summary: block.summary, content: block.content });
       } else if (block.type === 'warning' && block.content) {
         result.push({ type: 'warning', content: block.content });
+      } else if (block.type === 'skill' && block.name) {
+        result.push({ type: 'skill', name: block.name });
       }
     }
     return result;
@@ -63,7 +66,7 @@ export function parseMessageFiles(content: string): { files: FileAttachment[]; t
 }
 
 export function parsedToStreamingBlocks(content: string): StreamingBlock[] {
-  const parsed = parseContentBlocks(content);
+  const parsed = parseContentBlocks(content).filter(b => b.type !== 'skill');
   return parsed.map((block, index): StreamingBlock => {
     switch (block.type) {
       case 'text':
@@ -115,5 +118,6 @@ export function parsedToStreamingBlocks(content: string): StreamingBlock[] {
           isStreaming: false,
         };
     }
+
   });
 }

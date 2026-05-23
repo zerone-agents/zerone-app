@@ -268,6 +268,16 @@ export function SkillBadge({
   );
 }
 
+export function SkillCard({ name }: { name: string }) {
+  const { t } = useTranslation();
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-status-info-muted text-status-info-foreground pl-2.5 pr-2.5 py-1 text-xs font-medium border border-status-info-border mb-1.5">
+      <Lightning size={12} />
+      <span>{t('badge.skill', { name })}</span>
+    </span>
+  );
+}
+
 export function DirectoryCapsules({
   workingDirectory,
   extraDirectories,

@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { CaretDown, CaretUp, WarningCircle } from "@/components/ui/icon";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
+import { SkillCard } from './MessageInputParts';
 import { parseContentBlocks, parseMessageFiles } from './message-parsers';
 import { CopyButton, RollbackButton } from './message-actions';
 
@@ -39,6 +40,12 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
     return { files, text };
   }, [blocks, isUser]);
 
+  const skillName = useMemo(() => {
+    if (!isUser) return null;
+    const skillBlock = blocks.find(b => b.type === 'skill');
+    return skillBlock && 'name' in skillBlock ? (skillBlock as { type: 'skill'; name: string }).name : null;
+  }, [blocks, isUser]);
+
   const textForCopy = userTextBlock?.text ?? '';
 
   useEffect(() => {
@@ -59,6 +66,10 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
             <WarningCircle size={16} className="mt-0.5 shrink-0" />
             <span className="whitespace-pre-wrap break-words">{message.content}</span>
           </div>
+        )}
+
+        {isUser && skillName && (
+          <SkillCard name={skillName} />
         )}
 
         {isUser && userTextBlock && userTextBlock.files.length > 0 && (
