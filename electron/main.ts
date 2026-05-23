@@ -606,11 +606,6 @@ function createWindow(url?: string) {
     windowOptions.titleBarStyle = 'hiddenInset';
   } else if (process.platform === 'win32') {
     windowOptions.titleBarStyle = 'hidden';
-    windowOptions.titleBarOverlay = {
-      color: '#00000000',
-      symbolColor: '#888888',
-      height: 44,
-    };
   }
 
   mainWindow = new BrowserWindow(windowOptions);
@@ -975,6 +970,29 @@ app.whenReady().then(async () => {
       if (data.themeFamily) cache.themeFamily = data.themeFamily;
       fs.writeFileSync(themeCachePath, JSON.stringify(cache), 'utf-8');
     } catch { /* ignore */ }
+  });
+
+  // --- Window control IPC handlers ---
+  ipcMain.handle('window:minimize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize();
+  });
+
+  ipcMain.handle('window:maximize', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMaximized()) {
+        mainWindow.unmaximize();
+      } else {
+        mainWindow.maximize();
+      }
+    }
+  });
+
+  ipcMain.handle('window:close', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+  });
+
+  ipcMain.handle('window:is-maximized', () => {
+    return mainWindow && !mainWindow.isDestroyed() ? mainWindow.isMaximized() : false;
   });
 
   // --- Close behavior IPC handlers ---

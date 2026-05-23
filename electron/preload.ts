@@ -75,6 +75,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     set: (data: { mode?: string; themeFamily?: string }) => ipcRenderer.send('theme:set', data),
   },
   window: {
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    maximize: () => ipcRenderer.invoke('window:maximize'),
+    close: () => ipcRenderer.invoke('window:close'),
+    isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
     getCloseBehavior: () => ipcRenderer.invoke('window:get-close-behavior'),
     setCloseBehavior: (behavior: string) => ipcRenderer.invoke('window:set-close-behavior', behavior),
   },

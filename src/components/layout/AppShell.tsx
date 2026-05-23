@@ -8,6 +8,7 @@ import { ChatListPanel } from "./ChatListPanel";
 import { PanelContext } from "@/hooks/usePanel";
 
 import { ErrorBoundary } from "./ErrorBoundary";
+import { WindowControls } from "./WindowControls";
 
 import { useCronScheduler } from "@/hooks/useCronScheduler";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -386,7 +387,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <div className="flex min-w-[320px] flex-1 flex-col overflow-hidden">
               {!isSpecificChatPage && (
-                <div className="h-9 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties} />
+                <div
+                  className="flex h-9 shrink-0 items-center justify-end pr-1"
+                  style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+                >
+                  <WindowControls />
+                </div>
               )}
               <div className="flex flex-1 min-h-0 overflow-hidden">
                 <main className="relative flex-1 overflow-hidden">
