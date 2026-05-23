@@ -181,7 +181,6 @@ export async function processMessage(
       default: permissionMode = 'acceptEdits'; break;
     }
 
-    // Bypass permissions entirely when session has full_access profile
     const bypassPermissions = session?.permission_profile === 'full_access';
     const permissionProfile = (session?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default';
 
@@ -241,6 +240,7 @@ export async function processMessage(
       files,
       bypassPermissions,
       permissionProfile,
+      getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
       onRuntimeStatusChange: (status: string) => {
         try { setSessionRuntimeStatus(sessionId, status); } catch { /* best effort */ }
       },

@@ -924,6 +924,8 @@ export interface AgentStreamOptions {
   bypassPermissions?: boolean;
   /** Permission profile for this session */
   permissionProfile?: 'default' | 'relaxed' | 'full_access';
+  /** Dynamic getter — re-reads profile from DB on each tool call so mid-stream changes take effect immediately */
+  getPermissionProfile?: () => 'default' | 'relaxed' | 'full_access';
   /** Thinking configuration for the query */
   thinking?: { type: 'adaptive' } | { type: 'enabled'; budgetTokens?: number } | { type: 'disabled' };
   /** Effort level for the query */

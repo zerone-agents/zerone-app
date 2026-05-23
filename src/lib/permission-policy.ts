@@ -140,6 +140,8 @@ interface CanUseToolHandlerOptions {
   bypassPermissions?: boolean;
   /** Permission profile: 'default' | 'relaxed' | 'full_access'. Relaxed auto-approves medium+low. */
   permissionProfile?: 'default' | 'relaxed' | 'full_access';
+  /** Dynamic getter — re-reads profile from DB on each tool call so mid-stream changes take effect immediately. */
+  getPermissionProfile?: () => 'default' | 'relaxed' | 'full_access';
 }
 
 export function createCanUseToolHandler(
@@ -148,13 +150,13 @@ export function createCanUseToolHandler(
   return async (tool, input) => {
     const toolName = tool.name;
     const riskLevel = getRiskLevel(toolName, input);
+    const profile = options.getPermissionProfile?.() ?? options.permissionProfile ?? 'default';
 
-    // Auto-approve everything when bypass is requested (e.g. full_access sessions)
-    if (options.bypassPermissions || options.permissionProfile === 'full_access') {
+    if (options.bypassPermissions || profile === 'full_access') {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
 
-    if (riskLevel === 'low' || (riskLevel === 'medium' && options.permissionProfile === 'relaxed')) {
+    if (riskLevel === 'low' || (riskLevel === 'medium' && profile === 'relaxed')) {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
 
