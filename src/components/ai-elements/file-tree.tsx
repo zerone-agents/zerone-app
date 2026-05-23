@@ -14,8 +14,6 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
-  Folder,
-  FolderOpen,
   File,
   CaretRight,
   Plus,
@@ -196,13 +194,6 @@ export const FileTreeFolder = ({
                   )}
                 />
               </span>
-              <FileTreeIcon>
-                {isExpanded ? (
-                  <FolderOpen size={16} className="text-muted-foreground" />
-                ) : (
-                  <Folder size={16} className="text-muted-foreground" />
-                )}
-              </FileTreeIcon>
               <FileTreeName title={name}>{name}</FileTreeName>
             </div>
           </CollapsibleTrigger>
