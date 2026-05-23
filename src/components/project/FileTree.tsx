@@ -428,7 +428,13 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
       return !hasWorkingDir;
     } catch { return !hasWorkingDir; }
   });
-  const [splitRatio, setSplitRatio] = useState(0.5);
+  const [splitRatio, setSplitRatio] = useState(() => {
+    if (typeof window === 'undefined') return 0.5;
+    try {
+      const saved = localStorage.getItem('yione:file-tree-split-ratio');
+      return saved !== null ? Math.min(0.8, Math.max(0.2, parseFloat(saved))) : 0.5;
+    } catch { return 0.5; }
+  });
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
 
@@ -437,6 +443,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
 
   const handleRatioChange = useCallback((ratio: number) => {
     setSplitRatio(ratio);
+    try { localStorage.setItem('yione:file-tree-split-ratio', String(ratio)); } catch { /* ignore */ }
   }, []);
 
   // Calculate flex values based on split ratio
