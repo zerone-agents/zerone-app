@@ -388,7 +388,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex min-w-[320px] flex-1 flex-col overflow-hidden">
               {!isSpecificChatPage && (
                 <div
-                  className="flex h-9 shrink-0 items-center justify-end pr-1"
+                  className="flex h-11 shrink-0 items-center justify-end px-2"
                   style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
                 >
                   <WindowControls />
