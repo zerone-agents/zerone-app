@@ -227,7 +227,6 @@ export function MessageInput({
     return () => window.removeEventListener('insert-file-mention', handler);
   }, []);
 
-  // Listen for rollback: restore user message content into input
   useEffect(() => {
     const handler = (e: Event) => {
       const prompt = (e as CustomEvent<string>).detail;
@@ -239,6 +238,18 @@ export function MessageInput({
     window.addEventListener('restore-input', handler);
     return () => window.removeEventListener('restore-input', handler);
   }, []);
+
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const name = (e as CustomEvent<string>).detail;
+      if (name) {
+        setCliBadge({ id: `skill-${name}`, name, type: 'skill' });
+        setTimeout(() => textareaRef.current?.focus(), 0);
+      }
+    };
+    window.addEventListener('restore-badge', handler);
+    return () => window.removeEventListener('restore-badge', handler);
+  }, [setCliBadge]);
 
   const handleSubmit = useCallback(async (msg: { text: string; files: Array<{ type: string; url: string; filename?: string; mediaType?: string; sourcePath?: string }> }, e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();

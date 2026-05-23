@@ -303,7 +303,22 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     } catch { }
     window.dispatchEvent(new CustomEvent('session-updated'));
     if (promptToRestore) {
-      window.dispatchEvent(new CustomEvent('restore-input', { detail: promptToRestore }));
+      let textToRestore = promptToRestore;
+      let skillToRestore: string | null = null;
+      try {
+        const parsed = JSON.parse(promptToRestore);
+        if (Array.isArray(parsed)) {
+          const skillBlock = parsed.find((b: { type: string }) => b.type === 'skill');
+          const textBlock = parsed.find((b: { type: string }) => b.type === 'text');
+          if (skillBlock && 'name' in skillBlock) skillToRestore = skillBlock.name;
+          if (textBlock && 'text' in textBlock) textToRestore = textBlock.text;
+          else if (textBlock && 'content' in textBlock) textToRestore = textBlock.content;
+        }
+      } catch { }
+      window.dispatchEvent(new CustomEvent('restore-input', { detail: textToRestore }));
+      if (skillToRestore) {
+        window.dispatchEvent(new CustomEvent('restore-badge', { detail: skillToRestore }));
+      }
     }
   }, [sessionId, isStreaming, setStreamSnapshot]);
 
