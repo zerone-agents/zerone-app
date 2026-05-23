@@ -129,7 +129,7 @@ export function ChatFilePanel({ open }: { open: boolean }) {
         style={{ width: effectiveWidth, minWidth: effectiveWidth, maxWidth: effectiveWidth }}
       >
         {open && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
-        <div className="flex h-full flex-1 flex-col border-l border-border/40 bg-background overflow-hidden">
+        <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
           <FileTree
             workingDirectory={workingDirectory}
             workspaceDirectory={workspaceDirectory}
