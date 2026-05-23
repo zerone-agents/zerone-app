@@ -105,8 +105,9 @@ export async function POST(request: NextRequest) {
             const blocks = JSON.parse(displayOverride);
             if (Array.isArray(blocks)) {
               const textBlock = blocks.find((b: { type: string }) => b.type === 'text');
-              if (textBlock) {
-                textBlock.text = `<!--files:${JSON.stringify(fileMeta)}-->${textBlock.text || ''}`;
+              if (textBlock && typeof textBlock.text === 'string') {
+                const stripped = textBlock.text.replace(/^<!--files:.*?-->\n?/, '');
+                textBlock.text = `<!--files:${JSON.stringify(fileMeta)}-->${stripped}`;
               }
               savedContent = JSON.stringify(blocks);
             }

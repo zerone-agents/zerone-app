@@ -38,13 +38,10 @@ export function useChatSendMessage({
       clearSnapshot(sessionId);
 
       const displayText = content;
-      const dbBlocks: MessageContentBlock[] = [];
+      const contentBlocks: MessageContentBlock[] = [];
       if (skillName) {
-        dbBlocks.push({ type: 'skill', name: skillName });
+        contentBlocks.push({ type: 'skill', name: skillName });
       }
-      dbBlocks.push({ type: 'text', text: displayText });
-
-      const tempBlocks: MessageContentBlock[] = [...dbBlocks];
       if (files && files.length > 0) {
         const fileMeta = files.map(f => ({
           id: f.id,
@@ -53,17 +50,16 @@ export function useChatSendMessage({
           size: f.size,
           ...(f.type.startsWith('image/') ? { data: f.data } : {}),
         }));
-        const textIdx = tempBlocks.findIndex(b => b.type === 'text');
-        if (textIdx >= 0) {
-          tempBlocks[textIdx] = { type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${displayText}` };
-        }
+        contentBlocks.push({ type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${displayText}` });
+      } else {
+        contentBlocks.push({ type: 'text', text: displayText });
       }
 
       const userMessage: Message = {
         id: 'temp-' + Date.now(),
         session_id: sessionId,
         role: 'user',
-        content: JSON.stringify(tempBlocks),
+        content: JSON.stringify(contentBlocks),
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, userMessage]);
@@ -83,7 +79,7 @@ export function useChatSendMessage({
         userPromptAppend,
         pendingImageNotices: notices,
         effort: selectedEffort,
-        displayOverride: JSON.stringify(dbBlocks),
+        displayOverride: JSON.stringify(contentBlocks),
         onModeChanged: (sdkMode) => {
           const uiMode = sdkMode === 'plan' ? 'plan' : 'code';
           handleModeChange(uiMode);
