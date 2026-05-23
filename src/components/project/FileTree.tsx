@@ -432,7 +432,7 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
   const containerRef = useRef<HTMLDivElement>(null);
   const { t } = useTranslation();
 
-  const bothExpanded = workingDirExpanded && workspaceExpanded;
+  const bothExpanded = hasWorkingDir && hasWorkspace && workingDirExpanded && workspaceExpanded;
   const bothCollapsed = !workingDirExpanded && !workspaceExpanded;
 
   const handleRatioChange = useCallback((ratio: number) => {
