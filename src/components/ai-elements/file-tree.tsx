@@ -116,7 +116,7 @@ export const FileTree = ({
         role="tree"
         {...props}
       >
-        <div className="p-1 min-w-max">{children}</div>
+        <div className="p-0.5 min-w-max">{children}</div>
       </div>
     </FileTreeContext.Provider>
   );
