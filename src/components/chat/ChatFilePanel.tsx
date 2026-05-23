@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback } from 'react';
 import { usePanel } from '@/hooks/usePanel';
 import { FileTree } from '@/components/project/FileTree';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -81,9 +81,7 @@ export function ChatFilePanel({ open, maxWidth }: { open: boolean; maxWidth?: nu
   });
   const [resizing, setResizing] = useState(false);
 
-  useEffect(() => {
-    setPanelWidth((w) => Math.min(w, effectiveMax));
-  }, [effectiveMax]);
+  const clampedWidth = Math.min(panelWidth, effectiveMax);
 
   const handleResize = useCallback((delta: number) => {
     setPanelWidth((w) => {
@@ -120,7 +118,7 @@ export function ChatFilePanel({ open, maxWidth }: { open: boolean; maxWidth?: nu
     }
   }, [previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth]);
 
-  const effectiveWidth = open ? panelWidth : 0;
+  const effectiveWidth = open ? clampedWidth : 0;
 
   return (
     <>

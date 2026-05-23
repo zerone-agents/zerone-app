@@ -136,10 +136,7 @@ function RenderTreeNodes({ nodes, searchQuery }: { nodes: FileTreeNode[]; search
   );
 }
 
-function dirLabel(p: string) {
-  const parts = p.replace(/\\/g, '/').split('/');
-  return parts[parts.length - 1] || p;
-}
+const dirLabel = (p: string) => p.replace(/\\/g, '/').split('/').pop() || p;
 
 // ── Directory Group Header ──
 
