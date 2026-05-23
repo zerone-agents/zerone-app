@@ -175,7 +175,7 @@ export const FileTreeFolder = ({
           <CollapsibleTrigger asChild>
             <div
               className={cn(
-                "flex w-full cursor-pointer items-center gap-1 rounded px-1 py-1 text-left transition-colors hover:bg-muted/50",
+                "flex w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left transition-colors hover:bg-muted/50",
                 isSelected && "bg-muted"
               )}
               role="button"
