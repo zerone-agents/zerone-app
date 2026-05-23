@@ -21,7 +21,7 @@ import { ModelSelectorDropdown } from './ModelSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
 import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
-import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, FileAttachmentsCapsules, CliBadge, SkillBadge, DirectoryCapsules } from './MessageInputParts';
+import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, RestoreFilesBridge, FileAttachmentsCapsules, CliBadge, SkillBadge, DirectoryCapsules } from './MessageInputParts';
 import {
   Tooltip,
   TooltipContent,
@@ -287,15 +287,9 @@ export function MessageInput({
     // If CLI badge is active, inject userPromptAppend to guide model
     const badgeAppend = buildBadgeAppend(cliBadge);
     const skillName = cliBadge?.type === 'skill' ? cliBadge.name : undefined;
-    let displayOverride: string | undefined;
-    if (skillName) {
-      const blocks: Array<{ type: string; name?: string; text?: string }> = [{ type: 'skill', name: skillName }];
-      blocks.push({ type: 'text', text: content || 'Please review the attached file(s).' });
-      displayOverride = JSON.stringify(blocks);
-    }
     if (cliBadge) setCliBadge(null);
 
-    onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, badgeAppend, displayOverride, skillName);
+    onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, badgeAppend, undefined, skillName);
     setInputValue('');
     onDraftClear?.();
   }, [onSend, disabled, isStreaming, popover, cliBadge, setCliBadge, onDraftClear]);
@@ -425,6 +419,7 @@ export function MessageInput({
           >
             {/* Bridge: listens for file tree "+" button events */}
             <FileTreeAttachmentBridge />
+            <RestoreFilesBridge />
             {/* Badge (CLI tool or Skill) */}
             {cliBadge && cliBadge.type === 'skill' ? (
               <SkillBadge name={cliBadge.name} onRemove={removeCliBadge} />

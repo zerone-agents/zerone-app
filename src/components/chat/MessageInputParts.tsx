@@ -163,6 +163,32 @@ export function FileTreeAttachmentBridge() {
   return null;
 }
 
+export function RestoreFilesBridge() {
+  const attachments = usePromptInputAttachments();
+
+  useEffect(() => {
+    const handler = async (e: Event) => {
+      const files = (e as CustomEvent<Array<{ id: string; name: string; type: string; size: number; filePath?: string }>>).detail;
+      if (!files || files.length === 0) return;
+      for (const f of files) {
+        if (!f.filePath) continue;
+        try {
+          const params = new URLSearchParams({ path: f.filePath });
+          const res = await fetch(`/api/files/raw?${params}`);
+          if (!res.ok) continue;
+          const blob = await res.blob();
+          const file = new File([blob], f.name, { type: f.type || 'application/octet-stream' });
+          attachments.add([file], f.filePath);
+        } catch { }
+      }
+    };
+    window.addEventListener('restore-files', handler);
+    return () => window.removeEventListener('restore-files', handler);
+  }, [attachments]);
+
+  return null;
+}
+
 /**
  * Capsule display for attached files, rendered inside PromptInput context.
  */

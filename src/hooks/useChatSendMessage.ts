@@ -79,7 +79,7 @@ export function useChatSendMessage({
         userPromptAppend,
         pendingImageNotices: notices,
         effort: selectedEffort,
-        displayOverride,
+        displayOverride: JSON.stringify(contentBlocks),
         onModeChanged: (sdkMode) => {
           const uiMode = sdkMode === 'plan' ? 'plan' : 'code';
           handleModeChange(uiMode);

@@ -305,19 +305,33 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     if (promptToRestore) {
       let textToRestore = promptToRestore;
       let skillToRestore: string | null = null;
+      let filesToRestore: Array<{ id: string; name: string; type: string; size: number; filePath?: string }> | null = null;
       try {
         const parsed = JSON.parse(promptToRestore);
         if (Array.isArray(parsed)) {
           const skillBlock = parsed.find((b: { type: string }) => b.type === 'skill');
           const textBlock = parsed.find((b: { type: string }) => b.type === 'text');
           if (skillBlock && 'name' in skillBlock) skillToRestore = skillBlock.name;
-          if (textBlock && 'text' in textBlock) textToRestore = textBlock.text;
-          else if (textBlock && 'content' in textBlock) textToRestore = textBlock.content;
+          let rawText = '';
+          if (textBlock && 'text' in textBlock) rawText = textBlock.text;
+          else if (textBlock && 'content' in textBlock) rawText = textBlock.content;
+          if (rawText) {
+            const fileMatch = rawText.match(/^<!--files:(.*?)-->\n?/);
+            if (fileMatch) {
+              try { filesToRestore = JSON.parse(fileMatch[1]); } catch { }
+              textToRestore = rawText.slice(fileMatch[0].length);
+            } else {
+              textToRestore = rawText;
+            }
+          }
         }
       } catch { }
       window.dispatchEvent(new CustomEvent('restore-input', { detail: textToRestore }));
       if (skillToRestore) {
         window.dispatchEvent(new CustomEvent('restore-badge', { detail: skillToRestore }));
+      }
+      if (filesToRestore && filesToRestore.length > 0) {
+        window.dispatchEvent(new CustomEvent('restore-files', { detail: filesToRestore }));
       }
     }
   }, [sessionId, isStreaming, setStreamSnapshot]);
