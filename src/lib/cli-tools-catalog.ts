@@ -148,8 +148,8 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
       en: ['Markdown to PDF/DOCX', 'HTML to Markdown', 'Batch document conversion', 'Generate ebooks (EPUB)'],
     },
     guideSteps: {
-      zh: ['应用会自动下载安装 Pandoc', '安装完成后即可在对话中使用', '让 AI 帮你转换文档格式'],
-      en: ['Pandoc is auto-installed by the app', 'Once installed, use it in conversations', 'Ask AI to convert document formats for you'],
+      zh: ['运行 brew install pandoc 安装', '安装完成后即可在对话中使用', '让 AI 帮你转换文档格式'],
+      en: ['Install with brew install pandoc', 'Once installed, use it in conversations', 'Ask AI to convert document formats for you'],
     },
     examplePrompts: [
       { label: 'MD to PDF', promptZh: '用 pandoc 把 README.md 转成 PDF', promptEn: 'Use pandoc to convert README.md to PDF' },
@@ -158,9 +158,6 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     homepage: 'https://pandoc.org',
     repoUrl: 'https://github.com/jgm/pandoc',
     officialDocsUrl: 'https://pandoc.org/MANUAL.html',
-    bundled: {
-      versionJsonUrl: `${CDN.APPS}/pandoc-version.json`,
-    },
   },
   {
     id: 'imagemagick',
@@ -325,8 +322,8 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     installMethods: [],
     setupType: 'simple',
     detailIntro: {
-      zh: 'officecli 是一个单二进制文件的命令行工具，无需安装 Office 即可创建、编辑和查看 Word、Excel、PowerPoint 文档。支持 L1 读取、L2 DOM 编辑、L3 原始 XML 三层操作模式，完全 AI 友好。',
-      en: 'officecli is a single-binary CLI tool for creating, editing, and viewing Word, Excel, and PowerPoint documents without Office installed. Supports L1 read, L2 DOM edit, and L3 raw XML operation modes — fully AI-friendly.',
+      zh: 'officecli 是一个单二进制文件的命令行工具，无需安装 Office 即可创建、编辑和查看 Word、Excel、PowerPoint 文档。支持 L1 读取、L2 DOM 编辑、L3 原始 XML 三层操作模式，完全 AI 友好。操作完成后需执行 officecli close 释放文件锁。',
+      en: 'officecli is a single-binary CLI tool for creating, editing, and viewing Word, Excel, and PowerPoint documents without Office installed. Supports L1 read, L2 DOM edit, and L3 raw XML operation modes — fully AI-friendly. Run officecli close when done to release the file lock.',
     },
     useCases: {
       zh: ['创建 Word/Excel/PPT 文档', '编辑文档内容和格式', '提取文档文本和结构', '批量文档处理', '查看文档统计和格式问题'],

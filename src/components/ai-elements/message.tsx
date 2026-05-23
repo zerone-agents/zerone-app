@@ -318,7 +318,11 @@ export const MessageBranchPage = ({
 
 export type MessageResponseProps = ComponentProps<typeof MarkdownContent>;
 
-const MESSAGE_RESPONSE_COMPONENTS = {};
+const MESSAGE_RESPONSE_COMPONENTS = {
+  p: ({ children, className, ...props }: React.ComponentProps<'div'> & { node?: unknown }) => (
+    <div className={className} {...props}>{children}</div>
+  ),
+};
 
 export const MessageResponse = memo(
   ({ className, children, ...props }: MessageResponseProps) => {
