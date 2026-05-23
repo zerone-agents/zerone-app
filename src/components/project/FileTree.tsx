@@ -175,7 +175,7 @@ function DirectoryGroupHeader({ directory, label, isExpanded, onToggle }: Direct
         >
           <FolderOpen size={14} className="text-muted-foreground" />
         </span>
-        <span className="text-[12px] font-medium truncate flex-1">
+        <span className="text-[13px] font-medium truncate flex-1">
           {label}
         </span>
         <svg
