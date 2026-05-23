@@ -198,7 +198,7 @@ export const FileTreeFolder = ({
             </div>
           </CollapsibleTrigger>
           <CollapsibleContent>
-            <div className="ml-2 pl-1">{children}</div>
+            <div className="ml-2 p-0">{children}</div>
           </CollapsibleContent>
         </div>
       </Collapsible>
