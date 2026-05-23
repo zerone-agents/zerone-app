@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/alert-dialog';
 
 const MIN_PANEL_WIDTH = 240;
-const FALLBACK_MAX_WIDTH = 600;
+const FALLBACK_MAX_WIDTH = 400;
 const STORAGE_KEY = 'yione:file-tree-width';
 
 function PreviewWarningDialog({
