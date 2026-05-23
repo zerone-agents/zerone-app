@@ -138,9 +138,7 @@ interface CanUseToolHandlerOptions {
   notifyPermissionRequest?: (toolName: string, input: Record<string, unknown>) => void;
   /** When true, auto-approve all tool calls without creating permission requests */
   bypassPermissions?: boolean;
-  /** Permission profile: 'default' | 'relaxed' | 'full_access'. Relaxed auto-approves medium+low. */
-  permissionProfile?: 'default' | 'relaxed' | 'full_access';
-  /** Dynamic getter — re-reads profile from DB on each tool call so mid-stream changes take effect immediately. */
+  /** Dynamic getter — re-reads profile from DB on each tool call so mid-stream changes take effect immediately */
   getPermissionProfile?: () => 'default' | 'relaxed' | 'full_access';
 }
 
@@ -150,7 +148,7 @@ export function createCanUseToolHandler(
   return async (tool, input) => {
     const toolName = tool.name;
     const riskLevel = getRiskLevel(toolName, input);
-    const profile = options.getPermissionProfile?.() ?? options.permissionProfile ?? 'default';
+    const profile = options.getPermissionProfile?.() ?? 'default';
 
     if (options.bypassPermissions || profile === 'full_access') {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };

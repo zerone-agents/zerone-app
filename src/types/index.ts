@@ -922,8 +922,6 @@ export interface AgentStreamOptions {
   onRuntimeStatusChange?: (status: string) => void;
   /** Per-session bypass: when true, skip all permission checks for this session */
   bypassPermissions?: boolean;
-  /** Permission profile for this session */
-  permissionProfile?: 'default' | 'relaxed' | 'full_access';
   /** Dynamic getter — re-reads profile from DB on each tool call so mid-stream changes take effect immediately */
   getPermissionProfile?: () => 'default' | 'relaxed' | 'full_access';
   /** Thinking configuration for the query */
