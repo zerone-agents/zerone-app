@@ -37,7 +37,7 @@ export function useChatSendMessage({
 
       clearSnapshot(sessionId);
 
-      const displayUserContent = displayOverride || content;
+      const displayText = content;
       const contentBlocks: MessageContentBlock[] = [];
       if (skillName) {
         contentBlocks.push({ type: 'skill', name: skillName });
@@ -50,9 +50,9 @@ export function useChatSendMessage({
           size: f.size,
           ...(f.type.startsWith('image/') ? { data: f.data } : {}),
         }));
-        contentBlocks.push({ type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${displayUserContent}` });
+        contentBlocks.push({ type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${displayText}` });
       } else {
-        contentBlocks.push({ type: 'text', text: displayUserContent });
+        contentBlocks.push({ type: 'text', text: displayText });
       }
 
       const userMessage: Message = {
