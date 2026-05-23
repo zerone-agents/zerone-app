@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { usePanel } from '@/hooks/usePanel';
 import { FileTree } from '@/components/project/FileTree';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/alert-dialog';
 
 const MIN_PANEL_WIDTH = 240;
-const MAX_PANEL_WIDTH = 600;
+const FALLBACK_MAX_WIDTH = 600;
 const STORAGE_KEY = 'yione:file-tree-width';
 
 function PreviewWarningDialog({
@@ -64,28 +64,34 @@ function PreviewWarningDialog({
   );
 }
 
-export function ChatFilePanel({ open }: { open: boolean }) {
+export function ChatFilePanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
   const { workingDirectory, workspaceDirectory, resolveBaseDir, previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth } = usePanel();
   const { t } = useTranslation();
+  const effectiveMax = Math.max(MIN_PANEL_WIDTH, maxWidth ?? FALLBACK_MAX_WIDTH);
+
   const [previewWarningOpen, setPreviewWarningOpen] = useState(false);
   const [previewWarningPath, setPreviewWarningPath] = useState('');
   const [panelWidth, setPanelWidth] = useState(() => {
     if (typeof window === 'undefined') return MIN_PANEL_WIDTH;
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) return Math.max(MIN_PANEL_WIDTH, Math.min(MAX_PANEL_WIDTH, parseInt(saved, 10)));
+      if (saved) return Math.max(MIN_PANEL_WIDTH, Math.min(FALLBACK_MAX_WIDTH, parseInt(saved, 10)));
     } catch { /* ignore */ }
     return MIN_PANEL_WIDTH;
   });
   const [resizing, setResizing] = useState(false);
 
+  useEffect(() => {
+    setPanelWidth((w) => Math.min(w, effectiveMax));
+  }, [effectiveMax]);
+
   const handleResize = useCallback((delta: number) => {
     setPanelWidth((w) => {
-      const next = Math.max(MIN_PANEL_WIDTH, Math.min(MAX_PANEL_WIDTH, w - delta));
+      const next = Math.max(MIN_PANEL_WIDTH, Math.min(effectiveMax, w - delta));
       try { localStorage.setItem(STORAGE_KEY, String(next)); } catch { /* ignore */ }
       return next;
     });
-  }, []);
+  }, [effectiveMax]);
 
   const handleResizeStart = useCallback(() => {
     setResizing(true);

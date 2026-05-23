@@ -67,6 +67,9 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   const maxPreviewWidth = contentAreaWidth > 0
     ? contentAreaWidth - CONVERSATION_MIN_WIDTH - (fileTreeOpen ? FILE_TREE_WIDTH : 0)
     : 800;
+  const maxFileTreeWidth = contentAreaWidth > 0
+    ? contentAreaWidth - CONVERSATION_MIN_WIDTH - (previewOpen ? 480 : 0)
+    : 600;
 
   useEffect(() => {
     setMaxPreviewWidth(maxPreviewWidth);
@@ -430,7 +433,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
           />
         </div>
         <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
-        <ChatFilePanel open={fileTreeOpen} />
+        <ChatFilePanel open={fileTreeOpen} maxWidth={maxFileTreeWidth} />
       </div>
     </div>
   );
