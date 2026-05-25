@@ -116,7 +116,7 @@ export const FileTree = ({
         role="tree"
         {...props}
       >
-        <div className="p-0.5 min-w-max flex flex-col gap-0.25">{children}</div>
+        <div className="p-0.5 flex flex-col gap-0.25">{children}</div>
       </div>
     </FileTreeContext.Provider>
   );
@@ -173,7 +173,7 @@ export const FileTreeFolder = ({
           <CollapsibleTrigger asChild>
             <div
               className={cn(
-                "flex w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left transition-colors hover:bg-muted/50",
+                "flex w-full cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left transition-colors hover:bg-muted/50 min-w-0",
                 isSelected && "bg-muted"
               )}
               role="button"
@@ -194,7 +194,7 @@ export const FileTreeFolder = ({
                   )}
                 />
               </span>
-              <FileTreeName title={name}>{name}</FileTreeName>
+              <FileTreeName title={name} className="flex-1">{name}</FileTreeName>
             </div>
           </CollapsibleTrigger>
           <CollapsibleContent>
@@ -260,7 +260,7 @@ export const FileTreeFile = ({
     <FileTreeFileContext.Provider value={fileContextValue}>
       <div
         className={cn(
-          "group/file flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted/50",
+          "group/file flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted/50 min-w-0",
           isSelected && "bg-muted",
           className
         )}
@@ -276,7 +276,7 @@ export const FileTreeFile = ({
             <FileTreeIcon>
               {icon ?? <File size={16} className="text-muted-foreground" />}
             </FileTreeIcon>
-            <FileTreeName title={name}>{name}</FileTreeName>
+            <FileTreeName title={name} className="flex-1">{name}</FileTreeName>
             {onAdd && (
               <button
                 type="button"
@@ -334,7 +334,7 @@ export const FileTreeName = ({
   const content = (
     <span
       ref={ref}
-      className={cn("whitespace-nowrap", className)}
+      className={cn("whitespace-nowrap truncate min-w-0", className)}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
       {...props}
