@@ -14,6 +14,7 @@ const ALLOWED_KEYS = [
   'theme_family',
   'auto_collapse_sidebar',
   'hover_show_agent_list',
+  'collapse_session_list',
 ];
 
 export async function GET() {
