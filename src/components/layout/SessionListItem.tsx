@@ -80,7 +80,7 @@ export function SessionListItem({
         </div>
         <div className="relative w-[38px] h-4 shrink-0">
           <span className={cn(
-            "absolute inset-0 flex items-center justify-end text-[11px] text-muted-foreground/40 truncate transition-opacity",
+            "absolute inset-0 flex items-center justify-end text-[11px] text-muted-foreground truncate transition-opacity",
             (isHovered || isDeleting) ? "opacity-0" : "opacity-100"
           )}>
             {formatRelativeTime(session.updated_at, t)}

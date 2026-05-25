@@ -103,6 +103,7 @@ export {
   GearSix,
   GraduationCap,
   GlobeHemisphereWest,
+  ArrowsInSimple,
   ArrowsInLineVertical,
   Headset,
   Lightbulb,

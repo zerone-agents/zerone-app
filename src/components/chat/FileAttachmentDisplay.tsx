@@ -12,7 +12,6 @@ interface FileAttachmentDisplayProps {
 }
 
 function fileUrl(f: FileAttachment): string {
-  if (f.data) return `data:${f.type};base64,${f.data}`;
   if (f.filePath) {
     const allowedDirs = ['.yione-uploads', '.yione-media', '.yione-images'];
     if (allowedDirs.some(dir => f.filePath!.includes(dir))) {
@@ -20,6 +19,7 @@ function fileUrl(f: FileAttachment): string {
     }
     return `/api/files/raw?path=${encodeURIComponent(f.filePath)}`;
   }
+  if (f.data) return `data:${f.type};base64,${f.data}`;
   return '';
 }
 

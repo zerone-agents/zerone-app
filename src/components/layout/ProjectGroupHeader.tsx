@@ -91,9 +91,11 @@ export function ProjectGroupHeader({
           )}
         </div>
       </TooltipTrigger>
-      <TooltipContent side="right" className="max-w-xs">
-        <p className="text-xs break-all">{workingDirectory || t('chatList.noSessions')}</p>
-      </TooltipContent>
+      {workingDirectory && workingDirectory !== "__no_project" && (
+        <TooltipContent side="right" className="max-w-xs">
+          <p className="text-xs break-all">{workingDirectory}</p>
+        </TooltipContent>
+      )}
     </Tooltip>
   );
 }

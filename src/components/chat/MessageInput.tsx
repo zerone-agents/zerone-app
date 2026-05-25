@@ -278,7 +278,13 @@ export function MessageInput({
       blocks.push({ type: 'skill', name: skillName });
     }
     if (hasFiles && files.length > 0) {
-      const fileMeta = files.map(f => ({ id: f.id, name: f.name, type: f.type, size: f.size }));
+      const fileMeta = files.map(f => ({
+        id: f.id,
+        name: f.name,
+        type: f.type,
+        size: f.size,
+        ...(f.type.startsWith('image/') && f.data ? { data: f.data } : {}),
+      }));
       blocks.push({ type: 'text', text: `<!--files:${JSON.stringify(fileMeta)}-->${content || 'Please review the attached file(s).'}` });
     } else {
       blocks.push({ type: 'text', text: content || 'Please review the attached file(s).' });

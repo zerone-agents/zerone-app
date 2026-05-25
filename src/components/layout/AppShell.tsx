@@ -35,12 +35,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   });
   const [chatListHoverOpen, setChatListHoverOpen] = useState(false);
 
+  useEffect(() => {
+    fetch("/api/settings/app")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const val = data?.settings?.chatlist_open;
+        if (val !== undefined && val !== "") {
+          setChatListOpenRaw(val === "true");
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const isSpecificChatPage = pathname.startsWith("/chat/") && pathname !== "/chat";
   const chatListOpen = chatListOpenRaw && isSpecificChatPage;
 
   const setChatListOpen = useCallback((open: boolean) => {
     setChatListOpenRaw(open);
     localStorage.setItem("yione:chatlist-open", String(open));
+    fetch("/api/settings/app", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ settings: { chatlist_open: String(open) } }),
+    }).catch(() => {});
   }, []);
 
   const [fileTreeOpen, setFileTreeOpenRaw] = useState(() => {
@@ -194,10 +211,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const xlMql = window.matchMedia(`(min-width: ${XL_BREAKPOINT}px)`);
     const xlHandler = (e: MediaQueryListEvent) => {
-      if (!e.matches) {
-        setChatListOpenRaw(false);
-        localStorage.setItem("yione:chatlist-open", "false");
-      }
+        if (!e.matches) {
+            setChatListOpenRaw(false);
+            localStorage.setItem("yione:chatlist-open", "false");
+            fetch("/api/settings/app", {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ settings: { chatlist_open: "false" } }),
+            }).catch(() => {});
+          }
     };
 
     const lgMql = window.matchMedia(`(min-width: ${LG_BREAKPOINT}px)`);

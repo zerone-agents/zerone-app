@@ -69,8 +69,10 @@ const zh: Record<TranslationKey, string> = {
   'chatList.searchSessions': '搜索会话...',
   'chatList.noSessions': '暂无会话',
   'chatList.addProjectFolder': '添加项目文件夹',
-  'chatList.threads': '对话列表',
+  'chatList.threads': '项目列表',
   'chatList.noProject': '未分组',
+  'chatList.showMore': '展开更多',
+  'chatList.showLess': '收起',
 
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': '加载更早的消息',
@@ -134,6 +136,8 @@ const zh: Record<TranslationKey, string> = {
   'settings.languageDesc': '选择界面显示语言',
   'settings.autoCollapseSidebar': '自动收起侧边栏',
   'settings.autoCollapseSidebarDesc': '开启后，点击非工具导航项时侧边栏将自动收起',
+  'settings.collapseSessionList': '折叠会话列表',
+  'settings.collapseSessionListDesc': '每个项目超过 5 个会话时自动折叠，显示展开更多/收起按钮',
   'settings.hoverShowAgentList': '悬停显示会话列表',
   'settings.hoverShowAgentListDesc': '开启后，在收起的侧边栏中悬停 Agent 按钮将显示该 Agent 的聊天列表面板',
   'settings.closeBehavior': '关闭行为',

@@ -72,8 +72,10 @@ const en = {
   'chatList.searchSessions': 'Search sessions...',
   'chatList.noSessions': 'No sessions yet',
   'chatList.addProjectFolder': 'Add project folder',
-  'chatList.threads': 'Threads',
+  'chatList.threads': 'Projects',
   'chatList.noProject': 'No Project',
+  'chatList.showMore': 'Show more',
+  'chatList.showLess': 'Show less',
 
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': 'Load earlier messages',
@@ -137,6 +139,8 @@ const en = {
   'settings.languageDesc': 'Choose the display language for the interface',
   'settings.autoCollapseSidebar': 'Auto-collapse Sidebar',
   'settings.autoCollapseSidebarDesc': 'When enabled, the sidebar will automatically collapse after clicking a non-tool navigation item',
+  'settings.collapseSessionList': 'Collapse Session List',
+  'settings.collapseSessionListDesc': 'Auto-collapse sessions exceeding 5 per project with show more/less toggle',
   'settings.hoverShowAgentList': 'Hover to Show Session List',
   'settings.hoverShowAgentListDesc': 'When enabled, hovering over an agent button in the collapsed sidebar will show the agent chat list panel',
   'settings.closeBehavior': 'Close Behavior',
