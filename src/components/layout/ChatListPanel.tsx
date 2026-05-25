@@ -314,7 +314,7 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
           <div className="flex flex-col pb-3">
             {/* Section title */}
             <div className="px-2 pt-1 pb-1.5">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                 {t('chatList.threads')}
               </span>
             </div>
