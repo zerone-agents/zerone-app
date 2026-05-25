@@ -34,7 +34,7 @@ export function CompactBlock({ block }: CompactBlockProps) {
             expanded && "rotate-90"
           )}
         />
-        <ArrowsInLineVertical size={14} className="shrink-0 text-primary" />
+        <ArrowsInLineVertical size={13} className="shrink-0 text-primary" />
         <span className="font-medium shrink-0 text-primary">
           {isStreaming
             ? <Shimmer>{t('compact.title')}</Shimmer>

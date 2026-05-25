@@ -54,7 +54,7 @@ export function TerminalDrawer() {
         </span>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon-sm" onClick={() => setHeight(DEFAULT_HEIGHT)}>
-            <ArrowsInLineVertical size={12} />
+            <ArrowsInLineVertical size={13} />
           </Button>
           <Button variant="ghost" size="icon-sm" onClick={() => setTerminalOpen(false)}>
             <X size={12} />
