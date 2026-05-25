@@ -74,6 +74,8 @@ const en = {
   'chatList.addProjectFolder': 'Add project folder',
   'chatList.threads': 'Threads',
   'chatList.noProject': 'No Project',
+  'chatList.showMore': 'Show more',
+  'chatList.showLess': 'Show less',
 
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': 'Load earlier messages',

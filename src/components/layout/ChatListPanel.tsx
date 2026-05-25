@@ -48,6 +48,18 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
   const [keepAbsolute, setKeepAbsolute] = useState(false);
   const lastAutoExpandedPathRef = useRef<string | null>(null);
   const [groupByProject, setGroupByProject] = useState(true);
+  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
+
+  const SESSION_COLLAPSE_THRESHOLD = 5;
+
+  const toggleExpanded = useCallback((wd: string) => {
+    setExpandedProjects((prev) => {
+      const next = new Set(prev);
+      if (next.has(wd)) next.delete(wd);
+      else next.add(wd);
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     if (isFloating) {
@@ -363,31 +375,52 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
                     {/* Session items */}
                     {!isCollapsed && (
                       <div className="mt-0.5 flex flex-col gap-0.5">
-                        {group.sessions.map((session) => {
-                          const isActive = pathname === `/chat/${session.id}`;
+                        {(() => {
+                          const hasHiddenActive = group.sessions.some(
+                            (s, i) => i >= SESSION_COLLAPSE_THRESHOLD && pathname === `/chat/${s.id}`
+                          );
+                          const isExpanded = expandedProjects.has(group.workingDirectory) || hasHiddenActive;
+                          const needsTruncate = group.sessions.length > SESSION_COLLAPSE_THRESHOLD && !isExpanded;
+                          const visibleSessions = needsTruncate ? group.sessions.slice(0, SESSION_COLLAPSE_THRESHOLD) : group.sessions;
 
                           return (
-                            <SessionListItem
-                              key={session.id}
-                              session={session}
-                              isActive={isActive}
-                              isHovered={hoveredSession === session.id}
-                              isDeleting={deletingSession === session.id}
-                              isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
-                              needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
-                              hasCompletedResponse={completedSessions.has(session.id)}
-                              formatRelativeTime={formatRelativeTime}
-                              t={t}
-                              onMouseEnter={() => setHoveredSession(session.id)}
-                              onMouseLeave={() => setHoveredSession(null)}
-                              onDelete={handleDeleteSession}
-                              onNavigate={() => {
-                                markSessionRead(session.id);
-                                handleSessionNavigate();
-                              }}
-                            />
+                            <>
+                              {visibleSessions.map((session) => {
+                                const isActive = pathname === `/chat/${session.id}`;
+
+                                return (
+                                  <SessionListItem
+                                    key={session.id}
+                                    session={session}
+                                    isActive={isActive}
+                                    isHovered={hoveredSession === session.id}
+                                    isDeleting={deletingSession === session.id}
+                                    isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
+                                    needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
+                                    hasCompletedResponse={completedSessions.has(session.id)}
+                                    formatRelativeTime={formatRelativeTime}
+                                    t={t}
+                                    onMouseEnter={() => setHoveredSession(session.id)}
+                                    onMouseLeave={() => setHoveredSession(null)}
+                                    onDelete={handleDeleteSession}
+                                    onNavigate={() => {
+                                      markSessionRead(session.id);
+                                      handleSessionNavigate();
+                                    }}
+                                  />
+                                );
+                              })}
+                              {group.sessions.length > SESSION_COLLAPSE_THRESHOLD && (
+                                <span
+                                  className="cursor-pointer pl-[28px] py-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+                                  onClick={() => toggleExpanded(group.workingDirectory)}
+                                >
+                                  {needsTruncate ? t('chatList.showMore') : t('chatList.showLess')}
+                                </span>
+                              )}
+                            </>
                           );
-                        })}
+                        })()}
                       </div>
                     )}
                   </div>
