@@ -62,6 +62,10 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
   }, []);
 
   useEffect(() => {
+    setExpandedProjects(new Set());
+  }, [pathname]);
+
+  useEffect(() => {
     if (isFloating) {
       setKeepAbsolute(true);
     }
