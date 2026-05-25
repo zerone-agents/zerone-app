@@ -260,7 +260,7 @@ export const FileTreeFile = ({
     <FileTreeFileContext.Provider value={fileContextValue}>
       <div
         className={cn(
-          "group/file flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted/50 min-w-0",
+          "group/file relative flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted/50 min-w-0",
           isSelected && "bg-muted",
           className
         )}
@@ -280,7 +280,7 @@ export const FileTreeFile = ({
             {onAdd && (
               <button
                 type="button"
-                className="flex size-5 shrink-0 items-center justify-center rounded opacity-0 transition-opacity hover:bg-muted group-hover/file:opacity-100 cursor-pointer"
+                className="absolute right-1 flex size-5 items-center justify-center rounded opacity-0 transition-opacity hover:bg-muted group-hover/file:opacity-100 cursor-pointer"
                 onClick={handleAdd}
                 title="Add to chat"
               >
