@@ -13,7 +13,7 @@ const ICON_MAP = {
 };
 
 const STYLE_MAP = {
-  success: 'border-status-success/30 bg-status-success-muted text-status-success-foreground',
+  success: 'border-status-success/30 bg-[oklch(0.95_0.03_150)] text-status-success-foreground',
   error: 'border-destructive/30 bg-destructive/10 text-destructive',
   warning: 'border-status-warning/30 bg-status-warning-muted text-status-warning-foreground',
   info: 'border-border bg-muted text-foreground',
