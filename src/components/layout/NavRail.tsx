@@ -83,9 +83,33 @@ export function NavRail({ onHoverChatList, onLeaveChatList, selectedAgentId, onS
   const [, setTextVisible] = useState(() => !collapsed);
   const [textOpacity, setTextOpacity] = useState(() => !collapsed ? 1 : 0);
 
+  useEffect(() => {
+    fetch("/api/settings/app")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const val = data?.settings?.sidebar_collapsed;
+        if (val !== undefined && val !== "") {
+          setCollapsed(val === "true");
+          if (val === "true") {
+            setTextOpacity(0);
+            setTextVisible(false);
+          } else {
+            setTextOpacity(1);
+            setTextVisible(true);
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const handleCollapsedChange = useCallback((next: boolean) => {
     setCollapsed(next);
     localStorage.setItem(SIDEBAR_KEY, String(next));
+    fetch("/api/settings/app", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ settings: { sidebar_collapsed: String(next) } }),
+    }).catch(() => {});
     if (next) {
       setTextOpacity(0);
       setTimeout(() => setTextVisible(false), 0);

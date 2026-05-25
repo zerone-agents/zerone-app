@@ -15,6 +15,8 @@ const ALLOWED_KEYS = [
   'auto_collapse_sidebar',
   'hover_show_agent_list',
   'collapse_session_list',
+  'chatlist_open',
+  'sidebar_collapsed',
 ];
 
 export async function GET() {
