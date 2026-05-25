@@ -344,6 +344,38 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
       versionJsonUrl: `${CDN.APPS}/officecli-version.json`,
     },
   },
+  {
+    id: 'lark-cli',
+    name: 'Lark CLI',
+    binNames: ['lark-cli'],
+    summaryZh: '飞书/Lark 官方 CLI，覆盖消息、文档、表格、日历、任务等 200+ 命令',
+    summaryEn: 'Official Lark/Feishu CLI — 200+ commands for messenger, docs, sheets, calendar, tasks, and more',
+    categories: ['productivity'],
+    installMethods: [
+      { method: 'npm', command: 'npx @larksuite/cli@latest install', platforms: ['darwin', 'linux', 'win32'] },
+    ],
+    setupType: 'needs_auth',
+    detailIntro: {
+      zh: 'Lark CLI 是飞书/Lark 官方命令行工具，由 larksuite 团队维护。覆盖消息、文档、多维表格、电子表格、幻灯片、日历、邮件、任务、会议等 18 个业务领域，提供 200+ 命令和 26 个 AI Agent Skills。支持三层命令架构：快捷命令（+前缀）、API 命令、原始 API 调用。',
+      en: 'Lark CLI is the official Lark/Feishu command-line tool maintained by the larksuite team. It covers 18 business domains including messenger, docs, base, sheets, slides, calendar, mail, tasks, and meetings — with 200+ commands and 26 AI Agent Skills. Features a three-layer command architecture: shortcuts (+prefix), API commands, and raw API calls.',
+    },
+    useCases: {
+      zh: ['发送和管理飞书消息', '创建和编辑云文档、电子表格', '管理多维表格数据和视图', '查看和创建日历事件', '管理任务和任务列表', '上传下载云空间文件', '搜索文档和消息', '查看邮件和审批'],
+      en: ['Send and manage Lark messages', 'Create and edit docs, spreadsheets', 'Manage Base tables, fields, and records', 'View and create calendar events', 'Manage tasks and tasklists', 'Upload/download Drive files', 'Search docs and messages', 'Browse mail and approvals'],
+    },
+    guideSteps: {
+      zh: ['运行 npx @larksuite/cli@latest install 安装', '运行 lark-cli config init 配置应用凭证', '运行 lark-cli auth login --recommend 登录', '运行 lark-cli auth status 验证登录状态'],
+      en: ['Install with npx @larksuite/cli@latest install', 'Configure app credentials: lark-cli config init', 'Login: lark-cli auth login --recommend', 'Verify: lark-cli auth status'],
+    },
+    examplePrompts: [
+      { label: 'Calendar agenda', promptZh: '用 lark-cli 查看今天的日历日程', promptEn: 'Use lark-cli to view today\'s calendar agenda' },
+      { label: 'Send message', promptZh: '用 lark-cli 给某个群聊发送一条消息', promptEn: 'Use lark-cli to send a message to a group chat' },
+      { label: 'Search docs', promptZh: '用 lark-cli 搜索飞书云文档中包含关键词的文档', promptEn: 'Use lark-cli to search Lark docs for a keyword' },
+    ],
+    homepage: 'https://github.com/larksuite/cli',
+    repoUrl: 'https://github.com/larksuite/cli',
+    officialDocsUrl: 'https://github.com/larksuite/cli#readme',
+  },
 ];
 
 export const EXTRA_WELL_KNOWN_BINS: Array<[string, string, string]> = [
@@ -351,4 +383,5 @@ export const EXTRA_WELL_KNOWN_BINS: Array<[string, string, string]> = [
   ['python3', 'Python 3', 'python3'],
   ['node', 'Node.js', 'node'],
   ['gh', 'GitHub CLI', 'gh'],
+  ['lark-cli', 'Lark CLI', 'lark-cli'],
 ];
