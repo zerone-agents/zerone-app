@@ -46,6 +46,7 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
   );
   const [hoveredFolder, setHoveredFolder] = useState<string | null>(null);
   const [keepAbsolute, setKeepAbsolute] = useState(false);
+  const lastAutoExpandedPathRef = useRef<string | null>(null);
   const [groupByProject, setGroupByProject] = useState(true);
 
   useEffect(() => {
@@ -134,6 +135,19 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
       return next;
     });
   }, []);
+
+  // Auto-expand the project group containing the current session (only on navigation, not on poll refresh)
+  useEffect(() => {
+    if (!groupByProject) return;
+    const match = pathname.match(/^\/chat\/([^/]+)$/);
+    if (!match) return;
+    if (lastAutoExpandedPathRef.current === pathname) return;
+    const sessionId = match[1];
+    const session = sessions.find(s => s.id === sessionId);
+    if (!session) return;
+    lastAutoExpandedPathRef.current = pathname;
+    expandProject(session.working_directory || "__no_project");
+  }, [pathname, sessions, groupByProject, expandProject]);
 
   // Refresh session list when a session is created (immediate) or updated (debounced)
   // Auto-expand the workspace group when a new session is created
