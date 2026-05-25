@@ -155,7 +155,7 @@ function DirectoryGroupHeader({ directory, label, isExpanded, onToggle }: Direct
       <Button
         variant="ghost"
         onClick={onToggle}
-        className="flex items-center gap-2 w-full px-3 py-2 bg-muted/40 hover:bg-muted/60 rounded-none transition-colors text-left justify-start shrink-0 h-auto"
+        className="flex items-center gap-2 w-full px-2 py-1.5 mb-0.25 has-[>svg]:px-2 bg-muted/40 hover:bg-muted/60 rounded-none transition-colors text-left justify-start shrink-0 h-auto"
       >
         <span
           className="shrink-0 cursor-pointer hover:text-foreground transition-colors"
