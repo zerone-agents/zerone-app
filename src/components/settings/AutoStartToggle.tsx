@@ -18,8 +18,20 @@ export function AutoStartToggle() {
     if (!window.electronAPI?.autoStart) return;
     window.electronAPI.autoStart
       .get()
-      .then((status) => {
-        setEnabled(status.enabled);
+      .then(async (status) => {
+        let isEnabled = status.enabled;
+        if (!isEnabled) {
+          try {
+            const res = await fetch("/api/settings/app");
+            if (res.ok) {
+              const data = await res.json();
+              if (data.settings?.auto_start_enabled === "true") {
+                isEnabled = true;
+              }
+            }
+          } catch {}
+        }
+        setEnabled(isEnabled);
         setSupported(status.supported);
       })
       .catch(() => setSupported(false))
@@ -33,6 +45,11 @@ export function AutoStartToggle() {
       try {
         const result = await window.electronAPI?.autoStart?.set(checked);
         if (result?.success) {
+          fetch("/api/settings/app", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ settings: { auto_start_enabled: checked ? "true" : "" } }),
+          }).catch(() => {});
           showToast({
             type: "success",
             message: t(checked ? "settings.autoStartEnabled" : "settings.autoStartDisabled"),

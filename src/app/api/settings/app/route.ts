@@ -17,6 +17,7 @@ const ALLOWED_KEYS = [
   'collapse_session_list',
   'chatlist_open',
   'sidebar_collapsed',
+  'auto_start_enabled',
 ];
 
 export async function GET() {
