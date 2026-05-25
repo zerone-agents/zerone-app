@@ -35,6 +35,7 @@ export function GeneralSection() {
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const [autoCollapseSidebar, setAutoCollapseSidebar] = useState(false);
   const [hoverShowAgentList, setHoverShowAgentList] = useState(false);
+  const [collapseSessionList, setCollapseSessionList] = useState(false);
   const { accountInfo } = useAccountInfo();
   const { t, locale, setLocale } = useTranslation();
 
@@ -59,6 +60,7 @@ export function GeneralSection() {
         setSkipPermissions(appSettings.dangerously_skip_permissions === "true");
         setAutoCollapseSidebar(appSettings.auto_collapse_sidebar === "true");
         setHoverShowAgentList(appSettings.hover_show_agent_list === "true");
+        setCollapseSessionList(appSettings.collapse_session_list === "true");
       }
     } catch {
       // ignore
@@ -127,6 +129,24 @@ export function GeneralSection() {
       });
       if (res.ok) {
         setHoverShowAgentList(checked);
+        window.dispatchEvent(new CustomEvent('app-settings-changed'));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCollapseSessionListToggle = async (checked: boolean) => {
+    try {
+      const res = await fetch("/api/settings/app", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          settings: { collapse_session_list: checked ? "true" : "" },
+        }),
+      });
+      if (res.ok) {
+        setCollapseSessionList(checked);
         window.dispatchEvent(new CustomEvent('app-settings-changed'));
       }
     } catch {
@@ -283,6 +303,18 @@ export function GeneralSection() {
           <Switch
             checked={autoCollapseSidebar}
             onCheckedChange={handleAutoCollapseToggle}
+          />
+        </FieldRow>
+
+        {/* Collapse session list toggle */}
+        <FieldRow
+          label={t('settings.collapseSessionList')}
+          description={t('settings.collapseSessionListDesc')}
+          separator
+        >
+          <Switch
+            checked={collapseSessionList}
+            onCheckedChange={handleCollapseSessionListToggle}
           />
         </FieldRow>
 

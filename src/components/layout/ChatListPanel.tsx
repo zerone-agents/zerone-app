@@ -51,8 +51,25 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
   const lastAutoExpandedPathRef = useRef<string | null>(null);
   const [groupByProject, setGroupByProject] = useState(true);
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
+  const [collapseSessionList, setCollapseSessionList] = useState(false);
 
-  const SESSION_COLLAPSE_THRESHOLD = 5;
+  const SESSION_COLLAPSE_THRESHOLD = collapseSessionList ? 5 : Infinity;
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const res = await fetch("/api/settings/app");
+        if (res.ok) {
+          const data = await res.json();
+          setCollapseSessionList((data.settings || {}).collapse_session_list === "true");
+        }
+      } catch {}
+    };
+    load();
+    const handler = () => load();
+    window.addEventListener("app-settings-changed", handler);
+    return () => window.removeEventListener("app-settings-changed", handler);
+  }, []);
 
   const toggleExpanded = useCallback((wd: string) => {
     setExpandedProjects((prev) => {
