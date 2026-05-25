@@ -25,6 +25,7 @@ import { buildMcpSystemPromptBlock, getYioneProjectMcpPath, loadMcpConfig, toSdk
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { resizeImageBase64 } from './image-resize';
 
 // Initialize SDK cron tools with SQLite storage backend.
 // Agent descriptions come from the cloud API cache; fall back to ID-only if not yet cached.
@@ -430,7 +431,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         // Build the prompt with file attachments and optional conversation history.
         // When resuming, the SDK has full context so we send the raw prompt.
         // When NOT resuming (fresh or fallback), prepend DB history for context.
-        function buildFinalPrompt(useHistory: boolean): string | ContentBlockParam[] {
+        async function buildFinalPrompt(useHistory: boolean): Promise<string | ContentBlockParam[]> {
           const basePrompt = useHistory
             ? buildPromptWithHistory(prompt, conversationHistory)
             : prompt;
@@ -485,12 +486,13 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             > = [];
 
             for (const img of imageFiles) {
+              const resized = await resizeImageBase64(img.data, img.type || 'image/png');
               contentBlocks.push({
                 type: 'image',
                 source: {
                   type: 'base64',
-                  media_type: (img.type || 'image/png') as 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp',
-                  data: img.data,
+                  media_type: resized.type,
+                  data: resized.data,
                 },
               });
             }
@@ -505,7 +507,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           return textPrompt;
         }
 
-        const finalPrompt = buildFinalPrompt(!shouldResume);
+        const finalPrompt = await buildFinalPrompt(!shouldResume);
         console.log('[agent-client] Final prompt type:', typeof finalPrompt);
         if (Array.isArray(finalPrompt)) {
           for (const [i, block] of finalPrompt.entries()) {
