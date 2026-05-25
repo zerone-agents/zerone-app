@@ -72,7 +72,7 @@ const en = {
   'chatList.searchSessions': 'Search sessions...',
   'chatList.noSessions': 'No sessions yet',
   'chatList.addProjectFolder': 'Add project folder',
-  'chatList.threads': 'Threads',
+  'chatList.threads': 'Projects',
   'chatList.noProject': 'No Project',
   'chatList.showMore': 'Show more',
   'chatList.showLess': 'Show less',

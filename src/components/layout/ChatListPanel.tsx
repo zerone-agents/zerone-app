@@ -5,6 +5,8 @@ import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { usePanel } from "@/hooks/usePanel";
 import { useTranslation } from "@/hooks/useTranslation";
+import { ArrowsInSimple, Plus } from "@/components/ui/icon";
+import { Button } from "@/components/ui/button";
 import { SessionListItem } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
@@ -268,6 +270,14 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
     [filteredSessions, t]
   );
 
+  const collapseAllProjects = useCallback(() => {
+    setCollapsedProjects(() => {
+      const next = new Set(projectGroups.map(g => g.workingDirectory));
+      saveCollapsedProjects(next);
+      return next;
+    });
+  }, [projectGroups]);
+
   // On first use, auto-collapse all project groups except the most recent one
   useEffect(() => {
     if (projectGroups.length <= 1) return;
@@ -313,10 +323,28 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
         <ScrollArea className="flex-1 min-h-0 px-3">
           <div className="flex flex-col pb-3">
             {/* Section title */}
-            <div className="px-2 pt-1 pb-1.5">
+            <div className="flex items-center px-2 pt-1 pb-1.5">
               <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                 {t('chatList.threads')}
               </span>
+              <div className="ml-auto flex items-center gap-0.5">
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                  onClick={collapseAllProjects}
+                >
+                  <ArrowsInSimple size={14} />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                  onClick={() => router.push('/chat')}
+                >
+                  <Plus size={14} />
+                </Button>
+              </div>
             </div>
 
             {filteredSessions.length === 0 ? (
