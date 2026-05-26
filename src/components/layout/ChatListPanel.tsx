@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { SessionListItem } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
-import { DeleteSessionDialog } from "./DeleteSessionDialog";
 import { ChatListHeader } from "./ChatListHeader";
 import {
   formatRelativeTime,
@@ -235,16 +234,14 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
     setDeleteConfirmSessionId(sessionId);
   };
 
-  const confirmDeleteSession = async () => {
-    const sessionId = deleteConfirmSessionId;
-    if (!sessionId) return;
+  const confirmDeleteSession = async (sessionId: string) => {
     setDeleteConfirmSessionId(null);
     setDeletingSession(sessionId);
     try {
       const res = await fetch(`/api/chat/sessions/${sessionId}`, {
         method: "DELETE",
       });
-        if (res.ok) {
+      if (res.ok) {
         setSessions((prev) => prev.filter((s) => s.id !== sessionId));
         if (pathname === `/chat/${sessionId}`) {
           router.push("/chat");
@@ -255,6 +252,25 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
     } finally {
       setDeletingSession(null);
     }
+  };
+
+  const handleTogglePin = async (sessionId: string, pinned: boolean) => {
+    try {
+      const res = await fetch(`/api/chat/sessions/${sessionId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pinned: !pinned }),
+      });
+      if (res.ok) {
+        setSessions((prev) =>
+          prev.map((s) => (s.id === sessionId ? { ...s, pinned: !pinned } : s))
+        );
+      }
+    } catch {}
+  };
+
+  const cancelDeleteSession = () => {
+    setDeleteConfirmSessionId(null);
   };
 
   const handleCreateSessionInProject = async (
@@ -299,9 +315,19 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
     return result;
   }, [sessions, searchQuery, agentFilter]);
 
+  const pinnedSessions = useMemo(
+    () => filteredSessions.filter((s) => s.pinned),
+    [filteredSessions]
+  );
+
+  const unpinnedSessions = useMemo(
+    () => filteredSessions.filter((s) => !s.pinned),
+    [filteredSessions]
+  );
+
   const projectGroups = useMemo(
-    () => groupSessionsByProject(filteredSessions, t),
-    [filteredSessions, t]
+    () => groupSessionsByProject(unpinnedSessions, t),
+    [unpinnedSessions, t]
   );
 
   const collapseAllProjects = useCallback(() => {
@@ -326,6 +352,35 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
 
   const handleSessionNavigate = () => {
     onSessionSelected?.();
+  };
+
+  const renderItem = (session: ChatSession) => {
+    const isActive = pathname === `/chat/${session.id}`;
+    return (
+      <SessionListItem
+        key={session.id}
+        session={session}
+        isActive={isActive}
+        isHovered={hoveredSession === session.id}
+        isDeleting={deletingSession === session.id}
+        isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
+        needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
+        hasCompletedResponse={completedSessions.has(session.id)}
+        showDeleteConfirm={deleteConfirmSessionId === session.id}
+        formatRelativeTime={formatRelativeTime}
+        t={t}
+        onMouseEnter={() => setHoveredSession(session.id)}
+        onMouseLeave={() => setHoveredSession(null)}
+        onDelete={handleDeleteSession}
+        onConfirmDelete={confirmDeleteSession}
+        onCancelDelete={cancelDeleteSession}
+        onTogglePin={handleTogglePin}
+        onNavigate={() => {
+          markSessionRead(session.id);
+          handleSessionNavigate();
+        }}
+      />
+    );
   };
 
   return (
@@ -356,159 +411,117 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
         {/* Session list grouped by project */}
         <ScrollArea className="flex-1 min-h-0 pl-2 pr-3">
           <div className="flex flex-col pb-3">
-            {/* Section title */}
-            <div className="group flex items-center pl-2 pt-1 pb-1.5">
-              <span className="text-[13px] text-muted-foreground">
-                {t('chatList.projects')}
-              </span>
-              <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                <Button
-                  variant="ghost"
-                  className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
-                  onClick={collapseAllProjects}
-                >
-                  <ArrowsInSimple size={13} className="size-[13px]" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
-                  onClick={handleNewSession}
-                >
-                  <Plus size={13} className="size-[13px]" />
-                </Button>
+
+            {/* Pinned section */}
+            {pinnedSessions.length > 0 && (
+              <div className="mb-4">
+                <div className="flex items-center pl-2 pt-1 pb-0.5">
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                    {t('sessions.pinned')}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  {pinnedSessions.map((session) => renderItem(session))}
+                </div>
               </div>
-            </div>
+            )}
 
-            {filteredSessions.length === 0 ? (
-              <p className="px-2.5 py-3 text-[11px] text-muted-foreground/60">
-                {searchQuery ? "No matching threads" : t('chatList.noSessions')}
-              </p>
-            ) : !groupByProject ? (
-              // Flat list when groupByProject is disabled (user toggled to flat view)
-              <div className="mt-0.5 flex flex-col gap-0.5">
-                {filteredSessions.map((session) => {
-                  const isActive = pathname === `/chat/${session.id}`;
-
-                  return (
-                    <SessionListItem
-                      key={session.id}
-                      session={session}
-                      isActive={isActive}
-                      isHovered={hoveredSession === session.id}
-                      isDeleting={deletingSession === session.id}
-                      isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
-                      needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
-                      hasCompletedResponse={completedSessions.has(session.id)}
-                      formatRelativeTime={formatRelativeTime}
-                      t={t}
-                      onMouseEnter={() => setHoveredSession(session.id)}
-                      onMouseLeave={() => setHoveredSession(null)}
-                      onDelete={handleDeleteSession}
-                      onNavigate={() => {
-                        markSessionRead(session.id);
-                        handleSessionNavigate();
-                      }}
-                    />
-                  );
-                })}
-              </div>
-            ) : (
-              projectGroups.map((group) => {
-                const isCollapsed =
-                  !isSearching && collapsedProjects.has(group.workingDirectory);
-                const isFolderHovered =
-                  hoveredFolder === group.workingDirectory;
-
-                return (
-                  <div key={group.workingDirectory || "__no_project"} className="mt-1 first:mt-0">
-                    {/* Folder header */}
-                    <ProjectGroupHeader
-                      workingDirectory={group.workingDirectory}
-                      displayName={group.displayName}
-                      isCollapsed={isCollapsed}
-                      isFolderHovered={isFolderHovered}
-                      onToggle={() => toggleProject(group.workingDirectory)}
-                      onMouseEnter={() => setHoveredFolder(group.workingDirectory)}
-                      onMouseLeave={() => setHoveredFolder(null)}
-                      onCreateSession={group.workingDirectory && group.workingDirectory !== "__no_project"
-                        ? (e) => handleCreateSessionInProject(e, group.workingDirectory)
-                        : undefined
-                      }
-                    />
-
-                    {/* Session items */}
-                    {!isCollapsed && (
-                      <div className="mt-0.5 flex flex-col gap-0.5">
-                        {(() => {
-                          const hasHiddenActive = group.sessions.some(
-                            (s, i) => i >= SESSION_COLLAPSE_THRESHOLD && pathname === `/chat/${s.id}`
-                          );
-                          const isExpanded = expandedProjects.has(group.workingDirectory) || hasHiddenActive;
-                          const needsTruncate = group.sessions.length > SESSION_COLLAPSE_THRESHOLD && !isExpanded;
-                          const visibleSessions = needsTruncate ? group.sessions.slice(0, SESSION_COLLAPSE_THRESHOLD) : group.sessions;
-
-                          return (
-                            <>
-                              {visibleSessions.map((session) => {
-                                const isActive = pathname === `/chat/${session.id}`;
-
-                                return (
-                                  <SessionListItem
-                                    key={session.id}
-                                    session={session}
-                                    isActive={isActive}
-                                    isHovered={hoveredSession === session.id}
-                                    isDeleting={deletingSession === session.id}
-                                    isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
-                                    needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
-                                    hasCompletedResponse={completedSessions.has(session.id)}
-                                    formatRelativeTime={formatRelativeTime}
-                                    t={t}
-                                    onMouseEnter={() => setHoveredSession(session.id)}
-                                    onMouseLeave={() => setHoveredSession(null)}
-                                    onDelete={handleDeleteSession}
-                                    onNavigate={() => {
-                                      markSessionRead(session.id);
-                                      handleSessionNavigate();
-                                    }}
-                                  />
-                                );
-                              })}
-                              {group.sessions.length > SESSION_COLLAPSE_THRESHOLD && (
-                                <span
-                                  className="cursor-pointer pl-[28px] py-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
-                                  onClick={() => toggleExpanded(group.workingDirectory)}
-                                >
-                                  {needsTruncate ? t('chatList.showMore') : t('chatList.showLess')}
-                                </span>
-                              )}
-                            </>
-                          );
-                        })()}
-                      </div>
-                    )}
+            {/* Regular sessions section */}
+            {(unpinnedSessions.length > 0 || filteredSessions.length === 0) && (
+              <>
+                <div className="group flex items-center pl-2 pt-1 pb-1.5">
+                  <span className="text-[13px] text-muted-foreground">
+                    {t('chatList.projects')}
+                  </span>
+                  <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                    <Button
+                      variant="ghost"
+                      className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
+                      onClick={collapseAllProjects}
+                    >
+                      <ArrowsInSimple size={13} className="size-[13px]" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
+                      onClick={handleNewSession}
+                    >
+                      <Plus size={13} className="size-[13px]" />
+                    </Button>
                   </div>
-                );
-              })
+                </div>
+
+                {filteredSessions.length === 0 ? (
+                  <p className="px-2.5 py-3 text-[11px] text-muted-foreground/60">
+                    {searchQuery ? "No matching threads" : t('chatList.noSessions')}
+                  </p>
+                ) : !groupByProject ? (
+                  <div className="mt-0.5 flex flex-col gap-0.5">
+                    {unpinnedSessions.map((session) => renderItem(session))}
+                  </div>
+                ) : (
+                  projectGroups.map((group) => {
+                    const isCollapsed =
+                      !isSearching && collapsedProjects.has(group.workingDirectory);
+                    const isFolderHovered =
+                      hoveredFolder === group.workingDirectory;
+
+                    return (
+                      <div key={group.workingDirectory || "__no_project"} className="mt-1 first:mt-0">
+                        <ProjectGroupHeader
+                          workingDirectory={group.workingDirectory}
+                          displayName={group.displayName}
+                          isCollapsed={isCollapsed}
+                          isFolderHovered={isFolderHovered}
+                          onToggle={() => toggleProject(group.workingDirectory)}
+                          onMouseEnter={() => setHoveredFolder(group.workingDirectory)}
+                          onMouseLeave={() => setHoveredFolder(null)}
+                          onCreateSession={group.workingDirectory && group.workingDirectory !== "__no_project"
+                            ? (e) => handleCreateSessionInProject(e, group.workingDirectory)
+                            : undefined
+                          }
+                        />
+
+                        {!isCollapsed && (
+                          <div className="mt-0.5 flex flex-col gap-0.5">
+                            {(() => {
+                              const hasHiddenActive = group.sessions.some(
+                                (s, i) => i >= SESSION_COLLAPSE_THRESHOLD && pathname === `/chat/${s.id}`
+                              );
+                              const isExpanded = expandedProjects.has(group.workingDirectory) || hasHiddenActive;
+                              const needsTruncate = group.sessions.length > SESSION_COLLAPSE_THRESHOLD && !isExpanded;
+                              const visibleSessions = needsTruncate ? group.sessions.slice(0, SESSION_COLLAPSE_THRESHOLD) : group.sessions;
+
+                              return (
+                                <>
+                                  {visibleSessions.map((session) => renderItem(session))}
+                                  {group.sessions.length > SESSION_COLLAPSE_THRESHOLD && (
+                                    <span
+                                      className="cursor-pointer pl-[28px] py-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+                                      onClick={() => toggleExpanded(group.workingDirectory)}
+                                    >
+                                      {needsTruncate ? t('chatList.showMore') : t('chatList.showLess')}
+                                    </span>
+                                  )}
+                                </>
+                              );
+                            })()}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </>
             )}
           </div>
         </ScrollArea>
-
-
 
         {/* Folder Picker Dialog */}
         <FolderPicker
           open={folderPickerOpen}
           onOpenChange={setFolderPickerOpen}
           onSelect={handleFolderSelect}
-        />
-
-        <DeleteSessionDialog
-          open={!!deleteConfirmSessionId}
-          deleting={!!deletingSession}
-          t={t}
-          onCancel={() => setDeleteConfirmSessionId(null)}
-          onConfirm={confirmDeleteSession}
         />
       </div>
     </aside>

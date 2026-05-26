@@ -542,6 +542,9 @@ function migrateDb(db: Database.Database): void {
   if (!colNames.includes('is_user_bound')) {
     db.exec("ALTER TABLE chat_sessions ADD COLUMN is_user_bound INTEGER NOT NULL DEFAULT 0");
   }
+  if (!colNames.includes('pinned')) {
+    db.exec("ALTER TABLE chat_sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
+  }
 
   db.exec("CREATE INDEX IF NOT EXISTS idx_sessions_runtime_status ON chat_sessions(runtime_status)");
 
@@ -1118,12 +1121,15 @@ function parseSession(row: Record<string, unknown>): ChatSession {
   if (typeof s.is_user_bound === 'number') {
     s.is_user_bound = s.is_user_bound === 1;
   }
+  if (typeof s.pinned === 'number') {
+    s.pinned = s.pinned === 1;
+  }
   return s;
 }
 
 export function getAllSessions(): ChatSession[] {
   const db = getDb();
-  return (db.prepare('SELECT * FROM chat_sessions WHERE hidden = 0 ORDER BY updated_at DESC').all() as Record<string, unknown>[]).map(parseSession);
+  return (db.prepare('SELECT * FROM chat_sessions WHERE hidden = 0 ORDER BY pinned DESC, updated_at DESC').all() as Record<string, unknown>[]).map(parseSession);
 }
 
 /**
@@ -1266,6 +1272,11 @@ export function updateSessionPermissionProfile(id: string, profile: string): voi
 export function updateSessionExtraDirectories(id: string, directories: string[]): void {
   const db = getDb();
   db.prepare('UPDATE chat_sessions SET extra_directories = ? WHERE id = ?').run(JSON.stringify(directories), id);
+}
+
+export function updateSessionPinned(id: string, pinned: boolean): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, id);
 }
 
 // ==========================================

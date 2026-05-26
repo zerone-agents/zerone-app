@@ -117,6 +117,8 @@ export {
   Scales,
   ShieldCheck,
   Medal,
+  PushPin,
+  PushPinSlash,
   UsersThree,
 } from "@phosphor-icons/react";
 

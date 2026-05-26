@@ -1,11 +1,9 @@
 "use client";
 
 import {
-  Folder,
   CaretDown,
   CaretRight,
   Plus,
-  FolderOpen,
 } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import {
@@ -56,12 +54,7 @@ export function ProjectGroupHeader({
           ) : (
             <CaretDown size={14} className="shrink-0 text-muted-foreground" />
           )}
-          {isCollapsed ? (
-            <Folder size={16} className="shrink-0 text-muted-foreground" />
-          ) : (
-            <FolderOpen size={16} className="shrink-0 text-muted-foreground" />
-          )}
-          <span className="flex-1 min-w-0 max-w-[120px] truncate text-[13px] font-medium text-sidebar-foreground">
+          <span className="flex-1 min-w-0 max-w-[140px] truncate text-[13px] font-medium text-sidebar-foreground">
             {displayName}
           </span>
           {/* New chat in project button (on hover) */}

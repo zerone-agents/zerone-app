@@ -74,6 +74,10 @@ const zh: Record<TranslationKey, string> = {
   'chatList.showMore': '展开更多',
   'chatList.showLess': '收起',
 
+  'sessions.pin': '置顶会话',
+  'sessions.unpin': '取消置顶',
+  'sessions.pinned': '置顶',
+
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': '加载更早的消息',
   'messageList.loading': '加载中...',

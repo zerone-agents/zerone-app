@@ -77,6 +77,10 @@ const en = {
   'chatList.showMore': 'Show more',
   'chatList.showLess': 'Show less',
 
+  'sessions.pin': 'Pin session',
+  'sessions.unpin': 'Unpin session',
+  'sessions.pinned': 'Pinned',
+
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': 'Load earlier messages',
   'messageList.loading': 'Loading...',

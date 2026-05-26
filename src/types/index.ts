@@ -152,6 +152,7 @@ export interface ChatSession {
   extra_directories?: string[];
   workspace_directory: string; // Auto-created workspace directory (~/.yione/workspace/{sessionId})
   is_user_bound: boolean; // Whether user has bound a project directory
+  pinned?: boolean;
 }
 
 // ==========================================
