@@ -1,6 +1,6 @@
 export type ImageMediaType = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp';
 
-const DEFAULT_MAX_LONG_EDGE = 1568;
+const DEFAULT_MAX_LONG_EDGE = 1536;
 
 type SharpFactory = (input?: Buffer | string) => import('sharp').Sharp;
 
