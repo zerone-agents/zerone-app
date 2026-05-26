@@ -70,6 +70,40 @@ export async function loadActivationStates(): Promise<Record<string, boolean>> {
   return {};
 }
 
+export async function persistAgentSetup(agents: RemoteAgent[]): Promise<void> {
+  if (agents.length === 0) return;
+
+  for (const agent of agents) {
+    const skillNames = agent.config.defaultSkills ?? [];
+    if (skillNames.length > 0) {
+      try {
+        const res = await fetch('/api/agents/sync-skills', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ agentId: agent.id, skillNames }),
+        });
+        if (!res.ok) {
+          console.error('[agent-activation] sync-skills failed:', res.status, 'for agent:', agent.id);
+        }
+      } catch (err) {
+        console.error('[agent-activation] sync-skills error for agent:', agent.id, err);
+      }
+    }
+  }
+
+  try {
+    await fetch('/api/agents/persist-configs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        agents: agents.map(a => ({ id: a.id, config: a.config, subagents: a.subagents })),
+      }),
+    });
+  } catch {
+    // Non-critical
+  }
+}
+
 export interface ActivateProgress {
   completedCount: number;
   totalCount: number;
@@ -83,6 +117,7 @@ export async function activateAgentSkills(
   const totalCount = skillNames.length;
 
   if (totalCount === 0) {
+    await persistAgentSetup([agent]);
     return { success: true, completedCount: 0, totalCount: 0 };
   }
 
@@ -124,18 +159,7 @@ export async function activateAgentSkills(
   );
   await Promise.all(workers);
 
-  try {
-    const res = await fetch('/api/agents/sync-skills', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agentId: agent.id, skillNames }),
-    });
-    if (!res.ok) {
-      console.error('[agent-activation] sync-skills failed:', res.status, 'for agent:', agent.id);
-    }
-  } catch (err) {
-    console.error('[agent-activation] sync-skills error for agent:', agent.id, err);
-  }
+  await persistAgentSetup([agent]);
 
   return { success: true, completedCount, totalCount };
 }
