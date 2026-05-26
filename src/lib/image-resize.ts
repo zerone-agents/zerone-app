@@ -77,6 +77,7 @@ export async function resizeImageBase64(
     }
 
     const outputBuffer = await pipeline.toBuffer();
+    console.info(`[image-resize] resized ${width}x${height} → output ${outputBuffer.length} bytes (${sharpFormat})`);
     return {
       data: outputBuffer.toString('base64'),
       type: sharpFormat === 'jpeg' ? 'image/jpeg' : sharpFormat === 'webp' ? 'image/webp' : 'image/png',
