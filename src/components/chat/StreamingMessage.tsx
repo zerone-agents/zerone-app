@@ -186,7 +186,7 @@ export function StreamingMessage({
       </MessageContent>
       {!isStreaming && (
         <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-          {timestamp && <span className="text-xs text-muted-foreground/50">{timestamp}</span>}
+          {timestamp && <span className="text-xs text-muted-foreground">{timestamp}</span>}
           {textForCopy && <CopyButton text={textForCopy} />}
         </div>
       )}
