@@ -507,8 +507,8 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
     });
 
     if (!response.ok) {
-      const err = await response.json();
-      throw new Error(err.error || 'Failed to send message');
+      const err = await response.json().catch(() => ({ error: response.statusText }));
+      throw new Error(err.error || `Failed to send message (${response.status})`);
     }
 
     const reader = response.body?.getReader();
