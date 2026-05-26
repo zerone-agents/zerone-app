@@ -3,19 +3,12 @@
 import type { RemoteAgent, AgentConfig, AgentManifestEntry, BackendSkillMeta } from '@/types';
 import { ipcFetch } from '@/lib/ipc-fetch';
 import { setAgentCache } from '@/lib/agent-config-cache';
+import { persistAgentSetup } from '@/lib/agent-activation';
 
 let agentsCache: RemoteAgent[] | null = null;
 let manifestHash = '';
 let lastFetchAt = 0;
 let updaterTimer: ReturnType<typeof setInterval> | null = null;
-
-function persistAgentConfigs(agents: RemoteAgent[]): void {
-  fetch('/api/agents/persist-configs', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ agents: agents.map(a => ({ id: a.id, config: a.config, subagents: a.subagents })) }),
-  }).catch(() => { });
-}
 
 async function loadActivationStates(): Promise<Set<string>> {
   try {
@@ -205,7 +198,7 @@ export async function refreshAgentsIfNeeded(): Promise<{
     const activatedIds = await loadActivationStates();
     const activatedAgents = agents.filter(a => activatedIds.has(a.id));
     setAgentCache(activatedAgents);
-    persistAgentConfigs(activatedAgents);
+    await persistAgentSetup(activatedAgents);
   }
   return { agents, updated: !!agents };
 }
@@ -218,7 +211,7 @@ async function updateActivatedAgents(): Promise<void> {
   const activatedAgents = agents.filter(a => activatedIds.has(a.id));
 
   setAgentCache(activatedAgents);
-  persistAgentConfigs(activatedAgents);
+  await persistAgentSetup(activatedAgents);
 
   if (activatedAgents.length > 0) {
     await checkSkillUpdates(activatedAgents);

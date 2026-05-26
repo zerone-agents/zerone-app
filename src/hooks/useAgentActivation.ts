@@ -11,6 +11,7 @@ import {
   fetchSkillMeta,
   installCloudSkill,
   persistActivation,
+  persistAgentSetup,
   loadActivationStates,
   CONCURRENCY,
 } from '@/lib/agent-activation';
@@ -116,15 +117,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
         );
         await Promise.all(workers);
 
-        try {
-          await fetch('/api/agents/sync-skills', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ agentId: agent.id, skillNames }),
-          });
-        } catch {
-          // Non-critical
-        }
+        await persistAgentSetup([agent]);
 
         setActivationMap((prev) => {
           const current = prev[agent.id];
@@ -140,6 +133,10 @@ export function useAgentActivation(agents: RemoteAgent[]) {
             },
           };
         });
+      }
+
+      if (skillNames.length === 0) {
+        await persistAgentSetup([agent]);
       }
 
       await persistActivation(agent.id, true);
@@ -181,16 +178,16 @@ export function useAgentActivation(agents: RemoteAgent[]) {
         const data = (await res.json()) as { skills: Record<string, string[]> };
         const skillsMap = data.skills ?? {};
 
+        const agentsToRepair: RemoteAgent[] = [];
         for (const agent of activatedAgents) {
           const existing = skillsMap[agent.id];
           if ((!existing || existing.length === 0) && (agent.config.defaultSkills?.length ?? 0) > 0) {
             console.warn(`[agent-activation] Agent "${agent.id}" activated but has no agent_skills — repairing`);
-            await fetch('/api/agents/sync-skills', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ agentId: agent.id, skillNames: agent.config.defaultSkills }),
-            });
+            agentsToRepair.push(agent);
           }
+        }
+        if (agentsToRepair.length > 0) {
+          await persistAgentSetup(agentsToRepair);
         }
       } catch (err) {
         console.error('[agent-activation] Failed to repair agent skills:', err);
