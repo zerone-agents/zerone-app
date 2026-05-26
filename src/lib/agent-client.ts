@@ -1,4 +1,4 @@
-import { createAgent, initCronTools, setQuestionHandler } from '@zerone-agent/open-agent-sdk';
+import { createAgent, initCronTools, initMemoryTools, setQuestionHandler } from '@zerone-agent/open-agent-sdk';
 import type {
   Agent,
   SDKAssistantMessage,
@@ -8,6 +8,7 @@ import type {
   AgentOptions,
   ContentBlockParam,
 } from '@zerone-agent/open-agent-sdk';
+import { FileMemoryProvider } from './memory/file-provider';
 import type { AgentStreamOptions, SSEEvent, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { SqliteCronStorage } from './cron/cron-storage';
@@ -29,7 +30,9 @@ import { resizeImageBase64 } from './image-resize';
 
 // Initialize SDK cron tools with SQLite storage backend.
 // Agent descriptions come from the cloud API cache; fall back to ID-only if not yet cached.
+const memoryProvider = new FileMemoryProvider();
 initCronTools(new SqliteCronStorage(), {});
+initMemoryTools(memoryProvider);
 
 /**
  * No-op: open-agent-sdk is in-process and does not use a CLI binary.
@@ -324,7 +327,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         });
 
         const mcpPromptBlock = buildMcpSystemPromptBlock(loadedMcp);
-        agentOptions.appendSystemPrompt = [appendSystemPrompt, mcpPromptBlock]
+        const memorySnapshot = await memoryProvider.renderSnapshot(agent || 'main');
+        agentOptions.appendSystemPrompt = [appendSystemPrompt, memorySnapshot, mcpPromptBlock]
           .filter((part): part is string => !!part)
           .join('\n\n') || undefined;
         console.log('[mcp-load] system prompt injection', {
@@ -770,6 +774,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
             case 'system': {
               console.log('[agent-client] system message:', message);
+              const msgAny = message as unknown as Record<string, unknown>;
+              if (typeof msgAny.system_prompt === 'string') {
+                console.log('[agent-client] system_prompt (' + msgAny.system_prompt.length + ' chars):\n' + msgAny.system_prompt);
+              }
               const sysMsg = message as {
                 type: 'system';
                 subtype?: string;
