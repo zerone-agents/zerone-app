@@ -1,10 +1,27 @@
-import sharp from 'sharp';
-
 export type ImageMediaType = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp';
 
 const DEFAULT_MAX_LONG_EDGE = 1568;
 
-const MIME_TO_SHARP_FORMAT: Record<string, keyof sharp.FormatEnum> = {
+type SharpFactory = (input?: Buffer | string) => import('sharp').Sharp;
+
+let _sharp: SharpFactory | null | undefined;
+
+async function loadSharp(): Promise<SharpFactory | null> {
+  if (_sharp !== undefined) return _sharp;
+  try {
+    const loaded = await import('sharp');
+    const fn: unknown = typeof loaded === 'function' ? loaded : loaded.default ?? loaded;
+    _sharp = fn as SharpFactory;
+  } catch {
+    console.warn('[image-resize] sharp not available, image resizing disabled');
+    _sharp = null;
+  }
+  return _sharp;
+}
+
+type SharpFormat = 'jpeg' | 'png' | 'webp';
+
+const MIME_TO_SHARP_FORMAT: Record<string, SharpFormat> = {
   'image/jpeg': 'jpeg',
   'image/png': 'png',
   'image/webp': 'webp',
@@ -24,6 +41,8 @@ export async function resizeImageBase64(
   maxLongEdge: number = DEFAULT_MAX_LONG_EDGE,
 ): Promise<{ data: string; type: ImageMediaType }> {
   const originalType = normalizeType(mimeType);
+  const sharp = await loadSharp();
+  if (!sharp) return { data: base64, type: originalType };
 
   try {
     const buffer = Buffer.from(base64, 'base64');
