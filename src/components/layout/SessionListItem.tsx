@@ -54,14 +54,24 @@ export function SessionListItem({
   const isPinned = !!session.pinned;
   const rootRef = useRef<HTMLDivElement>(null);
   const [canConfirm, setCanConfirm] = useState(false);
+  const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    if (!showDeleteConfirm) {
-      setCanConfirm(false);
-      return;
+    if (confirmTimerRef.current) {
+      clearTimeout(confirmTimerRef.current);
+      confirmTimerRef.current = null;
     }
-    const timer = setTimeout(() => setCanConfirm(true), 100);
-    return () => clearTimeout(timer);
+    if (showDeleteConfirm) {
+      confirmTimerRef.current = setTimeout(() => setCanConfirm(true), 100);
+    } else {
+      confirmTimerRef.current = setTimeout(() => setCanConfirm(false), 0);
+    }
+    return () => {
+      if (confirmTimerRef.current) {
+        clearTimeout(confirmTimerRef.current);
+        confirmTimerRef.current = null;
+      }
+    };
   }, [showDeleteConfirm]);
 
   useEffect(() => {
