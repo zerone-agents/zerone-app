@@ -140,7 +140,7 @@ export function ChatToolbar() {
         )}
 
         {projectName && sessionTitle && (
-          <span className="text-xs text-muted-foreground/60 shrink-0">/</span>
+          <span className="text-xs text-muted-foreground shrink-0">/</span>
         )}
 
         {projectName && (
@@ -149,7 +149,7 @@ export function ChatToolbar() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-xs text-muted-foreground/60 shrink-0 hover:text-foreground transition-colors h-auto p-0"
+                className="text-xs text-muted-foreground shrink-0 hover:text-foreground transition-colors h-auto p-0"
                 onClick={() => {
                   if (workingDirectory) {
                     if (window.electronAPI?.shell?.openPath) {

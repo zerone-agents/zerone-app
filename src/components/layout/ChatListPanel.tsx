@@ -37,7 +37,6 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
   const { streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = usePanel();
   const { t } = useTranslation();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
-  const [hoveredSession, setHoveredSession] = useState<string | null>(null);
   const [deletingSession, setDeletingSession] = useState<string | null>(null);
   const [deleteConfirmSessionId, setDeleteConfirmSessionId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -242,9 +241,21 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
         method: "DELETE",
       });
       if (res.ok) {
-        setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+        const deletedSession = sessions.find(s => s.id === sessionId);
+        const wd = deletedSession?.working_directory || "__no_project";
+        const agentId = deletedSession?.agent_id;
+        const remaining = sessions.filter(s => s.id !== sessionId);
+        const siblings = remaining.filter(
+          s => (s.working_directory || "__no_project") === wd
+            && (!agentId || s.agent_id === agentId)
+        ).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+        setSessions(remaining);
         if (pathname === `/chat/${sessionId}`) {
-          router.push("/chat");
+          if (siblings[0]) {
+            router.push(`/chat/${siblings[0].id}`);
+          } else {
+            router.push("/chat");
+          }
         }
         window.dispatchEvent(new CustomEvent('session-deleted', { detail: { sessionId } }));
       }
@@ -361,7 +372,6 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
         key={session.id}
         session={session}
         isActive={isActive}
-        isHovered={hoveredSession === session.id}
         isDeleting={deletingSession === session.id}
         isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
         needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
@@ -369,8 +379,6 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
         showDeleteConfirm={deleteConfirmSessionId === session.id}
         formatRelativeTime={formatRelativeTime}
         t={t}
-        onMouseEnter={() => setHoveredSession(session.id)}
-        onMouseLeave={() => setHoveredSession(null)}
         onDelete={handleDeleteSession}
         onConfirmDelete={confirmDeleteSession}
         onCancelDelete={cancelDeleteSession}
@@ -414,9 +422,9 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
 
             {/* Pinned section */}
             {pinnedSessions.length > 0 && (
-              <div className="mb-4">
-                <div className="flex items-center pl-2 pt-1 pb-0.5">
-                  <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground/60">
+              <div className="mb-3">
+                <div className="flex items-center px-2 py-1">
+                  <span className="text-sm font-medium text-muted-foreground">
                     {t('sessions.pinned')}
                   </span>
                 </div>
@@ -429,21 +437,23 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
             {/* Regular sessions section */}
             {(unpinnedSessions.length > 0 || filteredSessions.length === 0) && (
               <>
-                <div className="group flex items-center pl-2 pt-1 pb-1.5">
-                  <span className="text-[13px] text-muted-foreground">
+                <div className="group flex items-center px-2 py-1">
+                  <span className="text-sm font-medium text-muted-foreground">
                     {t('chatList.projects')}
                   </span>
-                  <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                  <div className="ml-auto flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
                     <Button
                       variant="ghost"
-                      className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
+                      size="icon-xs" 
+                      className="h-5 w-5 shrink-0 rounded-sm text-muted-foreground hover:text-foreground"
                       onClick={collapseAllProjects}
                     >
                       <ArrowsInSimple size={13} className="size-[13px]" />
                     </Button>
                     <Button
                       variant="ghost"
-                      className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
+                      size="icon-xs" 
+                      className="h-5 w-5 shrink-0 rounded-sm text-muted-foreground hover:text-foreground"
                       onClick={handleNewSession}
                     >
                       <Plus size={13} className="size-[13px]" />
@@ -452,7 +462,7 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
                 </div>
 
                 {filteredSessions.length === 0 ? (
-                  <p className="px-2.5 py-3 text-[11px] text-muted-foreground/60">
+                  <p className="px-2.5 py-3 text-[11px] text-muted-foreground">
                     {searchQuery ? "No matching threads" : t('chatList.noSessions')}
                   </p>
                 ) : !groupByProject ? (

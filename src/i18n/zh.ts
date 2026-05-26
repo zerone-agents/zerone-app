@@ -60,7 +60,6 @@ const zh: Record<TranslationKey, string> = {
   'agents.init.toolReady': '内置工具已就绪',
 
   // ── Chat list panel ─────────────────────────────────────────
-  'chatList.justNow': '刚刚',
   'chatList.minutesAgo': '{n}分钟',
   'chatList.hoursAgo': '{n}小时',
   'chatList.daysAgo': '{n}天',

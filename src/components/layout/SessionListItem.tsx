@@ -2,11 +2,16 @@
 
 import Link from "next/link";
 import {
+  useRef,
+  useEffect,
+  useState,
+} from "react";
+import {
   Trash,
   Bell,
   PushPin,
+  PushPinSlash,
   Check,
-  X,
 } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -16,7 +21,6 @@ import type { TranslationKey } from "@/i18n";
 interface SessionListItemProps {
   session: ChatSession;
   isActive: boolean;
-  isHovered: boolean;
   isDeleting: boolean;
   isSessionStreaming: boolean;
   needsApproval: boolean;
@@ -24,8 +28,6 @@ interface SessionListItemProps {
   showDeleteConfirm: boolean;
   formatRelativeTime: (dateStr: string, t: (key: TranslationKey, params?: Record<string, string | number>) => string) => string;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
-  onMouseEnter: () => void;
-  onMouseLeave: () => void;
   onDelete: (e: React.MouseEvent, sessionId: string) => void;
   onConfirmDelete: (sessionId: string) => void;
   onCancelDelete: () => void;
@@ -36,7 +38,6 @@ interface SessionListItemProps {
 export function SessionListItem({
   session,
   isActive,
-  isHovered,
   isDeleting,
   isSessionStreaming,
   needsApproval,
@@ -44,8 +45,6 @@ export function SessionListItem({
   showDeleteConfirm,
   formatRelativeTime,
   t,
-  onMouseEnter,
-  onMouseLeave,
   onDelete,
   onConfirmDelete,
   onCancelDelete,
@@ -53,18 +52,38 @@ export function SessionListItem({
   onNavigate,
 }: SessionListItemProps) {
   const isPinned = !!session.pinned;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [canConfirm, setCanConfirm] = useState(false);
+
+  useEffect(() => {
+    if (!showDeleteConfirm) {
+      setCanConfirm(false);
+      return;
+    }
+    const timer = setTimeout(() => setCanConfirm(true), 100);
+    return () => clearTimeout(timer);
+  }, [showDeleteConfirm]);
+
+  useEffect(() => {
+    if (!showDeleteConfirm) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        onCancelDelete();
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [showDeleteConfirm, onCancelDelete]);
 
   return (
-    <div className="group relative">
+    <div className="group relative" ref={rootRef}>
       <Link
         href={`/chat/${session.id}`}
         onClick={() => {
           onNavigate?.(session.id);
         }}
-        onMouseEnter={onMouseEnter}
-        onMouseLeave={onMouseLeave}
         className={cn(
-          "flex items-center gap-1 rounded-md pl-2 pr-2 py-1.5 transition-all duration-150 min-w-0",
+          "flex items-center gap-1 rounded-md px-2 py-1.5 transition-all duration-150 min-w-0",
           isActive
             ? "bg-sidebar-accent text-sidebar-accent-foreground"
             : "text-sidebar-foreground hover:bg-accent/50"
@@ -75,44 +94,28 @@ export function SessionListItem({
           variant="ghost"
           size="icon"
           className={cn(
-            "relative shrink-0 h-3.5 w-3.5 p-0 hover:bg-accent/50",
-            isPinned ? "text-muted-foreground/70" : "text-muted-foreground/60"
+            "relative shrink-0 h-3.5 w-3.5 p-0 hover:text-foreground text-muted-foreground",
           )}
           onClick={(e) => { e.preventDefault(); e.stopPropagation(); onTogglePin(session.id, isPinned); }}
           title={isPinned ? t('sessions.unpin') : t('sessions.pin')}
         >
           {isSessionStreaming && (
-            <span className={cn(
-              "relative flex h-2 w-2",
-              isPinned && "group-hover:opacity-0 transition-opacity"
-            )}>
+            <span className="relative flex h-2 w-2 group-hover:opacity-0 transition-opacity">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-status-warning opacity-75" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-status-warning" />
             </span>
           )}
-          {isPinned && (
-            <PushPin
-              size={12}
-              weight="fill"
-              className={cn(
-                isSessionStreaming && "absolute opacity-0 group-hover:opacity-100 transition-opacity"
-              )}
-            />
-          )}
-          {!isSessionStreaming && !isPinned && needsApproval && (
-            <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-warning-muted">
+          {!isSessionStreaming && needsApproval && (
+            <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-warning-muted group-hover:opacity-0 transition-opacity">
               <Bell size={10} className="text-status-warning-foreground" />
             </span>
           )}
-          {!isSessionStreaming && !isPinned && !needsApproval && hasCompletedResponse && !isActive && (
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-status-success" />
+          {!isSessionStreaming && !needsApproval && hasCompletedResponse && !isActive && (
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-status-success group-hover:opacity-0 transition-opacity" />
           )}
-          {/* Hover pin overlay for unpinned */}
-          {!isPinned && (
-            <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-              <PushPin size={12} />
-            </span>
-          )}
+          <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+            {isPinned ? <PushPinSlash size={12} /> : <PushPin size={12} />}
+          </span>
         </Button>
 
         {/* Title */}
@@ -123,22 +126,16 @@ export function SessionListItem({
         </div>
 
         {/* Right: timestamp + delete */}
-        <div className="relative h-4 shrink-0 flex items-center justify-end">
+        <div className="relative w-[38px] h-4 shrink-0">
           {!showDeleteConfirm && (
             <>
-              <span className={cn(
-                "text-[11px] text-muted-foreground truncate transition-opacity",
-                (isHovered || isDeleting) ? "opacity-0" : "opacity-100"
-              )}>
+              <span className="absolute inset-0 flex items-center justify-end text-[11px] text-muted-foreground truncate opacity-100 group-hover:opacity-0 transition-opacity">
                 {formatRelativeTime(session.updated_at, t)}
               </span>
               <Button
                 variant="ghost"
                 size="icon"
-                className={cn(
-                  "shrink-0 text-muted-foreground/60 hover:text-destructive hover:bg-transparent h-4 w-4 p-0",
-                  (isHovered || isDeleting) ? "opacity-100" : "opacity-0 pointer-events-none"
-                )}
+                className="absolute right-0 top-0 flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-transparent opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity h-4 w-4 p-0"
                 onClick={(e) => onDelete(e, session.id)}
                 disabled={isDeleting}
               >
@@ -147,23 +144,20 @@ export function SessionListItem({
             </>
           )}
           {showDeleteConfirm && (
-            <div className="flex items-center gap-0.5">
+            <div className="absolute inset-0 flex items-center justify-end">
               <Button
                 variant="ghost"
                 size="icon"
-                className="text-destructive hover:bg-destructive/10 h-4 w-4 p-0"
+                className={cn(
+                  "h-4 w-4 p-0",
+                  canConfirm
+                    ? "text-muted-foreground hover:text-destructive hover:bg-transparent"
+                    : "text-muted-foreground/40 pointer-events-none"
+                )}
                 onClick={(e) => { e.preventDefault(); e.stopPropagation(); onConfirmDelete(session.id); }}
-                disabled={isDeleting}
+                disabled={!canConfirm || isDeleting}
               >
                 <Check size={12} />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="text-muted-foreground hover:bg-accent/50 h-4 w-4 p-0"
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onCancelDelete(); }}
-              >
-                <X size={12} />
               </Button>
             </div>
           )}

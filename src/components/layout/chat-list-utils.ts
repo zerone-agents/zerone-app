@@ -78,7 +78,6 @@ export function formatRelativeTime(dateStr: string, t: (key: TranslationKey, par
   const diffHr = Math.floor(diffMin / 60);
   const diffDay = Math.floor(diffHr / 24);
 
-  if (diffMin < 1) return t('chatList.justNow');
   if (diffMin < 60) return t('chatList.minutesAgo', { n: diffMin });
   if (diffHr < 24) return t('chatList.hoursAgo', { n: diffHr });
   if (diffDay < 7) return t('chatList.daysAgo', { n: diffDay });

@@ -63,7 +63,6 @@ const en = {
   'agents.init.toolReady': 'Built-in tools ready',
 
   // ── Chat list panel ─────────────────────────────────────────
-  'chatList.justNow': 'just now',
   'chatList.minutesAgo': '{n}m',
   'chatList.hoursAgo': '{n}h',
   'chatList.daysAgo': '{n}d',
