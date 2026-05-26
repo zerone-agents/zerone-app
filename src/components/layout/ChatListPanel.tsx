@@ -114,6 +114,23 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
     }
   }, [router, agentFilter]);
 
+  const handleNewSession = useCallback(async () => {
+    try {
+      const { model, provider_id } = await resolveDefaultModel();
+      const res = await fetch("/api/chat/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model, provider_id, agent_id: agentFilter || 'general' }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        router.push(`/chat/${data.session.id}`);
+      }
+    } catch {
+      // Silently fail
+    }
+  }, [router, agentFilter]);
+
   const toggleProject = useCallback((wd: string) => {
     setCollapsedProjects((prev) => {
       const next = new Set(prev);
@@ -337,10 +354,10 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
         />
 
         {/* Session list grouped by project */}
-        <ScrollArea className="flex-1 min-h-0 px-3">
+        <ScrollArea className="flex-1 min-h-0 pl-2 pr-3">
           <div className="flex flex-col pb-3">
             {/* Section title */}
-            <div className="group flex items-center px-2 pt-1 pb-1.5">
+            <div className="group flex items-center pl-2 pt-1 pb-1.5">
               <span className="text-[13px] text-muted-foreground">
                 {t('chatList.projects')}
               </span>
@@ -355,7 +372,7 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
                 <Button
                   variant="ghost"
                   className="h-6 w-6 shrink-0 text-muted-foreground hover:text-foreground"
-                  onClick={() => router.push('/chat')}
+                  onClick={handleNewSession}
                 >
                   <Plus size={13} className="size-[13px]" />
                 </Button>
