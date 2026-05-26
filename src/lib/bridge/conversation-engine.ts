@@ -239,6 +239,8 @@ export async function processMessage(
       files,
       bypassPermissions,
       getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
+      agent: session?.agent_id || undefined,
+      agentId: session?.agent_id || undefined,
       onRuntimeStatusChange: (status: string) => {
         try { setSessionRuntimeStatus(sessionId, status); } catch { /* best effort */ }
       },

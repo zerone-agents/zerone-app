@@ -1,7 +1,7 @@
 # Yi-One 记忆系统：调研与实现计划
 
-> 基于 Hermes Agent 原生记忆系统设计。SDK 提供 MemoryProvider 接口 + 内置工具，Client 通过全局副作用注入 SQLite 实现。
-> 创建日期：2026-05-25 | 修订：2026-05-25（代码忠实度验证 + 最终方案确认）
+> 基于 Hermes Agent 原生记忆系统设计。SDK 提供 MemoryProvider 接口 + 内置工具，Client 通过文件存储 + FTS5 实现。
+> 创建日期：2026-05-25 | 修订：2026-05-25（Agent 隔离 + 文件存储 + 自动更新 设计确认）
 
 ---
 
@@ -91,9 +91,10 @@ Yi-One 在 `route.ts:514-528` 中根据消息是否包含工具调用块来判�
 
 | Hermes | Yi-One |
 |--------|--------|
-| MEMORY.md / USER.md | `agent_memory` 表，`§` 分隔格式兼容 |
+| `~/.hermes/memories/MEMORY.md` | `~/.yione/memories/{agentName}/MEMORY.md` |
+| `~/.hermes/memories/USER.md` | `~/.yione/memories/{agentName}/USER.md` |
 | session_search (FTS5 on JSONL) | `message_texts` FTS5 表（应用层清洗文本） |
-| 冻结快照注入 | `appendSystemPrompt` 数组拼接 |
+| 冻结快照注入 | `appendSystemPrompt` 数组拼接 + `renderSnapshot(agentName)` |
 | memory / session_search 工具 | SDK 内置，`defineTool()` + 模块级闭包变量 |
 | 注入模式 | `initMemoryTools(provider)`（同 `initCronTools`） |
 
@@ -124,14 +125,15 @@ Yi-One 在 `route.ts:514-528` 中根据消息是否包含工具调用块来判�
 ┌───────────────────▼──────────────────────────────┐
 │  Client (Yi-One)                                 │
 │                                                  │
-│  SqliteMemoryProvider implements MemoryProvider   │
-│    ├─ agent_memory 表（工作记忆）                 │
+│  FileMemoryProvider implements MemoryProvider     │
+│    ├─ ~/.yione/memories/{agent}/MEMORY.md        │
+│    ├─ ~/.yione/memories/{agent}/USER.md          │
 │    ├─ message_texts FTS5 表（搜索，清洗后纯文本） │
 │    ├─ 安全扫描                                    │
 │    └─ 容量管理                                    │
 │                                                  │
 │  agent-client.ts  initMemoryTools(provider)       │
-│                   memorySnapshot → appendPrompt   │
+│                   memorySnapshot(agent) → append  │
 │  db.ts::addMessage() → 同步写 message_texts       │
 └──────────────────────────────────────────────────┘
 ```
@@ -148,6 +150,7 @@ Yi-One 在 `route.ts:514-528` 中根据消息是否包含工具调用块来判�
 export interface MemoryEntry {
   id: string;
   target: 'memory' | 'user';
+  agentName: string;
   content: string;
   createdAt: string;
   updatedAt: string;
@@ -168,12 +171,12 @@ export interface MemorySearchResult {
 }
 
 export interface MemoryProvider {
-  add(target: 'memory' | 'user', content: string): Promise<{ ok: boolean; message: string }>;
-  replace(target: 'memory' | 'user', oldText: string, newText: string): Promise<{ ok: boolean; message: string }>;
-  remove(target: 'memory' | 'user', text: string): Promise<{ ok: boolean; message: string }>;
-  getAll(target: 'memory' | 'user'): Promise<MemoryEntry[]>;
-  getStats(target: 'memory' | 'user'): Promise<MemoryStats>;
-  renderSnapshot(): Promise<string>;
+  add(agentName: string, target: 'memory' | 'user', content: string): Promise<{ ok: boolean; message: string }>;
+  replace(agentName: string, target: 'memory' | 'user', oldText: string, newText: string): Promise<{ ok: boolean; message: string }>;
+  remove(agentName: string, target: 'memory' | 'user', text: string): Promise<{ ok: boolean; message: string }>;
+  getAll(agentName: string, target: 'memory' | 'user'): Promise<MemoryEntry[]>;
+  getStats(agentName: string, target: 'memory' | 'user'): Promise<MemoryStats>;
+  renderSnapshot(agentName: string): Promise<string>;
   search(query: string, opts?: { limit?: number; offset?: number }): Promise<MemorySearchResult[]>;
 }
 ```
@@ -194,19 +197,22 @@ export function initMemoryTools(p: MemoryProvider): void {
   provider = p;
 }
 
+const MEMORY_LIMIT = 2200;
+const USER_LIMIT = 1375;
+
 export const MemoryTool = defineTool({
   name: 'Memory',
-  description: `Manage persistent memory across sessions.
+  description: `管理跨会话的持久记忆。
 
-This agent has two memory targets:
+该 Agent 有两个记忆目标：
 
-  memory — Agent's own notes: project conventions, environment facts, lessons learned
-           Limit: ${MEMORY_LIMIT} chars. When >80% full, consolidate entries.
+  memory — Agent 自身笔记：项目约定、环境事实、学到的经验教训
+           上限：${MEMORY_LIMIT} 字符。超过 80% 时请合并条目。
 
-  user   — User profile: preferences, communication style, expectations
-           Limit: ${USER_LIMIT} chars.
+  user   — 用户画像：偏好、沟通风格、期望
+           上限：${USER_LIMIT} 字符。
 
-Changes are persisted immediately and will appear in the next session's system prompt.`,
+变更立即持久化，将在下一次会话的 system prompt 中生效。`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -220,26 +226,27 @@ Changes are persisted immediately and will appear in the next session's system p
   },
   isReadOnly: false,
   isConcurrencySafe: false,
-  async call(input, _context) {
-    if (!provider) return 'Memory system not initialized.';
+  async call(input, context) {
+    if (!provider) return '记忆系统尚未初始化。';
+    const agentName = context.agentName || 'default';
     switch (input.action) {
-      case 'add':         return (await provider.add(input.target, input.content)).message;
-      case 'replace':     return (await provider.replace(input.target, input.old_text, input.new_text)).message;
-      case 'remove':      return (await provider.remove(input.target, input.old_text)).message;
-      case 'consolidate': return 'Consolidate by combining related entries. Use remove + add.';
-      default:            return `Unknown action: ${input.action}`;
+      case 'add':         return (await provider.add(agentName, input.target, input.content)).message;
+      case 'replace':     return (await provider.replace(agentName, input.target, input.old_text, input.new_text)).message;
+      case 'remove':      return (await provider.remove(agentName, input.target, input.old_text)).message;
+      case 'consolidate': return '请通过 remove + add 的方式合并相关条目。';
+      default:            return `未知操作：${input.action}`;
     }
   },
 });
 
 export const SessionSearchTool = defineTool({
   name: 'SessionSearch',
-  description: `Search through past conversation sessions.
+  description: `搜索历史会话记录。
 
-Actions:
-  query  — Full-text search with BM25 relevance ranking. Returns matching messages.
-  scroll — Paginate through previous search results.
-  browse — View all messages in a specific session.`,
+操作类型：
+  query  — 全文搜索，基于 BM25 相关性排序。返回匹配的消息。
+  scroll — 分页浏览之前的搜索结果。
+  browse — 查看指定会话的全部消息。`,
   inputSchema: {
     type: 'object',
     properties: {
@@ -253,9 +260,9 @@ Actions:
   isReadOnly: true,
   isConcurrencySafe: true,
   async call(input, _context) {
-    if (!provider) return 'Session search not available.';
+    if (!provider) return '会话搜索不可用。';
     const results = await provider.search(input.query, { limit: input.limit, offset: input.offset });
-    if (results.length === 0) return 'No matching messages found.';
+    if (results.length === 0) return '未找到匹配的消息。';
     return results
       .map(r => `[${r.createdAt}] ${r.role}: ${r.content}`)
       .join('\n---\n');
@@ -281,30 +288,75 @@ export { MemoryTool, SessionSearchTool, initMemoryTools } from './memory/memory-
 export type { MemoryProvider, MemoryEntry, MemoryStats, MemorySearchResult } from './memory/provider.js';
 ```
 
-##### 3.2.5 不修改的文件
+##### 3.2.5 需额外修改的 SDK 文件
 
-- `types.ts` — 不需要扩展 AgentOptions 或 ToolContext
-- `engine.ts` — 不需要扩展 makeContext()
-- `agent.ts` — 工具通过模块级闭包访问 provider，不走工具箱注入
+**文件**：`src/types.ts`（修改）
+
+`ToolContext` 加 `agentName` 字段，MemoryProvider 接口加 `agentName` 参数（见 3.2.1）：
+
+```typescript
+export interface ToolContext {
+  cwd: string;
+  abortSignal?: AbortSignal;
+  provider?: LLMProvider;
+  model?: string;
+  apiType?: ApiType;
+  maxTokens?: number;
+  agentName?: string;               // ← 新增
+  emitEvent?: (event: SDKMessage) => void;
+  allowedSkills?: string[];
+  settingSources?: SettingSource[];
+}
+```
+
+**文件**：`src/engine.ts`（修改）
+
+`makeContext()` 中将 `this.config.agentName` 传入 `ToolContext`。
+
+**文件**：`src/agent.ts`（修改）
+
+`Agent.query()` 中创建 `QueryEngine` 时传入 `agentName: opts.agent`。
+
+**文件**：`src/tools/agent-tool.ts`（修改）
+
+子 Agent 创建 `QueryEngine` 时传入 `agentName: agentType`。详见 §六。
 
 #### Client 层（8 处：5 新建 + 3 修改）
 
-##### 3.3.1 DB Schema
+##### 3.3.1 文件存储路径
 
-**文件**：`src/lib/db.ts`（修改）
+工作记忆不存入 SQLite，而是以文件形式存储：
 
-在 `runMigrations()` 的 `CREATE TABLE IF NOT EXISTS` 块末尾新增：
+```
+~/.yione/memories/
+├── {agentName}/                # 主 Agent 及有记忆需求的子 Agent
+│   ├── MEMORY.md               # 项目环境事实、约定（上限 2,200 字符）
+│   └── USER.md                 # 用户偏好、沟通风格（上限 1,375 字符）
+```
+
+文件格式（只存 `§` 分隔的条目内容，表头由 `renderSnapshot()` 动态生成）：
+
+```
+项目使用 Next.js 14§本机运行 Ubuntu 22.04§用户偏好简洁回答
+```
+
+**`renderSnapshot(agentName)` 输出**（注入 system prompt 时的样子）：
+
+```
+══════════════════════════════════════════════
+MEMORY (your personal notes) [67% — 1,474/2,200 chars]
+══════════════════════════════════════════════
+项目使用 Next.js 14§本机运行 Ubuntu 22.04§用户偏好简洁回答
+
+══════════════════════════════════════════════
+USER PROFILE (notes about the user) [45% — 620/1,375 chars]
+══════════════════════════════════════════════
+喜欢短回应
+```
+
+同时保留 `message_texts` FTS5 表用于会话搜索（在 `runMigrations()` 末尾新增）：
 
 ```sql
-CREATE TABLE IF NOT EXISTS agent_memory (
-  id TEXT PRIMARY KEY,
-  target TEXT NOT NULL CHECK(target IN ('memory', 'user')),
-  content TEXT NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS idx_agent_memory_target ON agent_memory(target);
-
 CREATE VIRTUAL TABLE IF NOT EXISTS message_texts USING fts5(
   message_id UNINDEXED,
   clean_text,
@@ -335,7 +387,7 @@ if (cleanText) {
 }
 ```
 
-`extractCleanText()`（新增内部函数）：
+`extractCleanText()`（`db.ts` 内部函数）：
 
 ```typescript
 function extractCleanText(content: string): string {
@@ -389,48 +441,128 @@ export function scanMemoryContent(content: string, existingEntries: string[]): S
 export const MEMORY_LIMIT = 2200;
 export const USER_LIMIT = 1375;
 
-export function renderSnapshot(memoryEntries: string[], userEntries: string[]): string;
+export function renderSnapshot(
+  agentName: string,
+  memoryContent: string,
+  userContent: string,
+): string;
 ```
 
-Hermes 兼容格式：
+`renderSnapshot` 按 Hermes 兼容格式渲染冻结快照（`§` 分隔条目 + 容量进度条），并注入 Agent 名称：
+
 ```
 ══════════════════════════════════════════════
-MEMORY (your personal notes) [67% — 1,474/2,200 chars]
+MEMORY (agent: main) [67% — 1,474/2,200 chars]
 ══════════════════════════════════════════════
 条目1§条目2§条目3
 
 ══════════════════════════════════════════════
-USER PROFILE (notes about the user) [45% — 620/1,375 chars]
+USER PROFILE (agent: main) [45% — 620/1,375 chars]
 ══════════════════════════════════════════════
 偏好1§偏好2
 ```
 
-##### 3.3.6 SqliteMemoryProvider
+##### 3.3.6 FileMemoryProvider
 
-**文件**：`src/lib/memory/sqlite-provider.ts`（新建）
+**文件**：`src/lib/memory/file-provider.ts`（新建）
 
 ```typescript
-export class SqliteMemoryProvider implements MemoryProvider {
+export class FileMemoryProvider implements MemoryProvider {
+  private baseDir: string;
+
+  constructor(baseDir?: string) {
+    this.baseDir = baseDir || path.join(os.homedir(), '.yione', 'memories');
+  }
+
+  private getFilePath(agentName: string, target: 'memory' | 'user'): string {
+    return path.join(this.baseDir, agentName, target === 'memory' ? 'MEMORY.md' : 'USER.md');
+  }
+
+  private readFile(agentName: string, target: 'memory' | 'user'): string {
+    const fp = this.getFilePath(agentName, target);
+    if (!fs.existsSync(fp)) return '';
+    return fs.readFileSync(fp, 'utf-8').trim();
+  }
+
+  private writeFile(agentName: string, target: 'memory' | 'user', content: string): void {
+    const fp = this.getFilePath(agentName, target);
+    const dir = path.dirname(fp);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(fp, content, 'utf-8');
+  }
 
   // ── 工作记忆 ──
 
-  async add(target, content)   // 重复检查 → 安全扫描 → 容量检查 → INSERT
-  async replace(target, o, n)  // LIKE 匹配 → 安全扫描 → UPDATE
-  async remove(target, text)   // LIKE 匹配 → DELETE
-  async getAll(target)         // SELECT FROM agent_memory WHERE target = ?
-  async getStats(target)       // SUM(LENGTH(content)) vs limit
-  async renderSnapshot()       // getAll → format.ts::renderSnapshot
+  async add(agentName: string, target: 'memory' | 'user', content: string) {
+    // 安全扫描 → 重复检查 → 容量检查 → 追加到文件末尾（用 § 分隔）
+    const current = this.readFile(agentName, target);
+    const entries = current ? current.split('§').map(s => s.trim()).filter(Boolean) : [];
+    if (entries.includes(content)) return { ok: false, message: '条目已存在。' };
 
-  // ── 会话搜索 ──
+    // 容量检查
+    const totalChars = [...entries, content].join('§').length;
+    const limit = target === 'memory' ? MEMORY_LIMIT : USER_LIMIT;
+    if (totalChars > limit) return { ok: false, message: `已达容量上限 (${limit} 字符)。请先合并或删除条目。` };
 
-  async search(query, opts) {
+    const next = entries.length === 0 ? content : current + '§' + content;
+    this.writeFile(agentName, target, next);
+    return { ok: true, message: `已添加到 ${target}。` };
+  }
+
+  async replace(agentName: string, target: 'memory' | 'user', oldText: string, newText: string) {
+    const current = this.readFile(agentName, target);
+    if (!current.includes(oldText)) return { ok: false, message: '未找到匹配的条目。' };
+    const next = current.replace(oldText, newText);
+    this.writeFile(agentName, target, next);
+    return { ok: true, message: '已替换。' };
+  }
+
+  async remove(agentName: string, target: 'memory' | 'user', text: string) {
+    const current = this.readFile(agentName, target);
+    const entries = current.split('§').map(s => s.trim());
+    const filtered = entries.filter(e => e && e !== text);
+    if (filtered.length === entries.length) return { ok: false, message: '未找到匹配的条目。' };
+    this.writeFile(agentName, target, filtered.join('§'));
+    return { ok: true, message: '已删除。' };
+  }
+
+  async getAll(agentName: string, target: 'memory' | 'user') {
+    const content = this.readFile(agentName, target);
+    const entries = content ? content.split('§').map(s => s.trim()).filter(Boolean) : [];
+    return entries.map((text, i) => ({
+      id: `${agentName}-${target}-${i}`,
+      target,
+      agentName,
+      content: text,
+      createdAt: '',
+      updatedAt: '',
+    }));
+  }
+
+  async getStats(agentName: string, target: 'memory' | 'user') {
+    const content = this.readFile(agentName, target);
+    const used = content.length;
+    const limit = target === 'memory' ? MEMORY_LIMIT : USER_LIMIT;
+    return { used, limit, percentage: Math.round((used / limit) * 100) };
+  }
+
+  async renderSnapshot(agentName: string) {
+    const memoryContent = this.readFile(agentName, 'memory');
+    const userContent = this.readFile(agentName, 'user');
+    return renderFormattedSnapshot(agentName, memoryContent, userContent);
+  }
+
+  // ── 会话搜索（不变） ──
+
+  async search(query: string, opts?: { limit?: number; offset?: number }) {
+    const db = getDb();
     return db.prepare(`
       SELECT message_id, clean_text AS content, session_id, role, created_at
       FROM message_texts
       WHERE message_texts MATCH ?
       ORDER BY rank
       LIMIT ? OFFSET ?
-    `).all(query, opts.limit, opts.offset) as MemorySearchResult[];
+    `).all(query, opts?.limit ?? 10, opts?.offset ?? 0) as MemorySearchResult[];
   }
 }
 ```
@@ -443,20 +575,29 @@ export class SqliteMemoryProvider implements MemoryProvider {
 
 ```typescript
 import { initMemoryTools } from '@zerone-agent/open-agent-sdk';
-import { SqliteMemoryProvider } from './memory/sqlite-provider';
+import { FileMemoryProvider } from './memory/file-provider';
 
 initCronTools(new SqliteCronStorage(), {});
-const memoryProvider = new SqliteMemoryProvider();
+const memoryProvider = new FileMemoryProvider();
 initMemoryTools(memoryProvider);
 ```
 
 **B. System Prompt 注入**（行 316 附近）：
 
 ```typescript
-const memorySnapshot = await memoryProvider.renderSnapshot();
+const agentName = options.agent || 'main';
+const memorySnapshot = await memoryProvider.renderSnapshot(agentName);
 agentOptions.appendSystemPrompt = [memorySnapshot, appendSystemPrompt, mcpPromptBlock]
   .filter((part): part is string => !!part)
   .join('\n\n') || undefined;
+```
+
+**C. AgentOptions 传入 agentName**（行 348 附近）：
+
+```typescript
+if (agent) {
+  agentOptions.agent = agent;  // 已有，SDK 会传递到 ToolContext
+}
 ```
 
 ##### 3.3.8 数据完整性保障
@@ -506,43 +647,11 @@ const syncFts = db.transaction((messageId: string, content: string, sessionId: s
 });
 ```
 
-**C. 启动时完整性校验**（`sqlite-provider.ts`，`SqliteMemoryProvider` 构造函数）
+**C. 启动时完整性校验**
 
-每次 Client 启动时校验 `messages` 与 `message_texts` 的条目数，缺失时自动回填：
+每次 Client 启动时通过 `MessageTexts` 维护函数校验 `messages` 与 `message_texts` 的条目数，缺失时自动回填。
 
-```typescript
-constructor() {
-  ensureTables();
-  this.verifyFtsIntegrity();
-}
-
-private verifyFtsIntegrity(): void {
-  const db = getDb();
-  const msgCount = (db.prepare('SELECT COUNT(*) as n FROM messages').get() as { n: number }).n;
-  const ftsCount = (db.prepare('SELECT COUNT(*) as n FROM message_texts').get() as { n: number }).n;
-
-  if (ftsCount < msgCount) {
-    const rows = db.prepare(
-      'SELECT id, content, session_id, role, created_at FROM messages ORDER BY rowid'
-    ).all() as Array<{ id: string; content: string; session_id: string; role: string; created_at: string }>;
-
-    const insert = db.prepare(
-      'INSERT OR REPLACE INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
-    );
-
-    const rebuild = db.transaction(() => {
-      db.exec("INSERT INTO message_texts(message_texts) VALUES('delete-all')");
-      for (const row of rows) {
-        const cleanText = extractCleanText(row.content);
-        if (cleanText) {
-          insert.run(row.id, cleanText, row.session_id, row.role, row.created_at);
-        }
-      }
-    });
-    rebuild();
-  }
-}
-```
+> 工作记忆（`MEMORY.md` / `USER.md`）为文件存储，不涉及 DB 事务，崩溃时最多丢失一次写入。FS 同步写入 + Node 单线程模型下，同进程内无并发问题。
 
 ---
 
@@ -550,49 +659,57 @@ private verifyFtsIntegrity(): void {
 
 | # | 操作 | 仓库 | 文件 | 说明 |
 |---|------|------|------|------|
-| 1 | 新建 | SDK | `src/memory/provider.ts` | MemoryProvider 接口 |
+| 1 | 新建 | SDK | `src/memory/provider.ts` | MemoryProvider 接口（含 `agentName`） |
 | 2 | 新建 | SDK | `src/memory/memory-tools.ts` | MemoryTool + SessionSearchTool + initMemoryTools |
 | 3 | 新建 | SDK | `src/memory/index.ts` | barrel export |
 | 4 | 修改 | SDK | `src/tools/index.ts` | 注册工具 |
 | 5 | 修改 | SDK | `src/index.ts` | 导出 |
-| 6 | 修改 | Client | `src/lib/db.ts` | agent_memory 表 + message_texts FTS5 表 + addMessage 事务写入 + 4 个 UPDATE 事务同步 + extractCleanText |
-| 7 | 新建 | Client | `src/lib/memory/security.ts` | 安全扫描 |
-| 8 | 新建 | Client | `src/lib/memory/format.ts` | § 分隔格式 |
-| 9 | 新建 | Client | `src/lib/memory/sqlite-provider.ts` | SqliteMemoryProvider |
-| 10 | 新建 | Client | `src/lib/memory/index.ts` | barrel |
-| 11 | 修改 | Client | `src/lib/agent-client.ts` | initMemoryTools + system prompt |
+| 6 | 修改 | SDK | `src/types.ts` | ToolContext 加 `agentName` |
+| 7 | 修改 | SDK | `src/engine.ts` | makeContext 传递 `agentName` |
+| 8 | 修改 | SDK | `src/agent.ts` | QueryEngine 传入 `agentName` |
+| 9 | 修改 | SDK | `src/tools/agent-tool.ts` | 子 Agent 传入 `agentName` |
+| 10 | 修改 | Client | `src/lib/db.ts` | message_texts FTS5 表 + addMessage 事务写入 + 4 个 UPDATE 事务同步 + extractCleanText |
+| 11 | 新建 | Client | `src/lib/memory/file-provider.ts` | FileMemoryProvider（文件读写 + FTS 搜索） |
+| 12 | 新建 | Client | `src/lib/memory/format.ts` | § 分隔格式 + renderSnapshot |
+| 13 | 新建 | Client | `src/lib/memory/security.ts` | 安全扫描 |
+| 14 | 新建 | Client | `src/lib/memory/index.ts` | barrel |
+| 15 | 新建 | Client | `src/lib/memory/auto-updater.ts` | MemoryAutoUpdater |
+| 16 | 修改 | Client | `src/lib/agent-client.ts` | initMemoryTools + memorySnapshot + autoUpdater |
 
-**SDK 5 处 + Client 6 处 = 11 处。**
+**SDK 9 处 + Client 7 处 = 16 处。**
 
 ---
 
 ### 3.4 实施顺序
 
 ```
-Phase 1: SDK 层
-  Step 1 → MemoryProvider 接口
-  Step 2 → memory-tools.ts（工具 + initMemoryTools）
-  Step 3 → 注册 ALL_TOOLS
-  Step 4 → barrel export
+Phase 1: SDK 层（接口 + 工具）
+  Step 1  → MemoryProvider 接口（含 agentName）
+  Step 2  → memory-tools.ts（工具 + initMemoryTools）
+  Step 3  → types.ts（ToolContext 加 agentName）
+  Step 4  → engine.ts / agent.ts（传递 agentName）
+  Step 5  → agent-tool.ts（子 Agent 传入 agentName）
+  Step 6  → 注册 ALL_TOOLS + barrel export
 
 Phase 2: Client DB
-  Step 5 → agent_memory 表 + message_texts FTS5 表
-  Step 6 → addMessage 事务写入 + extractCleanText
-  Step 7 → 4 个 UPDATE 事务同步
+  Step 7  → message_texts FTS5 表
+  Step 8  → addMessage 事务写入 + extractCleanText
+  Step 9  → 4 个 UPDATE 事务同步
 
 Phase 3: Client 模块
-  Step 8  → 安全扫描
-  Step 9  → § 格式
-  Step 10 → SqliteMemoryProvider（含 verifyFtsIntegrity）
+  Step 10 → 安全扫描
+  Step 11 → § 格式 + renderSnapshot
+  Step 12 → FileMemoryProvider（文件读写 + FTS 搜索）
 
 Phase 4: Client 集成
-  Step 11 → agent-client.ts initMemoryTools + system prompt
-  Step 12 → 端到端测试
+  Step 13 → agent-client.ts initMemoryTools + memorySnapshot
+  Step 14 → MemoryAutoUpdater 集成
+  Step 15 → 端到端测试
 
 Phase 5: 验证
-  Step 13 → typecheck
-  Step 14 → lint
-  Step 15 → test:unit
+  Step 16 → typecheck
+  Step 17 → lint
+  Step 18 → test:unit
 ```
 
 ### 3.5 容量配置
@@ -610,7 +727,7 @@ SDK 层零改动。未来切换外部系统只需换注入参数：
 ```typescript
 const memoryProvider = config.backend === 'mem0'
   ? new Mem0Provider({ ... })
-  : new SqliteMemoryProvider();
+  : new FileMemoryProvider();
 initMemoryTools(memoryProvider);
 ```
 
@@ -619,7 +736,7 @@ initMemoryTools(memoryProvider);
 1. **FTS5 数据完整性**——事务包裹所有写入路径（`addMessage` + 4 个 UPDATE）确保原子性。启动时自动校验 `messages` vs `message_texts` 条目数，缺失则全量回填。极端崩溃场景下 `message_texts` 是派生索引，不影响源数据，可自动修复。
 2. **FTS5 初始回填**——存量 messages 需遍历清洗后 INSERT 到 message_texts
 3. **System prompt 膨胀**——~1,300 tokens 固定开销，需关注 context window
-4. **并发写入**——add/replace/remove 用事务 + WAL 模式
+4. **文件并发写入**——Node 单线程模型下同进程内无并发问题；多进程场景（暂不存在）需文件锁
 5. **权限**——MemoryTool 是写操作，需确认 permissionMode 审批策略
 6. **模块初始化顺序**——initMemoryTools 必须在 agent.query 之前调用
 
@@ -640,3 +757,231 @@ initMemoryTools(memoryProvider);
 ### 4.3 为什么保留 FTS5
 
 清洗后的纯文本恢复了 FTS5 的 BM25 排序价值——不再被 JSON 噪音干扰，"最相关的对话"能排在前面。这优于 `LIKE + ORDER BY created_at DESC`（按时间排，无相关性评分）。
+
+### 4.4 为什么使用文件存储而非 SQLite
+
+工作记忆使用 `~/.yione/memories/{agentName}/{MEMORY|USER}.md` 文件存储，而非 SQLite 表：
+
+| 维度 | SQLite | 文件 |
+|------|--------|------|
+| 可读性 | 需查 DB | 可直接用编辑器查看修改 |
+| Hermes 兼容 | 不匹配 | 几乎一致的文件格式 |
+| 备份 | 导出 yione.db | 直接复制文件 |
+| 条目操作 | SQL INSERT/UPDATE/DELETE | 文件读 → 字符串操作 → 写回 |
+| 容量检查 | `SUM(LENGTH(content))` | `content.length` |
+| 并发安全 | WAL 模式 | Node 单线程 + sync I/O，同进程安全 |
+| § 分隔 | 拼接字符串 | 本地分割操作 |
+
+---
+
+## 五、双机制记忆更新
+
+### 5.1 概述
+
+Yi-One 的记忆系统拥有**两套并行的更新机制**，互相补充而非互斥：
+
+| 机制 | 触发者 | 触发时机 | 操作权限 | 来源 |
+|------|--------|----------|----------|------|
+| MemoryTool | Agent 自主 | Agent 认为重要时主动调用 | add/replace/remove | Hermes 原生设计 |
+| AutoUpdater | 系统后台 | 每 X 轮用户消息自动触发 | add/replace/remove 全权限 | Yi-One 扩展 |
+
+### 5.2 冲突解决：交给模型
+
+两套机制**不通过代码去重**，而是利用模型对上下文的完整理解自然消解冲突：
+
+```
+Agent 手动 add("项目使用 React")  → MEMORY.md 已包含该条目
+                                    →
+AutoUpdater 第 X 轮触发            → renderSnapshot() 看到条目已存在
+                                   → 模型判断"已在记忆中，无需重复添加"
+```
+
+关键设计点：
+- **AutoUpdater 在每次检查前先获取当前完整记忆快照**（`renderSnapshot()`）——Agent 刚刚做的任何手动修改都已经被包含
+- **AutoUpdater 能看到最近的所有对话记录**——包括 Agent 做 add/replace/remove 的过程
+- 模型在同一个上下文中同时看到"当前记忆"和"最近对话"，自然能做出合理判断，不会重复添加
+
+### 5.3 AutoUpdater 实现
+
+**文件**：`src/lib/memory/auto-updater.ts`（新建）
+
+```typescript
+export interface AutoUpdaterConfig {
+  interval: number;                               // 每 X 轮用户消息触发
+  memoryProvider: MemoryProvider;
+  agentName: string;                               // 要更新的目标 Agent
+  callModel: (prompt: string) => Promise<string>;  // 非流式模型调用
+  getRecentMessages: (sessionId: string, limit: number) => Promise<Message[]>;
+}
+
+export class MemoryAutoUpdater {
+  private sessionCounters: Map<string, number> = new Map();
+
+  constructor(private config: AutoUpdaterConfig) {}
+
+  // 每次用户消息时调用 → 递增计数器
+  onUserMessage(sessionId: string): void { ... }
+
+  // Assistant 回复完成后调用 → 检查计数器 → 触发更新
+  async checkAndUpdate(
+    sessionId: string,
+    emitStatus: (event: SSEEvent) => void,
+  ): Promise<void> {
+    const counter = this.sessionCounters.get(sessionId) ?? 0;
+    if (counter < this.config.interval) return;
+    this.sessionCounters.set(sessionId, 0);
+
+    // 1. 获取当前记忆快照（含 Agent 刚才手动修改的内容）
+    const snapshot = await this.config.memoryProvider.renderSnapshot(this.config.agentName);
+    // 2. 获取最近对话
+    const recent = await this.config.getRecentMessages(sessionId, this.config.interval * 2 + 2);
+    // 3. 调用当前模型分析
+    const response = await this.config.callModel(buildPrompt(snapshot, recent));
+    // 4. 解析 JSON → 逐条执行操作
+    const { operations, reasoning } = JSON.parse(response);
+    for (const op of operations) {
+      await this.config.memoryProvider[op.action](this.config.agentName, op.target, op.content);
+    }
+    // 5. 通知用户
+    emitStatus({ type: 'status', data: JSON.stringify({ notification: true, title: 'Memory', message }) });
+  }
+}
+```
+
+### 5.4 模型调用 Prompt
+
+```
+你是一个记忆管家。请回顾最近的对话和当前记忆，判断是否需要更新。
+
+当前记忆：
+<memory target="memory">
+{memory 条目，§ 分隔}
+</memory>
+<memory target="user">
+{user 条目，§ 分隔}
+</memory>
+
+最近对话：
+{transcript}
+
+请分析：
+1. 是否有新的重要信息需要 add？
+2. 是否有过时的信息需要 replace？
+3. 是否有不再相关的信息需要 remove？
+
+返回 JSON（无变更时 operations 为空数组）：
+{
+  "operations": [
+    {"action": "add", "target": "memory", "content": "项目使用 Next.js 14"},
+    {"action": "replace", "target": "user", "old_text": "喜欢简短回答", "new_text": "偏好详细解释"},
+    {"action": "remove", "target": "memory", "text": "旧的废弃条目"}
+  ],
+  "reasoning": "用户本周切换了技术栈，新增了框架记录"
+}
+```
+
+### 5.5 集成：agent-client.ts
+
+两个注入点：
+
+**A. 模块顶层初始化**（与 `initCronTools` 同级）：
+
+```typescript
+const autoUpdater = new MemoryAutoUpdater({
+  interval: 5,  // 每 5 轮用户消息触发
+  agentName: 'main',
+  memoryProvider,
+  callModel: async (prompt) => {
+    // 复用已解析的 provider + model 做非流式单次调用
+    const result = await createAgent({ ... }).query(prompt);
+    return result.content;
+  },
+  getRecentMessages: (sessionId, limit) => loadMessages(sessionId, limit),
+});
+```
+
+**B. Stream 循环结束后**（done 事件前）：
+
+```typescript
+// for-await 循环结束后、controller.close() 前
+await autoUpdater.checkAndUpdate(sessionId, (event) => {
+  controller.enqueue(formatSSE(event));
+});
+```
+
+### 5.6 变更清单
+
+| # | 操作 | 文件 | 说明 |
+|---|------|------|------|
+| 15 | 新建 | `src/lib/memory/auto-updater.ts` | MemoryAutoUpdater 类（含 agentName 参数） |
+| 13 | 修改 | `src/lib/memory/index.ts` | 导出 auto-updater |
+| 16 | 修改 | `src/lib/agent-client.ts` | 初始化（传入 agentName）+ stream 循环后触发 |
+
+### 5.7 风险
+
+| 风险 | 缓解 |
+|------|------|
+| 额外 API 调用增加延迟 | 仅在 X 轮后触发，非流式单次调用 |
+| 模型可能误判 | 可见过程（用户能看到变更说明） |
+| 并发会话冲突 | `sessionCounters` 按 sessionId 隔离 |
+| Stream 关闭后无法通知 | 在 done 事件前注入 |
+| AutoUpdater 只作用于主 Agent | `agentName` 硬编码为 `'main'`，子 Agent 不做自动更新 |
+
+---
+
+## 六、多 Agent 记忆隔离
+
+### 6.1 隔离策略
+
+**记忆完全隔离**——每个 Agent 只能访问自己的记忆文件：
+
+```
+~/.yione/memories/
+├── main/            MEMORY.md + USER.md  ← 主 Agent
+├── explore/         MEMORY.md + USER.md  ← 子 Agent（可选写入）
+└── plan/            MEMORY.md + USER.md  ← 子 Agent（可选写入）
+```
+
+`renderSnapshot("main")` 只看 `main/` 目录下的文件，完全不感知其他 Agent 的存在。
+
+### 6.2 agentName 传递链路
+
+```
+AgentStreamOptions.agent = 'main'
+  ↓
+AgentOptions.agent = 'main'
+  ↓
+Agent.query() → QueryEngineConfig.agentName = 'main'
+  ↓
+engine.ts makeContext() → ToolContext.agentName = 'main'
+  ↓
+MemoryTool.call(input, context) → provider.add(context.agentName, ...)
+  ↓
+FileMemoryProvider → 读写 ~/.yione/memories/main/MEMORY.md
+```
+
+### 6.3 子 Agent 规则
+
+| 规则 | 说明 |
+|------|------|
+| ❌ **不注入记忆** | 子 Agent 的 system prompt 不包含 `renderSnapshot()` 输出 |
+| ❌ **不写入记忆** | `agent-tool.ts` 中 MemoryTool 对所有子 Agent 不可用 |
+| ✅ **可搜索会话** | `SessionSearchTool` 全局可用（不受隔离影响） |
+
+**实现方式**：在 `agent-tool.ts` 中构建子 Agent 的工具池时，过滤掉 `MemoryTool`：
+
+```typescript
+// agent-tool.ts 第 91-96 行附近
+let tools = getAllBaseTools()
+if (agentDef?.tools) {
+  tools = filterTools(tools, agentDef.tools)
+}
+tools = tools.filter(t => t.name !== 'Agent')
+tools = tools.filter(t => t.name !== 'Memory')  // ← 子 Agent 不可写入记忆
+```
+
+**为什么**：
+- 子 Agent（Explore/Plan）是**无状态的任务执行者**，做完即结束
+- 只有**主 Agent** 维护项目知识和用户画像
+- 避免了子 Agent 之间的记忆污染（Explore 记的东西对 Plan 毫无意义）
+- 如果未来需要子 Agent 拥有记忆，可通过 `AgentDefinition` 显式开启
