@@ -60,7 +60,6 @@ const zh: Record<TranslationKey, string> = {
   'agents.init.toolReady': '内置工具已就绪',
 
   // ── Chat list panel ─────────────────────────────────────────
-  'chatList.justNow': '刚刚',
   'chatList.minutesAgo': '{n}分钟',
   'chatList.hoursAgo': '{n}小时',
   'chatList.daysAgo': '{n}天',
@@ -74,6 +73,10 @@ const zh: Record<TranslationKey, string> = {
   'chatList.showMore': '展开更多',
   'chatList.showLess': '收起',
 
+  'sessions.pin': '置顶会话',
+  'sessions.unpin': '取消置顶',
+  'sessions.pinned': '置顶',
+
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': '加载更早的消息',
   'messageList.loading': '加载中...',
@@ -85,16 +88,10 @@ const zh: Record<TranslationKey, string> = {
   // 'messageInput.modePlan': '计划', // Reserved: mode UI removed in latency remediation
 
   // ── Streaming message ───────────────────────────────────────
-  'streaming.thinking': '思考中...',
-  'streaming.generating': '生成中',
+  'streaming.waiting': '请稍候...',
   'streaming.allowForSession': '本次会话允许',
   'streaming.allowed': '已允许',
   'streaming.denied': '已拒绝',
-  'streaming.generatingResponse': '正在生成回复...',
-  'streaming.runningTool': '正在运行 {tool}...',
-  'streaming.runningLonger': '运行时间过长',
-  'streaming.toolMayBeStuck': '工具可能卡住',
-  'streaming.forceStop': '强制停止',
 
   // ── Reasoning (extended thinking) ───────────────────────────────
   'reasoning.thinking': '思考中...',

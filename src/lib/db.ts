@@ -575,6 +575,9 @@ function migrateDb(db: Database.Database): void {
   if (!colNames.includes('is_user_bound')) {
     db.exec("ALTER TABLE chat_sessions ADD COLUMN is_user_bound INTEGER NOT NULL DEFAULT 0");
   }
+  if (!colNames.includes('pinned')) {
+    db.exec("ALTER TABLE chat_sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
+  }
 
   db.exec("CREATE INDEX IF NOT EXISTS idx_sessions_runtime_status ON chat_sessions(runtime_status)");
 
@@ -593,6 +596,9 @@ function migrateDb(db: Database.Database): void {
   }
   if (!msgColNames.includes('token_usage')) {
     db.exec("ALTER TABLE messages ADD COLUMN token_usage TEXT");
+  }
+  if (!msgColNames.includes('feedback')) {
+    db.exec("ALTER TABLE messages ADD COLUMN feedback TEXT");
   }
 
   // Migrate messages role CHECK constraint to include 'error'
@@ -1151,12 +1157,15 @@ function parseSession(row: Record<string, unknown>): ChatSession {
   if (typeof s.is_user_bound === 'number') {
     s.is_user_bound = s.is_user_bound === 1;
   }
+  if (typeof s.pinned === 'number') {
+    s.pinned = s.pinned === 1;
+  }
   return s;
 }
 
 export function getAllSessions(): ChatSession[] {
   const db = getDb();
-  return (db.prepare('SELECT * FROM chat_sessions WHERE hidden = 0 ORDER BY updated_at DESC').all() as Record<string, unknown>[]).map(parseSession);
+  return (db.prepare('SELECT * FROM chat_sessions WHERE hidden = 0 ORDER BY pinned DESC, updated_at DESC').all() as Record<string, unknown>[]).map(parseSession);
 }
 
 /**
@@ -1301,6 +1310,11 @@ export function updateSessionExtraDirectories(id: string, directories: string[])
   db.prepare('UPDATE chat_sessions SET extra_directories = ? WHERE id = ?').run(JSON.stringify(directories), id);
 }
 
+export function updateSessionPinned(id: string, pinned: boolean): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, id);
+}
+
 // ==========================================
 // Message Operations
 // ==========================================
@@ -1421,6 +1435,12 @@ export function updateMessageContent(messageId: string, content: string): number
     return result.changes;
   });
   return sync();
+}
+
+export function updateMessageFeedback(messageId: string, feedback: 'positive' | 'negative' | null): number {
+  const db = getDb();
+  const result = db.prepare('UPDATE messages SET feedback = ? WHERE id = ?').run(feedback, messageId);
+  return result.changes;
 }
 
 export function updateLatestAssistantMessage(sessionId: string, content: string): number {

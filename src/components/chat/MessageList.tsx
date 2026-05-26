@@ -41,8 +41,6 @@ interface MessageListProps {
   messages: Message[];
   streamingBlocks: StreamingBlock[];
   isStreaming: boolean;
-  statusText?: string;
-  onForceStop?: () => void;
   hasMore?: boolean;
   loadingMore?: boolean;
   onLoadMore?: () => void;
@@ -55,8 +53,6 @@ export function MessageList({
   messages,
   streamingBlocks = [],
   isStreaming,
-  statusText,
-  onForceStop,
   hasMore,
   loadingMore,
   onLoadMore,
@@ -68,6 +64,7 @@ export function MessageList({
   const anchorIdRef = useRef<string | null>(null);
   const prevMessageCountRef = useRef(messages.length);
   const [initialScrollBehavior] = useState<"instant" | "smooth">(() => "instant");
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, 'positive' | 'negative' | null>>({});
 
   const handleLoadMore = () => {
     if (messages.length > 0) {
@@ -117,6 +114,7 @@ export function MessageList({
         )}
 {messages.filter(m => !m.hidden).map((message, index, all) => {
           const isLast = index === all.length - 1;
+          const isLastAssistant = isLast && message.role === 'assistant' && !isStreaming;
           
           if (message.role === 'assistant') {
             const hasStreamSnapshot = (streamSnapshot?.streamingBlocks?.length ?? 0) > 0;
@@ -128,6 +126,10 @@ export function MessageList({
                   streamingBlocks={parsedToStreamingBlocks(message.content)}
                   isStreaming={false}
                   completedAt={message.created_at}
+                  messageId={message.id}
+                  feedback={feedbackMap[message.id] ?? message.feedback ?? null}
+                  onFeedbackChange={(fb) => setFeedbackMap(prev => ({ ...prev, [message.id]: fb }))}
+                  alwaysShowActions={isLastAssistant}
                 />
               </div>
             );
@@ -149,8 +151,6 @@ export function MessageList({
           <StreamingMessage
             streamingBlocks={streamingBlocks}
             isStreaming={isStreaming}
-            statusText={statusText}
-            onForceStop={onForceStop}
             completedAt={streamSnapshot?.completedAt ? new Date(streamSnapshot.completedAt).toISOString() : undefined}
           />
         )}

@@ -72,6 +72,8 @@ function getToolSummary(name: string, input: unknown, category: ToolCategory): s
       return path ? extractFilename(path) : name;
     }
     case 'bash': {
+      const desc = (inp.description || '') as string;
+      if (desc) return desc.length > 60 ? desc.slice(0, 57) + '...' : desc;
       const cmd = (inp.command || inp.cmd || '') as string;
       if (cmd) return cmd.length > 60 ? cmd.slice(0, 57) + '...' : cmd;
       return name;
@@ -88,7 +90,7 @@ function getToolSummary(name: string, input: unknown, category: ToolCategory): s
 function StatusDot({ status }: { status: ToolStatus }) {
   switch (status) {
     case 'running':
-      return <SpinnerGap size={14} className="shrink-0 animate-spin text-muted-foreground/50" />;
+      return <SpinnerGap size={14} className="shrink-0 animate-spin text-muted-foreground" />;
     case 'success':
       return <CheckCircle size={14} className="shrink-0 text-green-500" />;
     case 'error':
@@ -128,7 +130,7 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
         <CaretRight
           size={12}
           className={cn(
-            "shrink-0 text-muted-foreground/60 transition-transform duration-200",
+            "shrink-0 text-muted-foreground transition-transform duration-200",
             expanded && "rotate-90"
           )}
         />
@@ -136,7 +138,7 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
         {label && (
           <span className={cn("font-medium shrink-0", category === 'agent' ? "text-primary" : "text-muted-foreground")}>{label}</span>
         )}
-        <span className="font-mono text-muted-foreground/60 truncate flex-1">
+        <span className="font-mono text-muted-foreground truncate flex-1">
           {summary}
         </span>
         <StatusDot status={status} />
@@ -202,7 +204,7 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
                     <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
                     {result && (
                       <div className="mt-1 pt-1 border-t border-border/30">
-                        <div className="text-xs text-muted-foreground/60 mb-0.5">Result</div>
+                        <div className="text-xs text-muted-foreground mb-0.5">Result</div>
                         <CodeBlock
                           code={result.length > 5000 ? result.slice(0, 5000) + '\n...(truncated)' : result}
                           language="json"

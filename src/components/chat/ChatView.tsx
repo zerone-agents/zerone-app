@@ -143,7 +143,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
 
   const isStreaming = streamSnapshot?.phase === 'active';
   const streamingBlocks = streamSnapshot?.streamingBlocks ?? [];
-  const statusText = streamSnapshot?.statusText;
   const pendingPermission = streamSnapshot?.pendingPermission ?? null;
   const permissionResolved = streamSnapshot?.permissionResolved ?? null;
 
@@ -364,8 +363,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             messages={messages}
             streamingBlocks={streamingBlocks}
             isStreaming={isStreaming}
-            statusText={statusText}
-            onForceStop={stopStreaming}
             hasMore={hasMore}
             loadingMore={loadingMore}
             onLoadMore={loadEarlierMessages}

@@ -24,7 +24,7 @@ export function ChatListHeader({
   t,
 }: ChatListHeaderProps) {
   return (
-    <div className="pl-3 pr-2 py-1.5">
+    <div className="px-3 pt-1.5 pb-3">
       <div className="flex items-center gap-1.5">
         <div className="relative flex-1">
           <MagnifyingGlass

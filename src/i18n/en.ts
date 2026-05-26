@@ -63,7 +63,6 @@ const en = {
   'agents.init.toolReady': 'Built-in tools ready',
 
   // ── Chat list panel ─────────────────────────────────────────
-  'chatList.justNow': 'just now',
   'chatList.minutesAgo': '{n}m',
   'chatList.hoursAgo': '{n}h',
   'chatList.daysAgo': '{n}d',
@@ -77,6 +76,10 @@ const en = {
   'chatList.showMore': 'Show more',
   'chatList.showLess': 'Show less',
 
+  'sessions.pin': 'Pin session',
+  'sessions.unpin': 'Unpin session',
+  'sessions.pinned': 'Pinned',
+
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': 'Load earlier messages',
   'messageList.loading': 'Loading...',
@@ -88,16 +91,10 @@ const en = {
   // 'messageInput.modePlan': 'Plan', // Reserved: mode UI removed in latency remediation
 
   // ── Streaming message ───────────────────────────────────────
-  'streaming.thinking': 'Thinking...',
-  'streaming.generating': 'Generating',
+  'streaming.waiting': 'Waiting...',
   'streaming.allowForSession': 'Allow for Session',
   'streaming.allowed': 'Allowed',
   'streaming.denied': 'Denied',
-  'streaming.generatingResponse': 'Generating response...',
-  'streaming.runningTool': 'Running {tool}...',
-  'streaming.runningLonger': 'Running longer than usual',
-  'streaming.toolMayBeStuck': 'Tool may be stuck',
-  'streaming.forceStop': 'Force stop',
 
   // ── Reasoning (extended thinking) ───────────────────────────────
   'reasoning.thinking': 'Thinking...',

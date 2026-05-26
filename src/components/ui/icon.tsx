@@ -117,6 +117,10 @@ export {
   Scales,
   ShieldCheck,
   Medal,
+  PushPin,
+  PushPinSlash,
+  ThumbsUp,
+  ThumbsDown,
   UsersThree,
 } from "@phosphor-icons/react";
 

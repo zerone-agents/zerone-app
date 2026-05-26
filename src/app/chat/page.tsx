@@ -95,7 +95,6 @@ export default function NewChatPage() {
   const [messages] = useState<Message[]>([]);
   const [streamingBlocks, setStreamingBlocks] = useState<StreamingBlock[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [statusText, setStatusText] = useState<string | undefined>();
   const [workingDir, setWorkingDir] = useState('');
   const [folderHighlight, setFolderHighlight] = useState(false);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
@@ -310,7 +309,6 @@ export default function NewChatPage() {
 
       setIsStreaming(true);
       setStreamingBlocks([]);
-      setStatusText(undefined);
 
       const controller = new AbortController();
       abortControllerRef.current = controller;
@@ -398,7 +396,6 @@ export default function NewChatPage() {
       } finally {
         setIsStreaming(false);
         setStreamingBlocks([]);
-        setStatusText(undefined);
         setPendingPermission(null);
         setPermissionResolved(null);
         setPendingApprovalSessionId('');
@@ -424,7 +421,6 @@ export default function NewChatPage() {
           streamingBlocks={streamingBlocks}
           isStreaming={isStreaming}
           sessionId={createdSessionId}
-          statusText={statusText}
           onRollback={() => { }}
         />
       )}

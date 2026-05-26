@@ -152,6 +152,7 @@ export interface ChatSession {
   extra_directories?: string[];
   workspace_directory: string; // Auto-created workspace directory (~/.yione/workspace/{sessionId})
   is_user_bound: boolean; // Whether user has bound a project directory
+  pinned?: boolean;
 }
 
 // ==========================================
@@ -267,6 +268,7 @@ export interface Message {
   hidden?: number;
   _rowid?: number; // SQLite rowid, used for cursor pagination
   token_usage?: TokenUsage | null;
+  feedback?: 'positive' | 'negative' | null;
 }
 
 // Structured message content blocks (stored as JSON in messages.content)
