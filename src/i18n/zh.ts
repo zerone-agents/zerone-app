@@ -69,7 +69,7 @@ const zh: Record<TranslationKey, string> = {
   'chatList.searchSessions': '搜索会话...',
   'chatList.noSessions': '暂无会话',
   'chatList.addProjectFolder': '添加项目文件夹',
-  'chatList.threads': '项目列表',
+  'chatList.projects': '项目列表',
   'chatList.noProject': '未分组',
   'chatList.showMore': '展开更多',
   'chatList.showLess': '收起',

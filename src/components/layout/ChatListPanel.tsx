@@ -341,8 +341,8 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
           <div className="flex flex-col pb-3">
             {/* Section title */}
             <div className="group flex items-center px-2 pt-1 pb-1.5">
-              <span className="text-[13px] font-medium uppercase tracking-wider text-muted-foreground">
-                {t('chatList.threads')}
+              <span className="text-[13px] text-muted-foreground">
+                {t('chatList.projects')}
               </span>
               <div className="ml-auto flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
                 <Button
