@@ -119,6 +119,8 @@ export {
   Medal,
   PushPin,
   PushPinSlash,
+  ThumbsUp,
+  ThumbsDown,
   UsersThree,
 } from "@phosphor-icons/react";
 

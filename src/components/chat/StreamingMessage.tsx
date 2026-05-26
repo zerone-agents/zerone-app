@@ -8,75 +8,33 @@ import {
   MessageResponse,
 } from '@/components/ai-elements/message';
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
-import { Button } from '@/components/ui/button';
-import { Shimmer } from '@/components/ai-elements/shimmer';
 import { ToolCallBlock } from './ToolCallBlock';
 import { CompactBlock } from './CompactBlock';
+import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Warning } from '@/components/ui/icon';
-import { CopyButton } from './message-actions';
-import { parseDBDate } from '@/lib/utils';
+import { CopyButton, FeedbackButtons } from './message-actions';
+import { parseDBDate, cn } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
 import type { TranslationKey } from '@/i18n';
 
 interface StreamingMessageProps {
   streamingBlocks: StreamingBlock[];
   isStreaming: boolean;
-  statusText?: string;
-  onForceStop?: () => void;
   completedAt?: string;
-}
-
-/**
- * Thinking phase label that evolves over time to reduce perceived wait.
- * "思考中..." / "Thinking..."
- */
-function ThinkingPhaseLabel() {
-  const { t } = useTranslation();
-  return <Shimmer>{t('streaming.thinking')}</Shimmer>;
-}
-
-function StreamingStatusBar({ statusText, onForceStop }: { statusText?: string; onForceStop?: () => void }) {
-  const { t } = useTranslation();
-  const displayText = statusText || t('streaming.thinking').replace('...', '');
-
-  const elapsedMatch = statusText?.match(/\((\d+)s\)/);
-  const toolElapsed = elapsedMatch ? parseInt(elapsedMatch[1], 10) : 0;
-  const isWarning = toolElapsed >= 60;
-  const isCritical = toolElapsed >= 90;
-
-  return (
-    <div className="flex items-center gap-3 py-2 px-1 text-xs text-muted-foreground">
-      <div className="flex items-center gap-2">
-        <span className={isCritical ? 'text-status-error-foreground' : isWarning ? 'text-status-warning-foreground' : undefined}>
-          <Shimmer duration={1.5}>{displayText}</Shimmer>
-        </span>
-        {isWarning && !isCritical && (
-          <span className="text-status-warning-foreground text-[10px]">{t('streaming.runningLonger')}</span>
-        )}
-        {isCritical && (
-          <span className="text-status-error-foreground text-[10px]">{t('streaming.toolMayBeStuck')}</span>
-        )}
-      </div>
-      {isCritical && onForceStop && (
-        <Button
-          variant="outline"
-          size="xs"
-          onClick={onForceStop}
-          className="ml-auto border-status-error-border bg-status-error-muted text-[10px] font-medium text-status-error-foreground hover:bg-status-error-muted"
-        >
-          {t('streaming.forceStop')}
-        </Button>
-      )}
-    </div>
-  );
+  messageId?: string;
+  feedback?: 'positive' | 'negative' | null;
+  onFeedbackChange?: (feedback: 'positive' | 'negative' | null) => void;
+  alwaysShowActions?: boolean;
 }
 
 export function StreamingMessage({
   streamingBlocks,
   isStreaming,
-  statusText,
-  onForceStop,
   completedAt,
+  messageId,
+  feedback,
+  onFeedbackChange,
+  alwaysShowActions,
 }: StreamingMessageProps) {
   const { t } = useTranslation();
 
@@ -89,29 +47,6 @@ export function StreamingMessage({
       b => b.toolId === toolId && b.type === 'tool_result'
     );
     return resultBlock?.isError ? 'error' : 'success';
-  };
-
-  const getRunningCommandSummary = (): string | undefined => {
-    const runningTools = streamingBlocks.filter(
-      b => b.type === 'tool_use' && !streamingBlocks.some(
-        r => r.toolId === b.toolId && r.type === 'tool_result'
-      )
-    );
-    if (runningTools.length === 0) {
-      if (streamingBlocks.some(b => b.type === 'tool_use')) {
-        return t('streaming.generatingResponse');
-      }
-      return undefined;
-    }
-    const last = runningTools[runningTools.length - 1];
-    const input = JSON.parse(last.content) as Record<string, unknown>;
-    if (last.toolName === 'Bash' && input.command) {
-      const cmd = String(input.command);
-      return cmd.length > 80 ? cmd.slice(0, 80) + '...' : cmd;
-    }
-    if (input.file_path) return `${last.toolName}: ${String(input.file_path)}`;
-    if (input.path) return `${last.toolName}: ${String(input.path)}`;
-    return t('streaming.runningTool', { tool: last.toolName ?? 'tool' });
   };
 
   const textForCopy = streamingBlocks
@@ -171,23 +106,22 @@ export function StreamingMessage({
                 return null;
             }
           })}
-
         {isStreaming && streamingBlocks.length === 0 && (
-          <div className="py-2">
-            <ThinkingPhaseLabel />
-          </div>
+          <Reasoning isStreaming={true}>
+            <ReasoningTrigger getThinkingMessage={() => <Shimmer>{t('streaming.waiting')}</Shimmer>} />
+          </Reasoning>
         )}
-
-        {isStreaming && <StreamingStatusBar statusText={
-          statusText
-          || getRunningCommandSummary()
-          || (streamingBlocks.some(b => b.type === 'text') ? t('streaming.generating') : undefined)
-        } onForceStop={onForceStop} />}
       </MessageContent>
       {!isStreaming && (
-        <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-          {timestamp && <span className="text-xs text-muted-foreground">{timestamp}</span>}
+        <div className={cn(
+          "flex items-center gap-1.5 transition-opacity duration-200",
+          alwaysShowActions ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+        )}>
           {textForCopy && <CopyButton text={textForCopy} />}
+          {messageId && onFeedbackChange && (
+            <FeedbackButtons messageId={messageId} feedback={feedback ?? null} onChange={onFeedbackChange} />
+          )}
+          {timestamp && <span className="p-1.5 text-xs text-muted-foreground opacity-0 group-hover:opacity-100">{timestamp}</span>}
         </div>
       )}
     </AIMessage>

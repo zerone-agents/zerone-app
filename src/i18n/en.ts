@@ -91,16 +91,10 @@ const en = {
   // 'messageInput.modePlan': 'Plan', // Reserved: mode UI removed in latency remediation
 
   // ── Streaming message ───────────────────────────────────────
-  'streaming.thinking': 'Thinking...',
-  'streaming.generating': 'Generating',
+  'streaming.waiting': 'Waiting...',
   'streaming.allowForSession': 'Allow for Session',
   'streaming.allowed': 'Allowed',
   'streaming.denied': 'Denied',
-  'streaming.generatingResponse': 'Generating response...',
-  'streaming.runningTool': 'Running {tool}...',
-  'streaming.runningLonger': 'Running longer than usual',
-  'streaming.toolMayBeStuck': 'Tool may be stuck',
-  'streaming.forceStop': 'Force stop',
 
   // ── Reasoning (extended thinking) ───────────────────────────────
   'reasoning.thinking': 'Thinking...',

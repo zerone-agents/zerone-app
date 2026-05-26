@@ -2,11 +2,71 @@
 
 import { useState, useCallback } from 'react';
 import { Button } from "@/components/ui/button";
-import { Copy, Check, Rewind, SpinnerGap } from "@/components/ui/icon";
+import { Copy, Check, Rewind, SpinnerGap, ThumbsUp, ThumbsDown } from "@/components/ui/icon";
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 
 const ACTION_BUTTON_CLASS = "inline-flex items-center gap-1 !p-1.5 text-xs text-muted-foreground hover:text-muted-foreground h-auto";
+
+export function FeedbackButtons({
+  messageId,
+  feedback,
+  onChange,
+}: {
+  messageId: string;
+  feedback?: 'positive' | 'negative' | null;
+  onChange: (feedback: 'positive' | 'negative' | null) => void;
+}) {
+  const [loading, setLoading] = useState(false);
+
+  const handleClick = useCallback(async (value: 'positive' | 'negative') => {
+    const next = feedback === value ? null : value;
+    setLoading(true);
+    try {
+      const res = await fetch('/api/chat/messages', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message_id: messageId, feedback: next }),
+      });
+      if (res.ok) {
+        onChange(next);
+      }
+    } catch {
+      // silent
+    } finally {
+      setLoading(false);
+    }
+  }, [messageId, feedback, onChange]);
+
+  return (
+    <>
+      <Button
+        variant="ghost"
+        onClick={() => handleClick('positive')}
+        disabled={loading}
+        className={ACTION_BUTTON_CLASS}
+      >
+        <ThumbsUp
+          size={12}
+          weight={feedback === 'positive' ? 'fill' : undefined}
+          className={feedback === 'positive' ? 'text-primary' : undefined}
+        />
+      </Button>
+      <Button
+        variant="ghost"
+        onClick={() => handleClick('negative')}
+        disabled={loading}
+        className={ACTION_BUTTON_CLASS}
+      >
+        <ThumbsDown
+          size={12}
+          weight={feedback === 'negative' ? 'fill' : undefined}
+          className={feedback === 'negative' ? 'text-destructive' : undefined}
+        />
+      </Button>
+    </>
+  );
+}
 
 export function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);

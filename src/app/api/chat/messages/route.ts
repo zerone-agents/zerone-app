@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { addMessage, updateMessageContent, updateMessageBySessionAndHint, updateLatestAssistantMessage, getSession } from '@/lib/db';
+import { addMessage, updateMessageContent, updateMessageBySessionAndHint, updateLatestAssistantMessage, updateMessageFeedback, getSession } from '@/lib/db';
 
 export const runtime = 'nodejs';
 
@@ -104,10 +104,23 @@ export async function PUT(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json();
-    const { session_id, content } = body as {
-      session_id: string;
-      content: string;
+    const { session_id, content, message_id, feedback } = body as {
+      session_id?: string;
+      content?: string;
+      message_id?: string;
+      feedback?: 'positive' | 'negative' | null;
     };
+
+    if (message_id !== undefined && feedback !== undefined) {
+      if (!['positive', 'negative', null].includes(feedback)) {
+        return NextResponse.json({ error: 'Invalid feedback value' }, { status: 400 });
+      }
+      const changes = updateMessageFeedback(message_id, feedback);
+      if (changes === 0) {
+        return NextResponse.json({ error: 'Message not found' }, { status: 404 });
+      }
+      return NextResponse.json({ ok: true });
+    }
 
     if (!session_id || !content) {
       return NextResponse.json({ error: 'session_id and content are required' }, { status: 400 });

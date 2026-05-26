@@ -564,6 +564,9 @@ function migrateDb(db: Database.Database): void {
   if (!msgColNames.includes('token_usage')) {
     db.exec("ALTER TABLE messages ADD COLUMN token_usage TEXT");
   }
+  if (!msgColNames.includes('feedback')) {
+    db.exec("ALTER TABLE messages ADD COLUMN feedback TEXT");
+  }
 
   // Migrate messages role CHECK constraint to include 'error'
   const msgTableInfo = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='messages'").get() as { sql: string } | undefined;
@@ -1362,6 +1365,12 @@ export function addSystemNotice(sessionId: string, content: string): Message {
 export function updateMessageContent(messageId: string, content: string): number {
   const db = getDb();
   const result = db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, messageId);
+  return result.changes;
+}
+
+export function updateMessageFeedback(messageId: string, feedback: 'positive' | 'negative' | null): number {
+  const db = getDb();
+  const result = db.prepare('UPDATE messages SET feedback = ? WHERE id = ?').run(feedback, messageId);
   return result.changes;
 }
 
