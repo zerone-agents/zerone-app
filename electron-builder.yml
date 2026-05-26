@@ -34,6 +34,14 @@ extraResources:
     to: node_modules/file-uri-to-path/
     filter:
       - "**/*"
+  - from: node_modules/sharp/
+    to: node_modules/sharp/
+    filter:
+      - "**/*"
+  - from: node_modules/@img/
+    to: node_modules/@img/
+    filter:
+      - "**/*"
   - from: .next/standalone/
     to: standalone/
     filter:
@@ -91,6 +99,7 @@ afterAllArtifactBuild: scripts/sign-dmg.js
 asarUnpack:
   - "**/*.node"
   - "**/better-sqlite3/**"
+  - "**/sharp/**"
 mac:
   icon: build/icon.icon
   category: public.app-category.developer-tools
