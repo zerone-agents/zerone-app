@@ -125,13 +125,16 @@ export async function activateAgentSkills(
   await Promise.all(workers);
 
   try {
-    await fetch('/api/agents/sync-skills', {
+    const res = await fetch('/api/agents/sync-skills', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ agentId: agent.id, skillNames }),
     });
-  } catch {
-    // Non-critical
+    if (!res.ok) {
+      console.error('[agent-activation] sync-skills failed:', res.status, 'for agent:', agent.id);
+    }
+  } catch (err) {
+    console.error('[agent-activation] sync-skills error for agent:', agent.id, err);
   }
 
   return { success: true, completedCount, totalCount };

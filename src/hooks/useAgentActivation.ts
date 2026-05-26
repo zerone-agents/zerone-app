@@ -155,6 +155,8 @@ export function useAgentActivation(agents: RemoteAgent[]) {
     const initialize = async () => {
       const dbStates = await loadActivationStates();
 
+      const activatedAgents: RemoteAgent[] = [];
+
       for (const agent of agentsRef.current) {
         if (dbStates[agent.id]) {
           setActivationMap((prev) => ({
@@ -166,10 +168,33 @@ export function useAgentActivation(agents: RemoteAgent[]) {
               totalCount: 0,
             },
           }));
+          activatedAgents.push(agent);
         }
       }
 
+      if (activatedAgents.length === 0) return;
 
+      try {
+        const ids = activatedAgents.map((a) => a.id).join(',');
+        const res = await fetch(`/api/agents/skills-count?agentIds=${encodeURIComponent(ids)}`);
+        if (!res.ok) return;
+        const data = (await res.json()) as { skills: Record<string, string[]> };
+        const skillsMap = data.skills ?? {};
+
+        for (const agent of activatedAgents) {
+          const existing = skillsMap[agent.id];
+          if ((!existing || existing.length === 0) && (agent.config.defaultSkills?.length ?? 0) > 0) {
+            console.warn(`[agent-activation] Agent "${agent.id}" activated but has no agent_skills — repairing`);
+            await fetch('/api/agents/sync-skills', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ agentId: agent.id, skillNames: agent.config.defaultSkills }),
+            });
+          }
+        }
+      } catch (err) {
+        console.error('[agent-activation] Failed to repair agent skills:', err);
+      }
     };
 
     void initialize();

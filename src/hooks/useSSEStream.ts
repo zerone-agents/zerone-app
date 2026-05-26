@@ -181,12 +181,17 @@ function handleSSEEvent(
         }
         let usage: TokenUsage | undefined;
         if (resultData.usage) {
+          const raw = resultData.usage;
+          const totalInput = raw.total_input_tokens
+            || ((raw.input_tokens || 0)
+              + (raw.cache_read_input_tokens || 0)
+              + (raw.cache_creation_input_tokens || 0));
           usage = {
-            inputTokens: resultData.usage.input_tokens ?? 0,
-            outputTokens: resultData.usage.output_tokens ?? 0,
-            totalInputTokens: resultData.usage.total_input_tokens ?? 0,
-            cacheReadTokens: resultData.usage.cache_read_input_tokens ?? 0,
-            cacheCreationTokens: resultData.usage.cache_creation_input_tokens ?? 0,
+            inputTokens: raw.input_tokens ?? 0,
+            outputTokens: raw.output_tokens ?? 0,
+            totalInputTokens: totalInput,
+            cacheReadTokens: raw.cache_read_input_tokens ?? 0,
+            cacheCreationTokens: raw.cache_creation_input_tokens ?? 0,
           };
         }
         callbacks.onResult?.(usage);

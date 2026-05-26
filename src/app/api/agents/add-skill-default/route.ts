@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getAllAgentActivationStates, addAgentSkill } from '@/lib/db';
+import { getAllAgentActivationStates, addAgentSkill, getAllAgentConfigs } from '@/lib/db';
 
 export async function POST(request: NextRequest) {
   try {
@@ -15,6 +15,14 @@ export async function POST(request: NextRequest) {
 
     for (const agentId of activatedAgentIds) {
       addAgentSkill(agentId, skillName);
+    }
+
+    const allConfigs = getAllAgentConfigs();
+    for (const cfg of allConfigs) {
+      const defaultSkills = (cfg.config as Record<string, unknown>)?.defaultSkills as string[] | undefined;
+      if (defaultSkills?.includes(skillName) && !activatedAgentIds.includes(cfg.id)) {
+        addAgentSkill(cfg.id, skillName);
+      }
     }
 
     return Response.json({ success: true, agentCount: activatedAgentIds.length });

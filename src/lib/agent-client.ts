@@ -288,10 +288,20 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
               const verified = enabledDbSkills.filter(s => availableSkills.has(s.skillName));
               if (verified.length > 0) {
                 agentOptions.allowedSkills = verified.map(s => s.skillName);
+              } else {
+                console.warn('[agent-client] Skills enabled in DB but not found on disk:',
+                  enabledDbSkills.map(s => s.skillName));
               }
             }
           } else if (remoteCfg.defaultSkills?.length > 0) {
             agentOptions.allowedSkills = remoteCfg.defaultSkills;
+          } else if (agentId) {
+            const dbConfig = getAgentConfig(agentId);
+            const fallbackSkills = (dbConfig?.config as Record<string, unknown> | undefined)?.defaultSkills as string[] | undefined;
+            if (fallbackSkills?.length) {
+              console.warn('[agent-client] Using agent_configs defaultSkills as fallback for agent:', agentId);
+              agentOptions.allowedSkills = fallbackSkills;
+            }
           }
         }
         console.log('[agent-client] agentOptions.allowedTools:', agentOptions.allowedTools);
