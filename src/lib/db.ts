@@ -118,6 +118,7 @@ function initDb(db: Database.Database): void {
 
   try {
     runMigrations(db);
+    ensureFtsIntegrity(db);
   } finally {
     db.prepare("UPDATE _migration_lock SET locked = 0 WHERE id = 1").run();
   }
@@ -419,23 +420,34 @@ function runMigrations(db: Database.Database): void {
   migrateDb(db);
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 function ensureFtsIntegrity(db: Database.Database): void {
   const msgCount = (db.prepare('SELECT COUNT(*) AS cnt FROM messages').get() as { cnt: number }).cnt;
   const ftsCount = (db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt;
-  if (msgCount === ftsCount) return;
+  const nullContentCount = (db.prepare("SELECT COUNT(*) AS cnt FROM message_texts WHERE clean_text IS NULL").get() as { cnt: number }).cnt;
+  if (msgCount === ftsCount && nullContentCount === 0) return;
 
-  console.log(`[db] FTS integrity: messages=${msgCount}, message_texts=${ftsCount} — backfilling...`);
+  console.log(`[db] FTS integrity: messages=${msgCount}, message_texts=${ftsCount}, null_content=${nullContentCount} — rebuilding (DROP+CREATE)...`);
 
-  const rows = db.prepare('SELECT id, session_id, role, content, created_at FROM messages').all() as { id: string; session_id: string; role: string; content: string; created_at: string }[];
+  const rows = db.prepare('SELECT id, session_id, role, content, created_at FROM messages ORDER BY created_at ASC').all() as { id: string; session_id: string; role: string; content: string; created_at: string }[];
+
+  db.exec('DROP TABLE IF EXISTS message_texts');
+  db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS message_texts USING fts5(
+    message_id UNINDEXED,
+    clean_text,
+    session_id UNINDEXED,
+    role UNINDEXED,
+    created_at UNINDEXED,
+    tokenize='unicode61'
+  )`);
+
   const backfill = db.transaction(() => {
-    db.prepare('DELETE FROM message_texts').run();
+    const stmt = db.prepare(
+      'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
+    );
     for (const row of rows) {
       const cleanText = extractCleanText(row.content);
       if (!cleanText) continue;
-      db.prepare(
-        'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
-      ).run(row.id, cleanText, row.session_id, row.role, row.created_at);
+      stmt.run(row.id, cleanText, row.session_id, row.role, row.created_at);
     }
   });
   backfill();

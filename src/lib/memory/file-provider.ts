@@ -241,20 +241,47 @@ export class FileMemoryProvider implements MemoryProvider {
     }
   }
 
-  async search(query: string, opts?: { limit?: number; offset?: number }): Promise<MemorySearchResult[]> {
+  async search(query: string, opts?: { limit?: number; offset?: number; dateFrom?: string; dateTo?: string }): Promise<MemorySearchResult[]> {
     const trimmed = query.trim();
     if (!trimmed) {
       throw new Error('搜索关键词不能为空。');
     }
     try {
       const db = getDb();
-      return db.prepare(`
+      const conditions: string[] = ['message_texts MATCH ?'];
+      const params: (string | number)[] = [trimmed];
+
+      if (opts?.dateFrom) {
+        conditions.push('created_at >= ?');
+        params.push(opts.dateFrom);
+      }
+      if (opts?.dateTo) {
+        conditions.push('created_at <= ?');
+        params.push(opts.dateTo);
+      }
+
+      params.push(opts?.limit ?? 10, opts?.offset ?? 0);
+
+      const rows = db.prepare(`
         SELECT message_id, clean_text AS content, session_id, role, created_at
         FROM message_texts
-        WHERE message_texts MATCH ?
+        WHERE ${conditions.join(' AND ')}
         ORDER BY rank
         LIMIT ? OFFSET ?
-      `).all(trimmed, opts?.limit ?? 10, opts?.offset ?? 0) as MemorySearchResult[];
+      `).all(...params) as Array<{
+        message_id: string;
+        content: string | null;
+        session_id: string;
+        role: string | null;
+        created_at: string | null;
+      }>;
+      return rows.map(r => ({
+        messageId: r.message_id,
+        content: r.content ?? '',
+        sessionId: r.session_id,
+        role: r.role ?? '',
+        createdAt: r.created_at ?? '',
+      }));
     } catch (err: unknown) {
       if (err instanceof Error && /fts5|syntax error|no such column|unable to find|parser/i.test(err.message)) {
         throw new Error(`搜索语法错误："${trimmed}" 不是有效的搜索词。请使用自然语言关键词搜索，如 "React" 或 "性能优化"。`);
