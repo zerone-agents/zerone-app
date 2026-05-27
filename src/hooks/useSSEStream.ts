@@ -44,6 +44,12 @@ export interface SSECallbacks {
     added?: string[];
     removed?: string[];
   }) => void;
+  onMemoryChanged?: (data: {
+    action: string;
+    target: string;
+    title: string;
+    message: string;
+  }) => void;
   onResult?: (usage?: TokenUsage) => void;
 }
 
@@ -155,10 +161,19 @@ function handleSSEEvent(
             removed: statusData.removed,
           });
         } else if (statusData.notification) {
-          if (statusData.title === 'Warning' && statusData.message) {
-            callbacks.onWarning?.(statusData.message);
+          if (statusData.type === 'memory-changed') {
+            callbacks.onMemoryChanged?.({
+              action: statusData.action,
+              target: statusData.target,
+              title: statusData.title,
+              message: statusData.message,
+            });
+          } else {
+            if (statusData.title === 'Warning' && statusData.message) {
+              callbacks.onWarning?.(statusData.message);
+            }
+            callbacks.onStatus(statusData.message || statusData.title || undefined);
           }
-          callbacks.onStatus(statusData.message || statusData.title || undefined);
         } else {
           callbacks.onStatus(typeof event.data === 'string' ? event.data : undefined);
         }
@@ -392,6 +407,7 @@ export function useSSEStream() {
         onError: (a) => callbacksRef.current?.onError(a),
         onInitMeta: (m) => callbacksRef.current?.onInitMeta?.(m),
         onSkillsUpdated: (d) => callbacksRef.current?.onSkillsUpdated?.(d),
+        onMemoryChanged: (d) => callbacksRef.current?.onMemoryChanged?.(d),
         onResult: (u) => callbacksRef.current?.onResult?.(u),
       };
 

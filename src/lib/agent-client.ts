@@ -9,6 +9,7 @@ import type {
   ContentBlockParam,
 } from '@zerone-agent/open-agent-sdk';
 import { FileMemoryProvider } from './memory/file-provider';
+import type { MemoryChangedEvent } from './memory/file-provider';
 import type { AgentStreamOptions, SSEEvent, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { SqliteCronStorage } from './cron/cron-storage';
@@ -212,6 +213,26 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
       });
 
       let sdkAgent: Agent | null = null;
+      const onMemoryChanged = (event: MemoryChangedEvent) => {
+        if (event.agentName !== (agent || 'main')) return;
+        const targetLabel = event.target === 'memory' ? '长期记忆'
+          : event.target === 'user' ? '用户画像' : '工作记忆';
+        const actionLabel = event.action === 'add' ? '已记住'
+          : event.action === 'replace' ? '已更新'
+          : event.action === 'remove' ? '已遗忘' : '已晋升';
+        controller.enqueue(formatSSE({
+          type: 'status',
+          data: JSON.stringify({
+            notification: true,
+            type: 'memory-changed',
+            action: event.action,
+            target: event.target,
+            title: `🧠 ${actionLabel}`,
+            message: `${targetLabel}：${event.summary}`,
+          }),
+        }));
+      };
+      memoryProvider.events.on('memory-changed', onMemoryChanged);
       try {
         const resolvedWorkingDirectory = resolveWorkingDirectory([
           { path: workingDirectory, source: 'requested' },
@@ -1031,6 +1052,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
         controller.close();
       } finally {
+        memoryProvider.events.off('memory-changed', onMemoryChanged);
         unregisterConversation(sessionId);
         SessionApprovedRegistry.clear(sessionId);
         // Close agent (flushes MCP connections, persists session if configured)

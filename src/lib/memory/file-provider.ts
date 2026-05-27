@@ -1,6 +1,7 @@
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
+import { EventEmitter } from 'node:events';
 import { lock } from 'proper-lockfile';
 import { getDb } from '../db';
 import { scanMemoryContent } from './security';
@@ -16,7 +17,15 @@ import type {
   PromoteOptions,
 } from '@zerone-agent/open-agent-sdk';
 
+export interface MemoryChangedEvent {
+  agentName: string;
+  target: MemoryTarget;
+  action: 'add' | 'replace' | 'remove' | 'promote';
+  summary: string;
+}
+
 export class FileMemoryProvider implements MemoryProvider {
+  readonly events = new EventEmitter();
   private baseDir: string;
 
   constructor(baseDir?: string) {
@@ -47,6 +56,11 @@ export class FileMemoryProvider implements MemoryProvider {
     return raw.split('\n').map(s => s.replace(/^[-*]\s*/, '').trim()).filter(Boolean);
   }
 
+  private cleanContent(content: string, target: MemoryTarget): string {
+    if (target !== 'working') return content;
+    return content.replace(/[，,]\s*(记录时间|时间|日期)[：:]?\s*\d{4}[-\/]\d{1,2}[-\/]\d{1,2}\s*$/, '');
+  }
+
   private serializeEntries(entries: string[]): string {
     if (entries.length === 0) return '';
     return entries.map(e => `- ${e}`).join('\n');
@@ -64,7 +78,7 @@ export class FileMemoryProvider implements MemoryProvider {
   }
 
   async add(agentName: string, target: MemoryTarget, content: string): Promise<{ ok: boolean; message: string }> {
-    content = content.trim();
+    content = this.cleanContent(content.trim(), target);
     if (!content) return { ok: false, message: '内容不能为空。' };
 
     const fp = this.getFilePath(agentName, target);
@@ -78,7 +92,7 @@ export class FileMemoryProvider implements MemoryProvider {
           return { ok: false, message: scanResult.reason! };
         }
 
-        let newEntries = [...entries, content];
+        const newEntries = [...entries, content];
         let totalChars = newEntries.join('').length;
         const limit = target === 'memory' ? MEMORY_LIMIT : target === 'user' ? USER_LIMIT : WORKING_MEMORY_LIMIT;
         let removedCount = 0;
@@ -95,6 +109,9 @@ export class FileMemoryProvider implements MemoryProvider {
 
         const next = this.serializeEntries(newEntries);
         this.writeFile(agentName, target, next);
+
+        const summary = content.length > 80 ? content.slice(0, 80) + '…' : content;
+        this.events.emit('memory-changed', { agentName, target, action: 'add', summary });
 
         if (removedCount > 0) {
           return { ok: true, message: `已添加到 ${target}。为腾出空间，自动移除了 ${removedCount} 条最旧的条目。` };
@@ -118,6 +135,8 @@ export class FileMemoryProvider implements MemoryProvider {
 
         const next = current.replace(oldText, newText);
         this.writeFile(agentName, target, next);
+        const summary = newText.length > 80 ? newText.slice(0, 80) + '…' : newText;
+        this.events.emit('memory-changed', { agentName, target, action: 'replace', summary });
         return { ok: true, message: '已替换。' };
       });
     } catch (err: unknown) {
@@ -134,10 +153,12 @@ export class FileMemoryProvider implements MemoryProvider {
       return await this.withFileLock(fp, async () => {
         const current = this.readFile(agentName, target);
         const entries = this.parseEntries(current);
-        const filtered = entries.filter(e => e !== text.trim());
+        const filtered = entries.filter(e => !e.includes(text.trim()));
         if (filtered.length === entries.length) return { ok: false, message: '未找到匹配的条目。' };
 
         this.writeFile(agentName, target, this.serializeEntries(filtered));
+        const summary = text.length > 80 ? text.slice(0, 80) + '…' : text;
+        this.events.emit('memory-changed', { agentName, target, action: 'remove', summary });
         return { ok: true, message: '已删除。' };
       });
     } catch (err: unknown) {
@@ -197,16 +218,20 @@ export class FileMemoryProvider implements MemoryProvider {
 
         const promoted = entries[idx];
 
+        const cleaned = promoted.replace(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\s*/, '');
+
         const remaining = [...entries.slice(0, idx), ...entries.slice(idx + 1)];
         this.writeFile(agentName, 'working', this.serializeEntries(remaining));
 
-        const addResult = await this.add(agentName, 'memory', promoted);
+        const addResult = await this.add(agentName, 'memory', cleaned);
         if (!addResult.ok) {
           this.writeFile(agentName, 'working', this.serializeEntries(entries));
           return addResult;
         }
 
-        return { ok: true, message: `已晋升到长期记忆：${promoted.slice(0, 80)}${promoted.length > 80 ? '…' : ''}` };
+        const summary = cleaned.length > 80 ? cleaned.slice(0, 80) + '…' : cleaned;
+        this.events.emit('memory-changed', { agentName, target: 'memory', action: 'promote', summary });
+        return { ok: true, message: `已晋升到长期记忆：${cleaned.slice(0, 80)}${cleaned.length > 80 ? '…' : ''}` };
       });
     } catch (err: unknown) {
       if (err && typeof err === 'object' && 'code' in err && (err as { code: string }).code === 'ELOCKED') {
