@@ -9,12 +9,13 @@ import type {
   ContentBlockParam,
 } from '@zerone-agent/open-agent-sdk';
 import { FileMemoryProvider } from './memory/file-provider';
+import { MemoryAutoUpdater } from './memory/auto-updater';
 import type { AgentStreamOptions, SSEEvent, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
 import { setCachedMcpStatus, setCachedPlugins } from './agent-sdk-capabilities';
-import { getSetting, updateSdkSessionId, getAgentSkills, getAgentConfig } from './db';
+import { getSetting, updateSdkSessionId, getAgentSkills, getAgentConfig, getMessages } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { registerPendingQuestion } from './question-registry';
 import { resolveForClaudeCode } from './provider-resolver';
@@ -33,6 +34,60 @@ import { resizeImageBase64 } from './image-resize';
 const memoryProvider = new FileMemoryProvider();
 initCronTools(new SqliteCronStorage(), {});
 initMemoryTools(memoryProvider);
+
+// 自动记忆更新器配置和实例。每当用户发送消息时，调用 onUserMessage 统计消息数量；
+// 定期调用 checkAndUpdate 检查是否达到更新阈值，并执行更新操作。
+const MEMORY_AUTO_UPDATE_INTERVAL = 5;
+const autoUpdater = new MemoryAutoUpdater({
+  interval: MEMORY_AUTO_UPDATE_INTERVAL,
+  memoryProvider,
+  // 用于在 auto-updater 内部触发模型调用以分析记忆更新。
+  // 它接受一个 prompt，返回模型的文本响应。
+  callModel: async (prompt) => {
+    const resolved = resolveForClaudeCode();
+    const agent = createAgent({
+      apiKey: resolved.provider?.api_key ?? undefined,
+      baseURL: resolved.provider?.base_url ?? undefined,
+      apiType: resolved.apiType,
+      model: resolved.model,
+      maxTurns: 1,
+      permissionMode: 'bypassPermissions',
+    });
+    try {
+      const result = await agent.prompt(prompt);
+      if (!result.text) {
+        console.warn('[memory-auto-updater] callModel returned empty text', {
+          num_turns: result.num_turns,
+          usage: result.usage,
+        });
+      }
+      return result.text;
+    } catch (err) {
+      console.warn('[memory-auto-updater] callModel error', { error: String(err) });
+      return '';
+    } finally {
+      agent.close().catch(() => {});
+    }
+  },
+  // 用于在 auto-updater 内部获取最近的消息记录以提供上下文给模型分析。
+  getRecentMessages: async (sessionId, limit) => {
+    const { messages } = getMessages(sessionId, { limit });
+    return messages.map((m) => {
+      let content = m.content;
+      if (content.startsWith('[')) {
+        try {
+          const blocks = JSON.parse(content);
+          const parts: string[] = [];
+          for (const b of blocks) {
+            if (b.type === 'text' && b.text) parts.push(b.text);
+          }
+          content = parts.length > 0 ? parts.join('\n') : '';
+        } catch { /* not JSON, use as-is */ }
+      }
+      return { role: m.role, content };
+    });
+  },
+});
 
 /**
  * No-op: open-agent-sdk is in-process and does not use a CLI binary.
@@ -521,6 +576,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           return textPrompt;
         }
 
+        autoUpdater.onUserMessage(sessionId);
         const finalPrompt = await buildFinalPrompt(!shouldResume);
         console.log('[agent-client] Final prompt type:', typeof finalPrompt);
         if (Array.isArray(finalPrompt)) {
@@ -937,6 +993,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             }
           }
         }
+
+        await autoUpdater.checkAndUpdate(sessionId, agent || 'main', (event) => {
+          controller.enqueue(formatSSE(event as SSEEvent));
+        });
 
         controller.enqueue(formatSSE({ type: 'done', data: '' }));
         controller.close();

@@ -65,6 +65,8 @@ apps/site/node_modules/
 # yi-one session data
 .yione/
 .opencode/
+.cursor/
+.codegraph/
 
 # git worktrees
 .worktrees/
