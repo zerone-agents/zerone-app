@@ -10,7 +10,8 @@ import {
 } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { SpinnerGap } from '@/components/ui/icon';
+import { Input } from '@/components/ui/input';
+import { MagnifyingGlass, SpinnerGap } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { fetchCloudSkills, resolveLocalizedField, type CloudSkillEntry } from '@/lib/skill-api';
 
@@ -96,6 +97,7 @@ export function AgentSkillDialog({
   const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<string, CloudSkillEntry>>(new Map());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
 
   const fetchSkills = useCallback(async () => {
     if (!agentId) return;
@@ -173,13 +175,22 @@ export function AgentSkillDialog({
     }
   };
 
-  const expertSkills = skills.filter(
+  const q = search.toLowerCase();
+  const filtered = q
+    ? skills.filter(
+        (s) =>
+          s.name.toLowerCase().includes(q) ||
+          s.description.toLowerCase().includes(q)
+      )
+    : skills;
+
+  const expertSkills = filtered.filter(
     (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type) === 'expert'
   );
-  const communitySkills = skills.filter(
+  const communitySkills = filtered.filter(
     (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type) === 'community'
   );
-  const customSkills = skills.filter(
+  const customSkills = filtered.filter(
     (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type) === 'custom'
   );
 
@@ -205,6 +216,15 @@ export function AgentSkillDialog({
 
         {!loading && !error && (
           <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-2">
+            <div className="relative p-1">
+              <MagnifyingGlass size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                placeholder={t('skills.searchPlaceholder')}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="pl-8 h-8 text-sm"
+              />
+            </div>
             <SkillGroup
               title={t('skills.expertSkills')}
               skills={expertSkills}
@@ -221,6 +241,11 @@ export function AgentSkillDialog({
               onToggle={toggleSkill}
             />
 
+            {filtered.length === 0 && skills.length > 0 && (
+              <p className="text-sm text-muted-foreground text-center py-4">
+                {t('agents.skills.empty')}
+              </p>
+            )}
             {skills.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-4">
                 {t('agents.skills.empty')}
