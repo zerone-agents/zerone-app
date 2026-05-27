@@ -61,6 +61,16 @@ const en = {
   'agents.init.errorNetwork': 'Network connection failed. Please check your network and retry.',
   'agents.init.installingTools': 'Installing built-in tools...',
   'agents.init.toolReady': 'Built-in tools ready',
+  'agents.memory.title': 'Agent Memory',
+  'agents.memory.subtitle': 'View and edit memory for {name}',
+  'agents.memory.tab.memory': 'Agent Notes',
+  'agents.memory.tab.user': 'User Profile',
+  'agents.memory.edit': 'Edit',
+  'agents.memory.preview': 'Preview',
+  'agents.memory.save': 'Save',
+  'agents.memory.saving': 'Saving...',
+  'agents.memory.loading': 'Loading...',
+  'agents.memory.button': 'Memory',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.minutesAgo': '{n}m',
