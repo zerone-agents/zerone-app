@@ -364,7 +364,7 @@ async function collectStreamResponse(
         value = result.value;
       } catch (readErr) {
         if (readErr instanceof DOMException && readErr.name === 'AbortError') {
-          break;
+          continue;
         }
         throw readErr;
       }
