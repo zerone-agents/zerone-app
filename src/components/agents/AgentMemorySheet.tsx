@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import {
   Sheet,
   SheetContent,
@@ -34,54 +34,45 @@ export function AgentMemorySheet({
 
   const [activeTab, setActiveTab] = useState<'memory' | 'user'>('memory');
   const [editing, setEditing] = useState(false);
-  const [draftMemory, setDraftMemory] = useState('');
-  const [draftUser, setDraftUser] = useState('');
-  const [dirtyMemory, setDirtyMemory] = useState(false);
-  const [dirtyUser, setDirtyUser] = useState(false);
-  const loadedIdRef = useRef<string | null>(null);
+  const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const [dirtyKeys, setDirtyKeys] = useState<Set<string>>(new Set());
+  const [loadedAgentId, setLoadedAgentId] = useState<string | null>(null);
 
+  if (open && agentId && loadedAgentId !== agentId) {
+    setLoadedAgentId(agentId);
+    setEditing(false);
+    setOverrides({});
+    setDirtyKeys(new Set());
+  }
+
+  if (!open && loadedAgentId !== null) {
+    setLoadedAgentId(null);
+  }
+
+  const currentLoadedId = loadedAgentId;
   useEffect(() => {
-    if (open && agentId && loadedIdRef.current !== agentId) {
-      loadedIdRef.current = agentId;
-      setEditing(false);
-      setDirtyMemory(false);
-      setDirtyUser(false);
-      void loadMemory(agentId);
+    if (currentLoadedId) {
+      void loadMemory(currentLoadedId);
     }
-    if (!open) {
-      loadedIdRef.current = null;
-    }
-  }, [open, agentId, loadMemory]);
+  }, [currentLoadedId, loadMemory]);
 
-  useEffect(() => {
-    if (data) {
-      setDraftMemory(data.memory);
-      setDraftUser(data.user);
-      setDirtyMemory(false);
-      setDirtyUser(false);
-    }
-  }, [data]);
-
-  const currentDraft = activeTab === 'memory' ? draftMemory : draftUser;
-  const currentDirty = activeTab === 'memory' ? dirtyMemory : dirtyUser;
+  const draftMemory = dirtyKeys.has('memory') ? (overrides['memory'] ?? '') : (data?.memory ?? '');
+  const draftUser = dirtyKeys.has('user') ? (overrides['user'] ?? '') : (data?.user ?? '');
+  const currentDirty = dirtyKeys.has(activeTab);
 
   const handleDraftChange = (value: string) => {
-    if (activeTab === 'memory') {
-      setDraftMemory(value);
-      setDirtyMemory(true);
-    } else {
-      setDraftUser(value);
-      setDirtyUser(true);
-    }
+    setOverrides(prev => ({ ...prev, [activeTab]: value }));
+    setDirtyKeys(prev => new Set(prev).add(activeTab));
   };
 
   const handleSave = async () => {
-    if (activeTab === 'memory' && dirtyMemory) {
-      await saveMemory(agentId, 'memory', draftMemory);
-      setDirtyMemory(false);
-    } else if (activeTab === 'user' && dirtyUser) {
-      await saveMemory(agentId, 'user', draftUser);
-      setDirtyUser(false);
+    if (dirtyKeys.has('memory')) {
+      await saveMemory(agentId, 'memory', overrides['memory'] ?? '');
+      setDirtyKeys(prev => { const n = new Set(prev); n.delete('memory'); return n; });
+    }
+    if (dirtyKeys.has('user')) {
+      await saveMemory(agentId, 'user', overrides['user'] ?? '');
+      setDirtyKeys(prev => { const n = new Set(prev); n.delete('user'); return n; });
     }
     setEditing(false);
   };
@@ -90,8 +81,6 @@ export function AgentMemorySheet({
     setActiveTab(tab as 'memory' | 'user');
     setEditing(false);
   };
-
-  const isDirty = dirtyMemory || dirtyUser;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>

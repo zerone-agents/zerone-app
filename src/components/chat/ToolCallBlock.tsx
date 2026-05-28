@@ -5,9 +5,11 @@ import { motion, AnimatePresence } from 'motion/react';
 import { type Icon, File, NotePencil, Terminal, MagnifyingGlass, Wrench, SpinnerGap, CheckCircle, XCircle, CaretRight, Brain } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
-import { CodeBlock } from '@/components/ai-elements/code-block';
+import { MarkdownContent } from '@/components/ui/markdown-content';
+import { buildToolInputMarkdown } from '@/lib/tool-input-format';
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { MessageResponse } from '@/components/ai-elements/message';
+import { useTranslation } from '@/hooks/useTranslation';
 import type { StreamingBlock } from '@/types';
 
 type ToolCategory = 'read' | 'write' | 'bash' | 'search' | 'agent' | 'other';
@@ -87,6 +89,32 @@ function getToolSummary(name: string, input: unknown, category: ToolCategory): s
   }
 }
 
+function getToolPendingKey(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower === 'bash' || lower === 'execute' || lower === 'run' || lower === 'shell') return 'tool.pending.bash';
+  if (lower === 'read' || lower === 'readfile') return 'tool.pending.read';
+  if (lower === 'write' || lower === 'writefile') return 'tool.pending.write';
+  if (lower === 'edit') return 'tool.pending.edit';
+  if (lower === 'glob' || lower === 'find_files') return 'tool.pending.glob';
+  if (lower === 'grep' || lower === 'search_files') return 'tool.pending.grep';
+  if (lower === 'agent') return 'tool.pending.agent';
+  return 'tool.pending.default';
+}
+
+export function PendingToolIndicator({ toolName }: { toolName: string }) {
+  const { t } = useTranslation();
+  const key = getToolPendingKey(toolName);
+  const label = key === 'tool.pending.default'
+    ? t('tool.pending.default').replace('{tool}', toolName)
+    : t(key as Parameters<typeof t>[0]);
+  return (
+    <div className="flex items-center gap-2 h-7 px-2 text-xs text-muted-foreground">
+      <SpinnerGap size={14} className="shrink-0 animate-spin" />
+      <span>{label}</span>
+    </div>
+  );
+}
+
 function StatusDot({ status }: { status: ToolStatus }) {
   switch (status) {
     case 'running':
@@ -100,6 +128,7 @@ function StatusDot({ status }: { status: ToolStatus }) {
 }
 
 export function ToolCallBlock({ toolName, input, status, result, subagentChildren, defaultExpanded }: ToolCallBlockProps) {
+  const { t } = useTranslation();
   const category = getToolCategory(toolName);
   const toolIcon = getToolIcon(category);
   const summary = getToolSummary(toolName, input, category);
@@ -175,6 +204,9 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
                             </Reasoning>
                           );
                         case 'tool_use': {
+                          if (block.isPending) {
+                            return <PendingToolIndicator key={block.id} toolName={block.toolName!} />;
+                          }
                           const childResult = subagentChildren!.find(
                             (b: StreamingBlock) => b.type === 'tool_result' && b.toolId === block.toolId
                           );
@@ -201,16 +233,17 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
                   </div>
                 ) : (
                   <>
-                    <CodeBlock code={JSON.stringify(input, null, 2)} language="json" />
-                    {result && (
-                      <div className="mt-1 pt-1 border-t border-border/30">
-                        <div className="text-xs text-muted-foreground mb-0.5">Result</div>
-                        <CodeBlock
-                          code={result.length > 5000 ? result.slice(0, 5000) + '\n...(truncated)' : result}
-                          language="json"
-                        />
-                      </div>
-                    )}
+                    <MarkdownContent variant="simple">{buildToolInputMarkdown(input as Record<string, unknown>)}</MarkdownContent>
+                    {result && (() => {
+                      const trimmed = result.length > 5000 ? result.slice(0, 5000) + '\n...(truncated)' : result;
+                      const lang = (() => { try { JSON.parse(trimmed); return 'json'; } catch { return 'text'; } })();
+                      return (
+                        <div className="mt-1 pt-1 border-t border-border/30">
+                          <div className="text-xs font-bold mb-0.5">{t('tool.result')}</div>
+                          <MarkdownContent variant="simple">{`\`\`\`${lang}\n${trimmed}\n\`\`\``}</MarkdownContent>
+                        </div>
+                      );
+                    })()}
                   </>
                 )}
               </div>

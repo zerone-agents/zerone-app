@@ -743,6 +743,14 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 controller.enqueue(formatSSE({ type: 'text', data: partialMsg.partial.text }));
               } else if (partialMsg.partial.type === 'thinking' && partialMsg.partial.text) {
                 controller.enqueue(formatSSE({ type: 'reasoning', data: partialMsg.partial.text }));
+              } else if (partialMsg.partial.type === 'tool_use') {
+                controller.enqueue(formatSSE({
+                  type: 'tool_use_pending',
+                  data: JSON.stringify({
+                    tool_name: partialMsg.partial.tool_name,
+                    tool_use_id: partialMsg.partial.tool_use_id,
+                  }),
+                }));
               }
               break;
             }
@@ -757,6 +765,15 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                   controller.enqueue(formatSSE({ type: 'text', data: p.text, parent_tool_use_id: ptuid }));
                 } else if (p.type === 'thinking' && p.text) {
                   controller.enqueue(formatSSE({ type: 'reasoning', data: p.text, parent_tool_use_id: ptuid }));
+                } else if (p.type === 'tool_use') {
+                  controller.enqueue(formatSSE({
+                    type: 'tool_use_pending',
+                    data: JSON.stringify({
+                      tool_name: p.tool_name,
+                      tool_use_id: p.tool_use_id,
+                    }),
+                    parent_tool_use_id: ptuid,
+                  }));
                 }
               } else if (inner.type === 'assistant') {
                 const assistantMsg = inner as SDKAssistantMessage;

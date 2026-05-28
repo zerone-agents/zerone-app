@@ -977,6 +977,15 @@ const en = {
   'userQuestion.submit': 'Submit',
   'userQuestion.placeholder': 'Type your answer...',
   'chat.inputPlaceholder': 'Ask a question (/ for skills)',
+  'tool.pending.bash': 'Executing command...',
+  'tool.pending.read': 'Reading file...',
+  'tool.pending.write': 'Writing file...',
+  'tool.pending.edit': 'Editing file...',
+  'tool.pending.glob': 'Searching files...',
+  'tool.pending.grep': 'Searching content...',
+  'tool.pending.agent': 'Starting sub-agent...',
+  'tool.pending.default': 'Calling {tool}...',
+  'tool.result': 'Result',
 } as const;
 
 export type TranslationKey = keyof typeof en;
