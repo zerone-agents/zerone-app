@@ -2,6 +2,7 @@ import type { Agent } from '@zerone-agent/open-agent-sdk';
 
 const globalKey = '__activeConversations__' as const;
 const interruptedKey = '__interruptedSessions__' as const;
+const interruptedTsKey = '__interruptedTimestamps__' as const;
 
 function getMap(): Map<string, Agent> {
   if (!(globalThis as Record<string, unknown>)[globalKey]) {
@@ -15,6 +16,13 @@ function getInterruptedSet(): Set<string> {
     (globalThis as Record<string, unknown>)[interruptedKey] = new Set<string>();
   }
   return (globalThis as Record<string, unknown>)[interruptedKey] as Set<string>;
+}
+
+function getInterruptedTimestamps(): Map<string, number> {
+  if (!(globalThis as Record<string, unknown>)[interruptedTsKey]) {
+    (globalThis as Record<string, unknown>)[interruptedTsKey] = new Map<string, number>();
+  }
+  return (globalThis as Record<string, unknown>)[interruptedTsKey] as Map<string, number>;
 }
 
 export function registerConversation(sessionId: string, conversation: Agent): void {
@@ -52,12 +60,18 @@ export function closeAllConversations(): void {
 
 export function markSessionInterrupted(sessionId: string): void {
   getInterruptedSet().add(sessionId);
+  getInterruptedTimestamps().set(sessionId, Date.now());
 }
 
 export function wasSessionInterrupted(sessionId: string): boolean {
   return getInterruptedSet().has(sessionId);
 }
 
+export function getInterruptedTimestamp(sessionId: string): number | undefined {
+  return getInterruptedTimestamps().get(sessionId);
+}
+
 export function clearSessionInterrupted(sessionId: string): void {
   getInterruptedSet().delete(sessionId);
+  getInterruptedTimestamps().delete(sessionId);
 }

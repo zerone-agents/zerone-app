@@ -557,6 +557,7 @@ export type SSEEventType =
   | 'mode_changed'       // SDK permission mode changed (e.g. plan → code)
   | 'task_update'        // SDK TodoWrite task sync
   | 'keep_alive'         // SDK keep-alive heartbeat (resets idle timer)
+  | 'stopped'            // backend force-stopped after interrupt timeout
   | 'done';              // stream complete
 
 export interface SSEEvent {

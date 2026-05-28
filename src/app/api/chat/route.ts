@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { streamChat } from '@/lib/agent-client';
 import { addMessage, getMessages, getSession, updateSessionTitle, updateSdkSessionId, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, acquireSessionLock, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus, syncSdkTasks } from '@/lib/db';
 import { wasSessionInterrupted } from '@/lib/conversation-registry';
+import { setPendingCollect, deletePendingCollect } from '@/lib/pending-collects';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { notifySessionStart, notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
@@ -289,11 +290,13 @@ export async function POST(request: NextRequest) {
     }, 60_000);
 
     // Save assistant message in background, with cleanup callback to release lock
-    collectStreamResponse(streamForCollect, session_id, telegramNotifyOpts, () => {
+    const collectPromise = collectStreamResponse(streamForCollect, session_id, telegramNotifyOpts, () => {
+      deletePendingCollect(session_id);
       clearInterval(lockRenewalInterval);
       releaseSessionLock(session_id, lockId);
       setSessionRuntimeStatus(session_id, 'idle');
     });
+    setPendingCollect(session_id, collectPromise);
 
     return new Response(streamForClient, {
       headers: {

@@ -582,6 +582,8 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
     const reader = response.body?.getReader();
     if (!reader) throw new Error('No response stream');
 
+    let backendStopped = false;
+
     const result = await consumeSSEStream(reader, {
       onText: (accumulated, parentToolUseId) => {
         markActive();
@@ -761,6 +763,10 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         stream.snapshot = { ...stream.snapshot, lastUsage: usage ?? null };
         emit(stream, 'snapshot-updated');
       },
+      onStopped: () => {
+        markActive();
+        backendStopped = true;
+      },
     });
 
     // Stream completed successfully — build final message content preserving temporal order
@@ -835,11 +841,13 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       messageContent = JSON.stringify(contentBlocks);
     }
 
+    const completionPhase = backendStopped ? 'stopped' : 'completed';
+
     // Update snapshot with completion info
     markBlocksComplete(stream);
     stream.snapshot = {
       ...buildSnapshot(stream),
-      phase: 'completed',
+      phase: completionPhase,
       completedAt: Date.now(),
       errorCode: null,
       errorParams: null,
@@ -1000,23 +1008,24 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
 // Stop
 // ==========================================
 
-export function stopStream(sessionId: string): void {
+export async function stopStream(sessionId: string): Promise<void> {
   const stream = getStreamsMap().get(sessionId);
-  if (stream && stream.snapshot.phase === 'active') {
-    // Try graceful interrupt first, fallback to abort
-    fetch('/api/chat/interrupt', {
+  if (!stream || stream.snapshot.phase !== 'active') return;
+
+  try {
+    await fetch('/api/chat/interrupt', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId }),
-    }).catch(() => {
-    }).finally(() => {
-      setTimeout(() => {
-        if (stream.snapshot.phase === 'active') {
-          stream.abortController.abort();
-        }
-      }, 2000);
     });
+  } catch {
   }
+
+  setTimeout(() => {
+    if (stream.snapshot.phase === 'active') {
+      stream.abortController.abort();
+    }
+  }, 10_000);
 }
 
 // ==========================================

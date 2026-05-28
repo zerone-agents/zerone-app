@@ -13,7 +13,7 @@ import { MemoryAutoUpdater } from './memory/auto-updater';
 import type { AgentStreamOptions, SSEEvent, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { SqliteCronStorage } from './cron/cron-storage';
-import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted } from './conversation-registry';
+import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
 import { setCachedMcpStatus, setCachedPlugins } from './agent-sdk-capabilities';
 import { getSetting, updateSdkSessionId, getAgentSkills, getAgentConfig, getMessages } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
@@ -287,6 +287,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }));
       };
       memoryProvider.events.on('memory-changed', onMemoryChanged);
+      let forceClosed = false;
+      let interruptCheckInterval: ReturnType<typeof setInterval> | undefined;
       try {
         const resolvedWorkingDirectory = resolveWorkingDirectory([
           { path: workingDirectory, source: 'requested' },
@@ -699,6 +701,20 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         );
 
         const pendingTodoWrites = new Map<string, Array<{ content: string; status: string; activeForm?: string }>>();
+
+        interruptCheckInterval = sessionId ? setInterval(() => {
+          if (!wasSessionInterrupted(sessionId)) return;
+          const markedAt = getInterruptedTimestamp(sessionId);
+          if (!markedAt || Date.now() - markedAt < 1500) return;
+          if (forceClosed) return;
+          forceClosed = true;
+          clearInterval(interruptCheckInterval);
+          clearSessionInterrupted(sessionId);
+          console.info('[agent-client] SDK did not close within 1.5s after interrupt, force-closing stream');
+          try { controller.enqueue(formatSSE({ type: 'stopped', data: '' })); } catch {}
+          try { controller.close(); } catch {}
+        }, 200) : undefined;
+
         for await (const message of conversation) {
           if (abortController?.signal.aborted) {
             break;
@@ -1031,20 +1047,28 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           }
         }
 
+        if (sessionId && wasSessionInterrupted(sessionId)) {
+          clearSessionInterrupted(sessionId);
+        }
+
         await autoUpdater.checkAndUpdate(sessionId, agent || 'main', (event) => {
           controller.enqueue(formatSSE(event as SSEEvent));
         });
 
-        controller.enqueue(formatSSE({ type: 'done', data: '' }));
-        controller.close();
+        if (!forceClosed) {
+          controller.enqueue(formatSSE({ type: 'done', data: '' }));
+          controller.close();
+        }
       } catch (error) {
         // Gracefully handle user-initiated abort (stop button) — do not classify
         // as an error. The SDK async iterator throws when the AbortController
         // signal fires, but this is expected behavior, not a provider/process crash.
         if (error instanceof DOMException && error.name === 'AbortError') {
           console.info('[agent-client] Stream aborted by client (stop button)');
-          controller.enqueue(formatSSE({ type: 'done', data: '' }));
-          controller.close();
+          if (!forceClosed) {
+            try { controller.enqueue(formatSSE({ type: 'done', data: '' })); } catch {}
+            try { controller.close(); } catch {}
+          }
           return;
         }
         // Also check for Node.js-style abort errors that may not be DOMException
@@ -1056,8 +1080,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           ));
         if (isAbort) {
           console.info('[agent-client] Stream aborted (detected via signal or message)');
-          controller.enqueue(formatSSE({ type: 'done', data: '' }));
-          controller.close();
+          if (!forceClosed) {
+            try { controller.enqueue(formatSSE({ type: 'done', data: '' })); } catch {}
+            try { controller.close(); } catch {}
+          }
           return;
         }
         // Check if the session was explicitly interrupted via the interrupt API.
@@ -1067,8 +1093,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         if (sessionId && wasSessionInterrupted(sessionId)) {
           clearSessionInterrupted(sessionId);
           console.info('[agent-client] Stream interrupted via interrupt API (stop button)');
-          controller.enqueue(formatSSE({ type: 'done', data: '' }));
-          controller.close();
+          if (!forceClosed) {
+            try { controller.enqueue(formatSSE({ type: 'done', data: '' })); } catch {}
+            try { controller.close(); } catch {}
+          }
           return;
         }
 
@@ -1097,21 +1125,22 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         // Send structured error JSON so frontend can parse category + hints
         // Falls back gracefully for older frontends that only read raw text
         const errorMessage = formatClassifiedError(classified);
-        controller.enqueue(formatSSE({
-          type: 'error',
-          data: JSON.stringify({
-            category: classified.category,
-            userMessage: classified.userMessage,
-            actionHint: classified.actionHint,
-            retryable: classified.retryable,
-            providerName: classified.providerName,
-            details: classified.details,
-            rawMessage: classified.rawMessage,
-            // Include formatted text for backward compatibility
-            _formattedMessage: errorMessage,
-          }),
-        }));
-        controller.enqueue(formatSSE({ type: 'done', data: '' }));
+        if (!forceClosed) {
+          controller.enqueue(formatSSE({
+            type: 'error',
+            data: JSON.stringify({
+              category: classified.category,
+              userMessage: classified.userMessage,
+              actionHint: classified.actionHint,
+              retryable: classified.retryable,
+              providerName: classified.providerName,
+              details: classified.details,
+              rawMessage: classified.rawMessage,
+              _formattedMessage: errorMessage,
+            }),
+          }));
+          controller.enqueue(formatSSE({ type: 'done', data: '' }));
+        }
 
         // Always clear sdk_session_id on crash so the next message starts fresh.
         // Even for fresh sessions — the SDK may emit a session_id via status
@@ -1126,8 +1155,11 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           }
         }
 
-        controller.close();
+        if (!forceClosed) {
+          controller.close();
+        }
       } finally {
+        if (interruptCheckInterval) clearInterval(interruptCheckInterval);
         memoryProvider.events.off('memory-changed', onMemoryChanged);
         unregisterConversation(sessionId);
         SessionApprovedRegistry.clear(sessionId);

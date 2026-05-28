@@ -58,6 +58,7 @@ export interface SSECallbacks {
     message: string;
   }) => void;
   onResult?: (usage?: TokenUsage) => void;
+  onStopped?: () => void;
 }
 
 /**
@@ -333,6 +334,11 @@ function handleSSEEvent(
       return accumulated;
     }
 
+    case 'stopped': {
+      callbacks.onStopped?.();
+      return accumulated;
+    }
+
     default:
       return accumulated;
   }
@@ -352,6 +358,8 @@ export async function consumeSSEStream(
   let reasoning = '';
   let reasoningByParent: Map<string, string> | undefined;
   const accumulatedByParent = new Map<string, string>();
+
+  let stopped = false;
 
   while (true) {
     const { done, value } = await reader.read();
@@ -384,10 +392,18 @@ export async function consumeSSEStream(
             accumulated = '';
             reasoning = '';
           }
+          if (event.type === 'stopped') {
+            stopped = true;
+          }
         }
       } catch {
         // skip malformed SSE lines
       }
+    }
+
+    if (stopped) {
+      reader.cancel().catch(() => {});
+      break;
     }
   }
 
@@ -430,6 +446,7 @@ export function useSSEStream() {
         onSkillsUpdated: (d) => callbacksRef.current?.onSkillsUpdated?.(d),
         onMemoryChanged: (d) => callbacksRef.current?.onMemoryChanged?.(d),
         onResult: (u) => callbacksRef.current?.onResult?.(u),
+        onStopped: () => callbacksRef.current?.onStopped?.(),
       };
 
       return consumeSSEStream(reader, proxied);
