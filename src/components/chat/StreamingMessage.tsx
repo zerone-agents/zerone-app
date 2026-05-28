@@ -42,7 +42,7 @@ export function StreamingMessage({
     const hasResult = streamingBlocks.some(
       b => b.toolId === toolId && b.type === 'tool_result'
     );
-    if (!hasResult) return 'running';
+    if (!hasResult) return completedAt ? 'error' : 'running';
     const resultBlock = streamingBlocks.find(
       b => b.toolId === toolId && b.type === 'tool_result'
     );

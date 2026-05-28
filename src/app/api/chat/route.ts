@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { streamChat } from '@/lib/agent-client';
 import { addMessage, getMessages, getSession, updateSessionTitle, updateSdkSessionId, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, acquireSessionLock, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus, syncSdkTasks } from '@/lib/db';
+import { wasSessionInterrupted } from '@/lib/conversation-registry';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { notifySessionStart, notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
@@ -336,9 +337,23 @@ async function collectStreamResponse(
   let reasoningStartTime: number | null = null;
   let tokenUsage: TokenUsage | undefined;
 
+  function readWithTimeout(reader: ReadableStreamDefaultReader<string>, ms: number) {
+    return new Promise<ReadableStreamReadResult<string>>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reader.cancel().catch(() => {});
+        reject(new DOMException('Reader timeout', 'AbortError'));
+      }, ms);
+      reader.read().then(
+        (result) => { clearTimeout(timer); resolve(result); },
+        (err) => { clearTimeout(timer); reject(err); },
+      );
+    });
+  }
+
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const timeout = wasSessionInterrupted(sessionId) ? 3_000 : 30_000;
+      const { done, value } = await readWithTimeout(reader, timeout);
       if (done) break;
 
       const lines = value.split('\n');

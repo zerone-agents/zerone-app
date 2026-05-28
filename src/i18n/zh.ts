@@ -789,6 +789,7 @@ const zh: Record<TranslationKey, string> = {
   'streamError.toolTimeout': '工具 "{tool}" 在 {seconds}秒后超时。正在尝试其他方式...',
   'streamError.general': '发生错误：{message}',
   'streamError.generationStopped': '生成已停止。',
+  'streamError.sessionBusy': '会话正在处理其他请求，请稍后重试。',
 
   // ── Auth ────────────────────────────────────────────────────
   'auth.logout': '退出登录',

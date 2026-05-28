@@ -793,6 +793,7 @@ const en = {
   'streamError.toolTimeout': 'Tool "{tool}" timed out after {seconds}s. Trying a different approach...',
   'streamError.general': 'An error occurred: {message}',
   'streamError.generationStopped': 'Generation stopped.',
+  'streamError.sessionBusy': 'Session is busy processing another request. Please try again in a moment.',
 
   // ── Auth ────────────────────────────────────────────────────
   'auth.logout': 'Logout',

@@ -573,6 +573,9 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
 
     if (!response.ok) {
       const err = await response.json().catch(() => ({ error: response.statusText }));
+      if (err.code === 'SESSION_BUSY') {
+        throw Object.assign(new Error(err.error), { code: 'SESSION_BUSY' });
+      }
       throw new Error(err.error || `Failed to send message (${response.status})`);
     }
 
@@ -928,37 +931,54 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           }, 500);
         }
       } else {
-        // User manually stopped
+        // User manually stopped — preserve streaming content
+        const partialBlocks: Array<Record<string, unknown>> = [];
+        const finalBlocks = stream.streamingBlocksArray;
+        const finalToolUses = stream.toolUsesArray;
+        for (const block of finalBlocks) {
+          if (block.type === 'text') {
+            if (block.content.trim()) partialBlocks.push({ type: 'text', text: block.content.trim() });
+          } else if (block.type === 'reasoning') {
+            partialBlocks.push({ type: 'reasoning', reasoning: block.content, duration: Math.ceil((block.durationMs ?? 0) / 1000) || undefined });
+          } else if (block.type === 'tool_use' && !block.isPending) {
+            const toolInfo = finalToolUses.find(t => t.id === block.toolId);
+            partialBlocks.push({ type: 'tool_use', id: block.toolId!, name: block.toolName!, input: toolInfo?.input ?? {} });
+          } else if (block.type === 'tool_result') {
+            partialBlocks.push({ type: 'tool_result', tool_use_id: block.toolId!, content: block.content, ...(block.isError ? { is_error: true } : {}) });
+          }
+        }
+        if (stream.accumulatedText.trim()) {
+          partialBlocks.push({ type: 'text', text: stream.accumulatedText.trim() });
+        }
+        const partialContent = partialBlocks.length > 0 ? JSON.stringify(partialBlocks) : (stream.accumulatedText.trim() || null);
+
         stream.snapshot = {
           ...buildSnapshot(stream),
           phase: 'stopped',
           completedAt: Date.now(),
-          errorCode: 'streamError.generationStopped',
+          errorCode: null,
           errorParams: null,
-          finalMessageContent: null,
+          finalMessageContent: partialContent,
           pendingQuestions: [],
           statusText: undefined,
           pendingPermission: null,
           permissionResolved: null,
         };
-        stream.accumulatedText = '';
-        stream.streamingBlocksArray = [];
-        stream.toolUsesArray = [];
-        stream.toolResultsArray = [];
-        stream.toolOutputAccumulated = '';
+
         emit(stream, 'completed');
         scheduleGC(stream);
       }
     } else {
       // Non-abort error
       const errMsg = error instanceof Error ? error.message : 'Unknown error';
+      const isSessionBusy = (error as { code?: string })?.code === 'SESSION_BUSY';
       stream.snapshot = {
         ...buildSnapshot(stream),
         phase: 'error',
         completedAt: Date.now(),
         error: errMsg,
-        errorCode: 'streamError.general',
-        errorParams: { message: errMsg },
+        errorCode: isSessionBusy ? 'streamError.sessionBusy' : 'streamError.general',
+        errorParams: isSessionBusy ? null : { message: errMsg },
         finalMessageContent: null,
         pendingQuestions: [],
         statusText: undefined,
@@ -989,9 +1009,7 @@ export function stopStream(sessionId: string): void {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId }),
     }).catch(() => {
-      // Interrupt failed, force abort
     }).finally(() => {
-      // Always abort after a short delay to ensure cleanup
       setTimeout(() => {
         if (stream.snapshot.phase === 'active') {
           stream.abortController.abort();

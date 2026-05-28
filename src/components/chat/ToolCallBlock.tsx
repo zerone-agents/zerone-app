@@ -138,9 +138,9 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
   const label = category === 'bash' ? '' : toolName;
 
   const getChildToolStatus = (childToolId: string): ToolStatus => {
-    if (!subagentChildren) return 'running';
+    if (!subagentChildren) return status === 'error' ? 'error' : 'running';
     const hasResult = subagentChildren.some((b: StreamingBlock) => b.toolId === childToolId && b.type === 'tool_result');
-    if (!hasResult) return 'running';
+    if (!hasResult) return status === 'error' ? 'error' : 'running';
     const resultBlock = subagentChildren.find((b: StreamingBlock) => b.toolId === childToolId && b.type === 'tool_result');
     return resultBlock?.isError ? 'error' : 'success';
   };
