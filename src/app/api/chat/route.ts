@@ -343,7 +343,6 @@ async function collectStreamResponse(
   function readWithTimeout(reader: ReadableStreamDefaultReader<string>, ms: number) {
     return new Promise<ReadableStreamReadResult<string>>((resolve, reject) => {
       const timer = setTimeout(() => {
-        reader.cancel().catch(() => {});
         reject(new DOMException('Reader timeout', 'AbortError'));
       }, ms);
       reader.read().then(
@@ -354,12 +353,24 @@ async function collectStreamResponse(
   }
 
   try {
-    while (true) {
+    let streamDone = false;
+    while (!streamDone) {
       const timeout = wasSessionInterrupted(sessionId) ? 3_000 : 30_000;
-      const { done, value } = await readWithTimeout(reader, timeout);
+      let done: boolean;
+      let value: string | undefined;
+      try {
+        const result = await readWithTimeout(reader, timeout);
+        done = result.done;
+        value = result.value;
+      } catch (readErr) {
+        if (readErr instanceof DOMException && readErr.name === 'AbortError') {
+          break;
+        }
+        throw readErr;
+      }
       if (done) break;
 
-      const lines = value.split('\n');
+      const lines = value!.split('\n');
       for (const line of lines) {
         if (line.startsWith('data: ')) {
           try {
@@ -528,6 +539,8 @@ async function collectStreamResponse(
               } catch {
                 // skip malformed result data
               }
+            } else if (event.type === 'stopped' || event.type === 'done') {
+              streamDone = true;
             }
           } catch {
             // skip malformed lines
@@ -535,6 +548,8 @@ async function collectStreamResponse(
         }
       }
     }
+
+    reader.cancel().catch(() => {});
 
     // Close reasoning block and record duration if still open
     if (reasoningStartTime !== null) {
