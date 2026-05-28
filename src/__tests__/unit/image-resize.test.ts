@@ -41,33 +41,34 @@ describe('image-resize', () => {
     assert.equal(result.type, 'image/jpeg');
     assert.notEqual(result.data, data);
     const meta = await sharp(Buffer.from(result.data, 'base64')).metadata();
-    assert.equal(meta.width, 1568);
-    assert.ok(meta.height! < 1568);
+    assert.equal(meta.width, 1536);
+    assert.ok(meta.height! < 1536);
   });
 
-  it('large portrait PNG resized to max long edge', async () => {
+  it('large portrait PNG resized and converted to JPEG', async () => {
     const data = await createTestImageBase64(1500, 4000, 'png');
     const result = await resizeImageBase64(data, 'image/png');
-    assert.equal(result.type, 'image/png');
+    assert.equal(result.type, 'image/jpeg');
     assert.notEqual(result.data, data);
     const meta = await sharp(Buffer.from(result.data, 'base64')).metadata();
-    assert.equal(meta.height, 1568);
-    assert.ok(meta.width! < 1568);
+    assert.equal(meta.height, 1536);
+    assert.ok(meta.width! < 1536);
   });
 
-  it('square image resized to 1568x1568', async () => {
+  it('square image resized to 1536x1536', async () => {
     const data = await createTestImageBase64(3000, 3000, 'jpeg');
     const result = await resizeImageBase64(data, 'image/jpeg');
     const meta = await sharp(Buffer.from(result.data, 'base64')).metadata();
-    assert.equal(meta.width, 1568);
-    assert.equal(meta.height, 1568);
+    assert.equal(meta.width, 1536);
+    assert.equal(meta.height, 1536);
   });
 
-  it('RGBA PNG preserves alpha channel', async () => {
+  it('RGBA PNG flattened to RGB during resize', async () => {
     const data = await createTestImageBase64(2000, 2000, 'png', true);
     const result = await resizeImageBase64(data, 'image/png');
     const meta = await sharp(Buffer.from(result.data, 'base64')).metadata();
-    assert.equal(meta.channels, 4);
+    assert.equal(meta.channels, 3);
+    assert.equal(result.type, 'image/jpeg');
   });
 
   it('invalid base64 falls back to original data', async () => {
@@ -77,9 +78,9 @@ describe('image-resize', () => {
     assert.equal(result.type, 'image/jpeg');
   });
 
-  it('unknown MIME type maps to image/png', async () => {
+  it('unknown MIME type normalizes then outputs JPEG after sharp', async () => {
     const data = await createTestImageBase64(100, 100, 'png');
     const result = await resizeImageBase64(data, 'image/bmp');
-    assert.equal(result.type, 'image/png');
+    assert.equal(result.type, 'image/jpeg');
   });
 });

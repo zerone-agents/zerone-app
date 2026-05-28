@@ -1160,6 +1160,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
       } finally {
         if (interruptCheckInterval) clearInterval(interruptCheckInterval);
+        if (sessionId) clearSessionInterrupted(sessionId);
         memoryProvider.events.off('memory-changed', onMemoryChanged);
         unregisterConversation(sessionId);
         SessionApprovedRegistry.clear(sessionId);
