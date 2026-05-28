@@ -355,18 +355,24 @@ async function collectStreamResponse(
   try {
     let streamDone = false;
     while (!streamDone) {
-      const timeout = wasSessionInterrupted(sessionId) ? 3_000 : 30_000;
+      const interrupted = wasSessionInterrupted(sessionId);
       let done: boolean;
       let value: string | undefined;
-      try {
-        const result = await readWithTimeout(reader, timeout);
+      if (interrupted) {
+        try {
+          const result = await readWithTimeout(reader, 10_000);
+          done = result.done;
+          value = result.value;
+        } catch (readErr) {
+          if (readErr instanceof DOMException && readErr.name === 'AbortError') {
+            break;
+          }
+          throw readErr;
+        }
+      } else {
+        const result = await reader.read();
         done = result.done;
         value = result.value;
-      } catch (readErr) {
-        if (readErr instanceof DOMException && readErr.name === 'AbortError') {
-          continue;
-        }
-        throw readErr;
       }
       if (done) break;
 
