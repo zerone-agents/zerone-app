@@ -304,6 +304,9 @@ async function consumeStream(
             }
             break;
 
+          case 'tool_use_pending':
+            break;
+
           case 'tool_use': {
             if (currentText.trim()) {
               contentBlocks.push({ type: 'text', text: currentText });

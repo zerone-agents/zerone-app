@@ -8,7 +8,7 @@ import {
   MessageResponse,
 } from '@/components/ai-elements/message';
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
-import { ToolCallBlock } from './ToolCallBlock';
+import { ToolCallBlock, PendingToolIndicator } from './ToolCallBlock';
 import { CompactBlock } from './CompactBlock';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Warning } from '@/components/ui/icon';
@@ -76,6 +76,9 @@ export function StreamingMessage({
                   </Reasoning>
                 );
               case 'tool_use': {
+                if (block.isPending) {
+                  return <PendingToolIndicator key={block.id} toolName={block.toolName!} />;
+                }
                 const resultBlock = streamingBlocks.find(
                   b => b.type === 'tool_result' && b.toolId === block.toolId
                 );

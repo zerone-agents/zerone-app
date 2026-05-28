@@ -15,10 +15,17 @@ interface ToolResultInfo {
   parent_tool_use_id?: string;
 }
 
+interface PendingToolUseInfo {
+  tool_name: string;
+  tool_use_id: string;
+  parent_tool_use_id?: string;
+}
+
 export interface SSECallbacks {
   onText: (accumulated: string, parentToolUseId?: string) => void;
   onReasoning: (accumulated: string, parentToolUseId?: string) => void;
   onToolUse: (tool: ToolUseInfo) => void;
+  onToolUsePending?: (tool: PendingToolUseInfo) => void;
   onToolResult: (result: ToolResultInfo) => void;
   onToolOutput: (data: string) => void;
   onToolProgress: (toolName: string, elapsedSeconds: number) => void;
@@ -92,6 +99,20 @@ function handleSSEEvent(
         });
       } catch {
         // skip malformed tool_use data
+      }
+      return accumulated;
+    }
+
+    case 'tool_use_pending': {
+      try {
+        const pendingData = JSON.parse(event.data);
+        callbacks.onToolUsePending?.({
+          tool_name: pendingData.tool_name,
+          tool_use_id: pendingData.tool_use_id,
+          parent_tool_use_id: ptuid,
+        });
+      } catch {
+        // skip malformed tool_use_pending data
       }
       return accumulated;
     }

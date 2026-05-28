@@ -439,7 +439,7 @@ export default function NewChatPage() {
         pendingPermission={pendingPermission}
         permissionResolved={permissionResolved}
         onPermissionResponse={handlePermissionResponse}
-        toolUses={streamingBlocks.filter(b => b.type === 'tool_use').map(b => ({
+        toolUses={streamingBlocks.filter(b => b.type === 'tool_use' && !b.isPending).map(b => ({
           id: b.toolId!,
           name: b.toolName!,
           input: JSON.parse(b.content),
