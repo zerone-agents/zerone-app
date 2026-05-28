@@ -14,7 +14,8 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { cn } from '@/lib/utils';
+import { MarkdownContent } from '@/components/ui/markdown-content';
+import { buildToolInputMarkdown } from '@/lib/tool-input-format';
 import { useTranslation } from '@/hooks/useTranslation';
 
 interface ToolUseInfo {
@@ -22,9 +23,6 @@ interface ToolUseInfo {
   name: string;
   input: unknown;
 }
-
-const MAX_INPUT_LINES = 8;
-const MAX_INPUT_CHARS = 500;
 
 function extractPlanFilePath(toolUses: ToolUseInfo[]): string | null {
   for (let i = toolUses.length - 1; i >= 0; i--) {
@@ -171,57 +169,11 @@ export function ExitPlanModeUI({
 }
 
 export function ToolInputDisplay({ input }: { input: Record<string, unknown> }) {
-  const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
-
-  const formatToolInput = (inp: Record<string, unknown>): string => {
-    if (inp.command) {
-      const cmd = String(inp.command);
-      const extraKeys = Object.keys(inp).filter(k => k !== 'command' && k !== 'description');
-      if (extraKeys.length > 0) {
-        return JSON.stringify(inp, null, 2);
-      }
-      return cmd;
-    }
-    if (inp.file_path) {
-      const keys = Object.keys(inp);
-      if (keys.length === 1) return String(inp.file_path);
-      return JSON.stringify(inp, null, 2);
-    }
-    if (inp.path) {
-      const keys = Object.keys(inp);
-      if (keys.length === 1) return String(inp.path);
-      return JSON.stringify(inp, null, 2);
-    }
-    return JSON.stringify(inp, null, 2);
-  };
-
-  const formatted = formatToolInput(input);
-  const lineCount = formatted.split('\n').length;
-  const isTruncated = lineCount > MAX_INPUT_LINES || formatted.length > MAX_INPUT_CHARS;
-
-  const displayText = !expanded && isTruncated
-    ? formatted.slice(0, MAX_INPUT_CHARS).split('\n').slice(0, MAX_INPUT_LINES).join('\n') + '\n…'
-    : formatted;
-
+  const md = buildToolInputMarkdown(input);
+  if (!md) return null;
   return (
-    <div className="mt-1 overflow-hidden rounded bg-muted/50">
-      <pre className={cn(
-        "overflow-x-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-xs",
-        !expanded && "max-h-[10rem]"
-      )}>
-        {displayText}
-      </pre>
-      {isTruncated && (
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={() => setExpanded(!expanded)}
-          className="w-full border-t border-border/30 px-3 py-1 text-[10px] text-muted-foreground hover:bg-muted/80 transition-colors"
-        >
-          {expanded ? `▲ ${t('common.collapse')}` : `▼ ${t('common.showMore')}`}
-        </Button>
-      )}
+    <div className="mt-1 w-full">
+      <MarkdownContent variant="simple">{md}</MarkdownContent>
     </div>
   );
 }

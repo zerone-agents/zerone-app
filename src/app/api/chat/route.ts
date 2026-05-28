@@ -372,6 +372,8 @@ async function collectStreamResponse(
                 reasoningStartTime = Date.now();
                 contentBlocks.push({ type: 'reasoning', reasoning: event.data });
               }
+            } else if (event.type === 'tool_use_pending') {
+              // Ignore pending events — full tool_use will follow
             } else if (event.type === 'tool_use') {
               // Close reasoning block and record duration before tool_use
               if (reasoningStartTime !== null) {

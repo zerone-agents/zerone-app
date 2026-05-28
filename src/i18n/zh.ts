@@ -973,6 +973,15 @@ const zh: Record<TranslationKey, string> = {
   'userQuestion.submit': '提交',
   'userQuestion.placeholder': '输入你的回答...',
   'chat.inputPlaceholder': '输入问题（/ 使用技能）',
+  'tool.pending.bash': '正在执行命令...',
+  'tool.pending.read': '正在读取文件...',
+  'tool.pending.write': '正在写入文件...',
+  'tool.pending.edit': '正在编辑文件...',
+  'tool.pending.glob': '正在搜索文件...',
+  'tool.pending.grep': '正在搜索内容...',
+  'tool.pending.agent': '正在启动子代理...',
+  'tool.pending.default': '正在调用 {tool}...',
+  'tool.result': '结果',
 };
 
 export default zh;

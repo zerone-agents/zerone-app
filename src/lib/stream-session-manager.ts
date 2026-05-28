@@ -205,6 +205,20 @@ function updateOrAppendTextBlock(
 }
 
 function insertToolUseBlock(stream: ActiveStream, tool: ToolUseInfo): void {
+  const pendingIdx = stream.streamingBlocksArray.findIndex(
+    b => b.type === 'tool_use' && b.isPending && b.toolId === tool.id
+  );
+  if (pendingIdx >= 0) {
+    const newBlocks = [...stream.streamingBlocksArray];
+    newBlocks[pendingIdx] = {
+      ...newBlocks[pendingIdx],
+      content: JSON.stringify(tool.input),
+      isStreaming: true,
+      isPending: false,
+    };
+    stream.streamingBlocksArray = newBlocks;
+    return;
+  }
   const hasSameToolId = stream.streamingBlocksArray.some(
     b => b.toolId === tool.id && b.type === 'tool_use'
   );
@@ -221,6 +235,56 @@ function insertToolUseBlock(stream: ActiveStream, tool: ToolUseInfo): void {
       isStreaming: true,
     },
   ];
+}
+
+function insertPendingToolUseBlock(
+  stream: ActiveStream,
+  pending: { tool_name: string; tool_use_id: string; parent_tool_use_id?: string },
+): void {
+  if (pending.parent_tool_use_id) {
+    insertPendingChildToolUseBlock(stream, pending.parent_tool_use_id, pending);
+    return;
+  }
+  const exists = stream.streamingBlocksArray.some(
+    b => b.type === 'tool_use' && b.toolId === pending.tool_use_id
+  );
+  if (exists) return;
+  closeLastStreamingBlock(stream);
+  stream.streamingBlocksArray = [
+    ...stream.streamingBlocksArray,
+    {
+      type: 'tool_use',
+      id: `tu-pending-${pending.tool_use_id}-${Date.now()}`,
+      toolName: pending.tool_name,
+      toolId: pending.tool_use_id,
+      content: '',
+      isStreaming: true,
+      isPending: true,
+    },
+  ];
+}
+
+function insertPendingChildToolUseBlock(
+  stream: ActiveStream,
+  parentToolUseId: string,
+  pending: { tool_name: string; tool_use_id: string },
+): void {
+  const children = getOrCreateChildren(stream, parentToolUseId);
+  if (children.some(b => b.toolId === pending.tool_use_id && b.type === 'tool_use')) return;
+  const lastChild = children[children.length - 1];
+  const closed = lastChild?.isStreaming
+    ? [...children.slice(0, -1), { ...lastChild, isStreaming: false }]
+    : children;
+  updateParentChildren(stream, parentToolUseId, [...closed, {
+    type: 'tool_use',
+    id: `tu-pending-sub-${pending.tool_use_id}-${Date.now()}`,
+    toolName: pending.tool_name,
+    toolId: pending.tool_use_id,
+    content: '',
+    isStreaming: true,
+    isPending: true,
+    parentToolUseId,
+  }]);
 }
 
 function insertToolResultBlock(stream: ActiveStream, result: ToolResultInfo): void {
@@ -549,6 +613,11 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           }
           insertToolUseBlock(stream, tool);
         }
+        emit(stream, 'snapshot-updated');
+      },
+      onToolUsePending: (pending) => {
+        markActive();
+        insertPendingToolUseBlock(stream, pending);
         emit(stream, 'snapshot-updated');
       },
       onToolResult: (res) => {
