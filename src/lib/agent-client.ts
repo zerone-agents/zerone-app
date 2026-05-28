@@ -8,7 +8,7 @@ import type {
   AgentOptions,
   ContentBlockParam,
 } from '@zerone-agent/open-agent-sdk';
-import { FileMemoryProvider } from './memory/file-provider';
+import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
 import { MemoryAutoUpdater } from './memory/auto-updater';
 import type { AgentStreamOptions, SSEEvent, FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
