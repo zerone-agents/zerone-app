@@ -58,7 +58,13 @@ function handleStreamError(
   errorContent: string,
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>,
   signal: AbortSignal,
+  preserveTempMessages: boolean = false,
 ) {
+  if (preserveTempMessages) {
+    setMessages((prev) => [...prev, makeLocalError(sessionId, errorContent)]);
+    persistErrorToDb(sessionId, errorContent).catch(() => {});
+    return;
+  }
   persistErrorToDb(sessionId, errorContent).then((saved) => {
     fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal })
       .then(res => res.ok ? res.json() : null)
@@ -106,7 +112,8 @@ export function useStreamSubscription({
       if (existing.phase !== 'active' && existing.errorCode) {
         const errorContent = buildErrorContent(existing, t);
         if (errorContent) {
-          handleStreamError(sessionId, errorContent, setMessages, abortController.signal);
+          const isSessionBusy = existing.errorCode === 'streamError.sessionBusy';
+          handleStreamError(sessionId, errorContent, setMessages, abortController.signal, isSessionBusy);
         }
         clearSnapshot(sessionId);
         setStreamSnapshot(null);
@@ -138,7 +145,8 @@ export function useStreamSubscription({
         if (snapshot.errorCode) {
           const errorContent = buildErrorContent(snapshot, t);
           if (errorContent) {
-            handleStreamError(sessionId, errorContent, setMessages, abortController.signal);
+            const isSessionBusy = snapshot.errorCode === 'streamError.sessionBusy';
+            handleStreamError(sessionId, errorContent, setMessages, abortController.signal, isSessionBusy);
           } else {
             setMessages((prev) => [...prev, makeLocalError(sessionId, snapshot.error ?? 'Unknown error')]);
           }
@@ -147,6 +155,31 @@ export function useStreamSubscription({
         }
 
         const isStopped = snapshot.phase === 'stopped';
+
+        if (isStopped && snapshot.finalMessageContent) {
+          const localAssistant: Message = {
+            id: 'assistant-local-' + Date.now(),
+            session_id: sessionId,
+            role: 'assistant',
+            content: snapshot.finalMessageContent,
+            created_at: new Date().toISOString(),
+          };
+          const errorMsg = t('streamError.generationStopped' as Parameters<typeof t>[0]);
+          const localError = makeLocalError(sessionId, errorMsg);
+          setMessages((prev) => [...prev, localAssistant, localError]);
+          clearSnapshot(sessionId);
+          setStreamSnapshot(null);
+          persistErrorToDb(sessionId, errorMsg).catch(() => {});
+          setTimeout(() => {
+            fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
+              .then(res => res.ok ? res.json() : null)
+              .then(data => {
+                if (data?.messages) setMessages(data.messages);
+              })
+              .catch(() => {});
+          }, 5000);
+          return;
+        }
 
         setTimeout(() => {
           fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
@@ -168,7 +201,7 @@ export function useStreamSubscription({
               setStreamSnapshot(null);
             })
             .catch(() => {});
-        }, isStopped ? 500 : 200);
+        }, isStopped ? 1500 : 200);
       }
     });
 
