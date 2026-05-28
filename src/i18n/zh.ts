@@ -58,6 +58,16 @@ const zh: Record<TranslationKey, string> = {
   'agents.init.errorNetwork': '网络连接失败，请检查网络后重试',
   'agents.init.installingTools': '正在安装内置工具...',
   'agents.init.toolReady': '内置工具已就绪',
+  'agents.memory.title': '智能体记忆',
+  'agents.memory.subtitle': '查看和编辑 {name} 的记忆',
+  'agents.memory.tab.memory': 'Agent 笔记',
+  'agents.memory.tab.user': '用户画像',
+  'agents.memory.edit': '编辑',
+  'agents.memory.preview': '预览',
+  'agents.memory.save': '保存',
+  'agents.memory.saving': '保存中...',
+  'agents.memory.loading': '加载中...',
+  'agents.memory.button': '记忆',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.minutesAgo': '{n}分钟',

@@ -11,6 +11,7 @@
  */
 
 import { consumeSSEStream } from '@/hooks/useSSEStream';
+import { showToast } from '@/hooks/useToast';
 import type {
   ToolUseInfo,
   ToolResultInfo,
@@ -678,6 +679,10 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       onSkillsUpdated: (data) => {
         markActive();
         params.onSkillsUpdated?.(data);
+      },
+      onMemoryChanged: (data) => {
+        markActive();
+        showToast({ type: 'info', message: `${data.title} ${data.message}`, duration: 4000 });
       },
       onResult: (usage) => {
         markActive();
