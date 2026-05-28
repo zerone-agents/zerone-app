@@ -146,17 +146,29 @@ export function useStreamSubscription({
           return;
         }
 
+        const isStopped = snapshot.phase === 'stopped';
+
         setTimeout(() => {
           fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
             .then(res => res.ok ? res.json() : null)
             .then(data => {
               if (!data?.messages) return;
+              if (isStopped) {
+                const errorMsg = t('streamError.generationStopped' as Parameters<typeof t>[0]);
+                const hasStoppedError = data.messages.some(
+                  (m: Message) => m.role === 'error' && m.content === errorMsg,
+                );
+                if (!hasStoppedError) {
+                  persistErrorToDb(sessionId, errorMsg);
+                  data.messages.push(makeLocalError(sessionId, errorMsg));
+                }
+              }
               setMessages(data.messages);
               clearSnapshot(sessionId);
               setStreamSnapshot(null);
             })
             .catch(() => {});
-        }, 200);
+        }, isStopped ? 500 : 200);
       }
     });
 
