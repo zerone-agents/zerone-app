@@ -9,6 +9,7 @@ export interface SkillFile {
   content: string;
   source: "global" | "yione" | "project";
   filePath: string;
+  type?: string;
 }
 
 export function getGlobalSkillsDir(): string {
@@ -47,7 +48,7 @@ export function scanSkillsDir(
         const meta = parseSkillFrontMatter(content);
         const name = meta.name || entry.name;
         const description = meta.description || `Skill: /${name}`;
-        skills.push({ name, description, content, source, filePath: level1Path });
+        skills.push({ name, description, content, source, filePath: level1Path, type: meta.type });
       }
     }
   } catch {

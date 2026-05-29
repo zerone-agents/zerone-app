@@ -1,10 +1,10 @@
-export function parseSkillFrontMatter(content: string): { name?: string; description?: string } {
+export function parseSkillFrontMatter(content: string): { name?: string; description?: string; type?: string } {
   const fmMatch = content.match(/^---\r?\n([\s\S]+?)\r?\n---/);
   if (!fmMatch) return {};
 
   const frontMatter = fmMatch[1];
   const lines = frontMatter.split(/\r?\n/);
-  const result: { name?: string; description?: string } = {};
+  const result: { name?: string; description?: string; type?: string } = {};
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -12,6 +12,12 @@ export function parseSkillFrontMatter(content: string): { name?: string; descrip
     const nameMatch = line.match(/^name:\s*(.+)/);
     if (nameMatch) {
       result.name = nameMatch[1].trim();
+      continue;
+    }
+
+    const typeMatch = line.match(/^type:\s*(.+)/);
+    if (typeMatch) {
+      result.type = typeMatch[1].trim();
       continue;
     }
 

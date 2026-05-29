@@ -391,6 +391,14 @@ function runMigrations(db: Database.Database): void {
       PRIMARY KEY (agent_id, skill_name)
     );
 
+    CREATE TABLE IF NOT EXISTS skill_enablement_cache (
+      skill_name TEXT NOT NULL,
+      agent_id TEXT NOT NULL,
+      enabled INTEGER NOT NULL,
+      deleted_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (skill_name, agent_id)
+    );
+
     CREATE TABLE IF NOT EXISTS agent_states (
       agent_id TEXT PRIMARY KEY,
       is_active INTEGER NOT NULL DEFAULT 0,
@@ -1140,6 +1148,19 @@ function migrateDb(db: Database.Database): void {
     if (!colNames.includes('enabled')) {
       db.exec("ALTER TABLE agent_skills ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1");
     }
+  }
+
+  // ── Skill Enablement Cache: ensure table ──
+  {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS skill_enablement_cache (
+        skill_name TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        enabled INTEGER NOT NULL,
+        deleted_at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (skill_name, agent_id)
+      )
+    `);
   }
 
   // ── Agent Configs: ensure table ──
@@ -3154,24 +3175,74 @@ export function getAgentSkills(agentId: string): AgentSkill[] {
   return rows.map(r => ({ skillName: r.skill_name, enabled: r.enabled === 1 }));
 }
 
-export function addAgentSkill(agentId: string, skillName: string): void {
+export function cacheSkillEnabledState(skillName: string, agentId: string, enabled: boolean): void {
   const db = getDb();
-  db.prepare('INSERT OR REPLACE INTO agent_skills (agent_id, skill_name, enabled) VALUES (?, ?, 1)').run(agentId, skillName);
+  db.prepare(
+    'INSERT OR REPLACE INTO skill_enablement_cache (skill_name, agent_id, enabled, deleted_at) VALUES (?, ?, ?, datetime(\'now\'))'
+  ).run(skillName, agentId, enabled ? 1 : 0);
 }
 
-export function syncAgentSkills(agentId: string, skillNames: string[]): void {
+export function getCachedSkillEnabledState(skillName: string, agentId: string): boolean | null {
+  const db = getDb();
+  const row = db.prepare(
+    'SELECT enabled FROM skill_enablement_cache WHERE skill_name = ? AND agent_id = ?'
+  ).get(skillName, agentId) as { enabled: number } | undefined;
+  if (!row) return null;
+  return row.enabled === 1;
+}
+
+export function clearOldSkillCache(maxAgeMs: number): void {
+  const db = getDb();
+  const minutes = Math.ceil(maxAgeMs / 60000);
+  db.prepare(
+    `DELETE FROM skill_enablement_cache WHERE deleted_at < datetime('now', '-${minutes} minutes')`
+  ).run();
+}
+
+export function addAgentSkill(agentId: string, skillName: string, defaultEnabled: boolean = true): void {
+  const db = getDb();
+  
+  // 1. 更新场景：优先用缓存
+  const cached = getCachedSkillEnabledState(skillName, agentId);
+  if (cached !== null) {
+    db.prepare(
+      'INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled) VALUES (?, ?, ?)'
+    ).run(agentId, skillName, cached ? 1 : 0);
+    return;
+  }
+  
+  // 2. 已有记录：保留用户手动设置
+  const existing = db.prepare(
+    'SELECT 1 FROM agent_skills WHERE agent_id = ? AND skill_name = ?'
+  ).get(agentId, skillName);
+  if (existing) return;
+  
+  // 3. 全新添加：使用默认值
+  db.prepare(
+    'INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled) VALUES (?, ?, ?)'
+  ).run(agentId, skillName, defaultEnabled ? 1 : 0);
+}
+
+export function syncAgentSkills(agentId: string, skillNames: string[], defaultEnabled: boolean = true): void {
   const db = getDb();
   const current = db.prepare('SELECT skill_name FROM agent_skills WHERE agent_id = ?').all(agentId) as { skill_name: string }[];
   const newNameSet = new Set(skillNames);
   const deleteStmt = db.prepare('DELETE FROM agent_skills WHERE agent_id = ? AND skill_name = ?');
   for (const row of current) {
     if (!newNameSet.has(row.skill_name)) {
+      // 删除前保存缓存
+      const skillRow = db.prepare('SELECT enabled FROM agent_skills WHERE agent_id = ? AND skill_name = ?').get(agentId, row.skill_name) as { enabled: number } | undefined;
+      if (skillRow) {
+        cacheSkillEnabledState(row.skill_name, agentId, skillRow.enabled === 1);
+      }
       deleteStmt.run(agentId, row.skill_name);
     }
   }
-  const insertStmt = db.prepare('INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled) VALUES (?, ?, 1)');
+  const insertStmt = db.prepare('INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled) VALUES (?, ?, ?)');
   for (const name of skillNames) {
-    insertStmt.run(agentId, name);
+    const cached = getCachedSkillEnabledState(name, agentId);
+    const enabled = cached !== null ? cached : defaultEnabled;
+    insertStmt.run(agentId, name, enabled ? 1 : 0);
   }
 }
 
@@ -3205,10 +3276,22 @@ export function removeSkillFromAllAgents(skillName: string): void {
 export function pruneStaleSkillsFromAllAgents(validSkillNames: string[]): void {
   const db = getDb();
   if (validSkillNames.length === 0) {
+    // 全删前保存缓存
+    const allRows = db.prepare('SELECT skill_name, agent_id, enabled FROM agent_skills').all() as { skill_name: string; agent_id: string; enabled: number }[];
+    for (const row of allRows) {
+      cacheSkillEnabledState(row.skill_name, row.agent_id, row.enabled === 1);
+    }
     db.prepare('DELETE FROM agent_skills').run();
     return;
   }
+  // 部分删除前保存缓存
   const placeholders = validSkillNames.map(() => '?').join(',');
+  const staleRows = db.prepare(
+    `SELECT skill_name, agent_id, enabled FROM agent_skills WHERE skill_name NOT IN (${placeholders})`
+  ).all(...validSkillNames) as { skill_name: string; agent_id: string; enabled: number }[];
+  for (const row of staleRows) {
+    cacheSkillEnabledState(row.skill_name, row.agent_id, row.enabled === 1);
+  }
   db.prepare(`DELETE FROM agent_skills WHERE skill_name NOT IN (${placeholders})`).run(...validSkillNames);
 }
 

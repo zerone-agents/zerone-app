@@ -1,38 +1,56 @@
 import fs from "fs";
-import { getAgentSkills, addAgentSkill, pruneStaleSkillsFromAllAgents } from "./db";
+import {
+  getAgentSkills,
+  addAgentSkill,
+  pruneStaleSkillsFromAllAgents,
+  clearOldSkillCache,
+  getAllAgentConfigs,
+} from "./db";
 import { scanSkillsDir, getGlobalSkillsDir, getYioneSkillsDir } from "./skill-scanner";
+import type { SkillFile } from "./skill-scanner";
 
 const GENERAL_AGENT_ID = "general";
 const FALLBACK_INTERVAL_MS = 30_000;
 
-function scanAllInstalledSkillNames(): string[] {
-  const names = new Set<string>();
-  for (const s of scanSkillsDir(getGlobalSkillsDir(), "global")) names.add(s.name);
-  for (const s of scanSkillsDir(getYioneSkillsDir(), "yione")) names.add(s.name);
-  return [...names];
+function scanAllInstalledSkills(): SkillFile[] {
+  const skills: SkillFile[] = [];
+  for (const s of scanSkillsDir(getGlobalSkillsDir(), "global")) skills.push(s);
+  for (const s of scanSkillsDir(getYioneSkillsDir(), "yione")) skills.push(s);
+  return skills;
 }
 
 function syncSkills(): void {
-  const allInstalled = scanAllInstalledSkillNames();
-  const installedSet = new Set(allInstalled);
+  const allInstalled = scanAllInstalledSkills();
+  const allAgentConfigs = getAllAgentConfigs();
 
-  const dbSkills = getAgentSkills(GENERAL_AGENT_ID);
-  const dbSkillNames = new Set(dbSkills.map(s => s.skillName));
+  // 处理所有云端 agent
+  for (const agentConfig of allAgentConfigs) {
+    const defaultSkills = (agentConfig.config as Record<string, unknown> | undefined)?.defaultSkills as string[] | undefined;
+    const agentId = agentConfig.id;
 
-  for (const skillName of allInstalled) {
-    if (!dbSkillNames.has(skillName)) {
-      addAgentSkill(GENERAL_AGENT_ID, skillName);
-      console.log(`[skill-auto-add] Added new skill "${skillName}" to general agent`);
+    for (const skill of allInstalled) {
+      const isExpert = skill.type === 'expert';
+      const isBound = defaultSkills?.includes(skill.name) ?? false;
+
+      // 默认值：社区/自定义 → enable，专家 → 绑定的 enable，未绑定的 disable
+      const defaultEnabled = isExpert ? isBound : true;
+
+      addAgentSkill(agentId, skill.name, defaultEnabled);
     }
   }
 
-  for (const dbSkill of dbSkills) {
-    if (!installedSet.has(dbSkill.skillName)) {
-      console.log(`[skill-auto-add] Removed stale skill "${dbSkill.skillName}" from general agent`);
-    }
+  // 处理 general agent（没有 defaultSkills）
+  for (const skill of allInstalled) {
+    const isExpert = skill.type === 'expert';
+    addAgentSkill(GENERAL_AGENT_ID, skill.name, !isExpert);
   }
 
-  pruneStaleSkillsFromAllAgents(allInstalled);
+  // 清理 stale 技能
+  const allSkillNames = allInstalled.map(s => s.name);
+  pruneStaleSkillsFromAllAgents(allSkillNames);
+
+  // 清理旧缓存（保留 30 分钟）
+  clearOldSkillCache(30 * 60 * 1000);
 }
 
 const watchers: fs.FSWatcher[] = [];
