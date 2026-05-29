@@ -269,11 +269,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
       let sdkAgent: Agent | null = null;
       const onMemoryChanged = (event: MemoryChangedEvent) => {
         if (event.agentName !== (agent || 'main')) return;
-        const targetLabel = event.target === 'memory' ? '长期记忆'
-          : event.target === 'user' ? '用户画像' : '工作记忆';
+        const targetLabel = event.target === 'memory' ? '长期记忆' : '用户画像';
         const actionLabel = event.action === 'add' ? '已记住'
           : event.action === 'replace' ? '已更新'
-          : event.action === 'remove' ? '已遗忘' : '已晋升';
+          : '已遗忘';
         controller.enqueue(formatSSE({
           type: 'status',
           data: JSON.stringify({

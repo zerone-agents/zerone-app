@@ -9,7 +9,7 @@ export interface AutoUpdaterConfig {
 
 interface MemoryOperation {
   action: 'add' | 'replace' | 'remove';
-  target: 'memory' | 'user' | 'working';
+  target: 'memory' | 'user';
   content?: string;
   old_text?: string;
   new_text?: string;
@@ -196,7 +196,7 @@ function isValidOperation(op: unknown): op is MemoryOperation {
   if (!op || typeof op !== 'object') return false;
   const o = op as Record<string, unknown>;
   if (!['add', 'replace', 'remove'].includes(o.action as string)) return false;
-  if (!['memory', 'user', 'working'].includes(o.target as string)) return false;
+  if (!['memory', 'user'].includes(o.target as string)) return false;
   if (o.action === 'add' && typeof o.content !== 'string') return false;
   if (o.action === 'replace' && (typeof o.old_text !== 'string' || typeof o.new_text !== 'string')) return false;
   if (o.action === 'remove' && typeof o.text !== 'string') return false;
