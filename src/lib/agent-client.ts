@@ -406,6 +406,9 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           );
         }
 
+        // Set workspace directory for memory routing (workspace vs global)
+        memoryProvider.setWorkspaceDir(resolvedWorkingDirectory.path);
+
         // Check credentials before creating agent
         const apiKey = resolved.provider?.api_key;
         if (!apiKey && !resolved.hasCredentials) {

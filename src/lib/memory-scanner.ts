@@ -63,3 +63,13 @@ export function writeAgentMemory(
   const filePath = path.join(dir, fileName);
   fs.writeFileSync(filePath, content, "utf-8");
 }
+
+// ── Workspace memory helpers ──
+
+export function getWorkspaceMemoryDir(): string {
+  return path.join(getMemoriesDir(), ".workspaces");
+}
+
+export function ensureWorkspaceMemoryDir(): void {
+  fs.mkdirSync(getWorkspaceMemoryDir(), { recursive: true });
+}

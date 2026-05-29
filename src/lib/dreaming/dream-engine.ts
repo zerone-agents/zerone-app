@@ -7,6 +7,7 @@ import type {
 import { buildDreamingPrompt } from './dream-prompt';
 import { calculateCompositeScore } from './dream-scoring';
 import { DreamAuditLogger } from './dream-audit';
+import type { FileMemoryProvider } from '../memory/file-provider';
 
 const TAG = '[dream-engine]';
 
@@ -56,14 +57,21 @@ export class DreamEngine {
 
   private async executeDreaming(): Promise<Omit<DreamingResult, 'durationMs'>> {
     // 1. 收集原料
+    const provider = this.config.memoryProvider as FileMemoryProvider;
     const [memoryEntries, userEntries, recentMessages] = await Promise.all([
-      this.config.memoryProvider.getAll(this.config.agentId, 'memory'),
-      this.config.memoryProvider.getAll(this.config.agentId, 'user'),
+      provider.getAll(this.config.agentId, 'memory'),
+      provider.getAll(this.config.agentId, 'user'),
       this.config.getRecentMessages(this.config.agentId, 20),
     ]);
 
-    const memoryStats = await this.config.memoryProvider.getStats(this.config.agentId, 'memory');
-    const userStats = await this.config.memoryProvider.getStats(this.config.agentId, 'user');
+    const memoryStats = await provider.getStats(this.config.agentId, 'memory');
+    const userStats = await provider.getStats(this.config.agentId, 'user');
+
+    // 加载该 agent 的所有工作区记忆
+    const workspaceGroups = provider.getAgentWorkspaceEntries(this.config.agentId);
+    const workspaceEntries = workspaceGroups.flatMap((g) => g.entries);
+    const workspaceSnapshot = workspaceEntries.map((e) => `- ${e.content}`).join('\n');
+    const workspaceStats = workspaceEntries.length > 0 ? { used: workspaceEntries.reduce((s, e) => s + e.content.length, 0), limit: 10000, percentage: Math.min(100, Math.round((workspaceEntries.reduce((s, e) => s + e.content.length, 0) / 10000) * 100)) } : undefined;
 
     const memorySnapshot = memoryEntries.map((e) => `- ${e.content}`).join('\n');
     const userSnapshot = userEntries.map((e) => `- ${e.content}`).join('\n');
@@ -77,8 +85,9 @@ export class DreamEngine {
       systemPrompt: this.config.systemPrompt,
       memorySnapshot,
       userSnapshot,
+      workspaceSnapshot: workspaceSnapshot || undefined,
       recentMessages: recentMessagesText,
-      stats: { memory: memoryStats, user: userStats },
+      stats: { memory: memoryStats, user: userStats, workspace: workspaceStats },
     });
 
     // 3. 调用模型分析
@@ -93,9 +102,42 @@ export class DreamEngine {
       }
     }
 
-    // 5. 执行操作（单条容错）
+    // 5. 处理 workspace promotion（composite ≥ 7 且 suggestion ≠ 'remove'）
+    const workspaceContents = new Set(workspaceEntries.map((e) => e.content));
+    const promotedContents: string[] = [];
+    for (const item of parsed.analysis) {
+      if (workspaceContents.has(item.original) && item.composite >= 7 && item.suggestion !== 'remove') {
+        promotedContents.push(item.original);
+      }
+    }
+
     const executionResults: Array<{ ok: boolean; message: string }> = [];
-    for (const op of parsed.operations) {
+
+    for (const content of promotedContents) {
+      try {
+        const result = await provider.addGlobal(this.config.agentId, 'memory', content);
+        if (result.ok) {
+          await provider.promoteWorkspaceEntries(this.config.agentId, [content]);
+          executionResults.push({ ok: true, message: `工作区记忆已晋升到全局: ${content.slice(0, 80)}` });
+        } else {
+          executionResults.push({ ok: false, message: `晋升失败: ${result.message}` });
+        }
+      } catch (err) {
+        executionResults.push({
+          ok: false,
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    // 过滤掉涉及已晋升条目的 operations
+    const filteredOps = parsed.operations.filter((op) => {
+      const text = op.content || op.oldText || '';
+      return !promotedContents.includes(text);
+    });
+
+    // 6. 执行剩余操作（单条容错）
+    for (const op of filteredOps) {
       try {
         const result = await this.executeOperation(op);
         executionResults.push(result);
@@ -107,8 +149,8 @@ export class DreamEngine {
       }
     }
 
-    // 6. 生成结果
-    const totalEntries = memoryEntries.length + userEntries.length;
+    // 7. 生成结果
+    const totalEntries = memoryEntries.length + userEntries.length + workspaceEntries.length;
     const avgScore =
       parsed.analysis.length > 0
         ? Math.round(

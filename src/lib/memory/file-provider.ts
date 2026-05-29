@@ -6,6 +6,7 @@ import { lock } from 'proper-lockfile';
 import { getDb } from '../db';
 import { scanMemoryContent } from './security';
 import { renderSnapshot, MEMORY_LIMIT, USER_LIMIT } from './format';
+import { WorkspaceMemoryProvider } from './workspace-provider';
 import type {
   MemoryProvider,
   MemoryEntry,
@@ -26,11 +27,117 @@ export interface MemoryChangedEvent {
 export class FileMemoryProvider implements MemoryProvider {
   readonly events = new EventEmitter();
   private baseDir: string;
+  private workspaceDir?: string;
+  private workspaceProvider = new WorkspaceMemoryProvider();
 
   constructor(baseDir?: string) {
     this.baseDir = baseDir || path.join(os.homedir(), '.yione', 'memories');
     // 一次性迁移：将旧版 WORKING.md 合并到 MEMORY.md
     this.migrateWorkingMemory().catch(() => {});
+  }
+
+  setWorkspaceDir(workDir: string | undefined): void {
+    this.workspaceDir = workDir;
+  }
+
+  async addGlobal(agentName: string, target: MemoryTarget, content: string): Promise<{ ok: boolean; message: string }> {
+    return this._addGlobal(agentName, target, content);
+  }
+
+  private async _addGlobal(agentName: string, target: MemoryTarget, content: string): Promise<{ ok: boolean; message: string }> {
+    content = content.trim();
+    if (!content) return { ok: false, message: '内容不能为空。' };
+
+    const fp = this.getFilePath(agentName, target);
+    try {
+      return await this.withFileLock(fp, async () => {
+        const current = this.readFile(agentName, target);
+        const entries = current ? this.parseEntries(current) : [];
+
+        const scanResult = scanMemoryContent(content, entries);
+        if (!scanResult.safe) {
+          return { ok: false, message: scanResult.reason! };
+        }
+
+        const newEntries = [...entries, content];
+        let totalChars = newEntries.join('').length;
+        const limit = target === 'memory' ? MEMORY_LIMIT : USER_LIMIT;
+        let removedCount = 0;
+
+        while (totalChars > limit && newEntries.length > 1) {
+          newEntries.shift();
+          totalChars = newEntries.join('').length;
+          removedCount++;
+        }
+
+        if (totalChars > limit) {
+          return { ok: false, message: `单条内容超过容量上限 (${limit} 字符)，无法添加。` };
+        }
+
+        const next = this.serializeEntries(newEntries);
+        this.writeFile(agentName, target, next);
+
+        const summary = content.length > 80 ? content.slice(0, 80) + '…' : content;
+        this.events.emit('memory-changed', { agentName, target, action: 'add', summary });
+
+        if (removedCount > 0) {
+          return { ok: true, message: `已添加到 ${target}。为腾出空间，自动移除了 ${removedCount} 条最旧的条目。` };
+        }
+        return { ok: true, message: `已添加到 ${target}。` };
+      });
+    } catch (err: unknown) {
+      if (err && typeof err === 'object' && 'code' in err && (err as { code: string }).code === 'ELOCKED') {
+        return { ok: false, message: '记忆文件正被其他会话操作，请稍后重试。' };
+      }
+      throw err;
+    }
+  }
+
+  async removeFromWorkspace(contents: string[]): Promise<number> {
+    if (!this.workspaceDir) return 0;
+    return this.workspaceProvider.removeByContents(this.workspaceDir, contents);
+  }
+
+  getWorkspaceEntries(agentName: string): MemoryEntry[] {
+    if (!this.workspaceDir) return [];
+    return this.workspaceProvider.readByAgent(this.workspaceDir, agentName).map((e, i) => ({
+      id: `${agentName}-workspace-${i}`,
+      target: 'memory' as MemoryTarget,
+      agentName,
+      content: e.content,
+      createdAt: e.time,
+      updatedAt: e.time,
+    }));
+  }
+
+  getWorkspaceStats(): MemoryStats {
+    if (!this.workspaceDir) return { used: 0, limit: 0, percentage: 0 };
+    const stats = this.workspaceProvider.getStats(this.workspaceDir);
+    return { used: stats.used, limit: stats.limit, percentage: stats.percentage };
+  }
+
+  getAgentWorkspaceEntries(agentName: string): Array<{ workDir: string; entries: MemoryEntry[] }> {
+    return this.workspaceProvider.findAgentWorkspaces(agentName).map(({ workDir, entries }) => ({
+      workDir,
+      entries: entries.map((e, i) => ({
+        id: `${agentName}-workspace-${workDir}-${i}`,
+        target: 'memory' as MemoryTarget,
+        agentName,
+        content: e.content,
+        createdAt: e.time,
+        updatedAt: e.time,
+      })),
+    }));
+  }
+
+  async promoteWorkspaceEntries(agentName: string, contents: string[]): Promise<number> {
+    const workspaces = this.workspaceProvider.findAgentWorkspaces(agentName);
+    let totalRemoved = 0;
+    for (const { workDir } of workspaces) {
+      const removed = await this.workspaceProvider.promoteEntries(workDir, contents);
+      totalRemoved += removed;
+    }
+    return totalRemoved;
   }
 
   private async migrateWorkingMemory(): Promise<void> {
@@ -103,52 +210,18 @@ export class FileMemoryProvider implements MemoryProvider {
     content = content.trim();
     if (!content) return { ok: false, message: '内容不能为空。' };
 
-    const fp = this.getFilePath(agentName, target);
-    try {
-      return await this.withFileLock(fp, async () => {
-        const current = this.readFile(agentName, target);
-        const entries = current ? this.parseEntries(current) : [];
-
-        const scanResult = scanMemoryContent(content, entries);
-        if (!scanResult.safe) {
-          return { ok: false, message: scanResult.reason! };
-        }
-
-        const newEntries = [...entries, content];
-        let totalChars = newEntries.join('').length;
-        const limit = target === 'memory' ? MEMORY_LIMIT : USER_LIMIT;
-        let removedCount = 0;
-
-        while (totalChars > limit && newEntries.length > 1) {
-          newEntries.shift();
-          totalChars = newEntries.join('').length;
-          removedCount++;
-        }
-
-        if (totalChars > limit) {
-          return { ok: false, message: `单条内容超过容量上限 (${limit} 字符)，无法添加。` };
-        }
-
-        const next = this.serializeEntries(newEntries);
-        this.writeFile(agentName, target, next);
-
-        const summary = content.length > 80 ? content.slice(0, 80) + '…' : content;
-        this.events.emit('memory-changed', { agentName, target, action: 'add', summary });
-
-        if (removedCount > 0) {
-          return { ok: true, message: `已添加到 ${target}。为腾出空间，自动移除了 ${removedCount} 条最旧的条目。` };
-        }
-        return { ok: true, message: `已添加到 ${target}。` };
-      });
-    } catch (err: unknown) {
-      if (err && typeof err === 'object' && 'code' in err && (err as { code: string }).code === 'ELOCKED') {
-        return { ok: false, message: '记忆文件正被其他会话操作，请稍后重试。' };
-      }
-      throw err;
+    if (target === 'memory' && this.workspaceDir) {
+      return this.workspaceProvider.add(this.workspaceDir, agentName, content);
     }
+
+    return this._addGlobal(agentName, target, content);
   }
 
   async replace(agentName: string, target: MemoryTarget, oldText: string, newText: string): Promise<{ ok: boolean; message: string }> {
+    if (target === 'memory' && this.workspaceDir) {
+      return this.workspaceProvider.replace(this.workspaceDir, agentName, oldText, newText);
+    }
+
     const fp = this.getFilePath(agentName, target);
     try {
       return await this.withFileLock(fp, async () => {
@@ -170,6 +243,10 @@ export class FileMemoryProvider implements MemoryProvider {
   }
 
   async remove(agentName: string, target: MemoryTarget, text: string): Promise<{ ok: boolean; message: string }> {
+    if (target === 'memory' && this.workspaceDir) {
+      return this.workspaceProvider.remove(this.workspaceDir, agentName, text);
+    }
+
     const fp = this.getFilePath(agentName, target);
     try {
       return await this.withFileLock(fp, async () => {
@@ -192,6 +269,10 @@ export class FileMemoryProvider implements MemoryProvider {
   }
 
   async getAll(agentName: string, target: MemoryTarget): Promise<MemoryEntry[]> {
+    if (target === 'memory' && this.workspaceDir) {
+      return this.getWorkspaceEntries(agentName);
+    }
+
     const content = this.readFile(agentName, target);
     const entries = content ? this.parseEntries(content) : [];
     return entries.map((text, i) => ({
@@ -205,6 +286,10 @@ export class FileMemoryProvider implements MemoryProvider {
   }
 
   async getStats(agentName: string, target: MemoryTarget): Promise<MemoryStats> {
+    if (target === 'memory' && this.workspaceDir) {
+      return this.getWorkspaceStats();
+    }
+
     const content = this.readFile(agentName, target);
     const entries = content ? this.parseEntries(content) : [];
     const used = entries.join('').length;
@@ -216,7 +301,10 @@ export class FileMemoryProvider implements MemoryProvider {
   async renderSnapshot(agentName: string): Promise<string> {
     const memoryContent = this.readFile(agentName, 'memory');
     const userContent = this.readFile(agentName, 'user');
-    return renderSnapshot(agentName, memoryContent, userContent);
+    const workspaceContent = this.workspaceDir
+      ? this.workspaceProvider.renderAllSnapshot(this.workspaceDir)
+      : undefined;
+    return renderSnapshot(agentName, memoryContent, userContent, workspaceContent);
   }
 
   async search(query: string, opts?: { limit?: number; offset?: number; dateFrom?: string; dateTo?: string }): Promise<MemorySearchResult[]> {
