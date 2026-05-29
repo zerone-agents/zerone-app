@@ -57,14 +57,14 @@ describe('FileMemoryProvider', () => {
     });
 
     it('auto-evicts oldest entries when over MEMORY_LIMIT', async () => {
-      await memoryProvider.add('eviction-test-agent', 'memory', 'a'.repeat(1500));
-      const result = await memoryProvider.add('eviction-test-agent', 'memory', 'b'.repeat(1500));
+      await memoryProvider.add('eviction-test-agent', 'memory', 'a'.repeat(12000));
+      const result = await memoryProvider.add('eviction-test-agent', 'memory', 'b'.repeat(12000));
       assert.equal(result.ok, true);
       assert.match(result.message!, /自动移除/);
     });
 
     it('rejects single entry exceeding MEMORY_LIMIT', async () => {
-      const result = await memoryProvider.add('test-agent', 'memory', 'x'.repeat(2500));
+      const result = await memoryProvider.add('test-agent', 'memory', 'x'.repeat(25000));
       assert.equal(result.ok, false);
       assert.match(result.message!, /超过容量上限/);
     });
@@ -89,7 +89,7 @@ describe('FileMemoryProvider', () => {
     it('returns stats with used/limit/percentage', async () => {
       const stats = await memoryProvider.getStats('test-agent', 'memory');
       assert.equal(typeof stats.used, 'number');
-      assert.equal(stats.limit, 2200);
+      assert.equal(stats.limit, 22000);
       assert.equal(typeof stats.percentage, 'number');
     });
 
@@ -134,7 +134,6 @@ describe('FileMemoryProvider', () => {
       const result = await memoryProvider.renderSnapshot('test-agent');
       assert.match(result, /agent="test-agent"/);
       assert.match(result, /<memories>/);
-      assert.match(result, /<working_memory/);
       assert.match(result, /<user_profile/);
       assert.match(result, /项目使用 Next\.js/);
       assert.match(result, /用户偏好简洁/);

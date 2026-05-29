@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events';
 import { lock } from 'proper-lockfile';
 import { getDb } from '../db';
 import { scanMemoryContent } from './security';
-import { renderSnapshot, MEMORY_LIMIT, USER_LIMIT, WORKING_MEMORY_LIMIT } from './format';
+import { renderSnapshot, MEMORY_LIMIT, USER_LIMIT } from './format';
 import type {
   MemoryProvider,
   MemoryEntry,
@@ -14,13 +14,12 @@ import type {
   MemoryTarget,
   SessionInfo,
   MessageInfo,
-  PromoteOptions,
 } from '@zerone-agent/open-agent-sdk';
 
 export interface MemoryChangedEvent {
   agentName: string;
   target: MemoryTarget;
-  action: 'add' | 'replace' | 'remove' | 'promote';
+  action: 'add' | 'replace' | 'remove';
   summary: string;
 }
 
@@ -30,6 +29,35 @@ export class FileMemoryProvider implements MemoryProvider {
 
   constructor(baseDir?: string) {
     this.baseDir = baseDir || path.join(os.homedir(), '.yione', 'memories');
+    // 一次性迁移：将旧版 WORKING.md 合并到 MEMORY.md
+    this.migrateWorkingMemory().catch(() => {});
+  }
+
+  private async migrateWorkingMemory(): Promise<void> {
+    if (!fs.existsSync(this.baseDir)) return;
+    const entries = fs.readdirSync(this.baseDir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      const workingPath = path.join(this.baseDir, entry.name, 'WORKING.md');
+      if (!fs.existsSync(workingPath)) continue;
+      try {
+        const content = fs.readFileSync(workingPath, 'utf-8').trim();
+        if (!content) {
+          fs.unlinkSync(workingPath);
+          continue;
+        }
+        const items = this.parseEntries(content);
+        for (const item of items) {
+          const cleaned = item.replace(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\s*/, '');
+          if (cleaned) {
+            await this.add(entry.name, 'memory', cleaned);
+          }
+        }
+        fs.unlinkSync(workingPath);
+      } catch {
+        // 忽略单个 agent 的迁移错误
+      }
+    }
   }
 
   private async withFileLock<T>(fp: string, fn: () => Promise<T>): Promise<T> {
@@ -47,18 +75,12 @@ export class FileMemoryProvider implements MemoryProvider {
     switch (target) {
       case 'memory':  return path.join(this.baseDir, agentName, 'MEMORY.md');
       case 'user':    return path.join(this.baseDir, agentName, 'USER.md');
-      case 'working': return path.join(this.baseDir, agentName, 'WORKING.md');
       default:        return path.join(this.baseDir, agentName, 'MEMORY.md');
     }
   }
 
   private parseEntries(raw: string): string[] {
     return raw.split('\n').map(s => s.replace(/^[-*]\s*/, '').trim()).filter(Boolean);
-  }
-
-  private cleanContent(content: string, target: MemoryTarget): string {
-    if (target !== 'working') return content;
-    return content.replace(/[，,]\s*(记录时间|时间|日期)[：:]?\s*\d{4}[-\/]\d{1,2}[-\/]\d{1,2}\s*$/, '');
   }
 
   private serializeEntries(entries: string[]): string {
@@ -78,7 +100,7 @@ export class FileMemoryProvider implements MemoryProvider {
   }
 
   async add(agentName: string, target: MemoryTarget, content: string): Promise<{ ok: boolean; message: string }> {
-    content = this.cleanContent(content.trim(), target);
+    content = content.trim();
     if (!content) return { ok: false, message: '内容不能为空。' };
 
     const fp = this.getFilePath(agentName, target);
@@ -94,7 +116,7 @@ export class FileMemoryProvider implements MemoryProvider {
 
         const newEntries = [...entries, content];
         let totalChars = newEntries.join('').length;
-        const limit = target === 'memory' ? MEMORY_LIMIT : target === 'user' ? USER_LIMIT : WORKING_MEMORY_LIMIT;
+        const limit = target === 'memory' ? MEMORY_LIMIT : USER_LIMIT;
         let removedCount = 0;
 
         while (totalChars > limit && newEntries.length > 1) {
@@ -186,7 +208,7 @@ export class FileMemoryProvider implements MemoryProvider {
     const content = this.readFile(agentName, target);
     const entries = content ? this.parseEntries(content) : [];
     const used = entries.join('').length;
-    const limit = target === 'memory' ? MEMORY_LIMIT : target === 'user' ? USER_LIMIT : WORKING_MEMORY_LIMIT;
+    const limit = target === 'memory' ? MEMORY_LIMIT : USER_LIMIT;
     const percentage = Math.min(100, Math.round((used / limit) * 100));
     return { used, limit, percentage };
   }
@@ -194,51 +216,7 @@ export class FileMemoryProvider implements MemoryProvider {
   async renderSnapshot(agentName: string): Promise<string> {
     const memoryContent = this.readFile(agentName, 'memory');
     const userContent = this.readFile(agentName, 'user');
-    const workingContent = this.readFile(agentName, 'working');
-    return renderSnapshot(agentName, memoryContent, userContent, workingContent);
-  }
-
-  async promoteToLongTerm(agentName: string, opts: PromoteOptions): Promise<{ ok: boolean; message: string }> {
-    const content = opts.content?.trim();
-    const oldText = opts.oldText?.trim();
-    if (!content && !oldText) return { ok: false, message: '请提供 content（精确匹配）或 old_text（模糊匹配）来指定要晋升的条目。' };
-
-    const fp = this.getFilePath(agentName, 'working');
-    try {
-      return await this.withFileLock(fp, async () => {
-        const current = this.readFile(agentName, 'working');
-        const entries = this.parseEntries(current);
-        if (entries.length === 0) return { ok: false, message: '短期记忆为空，没有可晋升的条目。' };
-
-        const idx = content
-          ? entries.findIndex(e => e === content)
-          : entries.findIndex(e => e.includes(oldText!));
-
-        if (idx === -1) return { ok: false, message: '未在短期记忆中匹配到要晋升的条目。' };
-
-        const promoted = entries[idx];
-
-        const cleaned = promoted.replace(/^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\]\s*/, '');
-
-        const remaining = [...entries.slice(0, idx), ...entries.slice(idx + 1)];
-        this.writeFile(agentName, 'working', this.serializeEntries(remaining));
-
-        const addResult = await this.add(agentName, 'memory', cleaned);
-        if (!addResult.ok) {
-          this.writeFile(agentName, 'working', this.serializeEntries(entries));
-          return addResult;
-        }
-
-        const summary = cleaned.length > 80 ? cleaned.slice(0, 80) + '…' : cleaned;
-        this.events.emit('memory-changed', { agentName, target: 'memory', action: 'promote', summary });
-        return { ok: true, message: `已晋升到长期记忆：${cleaned.slice(0, 80)}${cleaned.length > 80 ? '…' : ''}` };
-      });
-    } catch (err: unknown) {
-      if (err && typeof err === 'object' && 'code' in err && (err as { code: string }).code === 'ELOCKED') {
-        return { ok: false, message: '记忆文件正被其他会话操作，请稍后重试。' };
-      }
-      throw err;
-    }
+    return renderSnapshot(agentName, memoryContent, userContent);
   }
 
   async search(query: string, opts?: { limit?: number; offset?: number; dateFrom?: string; dateTo?: string }): Promise<MemorySearchResult[]> {
