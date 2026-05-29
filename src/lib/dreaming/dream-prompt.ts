@@ -9,6 +9,7 @@ ${input.systemPrompt}
 【当前记忆状态】
 工作记忆（MEMORY）：${input.stats.memory.percentage}% 已用（${input.stats.memory.used}/${input.stats.memory.limit} 字符）
 用户画像（USER）：${input.stats.user.percentage}% 已用（${input.stats.user.used}/${input.stats.user.limit} 字符）
+${input.stats.workspace ? `工作区记忆（WORKSPACE）：${input.stats.workspace.percentage}% 已用（${input.stats.workspace.used}/${input.stats.workspace.limit} 字符）` : ''}
 
 【当前工作记忆（MEMORY）内容】
 ${input.memorySnapshot || '（无）'}
@@ -16,7 +17,11 @@ ${input.memorySnapshot || '（无）'}
 【当前用户画像（USER）内容】
 ${input.userSnapshot || '（无）'}
 
-【近期对话记录】
+${input.workspaceSnapshot ? `【工作区记忆（来自 workspace_memory.jsonl）】
+${input.workspaceSnapshot}
+
+注意：这些是临时存储在工作区中的记忆。如果某条工作区记忆质量足够高（composite ≥ 7 且 suggestion 不为 remove），它将被晋升为全局长期记忆（MEMORY）。
+` : ''}【近期对话记录】
 ${input.recentMessages || '（无）'}
 
 请基于你的身份和职责，逐条评估以上记忆：

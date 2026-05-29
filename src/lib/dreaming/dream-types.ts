@@ -55,8 +55,9 @@ export interface DreamPromptInput {
   systemPrompt: string;
   memorySnapshot: string;
   userSnapshot: string;
+  workspaceSnapshot?: string;
   recentMessages: string;
-  stats: { memory: MemoryStats; user: MemoryStats };
+  stats: { memory: MemoryStats; user: MemoryStats; workspace?: MemoryStats };
 }
 
 export interface DreamSchedulerConfig {
