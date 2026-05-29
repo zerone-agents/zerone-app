@@ -28,6 +28,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { resizeImageBase64 } from './image-resize';
+import { DreamScheduler } from './dreaming';
 
 // Initialize SDK cron tools with SQLite storage backend.
 // Agent descriptions come from the cloud API cache; fall back to ID-only if not yet cached.
@@ -88,6 +89,112 @@ const autoUpdater = new MemoryAutoUpdater({
     });
   },
 });
+
+// Dreaming 调度器：每天凌晨 3:00 自动整理记忆
+// 遍历所有 enabled=true 且有记忆文件的 Agent，串行执行 Dreaming
+let dreamScheduler: DreamScheduler | null = null;
+
+function initDreamScheduler(): void {
+  if (dreamScheduler) return;
+
+  dreamScheduler = new DreamScheduler({
+    schedule: '0 3 * * *',
+    memoryProvider,
+    callModel: async (prompt) => {
+      const resolved = resolveForClaudeCode();
+      const agent = createAgent({
+        apiKey: resolved.provider?.api_key ?? undefined,
+        baseURL: resolved.provider?.base_url ?? undefined,
+        apiType: resolved.apiType,
+        model: resolved.model,
+        maxTurns: 1,
+        permissionMode: 'bypassPermissions',
+      });
+      try {
+        const result = await agent.prompt(prompt);
+        return result.text || '';
+      } catch (err) {
+        console.warn('[dream-scheduler] callModel error', { error: String(err) });
+        return '';
+      } finally {
+        agent.close().catch(() => {});
+      }
+    },
+    getRecentMessages: async (agentId, limit) => {
+      const db = (await import('./db')).getDb();
+      const rows = db
+        .prepare(
+          `SELECT m.role, m.content, m.created_at
+           FROM messages m
+           JOIN chat_sessions s ON m.session_id = s.id
+           WHERE s.agent_id = ?
+           ORDER BY m.created_at DESC
+           LIMIT ?`
+        )
+        .all(agentId, limit) as Array<{
+          role: string;
+          content: string;
+          created_at: string;
+        }>;
+
+      return rows.map((m) => {
+        let content = m.content;
+        if (content.startsWith('[')) {
+          try {
+            const blocks = JSON.parse(content);
+            const parts: string[] = [];
+            for (const b of blocks) {
+              if (b.type === 'text' && b.text) parts.push(b.text);
+            }
+            content = parts.length > 0 ? parts.join('\n') : '';
+          } catch { /* not JSON, use as-is */ }
+        }
+        return { role: m.role, content, created_at: m.created_at };
+      });
+    },
+    getAgentConfigs: async () => {
+      const db = (await import('./db')).getDb();
+      const rows = db
+        .prepare(
+          "SELECT agent_id, config_json FROM agent_configs WHERE agent_id != '' AND agent_id IS NOT NULL"
+        )
+        .all() as Array<{ agent_id: string; config_json: string }>;
+
+      return rows.map((row) => {
+        let config: { title?: { zh?: string; en?: string }; systemPrompt?: string } = {};
+        try {
+          config = JSON.parse(row.config_json);
+        } catch {
+          // ignore
+        }
+        return {
+          id: row.agent_id,
+          name: config.title?.zh || config.title?.en || row.agent_id,
+          systemPrompt: config.systemPrompt || '',
+          enabled: true, // 由 scheduler 内部再检查 getAgentActivationState
+        };
+      });
+    },
+    onComplete: (result) => {
+      console.log('[dream-scheduler] Dreaming 完成', {
+        agentId: result.agentId,
+        operations: result.summary.operations,
+        avgScore: result.summary.avgScore,
+      });
+    },
+    onError: (error, agentId) => {
+      console.error('[dream-scheduler] Dreaming 错误', { agentId, error: error.message });
+    },
+  });
+
+  dreamScheduler.start();
+  console.log('[dream-scheduler] 已启动');
+}
+
+// 在模块初始化时启动 DreamScheduler（ Electron 主进程环境）
+if (typeof process !== 'undefined' && process.versions?.electron) {
+  initDreamScheduler();
+}
 
 /**
  * No-op: open-agent-sdk is in-process and does not use a CLI binary.
