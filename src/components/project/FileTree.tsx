@@ -232,10 +232,11 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
   const [tree, setTree] = useState<FileTreeNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const storageKey = `yione:expanded-dirs:${directory}`;
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => {
     if (typeof window === 'undefined') return new Set<string>();
     try {
-      const saved = localStorage.getItem('yione:expanded-dirs');
+      const saved = localStorage.getItem(storageKey);
       return saved ? new Set(JSON.parse(saved)) : new Set<string>();
     } catch {
       return new Set<string>();
@@ -315,15 +316,9 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
   const handleExpandedChange = useCallback(
     (newExpanded: Set<string>) => {
       setExpandedDirs(newExpanded);
-      localStorage.setItem('yione:expanded-dirs', JSON.stringify(Array.from(newExpanded)));
-      loadExpandedCascade(
-        tree,
-        newExpanded,
-        loadDirectory,
-        (t) => setTree(t),
-      );
+      localStorage.setItem(storageKey, JSON.stringify(Array.from(newExpanded)));
     },
-    [tree, loadDirectory]
+    [tree, loadDirectory, storageKey]
   );
 
   useEffect(() => {
