@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FileTreeNode } from '../../types/index.js';
-import { findNode, mergeChildren, loadExpandedCascade } from '../../components/project/FileTree.js';
+import { findNode, loadExpandedCascade } from '../../components/project/FileTree.js';
 
 // ── Tests ──────────────────────────────────────────────────────────
 
@@ -125,7 +125,7 @@ describe('loadExpandedCascade', () => {
       ];
     };
 
-    const result = await loadExpandedCascade(initialTree, expandedDirs, loadDir, () => {});
+    await loadExpandedCascade(initialTree, expandedDirs, loadDir, () => {});
     assert.ok(callCount <= 20, `should stop at max iterations, got ${callCount}`);
     assert.ok(callCount >= 1, 'should have loaded at least once');
   });
