@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ArrowSquareOut, FolderOpen } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { MarkdownContent } from '@/components/ui/markdown-content';
-import { SafeLink, NoDownloadImg } from '@/lib/markdown-helpers';
+import { SafeLink, NoDownloadImg, resolveRelativeImagePaths } from '@/lib/markdown-helpers';
 import type { FilePreview as FilePreviewType } from '@/types';
 
 
@@ -46,7 +46,9 @@ export function RenderedView({
     );
   }
 
-  // Markdown / MDX
+  const dir = filePath.includes('/') ? filePath.substring(0, filePath.lastIndexOf('/')) : '';
+  const resolved = dir ? resolveRelativeImagePaths(content, dir) : content;
+
   return (
     <div className="px-4 py-2 overflow-x-hidden break-words text-sm max-w-full [&_img]:max-w-full [&_img]:h-auto [&_table]:max-w-full [&_table]:overflow-x-auto [&_pre]:max-w-full [&_video]:max-w-full [&_video]:h-auto">
       <MarkdownContent variant="full"
@@ -55,7 +57,7 @@ export function RenderedView({
           img: NoDownloadImg,
         }}
       >
-        {content}
+        {resolved}
       </MarkdownContent>
     </div>
   );
