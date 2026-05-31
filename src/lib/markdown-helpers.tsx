@@ -1,6 +1,17 @@
 import type { ComponentType, ReactNode } from "react";
 
 const PROTOCOL_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+const IMAGE_RE = /(!\[[^\]]*\]\()((?!https?:\/\/|data:|\/)[^)]+)(\))/g;
+
+export function resolveRelativeImagePaths(md: string, basePath: string): string {
+  if (!basePath) return md;
+  return md.replace(IMAGE_RE, (_match, prefix: string, src: string, suffix: string) => {
+    const resolved = basePath.endsWith('/')
+      ? basePath + src.replace(/^\.\//, '')
+      : basePath + '/' + src.replace(/^\.\//, '');
+    return `${prefix}/api/files/raw?path=${encodeURIComponent(resolved)}${suffix}`;
+  });
+}
 
 export function isExternalUrl(href: string | undefined): boolean {
   if (!href) return false;
@@ -39,12 +50,13 @@ interface ImgProps
   node?: import("hast").Element | undefined;
 }
 
-function NoDownloadImg({ ...props }: ImgProps) {
+function NoDownloadImg({ src, alt, ...props }: ImgProps) {
   return (
     <span className="inline-block">
       <img
         className="max-w-full rounded-[4px]"
-        alt=""
+        alt={alt || ""}
+        src={src}
         {...props}
       />
     </span>

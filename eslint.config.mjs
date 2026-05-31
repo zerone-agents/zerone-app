@@ -69,7 +69,7 @@ const eslintConfig = defineConfig([
 
   // ── Disable no-img-element for markdown/streaming rendering ──
   {
-    files: ["src/lib/streamdown-helpers.tsx"],
+    files: ["src/lib/markdown-helpers.tsx"],
     rules: {
       "@next/next/no-img-element": "off",
     },

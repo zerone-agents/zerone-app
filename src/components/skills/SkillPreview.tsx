@@ -1,7 +1,7 @@
 "use client";
 
 import { MarkdownContent } from "@/components/ui/markdown-content";
-import { SafeLink, NoDownloadImg } from "@/lib/markdown-helpers";
+import { SafeLink, NoDownloadImg, resolveRelativeImagePaths } from "@/lib/markdown-helpers";
 
 export interface SkillPreviewItem {
   name: string;
@@ -23,6 +23,9 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
     ? renderedContent.replace(/^#\s+.+\n?/, "")
     : renderedContent;
 
+  const dir = skill.filePath.includes('/') ? skill.filePath.substring(0, skill.filePath.lastIndexOf('/')) : '';
+  const resolvedBody = dir ? resolveRelativeImagePaths(bodyContent, dir) : bodyContent;
+
   return (
     <div className="flex flex-col h-full">
       <div className="flex items-center gap-3 p-4 border-b border-border">
@@ -36,7 +39,7 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
         <MarkdownContent variant="simple"
           components={{ a: SafeLink, img: NoDownloadImg }}
         >
-          {bodyContent}
+          {resolvedBody}
         </MarkdownContent>
       </div>
     </div>
