@@ -33,7 +33,7 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
       </div>
 
       <div className="flex-1 overflow-y-auto px-6 py-4 overflow-x-hidden break-words text-sm">
-        <MarkdownContent variant="simple" className="size-full"
+        <MarkdownContent variant="simple"
           components={{ a: SafeLink, img: NoDownloadImg }}
         >
           {bodyContent}
