@@ -44,7 +44,7 @@ export async function GET(
     // 3. Auto-sync cloud skills to DB if not present
     for (const skillName of cloudSkillNames) {
       if (!dbSkillMap.has(skillName)) {
-        addAgentSkill(agentId, skillName);
+        addAgentSkill(agentId, skillName, true); // 云端绑定的技能默认 enable
         dbSkillMap.set(skillName, true);
       }
     }

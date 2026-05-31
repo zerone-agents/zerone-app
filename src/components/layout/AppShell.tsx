@@ -16,6 +16,7 @@ import { showToast } from "@/hooks/useToast";
 import { Toaster } from '@/components/ui/toast';
 import { UpdateNotification } from '@/components/ui/UpdateNotification';
 import { useCronHandler } from "./use-cron-handler";
+import { AntdProvider } from './AntdProvider';
 
 import type { CronTask } from '@zerone-agent/open-agent-sdk';
 
@@ -334,6 +335,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const preHoverAgentRef = useRef<string | null | undefined>(undefined);
 
   return (
+    <AntdProvider>
     <PanelContext.Provider value={panelContextValue}>
       <TooltipProvider delayDuration={300}>
           <div className="flex h-screen overflow-hidden">
@@ -428,5 +430,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         </TooltipProvider>
     </PanelContext.Provider>
+    </AntdProvider>
   );
 }

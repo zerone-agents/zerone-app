@@ -1,5 +1,10 @@
 const SKIP_KEYS = new Set(['description']);
 
+function metaTable(meta: [string, unknown][]): string {
+  if (meta.length === 0) return '';
+  return `| Key | Value |\n| --- | ----- |\n${meta.map(([k, v]) => `| ${k} | \`${String(v)}\` |`).join('\n')}`;
+}
+
 export function buildToolInputMarkdown(input: Record<string, unknown>): string {
   const entries = Object.entries(input).filter(([k]) => !SKIP_KEYS.has(k));
   if (entries.length === 0) return '';
@@ -13,7 +18,8 @@ export function buildToolInputMarkdown(input: Record<string, unknown>): string {
   if (hasOldString || hasNewString) {
     const diffKeys = new Set(['old_string', 'new_string']);
     const meta = entries.filter(([k]) => !diffKeys.has(k));
-    parts.push(...meta.map(([k, v]) => `**${k}:** \`${String(v)}\``));
+    const table = metaTable(meta);
+    if (table) parts.push(table);
     const oldLines = hasOldString ? (input.old_string as string).split('\n') : [];
     const newLines = hasNewString ? (input.new_string as string).split('\n') : [];
     const diffCode = [
@@ -24,16 +30,21 @@ export function buildToolInputMarkdown(input: Record<string, unknown>): string {
   } else if (hasContent) {
     const contentKeys = new Set(['content']);
     const meta = entries.filter(([k]) => !contentKeys.has(k));
-    parts.push(...meta.map(([k, v]) => `**${k}:** \`${String(v)}\``));
+    const table = metaTable(meta);
+    if (table) parts.push(table);
     const filePath = meta.find(([k]) => k === 'file_path')?.[1];
     const lang = typeof filePath === 'string'
       ? (filePath.split('.').pop() || 'text')
       : 'text';
     parts.push(`\`\`\`${lang}\n${input.content}\n\`\`\``);
-  } else if (entries.length === 1 && entries[0][0] === 'command') {
-    parts.push(`\`\`\`bash\n${String(entries[0][1])}\n\`\`\``);
+  } else if (entries.some(([k]) => k === 'command')) {
+    const meta = entries.filter(([k]) => k !== 'command');
+    const table = metaTable(meta);
+    if (table) parts.push(table);
+    parts.push(`\`\`\`bash\n${String(entries.find(([k]) => k === 'command')![1])}\n\`\`\``);
   } else {
-    parts.push(...entries.map(([k, v]) => `**${k}:** \`${String(v)}\``));
+    const table = metaTable(entries);
+    if (table) parts.push(table);
   }
 
   return parts.join('\n\n');

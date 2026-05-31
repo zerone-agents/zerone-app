@@ -1,11 +1,4 @@
 import type { ComponentType, ReactNode } from "react";
-import rehypeRaw from "rehype-raw";
-import rehypeSanitize from "rehype-sanitize";
-
-export const safeRehypePlugins: import("unified").PluggableList = [
-  rehypeRaw,
-  [rehypeSanitize, {}],
-];
 
 const PROTOCOL_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
@@ -51,7 +44,6 @@ function NoDownloadImg({ ...props }: ImgProps) {
     <span className="inline-block">
       <img
         className="max-w-full rounded-[4px]"
-        data-streamdown="image"
         alt=""
         {...props}
       />

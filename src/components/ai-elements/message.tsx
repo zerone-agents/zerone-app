@@ -51,7 +51,7 @@ export const MessageContent = ({
 }: MessageContentProps) => (
   <div
     className={cn(
-      "is-user:dark flex w-fit min-w-0 max-w-full flex-col gap-1.5 overflow-hidden text-sm mb-2",
+      "is-user:dark flex w-fit min-w-0 max-w-full flex-col gap-1 overflow-hidden text-sm",
       "group-[.is-user]:ml-auto group-[.is-user]:rounded-[16px] group-[.is-user]:bg-(--user-bubble) group-[.is-user]:px-3.5 group-[.is-user]:py-2 group-[.is-user]:text-(--user-bubble-foreground)",
       "group-[.is-assistant]:w-full group-[.is-assistant]:text-foreground",
       className
@@ -316,25 +316,23 @@ export const MessageBranchPage = ({
   );
 };
 
-export type MessageResponseProps = ComponentProps<typeof MarkdownContent>;
-
-const MESSAGE_RESPONSE_COMPONENTS = {
-  p: ({ children, className, ...props }: React.ComponentProps<'div'> & { node?: unknown }) => (
-    <div className={className} {...props}>{children}</div>
-  ),
-};
+export interface MessageResponseProps {
+  children: string;
+  className?: string;
+  animated?: boolean;
+}
 
 export const MessageResponse = memo(
-  ({ className, children, ...props }: MessageResponseProps) => {
+  ({ className, children, animated }: MessageResponseProps) => {
     return (
-      <div className={cn("mt-2 size-full", className)}>
-        <MarkdownContent variant="full" className="size-full" components={MESSAGE_RESPONSE_COMPONENTS} {...props}>
+      <div className={cn("mt-1", className)}>
+        <MarkdownContent variant="full" animated={animated}>
           {children}
         </MarkdownContent>
       </div>
     );
   },
-  (prevProps, nextProps) => prevProps.children === nextProps.children
+  (prevProps, nextProps) => prevProps.children === nextProps.children && prevProps.animated === nextProps.animated
 );
 
 MessageResponse.displayName = "MessageResponse";
