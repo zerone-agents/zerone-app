@@ -108,6 +108,33 @@ function findNode(nodes: FileTreeNode[], targetPath: string): FileTreeNode | und
   return undefined;
 }
 
+async function loadExpandedCascade(
+  currentTree: FileTreeNode[],
+  expandedDirs: Set<string>,
+  loadDir: (dirPath: string) => Promise<FileTreeNode[]>,
+  onTreeUpdate: (tree: FileTreeNode[]) => void,
+): Promise<FileTreeNode[]> {
+  let tree = currentTree;
+  let changed = true;
+  let iterations = 0;
+  const MAX_ITERATIONS = 20;
+
+  while (changed && iterations < MAX_ITERATIONS) {
+    changed = false;
+    iterations++;
+    for (const p of expandedDirs) {
+      const node = findNode(tree, p);
+      if (node && node.type === 'directory' && !node.loaded) {
+        const children = await loadDir(p);
+        tree = mergeChildren(tree, p, children);
+        onTreeUpdate(tree);
+        changed = true;
+      }
+    }
+  }
+  return tree;
+}
+
 function RenderTreeNodes({ nodes, searchQuery }: { nodes: FileTreeNode[]; searchQuery: string }) {
   const filtered = searchQuery ? filterTree(nodes, searchQuery) : nodes;
 
@@ -219,19 +246,19 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
   expandedDirsRef.current = expandedDirs;
   const { t } = useTranslation();
 
-  const loadDirectory = useCallback(async (dirPath: string) => {
+  const loadDirectory = useCallback(async (dirPath: string): Promise<FileTreeNode[]> => {
     try {
       const res = await fetch(
         `/api/files?dir=${encodeURIComponent(dirPath)}&baseDir=${encodeURIComponent(directory)}&depth=1&_t=${Date.now()}`
       );
       if (res.ok) {
         const data = await res.json();
-        const children: FileTreeNode[] = data.tree || [];
-        setTree((prev) => mergeChildren(prev, dirPath, children));
+        return data.tree || [];
       }
     } catch {
       // Folder stays collapsed on failure
     }
+    return [];
   }, [directory]);
 
   const fetchTree = useCallback(async () => {
@@ -263,12 +290,12 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
         if (controller.signal.aborted) return;
         const newTree: FileTreeNode[] = data.tree || [];
         setTree(newTree);
-        for (const p of expandedDirsRef.current) {
-          const node = findNode(newTree, p);
-          if (node && node.type === 'directory' && !node.loaded) {
-            loadDirectory(p);
-          }
-        }
+        await loadExpandedCascade(
+          newTree,
+          expandedDirsRef.current,
+          loadDirectory,
+          (t) => setTree(t),
+        );
       } else {
         const errData = await res.json().catch(() => ({ error: res.statusText }));
         setTree([]);
@@ -289,12 +316,12 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
     (newExpanded: Set<string>) => {
       setExpandedDirs(newExpanded);
       localStorage.setItem('yione:expanded-dirs', JSON.stringify(Array.from(newExpanded)));
-      for (const p of newExpanded) {
-        const node = findNode(tree, p);
-        if (node && node.type === 'directory' && !node.loaded) {
-          loadDirectory(p);
-        }
-      }
+      loadExpandedCascade(
+        tree,
+        newExpanded,
+        loadDirectory,
+        (t) => setTree(t),
+      );
     },
     [tree, loadDirectory]
   );
