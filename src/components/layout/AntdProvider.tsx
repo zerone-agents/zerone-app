@@ -16,6 +16,7 @@ export function AntdProvider({ children }: { children: React.ReactNode }) {
           borderRadius: 6,
         },
       }}
+      warning={{ strict: false }}
     >
       {children}
     </ConfigProvider>
