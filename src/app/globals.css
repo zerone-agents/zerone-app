@@ -129,8 +129,8 @@
   --ant-color-error: var(--status-error);
   --ant-color-fill: var(--border);
   --ant-color-fill-secondary: var(--muted);
-  --ant-color-fill-tertiary: var(--accent);
-  --ant-color-fill-quaternary: var(--muted);
+  --ant-color-fill-tertiary: var(--sidebar);
+  --ant-color-fill-quaternary: var(--sidebar);
   --ant-border-radius-lg: 8px;
   --ant-font-family: var(--font-sans);
   --ant-font-family-code: var(--font-mono);
@@ -201,8 +201,8 @@
   --ant-color-error: var(--status-error);
   --ant-color-fill: var(--border);
   --ant-color-fill-secondary: var(--muted);
-  --ant-color-fill-tertiary: var(--accent);
-  --ant-color-fill-quaternary: var(--muted);
+  --ant-color-fill-tertiary: var(--sidebar);
+  --ant-color-fill-quaternary: var(--sidebar);
   --ant-border-radius-lg: 8px;
   --ant-font-family: var(--font-sans);
   --ant-font-family-code: var(--font-mono);

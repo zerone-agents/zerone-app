@@ -51,7 +51,7 @@ export const MessageContent = ({
 }: MessageContentProps) => (
   <div
     className={cn(
-      "is-user:dark flex w-fit min-w-0 max-w-full flex-col gap-1.5 overflow-hidden text-sm mb-2",
+      "is-user:dark flex w-fit min-w-0 max-w-full flex-col gap-1 overflow-hidden text-sm",
       "group-[.is-user]:ml-auto group-[.is-user]:rounded-[16px] group-[.is-user]:bg-(--user-bubble) group-[.is-user]:px-3.5 group-[.is-user]:py-2 group-[.is-user]:text-(--user-bubble-foreground)",
       "group-[.is-assistant]:w-full group-[.is-assistant]:text-foreground",
       className
@@ -325,7 +325,7 @@ export interface MessageResponseProps {
 export const MessageResponse = memo(
   ({ className, children, animated }: MessageResponseProps) => {
     return (
-      <div className={cn("mt-2", className)}>
+      <div className={cn("mt-1", className)}>
         <MarkdownContent variant="full" animated={animated}>
           {children}
         </MarkdownContent>
