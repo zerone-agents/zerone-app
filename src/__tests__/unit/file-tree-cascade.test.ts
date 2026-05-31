@@ -1,53 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FileTreeNode } from '../../types/index.js';
-
-const MAX_ITERATIONS = 20;
-
-function findNode(tree: FileTreeNode[], path: string): FileTreeNode | undefined {
-  for (const node of tree) {
-    if (node.path === path) return node;
-    if (node.children) {
-      const found = findNode(node.children, path);
-      if (found) return found;
-    }
-  }
-  return undefined;
-}
-
-function mergeChildren(parent: FileTreeNode, newChildren: FileTreeNode[]): void {
-  if (!parent.children) {
-    parent.children = newChildren;
-    return;
-  }
-  const existingPaths = new Set(parent.children.map(c => c.path));
-  for (const child of newChildren) {
-    if (!existingPaths.has(child.path)) {
-      parent.children.push(child);
-    }
-  }
-}
-
-async function loadExpandedCascade(
-  tree: FileTreeNode[],
-  expandedDirs: Set<string>,
-  loadDir: (dirPath: string) => Promise<FileTreeNode[]>,
-): Promise<FileTreeNode[]> {
-  for (let i = 0; i < MAX_ITERATIONS; i++) {
-    let loadedAny = false;
-    for (const dirPath of expandedDirs) {
-      const node = findNode(tree, dirPath);
-      if (!node || node.type !== 'directory') continue;
-      if (node.loaded) continue;
-      const children = await loadDir(dirPath);
-      mergeChildren(node, children);
-      node.loaded = true;
-      loadedAny = true;
-    }
-    if (!loadedAny) break;
-  }
-  return tree;
-}
+import { findNode, mergeChildren, loadExpandedCascade } from '../../components/project/FileTree.js';
 
 // ── Tests ──────────────────────────────────────────────────────────
 
@@ -101,7 +55,7 @@ describe('loadExpandedCascade', () => {
       return [];
     };
 
-    const result = await loadExpandedCascade(tree, expandedDirs, loadDir);
+    const result = await loadExpandedCascade(tree, expandedDirs, loadDir, () => {});
     const ui = findNode(result, '/root/src/components/ui');
     assert.ok(ui, 'ui node should exist');
     assert.equal(ui.loaded, true, 'ui should be loaded');
@@ -147,7 +101,7 @@ describe('loadExpandedCascade', () => {
       return [];
     };
 
-    const result = await loadExpandedCascade(tree, expandedDirs, loadDir);
+    const result = await loadExpandedCascade(tree, expandedDirs, loadDir, () => {});
     const lib = findNode(result, '/root/src/lib');
     assert.ok(lib, 'lib node should exist');
     assert.equal(lib.loaded, true, 'lib should be loaded');
@@ -157,36 +111,22 @@ describe('loadExpandedCascade', () => {
   });
 
   it('respects max iterations safety limit', async () => {
-    const tree: FileTreeNode[] = [
-      {
-        name: 'loop',
-        path: '/loop',
-        type: 'directory',
-        loaded: false,
-        children: [],
-      },
+    let callCount = 0;
+    const expandedDirs = new Set(['/root/loop']);
+
+    const initialTree: FileTreeNode[] = [
+      { name: 'loop', path: '/root/loop', type: 'directory', loaded: false, children: [] },
     ];
 
-    const expandedDirs = new Set(['/loop']);
-    let callCount = 0;
-
-    const loadDir = async (_dirPath: string): Promise<FileTreeNode[]> => {
+    const loadDir = async (): Promise<FileTreeNode[]> => {
       callCount++;
       return [
-        {
-          name: 'loop',
-          path: '/loop',
-          type: 'directory',
-          loaded: false,
-          children: [],
-        },
+        { name: `child-${callCount}`, path: `/root/loop/child-${callCount}`, type: 'directory', loaded: false, children: [] },
       ];
     };
 
-    await loadExpandedCascade(tree, expandedDirs, loadDir);
-    assert.ok(
-      callCount <= MAX_ITERATIONS,
-      `loadDir should be called at most ${MAX_ITERATIONS} times, got ${callCount}`,
-    );
+    const result = await loadExpandedCascade(initialTree, expandedDirs, loadDir, () => {});
+    assert.ok(callCount <= 20, `should stop at max iterations, got ${callCount}`);
+    assert.ok(callCount >= 1, 'should have loaded at least once');
   });
 });

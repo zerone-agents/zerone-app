@@ -78,7 +78,7 @@ function filterTree(nodes: FileTreeNode[], query: string): FileTreeNode[] {
     }));
 }
 
-function mergeChildren(
+export function mergeChildren(
   nodes: FileTreeNode[],
   dirPath: string,
   children: FileTreeNode[],
@@ -97,7 +97,7 @@ function mergeChildren(
   });
 }
 
-function findNode(nodes: FileTreeNode[], targetPath: string): FileTreeNode | undefined {
+export function findNode(nodes: FileTreeNode[], targetPath: string): FileTreeNode | undefined {
   for (const node of nodes) {
     if (node.path === targetPath) return node;
     if (node.children) {
@@ -108,7 +108,7 @@ function findNode(nodes: FileTreeNode[], targetPath: string): FileTreeNode | und
   return undefined;
 }
 
-async function loadExpandedCascade(
+export async function loadExpandedCascade(
   currentTree: FileTreeNode[],
   expandedDirs: Set<string>,
   loadDir: (dirPath: string) => Promise<FileTreeNode[]>,
@@ -237,10 +237,16 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
     if (typeof window === 'undefined') return new Set<string>();
     try {
       const saved = localStorage.getItem(storageKey);
-      return saved ? new Set(JSON.parse(saved)) : new Set<string>();
+      if (saved) return new Set(JSON.parse(saved));
+      const legacy = localStorage.getItem('yione:expanded-dirs');
+      if (legacy) {
+        localStorage.removeItem('yione:expanded-dirs');
+        return new Set(JSON.parse(legacy));
+      }
     } catch {
-      return new Set<string>();
+      // ignore
     }
+    return new Set<string>();
   });
   const abortRef = useRef<AbortController | null>(null);
   const expandedDirsRef = useRef(expandedDirs);
@@ -317,6 +323,12 @@ function DirectoryGroupContent({ directory, searchQuery, onFileSelect, onFileAdd
     (newExpanded: Set<string>) => {
       setExpandedDirs(newExpanded);
       localStorage.setItem(storageKey, JSON.stringify(Array.from(newExpanded)));
+      loadExpandedCascade(
+        tree,
+        newExpanded,
+        loadDirectory,
+        (t) => setTree(t),
+      );
     },
     [tree, loadDirectory, storageKey]
   );
