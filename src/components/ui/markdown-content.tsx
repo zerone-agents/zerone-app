@@ -2,12 +2,8 @@
 
 import type { ComponentProps } from 'react';
 import { Markdown } from '@lobehub/ui';
-import rehypeRaw from 'rehype-raw';
-import rehypeSanitize from 'rehype-sanitize';
 import { extractFrontmatter, FrontmatterTable } from '@/lib/frontmatter-render';
 import { cn } from '@/lib/utils';
-
-const rehypePlugins: import('unified').PluggableList = [rehypeRaw, [rehypeSanitize, {}]];
 
 function normalizeListBlankLines(md: string): string {
   const parts = md.split(/(```[\s\S]*?```)/g);
@@ -51,7 +47,7 @@ export function MarkdownContent({
         enableLatex={variant === 'full'}
         enableMermaid={variant === 'full'}
         fullFeaturedCodeBlock
-        rehypePlugins={rehypePlugins}
+        allowHtml
         components={components}
       >
         {frontmatter ? frontmatter.body : content}

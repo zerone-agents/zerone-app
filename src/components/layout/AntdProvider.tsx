@@ -6,7 +6,7 @@ export function AntdProvider({ children }: { children: React.ReactNode }) {
   return (
     <ConfigProvider
       theme={{
-        hashed: false,
+        cssVar: { prefix: 'ant' },
         token: {
           colorBgContainer: 'transparent',
           colorText: 'var(--foreground)',
