@@ -1,4 +1,5 @@
 import type { ComponentType, ReactNode } from "react";
+import Image from "next/image";
 
 const PROTOCOL_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
@@ -39,15 +40,17 @@ interface ImgProps
   node?: import("hast").Element | undefined;
 }
 
-function NoDownloadImg({ ...props }: ImgProps) {
+function NoDownloadImg({ src, alt }: ImgProps) {
+  if (!src || typeof src !== 'string') return null;
   return (
-    <span className="inline-block">
-      <img
-        className="max-w-full rounded-[4px]"
-        alt=""
-        {...props}
-      />
-    </span>
+    <Image
+      src={src}
+      alt={alt || ""}
+      width={800}
+      height={600}
+      className="max-w-full rounded-[4px] h-auto"
+      unoptimized
+    />
   );
 }
 NoDownloadImg.displayName = "NoDownloadImg";

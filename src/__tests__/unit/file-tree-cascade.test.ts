@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FileTreeNode } from '../../types/index.js';
-import { findNode, loadExpandedCascade } from '../../components/project/FileTree.js';
+import { findNode, loadExpandedCascade } from '../../components/project/file-tree-utils.js';
 
 // ── Tests ──────────────────────────────────────────────────────────
 

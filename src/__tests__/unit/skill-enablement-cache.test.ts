@@ -140,7 +140,6 @@ describe('skill enablement cache', () => {
   });
 
   it('restores cached state after skill is re-added following prune', () => {
-    const db = getDb();
     // Setup and prune
     addAgentSkill('agent-1', 'skill-x', true);
     setAgentSkillEnabled('agent-1', 'skill-x', false);
@@ -211,7 +210,6 @@ describe('skill enablement cache', () => {
   });
 
   it('syncAgentSkills restores cached state over default for re-added skills', () => {
-    const db = getDb();
     // Setup: skill was disabled, then removed, cached
     addAgentSkill('agent-1', 'skill-readd', false);
     syncAgentSkills('agent-1', []); // removes skill-readd, caches it
