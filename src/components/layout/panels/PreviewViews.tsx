@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ArrowSquareOut, FolderOpen } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { MarkdownContent } from '@/components/ui/markdown-content';
-import { SafeLink, NoDownloadImg } from '@/lib/streamdown-helpers';
+import { SafeLink, NoDownloadImg } from '@/lib/markdown-helpers';
 import type { FilePreview as FilePreviewType } from '@/types';
 
 

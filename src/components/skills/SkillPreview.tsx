@@ -1,7 +1,7 @@
 "use client";
 
 import { MarkdownContent } from "@/components/ui/markdown-content";
-import { SafeLink, NoDownloadImg } from "@/lib/streamdown-helpers";
+import { SafeLink, NoDownloadImg } from "@/lib/markdown-helpers";
 
 export interface SkillPreviewItem {
   name: string;

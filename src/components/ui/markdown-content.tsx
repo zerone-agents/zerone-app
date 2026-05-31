@@ -1,17 +1,13 @@
 'use client';
 
 import type { ComponentProps } from 'react';
-import { Streamdown } from 'streamdown';
-import { cjk } from '@streamdown/cjk';
-import { createMathPlugin } from '@streamdown/math';
-import { mermaid } from '@streamdown/mermaid';
-import { safeRehypePlugins } from '@/lib/streamdown-helpers';
-import { safeCode } from '@/lib/streamdown-code';
+import { Markdown } from '@lobehub/ui';
+import rehypeRaw from 'rehype-raw';
+import rehypeSanitize from 'rehype-sanitize';
 import { extractFrontmatter, FrontmatterTable } from '@/lib/frontmatter-render';
 import { cn } from '@/lib/utils';
 
-const fullPlugins = { cjk, code: safeCode, math: createMathPlugin({ singleDollarTextMath: true }), mermaid };
-const simplePlugins = { cjk, code: safeCode };
+const rehypePlugins: import('unified').PluggableList = [rehypeRaw, [rehypeSanitize, {}]];
 
 function normalizeListBlankLines(md: string): string {
   const parts = md.split(/(```[\s\S]*?```)/g);
@@ -22,20 +18,23 @@ function normalizeListBlankLines(md: string): string {
 
 const BASE_CLASS = '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3 [&_p]:mb-4 [&_li_p]:mb-0';
 
-type StreamdownProps = ComponentProps<typeof Streamdown>;
-
-export interface MarkdownContentProps extends Omit<StreamdownProps, 'plugins' | 'rehypePlugins'> {
+export interface MarkdownContentProps {
   variant?: 'full' | 'simple';
+  animated?: boolean;
+  streamSmoothingPreset?: 'realtime' | 'balanced' | 'silky';
+  className?: string;
+  components?: ComponentProps<typeof Markdown>['components'];
+  children: string;
 }
 
 export function MarkdownContent({
   children,
   variant = 'full',
+  animated,
+  streamSmoothingPreset,
   className,
   components,
-  ...rest
 }: MarkdownContentProps) {
-  const plugins = variant === 'full' ? fullPlugins : simplePlugins;
   const raw = typeof children === 'string' ? children : '';
   const content = normalizeListBlankLines(raw);
   const frontmatter = extractFrontmatter(content);
@@ -43,15 +42,20 @@ export function MarkdownContent({
   return (
     <>
       {frontmatter && <FrontmatterTable pairs={frontmatter.pairs} />}
-      <Streamdown
+      <Markdown
         className={cn(BASE_CLASS, className)}
-        plugins={plugins}
-        rehypePlugins={[...safeRehypePlugins]}
+        variant="chat"
+        enableStream
+        animated={animated}
+        streamSmoothingPreset={streamSmoothingPreset}
+        enableLatex={variant === 'full'}
+        enableMermaid={variant === 'full'}
+        fullFeaturedCodeBlock
+        rehypePlugins={rehypePlugins}
         components={components}
-        {...rest}
       >
         {frontmatter ? frontmatter.body : content}
-      </Streamdown>
+      </Markdown>
     </>
   );
 }

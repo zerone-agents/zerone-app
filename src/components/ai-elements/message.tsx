@@ -316,7 +316,11 @@ export const MessageBranchPage = ({
   );
 };
 
-export type MessageResponseProps = ComponentProps<typeof MarkdownContent>;
+export interface MessageResponseProps {
+  children: string;
+  className?: string;
+  animated?: boolean;
+}
 
 const MESSAGE_RESPONSE_COMPONENTS = {
   p: ({ children, className, ...props }: React.ComponentProps<'div'> & { node?: unknown }) => (
@@ -325,16 +329,16 @@ const MESSAGE_RESPONSE_COMPONENTS = {
 };
 
 export const MessageResponse = memo(
-  ({ className, children, ...props }: MessageResponseProps) => {
+  ({ className, children, animated }: MessageResponseProps) => {
     return (
       <div className={cn("mt-2 size-full", className)}>
-        <MarkdownContent variant="full" className="size-full" components={MESSAGE_RESPONSE_COMPONENTS} {...props}>
+        <MarkdownContent variant="full" className="size-full" animated={animated} components={MESSAGE_RESPONSE_COMPONENTS}>
           {children}
         </MarkdownContent>
       </div>
     );
   },
-  (prevProps, nextProps) => prevProps.children === nextProps.children
+  (prevProps, nextProps) => prevProps.children === nextProps.children && prevProps.animated === nextProps.animated
 );
 
 MessageResponse.displayName = "MessageResponse";

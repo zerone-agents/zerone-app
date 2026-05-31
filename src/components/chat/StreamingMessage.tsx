@@ -135,13 +135,10 @@ function renderTextBlock(block: StreamingBlock, isStreaming: boolean): React.Rea
   const content = block.content;
   const blockKey = block.id;
 
-  if (isStreaming) {
-    const stripped = content.trim();
-    if (stripped) return <MessageResponse key={`${blockKey}-pre`}>{stripped}</MessageResponse>;
-    return null;
-  }
   const stripped = content.trim();
-  return stripped ? <MessageResponse key={blockKey}>{stripped}</MessageResponse> : null;
+  if (!stripped) return null;
+
+  return <MessageResponse key={isStreaming ? `${blockKey}-pre` : blockKey} animated={isStreaming}>{stripped}</MessageResponse>;
 }
 
 const KNOWN_WARNINGS: Record<string, TranslationKey> = {

@@ -2,8 +2,6 @@
 @import "tw-animate-css";
 @import "katex/dist/katex.min.css";
 
-@source "../../node_modules/streamdown/dist/*.js";
-
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -223,10 +221,6 @@
     background: color-mix(in oklch, var(--muted-foreground) 50%, transparent);
   }
 
-  [data-streamdown="link"] {
-    cursor: pointer;
-  }
-
   /* Prose (markdown) refinements */
   .prose {
     --tw-prose-headings: var(--foreground);
@@ -303,54 +297,3 @@
   background-size: 200% 100%;
 }
 
-[data-streamdown="code-block-header"] {
-  padding: 0.25rem 0.5rem;
-}
-
-[data-streamdown="code-block"] {
-  border-radius: 4px;
-}
-
-[data-streamdown="code-block-download-button"] {
-  display: none;
-}
-
-[data-streamdown="code-block-body"] {
-  padding: 12px;
-}
-
-[data-streamdown="code-block-body"].text-sm {
-  font-size: 12px;
-}
-
-[data-streamdown="code-block-body"] code > span::before {
-  display: none;
-}
-
-[data-streamdown="table-wrapper"] > div:first-child {
-  display: none;
-}
-
-[data-streamdown="heading-1"] {
-  font-size: 24px;
-}
-
-[data-streamdown="heading-2"] {
-  font-size: 20px;
-}
-
-[data-streamdown="heading-3"] {
-  font-size: 18px;
-}
-
-[data-streamdown="heading-4"] {
-  font-size: 16px;
-}
-
-[data-streamdown="heading-5"] {
-  font-size: 14px;
-}
-
-[data-streamdown="heading-6"] {
-  font-size: 12px;
-}
