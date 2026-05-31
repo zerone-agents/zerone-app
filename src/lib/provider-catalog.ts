@@ -171,10 +171,10 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     authStyle: 'api_key',
     baseUrl: 'https://open.bigmodel.cn/api/anthropic',
     defaultModels: [
+      { modelId: 'GLM-4.5-Air', displayName: 'GLM-4.5-Air', contextWindow: 200000 },
       { modelId: 'GLM-4.7', displayName: 'GLM-4.7', contextWindow: 200000 },
       { modelId: 'GLM-5', displayName: 'GLM-5', contextWindow: 200000 },
       { modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', contextWindow: 200000 },
-      { modelId: 'GLM-5V-Turbo', displayName: 'GLM-5V-Turbo', contextWindow: 200000 },
       { modelId: 'GLM-5.1', displayName: 'GLM-5.1', contextWindow: 200000 },
     ],
     fields: [
@@ -213,7 +213,6 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'qwen3-coder-plus', displayName: 'Qwen 3 Coder Plus', contextWindow: 200000 },
       { modelId: 'kimi-k2.5', displayName: 'Kimi K2.5', contextWindow: 200000 },
       { modelId: 'glm-5', displayName: 'GLM-5', contextWindow: 200000 },
-      { modelId: 'glm-4.7', displayName: 'GLM-4.7', contextWindow: 200000 },
       { modelId: 'MiniMax-M2.5', displayName: 'MiniMax-M2.5', contextWindow: 200000 },
     ],
     fields: [
