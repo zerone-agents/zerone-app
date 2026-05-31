@@ -322,17 +322,11 @@ export interface MessageResponseProps {
   animated?: boolean;
 }
 
-const MESSAGE_RESPONSE_COMPONENTS = {
-  p: ({ children, className, ...props }: React.ComponentProps<'div'> & { node?: unknown }) => (
-    <div className={className} {...props}>{children}</div>
-  ),
-};
-
 export const MessageResponse = memo(
   ({ className, children, animated }: MessageResponseProps) => {
     return (
-      <div className={cn("mt-2 size-full", className)}>
-        <MarkdownContent variant="full" className="size-full" animated={animated} components={MESSAGE_RESPONSE_COMPONENTS}>
+      <div className={cn("mt-2", className)}>
+        <MarkdownContent variant="full" animated={animated}>
           {children}
         </MarkdownContent>
       </div>
