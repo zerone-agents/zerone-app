@@ -1,0 +1,209 @@
+import crypto from 'crypto';
+import { getDb } from './connection';
+import { extractCleanText } from './utils';
+import { updateSessionTimestamp } from './sessions';
+import type { Message, TokenUsage } from '@/types';
+
+export function getMessages(
+  sessionId: string,
+  options?: { limit?: number; beforeRowId?: number },
+): { messages: Message[]; hasMore: boolean } {
+  const db = getDb();
+  const limit = options?.limit ?? 100;
+  const beforeRowId = options?.beforeRowId;
+
+  let rows: Message[];
+  if (beforeRowId) {
+    rows = db.prepare(
+      'SELECT *, rowid as _rowid FROM messages WHERE session_id = ? AND rowid < ? ORDER BY rowid DESC LIMIT ?'
+    ).all(sessionId, beforeRowId, limit + 1) as Message[];
+  } else {
+    rows = db.prepare(
+      'SELECT *, rowid as _rowid FROM messages WHERE session_id = ? ORDER BY rowid DESC LIMIT ?'
+    ).all(sessionId, limit + 1) as Message[];
+  }
+
+  const hasMore = rows.length > limit;
+  if (hasMore) {
+    rows = rows.slice(0, limit);
+  }
+
+  rows.reverse();
+
+  for (const row of rows) {
+    if (row.token_usage && typeof row.token_usage === 'string') {
+      try {
+        (row as unknown as Record<string, unknown>).token_usage = JSON.parse(row.token_usage);
+      } catch {
+        row.token_usage = null;
+      }
+    }
+  }
+
+  return { messages: rows, hasMore };
+}
+
+export function addMessage(
+  sessionId: string,
+  role: 'user' | 'assistant' | 'error',
+  content: string,
+  tokenUsage?: TokenUsage | null,
+): Message {
+  const db = getDb();
+  const id = crypto.randomBytes(16).toString('hex');
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  const tokenUsageJson = tokenUsage ? JSON.stringify(tokenUsage) : null;
+
+  const writeMessage = db.transaction(() => {
+    db.prepare(
+      'INSERT INTO messages (id, session_id, role, content, created_at, token_usage) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(id, sessionId, role, content, now, tokenUsageJson);
+
+    const cleanText = extractCleanText(content);
+    if (cleanText) {
+      db.prepare(
+        'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
+      ).run(id, cleanText, sessionId, role, now);
+    }
+  });
+
+  writeMessage();
+  updateSessionTimestamp(sessionId);
+
+  return db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Message;
+}
+
+export function addSystemNotice(sessionId: string, content: string): Message {
+  const db = getDb();
+  const id = crypto.randomBytes(16).toString('hex');
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+
+  db.prepare(
+    'INSERT INTO messages (id, session_id, role, content, created_at, hidden) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(id, sessionId, 'user', content, now, 1);
+
+  updateSessionTimestamp(sessionId);
+
+  return db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Message;
+}
+
+export function updateMessageContent(messageId: string, content: string): number {
+  const db = getDb();
+  const row = db.prepare('SELECT session_id, role, created_at FROM messages WHERE id = ?').get(messageId) as { session_id: string; role: string; created_at: string } | undefined;
+  if (!row) return 0;
+  const sync = db.transaction(() => {
+    const result = db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, messageId);
+    const cleanText = extractCleanText(content);
+    db.prepare('DELETE FROM message_texts WHERE message_id = ?').run(messageId);
+    if (cleanText) {
+      db.prepare(
+        'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
+      ).run(messageId, cleanText, row.session_id, row.role, row.created_at);
+    }
+    return result.changes;
+  });
+  return sync();
+}
+
+export function updateMessageFeedback(messageId: string, feedback: 'positive' | 'negative' | null): number {
+  const db = getDb();
+  const result = db.prepare('UPDATE messages SET feedback = ? WHERE id = ?').run(feedback, messageId);
+  return result.changes;
+}
+
+export function updateLatestAssistantMessage(sessionId: string, content: string): number {
+  const db = getDb();
+  const latest = db.prepare(
+    "SELECT id FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1"
+  ).get(sessionId) as { id: string } | undefined;
+  if (!latest) return 0;
+  const row = db.prepare('SELECT session_id, role, created_at FROM messages WHERE id = ?').get(latest.id) as { session_id: string; role: string; created_at: string };
+  const sync = db.transaction(() => {
+    const result = db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, latest.id);
+    const cleanText = extractCleanText(content);
+    db.prepare('DELETE FROM message_texts WHERE message_id = ?').run(latest.id);
+    if (cleanText) {
+      db.prepare(
+        'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
+      ).run(latest.id, cleanText, row.session_id, row.role, row.created_at);
+    }
+    return result.changes;
+  });
+  return sync();
+}
+
+export function updateMessageBySessionAndHint(
+  sessionId: string,
+  content: string,
+  rawRequestBlock?: string,
+  promptHint?: string,
+): { changes: number; messageId?: string } {
+  const db = getDb();
+
+  function syncUpdate(messageId: string): number {
+    const row = db.prepare('SELECT session_id, role, created_at FROM messages WHERE id = ?').get(messageId) as { session_id: string; role: string; created_at: string };
+    const sync = db.transaction(() => {
+      const result = db.prepare('UPDATE messages SET content = ? WHERE id = ?').run(content, messageId);
+      const cleanText = extractCleanText(content);
+      db.prepare('DELETE FROM message_texts WHERE message_id = ?').run(messageId);
+      if (cleanText) {
+        db.prepare(
+          'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
+        ).run(messageId, cleanText, row.session_id, row.role, row.created_at);
+      }
+      return result.changes;
+    });
+    return sync();
+  }
+
+  if (rawRequestBlock) {
+    const escaped = rawRequestBlock.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+    const row = db.prepare(
+      "SELECT id FROM messages WHERE session_id = ? AND role = 'assistant' AND content LIKE ? ESCAPE '\\' AND content NOT LIKE '%image-gen-result%' ORDER BY created_at DESC LIMIT 1"
+    ).get(sessionId, `%${escaped}%`) as { id: string } | undefined;
+    if (row) {
+      return { changes: syncUpdate(row.id), messageId: row.id };
+    }
+  }
+
+  if (promptHint) {
+    const row = db.prepare(
+      "SELECT id FROM messages WHERE session_id = ? AND role = 'assistant' AND content LIKE '%image-gen-request%' AND content NOT LIKE '%image-gen-result%' AND content LIKE ? ORDER BY created_at DESC LIMIT 1"
+    ).get(sessionId, `%${promptHint.slice(0, 60)}%`) as { id: string } | undefined;
+    if (row) {
+      return { changes: syncUpdate(row.id), messageId: row.id };
+    }
+  }
+
+  return { changes: 0 };
+}
+
+export function getMessageCountAfter(sessionId: string, keepUpToRowid: number): number {
+  const db = getDb();
+  const row = db.prepare(
+    'SELECT COUNT(*) as cnt FROM messages WHERE session_id = ? AND rowid > ?'
+  ).get(sessionId, keepUpToRowid) as { cnt: number };
+  return row.cnt;
+}
+
+export function clearSessionMessages(sessionId: string): void {
+  const db = getDb();
+  db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);
+  db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run('', sessionId);
+}
+
+export function getMessageRowidsBySession(sessionId: string): Array<{ id: string; rowid: number; role: string }> {
+  const db = getDb();
+  return db.prepare(
+    "SELECT id, rowid, role FROM messages WHERE session_id = ? AND role = 'user' ORDER BY rowid ASC"
+  ).all(sessionId) as Array<{ id: string; rowid: number; role: string }>;
+}
+
+export function truncateMessagesAfter(sessionId: string, keepUpToRowid: number): number {
+  const db = getDb();
+  const result = db.prepare(
+    'DELETE FROM messages WHERE session_id = ? AND rowid > ?'
+  ).run(sessionId, keepUpToRowid);
+  db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run('', sessionId);
+  return result.changes;
+}
