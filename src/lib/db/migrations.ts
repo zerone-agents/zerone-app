@@ -1058,7 +1058,7 @@ function migrateDb(db: Database.Database): void {
   }
 }
 
-function ensureCronExecutionsMigration(db: Database.Database): void {
+export function ensureCronExecutionsMigration(db: Database.Database): void {
   const row = db.prepare(
     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cron_executions'"
   ).get() as { sql: string } | undefined;
