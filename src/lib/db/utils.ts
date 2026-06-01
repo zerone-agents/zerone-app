@@ -14,7 +14,7 @@ export function slugify(text: string): string {
 export function generateProviderId(data: {
   name?: string;
   preset_key?: string;
-  is_builtin?: boolean;
+  is_builtin?: boolean | number;
 }): string {
   if (data.is_builtin && data.preset_key) {
     return data.preset_key;

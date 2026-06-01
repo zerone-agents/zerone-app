@@ -6,3 +6,7 @@ export * from './sessions';
 export * from './messages';
 export * from './settings';
 export * from './tasks';
+export * from './providers';
+export * from './media';
+export * from './locks';
+export * from './permissions';
