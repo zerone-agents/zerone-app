@@ -1,5 +1,5 @@
 import { getDb } from './connection';
-import { getSetting, setSetting, deleteSetting } from './settings';
+import { getSetting, setSetting } from './settings';
 import type { UserInfo, User } from '@/types';
 
 export function upsertUser(userInfo: UserInfo): User {
