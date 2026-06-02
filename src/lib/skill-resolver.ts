@@ -66,7 +66,9 @@ export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill
     if (dbEnabled !== undefined) {
       return { ...skill, enabled: dbEnabled, hasDbRecord: true };
     }
-    return { ...skill, enabled: true, hasDbRecord: false };
+    // No DB record: only global skills default enabled
+    const enabled = skill.source === 'global';
+    return { ...skill, enabled, hasDbRecord: false };
   });
 
   if (enabledOnly) {

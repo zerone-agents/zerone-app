@@ -114,14 +114,11 @@ export function AgentSkillDialog({
       const data = await res.json() as { skills: SkillItem[] };
       const { skills: cloudMap, error: cloudError } = cloudResult;
 
-      // Apply cloud type as default enable rule for skills without DB record
       const mergedSkills = data.skills.map((skill) => {
         const cloudMeta = cloudMap.get(skill.name);
-        const category = getSkillCategory(cloudMeta?.type, skill.source);
         return {
           ...skill,
           description: cloudMeta ? resolveLocalizedField(cloudMeta.description, cloudMeta.descriptionEn, locale) : skill.description,
-          enabled: skill.hasDbRecord ? skill.enabled : (category !== 'expert'),
         };
       });
 
