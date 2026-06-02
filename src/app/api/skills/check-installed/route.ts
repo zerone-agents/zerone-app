@@ -1,17 +1,20 @@
-import { NextRequest, NextResponse } from "next/server";
-import fs from "fs";
-import path from "path";
-import os from "os";
+import { NextRequest, NextResponse } from 'next/server';
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
+import { getCloudSkill } from '@/lib/db/cloud-skills';
 
 export async function GET(request: NextRequest) {
-  const name = request.nextUrl.searchParams.get("name");
+  const name = request.nextUrl.searchParams.get('name');
   if (!name) {
-    return NextResponse.json({ error: "name is required" }, { status: 400 });
+    return NextResponse.json({ error: 'name is required' }, { status: 400 });
   }
 
-  const skillDir = path.join(os.homedir(), ".yione", "skills", name);
-  const skillMd = path.join(skillDir, "SKILL.md");
+  const skillDir = path.join(os.homedir(), '.yione', 'skills', name);
+  const skillMd = path.join(skillDir, 'SKILL.md');
   const installed = fs.existsSync(skillMd);
 
-  return NextResponse.json({ installed });
+  const record = getCloudSkill(name);
+
+  return NextResponse.json({ installed, hash: record?.fileHash ?? null });
 }
