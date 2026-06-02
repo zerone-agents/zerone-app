@@ -222,16 +222,17 @@ export function AgentSkillDialog({
         )}
 
         {!loading && !error && (
-          <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-2">
-            <div className="relative p-1">
-              <MagnifyingGlass size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder={t('skills.searchPlaceholder')}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-8 h-8 text-sm"
-              />
-            </div>
+          <>
+          <div className="relative p-1 shrink-0">
+            <MagnifyingGlass size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder={t('skills.searchPlaceholder')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-8 h-8 text-sm"
+            />
+          </div>
+          <div className="space-y-4 min-h-0 flex-1 overflow-y-auto pr-2">
             <SkillGroup
               title={t('skills.expertSkills')}
               skills={expertSkills}
@@ -259,6 +260,7 @@ export function AgentSkillDialog({
               </p>
             )}
           </div>
+          </>
         )}
       </DialogContent>
     </Dialog>
