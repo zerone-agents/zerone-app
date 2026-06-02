@@ -229,7 +229,6 @@ export function SkillsManager() {
 
       {viewTab === "marketplace" ? (
         <MarketplacePlaceholder
-          installedSkillNames={skills.map((s) => s.name)}
           onInstalled={fetchSkills}
         />
       ) : (

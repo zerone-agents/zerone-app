@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import os from "os";
+import { upsertCloudSkill, getCloudSkill } from "@/lib/db";
 
 interface InstallCloudBody {
   name: string;
@@ -21,23 +22,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const skillsDir = path.join(os.homedir(), ".yione", "skills");
-    const skillDir = path.join(skillsDir, name);
-
-    // Skip if already installed with matching hash
+    // Skip if already installed with matching hash (check DB first)
     if (fileHash) {
-      const hashFile = path.join(skillDir, ".hash");
-      if (fs.existsSync(hashFile)) {
-        const existingHash = fs.readFileSync(hashFile, "utf-8").trim();
-        if (existingHash === fileHash) {
-          return NextResponse.json({
-            success: true,
-            skillName: name,
-            skipped: true,
-          });
-        }
+      const existing = getCloudSkill(name);
+      if (existing?.fileHash === fileHash) {
+        return NextResponse.json({
+          success: true,
+          skillName: name,
+          skipped: true,
+        });
       }
     }
+
+    const skillsDir = path.join(os.homedir(), ".yione", "skills");
+    const skillDir = path.join(skillsDir, name);
 
     // Download zip from CDN URL
     const zipRes = await fetch(url);
@@ -70,7 +68,6 @@ export async function POST(request: NextRequest) {
       }
       fs.mkdirSync(skillDir, { recursive: true });
 
-      // Find the directory containing SKILL.md
       const extractedEntries = fs.readdirSync(tmpExtractDir);
       const versionDir = extractedEntries.find((e) => {
         const p = path.join(tmpExtractDir, e);
@@ -86,10 +83,7 @@ export async function POST(request: NextRequest) {
         : tmpExtractDir;
       fs.cpSync(sourceDir, skillDir, { recursive: true });
 
-      // Write hash file for cloud skill provenance
-      if (fileHash) {
-        fs.writeFileSync(path.join(skillDir, ".hash"), fileHash);
-      }
+      upsertCloudSkill(name, fileHash ?? null);
 
       return NextResponse.json({
         success: true,
