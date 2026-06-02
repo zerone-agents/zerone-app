@@ -32,16 +32,21 @@ export async function GET(
 
     // 2. Cloud skills DB records (installed skills with hash)
     const cloudRecords = getAllCloudSkills();
+    const cloudSkillNames = new Set(cloudRecords.map((r) => r.skillName));
 
     // 3. Agent's own enable state from DB
     const dbSkills = getAgentSkills(agentId);
     const dbSkillMap = new Map(dbSkills.map((s) => [s.skillName, s.enabled]));
 
-    // 4. Merge all skill sources, dedup by name (yione > global)
+    // 4. Merge all skill sources, dedup by name
+    // yione skills: only show if present in cloud_skills DB (legitimately installed)
+    // global skills: always show (file-driven, user-managed)
     const skillMap = new Map<string, { name: string; description: string; source: "cloud" | "yione" | "global" }>();
 
     for (const skill of yioneDisk) {
-      skillMap.set(skill.name, { name: skill.name, description: skill.description, source: "yione" });
+      if (cloudSkillNames.has(skill.name)) {
+        skillMap.set(skill.name, { name: skill.name, description: skill.description, source: "yione" });
+      }
     }
 
     for (const skill of globalDisk) {
