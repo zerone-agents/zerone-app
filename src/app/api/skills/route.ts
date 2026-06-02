@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAgentSkills } from "@/lib/db";
+import { getAgentSkills, getAllCloudSkills } from "@/lib/db";
 import { startSkillAutoAdder } from "@/lib/skill-auto-add";
 import {
   getGlobalSkillsDir,
@@ -30,25 +30,27 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // 1. Scan global skills
+    // 1. Custom skills: scan ~/.openagent/skills (file-driven)
     let globalSkills = scanSkillsDir(getGlobalSkillsDir(), "global");
 
-    // 2. Scan YiOne app-level skills (~/.yione/skills/)
-    let yioneSkills = scanSkillsDir(getYioneSkillsDir(), "yione");
+    // 2. YiOne skills: DB-driven
+    // Scan all yione skills from disk, intersect with cloud_skills DB records
+    const allYioneDisk = scanSkillsDir(getYioneSkillsDir(), "yione");
+    const cloudSkillNames = new Set(getAllCloudSkills().map((r) => r.skillName));
+    const yioneSkills = allYioneDisk.filter((s) => cloudSkillNames.has(s.name));
 
-    // 3. Filter global + yione skills by agent DB config if agent_id is specified
+    // 3. Filter global skills by agent DB config if agent_id is specified
     if (agentId) {
       const agentSkills = getAgentSkills(agentId);
       const enabledSkillNames = new Set(agentSkills.filter(s => s.enabled).map(s => s.skillName));
       globalSkills = globalSkills.filter(skill => enabledSkillNames.has(skill.name));
-      yioneSkills = yioneSkills.filter(skill => enabledSkillNames.has(skill.name));
     }
 
     let all: SkillFile[] = [];
 
     // 4. Scan project skills (not restricted by allowlist)
     if (scope === "all" && cwd) {
-      const projectSkills = scanSkillsDir(getProjectSkillsDir(cwd), "project");
+      const projectSkills = scanSkillsDir(getProjectSkillsDir(cwd!), "project");
       const projectNames = new Set(projectSkills.map((s) => s.name));
       const dedupedYione = yioneSkills.filter((s) => !projectNames.has(s.name));
       const yioneNames = new Set(yioneSkills.map((s) => s.name));
