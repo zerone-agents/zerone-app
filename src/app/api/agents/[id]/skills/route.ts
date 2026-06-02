@@ -30,43 +30,56 @@ export async function GET(
       .map((s) => s.trim())
       .filter(Boolean);
 
-    // 1. Scan local skills
+    // 1. Custom skills: scan ~/.openagent/skills (file-driven)
     const globalSkills = scanSkillsDir(getGlobalSkillsDir(), "global");
-    const yioneSkills = scanSkillsDir(getYioneSkillsDir(), "yione");
-    const yioneNames = new Set(yioneSkills.map((s) => s.name));
-    const dedupedGlobal = globalSkills.filter((s) => !yioneNames.has(s.name));
-    const localSkills = [...yioneSkills, ...dedupedGlobal];
 
     // 2. Get DB state
     const dbSkills = getAgentSkills(agentId);
     const dbSkillMap = new Map(dbSkills.map((s) => [s.skillName, s.enabled]));
 
-    // 3. Auto-sync cloud skills to DB if not present (default enabled=false)
-    for (const skillName of cloudSkillNames) {
-      if (!dbSkillMap.has(skillName)) {
-        addAgentSkill(agentId, skillName, false); // 云端技能默认 disable，由安装/激活流程控制
-        dbSkillMap.set(skillName, false);
+    // 3. YiOne/community/expert skills: DB-driven, verify on disk
+    // Build a map of SKILL.md name → directory info from ~/.yione/skills/
+    const yioneDiskSkills = scanSkillsDir(getYioneSkillsDir(), "yione");
+    const yioneDiskMap = new Map(yioneDiskSkills.map((s) => [s.name, s]));
+
+    const yioneSkillsFromDB: AgentSkillInfo[] = [];
+    for (const dbSkill of dbSkills) {
+      const diskSkill = yioneDiskMap.get(dbSkill.skillName);
+      if (diskSkill) {
+        yioneSkillsFromDB.push({
+          name: diskSkill.name,
+          description: diskSkill.description,
+          enabled: dbSkill.enabled,
+          source: "yione",
+        });
       }
     }
 
-    // 4. Build response
-    const cloudSkills: AgentSkillInfo[] = cloudSkillNames.map((name) => ({
+    // 4. Custom skills: file-driven, auto-add to DB
+    const globalResult: AgentSkillInfo[] = globalSkills.map((skill) => ({
+      name: skill.name,
+      description: skill.description,
+      enabled: dbSkillMap.get(skill.name) ?? true,
+      source: "global" as const,
+    }));
+
+    // 5. Auto-sync cloud skills to DB if not present (default enabled=false)
+    for (const skillName of cloudSkillNames) {
+      if (!dbSkillMap.has(skillName)) {
+        addAgentSkill(agentId, skillName, false);
+      }
+    }
+
+    const cloudSkillsResult: AgentSkillInfo[] = cloudSkillNames.map((name) => ({
       name,
       description: `云端技能: ${name}`,
       enabled: dbSkillMap.get(name) ?? false,
       source: "cloud",
     }));
 
-    const localSkillsResult: AgentSkillInfo[] = localSkills.map((skill) => ({
-      name: skill.name,
-      description: skill.description,
-      enabled: dbSkillMap.get(skill.name) ?? false,
-      source: skill.source as "yione" | "global",
-    }));
-
     return NextResponse.json({
-      cloudSkills,
-      localSkills: localSkillsResult,
+      cloudSkills: cloudSkillsResult,
+      localSkills: [...yioneSkillsFromDB, ...globalResult],
     });
   } catch (error) {
     return NextResponse.json(
@@ -100,6 +113,11 @@ export async function POST(
     }
 
     setAgentSkillEnabled(agentId, skillName, enabled);
+
+    // Verify write
+    const afterSkills = getAgentSkills(agentId);
+    const afterSkill = afterSkills.find((s) => s.skillName === skillName);
+    console.log('[agent-skills] POST toggle:', { agentId, skillName, enabled, written: !!afterSkill, actualEnabled: afterSkill?.enabled });
 
     return NextResponse.json({ success: true });
   } catch (error) {
