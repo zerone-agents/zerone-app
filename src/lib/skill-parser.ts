@@ -11,7 +11,11 @@ export function parseSkillFrontMatter(content: string): { name?: string; descrip
 
     const nameMatch = line.match(/^name:\s*(.+)/);
     if (nameMatch) {
-      result.name = nameMatch[1].trim();
+      let val = nameMatch[1].trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+        val = val.slice(1, -1).trim();
+      }
+      if (val) result.name = val;
       continue;
     }
 

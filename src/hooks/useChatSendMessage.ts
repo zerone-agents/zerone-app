@@ -29,7 +29,7 @@ export function useChatSendMessage({
   setMessages,
 }: UseChatSendMessageOptions) {
   const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => Promise<void>>(undefined);
-  const initMetaRef = useRef<{ tools?: unknown; slash_commands?: unknown; skills?: unknown } | null>(null);
+  const initMetaRef = useRef<{ tools?: unknown; skills?: unknown } | null>(null);
 
   const sendMessage = useCallback(
     async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => {

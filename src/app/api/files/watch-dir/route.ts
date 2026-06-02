@@ -68,7 +68,12 @@ export async function GET(request: NextRequest) {
       // Use recursive watch on macOS/Windows; fallback to non-recursive on Linux
       const isDarwin = process.platform === 'darwin';
       console.log(`[watch-dir] starting fs.watch on ${resolvedPath}, recursive=${isDarwin}`);
+      const EXCLUDED_PREFIXES = ['.next/', 'node_modules/', '.git/', 'dist/', 'dist-electron/', '.turbo/', '.worktrees/'];
+
       const watcher = fs.watch(resolvedPath, { recursive: isDarwin }, (eventType, filename) => {
+        if (filename && EXCLUDED_PREFIXES.some(p => filename.startsWith(p))) {
+          return;
+        }
         console.log(`[watch-dir] fs.watch event: type=${eventType}, file=${filename}, dir=${resolvedPath}`);
         sendEvent(`fs.watch ${eventType} on ${filename}`);
       });

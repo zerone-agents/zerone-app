@@ -52,22 +52,6 @@ export function addAgentSkill(agentId: string, skillName: string, defaultEnabled
   ).run(agentId, skillName, defaultEnabled ? 1 : 0);
 }
 
-export function syncAgentSkills(agentId: string, skillNames: string[], defaultEnabled: boolean = true): void {
-  const db = getDb();
-  const current = db.prepare('SELECT skill_name FROM agent_skills WHERE agent_id = ?').all(agentId) as { skill_name: string }[];
-  const newNameSet = new Set(skillNames);
-  const deleteStmt = db.prepare('DELETE FROM agent_skills WHERE agent_id = ? AND skill_name = ?');
-  for (const row of current) {
-    if (!newNameSet.has(row.skill_name)) {
-      deleteStmt.run(agentId, row.skill_name);
-    }
-  }
-  const insertStmt = db.prepare('INSERT OR IGNORE INTO agent_skills (agent_id, skill_name, enabled) VALUES (?, ?, ?)');
-  for (const name of skillNames) {
-    insertStmt.run(agentId, name, defaultEnabled ? 1 : 0);
-  }
-}
-
 export function setAgentSkillEnabled(agentId: string, skillName: string, enabled: boolean): void {
   const db = getDb();
   db.prepare('UPDATE agent_skills SET enabled = ? WHERE agent_id = ? AND skill_name = ?').run(enabled ? 1 : 0, agentId, skillName);

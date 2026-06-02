@@ -15,9 +15,10 @@ import { fetchCloudSkills, resolveLocalizedField, type CloudSkillEntry } from "@
 
 type ViewTab = "local" | "marketplace";
 
-function getSkillCategory(type: string | undefined): SkillCategory {
+function getSkillCategory(type: string | undefined, source?: string): SkillCategory {
   if (type === "expert") return "expert";
   if (type === "community") return "community";
+  if (source === "yione") return "community";
   return "custom";
 }
 
@@ -96,7 +97,7 @@ export function SkillsManager() {
       grouped.set(category, []);
     }
     for (const skill of skillList) {
-      const category = getSkillCategory(cloudSkillsMap.get(skill.name)?.type);
+      const category = getSkillCategory(cloudSkillsMap.get(skill.name)?.type, skill.source);
       grouped.get(category)!.push(skill);
     }
     return grouped;
@@ -143,10 +144,10 @@ export function SkillsManager() {
               </span>
               {items.map((skill) => (
                 <SkillListItem
-                  key={skill.filePath}
+                  key={skill.name}
                   skill={skill}
                   category={category}
-                  selected={selectedSkill?.filePath === skill.filePath}
+                  selected={selectedSkill?.name === skill.name}
                   onSelect={() => onSelect(skill)}
                 />
               ))}
@@ -223,7 +224,6 @@ export function SkillsManager() {
 
       {viewTab === "marketplace" ? (
         <MarketplacePlaceholder
-          installedSkillNames={skills.map((s) => s.name)}
           onInstalled={fetchSkills}
         />
       ) : (

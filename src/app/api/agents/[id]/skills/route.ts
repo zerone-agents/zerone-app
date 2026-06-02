@@ -4,18 +4,7 @@ import {
   addAgentSkill,
   setAgentSkillEnabled,
 } from "@/lib/db";
-import {
-  getGlobalSkillsDir,
-  getYioneSkillsDir,
-  scanSkillsDir,
-} from "@/lib/skill-scanner";
-
-interface AgentSkillInfo {
-  name: string;
-  description: string;
-  enabled: boolean;
-  source: "cloud" | "local";
-}
+import { resolveSkills } from "@/lib/skill-resolver";
 
 export async function GET(
   request: NextRequest,
@@ -23,51 +12,8 @@ export async function GET(
 ) {
   try {
     const { id: agentId } = await params;
-    const searchParams = request.nextUrl.searchParams;
-    const cloudSkillsParam = searchParams.get("cloudSkills") || "";
-    const cloudSkillNames = cloudSkillsParam
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    // 1. Scan local skills
-    const globalSkills = scanSkillsDir(getGlobalSkillsDir(), "global");
-    const yioneSkills = scanSkillsDir(getYioneSkillsDir(), "yione");
-    const yioneNames = new Set(yioneSkills.map((s) => s.name));
-    const dedupedGlobal = globalSkills.filter((s) => !yioneNames.has(s.name));
-    const localSkills = [...yioneSkills, ...dedupedGlobal];
-
-    // 2. Get DB state
-    const dbSkills = getAgentSkills(agentId);
-    const dbSkillMap = new Map(dbSkills.map((s) => [s.skillName, s.enabled]));
-
-    // 3. Auto-sync cloud skills to DB if not present (default enabled=false)
-    for (const skillName of cloudSkillNames) {
-      if (!dbSkillMap.has(skillName)) {
-        addAgentSkill(agentId, skillName, false); // 云端技能默认 disable，由安装/激活流程控制
-        dbSkillMap.set(skillName, false);
-      }
-    }
-
-    // 4. Build response
-    const cloudSkills: AgentSkillInfo[] = cloudSkillNames.map((name) => ({
-      name,
-      description: `云端技能: ${name}`,
-      enabled: dbSkillMap.get(name) ?? false,
-      source: "cloud",
-    }));
-
-    const localSkillsResult: AgentSkillInfo[] = localSkills.map((skill) => ({
-      name: skill.name,
-      description: skill.description,
-      enabled: dbSkillMap.get(skill.name) ?? false,
-      source: "local",
-    }));
-
-    return NextResponse.json({
-      cloudSkills,
-      localSkills: localSkillsResult,
-    });
+    const skills = resolveSkills({ agentId, enabledOnly: false });
+    return NextResponse.json({ skills });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to load agent skills" },

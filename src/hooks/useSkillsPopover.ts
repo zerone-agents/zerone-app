@@ -13,7 +13,7 @@ export interface UseSkillsPopoverReturn {
 export function useSkillsPopover(opts: {
   sessionId?: string;
   workingDirectory?: string;
-  sdkInitMeta?: { tools?: unknown; slash_commands?: unknown; skills?: unknown } | null;
+  sdkInitMeta?: { tools?: unknown; skills?: unknown } | null;
   agentId?: string;
   textareaRef: React.RefObject<HTMLTextAreaElement | null>;
   inputValue: string;
@@ -97,36 +97,21 @@ export function useSkillsPopover(opts: {
     }
 
     if (sdkInitMeta) {
-      const rawCmds = sdkInitMeta.slash_commands;
       const rawSkills = sdkInitMeta.skills;
-      const sdkCommandNames = new Set(
-        Array.isArray(rawCmds) ? rawCmds.map(c => typeof c === 'string' ? c : (c as { name?: string })?.name).filter(Boolean) as string[] : []
-      );
       const sdkSkillNames = new Set(
         Array.isArray(rawSkills) ? rawSkills.map(s => typeof s === 'string' ? s : (s as { name?: string })?.name).filter(Boolean) as string[] : []
       );
 
       const apiSkillNames = new Set(apiSkills.map(s => s.label));
 
-      if (sdkCommandNames.size > 0 || sdkSkillNames.size > 0) {
+      if (sdkSkillNames.size > 0) {
         apiSkills = apiSkills.filter(item => {
           if (item.source === 'sdk') return sdkSkillNames.has(item.label);
-          return sdkCommandNames.has(item.label);
+          return true;
         });
       }
 
       const existingNames = new Set(apiSkills.map(s => s.label));
-
-      for (const cmdName of sdkCommandNames) {
-        if (!existingNames.has(cmdName) && apiSkillNames.has(cmdName)) {
-          apiSkills.push({
-            label: cmdName,
-            value: `/${cmdName}`,
-            description: `SDK command: /${cmdName}`,
-            source: 'sdk',
-          });
-        }
-      }
 
       for (const skillName of sdkSkillNames) {
         if (!existingNames.has(skillName) && apiSkillNames.has(skillName)) {

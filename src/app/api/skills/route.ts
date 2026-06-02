@@ -1,17 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getAgentSkills } from "@/lib/db";
-import { startSkillAutoAdder } from "@/lib/skill-auto-add";
-import {
-  getGlobalSkillsDir,
-  getYioneSkillsDir,
-  getProjectSkillsDir,
-  scanSkillsDir,
-} from "@/lib/skill-scanner";
-import type { SkillFile } from "@/lib/skill-scanner";
+import { resolveSkills } from "@/lib/skill-resolver";
 
 export async function GET(request: NextRequest) {
   try {
-    startSkillAutoAdder();
     const scope = request.nextUrl.searchParams.get("scope") || "global";
     const cwd = request.nextUrl.searchParams.get("cwd") || undefined;
     const agentId = request.nextUrl.searchParams.get("agent_id") || undefined;
@@ -30,39 +21,15 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // 1. Scan global skills
-    let globalSkills = scanSkillsDir(getGlobalSkillsDir(), "global");
+    const enabledOnly = !!agentId;
+    const skills = resolveSkills({
+      agentId: agentId || undefined,
+      cwd: scope === "all" ? cwd : undefined,
+      enabledOnly,
+      includeContent: true,
+    }).filter((s) => s.content);
 
-    // 2. Scan YiOne app-level skills (~/.yione/skills/)
-    let yioneSkills = scanSkillsDir(getYioneSkillsDir(), "yione");
-
-    // 3. Filter global + yione skills by agent DB config if agent_id is specified
-    if (agentId) {
-      const agentSkills = getAgentSkills(agentId);
-      const enabledSkillNames = new Set(agentSkills.filter(s => s.enabled).map(s => s.skillName));
-      globalSkills = globalSkills.filter(skill => enabledSkillNames.has(skill.name));
-      yioneSkills = yioneSkills.filter(skill => enabledSkillNames.has(skill.name));
-    }
-
-    let all: SkillFile[] = [];
-
-    // 4. Scan project skills (not restricted by allowlist)
-    if (scope === "all" && cwd) {
-      const projectSkills = scanSkillsDir(getProjectSkillsDir(cwd), "project");
-      const projectNames = new Set(projectSkills.map((s) => s.name));
-      const dedupedYione = yioneSkills.filter((s) => !projectNames.has(s.name));
-      const yioneNames = new Set(yioneSkills.map((s) => s.name));
-      const dedupedGlobal = globalSkills.filter((s) => !projectNames.has(s.name) && !yioneNames.has(s.name));
-      all = [...projectSkills, ...dedupedYione, ...dedupedGlobal];
-    } else {
-      const yioneNames = new Set(yioneSkills.map((s) => s.name));
-      const dedupedGlobal = globalSkills.filter((s) => !yioneNames.has(s.name));
-      all = [...yioneSkills, ...dedupedGlobal];
-    }
-
-    all.sort((a, b) => a.name.localeCompare(b.name));
-
-    return NextResponse.json({ skills: all });
+    return NextResponse.json({ skills });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to load skills" },

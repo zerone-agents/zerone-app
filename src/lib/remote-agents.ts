@@ -36,17 +36,14 @@ async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
 
       const hashRes = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(skillName)}`);
       if (!hashRes.ok) continue;
-      const { installed } = (await hashRes.json()) as { installed: boolean };
+      const { installed, hash } = (await hashRes.json()) as { installed: boolean; hash: string | null };
 
-      if (installed) {
-        const localHash = await readLocalSkillHash(skillName);
-        if (localHash === meta.fileHash) continue;
-      }
+      if (installed && hash === meta.fileHash) continue;
 
       const installRes = await fetch('/api/skills/install-cloud', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: meta.name, url: meta.url, fileHash: meta.fileHash }),
+        body: JSON.stringify({ name: meta.name, url: meta.url, fileHash: meta.fileHash, type: meta.type }),
       });
       if (installRes.ok) {
         console.log(`[agent-updater] Updated skill: ${skillName}`);
@@ -70,12 +67,10 @@ export async function checkAgentNeedsUpdate(agent: RemoteAgent): Promise<boolean
 
       const hashRes = await fetch(`/api/skills/check-installed?name=${encodeURIComponent(skillName)}`);
       if (!hashRes.ok) continue;
-      const { installed } = (await hashRes.json()) as { installed: boolean };
+      const { installed, hash } = (await hashRes.json()) as { installed: boolean; hash: string | null };
 
       if (!installed) return true;
-
-      const localHash = await readLocalSkillHash(skillName);
-      if (localHash !== meta.fileHash) return true;
+      if (hash !== meta.fileHash) return true;
     } catch {
       // ignore
     }
@@ -96,17 +91,6 @@ async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | null> {
   const data = json.data as Record<string, unknown> | undefined;
   if (!json.success || !data) return null;
   return data as unknown as BackendSkillMeta;
-}
-
-async function readLocalSkillHash(skillName: string): Promise<string | null> {
-  try {
-    const res = await fetch(`/api/skills/read-hash?name=${encodeURIComponent(skillName)}`);
-    if (res.ok) {
-      const data = (await res.json()) as { hash: string | null };
-      return data.hash;
-    }
-  } catch { /* ignore */ }
-  return null;
 }
 
 function computeManifestHash(entries: AgentManifestEntry[]): string {

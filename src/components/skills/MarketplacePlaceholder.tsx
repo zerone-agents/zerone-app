@@ -18,18 +18,19 @@ import { clearCloudSkillsCache, resolveLocalizedField } from "@/lib/skill-api";
 import type { BackendSkillMeta } from "@/types";
 
 interface MarketplaceViewProps {
-  installedSkillNames?: string[];
   onInstalled?: () => void;
 }
 
-export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }: MarketplaceViewProps) {
+type InstalledSkill = { name: string; fileHash: string | null };
+
+export function MarketplacePlaceholder({ onInstalled }: MarketplaceViewProps) {
   const { t, locale } = useTranslation();
   const [skills, setSkills] = useState<BackendSkillMeta[]>([]);
+  const [installedMap, setInstalledMap] = useState<Map<string, string | null>>(new Map());
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [installing, setInstalling] = useState<string | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
-  const [localHashes, setLocalHashes] = useState<Record<string, string | null>>({});
 
   const r = useCallback(
     (zh: string, en: string) => resolveLocalizedField(zh, en, locale),
@@ -38,36 +39,25 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
 
   const fetchSkills = useCallback(async () => {
     try {
-      const json = (await ipcFetch("/api/v1/skills")) as {
-        success: boolean;
-        data?: BackendSkillMeta[];
-      } | null;
+      const [cloudJson, installedRes] = await Promise.all([
+        ipcFetch("/api/v1/skills") as Promise<{ success: boolean; data?: BackendSkillMeta[] } | null>,
+        fetch("/api/skills/installed"),
+      ]);
 
-      if (json?.success && Array.isArray(json.data)) {
-        setSkills(json.data);
+      if (cloudJson?.success && Array.isArray(cloudJson.data)) {
+        setSkills(cloudJson.data);
+      }
 
-        const hashes: Record<string, string | null> = {};
-        for (const skill of json.data) {
-          if (installedSkillNames.includes(skill.name)) {
-            try {
-              const res = await fetch(`/api/skills/read-hash?name=${encodeURIComponent(skill.name)}`);
-              if (res.ok) {
-                const data = await res.json() as { hash: string | null };
-                hashes[skill.name] = data.hash;
-              }
-            } catch {
-              hashes[skill.name] = null;
-            }
-          }
-        }
-        setLocalHashes(hashes);
+      if (installedRes.ok) {
+        const data = await installedRes.json() as { skills: InstalledSkill[] };
+        setInstalledMap(new Map(data.skills.map((s) => [s.name, s.fileHash])));
       }
     } catch {
       // ignore
     } finally {
       setLoading(false);
     }
-  }, [installedSkillNames]);
+  }, []);
 
   useEffect(() => {
     fetchSkills();
@@ -84,11 +74,12 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
           name: skill.name,
           url: skill.url,
           fileHash: skill.fileHash,
+          type: skill.type,
         }),
       });
       if (res.ok) {
         clearCloudSkillsCache();
-        setLocalHashes((prev) => ({ ...prev, [skill.name]: skill.fileHash }));
+        setInstalledMap((prev) => new Map(prev).set(skill.name, skill.fileHash ?? null));
 
         try {
           await fetch('/api/agents/add-skill-default', {
@@ -119,7 +110,7 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
       r(s.description, s.descriptionEn).toLowerCase().includes(search.toLowerCase())
   );
 
-  const communitySkills = filtered.filter((s) => s.type !== "expert");
+  const communitySkills = filtered.filter((s) => s.type !== "expert").sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div className="flex flex-col flex-1 min-h-0 gap-4">
@@ -143,10 +134,11 @@ export function MarketplacePlaceholder({ installedSkillNames = [], onInstalled }
         ) : communitySkills.length > 0 ? (
           <div className="grid grid-cols-3 gap-4">
             {communitySkills.map((skill) => {
-              const isInstalled = installedSkillNames.includes(skill.name);
+              const localHash = installedMap.get(skill.name) ?? null;
+              const isInstalled = installedMap.has(skill.name);
               const isInstallingThis = installing === skill.name;
-              const needsUpdate = isInstalled && localHashes[skill.name] !== skill.fileHash;
-              const isUpToDate = isInstalled && localHashes[skill.name] === skill.fileHash;
+              const needsUpdate = isInstalled && localHash !== skill.fileHash;
+              const isUpToDate = isInstalled && localHash === skill.fileHash;
               const displayName = r(skill.title, skill.titleEn) || skill.name;
               const displayDesc = r(skill.description, skill.descriptionEn);
 

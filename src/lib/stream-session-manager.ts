@@ -64,8 +64,8 @@ export interface StartStreamParams {
   effort?: string;
   /** SDK thinking config */
   thinking?: { type: string; budgetTokens?: number };
-  /** Called when init status event provides metadata (tools, slash_commands, skills) */
-  onInitMeta?: (meta: { tools?: unknown; slash_commands?: unknown; skills?: unknown }) => void;
+  /** Called when init status event provides metadata (tools, skills) */
+  onInitMeta?: (meta: { tools?: unknown; skills?: unknown }) => void;
   /** Called when skills list is updated after reload */
   onSkillsUpdated?: (data: { skills?: string[]; added?: string[]; removed?: string[] }) => void;
   /** Display-only content for user message (e.g. /skillName instead of expanded prompt) */

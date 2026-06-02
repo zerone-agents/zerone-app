@@ -31,13 +31,14 @@ export async function fetchSkillMeta(name: string): Promise<BackendSkillMeta | n
 export async function installCloudSkill(
   name: string,
   url: string,
-  fileHash?: string
+  fileHash?: string,
+  type?: string
 ): Promise<boolean> {
   try {
     const res = await fetch('/api/skills/install-cloud', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, url, fileHash }),
+      body: JSON.stringify({ name, url, fileHash, type }),
     });
     return res.ok;
   } catch {
@@ -72,24 +73,6 @@ export async function loadActivationStates(): Promise<Record<string, boolean>> {
 
 export async function persistAgentSetup(agents: RemoteAgent[]): Promise<void> {
   if (agents.length === 0) return;
-
-  for (const agent of agents) {
-    const skillNames = agent.config.defaultSkills ?? [];
-    if (skillNames.length > 0) {
-      try {
-        const res = await fetch('/api/agents/sync-skills', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ agentId: agent.id, skillNames }),
-        });
-        if (!res.ok) {
-          console.error('[agent-activation] sync-skills failed:', res.status, 'for agent:', agent.id);
-        }
-      } catch (err) {
-        console.error('[agent-activation] sync-skills error for agent:', agent.id, err);
-      }
-    }
-  }
 
   try {
     await fetch('/api/agents/persist-configs', {
@@ -143,7 +126,7 @@ export async function activateAgentSkills(
           continue;
         }
 
-        await installCloudSkill(meta.name, meta.url, meta.fileHash);
+        await installCloudSkill(meta.name, meta.url, meta.fileHash, meta.type);
         completedCount++;
         onProgress?.({ completedCount, totalCount });
       } catch {

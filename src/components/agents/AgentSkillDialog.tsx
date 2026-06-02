@@ -19,7 +19,8 @@ interface SkillItem {
   name: string;
   description: string;
   enabled: boolean;
-  source: 'cloud' | 'local';
+  source: 'cloud' | 'yione' | 'global';
+  hasDbRecord: boolean;
 }
 
 interface AgentSkillDialogProps {
@@ -27,15 +28,15 @@ interface AgentSkillDialogProps {
   onOpenChange: (open: boolean) => void;
   agentId: string;
   agentName: string;
-  cloudSkills: string[];
   onSkillsChanged?: () => void;
 }
 
 type SkillCategory = 'expert' | 'community' | 'custom';
 
-function getSkillCategory(type: string | undefined): SkillCategory {
+function getSkillCategory(type: string | undefined, source?: string): SkillCategory {
   if (type === 'expert') return 'expert';
   if (type === 'community') return 'community';
+  if (source === 'yione') return 'community';
   return 'custom';
 }
 
@@ -89,7 +90,6 @@ export function AgentSkillDialog({
   onOpenChange,
   agentId,
   agentName,
-  cloudSkills,
   onSkillsChanged,
 }: AgentSkillDialogProps) {
   const { t, locale } = useTranslation();
@@ -104,32 +104,17 @@ export function AgentSkillDialog({
     setLoading(true);
     setError(null);
     try {
-      const query = cloudSkills.length > 0
-        ? `?cloudSkills=${encodeURIComponent(cloudSkills.join(','))}`
-        : '';
       const [res, cloudResult] = await Promise.all([
-        fetch(`/api/agents/${encodeURIComponent(agentId)}/skills${query}`),
+        fetch(`/api/agents/${encodeURIComponent(agentId)}/skills`),
         fetchCloudSkills(),
       ]);
       if (!res.ok) {
         throw new Error('Failed to fetch skills');
       }
-      const data = await res.json() as {
-        cloudSkills: SkillItem[];
-        localSkills: SkillItem[];
-      };
-
+      const data = await res.json() as { skills: SkillItem[] };
       const { skills: cloudMap, error: cloudError } = cloudResult;
-      // Deduplicate: local skills take precedence over cloud skills
-      const skillMap = new Map<string, SkillItem>();
-      for (const skill of data.cloudSkills) {
-        skillMap.set(skill.name, skill);
-      }
-      for (const skill of data.localSkills) {
-        skillMap.set(skill.name, skill);
-      }
-      const allSkills = Array.from(skillMap.values());
-      const mergedSkills = allSkills.map((skill) => {
+
+      const mergedSkills = data.skills.map((skill) => {
         const cloudMeta = cloudMap.get(skill.name);
         return {
           ...skill,
@@ -148,7 +133,7 @@ export function AgentSkillDialog({
     } finally {
       setLoading(false);
     }
-  }, [agentId, cloudSkills, locale, t]);
+  }, [agentId, locale, t]);
 
   useEffect(() => {
     if (open) {
@@ -185,18 +170,18 @@ export function AgentSkillDialog({
     : skills;
 
   const expertSkills = filtered.filter(
-    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type) === 'expert'
-  );
+    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'expert'
+  ).sort((a, b) => a.name.localeCompare(b.name));
   const communitySkills = filtered.filter(
-    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type) === 'community'
-  );
+    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'community'
+  ).sort((a, b) => a.name.localeCompare(b.name));
   const customSkills = filtered.filter(
-    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type) === 'custom'
-  );
+    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'custom'
+  ).sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl">
+      <DialogContent className="sm:max-w-4xl flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>{t('agents.skills.title')} — {agentName}</DialogTitle>
           <DialogDescription>
@@ -215,16 +200,17 @@ export function AgentSkillDialog({
         )}
 
         {!loading && !error && (
-          <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-2">
-            <div className="relative p-1">
-              <MagnifyingGlass size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder={t('skills.searchPlaceholder')}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="pl-8 h-8 text-sm"
-              />
-            </div>
+          <>
+          <div className="relative p-1 shrink-0">
+            <MagnifyingGlass size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              placeholder={t('skills.searchPlaceholder')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="pl-8 h-8 text-sm"
+            />
+          </div>
+          <div className="space-y-4 min-h-0 max-h-[60vh] flex-1 overflow-y-auto pr-2">
             <SkillGroup
               title={t('skills.expertSkills')}
               skills={expertSkills}
@@ -252,6 +238,7 @@ export function AgentSkillDialog({
               </p>
             )}
           </div>
+          </>
         )}
       </DialogContent>
     </Dialog>

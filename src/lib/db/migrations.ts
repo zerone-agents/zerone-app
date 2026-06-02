@@ -1117,4 +1117,15 @@ export function ensureCronExecutionsMigration(db: Database.Database): void {
   `);
 
   console.log('[db] cron_executions migration complete');
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cloud_skills (
+      skill_name TEXT PRIMARY KEY,
+      file_hash TEXT,
+      installed_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT
+    );
+  `);
+
+  console.log('[db] cloud_skills table ensured');
 }
