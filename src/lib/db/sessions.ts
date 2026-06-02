@@ -1,0 +1,152 @@
+import crypto from 'crypto';
+import path from 'path';
+import fs from 'fs';
+import os from 'os';
+import { getDb } from './connection';
+import { parseSession } from './utils';
+import type { ChatSession } from '@/types';
+import { getSetting, setSetting } from './settings';
+
+export function getAllSessions(): ChatSession[] {
+  const db = getDb();
+  return (db.prepare('SELECT * FROM chat_sessions WHERE hidden = 0 ORDER BY pinned DESC, updated_at DESC').all() as Record<string, unknown>[]).map(parseSession);
+}
+
+export function getActiveSessions(): ChatSession[] {
+  const db = getDb();
+  return (db.prepare(
+    "SELECT * FROM chat_sessions WHERE runtime_status IN ('running', 'waiting_permission') ORDER BY runtime_updated_at DESC"
+  ).all() as Record<string, unknown>[]).map(parseSession);
+}
+
+export function getSession(id: string): ChatSession | undefined {
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  return row ? parseSession(row) : undefined;
+}
+
+export function createSession(
+  title?: string,
+  model?: string,
+  appendSystemPrompt?: string,
+  workingDirectory?: string,
+  mode?: string,
+  providerId?: string,
+  permissionProfile?: string,
+  agentId?: string,
+  hidden?: boolean,
+): ChatSession {
+  const db = getDb();
+  const id = crypto.randomBytes(16).toString('hex');
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  const wd = workingDirectory || '';
+  const projectName = wd ? path.basename(wd) : '';
+  const isUserBound = wd ? 1 : 0;
+
+  const workspaceDir = path.join(os.homedir(), '.yione', 'workspace', id);
+  try {
+    fs.mkdirSync(workspaceDir, { recursive: true });
+  } catch {
+    // best effort
+  }
+
+  db.prepare(
+    'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile, agent_id, hidden, workspace_directory, is_user_bound) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, title || 'New Chat', now, now, model || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', wd, providerId || '', permissionProfile || 'default', agentId || '', hidden ? 1 : 0, workspaceDir, isUserBound);
+
+  return getSession(id)!;
+}
+
+export function getLatestSessionByWorkingDirectory(workingDirectory: string): ChatSession | undefined {
+  const db = getDb();
+  const row = db.prepare(
+    'SELECT * FROM chat_sessions WHERE working_directory = ? ORDER BY updated_at DESC LIMIT 1'
+  ).get(workingDirectory) as Record<string, unknown> | undefined;
+  return row ? parseSession(row) : undefined;
+}
+
+export function deleteSession(id: string): boolean {
+  const db = getDb();
+  const result = db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(id);
+  return result.changes > 0;
+}
+
+export function deleteAllSessions(): number {
+  const db = getDb();
+  const result = db.prepare('DELETE FROM chat_sessions').run();
+  return result.changes;
+}
+
+export function updateSessionTimestamp(id: string): void {
+  const db = getDb();
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(now, id);
+}
+
+export function updateSessionTitle(id: string, title: string): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET title = ? WHERE id = ?').run(title, id);
+}
+
+export function updateSdkSessionId(id: string, sdkSessionId: string): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run(sdkSessionId, id);
+}
+
+export function updateSessionModel(id: string, model: string): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET model = ? WHERE id = ?').run(model, id);
+}
+
+export function updateSessionProvider(id: string, providerName: string): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET provider_name = ? WHERE id = ?').run(providerName, id);
+}
+
+export function updateSessionProviderId(id: string, providerId: string): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET provider_id = ? WHERE id = ?').run(providerId, id);
+}
+
+export function getDefaultProviderId(): string | undefined {
+  const globalProvider = getSetting('global_default_model_provider');
+  if (globalProvider) return globalProvider;
+  return getSetting('default_provider_id') || undefined;
+}
+
+export function setDefaultProviderId(id: string): void {
+  setSetting('default_provider_id', id);
+  setSetting('global_default_model_provider', id);
+  setSetting('global_default_model', '');
+}
+
+export function updateSessionWorkingDirectory(id: string, workingDirectory: string): void {
+  const db = getDb();
+  const projectName = path.basename(workingDirectory);
+  db.prepare('UPDATE chat_sessions SET working_directory = ?, sdk_cwd = ?, project_name = ?, sdk_session_id = ?, is_user_bound = 1 WHERE id = ?').run(workingDirectory, workingDirectory, projectName, '', id);
+}
+
+export function updateSessionMode(id: string, mode: string): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET mode = ? WHERE id = ?').run(mode, id);
+}
+
+export function updateSessionPermissionProfile(id: string, profile: string): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET permission_profile = ? WHERE id = ?').run(profile, id);
+}
+
+export function updateSessionExtraDirectories(id: string, directories: string[]): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET extra_directories = ? WHERE id = ?').run(JSON.stringify(directories), id);
+}
+
+export function updateSessionPinned(id: string, pinned: boolean): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, id);
+}
+
+export function updateSessionStatus(id: string, status: 'active' | 'archived'): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET status = ? WHERE id = ?').run(status, id);
+}

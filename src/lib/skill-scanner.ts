@@ -21,7 +21,7 @@ export function getYioneSkillsDir(): string {
 }
 
 export function getProjectSkillsDir(cwd?: string): string {
-  return path.join(cwd || process.cwd(), ".openagent", "skills");
+  return path.join(cwd || process.cwd(), ".yione", "skills");
 }
 
 export function scanSkillsDir(

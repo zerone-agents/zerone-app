@@ -41,11 +41,11 @@ export async function GET(
     const dbSkills = getAgentSkills(agentId);
     const dbSkillMap = new Map(dbSkills.map((s) => [s.skillName, s.enabled]));
 
-    // 3. Auto-sync cloud skills to DB if not present
+    // 3. Auto-sync cloud skills to DB if not present (default enabled=false)
     for (const skillName of cloudSkillNames) {
       if (!dbSkillMap.has(skillName)) {
-        addAgentSkill(agentId, skillName, true); // 云端绑定的技能默认 enable
-        dbSkillMap.set(skillName, true);
+        addAgentSkill(agentId, skillName, false); // 云端技能默认 disable，由安装/激活流程控制
+        dbSkillMap.set(skillName, false);
       }
     }
 
@@ -53,7 +53,7 @@ export async function GET(
     const cloudSkills: AgentSkillInfo[] = cloudSkillNames.map((name) => ({
       name,
       description: `云端技能: ${name}`,
-      enabled: dbSkillMap.get(name) ?? true,
+      enabled: dbSkillMap.get(name) ?? false,
       source: "cloud",
     }));
 

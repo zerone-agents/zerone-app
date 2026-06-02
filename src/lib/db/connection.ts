@@ -1,0 +1,108 @@
+import Database from 'better-sqlite3';
+import path from 'path';
+import fs from 'fs';
+import os from 'os';
+import { initDb } from './migrations';
+
+function getDbPath(): string {
+  const dataDir = process.env.YIONE_DATA_DIR || path.join(os.homedir(), '.yione');
+  return path.join(dataDir, 'yione.db');
+}
+
+let db: Database.Database | null = null;
+let dbPath: string | null = null;
+
+export function getDb(): Database.Database {
+  const currentPath = getDbPath();
+  if (db && dbPath !== currentPath) {
+    closeDb();
+  }
+  if (!db) {
+    dbPath = currentPath;
+    const dir = path.dirname(dbPath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+
+    if (!fs.existsSync(dbPath)) {
+      const home = os.homedir();
+      const oldPaths = [
+        path.join(home, 'Library', 'Application Support', 'Yi-One', 'yione.db'),
+        path.join(home, 'Library', 'Application Support', 'yione', 'yione.db'),
+        path.join(home, 'Library', 'Application Support', 'Claude GUI', 'yione.db'),
+        path.join(process.cwd(), 'data', 'yione.db'),
+        path.join(home, 'Library', 'Application Support', 'Yi-One', 'claude-gui.db'),
+        path.join(home, 'Library', 'Application Support', 'yione', 'claude-gui.db'),
+      ];
+      for (const oldPath of oldPaths) {
+        if (fs.existsSync(oldPath)) {
+          try {
+            fs.copyFileSync(oldPath, dbPath);
+            if (fs.existsSync(oldPath + '-wal')) fs.copyFileSync(oldPath + '-wal', dbPath + '-wal');
+            if (fs.existsSync(oldPath + '-shm')) fs.copyFileSync(oldPath + '-shm', dbPath + '-shm');
+            console.log(`[db] Migrated database from ${oldPath}`);
+            break;
+          } catch (err) {
+            console.warn(`[db] Failed to migrate from ${oldPath}:`, err);
+          }
+        }
+      }
+    }
+
+    db = new Database(dbPath);
+    db.pragma('journal_mode = WAL');
+    db.pragma('foreign_keys = ON');
+    console.log(`[db] Opening database at ${dbPath}`);
+    initDb(db);
+  }
+  return db;
+}
+
+export function closeDb(): void {
+  if (db) {
+    try {
+      db.close();
+      console.log('[db] Database closed gracefully');
+    } catch (err) {
+      console.warn('[db] Error closing database:', err);
+    }
+    db = null;
+    dbPath = null;
+  }
+}
+
+function registerShutdownHandlers(): void {
+  let shuttingDown = false;
+
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[db] Received ${signal}, closing database...`);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const { closeAllConversations } = require('../conversation-registry');
+      closeAllConversations();
+    } catch {
+      // best effort
+    }
+    closeDb();
+  };
+
+  process.on('exit', () => shutdown('exit'));
+  process.on('SIGTERM', () => {
+    shutdown('SIGTERM');
+    process.exit(0);
+  });
+  process.on('SIGINT', () => {
+    shutdown('SIGINT');
+    process.exit(0);
+  });
+  if (process.platform === 'win32') {
+    process.on('SIGHUP', () => {
+      shutdown('SIGHUP');
+      process.exit(0);
+    });
+  }
+}
+
+registerShutdownHandlers();

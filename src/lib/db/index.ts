@@ -1,0 +1,18 @@
+// Barrel file for db modules
+// All exports are re-exported from domain-specific files
+
+export { getDb, closeDb } from './connection';
+export * from './sessions';
+export * from './messages';
+export * from './settings';
+export * from './tasks';
+export * from './providers';
+export * from './media';
+export * from './locks';
+export * from './permissions';
+export * from './bridge';
+export * from './weixin';
+export * from './users';
+export * from './drafts';
+export * from './cron';
+export * from './agents';
