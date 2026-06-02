@@ -12,6 +12,23 @@ function normalizeListBlankLines(md: string): string {
     .join('');
 }
 
+const HTML_TAG_RE = /<([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>/g;
+const KNOWN_HTML = new Set([
+  'a', 'abbr', 'b', 'br', 'code', 'del', 'details', 'div', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 's', 'samp', 'small', 'span',
+  'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul',
+]);
+
+function escapeUnknownHtmlTags(md: string): string {
+  const segments = md.split(/(```[\s\S]*?```|`[^`]+`)/g);
+  return segments.map((seg, i) => {
+    if (i % 2 === 1) return seg;
+    return seg.replace(HTML_TAG_RE, (match, tag) =>
+      KNOWN_HTML.has(tag.toLowerCase()) ? match : match.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    );
+  }).join('');
+}
+
 const BASE_CLASS = '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_ol]:pl-3 [&_p]:mb-4 [&_li_p]:mb-0';
 
 export interface MarkdownContentProps {
@@ -34,6 +51,8 @@ export function MarkdownContent({
   const raw = typeof children === 'string' ? children : '';
   const content = normalizeListBlankLines(raw);
   const frontmatter = extractFrontmatter(content);
+  const body = frontmatter ? frontmatter.body : content;
+  const safeBody = escapeUnknownHtmlTags(body);
 
   return (
     <>
@@ -50,7 +69,7 @@ export function MarkdownContent({
         allowHtml
         components={components}
       >
-        {frontmatter ? frontmatter.body : content}
+        {safeBody}
       </Markdown>
     </>
   );
