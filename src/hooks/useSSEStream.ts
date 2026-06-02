@@ -41,7 +41,6 @@ export interface SSECallbacks {
   onError: (accumulated: string) => void;
   onInitMeta?: (meta: {
     tools?: unknown;
-    slash_commands?: unknown;
     skills?: unknown;
     mcp_servers?: unknown;
     output_style?: string;
@@ -171,7 +170,6 @@ function handleSSEEvent(
           callbacks.onStatus(`Connected (${statusData.requested_model || statusData.model || 'agent'})`);
           callbacks.onInitMeta?.({
             tools: statusData.tools,
-            slash_commands: statusData.slash_commands,
             skills: statusData.skills,
             mcp_servers: statusData.mcp_servers,
             output_style: statusData.output_style,

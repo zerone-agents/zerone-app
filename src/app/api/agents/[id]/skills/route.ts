@@ -14,7 +14,7 @@ interface AgentSkillInfo {
   name: string;
   description: string;
   enabled: boolean;
-  source: "cloud" | "local";
+  source: "cloud" | "yione" | "global";
 }
 
 export async function GET(
@@ -61,7 +61,7 @@ export async function GET(
       name: skill.name,
       description: skill.description,
       enabled: dbSkillMap.get(skill.name) ?? false,
-      source: "local",
+      source: skill.source as "yione" | "global",
     }));
 
     return NextResponse.json({

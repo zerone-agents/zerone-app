@@ -19,7 +19,7 @@ interface SkillItem {
   name: string;
   description: string;
   enabled: boolean;
-  source: 'cloud' | 'local';
+  source: 'cloud' | 'yione' | 'global';
 }
 
 interface AgentSkillDialogProps {
@@ -33,9 +33,10 @@ interface AgentSkillDialogProps {
 
 type SkillCategory = 'expert' | 'community' | 'custom';
 
-function getSkillCategory(type: string | undefined): SkillCategory {
+function getSkillCategory(type: string | undefined, source?: string): SkillCategory {
   if (type === 'expert') return 'expert';
   if (type === 'community') return 'community';
+  if (source === 'yione') return 'community';
   return 'custom';
 }
 
@@ -185,14 +186,20 @@ export function AgentSkillDialog({
     : skills;
 
   const expertSkills = filtered.filter(
-    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type) === 'expert'
+    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'expert'
   );
   const communitySkills = filtered.filter(
-    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type) === 'community'
+    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'community'
   );
   const customSkills = filtered.filter(
-    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type) === 'custom'
+    (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'custom'
   );
+
+  console.log('[AgentSkillDialog] category split:', {
+    expert: expertSkills.map(s => `${s.name}(${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),
+    community: communitySkills.map(s => `${s.name}(${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),
+    custom: customSkills.map(s => `${s.name}(${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),
+  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

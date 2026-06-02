@@ -15,9 +15,10 @@ import { fetchCloudSkills, resolveLocalizedField, type CloudSkillEntry } from "@
 
 type ViewTab = "local" | "marketplace";
 
-function getSkillCategory(type: string | undefined): SkillCategory {
+function getSkillCategory(type: string | undefined, source?: string): SkillCategory {
   if (type === "expert") return "expert";
   if (type === "community") return "community";
+  if (source === "yione") return "community";
   return "custom";
 }
 
@@ -96,9 +97,14 @@ export function SkillsManager() {
       grouped.set(category, []);
     }
     for (const skill of skillList) {
-      const category = getSkillCategory(cloudSkillsMap.get(skill.name)?.type);
+      const category = getSkillCategory(cloudSkillsMap.get(skill.name)?.type, skill.source);
       grouped.get(category)!.push(skill);
     }
+    console.log('[SkillsManager] category split:', {
+      expert: grouped.get('expert')!.map(s => `${s.name}(type=${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),
+      community: grouped.get('community')!.map(s => `${s.name}(type=${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),
+      custom: grouped.get('custom')!.map(s => `${s.name}(type=${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),
+    });
     return grouped;
   };
 

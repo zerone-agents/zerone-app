@@ -1006,7 +1006,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
               if ('subtype' in sysMsg) {
                 if (sysMsg.subtype === 'init') {
                   const initMsg = sysMsg as typeof sysMsg & {
-                    slash_commands?: unknown;
                     skills?: unknown;
                     plugins?: Array<{ name: string; path: string }>;
                     mcp_servers?: unknown;
@@ -1040,7 +1039,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                       model: sysMsg.model,
                       requested_model: model,
                       tools: sysMsg.tools,
-                      slash_commands: initMsg.slash_commands,
                       skills: initMsg.skills,
                       plugins: initMsg.plugins,
                       mcp_servers: initMsg.mcp_servers,
