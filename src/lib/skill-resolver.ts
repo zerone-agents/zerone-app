@@ -4,6 +4,7 @@ import {
   getProjectSkillsDir,
   getYioneSkillsDir,
   scanSkillsDir,
+  type SkillFile,
 } from '@/lib/skill-scanner';
 
 export interface ResolvedSkill {
@@ -12,16 +13,19 @@ export interface ResolvedSkill {
   source: 'cloud' | 'yione' | 'global' | 'project';
   enabled: boolean;
   hasDbRecord: boolean;
+  content?: string;
+  filePath?: string;
 }
 
 export interface ResolveSkillsOptions {
   agentId?: string;
   cwd?: string;
   enabledOnly?: boolean;
+  includeContent?: boolean;
 }
 
 export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill[] {
-  const { agentId, cwd, enabledOnly = false } = options;
+  const { agentId, cwd, enabledOnly = false, includeContent = false } = options;
 
   const yioneDisk = scanSkillsDir(getYioneSkillsDir(), 'yione');
   const globalDisk = scanSkillsDir(getGlobalSkillsDir(), 'global');
@@ -33,17 +37,17 @@ export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill
     ? new Map(getAgentSkills(agentId).map((s) => [s.skillName, s.enabled]))
     : new Map<string, boolean>();
 
-  const skillMap = new Map<string, { name: string; description: string; source: ResolvedSkill['source'] }>();
+  const skillMap = new Map<string, { name: string; description: string; source: ResolvedSkill['source']; diskSkill?: SkillFile }>();
 
   for (const skill of yioneDisk) {
     if (cloudSkillNames.has(skill.name)) {
-      skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'yione' });
+      skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'yione', diskSkill: skill });
     }
   }
 
   for (const skill of globalDisk) {
     if (!skillMap.has(skill.name)) {
-      skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'global' });
+      skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'global', diskSkill: skill });
     }
   }
 
@@ -57,19 +61,21 @@ export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill
     const projectDisk = scanSkillsDir(getProjectSkillsDir(cwd), 'project');
     for (const skill of projectDisk) {
       if (!skillMap.has(skill.name)) {
-        skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'project' });
+        skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'project', diskSkill: skill });
       }
     }
   }
 
   let results: ResolvedSkill[] = Array.from(skillMap.values()).map((skill) => {
     const dbEnabled = dbSkillMap.get(skill.name);
-    if (dbEnabled !== undefined) {
-      return { ...skill, enabled: dbEnabled, hasDbRecord: true };
+    const enabled = dbEnabled !== undefined ? dbEnabled : (cloudTypeMap.get(skill.name) === 'expert' ? false : true);
+    const hasDbRecord = dbEnabled !== undefined;
+    const base: ResolvedSkill = { name: skill.name, description: skill.description, source: skill.source, enabled, hasDbRecord };
+    if (includeContent && skill.diskSkill) {
+      base.content = skill.diskSkill.content;
+      base.filePath = skill.diskSkill.filePath;
     }
-    const cloudType = cloudTypeMap.get(skill.name);
-    const enabled = cloudType === 'expert' ? false : true;
-    return { ...skill, enabled, hasDbRecord: false };
+    return base;
   });
 
   if (enabledOnly) {

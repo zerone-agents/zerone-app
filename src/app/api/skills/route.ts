@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
       agentId: agentId || undefined,
       cwd: scope === "all" ? cwd : undefined,
       enabledOnly: true,
+      includeContent: true,
     });
 
     return NextResponse.json({ skills });
