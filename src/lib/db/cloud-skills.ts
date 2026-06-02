@@ -1,5 +1,17 @@
 import { getDb } from './connection';
 
+function ensureTable(): void {
+  const db = getDb();
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS cloud_skills (
+      skill_name TEXT PRIMARY KEY,
+      file_hash TEXT,
+      installed_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT
+    );
+  `);
+}
+
 export interface CloudSkillRecord {
   skillName: string;
   fileHash: string | null;
@@ -8,6 +20,7 @@ export interface CloudSkillRecord {
 }
 
 export function upsertCloudSkill(skillName: string, fileHash: string | null): void {
+  ensureTable();
   const db = getDb();
   db.prepare(`
     INSERT INTO cloud_skills (skill_name, file_hash, installed_at, updated_at)
@@ -19,6 +32,7 @@ export function upsertCloudSkill(skillName: string, fileHash: string | null): vo
 }
 
 export function getCloudSkill(skillName: string): CloudSkillRecord | null {
+  ensureTable();
   const db = getDb();
   const row = db.prepare('SELECT skill_name, file_hash, installed_at, updated_at FROM cloud_skills WHERE skill_name = ?').get(skillName) as { skill_name: string; file_hash: string | null; installed_at: string; updated_at: string | null } | undefined;
   if (!row) return null;
@@ -31,6 +45,7 @@ export function getCloudSkill(skillName: string): CloudSkillRecord | null {
 }
 
 export function getAllCloudSkills(): CloudSkillRecord[] {
+  ensureTable();
   const db = getDb();
   const rows = db.prepare('SELECT skill_name, file_hash, installed_at, updated_at FROM cloud_skills').all() as Array<{ skill_name: string; file_hash: string | null; installed_at: string; updated_at: string | null }>;
   return rows.map((r) => ({
@@ -42,6 +57,7 @@ export function getAllCloudSkills(): CloudSkillRecord[] {
 }
 
 export function removeCloudSkill(skillName: string): void {
+  ensureTable();
   const db = getDb();
   db.prepare('DELETE FROM cloud_skills WHERE skill_name = ?').run(skillName);
 }
