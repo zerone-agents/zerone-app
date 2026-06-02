@@ -203,7 +203,7 @@ export function AgentSkillDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl">
+      <DialogContent className="sm:max-w-4xl flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>{t('agents.skills.title')} — {agentName}</DialogTitle>
           <DialogDescription>
