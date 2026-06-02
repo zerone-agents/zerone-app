@@ -1,3 +1,6 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { getDb } from './connection';
 
 function ensureTable(): void {
@@ -43,14 +46,11 @@ export function syncCloudSkillTypes(skills: Array<{ name: string; type: string }
   ensureTable();
   const db = getDb();
   const stmt = db.prepare(`
-    INSERT INTO cloud_skills (skill_name, type, installed_at, updated_at)
-    VALUES (?, ?, datetime('now'), datetime('now'))
-    ON CONFLICT(skill_name) DO UPDATE SET
-      type = excluded.type,
-      updated_at = datetime('now')
+    UPDATE cloud_skills SET type = ?, updated_at = datetime('now')
+    WHERE skill_name = ?
   `);
   for (const s of skills) {
-    stmt.run(s.name, s.type);
+    stmt.run(s.type, s.name);
   }
 }
 
@@ -85,4 +85,20 @@ export function removeCloudSkill(skillName: string): void {
   ensureTable();
   const db = getDb();
   db.prepare('DELETE FROM cloud_skills WHERE skill_name = ?').run(skillName);
+}
+
+export function cleanupStaleCloudSkills(): void {
+  ensureTable();
+  const db = getDb();
+  const rows = db.prepare('SELECT skill_name, file_hash FROM cloud_skills').all() as { skill_name: string; file_hash: string | null }[];
+  const skillsDir = path.join(os.homedir(), '.yione', 'skills');
+  const delStmt = db.prepare('DELETE FROM cloud_skills WHERE skill_name = ?');
+  for (const row of rows) {
+    if (!row.file_hash) {
+      const skillMd = path.join(skillsDir, row.skill_name, 'SKILL.md');
+      if (!fs.existsSync(skillMd)) {
+        delStmt.run(row.skill_name);
+      }
+    }
+  }
 }

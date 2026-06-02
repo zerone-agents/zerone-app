@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { syncCloudSkillTypes } from '@/lib/db';
+import { syncCloudSkillTypes, cleanupStaleCloudSkills } from '@/lib/db';
 
 export async function POST(request: NextRequest) {
   try {
@@ -8,6 +8,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'skills array required' }, { status: 400 });
     }
     syncCloudSkillTypes(body.skills);
+    cleanupStaleCloudSkills();
     return NextResponse.json({ success: true });
   } catch (error) {
     return NextResponse.json(
