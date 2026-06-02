@@ -232,7 +232,7 @@ export function AgentSkillDialog({
               className="pl-8 h-8 text-sm"
             />
           </div>
-          <div className="space-y-4 min-h-0 flex-1 overflow-y-auto pr-2">
+          <div className="space-y-4 min-h-0 max-h-[60vh] flex-1 overflow-y-auto pr-2">
             <SkillGroup
               title={t('skills.expertSkills')}
               skills={expertSkills}
