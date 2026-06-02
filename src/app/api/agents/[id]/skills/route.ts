@@ -3,21 +3,8 @@ import {
   getAgentSkills,
   addAgentSkill,
   setAgentSkillEnabled,
-  getAllCloudSkills,
 } from "@/lib/db";
-import {
-  getGlobalSkillsDir,
-  getYioneSkillsDir,
-  scanSkillsDir,
-} from "@/lib/skill-scanner";
-
-interface AgentSkillInfo {
-  name: string;
-  description: string;
-  enabled: boolean;
-  source: "cloud" | "yione" | "global";
-  hasDbRecord: boolean;
-}
+import { resolveSkills } from "@/lib/skill-resolver";
 
 export async function GET(
   request: NextRequest,
@@ -25,55 +12,8 @@ export async function GET(
 ) {
   try {
     const { id: agentId } = await params;
-
-    // 1. Scan all skills from disk
-    const yioneDisk = scanSkillsDir(getYioneSkillsDir(), "yione");
-    const globalDisk = scanSkillsDir(getGlobalSkillsDir(), "global");
-
-    // 2. Cloud skills DB records (installed skills with hash)
-    const cloudRecords = getAllCloudSkills();
-    const cloudSkillNames = new Set(cloudRecords.map((r) => r.skillName));
-
-    // 3. Agent's own enable state from DB
-    const dbSkills = getAgentSkills(agentId);
-    const dbSkillMap = new Map(dbSkills.map((s) => [s.skillName, s.enabled]));
-
-    // 4. Merge all skill sources, dedup by name
-    // yione skills: only show if present in cloud_skills DB (legitimately installed)
-    // global skills: always show (file-driven, user-managed)
-    const skillMap = new Map<string, { name: string; description: string; source: "cloud" | "yione" | "global" }>();
-
-    for (const skill of yioneDisk) {
-      if (cloudSkillNames.has(skill.name)) {
-        skillMap.set(skill.name, { name: skill.name, description: skill.description, source: "yione" });
-      }
-    }
-
-    for (const skill of globalDisk) {
-      if (!skillMap.has(skill.name)) {
-        skillMap.set(skill.name, { name: skill.name, description: skill.description, source: "global" });
-      }
-    }
-
-    // Also include cloud_skills DB records not on disk (installed but disk-missing)
-    for (const rec of cloudRecords) {
-      if (!skillMap.has(rec.skillName)) {
-        skillMap.set(rec.skillName, { name: rec.skillName, description: `云端技能: ${rec.skillName}`, source: "cloud" });
-      }
-    }
-
-    // 5. Determine enabled state
-    const allSkills: AgentSkillInfo[] = Array.from(skillMap.values()).map((skill) => {
-      const dbEnabled = dbSkillMap.get(skill.name);
-      if (dbEnabled !== undefined) {
-        return { ...skill, enabled: dbEnabled, hasDbRecord: true };
-      }
-      return { ...skill, enabled: true, hasDbRecord: false };
-    });
-
-    allSkills.sort((a, b) => a.name.localeCompare(b.name));
-
-    return NextResponse.json({ skills: allSkills });
+    const skills = resolveSkills({ agentId, enabledOnly: false });
+    return NextResponse.json({ skills });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to load agent skills" },
