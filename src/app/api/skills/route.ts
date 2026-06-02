@@ -67,6 +67,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ skills: all });
   } catch (error) {
+    console.error('[skills-api] Error:', error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to load skills" },
       { status: 500 }
