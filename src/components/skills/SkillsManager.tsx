@@ -144,10 +144,10 @@ export function SkillsManager() {
               </span>
               {items.map((skill) => (
                 <SkillListItem
-                  key={skill.filePath}
+                  key={skill.name}
                   skill={skill}
                   category={category}
-                  selected={selectedSkill?.filePath === skill.filePath}
+                  selected={selectedSkill?.name === skill.name}
                   onSelect={() => onSelect(skill)}
                 />
               ))}
