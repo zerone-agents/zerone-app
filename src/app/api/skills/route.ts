@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
       cwd: scope === "all" ? cwd : undefined,
       enabledOnly: true,
       includeContent: true,
-    });
+    }).filter((s) => s.content);
 
     return NextResponse.json({ skills });
   } catch (error) {
