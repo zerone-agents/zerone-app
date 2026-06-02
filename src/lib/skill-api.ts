@@ -59,6 +59,18 @@ export async function fetchCloudSkills(): Promise<CloudSkillsResult> {
   );
   lastFetchAt = now;
 
+  try {
+    await fetch('/api/cloud-skills/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        skills: json.data.map((s) => ({ name: s.name, type: s.type })),
+      }),
+    });
+  } catch {
+    // non-critical
+  }
+
   return { skills: skillsCache, error: null };
 }
 

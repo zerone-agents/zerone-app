@@ -27,6 +27,7 @@ export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill
   const globalDisk = scanSkillsDir(getGlobalSkillsDir(), 'global');
   const cloudRecords = getAllCloudSkills();
   const cloudSkillNames = new Set(cloudRecords.map((r) => r.skillName));
+  const cloudTypeMap = new Map(cloudRecords.map((r) => [r.skillName, r.type]));
 
   const dbSkillMap = agentId
     ? new Map(getAgentSkills(agentId).map((s) => [s.skillName, s.enabled]))
@@ -66,8 +67,8 @@ export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill
     if (dbEnabled !== undefined) {
       return { ...skill, enabled: dbEnabled, hasDbRecord: true };
     }
-    // No DB record: only global skills default enabled
-    const enabled = skill.source === 'global';
+    const cloudType = cloudTypeMap.get(skill.name);
+    const enabled = cloudType === 'expert' ? false : true;
     return { ...skill, enabled, hasDbRecord: false };
   });
 
