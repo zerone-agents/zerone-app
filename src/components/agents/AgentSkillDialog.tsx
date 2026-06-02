@@ -187,13 +187,13 @@ export function AgentSkillDialog({
 
   const expertSkills = filtered.filter(
     (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'expert'
-  );
+  ).sort((a, b) => a.name.localeCompare(b.name));
   const communitySkills = filtered.filter(
     (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'community'
-  );
+  ).sort((a, b) => a.name.localeCompare(b.name));
   const customSkills = filtered.filter(
     (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'custom'
-  );
+  ).sort((a, b) => a.name.localeCompare(b.name));
 
   console.log('[AgentSkillDialog] category split:', {
     expert: expertSkills.map(s => `${s.name}(${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),

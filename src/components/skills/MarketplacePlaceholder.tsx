@@ -109,7 +109,7 @@ export function MarketplacePlaceholder({ onInstalled }: MarketplaceViewProps) {
       r(s.description, s.descriptionEn).toLowerCase().includes(search.toLowerCase())
   );
 
-  const communitySkills = filtered.filter((s) => s.type !== "expert");
+  const communitySkills = filtered.filter((s) => s.type !== "expert").sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div className="flex flex-col flex-1 min-h-0 gap-4">
