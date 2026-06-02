@@ -100,11 +100,6 @@ export function SkillsManager() {
       const category = getSkillCategory(cloudSkillsMap.get(skill.name)?.type, skill.source);
       grouped.get(category)!.push(skill);
     }
-    console.log('[SkillsManager] category split:', {
-      expert: grouped.get('expert')!.map(s => `${s.name}(type=${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),
-      community: grouped.get('community')!.map(s => `${s.name}(type=${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),
-      custom: grouped.get('custom')!.map(s => `${s.name}(type=${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),
-    });
     return grouped;
   };
 

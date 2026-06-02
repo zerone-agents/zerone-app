@@ -20,6 +20,7 @@ interface SkillItem {
   description: string;
   enabled: boolean;
   source: 'cloud' | 'yione' | 'global';
+  hasDbRecord: boolean;
 }
 
 interface AgentSkillDialogProps {
@@ -27,7 +28,6 @@ interface AgentSkillDialogProps {
   onOpenChange: (open: boolean) => void;
   agentId: string;
   agentName: string;
-  cloudSkills: string[];
   onSkillsChanged?: () => void;
 }
 
@@ -90,7 +90,6 @@ export function AgentSkillDialog({
   onOpenChange,
   agentId,
   agentName,
-  cloudSkills,
   onSkillsChanged,
 }: AgentSkillDialogProps) {
   const { t, locale } = useTranslation();
@@ -105,36 +104,24 @@ export function AgentSkillDialog({
     setLoading(true);
     setError(null);
     try {
-      const query = cloudSkills.length > 0
-        ? `?cloudSkills=${encodeURIComponent(cloudSkills.join(','))}`
-        : '';
       const [res, cloudResult] = await Promise.all([
-        fetch(`/api/agents/${encodeURIComponent(agentId)}/skills${query}`),
+        fetch(`/api/agents/${encodeURIComponent(agentId)}/skills`),
         fetchCloudSkills(),
       ]);
       if (!res.ok) {
         throw new Error('Failed to fetch skills');
       }
-      const data = await res.json() as {
-        cloudSkills: SkillItem[];
-        localSkills: SkillItem[];
-      };
-
+      const data = await res.json() as { skills: SkillItem[] };
       const { skills: cloudMap, error: cloudError } = cloudResult;
-      // Deduplicate: local skills take precedence over cloud skills
-      const skillMap = new Map<string, SkillItem>();
-      for (const skill of data.cloudSkills) {
-        skillMap.set(skill.name, skill);
-      }
-      for (const skill of data.localSkills) {
-        skillMap.set(skill.name, skill);
-      }
-      const allSkills = Array.from(skillMap.values());
-      const mergedSkills = allSkills.map((skill) => {
+
+      // Apply cloud type as default enable rule for skills without DB record
+      const mergedSkills = data.skills.map((skill) => {
         const cloudMeta = cloudMap.get(skill.name);
+        const category = getSkillCategory(cloudMeta?.type, skill.source);
         return {
           ...skill,
           description: cloudMeta ? resolveLocalizedField(cloudMeta.description, cloudMeta.descriptionEn, locale) : skill.description,
+          enabled: skill.hasDbRecord ? skill.enabled : (category !== 'expert'),
         };
       });
 
@@ -149,7 +136,7 @@ export function AgentSkillDialog({
     } finally {
       setLoading(false);
     }
-  }, [agentId, cloudSkills, locale, t]);
+  }, [agentId, locale, t]);
 
   useEffect(() => {
     if (open) {
@@ -194,12 +181,6 @@ export function AgentSkillDialog({
   const customSkills = filtered.filter(
     (s) => getSkillCategory(cloudSkillsMap.get(s.name)?.type, s.source) === 'custom'
   ).sort((a, b) => a.name.localeCompare(b.name));
-
-  console.log('[AgentSkillDialog] category split:', {
-    expert: expertSkills.map(s => `${s.name}(${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),
-    community: communitySkills.map(s => `${s.name}(${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),
-    custom: customSkills.map(s => `${s.name}(${cloudSkillsMap.get(s.name)?.type ?? 'no-type'},src=${s.source})`),
-  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

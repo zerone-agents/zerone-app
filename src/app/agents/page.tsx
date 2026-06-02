@@ -341,7 +341,6 @@ export default function AgentsPage() {
           }}
           agentId={skillDialogAgent.id}
           agentName={resolveName(skillDialogAgent.config.title)}
-          cloudSkills={skillDialogAgent.config.defaultSkills ?? []}
           onSkillsChanged={() => {}}
         />
       )}

@@ -37,12 +37,10 @@ export async function fetchCloudSkills(): Promise<CloudSkillsResult> {
   } | null;
 
   if (!json) {
-    console.warn('[skill-api] fetchCloudSkills: ipcFetch returned null for /api/v1/skills');
     return { skills: new Map(), error: null };
   }
 
   if (!json.success || !Array.isArray(json.data)) {
-    console.warn('[skill-api] fetchCloudSkills: unexpected response', { success: json.success, isArray: Array.isArray(json.data) });
     const error = '无法获取云端技能信息';
     return { skills: new Map(), error };
   }
@@ -60,11 +58,6 @@ export async function fetchCloudSkills(): Promise<CloudSkillsResult> {
     ])
   );
   lastFetchAt = now;
-
-  const expertNames = json.data.filter(s => s.type === 'expert').map(s => s.name);
-  const communityNames = json.data.filter(s => s.type === 'community').map(s => s.name);
-  const otherCount = json.data.length - expertNames.length - communityNames.length;
-  console.log('[skill-api] fetchCloudSkills: loaded', json.data.length, 'skills |', expertNames.length, 'expert:', expertNames, '|', communityNames.length, 'community:', communityNames, '|', otherCount, 'other');
 
   return { skills: skillsCache, error: null };
 }

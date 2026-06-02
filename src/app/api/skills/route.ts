@@ -32,7 +32,6 @@ export async function GET(request: NextRequest) {
 
     // 1. Custom skills: scan ~/.openagent/skills (file-driven)
     let globalSkills = scanSkillsDir(getGlobalSkillsDir(), "global");
-    console.log('[skills-api] globalSkills:', globalSkills.length, 'yione disk:', scanSkillsDir(getYioneSkillsDir(), "yione").length, 'cloud DB:', getAllCloudSkills().length);
 
     // 2. YiOne skills: DB-driven
     // Scan all yione skills from disk, intersect with cloud_skills DB records
