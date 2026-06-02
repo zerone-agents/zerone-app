@@ -74,6 +74,7 @@ export function MarketplacePlaceholder({ onInstalled }: MarketplaceViewProps) {
           name: skill.name,
           url: skill.url,
           fileHash: skill.fileHash,
+          type: skill.type,
         }),
       });
       if (res.ok) {

@@ -8,12 +8,13 @@ interface InstallCloudBody {
   name: string;
   url: string;
   fileHash?: string;
+  type?: string;
 }
 
 export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as InstallCloudBody;
-    const { name, url, fileHash } = body;
+    const { name, url, fileHash, type } = body;
 
     if (!name || !url) {
       return NextResponse.json(
@@ -83,7 +84,7 @@ export async function POST(request: NextRequest) {
         : tmpExtractDir;
       fs.cpSync(sourceDir, skillDir, { recursive: true });
 
-      upsertCloudSkill(name, fileHash ?? null);
+      upsertCloudSkill(name, fileHash ?? null, type ?? null);
 
       return NextResponse.json({
         success: true,

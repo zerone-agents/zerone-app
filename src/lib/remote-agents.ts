@@ -43,7 +43,7 @@ async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
       const installRes = await fetch('/api/skills/install-cloud', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: meta.name, url: meta.url, fileHash: meta.fileHash }),
+        body: JSON.stringify({ name: meta.name, url: meta.url, fileHash: meta.fileHash, type: meta.type }),
       });
       if (installRes.ok) {
         console.log(`[agent-updater] Updated skill: ${skillName}`);
