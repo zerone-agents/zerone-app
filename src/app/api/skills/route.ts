@@ -23,10 +23,11 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const enabledOnly = !!agentId;
     const skills = resolveSkills({
       agentId: agentId || undefined,
       cwd: scope === "all" ? cwd : undefined,
-      enabledOnly: true,
+      enabledOnly,
       includeContent: true,
     }).filter((s) => s.content);
 
