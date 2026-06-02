@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { startSkillAutoAdder } from "@/lib/skill-auto-add";
 import { resolveSkills } from "@/lib/skill-resolver";
 
 export async function GET(request: NextRequest) {
   try {
-    startSkillAutoAdder();
     const scope = request.nextUrl.searchParams.get("scope") || "global";
     const cwd = request.nextUrl.searchParams.get("cwd") || undefined;
     const agentId = request.nextUrl.searchParams.get("agent_id") || undefined;
