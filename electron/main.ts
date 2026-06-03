@@ -1107,9 +1107,6 @@ app.whenReady().then(async () => {
   }
 
   ipcMain.handle('notification:show', (_event, data: { title: string; body: string; sessionId: string }) => {
-    const isFront = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused();
-    if (isFront) return;
-
     const notification = new Notification({
       title: data.title,
       body: data.body,
