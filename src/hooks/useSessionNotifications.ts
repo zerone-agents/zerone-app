@@ -64,9 +64,10 @@ export function useSessionNotifications(activeSessionId: string) {
       if (!snap) return;
 
       if (detail.type === 'permission-request') {
-        if (sessionId === activeSessionIdRef.current) return;
         const perm = snap.pendingPermission;
         if (!perm) return;
+
+        const isActiveSession = sessionId === activeSessionIdRef.current;
 
         const typeLabel = t('notification.permissionRequest');
         const toolName = perm.toolName || 'Tool';
@@ -96,11 +97,13 @@ export function useSessionNotifications(activeSessionId: string) {
           timestamp: Date.now(),
         };
 
-        enqueueNotification(item);
-        syncCurrent();
+        if (!isActiveSession) {
+          enqueueNotification(item);
+          syncCurrent();
+        }
 
         fetchSessionMeta(sessionId).then(({ title, projectName }) => {
-          if (getCurrent()?.id === item.id) {
+          if (!isActiveSession && getCurrent()?.id === item.id) {
             getCurrent()!.sessionTitle = title;
             getCurrent()!.projectName = projectName;
             syncCurrent();
@@ -131,7 +134,7 @@ export function useSessionNotifications(activeSessionId: string) {
       const detail = (e as CustomEvent).detail;
       if (!detail) return;
       const sessionId: string = detail.sessionId;
-      if (sessionId === activeSessionIdRef.current) return;
+      const isActiveSession = sessionId === activeSessionIdRef.current;
 
       const item: NotificationItem = {
         id: `q-${detail.questionId}`,
@@ -143,12 +146,14 @@ export function useSessionNotifications(activeSessionId: string) {
         timestamp: Date.now(),
       };
 
-      enqueueNotification(item);
-      syncCurrent();
+      if (!isActiveSession) {
+        enqueueNotification(item);
+        syncCurrent();
+      }
 
       const questionLabel = t('notification.userQuestion');
       fetchSessionMeta(sessionId).then(({ title, projectName }) => {
-        if (getCurrent()?.id === item.id) {
+        if (!isActiveSession && getCurrent()?.id === item.id) {
           getCurrent()!.sessionTitle = title;
           getCurrent()!.projectName = projectName;
           syncCurrent();
