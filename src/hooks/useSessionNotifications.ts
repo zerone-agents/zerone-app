@@ -106,6 +106,8 @@ export function useSessionNotifications(activeSessionId: string) {
             syncCurrent();
           }
 
+          if (document.hasFocus()) return;
+
           if (api?.notification?.show) {
             api.notification.show({
               title: `${typeLabel} · ${projectName || t('chatList.noProject')}${title ? ` - ${title}` : ''}`,
@@ -151,6 +153,8 @@ export function useSessionNotifications(activeSessionId: string) {
           getCurrent()!.projectName = projectName;
           syncCurrent();
         }
+
+        if (document.hasFocus()) return;
 
         if (api?.notification?.show) {
           api.notification.show({
