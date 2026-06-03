@@ -897,7 +897,7 @@ export interface SessionStreamSnapshot {
 }
 
 export interface StreamEvent {
-  type: 'snapshot-updated' | 'phase-changed' | 'permission-request' | 'completed';
+  type: 'snapshot-updated' | 'phase-changed' | 'permission-request' | 'user-question' | 'completed';
   sessionId: string;
   snapshot: SessionStreamSnapshot;
 }

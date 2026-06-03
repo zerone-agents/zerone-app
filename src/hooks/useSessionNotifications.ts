@@ -133,51 +133,51 @@ export function useSessionNotifications(activeSessionId: string) {
           syncCurrent();
         }
       }
-    };
 
-    const handleUserQuestion = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (!detail) return;
-      const sessionId: string = detail.sessionId;
-      const isActiveSession = sessionId === activeSessionIdRef.current;
+      if (detail.type === 'user-question') {
+        const questions = snap.pendingQuestions;
+        if (!questions || questions.length === 0) return;
 
-      const item: NotificationItem = {
-        id: `q-${detail.questionId}`,
-        type: 'question',
-        sessionId,
-        sessionTitle: '',
-        projectName: '',
-        summary: detail.question?.slice(0, 60) || 'Question',
-        timestamp: Date.now(),
-      };
+        const latest = questions[questions.length - 1];
+        const isActiveSession = sessionId === activeSessionIdRef.current;
 
-      if (!isActiveSession) {
-        enqueueNotification(item);
-        syncCurrent();
-      }
+        const item: NotificationItem = {
+          id: `q-${latest.questionId}`,
+          type: 'question',
+          sessionId,
+          sessionTitle: '',
+          projectName: '',
+          summary: latest.question?.slice(0, 60) || 'Question',
+          timestamp: Date.now(),
+        };
 
-      const questionLabel = tRef.current('notification.userQuestion');
-      fetchSessionMeta(sessionId).then(({ title, projectName }) => {
-        if (!isActiveSession && getCurrent()?.id === item.id) {
-          getCurrent()!.sessionTitle = title;
-          getCurrent()!.projectName = projectName;
+        if (!isActiveSession) {
+          enqueueNotification(item);
           syncCurrent();
         }
 
-        if (document.hasFocus()) return;
+        const questionLabel = tRef.current('notification.userQuestion');
+        fetchSessionMeta(sessionId).then(({ title, projectName }) => {
+          if (!isActiveSession && getCurrent()?.id === item.id) {
+            getCurrent()!.sessionTitle = title;
+            getCurrent()!.projectName = projectName;
+            syncCurrent();
+          }
 
-        if (api?.notification?.show) {
-          api.notification.show({
-            title: `${questionLabel} · ${projectName || tRef.current('chatList.noProject')}${title ? ` - ${title}` : ''}`,
-            body: item.summary,
-            sessionId,
-          });
-        }
-      });
+          if (document.hasFocus()) return;
+
+          if (api?.notification?.show) {
+            api.notification.show({
+              title: `${questionLabel} · ${projectName || tRef.current('chatList.noProject')}${title ? ` - ${title}` : ''}`,
+              body: item.summary,
+              sessionId,
+            });
+          }
+        });
+      }
     };
 
     window.addEventListener('stream-session-event', handleStreamEvent);
-    window.addEventListener('user-question', handleUserQuestion);
 
     let unsubscribeClick: (() => void) | undefined;
     if (api?.notification?.onClick) {
@@ -188,7 +188,6 @@ export function useSessionNotifications(activeSessionId: string) {
 
     return () => {
       window.removeEventListener('stream-session-event', handleStreamEvent);
-      window.removeEventListener('user-question', handleUserQuestion);
       clearQueue();
       unsubscribeClick?.();
     };

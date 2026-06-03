@@ -135,11 +135,12 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     () => getSnapshot(sessionId)
   );
 
+  const pendingQuestions = streamSnapshot?.pendingQuestions ?? [];
+
   const {
-    pendingQuestions,
     handleAnswerQuestion,
     handleDismissQuestion,
-  } = useChatQuestions(sessionId);
+  } = useChatQuestions(sessionId, pendingQuestions);
 
   const isStreaming = streamSnapshot?.phase === 'active' || streamSnapshot?.phase === 'stopped';
   const streamingBlocks = streamSnapshot?.streamingBlocks ?? [];

@@ -717,10 +717,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
             multiSelect: questionData.multiSelect,
           }],
         };
-        window.dispatchEvent(new CustomEvent('user-question', { 
-          detail: { sessionId: stream.sessionId, ...questionData }
-        }));
-        emit(stream, 'snapshot-updated');
+        emit(stream, 'user-question');
       },
       onToolTimeout: (toolName, elapsedSeconds) => {
         console.log('[stream-session-manager] tool_timeout event:', toolName, elapsedSeconds);
