@@ -81,6 +81,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
     isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
     getCloseBehavior: () => ipcRenderer.invoke('window:get-close-behavior'),
     setCloseBehavior: (behavior: string) => ipcRenderer.invoke('window:set-close-behavior', behavior),
+    onFocusState: (callback: (focused: boolean) => void) => {
+      const listener = (_event: unknown, focused: boolean) => callback(focused);
+      ipcRenderer.on('window:focus-state', listener);
+      return () => { ipcRenderer.removeListener('window:focus-state', listener); };
+    },
+  },
+  notification: {
+    show: (data: { title: string; body: string; sessionId: string }) =>
+      ipcRenderer.invoke('notification:show', data),
+    onClick: (callback: (data: { sessionId: string }) => void) => {
+      const listener = (_event: unknown, data: { sessionId: string }) => callback(data);
+      ipcRenderer.on('notification:click', listener);
+      return () => { ipcRenderer.removeListener('notification:click', listener); };
+    },
   },
   shortcut: {
     get: () => ipcRenderer.invoke('shortcut:get'),

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu, nativeTheme, globalShortcut, screen } from 'electron';
+import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu, nativeTheme, globalShortcut, screen, Notification } from 'electron';
 import path from 'path';
 import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
@@ -1095,6 +1095,27 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('terminal:kill', async (_event, id: string) => {
     terminalManager.kill(id);
+  });
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.on('focus', () => {
+      mainWindow?.webContents.send('window:focus-state', true);
+    });
+    mainWindow.on('blur', () => {
+      mainWindow?.webContents.send('window:focus-state', false);
+    });
+  }
+
+  ipcMain.handle('notification:show', (_event, data: { title: string; body: string; sessionId: string }) => {
+    const notification = new Notification({
+      title: data.title,
+      body: data.body,
+    });
+    notification.on('click', () => {
+      showOrRestoreWindow();
+      mainWindow?.webContents.send('notification:click', { sessionId: data.sessionId });
+    });
+    notification.show();
   });
 
   // --- End terminal IPC handlers ---
