@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, startTransition } from 'react';
 import type { Message, SessionStreamSnapshot } from '@/types';
 import {
   subscribe,
@@ -102,7 +102,9 @@ export function useStreamSubscription({
 
     const existing = getSnapshot(sessionId);
     if (existing) {
-      setStreamSnapshot(existing);
+      startTransition(() => {
+        setStreamSnapshot(existing);
+      });
       if (existing.phase === 'active') {
         setStreamingSessionId(sessionId);
       }
@@ -116,14 +118,20 @@ export function useStreamSubscription({
           handleStreamError(sessionId, errorContent, setMessages, abortController.signal, isSessionBusy);
         }
         clearSnapshot(sessionId);
-        setStreamSnapshot(null);
+        startTransition(() => {
+          setStreamSnapshot(null);
+        });
       }
     } else {
-      setStreamSnapshot(null);
+      startTransition(() => {
+        setStreamSnapshot(null);
+      });
     }
 
     const unsubscribe = subscribe(sessionId, (event) => {
-      setStreamSnapshot(event.snapshot);
+      startTransition(() => {
+        setStreamSnapshot(event.snapshot);
+      });
 
       if (event.type === 'phase-changed') {
         if (event.snapshot.phase === 'active') {
@@ -168,7 +176,9 @@ export function useStreamSubscription({
           const localError = makeLocalError(sessionId, errorMsg);
           setMessages((prev) => [...prev, localAssistant, localError]);
           clearSnapshot(sessionId);
-          setStreamSnapshot(null);
+          startTransition(() => {
+            setStreamSnapshot(null);
+          });
           persistErrorToDb(sessionId, errorMsg).catch(() => {});
           setTimeout(() => {
             fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
@@ -198,7 +208,9 @@ export function useStreamSubscription({
               }
               setMessages(data.messages);
               clearSnapshot(sessionId);
-              setStreamSnapshot(null);
+              startTransition(() => {
+                setStreamSnapshot(null);
+              });
             })
             .catch(() => {});
         }, isStopped ? 1500 : 200);
