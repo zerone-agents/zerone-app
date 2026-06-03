@@ -85,7 +85,19 @@ export function useSessionNotifications(activeSessionId: string) {
         if (!perm) return;
 
         const toolName = perm.toolName || 'Tool';
-        const summary = perm.description ? `${toolName}: ${perm.description}` : toolName;
+        let preview = '';
+        const toolInput = perm.toolInput;
+        if (toolInput && typeof toolInput === 'object') {
+          const inp = toolInput as Record<string, unknown>;
+          preview = (inp.command as string)?.slice(0, 40)
+            || (inp.file_path as string)
+            || (inp.path as string)
+            || (inp.notebook_path as string)
+            || '';
+        }
+        const summary = perm.description
+          ? `${toolName}: ${perm.description}`
+          : preview ? `${toolName}: ${preview}` : toolName;
 
         const item: NotificationItem = {
           id: `perm-${perm.permissionRequestId}`,
