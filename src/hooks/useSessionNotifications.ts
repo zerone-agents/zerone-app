@@ -84,10 +84,8 @@ export function useSessionNotifications(activeSessionId: string) {
         const perm = snap.pendingPermission;
         if (!perm) return;
 
-        let summary = perm.toolName || 'Tool';
-        if (perm.description) {
-          summary = perm.description;
-        }
+        const toolName = perm.toolName || 'Tool';
+        const summary = perm.description ? `${toolName}: ${perm.description}` : toolName;
 
         const item: NotificationItem = {
           id: `perm-${perm.permissionRequestId}`,
