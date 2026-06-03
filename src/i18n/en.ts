@@ -987,6 +987,10 @@ const en = {
   'tool.pending.agent': 'Starting sub-agent...',
   'tool.pending.default': 'Calling {tool}...',
   'tool.result': 'Result',
+
+  'notification.permissionRequest': 'Permission Request',
+  'notification.userQuestion': 'User Question',
+  'notification.goToSession': 'Go to',
 } as const;
 
 export type TranslationKey = keyof typeof en;

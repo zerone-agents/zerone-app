@@ -983,6 +983,10 @@ const zh: Record<TranslationKey, string> = {
   'tool.pending.agent': '正在启动子代理...',
   'tool.pending.default': '正在调用 {tool}...',
   'tool.result': '结果',
+
+  'notification.permissionRequest': '权限请求',
+  'notification.userQuestion': '用户提问',
+  'notification.goToSession': '跳转',
 };
 
 export default zh;
