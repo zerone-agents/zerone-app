@@ -64,16 +64,20 @@ export function SessionNotification({ notification, onNavigate }: SessionNotific
     >
       <div
         className={cn(
-          'flex items-center gap-2 border border-t-0 border-b px-3 py-2 shadow-lg backdrop-blur-sm text-sm',
-          'rounded-b-lg border-l-2 border-l-primary border-primary/30 bg-primary/10 text-foreground',
+          'flex items-center gap-2 rounded-lg border px-3 py-2 shadow-lg backdrop-blur-sm text-sm',
+          'border-l-2 border-l-primary border-primary/30 bg-primary/10 text-foreground',
         )}
       >
         <Icon size={16} className="shrink-0 mt-0.5" />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-medium opacity-70">{typeLabel}</span>
-            <span className="text-xs opacity-50">·</span>
-            <span className="text-xs opacity-50 truncate">{notification.sessionTitle}</span>
+            {notification.sessionTitle && (
+              <>
+                <span className="text-xs opacity-50">·</span>
+                <span className="text-xs opacity-50 truncate">{notification.sessionTitle}</span>
+              </>
+            )}
           </div>
           <div className="truncate text-sm">{notification.summary}</div>
         </div>

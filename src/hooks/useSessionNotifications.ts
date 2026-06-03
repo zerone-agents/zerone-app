@@ -17,11 +17,11 @@ export type { NotificationItem };
 async function fetchSessionTitle(sessionId: string): Promise<string> {
   try {
     const res = await fetch(`/api/chat/sessions/${sessionId}`);
-    if (!res.ok) return sessionId;
+    if (!res.ok) return '';
     const data = await res.json();
-    return data.session?.title || sessionId;
+    return data.session?.title || '';
   } catch {
-    return sessionId;
+    return '';
   }
 }
 
@@ -80,13 +80,9 @@ export function useSessionNotifications(activeSessionId: string) {
         const perm = snap.pendingPermission;
         if (!perm) return;
 
-        const toolInput = perm.toolInput;
-        let preview = '';
-        if (typeof toolInput === 'string') {
-          try { const p = JSON.parse(toolInput); preview = p.command?.slice(0, 40) || p.file_path || ''; } catch { preview = ''; }
-        } else if (toolInput && typeof toolInput === 'object') {
-          const inp = toolInput as Record<string, unknown>;
-          preview = (inp.command as string)?.slice(0, 40) || (inp.file_path as string) || '';
+        let summary = perm.toolName || 'Tool';
+        if (perm.description) {
+          summary = perm.description;
         }
 
         const item: NotificationItem = {
@@ -94,7 +90,7 @@ export function useSessionNotifications(activeSessionId: string) {
           type: 'permission',
           sessionId,
           sessionTitle: sessionId,
-          summary: preview ? `${perm.toolName}: ${preview}` : perm.toolName || 'Tool',
+          summary,
           timestamp: Date.now(),
         };
 
