@@ -16,6 +16,8 @@ import { showToast } from "@/hooks/useToast";
 import { Toaster } from '@/components/ui/toast';
 import { UpdateNotification } from '@/components/ui/UpdateNotification';
 import { useCronHandler } from "./use-cron-handler";
+import { useSessionNotifications } from "@/hooks/useSessionNotifications";
+import { SessionNotification } from "./SessionNotification";
 import { AntdProvider } from './AntdProvider';
 
 import type { CronTask } from '@zerone-agent/open-agent-sdk';
@@ -121,6 +123,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [isUserBound, setIsUserBound] = useState(false);
 
   const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useCronHandler(sessionId);
+  const { currentNotification, handleNavigate: handleNotificationNavigate } = useSessionNotifications(sessionId);
   const { t } = useTranslation();
 
   const effectiveStreamingSessionId = streamingSessionId && activeStreamingSessions.has(streamingSessionId)
@@ -427,6 +430,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <Toaster />
           <UpdateNotification />
+          <SessionNotification
+            notification={currentNotification}
+            onNavigate={handleNotificationNavigate}
+            onDismissed={() => {}}
+          />
 
         </TooltipProvider>
     </PanelContext.Provider>
