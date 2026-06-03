@@ -14,14 +14,17 @@ import { getSnapshot } from '@/lib/stream-session-manager';
 
 export type { NotificationItem };
 
-async function fetchSessionTitle(sessionId: string): Promise<string> {
+async function fetchSessionMeta(sessionId: string): Promise<{ title: string; projectName: string }> {
   try {
     const res = await fetch(`/api/chat/sessions/${sessionId}`);
-    if (!res.ok) return '';
+    if (!res.ok) return { title: '', projectName: '' };
     const data = await res.json();
-    return data.session?.title || '';
+    return {
+      title: data.session?.title || '',
+      projectName: data.session?.project_name || '',
+    };
   } catch {
-    return '';
+    return { title: '', projectName: '' };
   }
 }
 
@@ -60,9 +63,10 @@ export function useSessionNotifications(activeSessionId: string) {
     const api = window.electronAPI;
 
     const resolveTitle = (sessionId: string, item: NotificationItem) => {
-      fetchSessionTitle(sessionId).then((title) => {
+      fetchSessionMeta(sessionId).then(({ title, projectName }) => {
         if (getCurrent()?.id === item.id) {
           getCurrent()!.sessionTitle = title;
+          getCurrent()!.projectName = projectName;
           syncCurrent();
         }
       });
@@ -89,7 +93,8 @@ export function useSessionNotifications(activeSessionId: string) {
           id: `perm-${perm.permissionRequestId}`,
           type: 'permission',
           sessionId,
-          sessionTitle: sessionId,
+          sessionTitle: '',
+          projectName: '',
           summary,
           timestamp: Date.now(),
         };
@@ -126,7 +131,8 @@ export function useSessionNotifications(activeSessionId: string) {
         id: `q-${detail.questionId}`,
         type: 'question',
         sessionId,
-        sessionTitle: sessionId,
+        sessionTitle: '',
+        projectName: '',
         summary: detail.question?.slice(0, 60) || 'Question',
         timestamp: Date.now(),
       };

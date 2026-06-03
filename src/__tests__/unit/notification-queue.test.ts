@@ -26,6 +26,7 @@ describe('notification-queue', () => {
       type: 'permission',
       sessionId: 'sess-1',
       sessionTitle: 'My Project',
+      projectName: 'Project A',
       summary: 'Bash',
       timestamp: Date.now(),
     };
@@ -37,11 +38,11 @@ describe('notification-queue', () => {
   it('should queue second item when current is set', () => {
     const item1: NotificationItem = {
       id: 'perm-1', type: 'permission', sessionId: 's1',
-      sessionTitle: 'A', summary: 'Bash', timestamp: 1,
+      sessionTitle: 'A', projectName: 'P1', summary: 'Bash', timestamp: 1,
     };
     const item2: NotificationItem = {
       id: 'q-2', type: 'question', sessionId: 's2',
-      sessionTitle: 'B', summary: 'AskUser', timestamp: 2,
+      sessionTitle: 'B', projectName: 'P2', summary: 'AskUser', timestamp: 2,
     };
     enqueueNotification(item1);
     enqueueNotification(item2);
@@ -52,11 +53,11 @@ describe('notification-queue', () => {
   it('should dequeue current and advance to next', () => {
     const item1: NotificationItem = {
       id: 'perm-1', type: 'permission', sessionId: 's1',
-      sessionTitle: 'A', summary: 'Bash', timestamp: 1,
+      sessionTitle: 'A', projectName: 'P1', summary: 'Bash', timestamp: 1,
     };
     const item2: NotificationItem = {
       id: 'q-2', type: 'question', sessionId: 's2',
-      sessionTitle: 'B', summary: 'AskUser', timestamp: 2,
+      sessionTitle: 'B', projectName: 'P2', summary: 'AskUser', timestamp: 2,
     };
     enqueueNotification(item1);
     enqueueNotification(item2);
@@ -72,15 +73,15 @@ describe('notification-queue', () => {
   it('should remove notification by id from queue', () => {
     const item1: NotificationItem = {
       id: 'perm-1', type: 'permission', sessionId: 's1',
-      sessionTitle: 'A', summary: 'Bash', timestamp: 1,
+      sessionTitle: 'A', projectName: 'P1', summary: 'Bash', timestamp: 1,
     };
     const item2: NotificationItem = {
       id: 'q-2', type: 'question', sessionId: 's2',
-      sessionTitle: 'B', summary: 'AskUser', timestamp: 2,
+      sessionTitle: 'B', projectName: 'P2', summary: 'AskUser', timestamp: 2,
     };
     const item3: NotificationItem = {
       id: 'perm-3', type: 'permission', sessionId: 's3',
-      sessionTitle: 'C', summary: 'Write', timestamp: 3,
+      sessionTitle: 'C', projectName: 'P3', summary: 'Write', timestamp: 3,
     };
     enqueueNotification(item1);
     enqueueNotification(item2);
@@ -92,11 +93,11 @@ describe('notification-queue', () => {
   it('should remove current and advance', () => {
     const item1: NotificationItem = {
       id: 'perm-1', type: 'permission', sessionId: 's1',
-      sessionTitle: 'A', summary: 'Bash', timestamp: 1,
+      sessionTitle: 'A', projectName: 'P1', summary: 'Bash', timestamp: 1,
     };
     const item2: NotificationItem = {
       id: 'q-2', type: 'question', sessionId: 's2',
-      sessionTitle: 'B', summary: 'AskUser', timestamp: 2,
+      sessionTitle: 'B', projectName: 'P2', summary: 'AskUser', timestamp: 2,
     };
     enqueueNotification(item1);
     enqueueNotification(item2);
@@ -108,7 +109,7 @@ describe('notification-queue', () => {
   it('should ignore duplicate id', () => {
     const item: NotificationItem = {
       id: 'perm-1', type: 'permission', sessionId: 's1',
-      sessionTitle: 'A', summary: 'Bash', timestamp: 1,
+      sessionTitle: 'A', projectName: 'P1', summary: 'Bash', timestamp: 1,
     };
     enqueueNotification(item);
     enqueueNotification(item);

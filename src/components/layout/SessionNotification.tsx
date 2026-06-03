@@ -70,14 +70,13 @@ export function SessionNotification({ notification, onNavigate }: SessionNotific
       >
         <Icon size={16} className="shrink-0 mt-0.5" />
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
             <span className="text-xs font-medium opacity-70">{typeLabel}</span>
-            {notification.sessionTitle && (
-              <>
-                <span className="text-xs opacity-50">·</span>
-                <span className="text-xs opacity-50 truncate">{notification.sessionTitle}</span>
-              </>
-            )}
+            <span className="text-xs opacity-50">·</span>
+            <span className="text-xs opacity-50 truncate">
+              {notification.projectName || t('chatList.noProject')}
+              {notification.sessionTitle ? ` - ${notification.sessionTitle}` : ''}
+            </span>
           </div>
           <div className="truncate text-sm">{notification.summary}</div>
         </div>

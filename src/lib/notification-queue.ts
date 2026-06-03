@@ -3,6 +3,7 @@ export type NotificationItem = {
   type: 'permission' | 'question';
   sessionId: string;
   sessionTitle: string;
+  projectName: string;
   summary: string;
   timestamp: number;
 };
