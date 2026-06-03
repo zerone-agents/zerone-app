@@ -1107,15 +1107,19 @@ app.whenReady().then(async () => {
   }
 
   ipcMain.handle('notification:show', (_event, data: { title: string; body: string; sessionId: string }) => {
-    const notification = new Notification({
-      title: data.title,
-      body: data.body,
-    });
-    notification.on('click', () => {
-      showOrRestoreWindow();
-      mainWindow?.webContents.send('notification:click', { sessionId: data.sessionId });
-    });
-    notification.show();
+    try {
+      const notification = new Notification({
+        title: data.title,
+        body: data.body,
+      });
+      notification.on('click', () => {
+        showOrRestoreWindow();
+        mainWindow?.webContents.send('notification:click', { sessionId: data.sessionId });
+      });
+      notification.show();
+    } catch (err) {
+      console.error('[main] notification:show failed:', err);
+    }
   });
 
   // --- End terminal IPC handlers ---
