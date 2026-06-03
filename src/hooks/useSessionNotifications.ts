@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { useWindowFocus } from './useWindowFocus';
 import {
   enqueueNotification,
   removeNotification,
@@ -30,7 +29,6 @@ async function fetchSessionMeta(sessionId: string): Promise<{ title: string; pro
 
 export function useSessionNotifications(activeSessionId: string) {
   const router = useRouter();
-  const isFocused = useWindowFocus();
   const [currentNotification, setCurrentNotification] = useState<NotificationItem | null>(null);
   const activeSessionIdRef = useRef(activeSessionId);
 
@@ -46,12 +44,6 @@ export function useSessionNotifications(activeSessionId: string) {
       requestAnimationFrame(() => syncCurrent());
     }
   }, [activeSessionId, syncCurrent]);
-
-  const isFocusedRef = useRef(isFocused);
-
-  useEffect(() => {
-    isFocusedRef.current = isFocused;
-  }, [isFocused]);
 
   const handleNavigate = useCallback((sessionId: string) => {
     removeNotification(getCurrent()?.id ?? '');
@@ -87,7 +79,9 @@ export function useSessionNotifications(activeSessionId: string) {
         const toolName = perm.toolName || 'Tool';
         let preview = '';
         const toolInput = perm.toolInput;
-        if (toolInput && typeof toolInput === 'object') {
+        if (typeof toolInput === 'string') {
+          try { const p = JSON.parse(toolInput); preview = p.command?.slice(0, 40) || p.file_path || p.path || ''; } catch { /* ignore */ }
+        } else if (toolInput && typeof toolInput === 'object') {
           const inp = toolInput as Record<string, unknown>;
           preview = (inp.command as string)?.slice(0, 40)
             || (inp.file_path as string)
@@ -109,16 +103,16 @@ export function useSessionNotifications(activeSessionId: string) {
           timestamp: Date.now(),
         };
 
-        if (!isFocusedRef.current && api?.notification?.show) {
+        enqueueNotification(item);
+        resolveTitle(sessionId, item);
+        syncCurrent();
+
+        if (api?.notification?.show) {
           api.notification.show({
-            title: `${item.summary} · ${sessionId}`,
+            title: item.summary,
             body: sessionId,
             sessionId,
           });
-        } else {
-          enqueueNotification(item);
-          resolveTitle(sessionId, item);
-          syncCurrent();
         }
       }
 
@@ -147,16 +141,16 @@ export function useSessionNotifications(activeSessionId: string) {
         timestamp: Date.now(),
       };
 
-      if (!isFocusedRef.current && api?.notification?.show) {
+      enqueueNotification(item);
+      resolveTitle(sessionId, item);
+      syncCurrent();
+
+      if (api?.notification?.show) {
         api.notification.show({
-          title: `${item.summary} · ${sessionId}`,
+          title: item.summary,
           body: sessionId,
           sessionId,
         });
-      } else {
-        enqueueNotification(item);
-        resolveTitle(sessionId, item);
-        syncCurrent();
       }
     };
 
