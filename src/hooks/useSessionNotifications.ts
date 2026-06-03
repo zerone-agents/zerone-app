@@ -187,7 +187,7 @@ export function useSessionNotifications(activeSessionId: string) {
       clearQueue();
       unsubscribeClick?.();
     };
-  }, [handleNavigate, syncCurrent]);
+  }, [handleNavigate, syncCurrent, t]);
 
   return { currentNotification, handleNavigate };
 }
