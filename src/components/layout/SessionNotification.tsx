@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { Button } from '@/components/ui/button';
 import { ArrowRight, WarningCircle, ChatCircleDots } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -56,7 +57,7 @@ export function SessionNotification({ notification, onNavigate }: SessionNotific
   return (
     <div
       className={cn(
-        'fixed top-0 left-1/2 -translate-x-1/2 z-[90] max-w-md w-full px-4 pt-2',
+        'fixed top-12 left-1/2 -translate-x-1/2 z-[90] max-w-md w-full px-4',
         'transition-all duration-300 ease-out',
         visible ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0',
       )}
@@ -65,9 +66,7 @@ export function SessionNotification({ notification, onNavigate }: SessionNotific
         className={cn(
           'flex items-center gap-2 rounded-lg border px-3 py-2 shadow-lg backdrop-blur-sm text-sm',
           'border-l-2 border-l-primary border-primary/30 bg-primary/10 text-foreground',
-          'cursor-pointer select-none',
         )}
-        onClick={handleNavigate}
       >
         <Icon size={16} className="shrink-0 mt-0.5" />
         <div className="flex-1 min-w-0">
@@ -78,7 +77,14 @@ export function SessionNotification({ notification, onNavigate }: SessionNotific
           </div>
           <div className="truncate text-sm">{notification.summary}</div>
         </div>
-        <ArrowRight size={14} className="shrink-0 opacity-50" />
+        <Button
+          variant="ghost"
+          size="sm"
+          className="h-6 px-2 text-xs shrink-0 gap-1"
+          onClick={handleNavigate}
+        >
+          {t('notification.goToSession')} <ArrowRight size={12} />
+        </Button>
       </div>
     </div>
   );
