@@ -1114,7 +1114,9 @@ app.whenReady().then(async () => {
       });
       notification.on('click', () => {
         showOrRestoreWindow();
-        mainWindow?.webContents.send('notification:click', { sessionId: data.sessionId });
+        setTimeout(() => {
+          mainWindow?.webContents.send('notification:click', { sessionId: data.sessionId });
+        }, 200);
       });
       notification.show();
     } catch (err) {
