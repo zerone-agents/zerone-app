@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslation } from '@/hooks/useTranslation';
 import {
   enqueueNotification,
   removeNotification,
@@ -29,6 +30,7 @@ async function fetchSessionMeta(sessionId: string): Promise<{ title: string; pro
 
 export function useSessionNotifications(activeSessionId: string) {
   const router = useRouter();
+  const { t } = useTranslation();
   const [currentNotification, setCurrentNotification] = useState<NotificationItem | null>(null);
   const activeSessionIdRef = useRef(activeSessionId);
 
@@ -54,16 +56,6 @@ export function useSessionNotifications(activeSessionId: string) {
   useEffect(() => {
     const api = window.electronAPI;
 
-    const resolveTitle = (sessionId: string, item: NotificationItem) => {
-      fetchSessionMeta(sessionId).then(({ title, projectName }) => {
-        if (getCurrent()?.id === item.id) {
-          getCurrent()!.sessionTitle = title;
-          getCurrent()!.projectName = projectName;
-          syncCurrent();
-        }
-      });
-    };
-
     const handleStreamEvent = (e: Event) => {
       const detail = (e as CustomEvent).detail;
       if (!detail?.sessionId) return;
@@ -76,6 +68,7 @@ export function useSessionNotifications(activeSessionId: string) {
         const perm = snap.pendingPermission;
         if (!perm) return;
 
+        const typeLabel = t('notification.permissionRequest');
         const toolName = perm.toolName || 'Tool';
         let preview = '';
         const toolInput = perm.toolInput;
@@ -104,16 +97,23 @@ export function useSessionNotifications(activeSessionId: string) {
         };
 
         enqueueNotification(item);
-        resolveTitle(sessionId, item);
         syncCurrent();
 
-        if (api?.notification?.show) {
-          api.notification.show({
-            title: item.summary,
-            body: sessionId,
-            sessionId,
-          });
-        }
+        fetchSessionMeta(sessionId).then(({ title, projectName }) => {
+          if (getCurrent()?.id === item.id) {
+            getCurrent()!.sessionTitle = title;
+            getCurrent()!.projectName = projectName;
+            syncCurrent();
+          }
+
+          if (api?.notification?.show) {
+            api.notification.show({
+              title: `${typeLabel} · ${projectName || t('chatList.noProject')}${title ? ` - ${title}` : ''}`,
+              body: summary,
+              sessionId,
+            });
+          }
+        });
       }
 
       if (snap.permissionResolved && getCurrent()?.id?.startsWith('perm-')) {
@@ -142,16 +142,24 @@ export function useSessionNotifications(activeSessionId: string) {
       };
 
       enqueueNotification(item);
-      resolveTitle(sessionId, item);
       syncCurrent();
 
-      if (api?.notification?.show) {
-        api.notification.show({
-          title: item.summary,
-          body: sessionId,
-          sessionId,
-        });
-      }
+      const questionLabel = t('notification.userQuestion');
+      fetchSessionMeta(sessionId).then(({ title, projectName }) => {
+        if (getCurrent()?.id === item.id) {
+          getCurrent()!.sessionTitle = title;
+          getCurrent()!.projectName = projectName;
+          syncCurrent();
+        }
+
+        if (api?.notification?.show) {
+          api.notification.show({
+            title: `${questionLabel} · ${projectName || t('chatList.noProject')}${title ? ` - ${title}` : ''}`,
+            body: item.summary,
+            sessionId,
+          });
+        }
+      });
     };
 
     window.addEventListener('stream-session-event', handleStreamEvent);
