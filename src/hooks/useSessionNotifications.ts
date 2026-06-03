@@ -31,19 +31,24 @@ export function useSessionNotifications(activeSessionId: string) {
   const [currentNotification, setCurrentNotification] = useState<NotificationItem | null>(null);
   const activeSessionIdRef = useRef(activeSessionId);
 
+  const syncCurrent = useCallback(() => {
+    setCurrentNotification(getCurrent());
+  }, []);
+
   useEffect(() => {
     activeSessionIdRef.current = activeSessionId;
-  }, [activeSessionId]);
+    const cur = getCurrent();
+    if (cur && cur.sessionId === activeSessionId) {
+      removeNotification(cur.id);
+      requestAnimationFrame(() => syncCurrent());
+    }
+  }, [activeSessionId, syncCurrent]);
 
   const isFocusedRef = useRef(isFocused);
 
   useEffect(() => {
     isFocusedRef.current = isFocused;
   }, [isFocused]);
-
-  const syncCurrent = useCallback(() => {
-    setCurrentNotification(getCurrent());
-  }, []);
 
   const handleNavigate = useCallback((sessionId: string) => {
     removeNotification(getCurrent()?.id ?? '');
