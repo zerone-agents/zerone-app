@@ -33,6 +33,11 @@ export function useSessionNotifications(activeSessionId: string) {
   const { t } = useTranslation();
   const [currentNotification, setCurrentNotification] = useState<NotificationItem | null>(null);
   const activeSessionIdRef = useRef(activeSessionId);
+  const tRef = useRef(t);
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   const syncCurrent = useCallback(() => {
     setCurrentNotification(getCurrent());
@@ -69,7 +74,7 @@ export function useSessionNotifications(activeSessionId: string) {
 
         const isActiveSession = sessionId === activeSessionIdRef.current;
 
-        const typeLabel = t('notification.permissionRequest');
+        const typeLabel = tRef.current('notification.permissionRequest');
         const toolName = perm.toolName || 'Tool';
         let preview = '';
         const toolInput = perm.toolInput;
@@ -113,7 +118,7 @@ export function useSessionNotifications(activeSessionId: string) {
 
           if (api?.notification?.show) {
             api.notification.show({
-              title: `${typeLabel} · ${projectName || t('chatList.noProject')}${title ? ` - ${title}` : ''}`,
+              title: `${typeLabel} · ${projectName || tRef.current('chatList.noProject')}${title ? ` - ${title}` : ''}`,
               body: summary,
               sessionId,
             });
@@ -151,7 +156,7 @@ export function useSessionNotifications(activeSessionId: string) {
         syncCurrent();
       }
 
-      const questionLabel = t('notification.userQuestion');
+      const questionLabel = tRef.current('notification.userQuestion');
       fetchSessionMeta(sessionId).then(({ title, projectName }) => {
         if (!isActiveSession && getCurrent()?.id === item.id) {
           getCurrent()!.sessionTitle = title;
@@ -163,7 +168,7 @@ export function useSessionNotifications(activeSessionId: string) {
 
         if (api?.notification?.show) {
           api.notification.show({
-            title: `${questionLabel} · ${projectName || t('chatList.noProject')}${title ? ` - ${title}` : ''}`,
+            title: `${questionLabel} · ${projectName || tRef.current('chatList.noProject')}${title ? ` - ${title}` : ''}`,
             body: item.summary,
             sessionId,
           });
@@ -187,7 +192,7 @@ export function useSessionNotifications(activeSessionId: string) {
       clearQueue();
       unsubscribeClick?.();
     };
-  }, [handleNavigate, syncCurrent, t]);
+  }, [handleNavigate, syncCurrent]);
 
   return { currentNotification, handleNavigate };
 }

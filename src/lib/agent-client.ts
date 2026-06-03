@@ -468,13 +468,13 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             agentOptions.agents = remoteCfg.subagentDefs as AgentOptions['agents'];
           }
           const dbSkills = agentId ? getAgentSkills(agentId) : [];
+          const diskSkillNames = new Set<string>();
+          for (const s of scanSkillsDir(getGlobalSkillsDir(), 'global')) diskSkillNames.add(s.name);
+          for (const s of scanSkillsDir(getYioneSkillsDir(), 'yione')) diskSkillNames.add(s.name);
           if (dbSkills.length > 0) {
             const enabledDbSkills = dbSkills.filter(s => s.enabled);
             if (enabledDbSkills.length > 0) {
-              const availableSkills = new Set<string>();
-              for (const s of scanSkillsDir(getGlobalSkillsDir(), 'global')) availableSkills.add(s.name);
-              for (const s of scanSkillsDir(getYioneSkillsDir(), 'yione')) availableSkills.add(s.name);
-              const verified = enabledDbSkills.filter(s => availableSkills.has(s.skillName));
+              const verified = enabledDbSkills.filter(s => diskSkillNames.has(s.skillName));
               if (verified.length > 0) {
                 agentOptions.allowedSkills = verified.map(s => s.skillName);
               } else {
@@ -491,6 +491,9 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
               console.warn('[agent-client] Using agent_configs defaultSkills as fallback for agent:', agentId);
               agentOptions.allowedSkills = fallbackSkills;
             }
+          }
+          if (!agentOptions.allowedSkills && diskSkillNames.size > 0) {
+            agentOptions.allowedSkills = Array.from(diskSkillNames);
           }
         }
         console.log('[agent-client] agentOptions.allowedTools:', agentOptions.allowedTools);
