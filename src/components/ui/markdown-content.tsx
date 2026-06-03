@@ -2,6 +2,7 @@
 
 import type { ComponentProps } from 'react';
 import { Markdown } from '@lobehub/ui';
+import { useTheme } from '@/components/layout/ThemeProvider';
 import { extractFrontmatter, FrontmatterTable } from '@/lib/frontmatter-render';
 import { cn } from '@/lib/utils';
 
@@ -48,6 +49,7 @@ export function MarkdownContent({
   className,
   components,
 }: MarkdownContentProps) {
+  const { resolvedTheme } = useTheme();
   const raw = typeof children === 'string' ? children : '';
   const content = normalizeListBlankLines(raw);
   const frontmatter = extractFrontmatter(content);
@@ -65,6 +67,7 @@ export function MarkdownContent({
         streamSmoothingPreset={streamSmoothingPreset}
         enableLatex={variant === 'full'}
         enableMermaid={variant === 'full'}
+        componentProps={variant === 'full' ? { mermaid: { theme: resolvedTheme === 'dark' ? 'dark' : 'default' } } : undefined}
         fullFeaturedCodeBlock
         allowHtml
         components={components}
