@@ -1,27 +1,23 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Badge } from "@/components/ui/badge";
-import { Plus, List, Code, SpinnerGap, ArrowsClockwise, WifiHigh } from "@/components/ui/icon";
+import { Plus, List, Code, SpinnerGap } from "@/components/ui/icon";
+import { Label } from "@/components/ui/label";
+import { useTheme } from "@/components/layout/ThemeProvider";
+import { EditView } from "@/components/layout/panels/EditView";
 import { McpServerList } from "@/components/plugins/McpServerList";
 import { McpServerEditor } from "@/components/plugins/McpServerEditor";
-import { ConfigEditor } from "@/components/plugins/ConfigEditor";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 import type { MCPServer } from "@/types";
-
-interface McpRuntimeStatus {
-  name: string;
-  status: 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled';
-  serverInfo?: { name: string; version: string };
-}
 
 type MCPServerWithSource = MCPServer & { _source?: string };
 
 export function McpManager() {
   const { t } = useTranslation();
+  const { resolvedTheme } = useTheme();
   const [servers, setServers] = useState<Record<string, MCPServerWithSource>>({});
   const [loading, setLoading] = useState(true);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -29,10 +25,50 @@ export function McpManager() {
   const [editingServer, setEditingServer] = useState<MCPServer | undefined>();
   const [tab, setTab] = useState<"list" | "json">("list");
   const [error, setError] = useState<string | null>(null);
-  const [runtimeStatus, setRuntimeStatus] = useState<McpRuntimeStatus[]>([]);
-  const [runtimeLoading, setRuntimeLoading] = useState(false);
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [jsonError, setJsonError] = useState<string | null>(null);
 
+  // ── JSON editing state ──
+  const settingsServerJson = useMemo(() => JSON.stringify(
+    Object.fromEntries(
+      Object.entries(servers)
+        .filter(([, v]) => v._source !== 'project')
+        .map(([k, v]) => {
+          const { _source: _unused, ...rest } = v; // eslint-disable-line @typescript-eslint/no-unused-vars
+          return [k, rest];
+        })
+    ),
+    null,
+    2,
+  ), [servers]);
+
+  const [jsonText, setJsonText] = useState(settingsServerJson);
+  const jsonDirty = jsonText !== settingsServerJson;
+
+  useEffect(() => {
+    setJsonText(settingsServerJson);
+  // sync when tab switches to JSON (user cancelled server edits from list tab and now viewing JSON)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, servers]);
+
+  function handleJsonFormat() {
+    try {
+      const parsed = JSON.parse(jsonText);
+      setJsonText(JSON.stringify(parsed, null, 2));
+      setJsonError(null);
+    } catch (e) {
+      setJsonError(e instanceof Error ? e.message : 'Invalid JSON');
+    }
+  }
+
+  function handleJsonEditorSave() {
+    try {
+      JSON.parse(jsonText);
+      setJsonError(null);
+      handleJsonSave(jsonText);
+    } catch (e) {
+      setJsonError(e instanceof Error ? e.message : 'Invalid JSON');
+    }
+  }
   const fetchServers = useCallback(async () => {
     try {
       setError(null);
@@ -51,37 +87,9 @@ export function McpManager() {
     }
   }, []);
 
-  const fetchRuntimeStatus = useCallback(async () => {
-    setRuntimeLoading(true);
-    try {
-      // Try to get active session from stream manager
-      const sessionsRes = await fetch('/api/chat/sessions?status=active&limit=1');
-      const sessionsData = await sessionsRes.json();
-      const sessionId = sessionsData?.sessions?.[0]?.id;
-
-      if (!sessionId) {
-        setActiveSessionId(null);
-        setRuntimeStatus([]);
-        return;
-      }
-
-      setActiveSessionId(sessionId);
-      const res = await fetch(`/api/plugins/mcp/status?sessionId=${encodeURIComponent(sessionId)}`);
-      const data = await res.json();
-      if (data.servers) {
-        setRuntimeStatus(data.servers);
-      }
-    } catch {
-      // Runtime status unavailable
-    } finally {
-      setRuntimeLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
     fetchServers();
-    fetchRuntimeStatus();
-  }, [fetchServers, fetchRuntimeStatus]);
+  }, [fetchServers]);
 
   function handleEdit(name: string, server: MCPServer) {
     setEditingName(name);
@@ -258,8 +266,6 @@ export function McpManager() {
               onEdit={handleEdit}
               onDelete={handleDelete}
               onToggleEnabled={handlePersistentToggle}
-              runtimeStatus={runtimeStatus}
-              activeSessionId={activeSessionId || undefined}
             />
           )}
         </TabsContent>
@@ -270,74 +276,30 @@ export function McpManager() {
               Servers from .yione/mcp.json are read-only. Use the list tab to toggle them.
             </p>
           )}
-          <ConfigEditor
-            value={JSON.stringify(
-              Object.fromEntries(
-                Object.entries(servers)
-                  .filter(([, v]) => v._source !== 'project')
-                  .map(([k, v]) => {
-                    const { _source: _unused, ...rest } = v; // eslint-disable-line @typescript-eslint/no-unused-vars
-                    return [k, rest];
-                  })
-              ),
-              null,
-              2,
-            )}
-            onSave={handleJsonSave}
-            label={t('mcp.serverConfig')}
-          />
+          <div className="flex items-center gap-1.5 mb-2">
+            <Label>{t('mcp.serverConfig')}</Label>
+            {jsonDirty && <span className="h-1.5 w-1.5 rounded-full bg-status-warning" />}
+          </div>
+          <div className="border rounded-md overflow-hidden">
+            <EditView
+              content={jsonText}
+              language="json"
+              isDark={resolvedTheme === "dark"}
+              onChange={setJsonText}
+              onSave={handleJsonEditorSave}
+            />
+          </div>
+          {jsonError && <p className="text-xs text-destructive mt-1.5">{jsonError}</p>}
+          <div className="flex gap-2 mt-2">
+            <Button size="sm" onClick={handleJsonEditorSave} disabled={!jsonDirty}>
+              {t('common.save')}
+            </Button>
+            <Button size="sm" variant="outline" onClick={handleJsonFormat}>
+              Format
+            </Button>
+          </div>
         </TabsContent>
       </Tabs>
-
-      {/* Runtime Status Section */}
-      <div className="mt-6 border-t pt-4">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <WifiHigh size={16} className="text-muted-foreground" />
-            <h4 className="text-sm font-medium">{t('mcp.runtimeStatus' as TranslationKey)}</h4>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1 text-xs"
-            onClick={fetchRuntimeStatus}
-            disabled={runtimeLoading}
-          >
-            {runtimeLoading ? <SpinnerGap size={12} className="animate-spin" /> : <ArrowsClockwise size={12} />}
-            {t('mcp.refresh' as TranslationKey)}
-          </Button>
-        </div>
-
-        {!activeSessionId ? (
-          <p className="text-xs text-muted-foreground py-4 text-center">
-            {t('mcp.noActiveSession' as TranslationKey)}
-          </p>
-        ) : runtimeStatus.length === 0 ? (
-          <p className="text-xs text-muted-foreground py-4 text-center">
-            {t('mcp.noRuntimeStatus' as TranslationKey)}
-          </p>
-        ) : (
-          <div className="space-y-1.5">
-            {runtimeStatus.map((s) => (
-              <div key={s.name} className="flex items-center justify-between py-1.5 px-2 rounded-md bg-muted/30">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className={`h-2 w-2 rounded-full shrink-0 ${
-                    s.status === 'connected' ? 'bg-status-success' :
-                    s.status === 'failed' ? 'bg-status-error' :
-                    s.status === 'pending' ? 'bg-primary' :
-                    s.status === 'disabled' ? 'bg-gray-400' :
-                    'bg-status-warning'
-                  }`} />
-                  <span className="text-xs font-medium truncate">{s.name}</span>
-                </div>
-                <Badge variant="outline" className="text-[10px] shrink-0">
-                  {s.status}
-                </Badge>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
 
       <McpServerEditor
         open={editorOpen}
