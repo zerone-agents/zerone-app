@@ -57,8 +57,13 @@ interface ElectronThemeAPI {
 export type CloseBehavior = 'quit' | 'minimize-to-tray';
 
 interface ElectronWindowAPI {
+  minimize: () => Promise<void>;
+  maximize: () => Promise<void>;
+  close: () => Promise<void>;
+  isMaximized: () => Promise<boolean>;
   getCloseBehavior: () => Promise<CloseBehavior>;
   setCloseBehavior: (behavior: CloseBehavior) => Promise<void>;
+  onFocusState: (callback: (focused: boolean) => void) => () => void;
 }
 
 interface ElectronShortcutAPI {
@@ -81,6 +86,11 @@ interface ElectronCronAPI {
 interface ElectronAutoStartAPI {
   get: () => Promise<{ enabled: boolean; supported: boolean }>;
   set: (enabled: boolean) => Promise<{ success: boolean; errorCode?: string }>;
+}
+
+interface ElectronNotificationAPI {
+  show: (data: { title: string; body: string; sessionId: string }) => Promise<void>;
+  onClick: (callback: (data: { sessionId: string }) => void) => () => void;
 }
 
 interface ElectronAPI {
@@ -121,6 +131,7 @@ interface ElectronAPI {
   terminal?: ElectronTerminalAPI;
   theme?: ElectronThemeAPI;
   window?: ElectronWindowAPI;
+  notification?: ElectronNotificationAPI;
   shortcut?: ElectronShortcutAPI;
   cron?: ElectronCronAPI;
   autoStart?: ElectronAutoStartAPI;
