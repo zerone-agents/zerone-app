@@ -70,10 +70,15 @@ export function SessionNotification({ notification, onNavigate }: SessionNotific
             : 'border-l-2 border-l-status-info border-status-info/30 bg-status-info-muted/90 text-status-info-foreground',
         )}
       >
-        <Icon size={16} className="shrink-0" />
-        <span className="flex-1 min-w-0 truncate">
-          {typeLabel} · {notification.sessionTitle}
-        </span>
+        <Icon size={16} className="shrink-0 mt-0.5" />
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-medium opacity-70">{typeLabel}</span>
+            <span className="text-xs opacity-50">·</span>
+            <span className="text-xs opacity-50 truncate">{notification.sessionTitle}</span>
+          </div>
+          <div className="truncate text-sm">{notification.summary}</div>
+        </div>
         <Button
           variant="ghost"
           size="sm"

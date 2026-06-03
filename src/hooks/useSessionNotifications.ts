@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useWindowFocus } from './useWindowFocus';
 import {
@@ -14,9 +14,21 @@ import { getSnapshot } from '@/lib/stream-session-manager';
 
 export type { NotificationItem };
 
+async function fetchSessionTitle(sessionId: string): Promise<string> {
+  try {
+    const res = await fetch(`/api/chat/sessions/${sessionId}`);
+    if (!res.ok) return sessionId;
+    const data = await res.json();
+    return data.session?.title || sessionId;
+  } catch {
+    return sessionId;
+  }
+}
+
 export function useSessionNotifications(activeSessionId: string) {
   const router = useRouter();
   const isFocused = useWindowFocus();
+  const [currentNotification, setCurrentNotification] = useState<NotificationItem | null>(null);
   const activeSessionIdRef = useRef(activeSessionId);
 
   useEffect(() => {
@@ -29,13 +41,27 @@ export function useSessionNotifications(activeSessionId: string) {
     isFocusedRef.current = isFocused;
   }, [isFocused]);
 
+  const syncCurrent = useCallback(() => {
+    setCurrentNotification(getCurrent());
+  }, []);
+
   const handleNavigate = useCallback((sessionId: string) => {
     removeNotification(getCurrent()?.id ?? '');
+    syncCurrent();
     router.push(`/chat/${sessionId}`);
-  }, [router]);
+  }, [router, syncCurrent]);
 
   useEffect(() => {
     const api = window.electronAPI;
+
+    const resolveTitle = (sessionId: string, item: NotificationItem) => {
+      fetchSessionTitle(sessionId).then((title) => {
+        if (getCurrent()?.id === item.id) {
+          getCurrent()!.sessionTitle = title;
+          syncCurrent();
+        }
+      });
+    };
 
     const handleStreamEvent = (e: Event) => {
       const detail = (e as CustomEvent).detail;
@@ -49,23 +75,34 @@ export function useSessionNotifications(activeSessionId: string) {
         const perm = snap.pendingPermission;
         if (!perm) return;
 
+        const toolInput = perm.toolInput;
+        let preview = '';
+        if (typeof toolInput === 'string') {
+          try { const p = JSON.parse(toolInput); preview = p.command?.slice(0, 40) || p.file_path || ''; } catch { preview = ''; }
+        } else if (toolInput && typeof toolInput === 'object') {
+          const inp = toolInput as Record<string, unknown>;
+          preview = (inp.command as string)?.slice(0, 40) || (inp.file_path as string) || '';
+        }
+
         const item: NotificationItem = {
           id: `perm-${perm.permissionRequestId}`,
           type: 'permission',
           sessionId,
           sessionTitle: sessionId,
-          summary: perm.toolName || 'Tool',
+          summary: preview ? `${perm.toolName}: ${preview}` : perm.toolName || 'Tool',
           timestamp: Date.now(),
         };
 
         if (!isFocusedRef.current && api?.notification?.show) {
           api.notification.show({
-            title: `${item.summary} · ${item.sessionTitle}`,
+            title: `${item.summary} · ${sessionId}`,
             body: sessionId,
             sessionId,
           });
         } else {
           enqueueNotification(item);
+          resolveTitle(sessionId, item);
+          syncCurrent();
         }
       }
 
@@ -73,6 +110,7 @@ export function useSessionNotifications(activeSessionId: string) {
         const cur = getCurrent();
         if (cur?.sessionId === sessionId) {
           removeNotification(cur.id);
+          syncCurrent();
         }
       }
     };
@@ -94,12 +132,14 @@ export function useSessionNotifications(activeSessionId: string) {
 
       if (!isFocusedRef.current && api?.notification?.show) {
         api.notification.show({
-          title: `${item.summary} · ${item.sessionTitle}`,
+          title: `${item.summary} · ${sessionId}`,
           body: sessionId,
           sessionId,
         });
       } else {
         enqueueNotification(item);
+        resolveTitle(sessionId, item);
+        syncCurrent();
       }
     };
 
@@ -119,7 +159,7 @@ export function useSessionNotifications(activeSessionId: string) {
       clearQueue();
       unsubscribeClick?.();
     };
-  }, [handleNavigate]);
+  }, [handleNavigate, syncCurrent]);
 
-  return { currentNotification: getCurrent(), handleNavigate };
+  return { currentNotification, handleNavigate };
 }
