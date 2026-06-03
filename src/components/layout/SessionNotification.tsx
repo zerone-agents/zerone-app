@@ -64,8 +64,8 @@ export function SessionNotification({ notification, onNavigate }: SessionNotific
     >
       <div
         className={cn(
-          'flex items-center gap-2 rounded-lg border px-3 py-2 shadow-lg text-sm',
-          'border-l-2 border-l-primary border-primary/30 bg-background text-foreground',
+          'flex items-center gap-2 border border-t-0 border-b px-3 py-2 shadow-lg backdrop-blur-sm text-sm',
+          'rounded-b-lg border-l-2 border-l-primary border-primary/30 bg-primary/10 text-foreground',
         )}
       >
         <Icon size={16} className="shrink-0 mt-0.5" />
