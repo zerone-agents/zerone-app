@@ -4,16 +4,14 @@ import mammoth from 'mammoth';
 import type { FileTreeNode, FilePreview } from '@/types';
 
 const IGNORED_DIRS = new Set([
-  'node_modules',
   '.git',
-  'dist',
+  '.worktrees',
   '.next',
   '__pycache__',
   '.cache',
   '.turbo',
-  'coverage',
   '.output',
-  'build',
+  '.DS_Store',
 ]);
 
 const LANGUAGE_MAP: Record<string, string> = {
