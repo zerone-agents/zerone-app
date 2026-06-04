@@ -15,14 +15,14 @@ import { isImageFile } from '@/types';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
 import { setCachedMcpStatus, setCachedPlugins } from './agent-sdk-capabilities';
-import { getSetting, updateSdkSessionId, getAgentSkills, getAgentConfig, getMessages } from './db';
+import { getSetting, updateSdkSessionId, getAgentConfig, getMessages } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { registerPendingQuestion } from './question-registry';
 import { resolveForClaudeCode } from './provider-resolver';
 import { notifyPermissionRequest, notifyGeneric } from './telegram-bot';
 import { classifyError, formatClassifiedError, isSdkResultError } from './error-classifier';
 import { resolveWorkingDirectory } from './working-directory';
-import { scanSkillsDir, getGlobalSkillsDir, getYioneSkillsDir } from './skill-scanner';
+import { resolveSkills } from './skill-resolver';
 import { buildMcpSystemPromptBlock, getYioneProjectMcpPath, loadMcpConfig, toSdkMcpConfig } from './mcp-config';
 import fs from 'fs';
 import path from 'path';
@@ -467,21 +467,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           if (remoteCfg.subagentDefs && Object.keys(remoteCfg.subagentDefs).length > 0) {
             agentOptions.agents = remoteCfg.subagentDefs as AgentOptions['agents'];
           }
-          const dbSkills = agentId ? getAgentSkills(agentId) : [];
-          const diskSkillNames = new Set<string>();
-          for (const s of scanSkillsDir(getGlobalSkillsDir(), 'global')) diskSkillNames.add(s.name);
-          for (const s of scanSkillsDir(getYioneSkillsDir(), 'yione')) diskSkillNames.add(s.name);
-          if (dbSkills.length > 0) {
-            const enabledDbSkills = dbSkills.filter(s => s.enabled);
-            if (enabledDbSkills.length > 0) {
-              const verified = enabledDbSkills.filter(s => diskSkillNames.has(s.skillName));
-              if (verified.length > 0) {
-                agentOptions.allowedSkills = verified.map(s => s.skillName);
-              } else {
-                console.warn('[agent-client] Skills enabled in DB but not found on disk:',
-                  enabledDbSkills.map(s => s.skillName));
-              }
-            }
+          const resolved = resolveSkills({ agentId: agentId || undefined, enabledOnly: true });
+          const enabledSkillNames = resolved.map(s => s.name);
+          if (enabledSkillNames.length > 0) {
+            agentOptions.allowedSkills = enabledSkillNames;
           } else if (remoteCfg.defaultSkills?.length > 0) {
             agentOptions.allowedSkills = remoteCfg.defaultSkills;
           } else if (agentId) {
@@ -492,11 +481,11 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
               agentOptions.allowedSkills = fallbackSkills;
             }
           }
-          if (!agentOptions.allowedSkills && diskSkillNames.size > 0) {
-            agentOptions.allowedSkills = Array.from(diskSkillNames);
-          }
+          console.log('[agent-client] skill-resolve:', {
+            allowedSkills: agentOptions.allowedSkills,
+            resolveSkillsCount: resolved.length,
+          });
         }
-        console.log('[agent-client] agentOptions.allowedTools:', agentOptions.allowedTools);
 
         console.log('[mcp-load] context', {
           cwd: resolvedWorkingDirectory.path,
@@ -995,10 +984,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
             case 'system': {
               console.log('[agent-client] system message:', message);
-              const msgAny = message as unknown as Record<string, unknown>;
-              if (typeof msgAny.system_prompt === 'string') {
-                console.log('[agent-client] system_prompt (' + msgAny.system_prompt.length + ' chars):\n' + msgAny.system_prompt);
-              }
               const sysMsg = message as {
                 type: 'system';
                 subtype?: string;
