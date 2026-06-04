@@ -122,17 +122,36 @@ agent.prompt(userPrompt)
 
 **Prompt 拆分：**
 
-System prompt（静态）：
+System prompt（静态）— 显式定义两阶段 workflow，防止 LLM 跳步：
 ```
 你是 {agentName} 的记忆整理专家。
 
 {agentSystemPrompt}
 
-你的职责：
-1. 逐条审阅当前记忆，判断是否仍然准确、相关、精炼
-2. 过时的信息移除，重复的合并，不准确的更新
-3. 工作区记忆中质量足够高的条目，晋升为全局长期记忆
-4. 不需要变更时不调用任何工具
+你必须严格按照以下两个阶段执行，不可跳过或合并阶段：
+
+## 阶段一：分析
+
+逐条审阅用户提供的所有记忆条目（工作记忆、用户画像、工作区记忆），
+对每一条用自然语言说明你的判断：
+- 是否仍然准确、相关、精炼
+- 是否与其他条目重复或矛盾
+- 建议保留、更新、合并还是移除
+
+对于工作区记忆，额外判断质量是否足够高，值得晋升为全局长期记忆。
+
+完成所有条目审阅后，输出一份完整的分析报告。
+此阶段**不可调用任何工具**。
+
+## 阶段二：执行
+
+基于阶段一的分析报告结论，调用 Memory 工具执行变更：
+- 需要更新的条目 → replace
+- 需要新增的条目 → add（工作区晋升也用 add）
+- 需要移除的条目 → remove
+- 需要合并的条目 → remove 旧的 + add 合并后的
+
+如果阶段一的结论是无需变更，则不调用任何工具，直接结束。
 ```
 
 User prompt（动态）：
@@ -181,13 +200,13 @@ ${recentMessages}
 
 | | Before | After |
 |---|---|---|
-| 调用方式 | `agent.prompt()` → JSON 文本 | `agent.prompt()` → 推理 + tool calls |
+| 调用方式 | `agent.prompt()` → JSON 文本 | `agent.prompt()` → 分析报告 + tool calls |
 | maxTurns | 1 | ~20 |
 | 可用工具 | 全套（实际不用） | Memory only |
 | JSON 解析 | 自定义 safeParseResponse + 双重校验 | 无 |
-| 记忆评分 | 强制 4 维度 1-10 分 + composite 计算 | LLM 自然语言推理 |
+| 记忆评分 | 强制 4 维度 1-10 分 + composite 计算 | 阶段一自然语言分析报告（LLM 不可跳步） |
 | 工作区晋升 | 代码判断 composite ≥ 7 | LLM 自主判断并调 Memory.add |
-| 审计日志 | 结构化 JSON（analysis + operations） | 推理文本 + tool call 记录 |
+| 审计日志 | 结构化 JSON（analysis + operations） | 阶段一分析报告文本 + 阶段二 tool call 记录 |
 | Prompt 结构 | 单条混合 | system / user 分离 |
 | 删除代码 | — | dream-scoring.ts, safeParseResponse, 双重校验 (~120 行) |
 
@@ -240,5 +259,5 @@ ${recentMessages}
 ## Open Questions
 
 1. Dreaming 的 maxTurns 上限多少合适？需要实测单次 dreaming 的实际 tool call 数量
-2. 审计日志格式：目前是完整 JSON，改为记录推理文本 + tool call 后格式如何定义
+2. 审计日志格式：阶段一分析报告（result.text）+ 阶段二 tool call 记录，具体结构待定
 3. Auto Updater 的 callModel 创建 agent 时是否需要注入 memorySnapshot（当前是通过 prompt 传入），改为 ToolCall 后 agent 是否能通过 Memory Tool 自己读取
