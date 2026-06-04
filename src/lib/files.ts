@@ -3,7 +3,7 @@ import path from 'path';
 import mammoth from 'mammoth';
 import type { FileTreeNode, FilePreview } from '@/types';
 
-const IGNORED_DIRS = new Set([
+const IGNORED_NAMES = new Set([
   '.git',
   '.worktrees',
   '.next',
@@ -82,7 +82,7 @@ const TEXT_EXTENSIONS = new Set([
   'dockerfile', 'makefile', 'cmake',
   'lua', 'r', 'php', 'dart',
   'log', 'csv', 'tsv',
-  'lock',
+  'lock', 'org',
   'proto', 'tf', 'hcl',
   'dockerignore', 'npmrc', 'babelrc', 'eslintrc', 'prettierrc',
   'gradle', 'properties',
@@ -156,9 +156,9 @@ async function scanDirectoryRecursive(dir: string, depth: number): Promise<FileT
   for (const entry of sorted) {
     const fullPath = path.join(dir, entry.name);
 
-    if (entry.isDirectory()) {
-      if (IGNORED_DIRS.has(entry.name)) continue;
+    if (IGNORED_NAMES.has(entry.name)) continue;
 
+    if (entry.isDirectory()) {
       const children = await scanDirectoryRecursive(fullPath, depth - 1);
       nodes.push({
         name: entry.name,
