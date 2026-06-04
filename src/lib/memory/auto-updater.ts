@@ -22,13 +22,14 @@ interface ModelResponse {
 }
 
 const TAG = '[memory-auto-updater]';
+const DELAYED_UPDATE_MS = 10 * 60 * 1000;
 
 export class MemoryAutoUpdater {
   private sessionCounters: Map<string, number> = new Map();
+  private delayedTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
 
   constructor(private config: AutoUpdaterConfig) {}
 
-  // 每当用户发送消息时调用，统计消息数量以决定何时触发记忆更新
   onUserMessage(sessionId: string): void {
     const current = this.sessionCounters.get(sessionId) ?? 0;
     const next = current + 1;
@@ -36,7 +37,6 @@ export class MemoryAutoUpdater {
     console.log(TAG, 'onUserMessage', { sessionId, counter: next, interval: this.config.interval });
   }
 
-  // 定期调用此方法检查是否需要更新记忆，并执行更新操作
   async checkAndUpdate(
     sessionId: string,
     agentName: string,
@@ -45,10 +45,48 @@ export class MemoryAutoUpdater {
     const counter = this.sessionCounters.get(sessionId) ?? 0;
     if (counter < this.config.interval) {
       console.log(TAG, 'check skipped', { sessionId, counter, interval: this.config.interval });
+      this.scheduleDelayedUpdate(sessionId, agentName, emitStatus);
       return;
     }
     this.sessionCounters.set(sessionId, 0);
+    this.cancelDelayedUpdate(sessionId);
+    await this.performUpdate(sessionId, agentName, emitStatus);
+  }
 
+  private scheduleDelayedUpdate(
+    sessionId: string,
+    agentName: string,
+    emitStatus: (event: { type: string; data: string }) => void,
+  ): void {
+    const existing = this.delayedTimers.get(sessionId);
+    if (existing) clearTimeout(existing);
+
+    const timer = setTimeout(async () => {
+      this.delayedTimers.delete(sessionId);
+      const counter = this.sessionCounters.get(sessionId) ?? 0;
+      if (counter >= this.config.interval) return;
+      this.sessionCounters.set(sessionId, 0);
+      console.log(TAG, 'delayed update triggered', { sessionId, counter });
+      await this.performUpdate(sessionId, agentName, emitStatus);
+    }, DELAYED_UPDATE_MS);
+
+    this.delayedTimers.set(sessionId, timer);
+    console.log(TAG, 'scheduled delayed update', { sessionId, delayMs: DELAYED_UPDATE_MS });
+  }
+
+  private cancelDelayedUpdate(sessionId: string): void {
+    const timer = this.delayedTimers.get(sessionId);
+    if (timer) {
+      clearTimeout(timer);
+      this.delayedTimers.delete(sessionId);
+    }
+  }
+
+  private async performUpdate(
+    sessionId: string,
+    agentName: string,
+    emitStatus: (event: { type: string; data: string }) => void,
+  ): Promise<void> {
     try {
       const snapshot = await this.config.memoryProvider.renderSnapshot(agentName);
       const recentLimit = this.config.interval * 2 + 2;
