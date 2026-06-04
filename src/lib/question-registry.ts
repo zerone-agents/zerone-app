@@ -18,7 +18,7 @@ interface PendingQuestion {
   timeoutId: ReturnType<typeof setTimeout>;
 }
 
-const QUESTION_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+const QUESTION_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
 // Use globalThis to ensure the Map is shared across module instances
 const GLOBAL_KEY = '__yione_pending_questions__';

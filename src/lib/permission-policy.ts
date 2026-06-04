@@ -182,7 +182,7 @@ export function createCanUseToolHandler(
       description: (input as Record<string, unknown>).description as string | undefined,
     };
 
-    const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString().replace('T', ' ').split('.')[0];
     try {
       createPermissionRequest({
         id: permissionRequestId,
