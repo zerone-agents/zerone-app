@@ -1146,14 +1146,16 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           clearSessionInterrupted(sessionId);
         }
 
-        await autoUpdater.checkAndUpdate(sessionId, agent || 'main', (event) => {
-          controller.enqueue(formatSSE(event as SSEEvent));
-        });
-
         if (!forceClosed) {
           controller.enqueue(formatSSE({ type: 'done', data: '' }));
           controller.close();
         }
+
+        autoUpdater.checkAndUpdate(sessionId, agent || 'main', (event) => {
+          console.log('[memory-auto-updater] background update completed', event);
+        }).catch((err) => {
+          console.warn('[memory-auto-updater] background update failed', err);
+        });
       } catch (error) {
         // Gracefully handle user-initiated abort (stop button) — do not classify
         // as an error. The SDK async iterator throws when the AbortController

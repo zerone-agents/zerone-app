@@ -15,13 +15,14 @@ npm run typecheck    # tsc --noEmit
 
 # Tests
 npm run test                    # typecheck + unit tests (~4s)
-npm run test:unit               # Unit tests only (tsx --test)
+npm run test:unit               # Unit tests only
 npm run test:smoke              # Smoke (@smoke tag, ~15s, needs dev server)
 npm run test:e2e                # Full E2E (~60s+, needs dev server)
 npm run test:visual             # Visual regression (@visual tag)
 
-# Single test
+# Single unit test
 npx tsx --test src/__tests__/unit/provider-resolver.test.ts
+# Single Playwright test
 npx playwright test --grep "test name pattern"
 
 # Electron
@@ -31,9 +32,14 @@ npm run electron:pack           # build → esbuild electron → electron-builde
 
 ## Gotchas
 
+- **Dev/test commands run through Electron's Node**: `npm run dev` and `npm run test:unit` both use `ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron` instead of plain `node`/`tsx`. This is required because `better-sqlite3` is rebuilt for Electron's Node ABI by postinstall. Running `npx tsx --test` directly may crash on native module tests.
+- **`npm install` triggers postinstall** (`scripts/postinstall.mjs`): downloads better-sqlite3 prebuilt binary for Electron v40. Needs internet. If it fails, the app will fall back to the Node binary which won't work in Electron runtime.
 - **Electron code is compiled separately**: `electron/*.ts` has its own tsconfig (`ES2020 / commonjs`), built by `scripts/build-electron.mjs` via esbuild → `dist-electron/`. The main tsconfig excludes `electron/`.
+- **Electron build pipeline** (`scripts/build-electron.mjs`) also: resolves Next.js standalone symlinks to real copies (electron-builder can't follow symlinks), copies `.next/static` + `public/` into standalone, and ensures sharp native bindings are complete.
 - **`workspaces: ["packages/*"]`** exists in package.json but no packages are present. `apps/site/` is dormant. Safe to ignore.
+- **`package-lock.json` is gitignored** — intentional for this repo.
 - **No CI config** (no `.gitlab-ci.yml` / `.github/workflows`). Release builds run locally via scripts in `scripts/`.
+- **Data directory**: `~/.yione/` (SQLite DB, WAL mode). Not in repo.
 - **Themes** in `themes/*.json` are bundled via electron-builder `extraResources`.
 - **SDK**: `@zerone-agent/open-agent-sdk` (npm package, no GitHub dep).
 
@@ -67,12 +73,9 @@ import type { Message } from '@/types';
 ```
 
 **Naming conventions:**
-- Components: PascalCase (`MessageList.tsx`)
 - Files: PascalCase for components, kebab-case for lib/hooks (`provider-resolver.ts`)
 - Hooks: camelCase + `use` prefix (`useTranslation`)
-- Types: PascalCase (`ChatSession`, `FileTreeNode`)
 - Constants: UPPER_SNAKE_CASE (`VENDOR_PRESETS`) or camelCase (internal)
-- Functions: camelCase (`getLocalDateString`, `parseDBDate`)
 
 **TypeScript rules:**
 - Strict mode (`"strict": true`)
