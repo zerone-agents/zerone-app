@@ -2,7 +2,7 @@
 
 import { useState, createElement, Fragment } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { type Icon, File, NotePencil, Terminal, MagnifyingGlass, Wrench, SpinnerGap, CheckCircle, XCircle, CaretRight, Brain } from '@/components/ui/icon';
+import { type Icon, File as FileIcon, NotePencil, Terminal, MagnifyingGlass, Wrench, SpinnerGap, CheckCircle, XCircle, CaretRight, Brain } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { MarkdownContent } from '@/components/ui/markdown-content';
@@ -45,7 +45,7 @@ function getToolCategory(name: string): ToolCategory {
 
 function getToolIcon(category: ToolCategory): Icon {
   switch (category) {
-    case 'read': return File;
+    case 'read': return FileIcon;
     case 'write': return NotePencil;
     case 'bash': return Terminal;
     case 'search': return MagnifyingGlass;
