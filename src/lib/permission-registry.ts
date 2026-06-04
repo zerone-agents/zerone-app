@@ -17,7 +17,7 @@ interface PendingPermission {
   timer: ReturnType<typeof setTimeout>;
 }
 
-const TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+const TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
 // Use globalThis to ensure the Map is shared across all module instances.
 // In Next.js dev mode (Turbopack), different API routes may load separate

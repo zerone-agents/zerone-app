@@ -78,7 +78,7 @@ export interface StartStreamParams {
 
 const GLOBAL_KEY = '__streamSessionManager__' as const;
 const LISTENERS_KEY = '__streamSessionListeners__' as const;
-const STREAM_IDLE_TIMEOUT_MS = 600_000;
+const STREAM_IDLE_TIMEOUT_MS = 3_600_000;
 const GC_DELAY_MS = 5 * 60 * 1000; // 5 minutes
 
 function getStreamsMap(): Map<string, ActiveStream> {
