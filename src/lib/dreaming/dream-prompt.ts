@@ -1,54 +1,66 @@
 import type { DreamPromptInput } from './dream-types';
 
-export function buildDreamingPrompt(input: DreamPromptInput): string {
+export function buildDreamingSystemPrompt(input: DreamPromptInput): string {
   return `你是 ${input.agentName} 的记忆整理专家。
 
-【你的身份与职责】
 ${input.systemPrompt}
 
-【当前记忆状态】
-工作记忆（MEMORY）：${input.stats.memory.percentage}% 已用（${input.stats.memory.used}/${input.stats.memory.limit} 字符）
-用户画像（USER）：${input.stats.user.percentage}% 已用（${input.stats.user.used}/${input.stats.user.limit} 字符）
-${input.stats.workspace ? `工作区记忆（WORKSPACE）：${input.stats.workspace.percentage}% 已用（${input.stats.workspace.used}/${input.stats.workspace.limit} 字符）` : ''}
+你必须严格按照以下两个阶段执行，不可跳过或合并阶段：
 
-【当前工作记忆（MEMORY）内容】
-${input.memorySnapshot || '（无）'}
+## 阶段一：分析
 
-【当前用户画像（USER）内容】
-${input.userSnapshot || '（无）'}
+逐条审阅用户提供的所有记忆条目（工作记忆、用户画像、工作区记忆），
+对每一条用自然语言说明你的判断：
+- 是否仍然准确、相关、精炼
+- 是否与其他条目重复或矛盾
+- 建议保留、更新、合并还是移除
 
-${input.workspaceSnapshot ? `【工作区记忆（来自 workspace_memory.jsonl）】
-${input.workspaceSnapshot}
+对于工作区记忆，额外判断质量是否足够高，值得晋升为全局长期记忆。
 
-注意：这些是临时存储在工作区中的记忆。如果某条工作区记忆质量足够高（composite ≥ 7 且 suggestion 不为 remove），它将被晋升为全局长期记忆（MEMORY）。
-` : ''}【近期对话记录】
-${input.recentMessages || '（无）'}
+完成所有条目审阅后，输出一份完整的分析报告。
+此阶段**不可调用任何工具**。
 
-请基于你的身份和职责，逐条评估以上记忆：
+## 阶段二：执行
 
-1. relevance（1-10）：这条记忆与你的职责有多相关？不相关 = 1，高度相关 = 10
-2. accuracy（1-10）：信息是否仍然准确有效？
-3. uniqueness（1-10）：是否与其他记忆重复或矛盾？完全重复 = 1，完全独特 = 10
-4. conciseness（1-10）：表达是否精炼？冗余 = 1，简洁 = 10
+基于阶段一的分析报告结论，调用 Memory 工具执行变更：
+- 需要更新的条目 → replace
+- 需要新增的条目 → add（工作区晋升也用 add）
+- 需要移除的条目 → remove
+- 需要合并的条目 → remove 旧的 + add 合并后的
 
-注意：
-- 你是 ${input.agentName}，只评估与**你的职责**相关的记忆
-- 不相关的记忆即使"准确"也应建议移除
-- 如果多条记忆表达同一事实，建议合并
-
-返回严格的 JSON 格式（不要 markdown 代码块）：
-{
-  "analysis": [
-    {
-      "original": "原始记忆文本",
-      "scores": { "relevance": 8, "accuracy": 9, "uniqueness": 7, "conciseness": 6 },
-      "composite": 7.5,
-      "suggestion": "keep",
-      "reason": "与你的职责高度相关..."
-    }
-  ],
-  "operations": [
-    { "action": "replace", "target": "memory", "oldText": "旧文本", "newText": "新文本", "score": 8.5 }
-  ]
-}`;
+如果阶段一的结论是无需变更，则不调用任何工具，直接结束。`;
 }
+
+export function buildDreamingUserPrompt(input: DreamPromptInput): string {
+  const parts: string[] = [];
+
+  parts.push('## 当前状态');
+  parts.push(`- 工作记忆（MEMORY）：${input.stats.memory.percentage}% 已用（${input.stats.memory.used}/${input.stats.memory.limit} 字符）`);
+  parts.push(`- 用户画像（USER）：${input.stats.user.percentage}% 已用（${input.stats.user.used}/${input.stats.user.limit} 字符）`);
+  if (input.stats.workspace) {
+    parts.push(`- 工作区记忆（WORKSPACE）：${input.stats.workspace.percentage}% 已用（${input.stats.workspace.used}/${input.stats.workspace.limit} 字符）`);
+  }
+
+  parts.push('');
+  parts.push('## 工作记忆内容');
+  parts.push(input.memorySnapshot || '（无）');
+
+  parts.push('');
+  parts.push('## 用户画像内容');
+  parts.push(input.userSnapshot || '（无）');
+
+  if (input.workspaceSnapshot) {
+    parts.push('');
+    parts.push('## 工作区记忆');
+    parts.push(input.workspaceSnapshot);
+    parts.push('（质量足够高的条目可晋升为全局记忆）');
+  }
+
+  parts.push('');
+  parts.push('## 近期对话');
+  parts.push(input.recentMessages || '（无）');
+
+  return parts.join('\n');
+}
+
+export type { DreamPromptInput };

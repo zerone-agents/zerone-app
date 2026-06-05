@@ -42,30 +42,30 @@ const MEMORY_AUTO_UPDATE_INTERVAL = 5;
 const autoUpdater = new MemoryAutoUpdater({
   interval: MEMORY_AUTO_UPDATE_INTERVAL,
   memoryProvider,
-  // 用于在 auto-updater 内部触发模型调用以分析记忆更新。
-  // 它接受一个 prompt，返回模型的文本响应。
-  callModel: async (prompt) => {
+  callAgent: async (systemPrompt, userPrompt) => {
     const resolved = resolveForClaudeCode();
     const agent = createAgent({
       apiKey: resolved.provider?.api_key ?? undefined,
       baseURL: resolved.provider?.base_url ?? undefined,
       apiType: resolved.apiType,
       model: resolved.model,
-      maxTurns: 1,
+      maxTurns: 10,
       permissionMode: 'bypassPermissions',
+      allowedTools: ['Memory'],
+      systemPrompt,
     });
     try {
-      const result = await agent.prompt(prompt);
-      if (!result.text) {
-        console.warn('[memory-auto-updater] callModel returned empty text', {
+      const result = await agent.prompt(userPrompt);
+      if (!result.text && result.num_turns <= 1) {
+        console.warn('[memory-auto-updater] callAgent returned no text and no tool calls', {
           num_turns: result.num_turns,
           usage: result.usage,
         });
       }
-      return result.text;
+      return result;
     } catch (err) {
-      console.warn('[memory-auto-updater] callModel error', { error: String(err) });
-      return '';
+      console.warn('[memory-auto-updater] callAgent error', { error: String(err) });
+      return null;
     } finally {
       agent.close().catch(() => {});
     }
@@ -100,22 +100,24 @@ function initDreamScheduler(): void {
   dreamScheduler = new DreamScheduler({
     schedule: '0 3 * * *',
     memoryProvider,
-    callModel: async (prompt) => {
+    callAgent: async (systemPrompt, userPrompt) => {
       const resolved = resolveForClaudeCode();
       const agent = createAgent({
         apiKey: resolved.provider?.api_key ?? undefined,
         baseURL: resolved.provider?.base_url ?? undefined,
         apiType: resolved.apiType,
         model: resolved.model,
-        maxTurns: 1,
+        maxTurns: 20,
         permissionMode: 'bypassPermissions',
+        allowedTools: ['Memory'],
+        systemPrompt,
       });
       try {
-        const result = await agent.prompt(prompt);
-        return result.text || '';
+        const result = await agent.prompt(userPrompt);
+        return result;
       } catch (err) {
-        console.warn('[dream-scheduler] callModel error', { error: String(err) });
-        return '';
+        console.warn('[dream-scheduler] callAgent error', { error: String(err) });
+        return null;
       } finally {
         agent.close().catch(() => {});
       }
@@ -178,8 +180,8 @@ function initDreamScheduler(): void {
     onComplete: (result) => {
       console.log('[dream-scheduler] Dreaming 完成', {
         agentId: result.agentId,
-        operations: result.summary.operations,
-        avgScore: result.summary.avgScore,
+        toolCallCount: result.summary.toolCallCount,
+        totalEntries: result.summary.totalEntries,
       });
     },
     onError: (error, agentId) => {
