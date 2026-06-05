@@ -72,7 +72,7 @@ export class DreamScheduler {
             agentName: agent.name,
             systemPrompt: agent.systemPrompt,
             memoryProvider: this.config.memoryProvider,
-            callModel: this.config.callModel,
+            callAgent: this.config.callAgent,
             getRecentMessages: this.config.getRecentMessages,
           });
 
