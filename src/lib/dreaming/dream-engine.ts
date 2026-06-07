@@ -148,7 +148,7 @@ function extractToolCallResults(result: QueryResult): ToolCallRecord[] {
     }
   }
 
-  for (const [id, { name, input }] of toolResults) {
+  for (const [id, { input }] of toolResults) {
     const output = toolOutputs.get(id);
     records.push({
       action: String(input.action ?? ''),
@@ -162,8 +162,11 @@ function extractToolCallResults(result: QueryResult): ToolCallRecord[] {
 }
 
 function createAuditLogger(agentId: string) {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const fs = require('fs') as typeof import('fs');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const path = require('path') as typeof import('path');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
   const os = require('os') as typeof import('os');
   const AUDIT_RETENTION_DAYS = 30;
   const logDir = path.join(os.homedir(), '.yione', 'memories', agentId, 'dreaming');

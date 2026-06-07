@@ -81,7 +81,8 @@ export class MemoryAutoUpdater {
   private async performUpdate(
     sessionId: string,
     agentName: string,
-    emitStatus: (event: { type: string; data: string }) => void,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    _emitStatus: (event: { type: string; data: string }) => void,
   ): Promise<void> {
     try {
       const snapshot = await this.config.memoryProvider.renderSnapshot(agentName);
