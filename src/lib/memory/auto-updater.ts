@@ -76,6 +76,11 @@ export class MemoryAutoUpdater {
     }
   }
 
+  destroy(): void {
+    for (const timer of this.delayedTimers.values()) clearTimeout(timer);
+    this.delayedTimers.clear();
+  }
+
   private async performUpdate(
     sessionId: string,
     agentName: string,

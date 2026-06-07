@@ -61,11 +61,19 @@ function createConfig(overrides?: Partial<AutoUpdaterConfig>): AutoUpdaterConfig
 
 describe('MemoryAutoUpdater', () => {
   let logs: string[];
+  let activeUpdaters: MemoryAutoUpdater[];
   const originalLog = console.log;
   const originalWarn = console.warn;
 
+  function createUpdater(config: AutoUpdaterConfig): MemoryAutoUpdater {
+    const updater = new MemoryAutoUpdater(config);
+    activeUpdaters.push(updater);
+    return updater;
+  }
+
   beforeEach(() => {
     logs = [];
+    activeUpdaters = [];
     console.log = (...args: unknown[]) => {
       logs.push(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '));
     };
@@ -75,13 +83,14 @@ describe('MemoryAutoUpdater', () => {
   });
 
   afterEach(() => {
+    for (const u of activeUpdaters) u.destroy();
     console.log = originalLog;
     console.warn = originalWarn;
   });
 
   it('onUserMessage increments counter', () => {
     const config = createConfig();
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     updater.onUserMessage('session-1');
@@ -96,7 +105,7 @@ describe('MemoryAutoUpdater', () => {
 
   it('checkAndUpdate skips when counter below interval', async () => {
     const config = createConfig({ interval: 5 });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     updater.onUserMessage('session-1');
@@ -109,7 +118,7 @@ describe('MemoryAutoUpdater', () => {
 
   it('checkAndUpdate triggers when counter reaches interval', async () => {
     const config = createConfig({ interval: 2 });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     updater.onUserMessage('session-1');
@@ -123,7 +132,7 @@ describe('MemoryAutoUpdater', () => {
 
   it('checkAndUpdate resets counter after trigger', async () => {
     const config = createConfig({ interval: 2 });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     updater.onUserMessage('session-1');
@@ -136,7 +145,7 @@ describe('MemoryAutoUpdater', () => {
 
   it('checkAndUpdate passes snapshot and messages to agent', async () => {
     const config = createConfig({ interval: 1 });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     await updater.checkAndUpdate('session-1', 'main');
@@ -152,7 +161,7 @@ describe('MemoryAutoUpdater', () => {
       interval: 1,
       callAgent: mock.fn(() => Promise.resolve(null)),
     });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     await updater.checkAndUpdate('session-1', 'main');
@@ -165,7 +174,7 @@ describe('MemoryAutoUpdater', () => {
       interval: 1,
       callAgent: mock.fn(() => Promise.reject(new Error('API timeout'))),
     });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     await updater.checkAndUpdate('session-1', 'main');
@@ -175,7 +184,7 @@ describe('MemoryAutoUpdater', () => {
 
   it('sessions are isolated', async () => {
     const config = createConfig({ interval: 2 });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     updater.onUserMessage('session-2');
@@ -194,7 +203,7 @@ describe('MemoryAutoUpdater', () => {
       interval: 1,
       memoryProvider: provider as unknown as AutoUpdaterConfig['memoryProvider'],
     });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     await updater.checkAndUpdate('session-1', 'custom-agent');
@@ -210,7 +219,7 @@ describe('MemoryAutoUpdater', () => {
         { action: 'add', target: 'memory', content: 'new fact' },
       ]))),
     });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     await updater.checkAndUpdate('session-1', 'main');
