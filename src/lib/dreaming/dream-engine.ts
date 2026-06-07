@@ -6,6 +6,9 @@ import type {
 import { buildDreamingSystemPrompt, buildDreamingUserPrompt } from './dream-prompt';
 import type { FileMemoryProvider } from '../memory/file-provider';
 import type { QueryResult } from '@zerone-agent/open-agent-sdk';
+import fs from 'fs';
+import path from 'path';
+import os from 'os';
 
 const TAG = '[dream-engine]';
 
@@ -148,7 +151,7 @@ function extractToolCallResults(result: QueryResult): ToolCallRecord[] {
     }
   }
 
-  for (const [id, { name, input }] of toolResults) {
+  for (const [id, { input }] of toolResults) {
     const output = toolOutputs.get(id);
     records.push({
       action: String(input.action ?? ''),
@@ -162,9 +165,6 @@ function extractToolCallResults(result: QueryResult): ToolCallRecord[] {
 }
 
 function createAuditLogger(agentId: string) {
-  const fs = require('fs') as typeof import('fs');
-  const path = require('path') as typeof import('path');
-  const os = require('os') as typeof import('os');
   const AUDIT_RETENTION_DAYS = 30;
   const logDir = path.join(os.homedir(), '.yione', 'memories', agentId, 'dreaming');
   if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });

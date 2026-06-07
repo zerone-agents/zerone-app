@@ -36,23 +36,21 @@ export class MemoryAutoUpdater {
   async checkAndUpdate(
     sessionId: string,
     agentName: string,
-    emitStatus: (event: { type: string; data: string }) => void,
   ): Promise<void> {
     const counter = this.sessionCounters.get(sessionId) ?? 0;
     if (counter < this.config.interval) {
       console.log(TAG, 'check skipped', { sessionId, counter, interval: this.config.interval });
-      this.scheduleDelayedUpdate(sessionId, agentName, emitStatus);
+      this.scheduleDelayedUpdate(sessionId, agentName);
       return;
     }
     this.sessionCounters.set(sessionId, 0);
     this.cancelDelayedUpdate(sessionId);
-    await this.performUpdate(sessionId, agentName, emitStatus);
+    await this.performUpdate(sessionId, agentName);
   }
 
   private scheduleDelayedUpdate(
     sessionId: string,
     agentName: string,
-    emitStatus: (event: { type: string; data: string }) => void,
   ): void {
     const existing = this.delayedTimers.get(sessionId);
     if (existing) clearTimeout(existing);
@@ -63,7 +61,7 @@ export class MemoryAutoUpdater {
       if (counter >= this.config.interval) return;
       this.sessionCounters.set(sessionId, 0);
       console.log(TAG, 'delayed update triggered', { sessionId, counter });
-      await this.performUpdate(sessionId, agentName, emitStatus);
+      await this.performUpdate(sessionId, agentName);
     }, DELAYED_UPDATE_MS);
 
     this.delayedTimers.set(sessionId, timer);
@@ -78,10 +76,14 @@ export class MemoryAutoUpdater {
     }
   }
 
+  destroy(): void {
+    for (const timer of this.delayedTimers.values()) clearTimeout(timer);
+    this.delayedTimers.clear();
+  }
+
   private async performUpdate(
     sessionId: string,
     agentName: string,
-    emitStatus: (event: { type: string; data: string }) => void,
   ): Promise<void> {
     try {
       const snapshot = await this.config.memoryProvider.renderSnapshot(agentName);

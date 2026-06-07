@@ -1153,9 +1153,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           controller.close();
         }
 
-        autoUpdater.checkAndUpdate(sessionId, agent || 'main', (event) => {
-          console.log('[memory-auto-updater] background update completed', event);
-        }).catch((err) => {
+        autoUpdater.checkAndUpdate(sessionId, agent || 'main').catch((err) => {
           console.warn('[memory-auto-updater] background update failed', err);
         });
       } catch (error) {

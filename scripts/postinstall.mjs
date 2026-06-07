@@ -119,6 +119,32 @@ async function installBetterSqlite3Electron() {
   }
 }
 
+function patchLobehubMermaidSecurityLevel() {
+  const filePath = 'node_modules/@lobehub/ui/es/hooks/useMermaid.mjs';
+
+  if (!fs.existsSync(filePath)) {
+    log('@lobehub/ui not found, skipping mermaid patch');
+    return;
+  }
+
+  const content = fs.readFileSync(filePath, 'utf-8');
+  const original = 'securityLevel = "strict"';
+  const patched = 'securityLevel = "loose"';
+
+  if (content.includes(patched)) {
+    log('✓ mermaid securityLevel already patched');
+    return;
+  }
+
+  if (!content.includes(original)) {
+    log('⚠ mermaid securityLevel pattern not found, skipping');
+    return;
+  }
+
+  fs.writeFileSync(filePath, content.replace(original, patched), 'utf-8');
+  log('✓ Patched @lobehub/ui mermaid securityLevel: strict → loose');
+}
+
 // ── Main ──
 
 async function main() {
@@ -126,6 +152,7 @@ async function main() {
 
   try {
     await installBetterSqlite3Electron();
+    patchLobehubMermaidSecurityLevel();
     log('All tasks completed');
   } catch (err) {
     console.error('[postinstall] Error:', err.message);

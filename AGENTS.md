@@ -103,6 +103,7 @@ src/app/                    → 页面装配
 - Business components: no direct `@phosphor-icons/react` → use `@/components/ui/icon`
 - `patterns/` layer: no `@/hooks/*` or `@/lib/*` (only `cn` from `@/lib/utils`)
 - Business component files: max 500 lines (ui/ and ai-elements/ exempt)
+- **禁止用 `eslint-disable` 隐藏问题** — 应修复根因（删除未使用的变量、改用 ESM import、移除无用参数等）
 
 **Error handling:**
 - API routes must have try-catch, return proper JSON error responses

@@ -61,11 +61,19 @@ function createConfig(overrides?: Partial<AutoUpdaterConfig>): AutoUpdaterConfig
 
 describe('MemoryAutoUpdater', () => {
   let logs: string[];
+  let activeUpdaters: MemoryAutoUpdater[];
   const originalLog = console.log;
   const originalWarn = console.warn;
 
+  function createUpdater(config: AutoUpdaterConfig): MemoryAutoUpdater {
+    const updater = new MemoryAutoUpdater(config);
+    activeUpdaters.push(updater);
+    return updater;
+  }
+
   beforeEach(() => {
     logs = [];
+    activeUpdaters = [];
     console.log = (...args: unknown[]) => {
       logs.push(args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '));
     };
@@ -75,13 +83,14 @@ describe('MemoryAutoUpdater', () => {
   });
 
   afterEach(() => {
+    for (const u of activeUpdaters) u.destroy();
     console.log = originalLog;
     console.warn = originalWarn;
   });
 
   it('onUserMessage increments counter', () => {
     const config = createConfig();
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     updater.onUserMessage('session-1');
@@ -96,13 +105,12 @@ describe('MemoryAutoUpdater', () => {
 
   it('checkAndUpdate skips when counter below interval', async () => {
     const config = createConfig({ interval: 5 });
-    const updater = new MemoryAutoUpdater(config);
-    const emitStatus = mock.fn();
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     updater.onUserMessage('session-1');
 
-    await updater.checkAndUpdate('session-1', 'main', emitStatus);
+    await updater.checkAndUpdate('session-1', 'main');
 
     assert.equal((config.callAgent as unknown as { mock: { callCount: () => number } }).mock.callCount(), 0);
     assert.ok(logs.some(l => l.includes('check skipped')));
@@ -110,12 +118,12 @@ describe('MemoryAutoUpdater', () => {
 
   it('checkAndUpdate triggers when counter reaches interval', async () => {
     const config = createConfig({ interval: 2 });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     updater.onUserMessage('session-1');
 
-    await updater.checkAndUpdate('session-1', 'main', mock.fn());
+    await updater.checkAndUpdate('session-1', 'main');
 
     assert.equal((config.callAgent as unknown as { mock: { callCount: () => number } }).mock.callCount(), 1);
     assert.ok(logs.some(l => l.includes('triggering analysis')));
@@ -124,23 +132,23 @@ describe('MemoryAutoUpdater', () => {
 
   it('checkAndUpdate resets counter after trigger', async () => {
     const config = createConfig({ interval: 2 });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     updater.onUserMessage('session-1');
-    await updater.checkAndUpdate('session-1', 'main', mock.fn());
+    await updater.checkAndUpdate('session-1', 'main');
 
     logs.length = 0;
-    await updater.checkAndUpdate('session-1', 'main', mock.fn());
+    await updater.checkAndUpdate('session-1', 'main');
     assert.ok(logs.some(l => l.includes('check skipped')));
   });
 
   it('checkAndUpdate passes snapshot and messages to agent', async () => {
     const config = createConfig({ interval: 1 });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
-    await updater.checkAndUpdate('session-1', 'main', mock.fn());
+    await updater.checkAndUpdate('session-1', 'main');
 
     const callAgentMock = config.callAgent as unknown as { mock: { calls: Array<{ arguments: string[] }> } };
     const call = callAgentMock.mock.calls[0];
@@ -153,10 +161,10 @@ describe('MemoryAutoUpdater', () => {
       interval: 1,
       callAgent: mock.fn(() => Promise.resolve(null)),
     });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
-    await updater.checkAndUpdate('session-1', 'main', mock.fn());
+    await updater.checkAndUpdate('session-1', 'main');
 
     assert.ok(logs.some(l => l.includes('agent call failed')));
   });
@@ -166,26 +174,26 @@ describe('MemoryAutoUpdater', () => {
       interval: 1,
       callAgent: mock.fn(() => Promise.reject(new Error('API timeout'))),
     });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
-    await updater.checkAndUpdate('session-1', 'main', mock.fn());
+    await updater.checkAndUpdate('session-1', 'main');
 
     assert.ok(logs.some(l => l.includes('WARN:') && l.includes('analysis failed')));
   });
 
   it('sessions are isolated', async () => {
     const config = createConfig({ interval: 2 });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
     updater.onUserMessage('session-2');
 
-    await updater.checkAndUpdate('session-1', 'main', mock.fn());
+    await updater.checkAndUpdate('session-1', 'main');
     assert.equal((config.callAgent as unknown as { mock: { callCount: () => number } }).mock.callCount(), 0);
 
     updater.onUserMessage('session-1');
-    await updater.checkAndUpdate('session-1', 'main', mock.fn());
+    await updater.checkAndUpdate('session-1', 'main');
     assert.equal((config.callAgent as unknown as { mock: { callCount: () => number } }).mock.callCount(), 1);
   });
 
@@ -195,10 +203,10 @@ describe('MemoryAutoUpdater', () => {
       interval: 1,
       memoryProvider: provider as unknown as AutoUpdaterConfig['memoryProvider'],
     });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
-    await updater.checkAndUpdate('session-1', 'custom-agent', mock.fn());
+    await updater.checkAndUpdate('session-1', 'custom-agent');
 
     const snapshotCalls = (provider.renderSnapshot as unknown as { mock: { calls: Array<{ arguments: string[] }> } }).mock.calls;
     assert.equal(snapshotCalls[0].arguments[0], 'custom-agent');
@@ -211,10 +219,10 @@ describe('MemoryAutoUpdater', () => {
         { action: 'add', target: 'memory', content: 'new fact' },
       ]))),
     });
-    const updater = new MemoryAutoUpdater(config);
+    const updater = createUpdater(config);
 
     updater.onUserMessage('session-1');
-    await updater.checkAndUpdate('session-1', 'main', mock.fn());
+    await updater.checkAndUpdate('session-1', 'main');
 
     assert.ok(logs.some(l => l.includes('memory updated')));
     assert.ok(logs.some(l => l.includes('"toolCallCount":1')));
