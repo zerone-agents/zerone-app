@@ -735,18 +735,28 @@ async function handleMessage(
     // Use text or empty string for image-only messages (prompt is still required by streamChat)
     const promptText = text || (hasAttachments ? 'Describe this image.' : '');
 
-    const result = await engine.processMessage(binding, promptText, async (perm) => {
-      await broker.forwardPermissionRequest(
-        adapter,
-        msg.address,
-        perm.permissionRequestId,
-        perm.toolName,
-        perm.toolInput,
-        binding.yioneSessionId,
-        perm.suggestions,
-        msg.messageId,
-      );
-    }, taskAbort.signal, hasAttachments ? msg.attachments : undefined, onPartialText, onToolEvent);
+    const result = await engine.processMessage({
+      binding,
+      text: promptText,
+      callbacks: {
+        onPermissionRequest: async (perm) => {
+          await broker.forwardPermissionRequest(
+            adapter,
+            msg.address,
+            perm.permissionRequestId,
+            perm.toolName,
+            perm.toolInput,
+            binding.yioneSessionId,
+            perm.suggestions,
+            msg.messageId,
+          );
+        },
+        onPartialText,
+        onToolEvent,
+      },
+      abortSignal: taskAbort.signal,
+      files: hasAttachments ? msg.attachments : undefined,
+    });
 
     // Await any in-flight card creation before checking cardMessageId,
     // preventing race where processMessage() returns before create() resolves.
