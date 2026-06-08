@@ -111,7 +111,7 @@ export class TelegramAdapter extends BaseChannelAdapter {
     this.abortController = new AbortController();
 
     // Register bot commands menu with Telegram
-    this.registerCommands().catch(() => {});
+    this.registerCommands().catch(err => console.warn('[telegram] registerCommands:', err));
 
     // Start polling in background (no await — runs until stop())
     this.pollLoop().catch(err => {
@@ -256,11 +256,11 @@ export class TelegramAdapter extends BaseChannelAdapter {
     if (!token) return;
 
     // Send immediately
-    callTelegramApi(token, 'sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+    callTelegramApi(token, 'sendChatAction', { chat_id: chatId, action: 'typing' }).catch(err => console.warn('[telegram] sendChatAction:', err));
 
     // Repeat every 5s
     const interval = setInterval(() => {
-      callTelegramApi(token, 'sendChatAction', { chat_id: chatId, action: 'typing' }).catch(() => {});
+      callTelegramApi(token, 'sendChatAction', { chat_id: chatId, action: 'typing' }).catch(err => console.warn('[telegram] sendChatAction:', err));
     }, 5000);
     this.typingIntervals.set(chatId, interval);
   }
@@ -453,7 +453,7 @@ export class TelegramAdapter extends BaseChannelAdapter {
     if (this.committedOffset <= 0) return;
     try {
       setChannelOffset(this.offsetKey(), String(this.committedOffset));
-    } catch { /* best effort */ }
+    } catch (err) { console.warn('[telegram] persistOffset:', err) }
   }
 
   private async pollLoop(): Promise<void> {
@@ -495,111 +495,20 @@ export class TelegramAdapter extends BaseChannelAdapter {
         }
         const updates: TelegramUpdate[] = data.result;
         for (const update of updates) {
-          // Advance fetchOffset so the next getUpdates call skips this update
           if (update.update_id >= fetchOffset) {
             fetchOffset = update.update_id + 1;
           }
 
-          // Idempotency: skip updates already processed (dedup on restart)
           if (this.recentUpdateIds.has(update.update_id)) {
             this.markUpdateProcessed(update.update_id);
             continue;
           }
 
           if (update.callback_query) {
-            const cb = update.callback_query;
-            const chatId = cb.message?.chat.id ? String(cb.message.chat.id) : '';
-            const userId = String(cb.from.id);
-
-            if (!this.isAuthorized(userId, chatId)) {
-              console.warn('[telegram-adapter] Unauthorized callback from userId:', userId, 'chatId:', chatId);
-              this.markUpdateProcessed(update.update_id);
-              continue;
-            }
-
-            const msg: InboundMessage = {
-              messageId: cb.id,
-              address: {
-                channelType: 'telegram',
-                chatId,
-                userId,
-                displayName: cb.from.username || cb.from.first_name,
-              },
-              text: '',
-              timestamp: Date.now(),
-              callbackData: cb.data,
-              callbackMessageId: cb.message?.message_id ? String(cb.message.message_id) : undefined,
-              raw: update,
-              updateId: update.update_id,
-            };
-
-            this.enqueue(msg);
-
-            // Answer callback to dismiss the loading state
-            this.answerCallback(cb.id).catch(() => {});
+            this.processCallbackQuery(update);
           } else if (update.message) {
-            const m = update.message;
-            const chatId = String(m.chat.id);
-            const userId = m.from ? String(m.from.id) : chatId;
-            const displayName = m.from?.username || m.from?.first_name || chatId;
-
-            if (!this.isAuthorized(userId, chatId)) {
-              console.warn('[telegram-adapter] Unauthorized message from userId:', userId, 'chatId:', chatId);
-              this.markUpdateProcessed(update.update_id);
-              continue;
-            }
-
-            const hasPhoto = m.photo && m.photo.length > 0;
-            const hasDocImage = m.document && this.isDocumentImage(m.document);
-            const hasMedia = hasPhoto || hasDocImage;
-
-            // Unified text extraction: text for regular messages, caption for media messages
-            const messageText = m.text ?? m.caption ?? '';
-
-            if (hasMedia && isImageEnabled()) {
-              if (m.media_group_id) {
-                // Album message — buffer for debounce, advance fetchOffset immediately
-                this.bufferMediaGroup(m.media_group_id, update, chatId, userId, displayName);
-                // Don't markUpdateProcessed yet — offset will be committed on flush
-              } else {
-                // Single image message — process immediately
-                await this.processSingleImageMessage(update, chatId, userId, displayName);
-              }
-            } else if (messageText) {
-              // Text/caption message (covers: pure text, image_enabled=false + caption,
-              // unsupported document + caption)
-              const msg: InboundMessage = {
-                messageId: String(m.message_id),
-                address: {
-                  channelType: 'telegram',
-                  chatId,
-                  userId,
-                  displayName,
-                },
-                text: messageText,
-                timestamp: m.date * 1000,
-                raw: update,
-                updateId: update.update_id,
-              };
-
-              // Audit log
-              try {
-                insertAuditLog({
-                  channelType: 'telegram',
-                  chatId,
-                  direction: 'inbound',
-                  messageId: String(m.message_id),
-                  summary: messageText.slice(0, 200),
-                });
-              } catch { /* best effort */ }
-
-              this.enqueue(msg);
-            } else {
-              // Unhandled message type (sticker, voice, etc.) — skip
-              this.markUpdateProcessed(update.update_id);
-            }
+            await this.dispatchMessage(update);
           } else {
-            // Unhandled update type — still safe to advance past it
             this.markUpdateProcessed(update.update_id);
           }
         }
@@ -616,6 +525,114 @@ export class TelegramAdapter extends BaseChannelAdapter {
         }
       }
     }
+  }
+
+  private processCallbackQuery(update: TelegramUpdate): void {
+    const cb = update.callback_query!;
+    const chatId = cb.message?.chat.id ? String(cb.message.chat.id) : '';
+    const userId = String(cb.from.id);
+
+    if (!this.isAuthorized(userId, chatId)) {
+      console.warn('[telegram-adapter] Unauthorized callback from userId:', userId, 'chatId:', chatId);
+      this.markUpdateProcessed(update.update_id);
+      return;
+    }
+
+    const msg: InboundMessage = {
+      messageId: cb.id,
+      address: {
+        channelType: 'telegram',
+        chatId,
+        userId,
+        displayName: cb.from.username || cb.from.first_name,
+      },
+      text: '',
+      timestamp: Date.now(),
+      callbackData: cb.data,
+      callbackMessageId: cb.message?.message_id ? String(cb.message.message_id) : undefined,
+      raw: update,
+      updateId: update.update_id,
+    };
+
+    this.enqueue(msg);
+    this.answerCallback(cb.id).catch(err => console.warn('[telegram] answerCallback:', err));
+  }
+
+  private async dispatchMessage(update: TelegramUpdate): Promise<void> {
+    const m = update.message!;
+    const chatId = String(m.chat.id);
+    const userId = m.from ? String(m.from.id) : chatId;
+    const displayName = m.from?.username || m.from?.first_name || chatId;
+
+    if (!this.isAuthorized(userId, chatId)) {
+      console.warn('[telegram-adapter] Unauthorized message from userId:', userId, 'chatId:', chatId);
+      this.markUpdateProcessed(update.update_id);
+      return;
+    }
+
+    const hasPhoto = m.photo && m.photo.length > 0;
+    const hasDocImage = m.document && this.isDocumentImage(m.document);
+    const hasMedia = hasPhoto || hasDocImage;
+    const messageText = m.text ?? m.caption ?? '';
+
+    if (hasMedia && isImageEnabled()) {
+      await this.processMediaMessage(update, chatId, userId, displayName);
+    } else if (messageText) {
+      this.processTextMessage(update, chatId, userId, displayName, messageText);
+    } else {
+      this.markUpdateProcessed(update.update_id);
+    }
+  }
+
+  private async processMediaMessage(
+    update: TelegramUpdate,
+    chatId: string,
+    userId: string,
+    displayName: string,
+  ): Promise<void> {
+    const m = update.message!;
+
+    if (m.media_group_id) {
+      this.bufferMediaGroup(m.media_group_id, update, chatId, userId, displayName);
+    } else {
+      await this.processSingleImageMessage(update, chatId, userId, displayName);
+    }
+  }
+
+  private processTextMessage(
+    update: TelegramUpdate,
+    chatId: string,
+    userId: string,
+    displayName: string,
+    messageText: string,
+  ): void {
+    const m = update.message!;
+
+    const msg: InboundMessage = {
+      messageId: String(m.message_id),
+      address: {
+        channelType: 'telegram',
+        chatId,
+        userId,
+        displayName,
+      },
+      text: messageText,
+      timestamp: m.date * 1000,
+      raw: update,
+      updateId: update.update_id,
+    };
+
+    try {
+      insertAuditLog({
+        channelType: 'telegram',
+        chatId,
+        direction: 'inbound',
+        messageId: String(m.message_id),
+        summary: messageText.slice(0, 200),
+      });
+    } catch (err) { console.warn('[telegram] insertAuditLog:', err) }
+
+    this.enqueue(msg);
   }
 
   /**
@@ -672,7 +689,7 @@ export class TelegramAdapter extends BaseChannelAdapter {
     // Send rejection notification directly to user
     if (rejections.length > 0) {
       const notice = rejections.map(r => r.rejectedMessage || 'Image processing failed').join('\n');
-      this.send({ address, text: notice, parseMode: 'plain' }).catch(() => {});
+      this.send({ address, text: notice, parseMode: 'plain' }).catch(err => console.warn('[telegram] send rejection notice:', err));
     }
 
     const text = m.caption || m.text || '';
@@ -697,7 +714,7 @@ export class TelegramAdapter extends BaseChannelAdapter {
         messageId: String(m.message_id),
         summary,
       });
-    } catch { /* best effort */ }
+    } catch (err) { console.warn('[telegram] insertAuditLog:', err) }
 
     const msg: InboundMessage = {
       messageId: String(m.message_id),
@@ -811,7 +828,7 @@ export class TelegramAdapter extends BaseChannelAdapter {
       const notice = rejections.length === 1
         ? reasons
         : `${rejections.length} image(s) failed:\n${reasons}`;
-      this.send({ address, text: notice, parseMode: 'plain' }).catch(() => {});
+      this.send({ address, text: notice, parseMode: 'plain' }).catch(err => console.warn('[telegram] send rejection notice:', err));
     }
 
     const text = caption;
@@ -838,7 +855,7 @@ export class TelegramAdapter extends BaseChannelAdapter {
         messageId: firstMessageId,
         summary,
       });
-    } catch { /* best effort */ }
+    } catch (err) { console.warn('[telegram] insertAuditLog:', err) }
 
     // Use the max updateId so acknowledgeUpdate advances offset past all buffered updates
     const maxUpdateId = Math.max(...entry.updateIds);

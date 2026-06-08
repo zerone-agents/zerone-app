@@ -224,16 +224,16 @@ export async function handleMessage(
       text: promptText,
       callbacks: {
         onPermissionRequest: async (perm) => {
-          await broker.forwardPermissionRequest(
+          await broker.forwardPermissionRequest({
             adapter,
-            msg.address,
-            perm.permissionRequestId,
-            perm.toolName,
-            perm.toolInput,
-            binding.yioneSessionId,
-            perm.suggestions,
-            msg.messageId,
-          );
+            address: msg.address,
+            permissionRequestId: perm.permissionRequestId,
+            toolName: perm.toolName,
+            toolInput: perm.toolInput,
+            sessionId: binding.yioneSessionId,
+            suggestions: perm.suggestions,
+            replyToMessageId: msg.messageId,
+          });
         },
         onPartialText,
         onToolEvent,
