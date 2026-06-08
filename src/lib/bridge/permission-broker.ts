@@ -17,25 +17,30 @@ import { resolvePendingPermission } from '../permission-registry';
 import { SessionApprovedRegistry, getRiskLevel } from '../permission-policy';
 import { escapeHtml } from './adapters/telegram-utils';
 
-/**
- * Dedup recent permission forwards to prevent duplicate cards.
- * Key: permissionRequestId, value: timestamp. Entries expire after 30s.
- */
 const recentPermissionForwards = new Map<string, number>();
 
-/**
- * Forward a permission request to an IM channel as an interactive message.
- */
-export async function forwardPermissionRequest(
-  adapter: BaseChannelAdapter,
-  address: ChannelAddress,
-  permissionRequestId: string,
-  toolName: string,
-  toolInput: Record<string, unknown>,
-  sessionId?: string,
-  suggestions?: unknown[],
-  replyToMessageId?: string,
-): Promise<void> {
+export interface ForwardPermissionOptions {
+  adapter: BaseChannelAdapter;
+  address: ChannelAddress;
+  permissionRequestId: string;
+  toolName: string;
+  toolInput: Record<string, unknown>;
+  sessionId?: string;
+  suggestions?: unknown[];
+  replyToMessageId?: string;
+}
+
+export async function forwardPermissionRequest(options: ForwardPermissionOptions): Promise<void> {
+  const {
+    adapter,
+    address,
+    permissionRequestId,
+    toolName,
+    toolInput,
+    sessionId,
+    suggestions,
+    replyToMessageId,
+  } = options;
   // Check if this session uses full_access permission profile — auto-approve without IM notification
   if (sessionId) {
     const session = getSession(sessionId);
@@ -121,7 +126,9 @@ export async function forwardPermissionRequest(
         toolName,
         suggestions: suggestions ? JSON.stringify(suggestions) : '',
       });
-    } catch { /* best effort */ }
+    } catch (err) {
+      console.warn('[permission-broker] Failed to insert permission link:', err);
+    }
   }
 }
 
@@ -176,7 +183,8 @@ export function handlePermissionCallback(
   let claimed: boolean;
   try {
     claimed = markPermissionLinkResolved(permissionRequestId);
-  } catch {
+  } catch (err) {
+    console.warn('[permission-broker] Failed to mark permission link resolved:', err);
     return false;
   }
 
@@ -253,7 +261,9 @@ export function autoApprovePendingForSession(sessionId: string): number {
       console.log(`[bridge] Auto-approved pending permission ${row.id} for session ${sessionId} (profile switched to full_access)`);
     }
     // Also mark the IM link as resolved so the button becomes inoperative
-    try { markPermissionLinkResolved(row.id); } catch { /* best effort */ }
+    try { markPermissionLinkResolved(row.id); } catch (err) {
+      console.warn('[permission-broker] Failed to mark permission link resolved during auto-approve:', err);
+    }
   }
 
   if (resolved > 0) {

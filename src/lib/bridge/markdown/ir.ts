@@ -357,184 +357,132 @@ function renderTableAsCode(state: RenderState) {
   }
 }
 
+type RenderFn = (tokens: MarkdownToken[], state: RenderState) => void;
+
+type TokenHandler = (token: MarkdownToken, state: RenderState, render: RenderFn) => void;
+
+const handleHtml: TokenHandler = (token, state) => {
+  const htmlContent = token.content ?? '';
+  const converted = htmlContent.replace(/<br\s*\/?>/gi, '\n');
+  appendText(state, converted);
+};
+
+const handleOpenCell: TokenHandler = (_token, state) => {
+  if (state.table) {
+    state.table.currentCell = initRenderTarget();
+  }
+};
+
+const handleCloseCell: TokenHandler = (_token, state) => {
+  if (state.table?.currentCell) {
+    state.table.currentRow.push(finishTableCell(state.table.currentCell));
+    state.table.currentCell = null;
+  }
+};
+
+const tokenHandlers: Record<string, TokenHandler> = {
+  inline: (token, state, render) => {
+    if (token.children) render(token.children, state);
+  },
+  text: (token, state) => appendText(state, token.content ?? ''),
+  em_open: (_token, state) => openStyle(state, 'italic'),
+  em_close: (_token, state) => closeStyle(state, 'italic'),
+  strong_open: (_token, state) => openStyle(state, 'bold'),
+  strong_close: (_token, state) => closeStyle(state, 'bold'),
+  s_open: (_token, state) => openStyle(state, 'strikethrough'),
+  s_close: (_token, state) => closeStyle(state, 'strikethrough'),
+  code_inline: (token, state) => renderInlineCode(state, token.content ?? ''),
+  link_open: (token, state) => {
+    const href = getAttr(token, 'href') ?? '';
+    const target = resolveRenderTarget(state);
+    target.linkStack.push({ href, labelStart: target.text.length });
+  },
+  link_close: (_token, state) => handleLinkClose(state),
+  image: (token, state) => appendText(state, token.content ?? ''),
+  softbreak: (_token, state) => appendText(state, '\n'),
+  hardbreak: (_token, state) => appendText(state, '\n'),
+  paragraph_close: (_token, state) => appendParagraphSeparator(state),
+  heading_open: (_token, state) => {
+    if (state.headingStyle === 'bold') openStyle(state, 'bold');
+  },
+  heading_close: (_token, state) => {
+    if (state.headingStyle === 'bold') closeStyle(state, 'bold');
+    appendParagraphSeparator(state);
+  },
+  blockquote_open: (_token, state) => {
+    if (state.blockquotePrefix) state.text += state.blockquotePrefix;
+    openStyle(state, 'blockquote');
+  },
+  blockquote_close: (_token, state) => closeStyle(state, 'blockquote'),
+  bullet_list_open: (_token, state) => {
+    if (state.env.listStack.length > 0) state.text += '\n';
+    state.env.listStack.push({ type: 'bullet', index: 0 });
+  },
+  bullet_list_close: (_token, state) => {
+    state.env.listStack.pop();
+    if (state.env.listStack.length === 0) state.text += '\n';
+  },
+  ordered_list_open: (token, state) => {
+    if (state.env.listStack.length > 0) state.text += '\n';
+    const start = Number(getAttr(token, 'start') ?? '1');
+    state.env.listStack.push({ type: 'ordered', index: start - 1 });
+  },
+  ordered_list_close: (_token, state) => {
+    state.env.listStack.pop();
+    if (state.env.listStack.length === 0) state.text += '\n';
+  },
+  list_item_open: (_token, state) => appendListPrefix(state),
+  list_item_close: (_token, state) => {
+    if (!state.text.endsWith('\n')) state.text += '\n';
+  },
+  code_block: (token, state) => renderCodeBlock(state, token.content ?? ''),
+  fence: (token, state) => renderCodeBlock(state, token.content ?? ''),
+  html_block: handleHtml,
+  html_inline: handleHtml,
+  table_open: (_token, state) => {
+    state.table = initTableState();
+  },
+  table_close: (_token, state) => {
+    if (state.table) renderTableAsCode(state);
+    state.table = null;
+  },
+  thead_open: (_token, state) => {
+    if (state.table) state.table.inHeader = true;
+  },
+  thead_close: (_token, state) => {
+    if (state.table) state.table.inHeader = false;
+  },
+  tbody_open: () => {},
+  tbody_close: () => {},
+  tr_open: (_token, state) => {
+    if (state.table) state.table.currentRow = [];
+  },
+  tr_close: (_token, state) => {
+    if (state.table) {
+      if (state.table.inHeader) {
+        state.table.headers = state.table.currentRow;
+      } else {
+        state.table.rows.push(state.table.currentRow);
+      }
+      state.table.currentRow = [];
+    }
+  },
+  th_open: handleOpenCell,
+  td_open: handleOpenCell,
+  th_close: handleCloseCell,
+  td_close: handleCloseCell,
+  hr: (_token, state) => {
+    state.text += '───\n\n';
+  },
+};
+
 function renderTokens(tokens: MarkdownToken[], state: RenderState): void {
   for (const token of tokens) {
-    switch (token.type) {
-      case 'inline':
-        if (token.children) {
-          renderTokens(token.children, state);
-        }
-        break;
-      case 'text':
-        appendText(state, token.content ?? '');
-        break;
-      case 'em_open':
-        openStyle(state, 'italic');
-        break;
-      case 'em_close':
-        closeStyle(state, 'italic');
-        break;
-      case 'strong_open':
-        openStyle(state, 'bold');
-        break;
-      case 'strong_close':
-        closeStyle(state, 'bold');
-        break;
-      case 's_open':
-        openStyle(state, 'strikethrough');
-        break;
-      case 's_close':
-        closeStyle(state, 'strikethrough');
-        break;
-      case 'code_inline':
-        renderInlineCode(state, token.content ?? '');
-        break;
-      case 'link_open': {
-        const href = getAttr(token, 'href') ?? '';
-        const target = resolveRenderTarget(state);
-        target.linkStack.push({ href, labelStart: target.text.length });
-        break;
-      }
-      case 'link_close':
-        handleLinkClose(state);
-        break;
-      case 'image':
-        appendText(state, token.content ?? '');
-        break;
-      case 'softbreak':
-      case 'hardbreak':
-        appendText(state, '\n');
-        break;
-      case 'paragraph_close':
-        appendParagraphSeparator(state);
-        break;
-      case 'heading_open':
-        if (state.headingStyle === 'bold') {
-          openStyle(state, 'bold');
-        }
-        break;
-      case 'heading_close':
-        if (state.headingStyle === 'bold') {
-          closeStyle(state, 'bold');
-        }
-        appendParagraphSeparator(state);
-        break;
-      case 'blockquote_open':
-        if (state.blockquotePrefix) {
-          state.text += state.blockquotePrefix;
-        }
-        openStyle(state, 'blockquote');
-        break;
-      case 'blockquote_close':
-        closeStyle(state, 'blockquote');
-        break;
-      case 'bullet_list_open':
-        if (state.env.listStack.length > 0) {
-          state.text += '\n';
-        }
-        state.env.listStack.push({ type: 'bullet', index: 0 });
-        break;
-      case 'bullet_list_close':
-        state.env.listStack.pop();
-        if (state.env.listStack.length === 0) {
-          state.text += '\n';
-        }
-        break;
-      case 'ordered_list_open': {
-        if (state.env.listStack.length > 0) {
-          state.text += '\n';
-        }
-        const start = Number(getAttr(token, 'start') ?? '1');
-        state.env.listStack.push({ type: 'ordered', index: start - 1 });
-        break;
-      }
-      case 'ordered_list_close':
-        state.env.listStack.pop();
-        if (state.env.listStack.length === 0) {
-          state.text += '\n';
-        }
-        break;
-      case 'list_item_open':
-        appendListPrefix(state);
-        break;
-      case 'list_item_close':
-        if (!state.text.endsWith('\n')) {
-          state.text += '\n';
-        }
-        break;
-      case 'code_block':
-      case 'fence':
-        renderCodeBlock(state, token.content ?? '');
-        break;
-      case 'html_block':
-      case 'html_inline': {
-        const htmlContent = token.content ?? '';
-        // Convert <br> variants to newlines instead of appending raw HTML
-        const converted = htmlContent.replace(/<br\s*\/?>/gi, '\n');
-        appendText(state, converted);
-        break;
-      }
-
-      // Table handling
-      case 'table_open':
-        state.table = initTableState();
-        break;
-      case 'table_close':
-        if (state.table) {
-          renderTableAsCode(state);
-        }
-        state.table = null;
-        break;
-      case 'thead_open':
-        if (state.table) {
-          state.table.inHeader = true;
-        }
-        break;
-      case 'thead_close':
-        if (state.table) {
-          state.table.inHeader = false;
-        }
-        break;
-      case 'tbody_open':
-      case 'tbody_close':
-        break;
-      case 'tr_open':
-        if (state.table) {
-          state.table.currentRow = [];
-        }
-        break;
-      case 'tr_close':
-        if (state.table) {
-          if (state.table.inHeader) {
-            state.table.headers = state.table.currentRow;
-          } else {
-            state.table.rows.push(state.table.currentRow);
-          }
-          state.table.currentRow = [];
-        }
-        break;
-      case 'th_open':
-      case 'td_open':
-        if (state.table) {
-          state.table.currentCell = initRenderTarget();
-        }
-        break;
-      case 'th_close':
-      case 'td_close':
-        if (state.table?.currentCell) {
-          state.table.currentRow.push(finishTableCell(state.table.currentCell));
-          state.table.currentCell = null;
-        }
-        break;
-
-      case 'hr':
-        state.text += '───\n\n';
-        break;
-      default:
-        if (token.children) {
-          renderTokens(token.children, state);
-        }
-        break;
+    const handler = tokenHandlers[token.type];
+    if (handler) {
+      handler(token, state, renderTokens);
+    } else if (token.children) {
+      renderTokens(token.children, state);
     }
   }
 }

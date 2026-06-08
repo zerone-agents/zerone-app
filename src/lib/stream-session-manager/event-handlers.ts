@@ -1,0 +1,206 @@
+import { showToast } from '@/hooks/useToast';
+import type { SSECallbacks } from '@/hooks/useSSEStream';
+import type { ActiveStream, StartStreamParams } from './stream-blocks';
+import {
+  emit,
+  updateOrAppendTextBlock,
+  updateOrAppendChildTextBlock,
+  insertToolUseBlock,
+  insertPendingToolUseBlock,
+  insertChildToolUseBlock,
+  insertChildToolResultBlock,
+  insertToolResultBlock,
+  updateOrCreateCompactBlock,
+} from './stream-blocks';
+
+export interface EventHandlerParams {
+  stream: ActiveStream;
+  params: StartStreamParams;
+  markActive: () => void;
+  onStop?: () => void;
+}
+
+export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
+  const { stream, params, markActive } = deps;
+
+  return {
+    onText: (accumulated, parentToolUseId) => {
+      markActive();
+      if (parentToolUseId) {
+        updateOrAppendChildTextBlock(stream, parentToolUseId, 'text', accumulated);
+      } else {
+        stream.accumulatedText = accumulated;
+        updateOrAppendTextBlock(stream, 'text', accumulated);
+      }
+      emit(stream, 'snapshot-updated');
+    },
+    onReasoning: (acc, parentToolUseId) => {
+      markActive();
+      if (parentToolUseId) {
+        updateOrAppendChildTextBlock(stream, parentToolUseId, 'reasoning', acc);
+      } else {
+        stream.accumulatedReasoning = acc;
+        updateOrAppendTextBlock(stream, 'reasoning', acc);
+      }
+      emit(stream, 'snapshot-updated');
+    },
+    onToolUse: (tool) => {
+      markActive();
+      if (tool.parent_tool_use_id) {
+        insertChildToolUseBlock(stream, tool.parent_tool_use_id, tool);
+      } else {
+        stream.toolOutputAccumulated = '';
+        stream.accumulatedText = '';
+        stream.accumulatedReasoning = '';
+        if (!stream.toolUsesArray.some(t => t.id === tool.id)) {
+          stream.toolUsesArray = [...stream.toolUsesArray, tool];
+        }
+        insertToolUseBlock(stream, tool);
+      }
+      emit(stream, 'snapshot-updated');
+    },
+    onToolUsePending: (pending) => {
+      markActive();
+      insertPendingToolUseBlock(stream, pending);
+      emit(stream, 'snapshot-updated');
+    },
+    onToolResult: (res) => {
+      markActive();
+      if (res.parent_tool_use_id) {
+        insertChildToolResultBlock(stream, res.parent_tool_use_id, res);
+      } else {
+        stream.toolOutputAccumulated = '';
+        const existingIdx = stream.toolResultsArray.findIndex(r => r.tool_use_id === res.tool_use_id);
+        if (existingIdx >= 0) {
+          const next = [...stream.toolResultsArray];
+          next[existingIdx] = res;
+          stream.toolResultsArray = next;
+        } else {
+          stream.toolResultsArray = [...stream.toolResultsArray, res];
+        }
+        insertToolResultBlock(stream, res);
+      }
+      emit(stream, 'snapshot-updated');
+    },
+    onToolOutput: (data) => {
+      markActive();
+      const next = stream.toolOutputAccumulated + (stream.toolOutputAccumulated ? '\n' : '') + data;
+      stream.toolOutputAccumulated = next.length > 5000 ? next.slice(-5000) : next;
+      emit(stream, 'snapshot-updated');
+    },
+    onCompact: (data) => {
+      markActive();
+      updateOrCreateCompactBlock(stream, data.phase, data.text, data.summary);
+      const lastBlock = stream.streamingBlocksArray[stream.streamingBlocksArray.length - 1];
+      if (lastBlock?.type === 'compact') {
+        stream.snapshot = {
+          ...stream.snapshot,
+          statusText: lastBlock.isStreaming
+            ? `Compressing context...`
+            : (lastBlock.compactSummary ? `Context compressed` : undefined),
+        };
+      }
+      emit(stream, 'snapshot-updated');
+    },
+    onToolProgress: (toolName, elapsed) => {
+      markActive();
+      stream.snapshot = { ...stream.snapshot, statusText: `Running ${toolName}... (${elapsed}s)` };
+      emit(stream, 'snapshot-updated');
+    },
+    onStatus: (text) => {
+      markActive();
+      if (text?.startsWith('Connected (')) {
+        stream.snapshot = { ...stream.snapshot, statusText: text };
+        emit(stream, 'snapshot-updated');
+        setTimeout(() => {
+          if (stream.snapshot.statusText === text) {
+            stream.snapshot = { ...stream.snapshot, statusText: undefined };
+            emit(stream, 'snapshot-updated');
+          }
+        }, 2000);
+      } else {
+        stream.snapshot = { ...stream.snapshot, statusText: text };
+        emit(stream, 'snapshot-updated');
+      }
+    },
+    onWarning: (message) => {
+      markActive();
+      stream.streamingBlocksArray = [
+        ...stream.streamingBlocksArray,
+        {
+          type: 'warning',
+          id: `warning-${Date.now()}`,
+          content: message,
+        },
+      ];
+      emit(stream, 'snapshot-updated');
+    },
+    onPermissionRequest: (permData) => {
+      markActive();
+      stream.snapshot = {
+        ...stream.snapshot,
+        pendingPermission: permData,
+        permissionResolved: null,
+      };
+      emit(stream, 'permission-request');
+    },
+    onUserQuestion: (questionData) => {
+      markActive();
+      stream.snapshot = {
+        ...stream.snapshot,
+        pendingQuestions: [...(stream.snapshot.pendingQuestions || []), {
+          questionId: questionData.questionId,
+          question: questionData.question,
+          options: questionData.options,
+          multiSelect: questionData.multiSelect,
+        }],
+      };
+      emit(stream, 'user-question');
+    },
+    onToolTimeout: (toolName, elapsedSeconds) => {
+      console.log('[stream-session-manager] tool_timeout event:', toolName, elapsedSeconds);
+      markActive();
+      stream.toolTimeoutInfo = { toolName, elapsedSeconds };
+    },
+    onModeChanged: (sdkMode) => {
+      markActive();
+      if (params.onModeChanged) {
+        params.onModeChanged(sdkMode);
+      }
+    },
+    onTaskUpdate: () => {
+      markActive();
+      window.dispatchEvent(new CustomEvent('tasks-updated'));
+    },
+    onKeepAlive: () => {
+      markActive();
+    },
+    onError: (acc) => {
+      markActive();
+      stream.accumulatedText = acc;
+      updateOrAppendTextBlock(stream, 'text', acc);
+      emit(stream, 'snapshot-updated');
+    },
+    onInitMeta: (meta) => {
+      markActive();
+      params.onInitMeta?.(meta);
+    },
+    onSkillsUpdated: (data) => {
+      markActive();
+      params.onSkillsUpdated?.(data);
+    },
+    onMemoryChanged: (data) => {
+      markActive();
+      showToast({ type: 'info', message: `${data.title} ${data.message}`, duration: 4000 });
+    },
+    onResult: (usage) => {
+      markActive();
+      stream.snapshot = { ...stream.snapshot, lastUsage: usage ?? null };
+      emit(stream, 'snapshot-updated');
+    },
+    onStopped: () => {
+      markActive();
+      deps.onStop?.();
+    },
+  };
+}
