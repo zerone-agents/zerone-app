@@ -1,0 +1,311 @@
+import type { AgentOptions } from '@zerone-agent/open-agent-sdk';
+import type { AgentStreamOptions, SSEEvent } from '@/types';
+import { getAgentConfig, getSetting, updateSdkSessionId } from '../db';
+import { resolveForClaudeCode } from '../provider-resolver';
+import type { ResolvedProvider } from '../provider-resolver';
+import { resolveWorkingDirectory } from '../working-directory';
+import { resolveSkills } from '../skill-resolver';
+import { buildMcpSystemPromptBlock, getYioneProjectMcpPath, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
+import path from 'path';
+import os from 'os';
+import type { FileMemoryProvider } from '../memory/file-provider';
+import type { TelegramNotifyOptions } from '../telegram-bot';
+
+export interface ResolvedAgentConfig {
+  agentOptions: AgentOptions & { contextWindow?: number };
+  shouldResume: boolean;
+  resolvedWorkingDirectory: { path: string; source: string };
+  resolved: ResolvedProvider;
+  skipPermissions: boolean;
+  telegramOpts: TelegramNotifyOptions;
+}
+
+function resolveDbSubagentDefs(subagentIds: string[]): Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> | undefined {
+  const defs: Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> = {};
+  for (const subId of subagentIds) {
+    let sub: { id: string; config: unknown } | null | undefined;
+    try {
+      sub = getAgentConfig(subId);
+    } catch {
+      console.warn(`[agent-client] Error loading sub-agent "${subId}" — skipping`);
+      continue;
+    }
+    if (!sub) {
+      console.warn(`[agent-client] Sub-agent "${subId}" not found in DB — skipping`);
+      continue;
+    }
+    const cfg = sub.config as Record<string, unknown>;
+    const desc = cfg.description as Record<string, string> | undefined;
+    defs[sub.id] = {
+      description: desc?.en || desc?.zh || sub.id,
+      prompt: String(cfg.systemPrompt ?? ''),
+      ...(Array.isArray(cfg.allowedTools) && (cfg.allowedTools as string[]).length > 0 ? { tools: cfg.allowedTools as string[] } : {}),
+      ...(Array.isArray(cfg.defaultSkills) && (cfg.defaultSkills as string[]).length > 0 ? { skills: cfg.defaultSkills as string[] } : {}),
+      ...(cfg.maxTurns ? { maxTurns: Number(cfg.maxTurns) } : {}),
+    };
+  }
+  return Object.keys(defs).length > 0 ? defs : undefined;
+}
+
+export function resolveAgentConfig(
+  agentId: string | undefined,
+  remoteAgentConfig: AgentStreamOptions['remoteAgentConfig'],
+): AgentStreamOptions['remoteAgentConfig'] | undefined {
+  if (remoteAgentConfig) return remoteAgentConfig;
+  if (!agentId) return undefined;
+  let dbConfig: { config: unknown; subagents?: string[] } | null | undefined;
+  try {
+    dbConfig = getAgentConfig(agentId);
+  } catch {
+    console.warn(`[agent-client] Error loading agent "${agentId}" config from DB`);
+    return undefined;
+  }
+  if (!dbConfig?.config) return undefined;
+  const cfg = dbConfig.config as Record<string, unknown>;
+  const allowedTools = Array.isArray(cfg.allowedTools) ? cfg.allowedTools as string[] : [];
+  const defaultSkills = Array.isArray(cfg.defaultSkills) ? cfg.defaultSkills as string[] : [];
+  return {
+    systemPrompt: String(cfg.systemPrompt ?? ''),
+    allowedTools,
+    permissionMode: String(cfg.permissionMode ?? 'auto'),
+    maxTurns: Number(cfg.maxTurns ?? 50),
+    defaultSkills,
+    ...(Array.isArray(dbConfig.subagents) && dbConfig.subagents.length > 0
+      ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents) }
+      : {}),
+  };
+}
+
+export async function resolveAgentStreamConfig(
+  options: AgentStreamOptions,
+  memoryProvider: FileMemoryProvider,
+  emitSSE: (event: SSEEvent) => void,
+): Promise<ResolvedAgentConfig> {
+  const {
+    sessionId,
+    sdkSessionId,
+    model,
+    appendSystemPrompt,
+    workingDirectory,
+    abortController,
+    permissionMode,
+    thinking,
+    effort,
+    outputFormat,
+    agents,
+    agent,
+    enableFileCheckpointing,
+    agentId,
+  } = options;
+
+  const resolvedRemoteConfig = resolveAgentConfig(agentId, options.remoteAgentConfig);
+
+  const resolved = resolveForClaudeCode(options.provider, {
+    providerId: options.providerId,
+    sessionProviderId: options.sessionProviderId,
+  });
+  console.log('[agent-client] Resolved provider:', {
+    hasProvider: !!resolved.provider,
+    providerId: resolved.provider?.id,
+    apiKey: resolved.provider?.api_key ? '***' : undefined,
+    baseURL: resolved.provider?.base_url,
+    protocol: resolved.protocol,
+    apiType: resolved.apiType,
+    hasCredentials: resolved.hasCredentials,
+  });
+
+  const resolvedWorkingDirectory = resolveWorkingDirectory([
+    { path: workingDirectory, source: 'requested' },
+  ]);
+
+  if (workingDirectory && resolvedWorkingDirectory.source !== 'requested') {
+    console.warn(
+      `[agent-client] Working directory "${workingDirectory}" is unavailable, falling back to "${resolvedWorkingDirectory.path}"`,
+    );
+  }
+
+  memoryProvider.setWorkspaceDir(resolvedWorkingDirectory.path);
+
+  const apiKey = resolved.provider?.api_key;
+  if (!apiKey && !resolved.hasCredentials) {
+    console.warn('[agent-client] No API key configured — proceeding without authentication. Some endpoints may reject the request.');
+  }
+
+  const globalSkip = getSetting('dangerously_skip_permissions') === 'true';
+  const skipPermissions = globalSkip || !!options.bypassPermissions;
+
+  const currentModel = model || resolved.model;
+  const catalogEntry = resolved.availableModels.find(m => m.modelId === currentModel);
+
+  const agentOptions: AgentOptions & { contextWindow?: number } = {
+    cwd: resolvedWorkingDirectory.path,
+    abortController,
+    permissionMode: skipPermissions
+      ? 'bypassPermissions'
+      : ((permissionMode as AgentOptions['permissionMode']) || 'auto'),
+    settingSources: resolved.settingSources as AgentOptions['settingSources'],
+    apiKey: resolved.provider?.api_key ?? undefined,
+    baseURL: resolved.provider?.base_url ?? undefined,
+    apiType: resolved.apiType,
+    model: currentModel,
+    contextWindow: catalogEntry?.contextWindow,
+    includePartialMessages: true,
+    maxTurns: 100,
+  };
+
+  agentOptions.extraUserSkillDirs = [
+    path.join(os.homedir(), '.yione', 'skills'),
+  ];
+
+  const remoteCfg = resolvedRemoteConfig;
+  console.log('[agent-client] remoteCfg status:', {
+    hasRemoteCfg: !!remoteCfg,
+    systemPrompt: remoteCfg?.systemPrompt?.slice(0, 100),
+    maxTurns: remoteCfg?.maxTurns,
+    allowedTools: remoteCfg?.allowedTools,
+    defaultSkills: remoteCfg?.defaultSkills,
+    hasSubagentDefs: !!remoteCfg?.subagentDefs,
+    subagentKeys: remoteCfg?.subagentDefs ? Object.keys(remoteCfg.subagentDefs) : [],
+  });
+  if (remoteCfg) {
+    agentOptions.systemPrompt = remoteCfg.systemPrompt;
+    agentOptions.maxTurns = remoteCfg.maxTurns;
+    if (!skipPermissions && !permissionMode) {
+      agentOptions.permissionMode = (remoteCfg.permissionMode || 'auto') as AgentOptions['permissionMode'];
+    }
+    if (remoteCfg.allowedTools.length > 0) {
+      agentOptions.allowedTools = remoteCfg.allowedTools;
+    }
+    if (remoteCfg.subagentDefs && Object.keys(remoteCfg.subagentDefs).length > 0) {
+      agentOptions.agents = remoteCfg.subagentDefs as AgentOptions['agents'];
+    }
+    const resolvedSkillNames = resolveSkills({ agentId: agentId || undefined, enabledOnly: true });
+    const enabledSkillNames = resolvedSkillNames.map(s => s.name);
+    if (enabledSkillNames.length > 0) {
+      agentOptions.allowedSkills = enabledSkillNames;
+    } else if (remoteCfg.defaultSkills?.length > 0) {
+      agentOptions.allowedSkills = remoteCfg.defaultSkills;
+    } else if (agentId) {
+      let dbConfig: { config?: Record<string, unknown> } | undefined;
+      try {
+        dbConfig = getAgentConfig(agentId) as { config?: Record<string, unknown> } | undefined;
+      } catch {
+        // ignore
+      }
+      const fallbackSkills = dbConfig?.config?.defaultSkills as string[] | undefined;
+      if (fallbackSkills?.length) {
+        console.warn('[agent-client] Using agent_configs defaultSkills as fallback for agent:', agentId);
+        agentOptions.allowedSkills = fallbackSkills;
+      }
+    }
+    console.log('[agent-client] skill-resolve:', {
+      allowedSkills: agentOptions.allowedSkills,
+      resolveSkillsCount: resolvedSkillNames.length,
+    });
+  }
+
+  console.log('[mcp-load] context', {
+    cwd: resolvedWorkingDirectory.path,
+    settingsPath: path.join(os.homedir(), '.yione', 'settings.json'),
+    projectPath: getYioneProjectMcpPath(resolvedWorkingDirectory.path),
+  });
+  const loadedMcp = loadMcpConfig({
+    projectDir: resolvedWorkingDirectory.path,
+    resolveSetting: getSetting,
+  });
+  const sdkMcpServers = toSdkMcpConfig(loadedMcp.servers);
+  if (Object.keys(sdkMcpServers).length > 0) {
+    agentOptions.mcpServers = sdkMcpServers;
+  }
+  console.log('[mcp-load] enabled servers for agent', {
+    serverNames: Object.keys(sdkMcpServers),
+  });
+
+  const mcpPromptBlock = buildMcpSystemPromptBlock(loadedMcp);
+  let memorySnapshot: string;
+  try {
+    memorySnapshot = await memoryProvider.renderSnapshot(agent || 'main');
+  } catch (err) {
+    console.warn('[agent-client] Failed to render memory snapshot, degrading to empty:', err);
+    memorySnapshot = '';
+  }
+  agentOptions.appendSystemPrompt = [appendSystemPrompt, memorySnapshot, mcpPromptBlock]
+    .filter((part): part is string => !!part)
+    .join('\n\n') || undefined;
+  console.log('[mcp-load] system prompt injection', {
+    injected: !!mcpPromptBlock,
+    serverCount: Object.keys(loadedMcp.servers).length,
+    blockLength: mcpPromptBlock?.length || 0,
+  });
+
+  console.log('[agent-client] Before setting thinking:', { thinking, hasThinking: !!thinking });
+  if (thinking) {
+    if (typeof thinking === 'object' && thinking.type === 'adaptive') {
+      agentOptions.thinking = resolved.apiType === 'anthropic-messages'
+        ? { type: 'enabled', budgetTokens: 4000 }
+        : { type: 'enabled' };
+    } else {
+      agentOptions.thinking = thinking;
+    }
+    console.log('[agent-client] Set thinking:', agentOptions.thinking);
+  }
+  agentOptions.effort = effort || 'medium';
+  if (outputFormat) {
+    agentOptions.outputFormat = outputFormat;
+  }
+  if (agents) {
+    agentOptions.agents = agents as AgentOptions['agents'];
+  }
+  if (agent) {
+    agentOptions.agent = agent;
+  }
+  if (enableFileCheckpointing) {
+    agentOptions.enableFileCheckpointing = true;
+  }
+
+  let shouldResume = !!sdkSessionId;
+  if (shouldResume && workingDirectory && resolvedWorkingDirectory.source !== 'requested') {
+    console.warn(
+      `[agent-client] Working directory "${workingDirectory}" does not exist, skipping resume`,
+    );
+    shouldResume = false;
+    if (sessionId) {
+      try { updateSdkSessionId(sessionId, ''); } catch { /* best effort */ }
+    }
+    emitSSE({
+      type: 'status',
+      data: JSON.stringify({
+        _internal: true,
+        resumeFallback: true,
+        title: 'Session fallback',
+        message: 'Original working directory no longer exists. Starting fresh conversation.',
+      }),
+    });
+  }
+  if (shouldResume) {
+    emitSSE({
+      type: 'status',
+      data: JSON.stringify({
+        notification: true,
+        title: 'Resuming session',
+        message: 'Reconnecting to previous conversation...',
+      }),
+    });
+    agentOptions.resume = sdkSessionId;
+  }
+
+  const telegramOpts: TelegramNotifyOptions = {
+    sessionId,
+    sessionTitle: undefined,
+    workingDirectory: resolvedWorkingDirectory.path,
+  };
+
+  return {
+    agentOptions,
+    shouldResume,
+    resolvedWorkingDirectory,
+    resolved,
+    skipPermissions,
+    telegramOpts,
+  };
+}
