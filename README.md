@@ -1,9 +1,10 @@
 <img src="docs/icon-readme.png" width="32" height="32" alt="Yi-One" style="vertical-align: middle; margin-right: 8px;" /> Yi-One
 ===
 
-**A unified desktop client for Claude Code** -- multi-provider support, MCP extensions, custom skills, cross-platform bridge, and an assistant workspace that understands your projects.
+A native desktop AI agent client. Multi-provider support, MCP extensions, custom skills, cross-platform bridge, and an assistant workspace that adapts to your projects.
 
-[![GitHub release](https://img.shields.io/github/v/release/yione/Yi-One)](https://github.com/yione/Yi-One/releases)
+Built on [open-agent-sdk](https://www.npmjs.com/package/@zerone-agent/open-agent-sdk) — Electron 40 + Next.js 16 (App Router) + React 19 + better-sqlite3.
+
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/yione/Yi-One/releases)
 [![License](https://img.shields.io/badge/license-BSL--1.1-orange)](LICENSE)
 
@@ -13,47 +14,41 @@
 
 ---
 
-[Download](#platform--installation) | [Quick Start](#quick-start) | [Documentation](#documentation) | [Contributing](#contributing) | [Community](#community)
+## Features
 
----
+**Multi-provider, one interface.** Anthropic, Bedrock, Vertex, or any OpenAI-compatible endpoint. Switch providers and models mid-conversation.
 
-## Why Yi-One
+**MCP + Skills.** Add MCP servers (stdio / sse / http) with runtime status monitoring. Define reusable prompt-based skills — global or per-project. Browse and install community skills.
 
-**Multi-provider, one interface.** Connect to Anthropic, Bedrock, Vertex, or any custom endpoint. Switch providers and models mid-conversation without losing context.
+**Bridge.** Connect Yi-One to Telegram, Feishu, Discord, and QQ. Send a message from your phone, get the AI response wherever you are.
 
-**MCP + Skills extensibility.** Add MCP servers (stdio / sse / http) with runtime status monitoring. Define reusable prompt-based skills -- global or per-project -- and invoke them as slash commands. Browse and install community skills from skills.sh.
+**Assistant Workspace.** Set a workspace directory with persona files (soul.md, user.md), rules (claude.md), and persistent memory (memory.md). Onboarding flows and daily check-ins keep the assistant aligned with your project.
 
-**Control from anywhere.** Bridge connects Yi-One to Telegram, Feishu, Discord, and QQ. Send a message from your phone, get the response on your desktop.
-
-**An assistant that knows your project.** Set up a workspace directory with persona files (soul.md, user.md), rules (claude.md), and persistent memory (memory.md). Claude uses these to adapt to your project's conventions over time, with onboarding flows and daily check-ins.
-
-**Built for daily use.** Pause, resume, and rewind sessions to any checkpoint. Work in split-screen with two conversations side by side. Track token usage and costs. Import CLI session history. Switch between dark and light themes.
+**Session control.** Pause, resume, rewind to any checkpoint. Split-screen dual sessions. Token usage tracking. Import CLI session history. Dark / Light themes.
 
 ---
 
 ## Quick Start
 
-### Path A: Download a release (most users)
+### Download a release
 
 1. Install the Claude Code CLI: `npm install -g @anthropic-ai/claude-code`
 2. Authenticate: `claude login`
-3. Download the installer for your platform from the [Releases](https://github.com/yione/Yi-One/releases) page
+3. Download the installer from [Releases](https://github.com/yione/Yi-One/releases)
 4. Launch Yi-One
 
-### Path B: Build from source (developers)
+### Build from source
 
-| Prerequisite | Minimum version |
+| Prerequisite | Version |
 |---|---|
 | Node.js | 18+ |
 | Claude Code CLI | Installed and authenticated |
-| npm | 9+ (ships with Node 18) |
 
 ```bash
 git clone https://github.com/yione/Yi-One.git
 cd Yi-One
 npm install
-npm run dev              # browser mode at http://localhost:3000
-# -- or --
+npm run dev              # browser at http://localhost:3000
 npm run electron:dev     # full desktop app
 ```
 
@@ -61,50 +56,69 @@ npm run electron:dev     # full desktop app
 
 ## First Launch
 
-1. **Authenticate Claude** -- Run `claude login` in your terminal if you haven't already.
-2. **Configure a Provider** -- Go to **Settings > Providers** and add your API credentials for Anthropic, Bedrock, Vertex, or custom endpoints.
-3. **Create a conversation** -- Pick a working directory, select a mode (Code / Plan / Ask), and choose a model.
-4. **Set up Assistant Workspace** (optional) -- Go to **Settings > Assistant**, choose a workspace directory, and enable Onboarding. Yi-One creates `soul.md`, `user.md`, `claude.md`, and `memory.md` at the workspace root (state is tracked in the `.assistant/` subdirectory).
-5. **Add MCP servers** (optional) -- Go to the **MCP** page in the sidebar to add and manage MCP servers. Custom skills are managed on the separate **Skills** page.
+1. **Authenticate Claude** — `claude login` in your terminal
+2. **Configure a Provider** — Settings > Providers, add API credentials
+3. **Create a conversation** — Pick a working directory, select a mode (Code / Plan / Ask), choose a model
+4. **Set up Assistant Workspace** (optional) — Settings > Assistant, choose a workspace directory, enable Onboarding
+5. **Add MCP servers** (optional) — MCP page in the sidebar
 
 ---
 
-## Core Capabilities
+## Architecture
 
-### Conversation & Coding
+```
+src/
+├── app/              Next.js App Router — pages + API routes
+│   ├── api/chat/       Chat streaming endpoint + collectors
+│   ├── chat/           Chat UI
+│   └── settings/       App settings
+├── components/       React components
+│   ├── ui/             Radix primitives (Button, Dialog, Tabs…)
+│   ├── chat/           Chat interface (MessageList, CodeBlock…)
+│   ├── ai-elements/    AI response rendering (artifact, reasoning, tool…)
+│   └── layout/         App shell, header, nav
+├── lib/              Core business logic
+│   ├── agent-client/     SDK orchestration (config, prompt, stream handlers)
+│   ├── db/               SQLite schema + migrations (MigrationStep pipeline)
+│   ├── stream-session-manager/  SSE stream lifecycle
+│   ├── bridge/           IM Bridge subsystem
+│   │   ├── conversation-engine/   Message processing
+│   │   ├── bridge-manager/        Lifecycle + command dispatch
+│   │   ├── markdown/              IR + platform renderers
+│   │   └── adapters/              Telegram, Discord, Feishu, QQ
+│   └── error-classifier.ts   16-category structured errors
+├── hooks/            React hooks (useSSEStream, useTranslation…)
+├── types/            TypeScript types
+└── i18n/             English + Chinese
 
-| Capability | Details |
-|---|---|
-| Interaction modes | Code / Plan / Ask |
-| Reasoning effort | Low / Medium / High / Max + Thinking mode |
-| Permission control | Default / Full Access, per-action approval |
-| Session control | Pause, resume, rewind to checkpoint, archive |
-| Model switching | Change model mid-conversation |
-| Split screen | Side-by-side dual sessions |
-| Attachments | Files and images with multimodal vision support |
-| Slash commands | /help /clear /cost /compact /doctor /review and more |
+electron/
+├── main.ts           Electron main process (window, IPC)
+└── preload.ts        contextBridge API
+```
 
-### Extensions & Integrations
+**Data flow:**
 
-| Capability | Details |
-|---|---|
-| Providers | Anthropic / Bedrock / Vertex / custom endpoints |
-| MCP servers | stdio / sse / http, runtime status monitoring |
-| Skills | Custom / project / global skills, skills.sh marketplace |
-| Bridge | Telegram / Feishu / Discord / QQ remote control |
-| CLI import | Import Claude Code CLI .jsonl session history |
-| Image generation | Gemini / Anthropic image gen, batch tasks |
+```
+User input → POST /api/chat
+  → agent-client (resolve config, build prompt, create SDK agent)
+  → SDK SSE stream
+  → stream-session-manager (lifecycle, streaming blocks)
+  → useSSEStream hook (parse, dispatch events)
+  → MessageList render
+  → db persist to SQLite
+```
 
-### Data & Workspace
+**Bridge data flow:**
 
-| Capability | Details |
-|---|---|
-| Assistant Workspace | Workspace root files (soul.md, user.md, claude.md, memory.md), .assistant/ state, onboarding, check-in |
-| File browser | Project file tree with syntax-highlighted preview |
-| Usage analytics | Token counts, cost estimates, daily usage charts |
-| Local storage | SQLite (WAL mode), all data stays on your machine |
-| i18n | English + Chinese |
-| Themes | Dark / Light, one-click toggle |
+```
+IM message → Adapter (long-poll / WebSocket)
+  → bridge-manager (dispatch)
+  → conversation-engine (process via SDK)
+  → delivery-layer (format + chunk)
+  → Adapter send back to IM
+```
+
+Full architecture details: [ARCHITECTURE.md](./ARCHITECTURE.md)
 
 ---
 
@@ -112,139 +126,67 @@ npm run electron:dev     # full desktop app
 
 | Platform | Format | Architecture |
 |---|---|---|
-| macOS | .dmg | arm64 (Apple Silicon) + x64 (Intel) |
+| macOS | .dmg | arm64 (Apple Silicon) + x64 |
 | Windows | .exe (NSIS) | x64 + arm64 |
 | Linux | .AppImage / .deb / .rpm | x64 + arm64 |
 
-Download from the [Releases](https://github.com/yione/Yi-One/releases) page.
-
-macOS builds are code-signed with a Developer ID certificate but not notarized, so Gatekeeper may still prompt on first launch. Windows and Linux builds are unsigned.
+Download from [Releases](https://github.com/yione/Yi-One/releases).
 
 <details>
-<summary>macOS: Gatekeeper warning on first launch</summary>
+<summary>macOS: Gatekeeper warning</summary>
 
-**Option 1** -- Right-click `Yi-One.app` in Finder > Open > confirm.
-
-**Option 2** -- System Settings > Privacy & Security > scroll to Security > click Open Anyway.
-
-**Option 3** -- Run in Terminal:
+Right-click `Yi-One.app` > Open > confirm. Or run:
 ```bash
 xattr -cr /Applications/Yi-One.app
 ```
 </details>
 
 <details>
-<summary>Windows: SmartScreen blocks the installer</summary>
+<summary>Windows: SmartScreen warning</summary>
 
-**Option 1** -- Click "More info" on the SmartScreen dialog, then "Run anyway".
-
-**Option 2** -- Settings > Apps > Advanced app settings > set App Install Control to allow apps from anywhere.
+Click "More info" > "Run anyway".
 </details>
 
 ---
 
 ## Documentation
 
-📖 **Full documentation:** [English](https://www.yione.sh/docs) | [中文](https://www.yione.sh/zh/docs)
-
-**Getting started:**
-- [Quick Start](#quick-start) -- Download or build from source
-- [First Launch](#first-launch) -- Authentication, providers, workspace setup
-- [Installation Guide](https://www.yione.sh/docs/installation) -- Detailed setup instructions
+📖 [English](https://www.yione.sh/docs) | [中文](https://www.yione.sh/zh/docs)
 
 **User guides:**
-- [Providers](https://www.yione.sh/docs/providers) -- Configuring Anthropic, Bedrock, Vertex, and custom endpoints
-- [MCP Servers](https://www.yione.sh/docs/mcp) -- Adding and managing Model Context Protocol servers
-- [Skills](https://www.yione.sh/docs/skills) -- Custom skills, project skills, and the skills.sh marketplace
-- [Bridge](https://www.yione.sh/docs/bridge) -- Remote control via Telegram, Feishu, Discord, QQ
-- [Assistant Workspace](https://www.yione.sh/docs/assistant-workspace) -- Persona files, onboarding, memory, daily check-ins
-- [FAQ](https://www.yione.sh/docs/faq) -- Common issues and solutions
+- [Providers](https://www.yione.sh/docs/providers) — Anthropic, Bedrock, Vertex, custom endpoints
+- [MCP Servers](https://www.yione.sh/docs/mcp) — Adding and managing MCP servers
+- [Skills](https://www.yione.sh/docs/skills) — Custom skills and marketplace
+- [Bridge](https://www.yione.sh/docs/bridge) — Remote control via Telegram, Feishu, Discord, QQ
+- [Assistant Workspace](https://www.yione.sh/docs/assistant-workspace) — Persona, memory, check-ins
+- [FAQ](https://www.yione.sh/docs/faq)
 
 **Developer docs:**
-- [ARCHITECTURE.md](./ARCHITECTURE.md) -- Architecture, tech stack, directory structure, data flow
-- [docs/handover/](./docs/handover/) -- Design decisions and handover documents
-- [docs/exec-plans/](./docs/exec-plans/) -- Execution plans and tech debt tracker
-
----
-
-## FAQ
-
-<details>
-<summary><code>claude</code> command not found</summary>
-
-Install the Claude Code CLI globally:
-```bash
-npm install -g @anthropic-ai/claude-code
-```
-Then authenticate with `claude login`. Make sure `claude --version` works before launching Yi-One.
-</details>
-
-<details>
-<summary>Configured a Provider but no models appear</summary>
-
-Verify the API key is valid and the endpoint is reachable. Some providers (Bedrock, Vertex) require additional environment variables or IAM configuration beyond the API key. Check the provider's documentation for required setup.
-</details>
-
-<details>
-<summary>What is the difference between <code>npm run dev</code> and <code>npm run electron:dev</code>?</summary>
-
-`npm run dev` starts only the Next.js dev server -- you use Yi-One in your browser at `http://localhost:3000`. `npm run electron:dev` starts both Next.js and the Electron shell, giving you the full desktop app experience with native window controls.
-</details>
-
-<details>
-<summary>Where are the Assistant Workspace files?</summary>
-
-When you set up a workspace, Yi-One creates four Markdown files at the **workspace root directory**: `soul.md` (personality), `user.md` (user profile), `claude.md` (rules), and `memory.md` (long-term notes). State tracking (onboarding progress, check-in dates) is stored in the `.assistant/` subdirectory. Daily memories go to `memory/daily/`.
-</details>
-
-<details>
-<summary>Bridge requires additional setup per platform</summary>
-
-Each Bridge channel (Telegram, Feishu, Discord, QQ) requires its own bot token or app credentials. Go to the **Bridge** page in the sidebar to configure channels. You will need to create a bot on the target platform first and provide the token to Yi-One.
-</details>
-
----
-
-## Community
-
-<img src="docs/wechat-group-qr.png" width="240" alt="WeChat Group QR Code" />
-
-Scan the QR code to join the WeChat user group for discussions, feedback, and updates.
-
-- [GitHub Issues](https://github.com/yione/Yi-One/issues) -- Bug reports and feature requests
-- [GitHub Discussions](https://github.com/yione/Yi-One/discussions) -- Questions and general discussion
+- [ARCHITECTURE.md](./ARCHITECTURE.md) — Architecture, tech stack, data flow
+- [AGENTS.md](./AGENTS.md) — Code style, build commands, conventions
+- [docs/handover/](./docs/handover/) — Design decisions and handover documents
 
 ---
 
 ## Contributing
 
-1. Fork the repository and create a feature branch
-2. `npm install` and `npm run electron:dev` to develop locally
-3. Run `npm run test` before opening a PR
-4. Submit a PR against `main` with a clear description
-
-Keep PRs focused -- one feature or fix per pull request.
-
-<details>
-<summary>Development commands</summary>
+1. Fork and create a feature branch
+2. `npm install && npm run electron:dev`
+3. `npm run test` before opening a PR
+4. PR against `main`, one feature or fix per PR
 
 ```bash
 npm run dev                    # Next.js dev server (browser)
-npm run electron:dev           # Full Electron app (dev mode)
+npm run electron:dev           # Full Electron app
 npm run build                  # Production build
-npm run electron:build         # Build Electron distributable
-npm run electron:pack:mac      # macOS DMG (arm64 + x64)
-npm run electron:pack:win      # Windows NSIS installer
-npm run electron:pack:linux    # Linux AppImage, deb, rpm
+npm run test                   # typecheck + unit tests
+npm run lint                   # ESLint
+npm run electron:pack:mac      # macOS DMG
+npm run electron:pack:win      # Windows NSIS
+npm run electron:pack:linux    # Linux AppImage/deb/rpm
 ```
 
-**CI/CD:** Pushing a `v*` tag triggers a full multi-platform build and creates a GitHub Release automatically.
-
-**Notes:**
-- Electron forks a Next.js standalone server on `127.0.0.1` with a random free port
-- Chat data is stored in `~/.yione/yione.db` (dev mode: `./data/`)
-- SQLite uses WAL mode for fast concurrent reads
-</details>
+Data stored in `~/.yione/` (SQLite, WAL mode). All data stays on your machine.
 
 ---
 
@@ -252,6 +194,6 @@ npm run electron:pack:linux    # Linux AppImage, deb, rpm
 
 [Business Source License 1.1 (BSL-1.1)](LICENSE)
 
-- **Personal / academic / non-profit use**: free and unrestricted
-- **Commercial use**: requires a separate license — contact 7418@openclaw.ai
-- **Change date**: 2029-03-16 — after which the code converts to Apache 2.0
+- **Personal / academic / non-profit**: free and unrestricted
+- **Commercial use**: requires a license — contact 7418@openclaw.ai
+- **Change date**: 2029-03-16 — converts to Apache 2.0

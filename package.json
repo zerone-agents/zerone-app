@@ -1,7 +1,7 @@
 {
   "name": "yione",
   "productName": "Yi-One",
-  "version": "0.6.7",
+  "version": "0.6.8",
   "private": true,
   "license": "BUSL-1.1",
   "workspaces": [
