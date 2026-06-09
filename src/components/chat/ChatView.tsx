@@ -121,6 +121,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   const [currentModel, setCurrentModel] = useState(() => modelName || (typeof window !== 'undefined' ? localStorage.getItem('yione:last-model') : null) || 'sonnet');
   const [currentProviderId, setCurrentProviderId] = useState(() => providerId || (typeof window !== 'undefined' ? localStorage.getItem('yione:last-provider-id') : null) || '');
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
+  const [currentAgentId, setCurrentAgentId] = useState<string | undefined>(agentId);
 
   // Sync model/provider when session data loads
   useEffect(() => { if (modelName) setCurrentModel(modelName); }, [modelName]);
@@ -414,7 +415,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             attachFileDisabled={false}
             permissionProfile={permissionProfile}
             onPermissionChange={setPermissionProfile}
-            agentId={agentId}
+            agentId={currentAgentId}
+            onAgentChange={(id) => setCurrentAgentId(id ?? undefined)}
             extraDirectories={extraDirectories}
             onExtraDirectoriesChange={persistAndNotifyExtraDirs}
             messages={messages}
