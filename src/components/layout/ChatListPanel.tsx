@@ -341,25 +341,35 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
     [unpinnedSessions, t]
   );
 
+  const noProjectSessions = useMemo(
+    () => projectGroups.find(g => g.workingDirectory === '__no_project')?.sessions ?? [],
+    [projectGroups]
+  );
+
+  const realProjectGroups = useMemo(
+    () => projectGroups.filter(g => g.workingDirectory !== '__no_project'),
+    [projectGroups]
+  );
+
   const collapseAllProjects = useCallback(() => {
     setCollapsedProjects(() => {
-      const next = new Set(projectGroups.map(g => g.workingDirectory));
+      const next = new Set(realProjectGroups.map(g => g.workingDirectory));
       saveCollapsedProjects(next);
       return next;
     });
-  }, [projectGroups]);
+  }, [realProjectGroups]);
 
   // On first use, auto-collapse all project groups except the most recent one
   useEffect(() => {
-    if (projectGroups.length <= 1) return;
+    if (realProjectGroups.length <= 1) return;
     if (localStorage.getItem(COLLAPSED_INITIALIZED_KEY)) return;
     const toCollapse = new Set(
-      projectGroups.slice(1).map((g) => g.workingDirectory)
+      realProjectGroups.slice(1).map((g) => g.workingDirectory)
     );
     setCollapsedProjects(toCollapse);
     saveCollapsedProjects(toCollapse);
     localStorage.setItem(COLLAPSED_INITIALIZED_KEY, "1");
-  }, [projectGroups]);
+  }, [realProjectGroups]);
 
   const handleSessionNavigate = () => {
     onSessionSelected?.();
@@ -435,7 +445,7 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
             )}
 
             {/* Regular sessions section */}
-            {(unpinnedSessions.length > 0 || filteredSessions.length === 0) && (
+            {(realProjectGroups.length > 0 || (noProjectSessions.length === 0 && filteredSessions.length === 0)) && (
               <>
                 <div className="group flex items-center px-2 py-1">
                   <span className="text-sm font-medium text-muted-foreground">
@@ -470,14 +480,14 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
                     {unpinnedSessions.map((session) => renderItem(session))}
                   </div>
                 ) : (
-                  projectGroups.map((group) => {
+                  realProjectGroups.map((group) => {
                     const isCollapsed =
                       !isSearching && collapsedProjects.has(group.workingDirectory);
                     const isFolderHovered =
                       hoveredFolder === group.workingDirectory;
 
                     return (
-                      <div key={group.workingDirectory || "__no_project"} className="mt-1 first:mt-0">
+                      <div key={group.workingDirectory} className="mt-1 first:mt-0">
                         <ProjectGroupHeader
                           workingDirectory={group.workingDirectory}
                           displayName={group.displayName}
@@ -486,10 +496,7 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
                           onToggle={() => toggleProject(group.workingDirectory)}
                           onMouseEnter={() => setHoveredFolder(group.workingDirectory)}
                           onMouseLeave={() => setHoveredFolder(null)}
-                          onCreateSession={group.workingDirectory && group.workingDirectory !== "__no_project"
-                            ? (e) => handleCreateSessionInProject(e, group.workingDirectory)
-                            : undefined
-                          }
+                          onCreateSession={(e) => handleCreateSessionInProject(e, group.workingDirectory)}
                         />
 
                         {!isCollapsed && (
@@ -504,7 +511,7 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
 
                               return (
                                 <>
-                                  {visibleSessions.map((session) => renderItem(session))}
+                        {visibleSessions.map((session) => renderItem(session))}
                                   {group.sessions.length > SESSION_COLLAPSE_THRESHOLD && (
                                     <span
                                       className="cursor-pointer pl-[28px] py-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
@@ -523,6 +530,42 @@ export function ChatListPanel({ open, isFloating, onSessionSelected, onHoverEnte
                   })
                 )}
               </>
+            )}
+
+            {/* Chats section — No Project sessions */}
+            {noProjectSessions.length > 0 && groupByProject && (
+              <div className="mt-3">
+                <div className="flex items-center px-2 py-1">
+                  <span className="text-sm font-medium text-muted-foreground">
+                    {t('chatList.chats')}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-0.5">
+                  {(() => {
+                    const NO_PROJECT_KEY = '__no_project';
+                    const hasHiddenActive = noProjectSessions.some(
+                      (s, i) => i >= SESSION_COLLAPSE_THRESHOLD && pathname === `/chat/${s.id}`
+                    );
+                    const isExpanded = expandedProjects.has(NO_PROJECT_KEY) || hasHiddenActive;
+                    const needsTruncate = noProjectSessions.length > SESSION_COLLAPSE_THRESHOLD && !isExpanded;
+                    const visibleSessions = needsTruncate ? noProjectSessions.slice(0, SESSION_COLLAPSE_THRESHOLD) : noProjectSessions;
+
+                    return (
+                      <>
+                        {visibleSessions.map((session) => renderItem(session))}
+                        {noProjectSessions.length > SESSION_COLLAPSE_THRESHOLD && (
+                          <span
+                            className="cursor-pointer pl-[28px] py-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+                            onClick={() => toggleExpanded(NO_PROJECT_KEY)}
+                          >
+                            {needsTruncate ? t('chatList.showMore') : t('chatList.showLess')}
+                          </span>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              </div>
             )}
           </div>
         </ScrollArea>

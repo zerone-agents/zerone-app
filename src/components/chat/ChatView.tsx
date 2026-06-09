@@ -37,9 +37,10 @@ interface ChatViewProps {
   initialPermissionProfile?: 'default' | 'relaxed' | 'full_access';
   agentId?: string;
   isUserBound?: boolean;
+  showFolderPicker?: boolean;
 }
 
-export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId, isUserBound = false }: ChatViewProps) {
+export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
   const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
@@ -408,8 +409,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             initialDraft={draft}
             onDraftClear={clearDraft}
             onDraftSave={updateDraft}
-            onOpenFolder={handleSelectFolder}
-            folderLocked={isUserBound}
+            onOpenFolder={showFolderPicker ? handleSelectFolder : undefined}
+            folderLocked={showFolderPicker ? localIsUserBound : undefined}
             attachFileDisabled={false}
             permissionProfile={permissionProfile}
             onPermissionChange={setPermissionProfile}
@@ -424,11 +425,13 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
             {t('messageInput.aiDisclaimer')}
           </p>
 
-          <FolderPicker
-            open={folderPickerOpen}
-            onOpenChange={setFolderPickerOpen}
-            onSelect={handleFolderPickerSelect}
-          />
+          {showFolderPicker && (
+            <FolderPicker
+              open={folderPickerOpen}
+              onOpenChange={setFolderPickerOpen}
+              onSelect={handleFolderPickerSelect}
+            />
+          )}
         </div>
         <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
         <ChatFilePanel open={fileTreeOpen} maxWidth={maxFileTreeWidth} />
