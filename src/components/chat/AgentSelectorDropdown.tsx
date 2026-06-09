@@ -3,149 +3,171 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { CaretDown } from '@/components/ui/icon';
 import { DynamicIcon } from '@/components/ui/dynamic-icon';
-import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { getAgentVisualBranding } from '@/lib/agent-branding';
 import { useTranslation } from '@/hooks/useTranslation';
-import { useRemoteAgents } from '@/hooks/useRemoteAgents';
-import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
+import type { TranslationKey } from '@/i18n';
+import { PromptInputButton } from '@/components/ai-elements/prompt-input';
+import { getAgentVisualBranding } from '@/lib/agent-branding';
+import {
+  CommandList,
+  CommandListSearch,
+  CommandListItems,
+  CommandListItem,
+  CommandListFooter,
+  CommandListFooterAction,
+} from '@/components/patterns';
+import type { RemoteAgent, LocalizedName } from '@/types';
 
 interface AgentSelectorDropdownProps {
-  selectedAgentId: string | null;
-  onAgentSelect: (agentId: string | null) => void;
+  agents: RemoteAgent[];
+  currentAgentId: string | null;
+  onAgentChange: (agentId: string | null) => void;
+  resolveName: (name: LocalizedName) => string;
 }
 
-export function AgentSelectorDropdown({ selectedAgentId, onAgentSelect }: AgentSelectorDropdownProps) {
+export function AgentSelectorDropdown({
+  agents,
+  currentAgentId,
+  onAgentChange,
+  resolveName,
+}: AgentSelectorDropdownProps) {
   const { t } = useTranslation();
+  const isZh = t('nav.settings') === '设置';
   const menuRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
-  const { agents, resolveName } = useRemoteAgents();
-  const { activationStates } = useAgentActivationStates();
+  const [search, setSearch] = useState('');
 
-  // Close on outside click
+  const currentAgent = agents.find((a) => a.id === currentAgentId);
+
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+    if (!isOpen) return;
+    const handler = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setIsOpen(false);
+        setSearch('');
       }
     };
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-      return () => document.removeEventListener('mousedown', handleClickOutside);
-    }
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
   }, [isOpen]);
-
-  // Close on escape key
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
-    };
-    if (isOpen) {
-      document.addEventListener('keydown', handleKeyDown);
-      return () => document.removeEventListener('keydown', handleKeyDown);
-    }
-  }, [isOpen]);
-
-  const selectedAgent = agents.find((a) => a.id === selectedAgentId);
-  const displayName = selectedAgent
-    ? resolveName(selectedAgent.config.title)
-    : t('chat.yiAssistant');
 
   const handleSelect = useCallback((agentId: string | null) => {
-    onAgentSelect(agentId);
+    onAgentChange(agentId);
     setIsOpen(false);
-  }, [onAgentSelect]);
+    setSearch('');
+  }, [onAgentChange]);
 
-  const availableAgents = agents.filter((a) => a.enabled && activationStates[a.id]);
+  const handleFooterClick = useCallback(() => {
+    setIsOpen(false);
+    setSearch('');
+  }, []);
+
+  const mq = search.toLowerCase();
+  const filteredAgents = agents.filter((a) => {
+    if (!mq) return true;
+    return resolveName(a.config.title).toLowerCase().includes(mq);
+  });
 
   return (
-    <div ref={menuRef} className="relative inline-flex">
-      <Button
-        type="button"
-        variant="ghost"
-        onClick={() => setIsOpen(!isOpen)}
-        className={cn(
-          'flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors',
-          'hover:bg-accent hover:text-accent-foreground',
-          isOpen && 'bg-accent text-accent-foreground'
-        )}
+    <div className="relative" ref={menuRef}>
+      <PromptInputButton
+        onClick={() => setIsOpen((prev) => !prev)}
       >
-        {selectedAgentId && selectedAgent ? (
-          <AgentMiniIcon agentId={selectedAgent.id} iconName={selectedAgent.config.iconName} iconColor={selectedAgent.config.iconColor} />
+        {currentAgent ? (
+          <AgentMiniIcon agentId={currentAgent.id} iconName={currentAgent.config.iconName} iconColor={currentAgent.config.iconColor} />
         ) : (
-          <span className="text-primary w-4 h-4 flex items-center justify-center">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="shrink-0">
-              <path d="M12 3C7.03 3 3 6.58 3 11c0 2.13.98 4.04 2.54 5.42L4.5 21l4.92-1.73C10.38 19.42 11.17 19.5 12 19.5c4.97 0 9-3.58 9-8.5S16.97 3 12 3z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-              <circle cx="8.5" cy="11" r="1" fill="currentColor" /><circle cx="12" cy="11" r="1" fill="currentColor" /><circle cx="15.5" cy="11" r="1" fill="currentColor" />
-            </svg>
-          </span>
+          <DefaultIcon />
         )}
-        <span>{displayName}</span>
-        <CaretDown size={14} className={cn('shrink-0 transition-transform duration-200', isOpen && 'rotate-180')} />
-      </Button>
+        <span className="text-xs truncate max-w-[80px]">
+          {currentAgent ? resolveName(currentAgent.config.title) : t('chat.yiAssistant' as TranslationKey)}
+        </span>
+        <CaretDown size={10} className={cn("transition-transform duration-200", isOpen && "rotate-180")} />
+      </PromptInputButton>
 
       {isOpen && (
-        <div className={cn(
-          'absolute left-1/2 -translate-x-1/2 bottom-full mb-1',
-          'w-48 rounded-md border bg-popover p-1 shadow-md',
-          'z-50 max-h-60 overflow-auto'
-        )}>
-          {/* Default Yi-One Assistant */}
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => handleSelect(null)}
-            className={cn(
-              'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm',
-              'transition-colors text-left justify-start',
-              !selectedAgentId ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50 text-popover-foreground'
+        <CommandList className="w-56 mb-1.5">
+          <CommandListSearch
+            placeholder={t('agentSelector.search' as TranslationKey)}
+            value={search}
+            onChange={setSearch}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setIsOpen(false);
+                setSearch('');
+              }
+            }}
+          />
+          <CommandListItems>
+            <CommandListItem
+              active={currentAgentId === null}
+              onClick={() => handleSelect(null)}
+              className="justify-between"
+            >
+              <span className="text-xs flex items-center gap-1.5">
+                <DefaultIcon />
+                {t('chat.yiAssistant' as TranslationKey)}
+              </span>
+              {currentAgentId === null && <span className="text-xs">&#10003;</span>}
+            </CommandListItem>
+
+            {filteredAgents.map((agent) => {
+              const isActive = currentAgentId === agent.id;
+              return (
+                <CommandListItem
+                  key={agent.id}
+                  active={isActive}
+                  onClick={() => handleSelect(agent.id)}
+                  className="justify-between"
+                >
+                  <span className="text-xs flex items-center gap-1.5">
+                    <AgentMiniIcon agentId={agent.id} iconName={agent.config.iconName} iconColor={agent.config.iconColor} />
+                    {resolveName(agent.config.title)}
+                    {agent.isDefault && (
+                      <span className="text-[9px] px-1 py-0 rounded bg-primary/10 text-primary font-medium">
+                        {isZh ? '默认' : 'Default'}
+                      </span>
+                    )}
+                  </span>
+                  {isActive && <span className="text-xs">&#10003;</span>}
+                </CommandListItem>
+              );
+            })}
+
+            {filteredAgents.length === 0 && agents.length > 0 && (
+              <div className="px-3 py-3 text-center text-xs text-muted-foreground">
+                No agents found
+              </div>
             )}
-          >
-            <span className="text-primary w-4 h-4 flex items-center justify-center">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" className="shrink-0">
-                <path d="M12 3C7.03 3 3 6.58 3 11c0 2.13.98 4.04 2.54 5.42L4.5 21l4.92-1.73C10.38 19.42 11.17 19.5 12 19.5c4.97 0 9-3.58 9-8.5S16.97 3 12 3z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                <circle cx="8.5" cy="11" r="1" fill="currentColor" /><circle cx="12" cy="11" r="1" fill="currentColor" /><circle cx="15.5" cy="11" r="1" fill="currentColor" />
-              </svg>
-            </span>
-            <span>{t('chat.yiAssistant')}</span>
-          </Button>
-
-          <div className="my-1 h-px bg-border" />
-
-          {/* Agent list */}
-          {availableAgents.map((agent) => {
-            const isSelected = selectedAgentId === agent.id;
-            return (
-              <Button
-                key={agent.id}
-                type="button"
-                variant="ghost"
-                onClick={() => handleSelect(agent.id)}
-                className={cn(
-                  'flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-sm',
-                  'transition-colors text-left justify-start',
-                  isSelected ? 'bg-accent text-accent-foreground' : 'hover:bg-accent/50 text-popover-foreground'
-                )}
-              >
-                <AgentMiniIcon agentId={agent.id} iconName={agent.config.iconName} iconColor={agent.config.iconColor} />
-                <span>{resolveName(agent.config.title)}</span>
-              </Button>
-            );
-          })}
-        </div>
+          </CommandListItems>
+          <CommandListFooter>
+            <CommandListFooterAction onClick={handleFooterClick}>
+              {t('agentSelector.manageAgents' as TranslationKey)}
+            </CommandListFooterAction>
+          </CommandListFooter>
+        </CommandList>
       )}
     </div>
   );
 }
 
-// ── Mini icon for dropdown items ──
-
 function AgentMiniIcon({ agentId, iconName, iconColor }: { agentId: string; iconName?: string; iconColor?: string }) {
   const branding = getAgentVisualBranding(agentId, { iconName, iconColor });
 
   return (
-    <span className="shrink-0 w-4 h-4 flex items-center justify-center" style={{ color: branding.color }}>
-      <DynamicIcon name={iconName} fallback={branding.icon} size={16} color={branding.color} />
+    <span className="shrink-0 flex items-center justify-center" style={{ color: branding.color }}>
+      <DynamicIcon name={iconName} fallback={branding.icon} size={14} color={branding.color} />
+    </span>
+  );
+}
+
+function DefaultIcon() {
+  return (
+    <span className="text-primary shrink-0 flex items-center justify-center">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
+        <path d="M12 3C7.03 3 3 6.58 3 11c0 2.13.98 4.04 2.54 5.42L4.5 21l4.92-1.73C10.38 19.42 11.17 19.5 12 19.5c4.97 0 9-3.58 9-8.5S16.97 3 12 3z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="8.5" cy="11" r="1" fill="currentColor" /><circle cx="12" cy="11" r="1" fill="currentColor" /><circle cx="15.5" cy="11" r="1" fill="currentColor" />
+      </svg>
     </span>
   );
 }
