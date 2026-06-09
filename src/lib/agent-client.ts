@@ -1,6 +1,8 @@
-import { createAgent, initCronTools, initMemoryTools, setQuestionHandler } from '@zerone-agent/open-agent-sdk';
-import type { Agent } from '@zerone-agent/open-agent-sdk';
+import { createAgent, initCronTools, setQuestionHandler } from '@zerone-agent/open-agent-sdk';
+import type { Agent, ToolDefinition } from '@zerone-agent/open-agent-sdk';
 import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
+import { createMemoryTool } from './memory/memory-tool';
+import { createSessionSearchTool } from './memory/session-search-tool';
 import { MemoryAutoUpdater } from './memory/auto-updater';
 import type { AgentStreamOptions, SSEEvent } from '@/types';
 import { isImageFile } from '@/types';
@@ -32,7 +34,11 @@ import {
 
 const memoryProvider = new FileMemoryProvider();
 initCronTools(new SqliteCronStorage(), {});
-initMemoryTools(memoryProvider);
+
+export const memoryTool = createMemoryTool(memoryProvider);
+export const sessionSearchTool = createSessionSearchTool(memoryProvider);
+
+const CUSTOM_TOOLS: ToolDefinition[] = [memoryTool, sessionSearchTool];
 
 const MEMORY_AUTO_UPDATE_INTERVAL = 5;
 const autoUpdater = new MemoryAutoUpdater({
@@ -48,6 +54,7 @@ const autoUpdater = new MemoryAutoUpdater({
       maxTurns: 10,
       permissionMode: 'bypassPermissions',
       allowedTools: ['Memory'],
+      tools: CUSTOM_TOOLS,
       systemPrompt,
     });
     try {
@@ -105,6 +112,7 @@ export function initDreamScheduler(): void {
         maxTurns: 20,
         permissionMode: 'bypassPermissions',
         allowedTools: ['Memory'],
+        tools: CUSTOM_TOOLS,
         systemPrompt,
       });
       try {
@@ -466,7 +474,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           controller.close();
         }
 
-        autoUpdater.checkAndUpdate(sessionId, 'global').catch((err) => {
+        autoUpdater.checkAndUpdate(sessionId).catch((err) => {
           console.warn('[memory-auto-updater] background update failed', err);
         });
       } catch (error) {

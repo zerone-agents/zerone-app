@@ -28,54 +28,54 @@ describe('FileMemoryProvider (global memory)', () => {
 
   describe('add', () => {
     it('adds a new entry to memory', async () => {
-      const result = await memoryProvider.add('test-agent', 'memory', '项目使用 React');
+      const result = await memoryProvider.add('memory', '项目使用 React');
       assert.equal(result.ok, true);
       assert.match(result.message, /已添加到/);
     });
 
     it('adds a new entry to user', async () => {
-      const result = await memoryProvider.add('test-agent', 'user', '用户偏好简洁');
+      const result = await memoryProvider.add('user', '用户偏好简洁');
       assert.equal(result.ok, true);
       assert.match(result.message, /已添加到/);
     });
 
     it('rejects duplicate entries', async () => {
-      const result = await memoryProvider.add('test-agent', 'memory', '项目使用 React');
+      const result = await memoryProvider.add('memory', '项目使用 React');
       assert.equal(result.ok, false);
       assert.match(result.message!, /已存在/);
     });
 
     it('rejects credential leaks', async () => {
-      const result = await memoryProvider.add('test-agent', 'memory', 'API key: sk-proj-ABCDEF1234567890abcdef1234567890abcdef');
+      const result = await memoryProvider.add('memory', 'API key: sk-proj-ABCDEF1234567890abcdef1234567890abcdef');
       assert.equal(result.ok, false);
       assert.match(result.message!, /凭证泄露/);
     });
 
     it('shares memory across all agents (single global store)', async () => {
-      const result = await memoryProvider.add('other-agent', 'memory', '其他项目');
+      const result = await memoryProvider.add('memory', '其他项目');
       assert.equal(result.ok, true);
-      const allFromOther = await memoryProvider.getAll('other-agent', 'memory');
-      const allFromTest = await memoryProvider.getAll('test-agent', 'memory');
-      assert.equal(allFromOther.length, allFromTest.length);
+      const all1 = await memoryProvider.getAll('memory');
+      const all2 = await memoryProvider.getAll('memory');
+      assert.equal(all1.length, all2.length);
     });
 
     it('auto-evicts oldest entries when over MEMORY_LIMIT', async () => {
-      await memoryProvider.add('eviction-test', 'memory', 'a'.repeat(12000));
-      const result = await memoryProvider.add('eviction-test', 'memory', 'b'.repeat(12000));
+      await memoryProvider.add('memory', 'a'.repeat(12000));
+      const result = await memoryProvider.add('memory', 'b'.repeat(12000));
       assert.equal(result.ok, true);
       assert.match(result.message!, /自动移除/);
     });
 
     it('rejects single entry exceeding MEMORY_LIMIT', async () => {
-      const result = await memoryProvider.add('test-agent', 'memory', 'x'.repeat(25000));
+      const result = await memoryProvider.add('memory', 'x'.repeat(25000));
       assert.equal(result.ok, false);
       assert.match(result.message!, /超过容量上限/);
     });
   });
 
   describe('getAll', () => {
-    it('returns entries for any agent name (global)', async () => {
-      const entries = await memoryProvider.getAll('test-agent', 'memory');
+    it('returns entries', async () => {
+      const entries = await memoryProvider.getAll('memory');
       assert.ok(entries.length >= 1);
       assert.equal(entries[0].agentName, 'global');
     });
@@ -83,7 +83,7 @@ describe('FileMemoryProvider (global memory)', () => {
 
   describe('getStats', () => {
     it('returns stats with used/limit/percentage', async () => {
-      const stats = await memoryProvider.getStats('test-agent', 'memory');
+      const stats = await memoryProvider.getStats('memory');
       assert.equal(typeof stats.used, 'number');
       assert.equal(stats.limit, 22000);
       assert.equal(typeof stats.percentage, 'number');
@@ -91,30 +91,30 @@ describe('FileMemoryProvider (global memory)', () => {
   });
 
   describe('replace', () => {
-    it('replaces matching content (works on globally-stored entries)', async () => {
-      await memoryProvider.add('test-agent', 'memory', 'unique-replace-target');
-      const result = await memoryProvider.replace('test-agent', 'memory', 'unique-replace-target', 'replaced-content');
+    it('replaces matching content', async () => {
+      await memoryProvider.add('memory', 'unique-replace-target');
+      const result = await memoryProvider.replace('memory', 'unique-replace-target', 'replaced-content');
       assert.equal(result.ok, true);
       assert.match(result.message!, /已替换/);
     });
 
     it('returns false for non-matching content', async () => {
-      const result = await memoryProvider.replace('test-agent', 'memory', '不存在的条目xyz', '新内容');
+      const result = await memoryProvider.replace('memory', '不存在的条目xyz', '新内容');
       assert.equal(result.ok, false);
       assert.match(result.message!, /未找到/);
     });
   });
 
   describe('remove', () => {
-    it('removes matching entry (works on globally-stored entries)', async () => {
-      await memoryProvider.add('test-agent', 'memory', 'unique-remove-target');
-      const result = await memoryProvider.remove('test-agent', 'memory', 'unique-remove-target');
+    it('removes matching entry', async () => {
+      await memoryProvider.add('memory', 'unique-remove-target');
+      const result = await memoryProvider.remove('memory', 'unique-remove-target');
       assert.equal(result.ok, true);
       assert.match(result.message!, /已删除/);
     });
 
     it('returns false for non-matching entry', async () => {
-      const result = await memoryProvider.remove('test-agent', 'memory', '不存在的条目xyz');
+      const result = await memoryProvider.remove('memory', '不存在的条目xyz');
       assert.equal(result.ok, false);
       assert.match(result.message!, /未找到/);
     });
@@ -122,7 +122,7 @@ describe('FileMemoryProvider (global memory)', () => {
 
   describe('renderSnapshot', () => {
     it('returns formatted snapshot with new tag names', async () => {
-      const result = await memoryProvider.renderSnapshot('test-agent');
+      const result = await memoryProvider.renderSnapshot();
       assert.match(result, /<memories>/);
       assert.match(result, /<global_memory/);
       assert.match(result, /<user_profile/);

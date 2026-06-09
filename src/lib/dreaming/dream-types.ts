@@ -1,4 +1,6 @@
-import type { MemoryProvider, MemoryStats, QueryResult } from '@zerone-agent/open-agent-sdk';
+import type { QueryResult } from '@zerone-agent/open-agent-sdk';
+import type { MemoryStats } from '../memory/types';
+import type { FileMemoryProvider } from '../memory/file-provider';
 
 export const DEFAULT_GLOBAL_DREAM_PROMPT = `你是一个跨 Agent 共享的全局记忆整理助手。`;
 
@@ -9,7 +11,7 @@ export interface DreamingConfig {
   agentName: string;
   /** @deprecated kept for backward compatibility; the global prompt is used by default */
   systemPrompt: string;
-  memoryProvider: MemoryProvider;
+  memoryProvider: FileMemoryProvider;
   callAgent: (systemPrompt: string, userPrompt: string) => Promise<QueryResult | null>;
   getRecentMessages: (agentId: string, limit: number) => Promise<Array<{ role: string; content: string; created_at?: string }>>;
   workspaceProvider?: import('../memory/workspace-provider').WorkspaceMemoryProvider;
@@ -50,7 +52,7 @@ export interface DreamingResult {
 
 export interface DreamSchedulerConfig {
   schedule: string;
-  memoryProvider: MemoryProvider;
+  memoryProvider: FileMemoryProvider;
   callAgent: (systemPrompt: string, userPrompt: string) => Promise<QueryResult | null>;
   getRecentMessages: (agentId: string, limit: number) => Promise<Array<{ role: string; content: string; created_at?: string }>>;
   /** @deprecated no longer used; dreaming is a single-instance global run */

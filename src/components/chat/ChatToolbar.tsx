@@ -31,8 +31,9 @@ export function ChatToolbar() {
     chatListOpen,
     setChatListOpen,
     previewOpen,
-    workspaceMemoryOpen,
-    setWorkspaceMemoryOpen,
+    setPreviewOpen,
+    previewFile,
+    setPreviewFile,
   } = usePanel();
   const { t } = useTranslation();
 
@@ -91,7 +92,7 @@ export function ChatToolbar() {
     <div
       className={cn(
         "flex h-11 shrink-0 items-center gap-2 bg-background px-2 border-b",
-        (fileTreeOpen || previewOpen || workspaceMemoryOpen) ? "border-border/40" : "border-transparent",
+        (fileTreeOpen || previewOpen) ? "border-border/40" : "border-transparent",
       )}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
@@ -190,10 +191,20 @@ export function ChatToolbar() {
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
-                variant={workspaceMemoryOpen ? 'secondary' : 'ghost'}
+                variant={previewOpen && previewFile && /[\\/]\.yione[\\/]memories[\\/]\.workspaces[\\/]/.test(previewFile) ? 'secondary' : 'ghost'}
                 size="icon-sm"
-                className={workspaceMemoryOpen ? '' : 'text-muted-foreground hover:text-foreground'}
-                onClick={() => setWorkspaceMemoryOpen(!workspaceMemoryOpen)}
+                className={previewOpen && previewFile && /[\\/]\.yione[\\/]memories[\\/]\.workspaces[\\/]/.test(previewFile) ? '' : 'text-muted-foreground hover:text-foreground'}
+                onClick={async () => {
+                  if (!workingDirectory) return;
+                  try {
+                    const res = await fetch(`/api/memory?workingDirectory=${encodeURIComponent(workingDirectory)}`);
+                    const data = await res.json();
+                    if (data.workspacePath) {
+                      setPreviewFile(data.workspacePath);
+                      setPreviewOpen(true);
+                    }
+                  } catch { /* silent */ }
+                }}
               >
                 <Brain size={16} />
                 <span className="sr-only">{t('fileTree.workspaceMemory')}</span>

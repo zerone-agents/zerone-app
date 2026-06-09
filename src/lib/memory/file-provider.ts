@@ -7,16 +7,14 @@ import { getDb } from '../db';
 import { scanMemoryContent } from './security';
 import { renderSnapshot, MEMORY_LIMIT, USER_LIMIT } from './format';
 import { WorkspaceMemoryProvider } from './workspace-provider';
-import { runMemoryMigration } from './migration';
 import type {
-  MemoryProvider,
   MemoryEntry,
   MemorySearchResult,
   MemoryStats,
   MemoryTarget,
   SessionInfo,
   MessageInfo,
-} from '@zerone-agent/open-agent-sdk';
+} from './types';
 
 export interface MemoryChangedEvent {
   agentName: string;
@@ -27,7 +25,7 @@ export interface MemoryChangedEvent {
 
 const GLOBAL_AGENT_NAME = 'global';
 
-export class FileMemoryProvider implements MemoryProvider {
+export class FileMemoryProvider {
   readonly events = new EventEmitter();
   private baseDir: string;
   private workspaceDir?: string;
@@ -118,7 +116,7 @@ export class FileMemoryProvider implements MemoryProvider {
   }
 
   getAgentWorkspaceEntries(): Array<{ workDir: string; entries: MemoryEntry[] }> {
-    return this.workspaceProvider.findAgentWorkspaces(GLOBAL_AGENT_NAME).map(({ workDir, entries }) => ({
+    return this.workspaceProvider.findAgentWorkspaces().map(({ workDir, entries }) => ({
       workDir,
       entries: entries.map((content, i) => ({
         id: `global-workspace-${workDir}-${i}`,
@@ -132,7 +130,7 @@ export class FileMemoryProvider implements MemoryProvider {
   }
 
   async promoteWorkspaceEntries(contents: string[]): Promise<number> {
-    const workspaces = this.workspaceProvider.findAgentWorkspaces(GLOBAL_AGENT_NAME);
+    const workspaces = this.workspaceProvider.findAgentWorkspaces();
     let totalRemoved = 0;
     for (const { workDir } of workspaces) {
       const removed = await this.workspaceProvider.promoteEntries(workDir, contents);
@@ -187,19 +185,21 @@ export class FileMemoryProvider implements MemoryProvider {
     fs.writeFileSync(fp, content, 'utf-8');
   }
 
-  async add(_agentName: string, target: MemoryTarget, content: string): Promise<{ ok: boolean; message: string }> {
+  async add(target: MemoryTarget, content: string): Promise<{ ok: boolean; message: string }> {
     content = content.trim();
     if (!content) return { ok: false, message: '内容不能为空。' };
 
-    if (target === 'memory' && this.workspaceDir) {
+    if (target === 'workspace') {
+      if (!this.workspaceDir) return { ok: false, message: '当前会话没有关联工作区目录，无法操作工作区记忆。' };
       return this.workspaceProvider.add(this.workspaceDir, GLOBAL_AGENT_NAME, content);
     }
 
     return this._addGlobal(target, content);
   }
 
-  async replace(_agentName: string, target: MemoryTarget, oldText: string, newText: string): Promise<{ ok: boolean; message: string }> {
-    if (target === 'memory' && this.workspaceDir) {
+  async replace(target: MemoryTarget, oldText: string, newText: string): Promise<{ ok: boolean; message: string }> {
+    if (target === 'workspace') {
+      if (!this.workspaceDir) return { ok: false, message: '当前会话没有关联工作区目录，无法操作工作区记忆。' };
       return this.workspaceProvider.replace(this.workspaceDir, GLOBAL_AGENT_NAME, oldText, newText);
     }
 
@@ -223,8 +223,9 @@ export class FileMemoryProvider implements MemoryProvider {
     }
   }
 
-  async remove(_agentName: string, target: MemoryTarget, text: string): Promise<{ ok: boolean; message: string }> {
-    if (target === 'memory' && this.workspaceDir) {
+  async remove(target: MemoryTarget, text: string): Promise<{ ok: boolean; message: string }> {
+    if (target === 'workspace') {
+      if (!this.workspaceDir) return { ok: false, message: '当前会话没有关联工作区目录，无法操作工作区记忆。' };
       return this.workspaceProvider.remove(this.workspaceDir, GLOBAL_AGENT_NAME, text);
     }
 
@@ -249,8 +250,9 @@ export class FileMemoryProvider implements MemoryProvider {
     }
   }
 
-  async getAll(_agentName: string, target: MemoryTarget): Promise<MemoryEntry[]> {
-    if (target === 'memory' && this.workspaceDir) {
+  async getAll(target: MemoryTarget): Promise<MemoryEntry[]> {
+    if (target === 'workspace') {
+      if (!this.workspaceDir) return [];
       return this.getWorkspaceEntries();
     }
 
@@ -266,8 +268,9 @@ export class FileMemoryProvider implements MemoryProvider {
     }));
   }
 
-  async getStats(_agentName: string, target: MemoryTarget): Promise<MemoryStats> {
-    if (target === 'memory' && this.workspaceDir) {
+  async getStats(target: MemoryTarget): Promise<MemoryStats> {
+    if (target === 'workspace') {
+      if (!this.workspaceDir) return { used: 0, limit: 0, percentage: 0 };
       return this.getWorkspaceStats();
     }
 
@@ -279,7 +282,7 @@ export class FileMemoryProvider implements MemoryProvider {
     return { used, limit, percentage };
   }
 
-  async renderSnapshot(_agentName: string): Promise<string> {
+  async renderSnapshot(): Promise<string> {
     const memoryContent = this.readFile('memory');
     const userContent = this.readFile('user');
     const workspaceContent = this.workspaceDir

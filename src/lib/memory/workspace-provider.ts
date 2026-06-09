@@ -1,28 +1,15 @@
 import path from 'path';
 import fs from 'fs';
-import os from 'os';
 import { EventEmitter } from 'node:events';
 import { lock } from 'proper-lockfile';
 import { scanMemoryContent } from './security';
 import { WORKSPACE_MEMORY_LIMIT } from './format';
+import { getWorkspaceMemoryPath, getWorkspaceMemoryDir } from '@/lib/memory-scanner';
 
 export interface WorkspaceMemoryChangedEvent {
   agentName: string;
   action: 'add' | 'replace' | 'remove';
   summary: string;
-}
-
-function escapeWorkspacePath(workDir: string): string {
-  const normalized = path.normalize(workDir);
-  return normalized.replace(/^([A-Za-z]):/, '$1').replace(/\\/g, '_') + '.md';
-}
-
-function getWorkspaceDir(): string {
-  return path.join(os.homedir(), '.yione', 'memories', '.workspaces');
-}
-
-function getWorkspaceFilePath(workDir: string): string {
-  return path.join(getWorkspaceDir(), escapeWorkspacePath(workDir));
 }
 
 function parseEntries(raw: string): string[] {
@@ -52,13 +39,13 @@ export class WorkspaceMemoryProvider {
   }
 
   private readEntries(workDir: string): string[] {
-    const fp = getWorkspaceFilePath(workDir);
+    const fp = getWorkspaceMemoryPath(workDir);
     if (!fs.existsSync(fp)) return [];
     return parseEntries(fs.readFileSync(fp, 'utf-8'));
   }
 
   private writeEntries(workDir: string, entries: string[]): void {
-    const fp = getWorkspaceFilePath(workDir);
+    const fp = getWorkspaceMemoryPath(workDir);
     const dir = path.dirname(fp);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(fp, serializeEntries(entries), 'utf-8');
@@ -81,7 +68,7 @@ export class WorkspaceMemoryProvider {
     content = content.trim();
     if (!content) return { ok: false, message: '内容不能为空。' };
 
-    const fp = getWorkspaceFilePath(workDir);
+    const fp = getWorkspaceMemoryPath(workDir);
     try {
       return await this.withFileLock(fp, async () => {
         const entries = this.readEntries(workDir);
@@ -114,7 +101,7 @@ export class WorkspaceMemoryProvider {
   }
 
   async replace(workDir: string, _agentId: string, oldText: string, newText: string): Promise<{ ok: boolean; message: string }> {
-    const fp = getWorkspaceFilePath(workDir);
+    const fp = getWorkspaceMemoryPath(workDir);
     try {
       return await this.withFileLock(fp, async () => {
         const entries = this.readEntries(workDir);
@@ -137,7 +124,7 @@ export class WorkspaceMemoryProvider {
   }
 
   async remove(workDir: string, _agentId: string, text: string): Promise<{ ok: boolean; message: string }> {
-    const fp = getWorkspaceFilePath(workDir);
+    const fp = getWorkspaceMemoryPath(workDir);
     try {
       return await this.withFileLock(fp, async () => {
         const entries = this.readEntries(workDir);
@@ -159,7 +146,7 @@ export class WorkspaceMemoryProvider {
   }
 
   async removeByContents(workDir: string, contents: string[]): Promise<number> {
-    const fp = getWorkspaceFilePath(workDir);
+    const fp = getWorkspaceMemoryPath(workDir);
     try {
       return await this.withFileLock(fp, async () => {
         const entries = this.readEntries(workDir);
@@ -173,7 +160,7 @@ export class WorkspaceMemoryProvider {
     }
   }
 
-  readByAgent(workDir: string, _agentId: string): string[] {
+  readByAgent(workDir: string): string[] {
     return this.readEntries(workDir);
   }
 
@@ -194,8 +181,8 @@ export class WorkspaceMemoryProvider {
     return { used, limit: WORKSPACE_MEMORY_LIMIT, percentage, entryCount: entries.length };
   }
 
-  findAgentWorkspaces(_agentId: string): Array<{ workDir: string; entries: string[] }> {
-    const dir = getWorkspaceDir();
+  findAgentWorkspaces(): Array<{ workDir: string; entries: string[] }> {
+    const dir = getWorkspaceMemoryDir();
     if (!fs.existsSync(dir)) return [];
     const results: Array<{ workDir: string; entries: string[] }> = [];
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));

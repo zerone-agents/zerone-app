@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useTheme } from "@/components/layout/ThemeProvider";
-import { X, SpinnerGap, FloppyDisk, Code, Eye, DotsThree, ArrowSquareOut, Copy, Check, File, FolderOpen } from "@/components/ui/icon";
+import { X, SpinnerGap, FloppyDisk, Code, Eye, DotsThree, ArrowSquareOut, Copy, Check, File, FolderOpen, Brain } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from "@/components/ui/popover";
 import { usePanel } from "@/hooks/usePanel";
@@ -186,7 +186,8 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   };
 
   const handleOpenInFileManager = () => {
-    const folderPath = filePath.substring(0, filePath.lastIndexOf('/'));
+    const lastSep = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
+    const folderPath = lastSep >= 0 ? filePath.substring(0, lastSep) : filePath;
     if (window.electronAPI?.shell?.openPath) {
       window.electronAPI.shell.openPath(folderPath || filePath);
     } else {
@@ -215,7 +216,10 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     }
   }, [mdViewMode, handleEnterEdit, resetEditState, loadPreview]);
 
-  const fileName = filePath.split("/").pop() || filePath;
+  const isWorkspaceMemory = /[\\/]\.yione[\\/]memories[\\/]\.workspaces[\\/]/.test(filePath) && filePath.endsWith('.md');
+  const fileName = isWorkspaceMemory
+    ? t('fileTree.workspaceMemory')
+    : (filePath.split(/[\\/]/).pop() || filePath);
 
 
   return (
@@ -231,7 +235,8 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
         {/* Header */}
         <div className="flex shrink-0 items-center gap-1 pl-3 pr-2 py-1.5">
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">
+            <p className="truncate text-sm font-medium flex items-center gap-1.5">
+              {isWorkspaceMemory && <Brain size={14} className="shrink-0 text-muted-foreground" />}
               {fileName}
               {dirty && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded bg-status-warning" />}
             </p>

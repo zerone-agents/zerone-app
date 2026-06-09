@@ -74,7 +74,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
   const [previewOpen, setPreviewOpenRaw] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const [workspaceMemoryOpen, setWorkspaceMemoryOpen] = useState(false);
   const [maxPreviewWidth, setMaxPreviewWidth] = useState(800);
   const [selectedAgentId, setSelectedAgentId] = useState<string | null | undefined>(undefined);
 
@@ -329,11 +328,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setIsUserBound,
       maxPreviewWidth,
       setMaxPreviewWidth,
-      workspaceMemoryOpen,
-      setWorkspaceMemoryOpen,
       resolveBaseDir,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, workspaceMemoryOpen, resolveBaseDir]
+    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, resolveBaseDir]
   );
 
   const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

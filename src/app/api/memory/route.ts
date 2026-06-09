@@ -5,25 +5,19 @@ import {
   ensureGlobalMemoryFiles,
   readGlobalMemory,
   writeGlobalMemory,
-  getWorkspaceMemoryDir,
+  getWorkspaceMemoryPath,
 } from "@/lib/memory-scanner";
 
-function escapeWorkspacePath(workDir: string): string {
-  const normalized = path.normalize(workDir);
-  return normalized.replace(/^([A-Za-z]):/, '$1').replace(/\\/g, '_') + '.md';
-}
-
 function readWorkspaceMemory(workDir: string): string {
-  const dir = getWorkspaceMemoryDir();
-  const fp = path.join(dir, escapeWorkspacePath(workDir));
+  const fp = getWorkspaceMemoryPath(workDir);
   if (!fs.existsSync(fp)) return "";
   return fs.readFileSync(fp, "utf-8");
 }
 
 function writeWorkspaceMemory(workDir: string, content: string): void {
-  const dir = getWorkspaceMemoryDir();
+  const fp = getWorkspaceMemoryPath(workDir);
+  const dir = path.dirname(fp);
   fs.mkdirSync(dir, { recursive: true });
-  const fp = path.join(dir, escapeWorkspacePath(workDir));
   fs.writeFileSync(fp, content, "utf-8");
 }
 
@@ -36,8 +30,9 @@ export async function GET(request: NextRequest) {
 
     const workingDirectory = request.nextUrl.searchParams.get("workingDirectory");
     const workspace = workingDirectory ? readWorkspaceMemory(workingDirectory) : "";
+    const workspacePath = workingDirectory ? getWorkspaceMemoryPath(workingDirectory) : "";
 
-    return NextResponse.json({ memory, user, workspace });
+    return NextResponse.json({ memory, user, workspace, workspacePath });
   } catch (e) {
     const message = e instanceof Error ? e.message : "Unknown error";
     return NextResponse.json({ error: message }, { status: 500 });

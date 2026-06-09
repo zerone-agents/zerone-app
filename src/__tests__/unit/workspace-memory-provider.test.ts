@@ -143,7 +143,7 @@ describe('WorkspaceMemoryProvider (markdown, agent-agnostic)', () => {
 
   describe('findAgentWorkspaces', () => {
     it('finds all workspaces with entries', () => {
-      const workspaces = provider.findAgentWorkspaces('global');
+      const workspaces = provider.findAgentWorkspaces();
       assert.ok(workspaces.length >= 1);
       assert.ok(workspaces.some((w) => w.entries.length > 0));
     });
