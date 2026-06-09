@@ -9,6 +9,7 @@ import { FolderPicker } from './FolderPicker';
 import { ChatToolbar } from './ChatToolbar';
 import { ChatFilePanel } from './ChatFilePanel';
 import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
+import { WorkspaceMemoryPanel } from '@/components/layout/panels/WorkspaceMemoryPanel';
 import { usePanel } from '@/hooks/usePanel';
 import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -40,7 +41,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId, isUserBound = false }: ChatViewProps) {
-  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth } = usePanel();
+  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth, workspaceMemoryOpen } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
   const { t } = useTranslation();
@@ -431,6 +432,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
           />
         </div>
         <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
+        <WorkspaceMemoryPanel open={workspaceMemoryOpen} />
         <ChatFilePanel open={fileTreeOpen} maxWidth={maxFileTreeWidth} />
       </div>
     </div>

@@ -20,6 +20,7 @@ import {
   CliIcon,
   BridgeIcon,
   CronIcon,
+  MemoryIcon,
 } from "@/components/layout/NavIcons";
 import type { NavIconProps } from "@/components/layout/NavIcons";
 import { useRemoteAgents } from "@/hooks/useRemoteAgents";
@@ -57,6 +58,7 @@ const primaryNavItems: NavItem[] = [
 
 const toolSubItems: NavItem[] = [
   { href: "/skills", labelKey: "extensions.skills", icon: SkillIcon },
+  { href: "/memory", labelKey: "nav.memory", icon: MemoryIcon },
   { href: "/cron", labelKey: "nav.cron", icon: CronIcon },
   { href: "/mcp", labelKey: "extensions.mcpServers", icon: McpIcon },
   { href: "/cli-tools", labelKey: "nav.cliTools", icon: CliIcon },

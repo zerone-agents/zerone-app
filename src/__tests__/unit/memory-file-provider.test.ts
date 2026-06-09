@@ -11,7 +11,7 @@ let memoryProvider: import('../../lib/memory/file-provider').FileMemoryProvider;
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { FileMemoryProvider } = require('../../lib/memory/file-provider') as typeof import('../../lib/memory/file-provider');
 
-describe('FileMemoryProvider', () => {
+describe('FileMemoryProvider (global memory)', () => {
   before(() => {
     memoryProvider = new FileMemoryProvider(baseDir);
   });
@@ -51,14 +51,17 @@ describe('FileMemoryProvider', () => {
       assert.match(result.message!, /凭证泄露/);
     });
 
-    it('isolates agents by agentName', async () => {
+    it('shares memory across all agents (single global store)', async () => {
       const result = await memoryProvider.add('other-agent', 'memory', '其他项目');
       assert.equal(result.ok, true);
+      const allFromOther = await memoryProvider.getAll('other-agent', 'memory');
+      const allFromTest = await memoryProvider.getAll('test-agent', 'memory');
+      assert.equal(allFromOther.length, allFromTest.length);
     });
 
     it('auto-evicts oldest entries when over MEMORY_LIMIT', async () => {
-      await memoryProvider.add('eviction-test-agent', 'memory', 'a'.repeat(12000));
-      const result = await memoryProvider.add('eviction-test-agent', 'memory', 'b'.repeat(12000));
+      await memoryProvider.add('eviction-test', 'memory', 'a'.repeat(12000));
+      const result = await memoryProvider.add('eviction-test', 'memory', 'b'.repeat(12000));
       assert.equal(result.ok, true);
       assert.match(result.message!, /自动移除/);
     });
@@ -71,17 +74,10 @@ describe('FileMemoryProvider', () => {
   });
 
   describe('getAll', () => {
-    it('returns all entries', async () => {
+    it('returns entries for any agent name (global)', async () => {
       const entries = await memoryProvider.getAll('test-agent', 'memory');
       assert.ok(entries.length >= 1);
-      assert.equal(entries[0].content, '项目使用 React');
-      assert.equal(entries[0].agentName, 'test-agent');
-      assert.equal(entries[0].target, 'memory');
-    });
-
-    it('returns empty array for unknown agent', async () => {
-      const entries = await memoryProvider.getAll('nonexistent', 'memory');
-      assert.deepEqual(entries, []);
+      assert.equal(entries[0].agentName, 'global');
     });
   });
 
@@ -92,51 +88,45 @@ describe('FileMemoryProvider', () => {
       assert.equal(stats.limit, 22000);
       assert.equal(typeof stats.percentage, 'number');
     });
-
-    it('returns 0 used for unknown agent', async () => {
-      const stats = await memoryProvider.getStats('nonexistent', 'user');
-      assert.equal(stats.used, 0);
-      assert.equal(stats.percentage, 0);
-    });
   });
 
   describe('replace', () => {
-    it('replaces matching content', async () => {
-      const result = await memoryProvider.replace('test-agent', 'memory', '项目使用 React', '项目使用 Next.js');
+    it('replaces matching content (works on globally-stored entries)', async () => {
+      await memoryProvider.add('test-agent', 'memory', 'unique-replace-target');
+      const result = await memoryProvider.replace('test-agent', 'memory', 'unique-replace-target', 'replaced-content');
       assert.equal(result.ok, true);
       assert.match(result.message!, /已替换/);
     });
 
     it('returns false for non-matching content', async () => {
-      const result = await memoryProvider.replace('test-agent', 'memory', '不存在的条目', '新内容');
+      const result = await memoryProvider.replace('test-agent', 'memory', '不存在的条目xyz', '新内容');
       assert.equal(result.ok, false);
       assert.match(result.message!, /未找到/);
     });
   });
 
   describe('remove', () => {
-    it('removes matching entry', async () => {
-      await memoryProvider.add('test-agent', 'memory', '待删除条目');
-      const result = await memoryProvider.remove('test-agent', 'memory', '待删除条目');
+    it('removes matching entry (works on globally-stored entries)', async () => {
+      await memoryProvider.add('test-agent', 'memory', 'unique-remove-target');
+      const result = await memoryProvider.remove('test-agent', 'memory', 'unique-remove-target');
       assert.equal(result.ok, true);
       assert.match(result.message!, /已删除/);
     });
 
     it('returns false for non-matching entry', async () => {
-      const result = await memoryProvider.remove('test-agent', 'memory', '不存在的条目');
+      const result = await memoryProvider.remove('test-agent', 'memory', '不存在的条目xyz');
       assert.equal(result.ok, false);
       assert.match(result.message!, /未找到/);
     });
   });
 
   describe('renderSnapshot', () => {
-    it('returns formatted snapshot', async () => {
+    it('returns formatted snapshot with new tag names', async () => {
       const result = await memoryProvider.renderSnapshot('test-agent');
-      assert.match(result, /agent="test-agent"/);
       assert.match(result, /<memories>/);
+      assert.match(result, /<global_memory/);
       assert.match(result, /<user_profile/);
-      assert.match(result, /项目使用 Next\.js/);
-      assert.match(result, /用户偏好简洁/);
+      assert.doesNotMatch(result, /agent="/);
     });
   });
 

@@ -46,6 +46,8 @@ export interface PanelContextValue {
   setIsUserBound: (bound: boolean) => void;
   maxPreviewWidth: number;
   setMaxPreviewWidth: (width: number) => void;
+  workspaceMemoryOpen: boolean;
+  setWorkspaceMemoryOpen: (open: boolean) => void;
   /** Resolve the correct baseDir for a file based on which directory it belongs to */
   resolveBaseDir: (filePath: string) => string | undefined;
 }

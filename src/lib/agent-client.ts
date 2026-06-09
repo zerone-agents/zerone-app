@@ -85,9 +85,11 @@ const autoUpdater = new MemoryAutoUpdater({
   },
 });
 
+// Dreaming 调度器：每天凌晨 3:00 自动整理记忆
+// 遍历所有 enabled=true 且有记忆文件的 Agent，串行执行 Dreaming
 let dreamScheduler: DreamScheduler | null = null;
 
-function initDreamScheduler(): void {
+export function initDreamScheduler(): void {
   if (dreamScheduler) return;
 
   dreamScheduler = new DreamScheduler({
@@ -186,6 +188,7 @@ function initDreamScheduler(): void {
   console.log('[dream-scheduler] 已启动');
 }
 
+// 在模块初始化时启动 DreamScheduler（ Electron 主进程环境）
 if (typeof process !== 'undefined' && process.versions?.electron) {
   initDreamScheduler();
 }
@@ -210,7 +213,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
     files,
     onRuntimeStatusChange,
     effort,
-    agent,
   } = options;
 
   return new ReadableStream<string>({
@@ -220,7 +222,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
       let interruptCheckInterval: ReturnType<typeof setInterval> | undefined;
 
       const onMemoryChanged = (event: MemoryChangedEvent) => {
-        if (event.agentName !== (agent || 'main')) return;
         const targetLabel = event.target === 'memory' ? '长期记忆' : '用户画像';
         const actionLabel = event.action === 'add' ? '已记住'
           : event.action === 'replace' ? '已更新'
@@ -243,10 +244,12 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         controller.enqueue(formatSSE(event));
       };
 
+      let resolved: (Awaited<ReturnType<typeof resolveAgentStreamConfig>>)['resolved'] | undefined;
       try {
         // ── Step 1: Resolve config ──
         const config = await resolveAgentStreamConfig(options, memoryProvider, enqueue);
-        const { agentOptions, shouldResume, resolvedWorkingDirectory, resolved, skipPermissions, telegramOpts } = config;
+        const { agentOptions, shouldResume, resolvedWorkingDirectory, skipPermissions, telegramOpts } = config;
+        resolved = config.resolved;
 
         // ── Step 2: Permission handler ──
         if (!skipPermissions) {
@@ -397,6 +400,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           agentOptions,
           providerId: resolved.provider?.id || '',
           telegramOpts,
+          requestedModel: options.model,
         };
 
         for await (const message of conversation) {
@@ -462,7 +466,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           controller.close();
         }
 
-        autoUpdater.checkAndUpdate(sessionId, agent || 'main').catch((err) => {
+        autoUpdater.checkAndUpdate(sessionId, 'global').catch((err) => {
           console.warn('[memory-auto-updater] background update failed', err);
         });
       } catch (error) {
@@ -512,8 +516,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         const classified = classifyError({
           error,
           stderr: stderrContent,
-          providerName: undefined,
-          baseUrl: undefined,
+          providerName: resolved?.provider?.name,
+          baseUrl: resolved?.provider?.base_url ?? undefined,
           hasImages: files && files.some(f => isImageFile(f.type)),
           effortSet: !!effort,
         });

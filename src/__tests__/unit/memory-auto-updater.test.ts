@@ -197,7 +197,7 @@ describe('MemoryAutoUpdater', () => {
     assert.equal((config.callAgent as unknown as { mock: { callCount: () => number } }).mock.callCount(), 1);
   });
 
-  it('checkAndUpdate passes dynamic agentName to renderSnapshot', async () => {
+  it('checkAndUpdate always passes global to renderSnapshot', async () => {
     const provider = createMockProvider();
     const config = createConfig({
       interval: 1,
@@ -209,7 +209,7 @@ describe('MemoryAutoUpdater', () => {
     await updater.checkAndUpdate('session-1', 'custom-agent');
 
     const snapshotCalls = (provider.renderSnapshot as unknown as { mock: { calls: Array<{ arguments: string[] }> } }).mock.calls;
-    assert.equal(snapshotCalls[0].arguments[0], 'custom-agent');
+    assert.equal(snapshotCalls[0].arguments[0], 'global');
   });
 
   it('logs tool call count from agent result', async () => {

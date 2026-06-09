@@ -11,6 +11,7 @@ const en = {
   'nav.cliTools': 'CLI Tools',
   'nav.tools': 'Tools',
   'nav.cron': 'Crons',
+  'nav.memory': 'Memory',
   'nav.collapseSidebar': 'Collapse',
   'nav.expandSidebar': 'Expand',
 
@@ -71,6 +72,17 @@ const en = {
   'agents.memory.saving': 'Saving...',
   'agents.memory.loading': 'Loading...',
   'agents.memory.button': 'Memory',
+
+  // ── Memory Page ───────────────────────────────────────────
+  'memory.title': 'Memory',
+  'memory.subtitle': 'Global long-term memory shared by all agents',
+  'memory.tab.global': 'Global Memory',
+  'memory.tab.user': 'User Profile',
+  'memory.edit': 'Edit',
+  'memory.preview': 'Preview',
+  'memory.save': 'Save',
+  'memory.saving': 'Saving...',
+  'memory.empty': 'No memory yet',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.minutesAgo': '{n}m',
@@ -256,6 +268,9 @@ const en = {
   'fileTree.selectFolder': 'Select a project folder to view files',
   'fileTree.currentWorkspace': 'Current Workspace',
   'fileTree.defaultWorkspace': 'Default Workspace',
+  'fileTree.workspaceMemory': 'Workspace Memory',
+  'fileTree.workspaceMemoryEmpty': 'No workspace memory',
+  'fileTree.workspaceMemoryCount': 'Workspace Memory ({count})',
 
   // ── Preview panel ──────────────────────────────────────────────
   'preview.unsupported': 'This file type cannot be previewed',

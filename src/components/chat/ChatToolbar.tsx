@@ -5,6 +5,7 @@ import {
   TreeStructure,
   PencilSimple,
   SidebarSimple,
+  Brain,
 } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -30,12 +31,17 @@ export function ChatToolbar() {
     chatListOpen,
     setChatListOpen,
     previewOpen,
+    workspaceMemoryOpen,
+    setWorkspaceMemoryOpen,
   } = usePanel();
   const { t } = useTranslation();
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const titleInputRef = useRef<HTMLInputElement>(null);
+
+  const isAutoWorkspace = /[\\/]\.yione[\\/]workspace[\\/][a-f0-9]{32}$/i.test(workingDirectory || '');
+  const canShowMemory = !!workingDirectory && !isAutoWorkspace;
 
   const handleStartEditTitle = useCallback(() => {
     setEditTitle(sessionTitle || t('chat.newConversation'));
@@ -81,11 +87,11 @@ export function ChatToolbar() {
 
   const projectName = workingDirectory ? workingDirectory.split(/[\\/]/).filter(Boolean).pop() || '' : '';
 
-  return (
+    return (<>
     <div
       className={cn(
         "flex h-11 shrink-0 items-center gap-2 bg-background px-2 border-b",
-        (fileTreeOpen || previewOpen) ? "border-border/40" : "border-transparent",
+        (fileTreeOpen || previewOpen || workspaceMemoryOpen) ? "border-border/40" : "border-transparent",
       )}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
@@ -180,6 +186,23 @@ export function ChatToolbar() {
         className="flex items-center gap-2"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
+        {canShowMemory && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant={workspaceMemoryOpen ? 'secondary' : 'ghost'}
+                size="icon-sm"
+                className={workspaceMemoryOpen ? '' : 'text-muted-foreground hover:text-foreground'}
+                onClick={() => setWorkspaceMemoryOpen(!workspaceMemoryOpen)}
+              >
+                <Brain size={16} />
+                <span className="sr-only">{t('fileTree.workspaceMemory')}</span>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{t('fileTree.workspaceMemory')}</TooltipContent>
+          </Tooltip>
+        )}
+
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -198,5 +221,6 @@ export function ChatToolbar() {
         <WindowControls />
       </div>
     </div>
+    </>
   );
 }

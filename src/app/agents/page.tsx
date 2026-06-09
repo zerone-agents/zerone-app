@@ -8,9 +8,8 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivation } from '@/hooks/useAgentActivation';
 import { Button } from '@/components/ui/button';
-import { Plus, SpinnerGap, ArrowClockwise, Notebook } from '@/components/ui/icon';
+import { Plus, SpinnerGap, ArrowClockwise } from '@/components/ui/icon';
 import { AgentSkillDialog } from '@/components/agents/AgentSkillDialog';
-import { AgentMemorySheet } from '@/components/agents/AgentMemorySheet';
 import { checkAgentNeedsUpdate, updateAgentSkills } from '@/lib/remote-agents';
 import type { RemoteAgent, AgentActivationState } from '@/types';
 
@@ -45,7 +44,6 @@ function AgentCard({
   resolveName,
   onNewChat,
   onConfigureSkills,
-  onOpenMemory,
   onActivate,
   onRetry,
   onUpdateSkills,
@@ -57,7 +55,6 @@ function AgentCard({
   resolveName: (name: { zh: string; en?: string }) => string;
   onNewChat: (id: string) => void;
   onConfigureSkills: (agent: RemoteAgent) => void;
-  onOpenMemory?: (agent: RemoteAgent) => void;
   onActivate: (agent: RemoteAgent) => void;
   onRetry: (agent: RemoteAgent) => void;
   onUpdateSkills: (agent: RemoteAgent) => void;
@@ -173,14 +170,6 @@ function AgentCard({
         {isActivated && !needsUpdate && (
           <div className="flex items-center gap-2 w-full">
             <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onOpenMemory?.(agent)}
-              title={t('agents.memory.button')}
-            >
-              <Notebook size={16} />
-            </Button>
-            <Button
               variant="outline"
               size="sm"
               className="flex-1"
@@ -194,7 +183,7 @@ function AgentCard({
               onClick={() => onNewChat(agent.id)}
             >
               <Plus size={16} weight="bold" />
-              {t('agents.newChat')}
+              <span>{t('agents.newChat')}</span>
             </Button>
           </div>
         )}
@@ -209,7 +198,6 @@ export default function AgentsPage() {
   const { agents, loading, error, refresh, resolveName } = useRemoteAgents();
   const { activationMap, activateAgent, retryAgent } = useAgentActivation(agents);
   const [skillDialogAgent, setSkillDialogAgent] = useState<RemoteAgent | null>(null);
-  const [memorySheetAgent, setMemorySheetAgent] = useState<{ id: string; name: string } | null>(null);
   const [needsUpdateMap, setNeedsUpdateMap] = useState<Record<string, boolean>>({});
   const [updatingAgentId, setUpdatingAgentId] = useState<string | null>(null);
 
@@ -246,9 +234,6 @@ export default function AgentsPage() {
   const handleConfigureSkills = (agent: RemoteAgent) => {
     setSkillDialogAgent(agent);
   };
-
-  const handleOpenMemory = (agent: RemoteAgent) =>
-    setMemorySheetAgent({ id: agent.id, name: resolveName(agent.config.title) });
 
   return (
     <div className="flex h-full flex-col overflow-y-auto">
@@ -293,7 +278,6 @@ export default function AgentsPage() {
                         resolveName={resolveName}
                         onNewChat={handleNewChat}
                         onConfigureSkills={handleConfigureSkills}
-                        onOpenMemory={handleOpenMemory}
                         onActivate={activateAgent}
                         onRetry={retryAgent}
                         onUpdateSkills={handleUpdateSkills}
@@ -344,15 +328,6 @@ export default function AgentsPage() {
           onSkillsChanged={() => {}}
         />
       )}
-
-      <AgentMemorySheet
-        open={!!memorySheetAgent}
-        onOpenChange={(open) => {
-          if (!open) setMemorySheetAgent(null);
-        }}
-        agentId={memorySheetAgent?.id ?? ''}
-        agentName={memorySheetAgent?.name ?? ''}
-      />
     </div>
   );
 }

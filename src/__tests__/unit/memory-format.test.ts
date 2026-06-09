@@ -15,11 +15,17 @@ describe('constants', () => {
 });
 
 describe('renderSnapshot', () => {
-  it('includes agent name in both sections', () => {
+  it('uses <global_memory> tag without agent attribute', () => {
     const result = renderSnapshot('main', '- 条目1\n- 条目2', '偏好1');
-    assert.match(result, /agent="main"/);
-    assert.match(result, /<memory/);
+    assert.match(result, /<global_memory/);
+    assert.doesNotMatch(result, /<memory /);
+    assert.doesNotMatch(result, /agent="/);
+  });
+
+  it('uses <user_profile> tag without agent attribute', () => {
+    const result = renderSnapshot('main', '- 条目1\n- 条目2', '偏好1');
     assert.match(result, /<user_profile/);
+    assert.doesNotMatch(result, /agent="/);
   });
 
   it('renders memory section with content', () => {
@@ -61,5 +67,11 @@ describe('renderSnapshot', () => {
     const result = renderSnapshot('main', '- 条目1', '偏好1');
     assert.match(result, /^<memories>/);
     assert.match(result, /<\/memories>$/);
+  });
+
+  it('includes workspace_memory section when provided', () => {
+    const result = renderSnapshot('main', '- 条目', '偏好', '- 工作区条目');
+    assert.match(result, /<workspace_memory/);
+    assert.match(result, /工作区条目/);
   });
 });

@@ -8,6 +8,7 @@ const zh: Record<TranslationKey, string> = {
   'nav.cliTools': 'CLI 工具',
   'nav.tools': '工具',
   'nav.cron': '定时任务',
+  'nav.memory': '记忆',
   'nav.collapseSidebar': '收起',
   'nav.expandSidebar': '展开',
 
@@ -68,6 +69,17 @@ const zh: Record<TranslationKey, string> = {
   'agents.memory.saving': '保存中...',
   'agents.memory.loading': '加载中...',
   'agents.memory.button': '记忆',
+
+  // ── 记忆页面 ─────────────────────────────────────────────
+  'memory.title': '记忆',
+  'memory.subtitle': '所有 Agent 共享的全局长期记忆',
+  'memory.tab.global': '全局记忆',
+  'memory.tab.user': '用户画像',
+  'memory.edit': '编辑',
+  'memory.preview': '预览',
+  'memory.save': '保存',
+  'memory.saving': '保存中...',
+  'memory.empty': '暂无记忆',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.minutesAgo': '{n}分钟',
@@ -252,6 +264,9 @@ const zh: Record<TranslationKey, string> = {
   'fileTree.selectFolder': '选择项目文件夹以查看文件',
   'fileTree.currentWorkspace': '当前工作区',
   'fileTree.defaultWorkspace': '默认工作区',
+  'fileTree.workspaceMemory': '工作区记忆',
+  'fileTree.workspaceMemoryEmpty': '暂无工作区记忆',
+  'fileTree.workspaceMemoryCount': '工作区记忆（{count}条）',
 
   // ── Preview panel ──────────────────────────────────────────────
   'preview.unsupported': '此文件类型不支持预览',

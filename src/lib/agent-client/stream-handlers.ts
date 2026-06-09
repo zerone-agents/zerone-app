@@ -19,6 +19,7 @@ export interface StreamContext {
   agentOptions: AgentOptions & { contextWindow?: number };
   providerId: string;
   telegramOpts: TelegramNotifyOptions;
+  requestedModel?: string;
 }
 
 export function assistantHandler(
@@ -219,6 +220,7 @@ export function systemHandler(
       data: JSON.stringify({
         session_id: sysMsg.session_id,
         model: sysMsg.model,
+        requested_model: ctx.requestedModel,
         tools: sysMsg.tools,
         skills: initMsg.skills,
         plugins: initMsg.plugins,

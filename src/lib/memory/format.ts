@@ -2,8 +2,7 @@ export const MEMORY_LIMIT = 22000;
 export const USER_LIMIT = 1375;
 export const WORKSPACE_MEMORY_LIMIT = 10000;
 
-function formatMemoryXml(
-  agentName: string,
+function formatGlobalMemoryXml(
   content: string,
   limit: number,
 ): string {
@@ -11,14 +10,13 @@ function formatMemoryXml(
   const percentage = Math.min(100, Math.round((used / limit) * 100));
 
   return [
-    `<memory agent="${agentName}" usage="${percentage}%" chars="${used}/${limit}">`,
+    `<global_memory usage="${percentage}%" chars="${used}/${limit}">`,
     content || '(empty)',
-    '</memory>',
+    '</global_memory>',
   ].join('\n');
 }
 
 function formatUserProfileXml(
-  agentName: string,
   content: string,
   limit: number,
 ): string {
@@ -26,7 +24,7 @@ function formatUserProfileXml(
   const percentage = Math.min(100, Math.round((used / limit) * 100));
 
   return [
-    `<user_profile agent="${agentName}" usage="${percentage}%" chars="${used}/${limit}">`,
+    `<user_profile usage="${percentage}%" chars="${used}/${limit}">`,
     content || '(empty)',
     '</user_profile>',
   ].join('\n');
@@ -47,7 +45,7 @@ function formatWorkspaceMemoryXml(
 }
 
 export function renderSnapshot(
-  agentName: string,
+  _agentName: string,
   memoryContent: string,
   userContent: string,
   workspaceContent?: string,
@@ -56,10 +54,10 @@ export function renderSnapshot(
 
   parts.push('<memories>');
 
-  const memorySection = formatMemoryXml(agentName, memoryContent, MEMORY_LIMIT);
+  const memorySection = formatGlobalMemoryXml(memoryContent, MEMORY_LIMIT);
   parts.push(memorySection);
 
-  const userSection = formatUserProfileXml(agentName, userContent, USER_LIMIT);
+  const userSection = formatUserProfileXml(userContent, USER_LIMIT);
   parts.push(userSection);
 
   if (workspaceContent !== undefined) {

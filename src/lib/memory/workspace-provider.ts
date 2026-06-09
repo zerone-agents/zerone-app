@@ -6,12 +6,6 @@ import { lock } from 'proper-lockfile';
 import { scanMemoryContent } from './security';
 import { WORKSPACE_MEMORY_LIMIT } from './format';
 
-export interface WorkspaceMemoryEntry {
-  time: string;
-  agentId: string;
-  content: string;
-}
-
 export interface WorkspaceMemoryChangedEvent {
   agentName: string;
   action: 'add' | 'replace' | 'remove';
@@ -19,9 +13,8 @@ export interface WorkspaceMemoryChangedEvent {
 }
 
 function escapeWorkspacePath(workDir: string): string {
-  // Normalize to forward slashes, then escape
-  const normalized = path.normalize(workDir).replace(/\\/g, '/');
-  return normalized.replace(/[^a-zA-Z0-9]/g, '_').replace(/_{2,}/g, '_').replace(/^_+|_+$/g, '') + '.jsonl';
+  const normalized = path.normalize(workDir);
+  return normalized.replace(/^([A-Za-z]):/, '$1').replace(/\\/g, '_') + '.md';
 }
 
 function getWorkspaceDir(): string {
@@ -32,10 +25,16 @@ function getWorkspaceFilePath(workDir: string): string {
   return path.join(getWorkspaceDir(), escapeWorkspacePath(workDir));
 }
 
-function formatDateTime(iso: string): string {
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+function parseEntries(raw: string): string[] {
+  return raw
+    .split('\n')
+    .map((line) => line.replace(/^[-*]\s*/, '').trim())
+    .filter((s) => s.length > 0 && !s.startsWith('#'));
+}
+
+function serializeEntries(entries: string[]): string {
+  if (entries.length === 0) return '';
+  return '# Workspace Memory\n\n' + entries.map((e) => `- ${e}`).join('\n') + '\n';
 }
 
 export class WorkspaceMemoryProvider {
@@ -52,36 +51,25 @@ export class WorkspaceMemoryProvider {
     }
   }
 
-  private readEntries(workDir: string): WorkspaceMemoryEntry[] {
+  private readEntries(workDir: string): string[] {
     const fp = getWorkspaceFilePath(workDir);
     if (!fs.existsSync(fp)) return [];
-    const lines = fs.readFileSync(fp, 'utf-8').trim().split('\n').filter(Boolean);
-    const entries: WorkspaceMemoryEntry[] = [];
-    for (const line of lines) {
-      try {
-        const parsed = JSON.parse(line) as WorkspaceMemoryEntry;
-        if (parsed && typeof parsed.time === 'string' && typeof parsed.agentId === 'string' && typeof parsed.content === 'string') {
-          entries.push(parsed);
-        }
-      } catch { /* skip invalid lines */ }
-    }
-    return entries;
+    return parseEntries(fs.readFileSync(fp, 'utf-8'));
   }
 
-  private writeEntries(workDir: string, entries: WorkspaceMemoryEntry[]): void {
+  private writeEntries(workDir: string, entries: string[]): void {
     const fp = getWorkspaceFilePath(workDir);
     const dir = path.dirname(fp);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    const content = entries.length === 0 ? '' : entries.map(e => JSON.stringify(e)).join('\n') + '\n';
-    fs.writeFileSync(fp, content, 'utf-8');
+    fs.writeFileSync(fp, serializeEntries(entries), 'utf-8');
   }
 
-  private enforceLimit(entries: WorkspaceMemoryEntry[]): WorkspaceMemoryEntry[] {
+  private enforceLimit(entries: string[]): string[] {
     const result = [...entries];
-    let total = result.reduce((sum, e) => sum + e.content.length, 0);
+    let total = result.reduce((sum, e) => sum + e.length, 0);
     while (total > WORKSPACE_MEMORY_LIMIT && result.length > 1) {
       const dropped = result.shift()!;
-      total -= dropped.content.length;
+      total -= dropped.length;
     }
     if (total > WORKSPACE_MEMORY_LIMIT && result.length === 1) {
       return [];
@@ -89,7 +77,7 @@ export class WorkspaceMemoryProvider {
     return result;
   }
 
-  async add(workDir: string, agentId: string, content: string): Promise<{ ok: boolean; message: string }> {
+  async add(workDir: string, _agentId: string, content: string): Promise<{ ok: boolean; message: string }> {
     content = content.trim();
     if (!content) return { ok: false, message: '内容不能为空。' };
 
@@ -97,25 +85,20 @@ export class WorkspaceMemoryProvider {
     try {
       return await this.withFileLock(fp, async () => {
         const entries = this.readEntries(workDir);
-        const existingContents = entries.map(e => e.content);
 
-        const scanResult = scanMemoryContent(content, existingContents);
+        const scanResult = scanMemoryContent(content, entries);
         if (!scanResult.safe) {
           return { ok: false, message: scanResult.reason! };
         }
 
-        entries.push({
-          time: new Date().toISOString(),
-          agentId,
-          content,
-        });
+        entries.push(content);
 
         const trimmed = this.enforceLimit(entries);
         const removedCount = entries.length - trimmed.length;
         this.writeEntries(workDir, trimmed);
 
         const summary = content.length > 80 ? content.slice(0, 80) + '…' : content;
-        this.events.emit('memory-changed', { agentName: agentId, action: 'add', summary });
+        this.events.emit('memory-changed', { agentName: 'global', action: 'add', summary });
 
         if (removedCount > 0) {
           return { ok: true, message: `已添加到工作区记忆。为腾出空间，自动移除了 ${removedCount} 条最旧的条目。` };
@@ -130,24 +113,19 @@ export class WorkspaceMemoryProvider {
     }
   }
 
-  async replace(workDir: string, agentId: string, oldText: string, newText: string): Promise<{ ok: boolean; message: string }> {
+  async replace(workDir: string, _agentId: string, oldText: string, newText: string): Promise<{ ok: boolean; message: string }> {
     const fp = getWorkspaceFilePath(workDir);
     try {
       return await this.withFileLock(fp, async () => {
         const entries = this.readEntries(workDir);
-        const targetIndex = entries.findIndex(e => e.content.includes(oldText.trim()));
+        const targetIndex = entries.findIndex((e) => e.includes(oldText.trim()));
         if (targetIndex === -1) return { ok: false, message: '未找到匹配的条目。' };
 
-        entries[targetIndex] = {
-          ...entries[targetIndex],
-          time: new Date().toISOString(),
-          agentId,
-          content: newText,
-        };
+        entries[targetIndex] = newText;
 
         this.writeEntries(workDir, entries);
         const summary = newText.length > 80 ? newText.slice(0, 80) + '…' : newText;
-        this.events.emit('memory-changed', { agentName: agentId, action: 'replace', summary });
+        this.events.emit('memory-changed', { agentName: 'global', action: 'replace', summary });
         return { ok: true, message: '已替换。' };
       });
     } catch (err: unknown) {
@@ -158,18 +136,18 @@ export class WorkspaceMemoryProvider {
     }
   }
 
-  async remove(workDir: string, agentId: string, text: string): Promise<{ ok: boolean; message: string }> {
+  async remove(workDir: string, _agentId: string, text: string): Promise<{ ok: boolean; message: string }> {
     const fp = getWorkspaceFilePath(workDir);
     try {
       return await this.withFileLock(fp, async () => {
         const entries = this.readEntries(workDir);
         const beforeLen = entries.length;
-        const filtered = entries.filter(e => !e.content.includes(text.trim()));
+        const filtered = entries.filter((e) => !e.includes(text.trim()));
         if (filtered.length === beforeLen) return { ok: false, message: '未找到匹配的条目。' };
 
         this.writeEntries(workDir, filtered);
         const summary = text.length > 80 ? text.slice(0, 80) + '…' : text;
-        this.events.emit('memory-changed', { agentName: agentId, action: 'remove', summary });
+        this.events.emit('memory-changed', { agentName: 'global', action: 'remove', summary });
         return { ok: true, message: '已删除。' };
       });
     } catch (err: unknown) {
@@ -186,7 +164,7 @@ export class WorkspaceMemoryProvider {
       return await this.withFileLock(fp, async () => {
         const entries = this.readEntries(workDir);
         const beforeLen = entries.length;
-        const filtered = entries.filter(e => !contents.includes(e.content));
+        const filtered = entries.filter((e) => !contents.includes(e));
         this.writeEntries(workDir, filtered);
         return beforeLen - filtered.length;
       });
@@ -195,37 +173,35 @@ export class WorkspaceMemoryProvider {
     }
   }
 
-  readByAgent(workDir: string, agentId: string): WorkspaceMemoryEntry[] {
-    return this.readEntries(workDir).filter(e => e.agentId === agentId);
+  readByAgent(workDir: string, _agentId: string): string[] {
+    return this.readEntries(workDir);
   }
 
-  readAll(workDir: string): WorkspaceMemoryEntry[] {
+  readAll(workDir: string): string[] {
     return this.readEntries(workDir);
   }
 
   renderAllSnapshot(workDir: string): string {
     const entries = this.readEntries(workDir);
     if (entries.length === 0) return '';
-    return entries.map(e => `- [${formatDateTime(e.time)}] [${e.agentId}] ${e.content}`).join('\n');
+    return entries.map((e) => `- ${e}`).join('\n');
   }
 
   getStats(workDir: string): { used: number; limit: number; percentage: number; entryCount: number } {
     const entries = this.readEntries(workDir);
-    const used = entries.reduce((sum, e) => sum + e.content.length, 0);
+    const used = entries.reduce((sum, e) => sum + e.length, 0);
     const percentage = Math.min(100, Math.round((used / WORKSPACE_MEMORY_LIMIT) * 100));
     return { used, limit: WORKSPACE_MEMORY_LIMIT, percentage, entryCount: entries.length };
   }
 
-  // ── Global scan for dreaming ──
-
-  findAgentWorkspaces(agentId: string): Array<{ workDir: string; entries: WorkspaceMemoryEntry[] }> {
+  findAgentWorkspaces(_agentId: string): Array<{ workDir: string; entries: string[] }> {
     const dir = getWorkspaceDir();
     if (!fs.existsSync(dir)) return [];
-    const results: Array<{ workDir: string; entries: WorkspaceMemoryEntry[] }> = [];
-    const files = fs.readdirSync(dir).filter(f => f.endsWith('.jsonl'));
+    const results: Array<{ workDir: string; entries: string[] }> = [];
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'));
     for (const file of files) {
-      const workDir = file.replace(/\.jsonl$/, '');
-      const entries = this.readByAgent(workDir, agentId);
+      const workDir = file.replace(/\.md$/, '');
+      const entries = this.readEntries(workDir);
       if (entries.length > 0) {
         results.push({ workDir, entries });
       }
