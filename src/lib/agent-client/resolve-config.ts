@@ -1,4 +1,5 @@
-import type { AgentOptions } from '@zerone-agent/open-agent-sdk';
+import type { AgentOptions, ToolDefinition } from '@zerone-agent/open-agent-sdk';
+import { getAllBaseTools } from '@zerone-agent/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent } from '@/types';
 import { getAgentConfig, getSetting, updateSdkSessionId } from '../db';
 import { resolveForClaudeCode } from '../provider-resolver';
@@ -9,7 +10,11 @@ import { buildMcpSystemPromptBlock, getYioneProjectMcpPath, loadMcpConfig, toSdk
 import path from 'path';
 import os from 'os';
 import type { FileMemoryProvider } from '../memory/file-provider';
+import { createMemoryTool } from '../memory/memory-tool';
+import { createSessionSearchTool } from '../memory/session-search-tool';
 import type { TelegramNotifyOptions } from '../telegram-bot';
+
+const SUBAGENT_DISALLOWED_TOOLS = ['Memory', 'SessionSearch'];
 
 export interface ResolvedAgentConfig {
   agentOptions: AgentOptions & { contextWindow?: number };
@@ -156,6 +161,7 @@ export async function resolveAgentStreamConfig(
     contextWindow: catalogEntry?.contextWindow,
     includePartialMessages: true,
     maxTurns: 100,
+    tools: buildToolPool(memoryProvider),
   };
 
   agentOptions.extraUserSkillDirs = [
@@ -182,7 +188,7 @@ export async function resolveAgentStreamConfig(
       agentOptions.allowedTools = remoteCfg.allowedTools;
     }
     if (remoteCfg.subagentDefs && Object.keys(remoteCfg.subagentDefs).length > 0) {
-      agentOptions.agents = remoteCfg.subagentDefs as AgentOptions['agents'];
+      agentOptions.agents = addSubagentDisallowedTools(remoteCfg.subagentDefs) as AgentOptions['agents'];
     }
     const resolvedSkillNames = resolveSkills({ agentId: agentId || undefined, enabledOnly: true });
     const enabledSkillNames = resolvedSkillNames.map(s => s.name);
@@ -229,7 +235,7 @@ export async function resolveAgentStreamConfig(
   const mcpPromptBlock = buildMcpSystemPromptBlock(loadedMcp);
   let memorySnapshot: string;
   try {
-    memorySnapshot = await memoryProvider.renderSnapshot('global');
+    memorySnapshot = await memoryProvider.renderSnapshot();
   } catch (err) {
     console.warn('[agent-client] Failed to render memory snapshot, degrading to empty:', err);
     memorySnapshot = '';
@@ -259,7 +265,7 @@ export async function resolveAgentStreamConfig(
     agentOptions.outputFormat = outputFormat;
   }
   if (agents) {
-    agentOptions.agents = agents as AgentOptions['agents'];
+    agentOptions.agents = addSubagentDisallowedTools(agents) as AgentOptions['agents'];
   }
   if (agent) {
     agentOptions.agent = agent;
@@ -313,4 +319,20 @@ export async function resolveAgentStreamConfig(
     skipPermissions,
     telegramOpts,
   };
+}
+
+function buildToolPool(provider: FileMemoryProvider): ToolDefinition[] {
+  return [...getAllBaseTools(), createMemoryTool(provider), createSessionSearchTool(provider)];
+}
+
+function addSubagentDisallowedTools(
+  defs: Record<string, { description: string; prompt?: string; tools?: string[]; disallowedTools?: string[]; [key: string]: unknown }>,
+): Record<string, { description: string; prompt?: string; tools?: string[]; disallowedTools: string[]; [key: string]: unknown }> {
+  const result: Record<string, { description: string; prompt?: string; tools?: string[]; disallowedTools: string[]; [key: string]: unknown }> = {};
+  for (const [key, def] of Object.entries(defs)) {
+    const existing = def.disallowedTools ?? [];
+    const merged = [...new Set([...existing, ...SUBAGENT_DISALLOWED_TOOLS])];
+    result[key] = { ...def, disallowedTools: merged };
+  }
+  return result;
 }

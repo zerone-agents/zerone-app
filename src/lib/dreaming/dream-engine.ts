@@ -7,6 +7,7 @@ import { buildDreamingSystemPrompt, buildDreamingUserPrompt } from './dream-prom
 import type { FileMemoryProvider } from '../memory/file-provider';
 import { WorkspaceMemoryProvider } from '../memory/workspace-provider';
 import type { QueryResult } from '@zerone-agent/open-agent-sdk';
+import type { MemoryEntry } from '../memory/types';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -59,13 +60,13 @@ export class DreamEngine {
   private async executeDreaming(): Promise<Omit<DreamingResult, 'durationMs'>> {
     const provider = this.config.memoryProvider as FileMemoryProvider;
     const [memoryEntries, userEntries, recentMessages] = await Promise.all([
-      provider.getAll(GLOBAL_AGENT_ID, 'memory'),
-      provider.getAll(GLOBAL_AGENT_ID, 'user'),
+      provider.getAll('memory'),
+      provider.getAll('user'),
       this.config.getRecentMessages(GLOBAL_AGENT_ID, 20),
     ]);
 
-    const memoryStats = await provider.getStats(GLOBAL_AGENT_ID, 'memory');
-    const userStats = await provider.getStats(GLOBAL_AGENT_ID, 'user');
+    const memoryStats = await provider.getStats('memory');
+    const userStats = await provider.getStats('user');
 
     const workspaceGroups = provider.getAgentWorkspaceEntries();
     const workspaceEntries = (Array.isArray(workspaceGroups) ? workspaceGroups : []).flatMap((g) =>
@@ -141,7 +142,7 @@ export class DreamEngine {
 
   private async cleanupPromotedFromWorkspaces(
     addedContents: Set<string>,
-    workspaceGroups: Array<{ workDir: string; entries: import('@zerone-agent/open-agent-sdk').MemoryEntry[] }>,
+    workspaceGroups: Array<{ workDir: string; entries: MemoryEntry[] }>,
   ): Promise<Array<{ workDir: string; removedCount: number }>> {
     if (addedContents.size === 0 || workspaceGroups.length === 0) return [];
 

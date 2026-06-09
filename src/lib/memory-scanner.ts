@@ -53,3 +53,12 @@ export function getWorkspaceMemoryDir(): string {
 export function ensureWorkspaceMemoryDir(): void {
   fs.mkdirSync(getWorkspaceMemoryDir(), { recursive: true });
 }
+
+export function escapeWorkspacePath(workDir: string): string {
+  const normalized = path.normalize(workDir);
+  return normalized.replace(/^([A-Za-z]):/, '$1').replace(/\\/g, '_') + '.md';
+}
+
+export function getWorkspaceMemoryPath(workDir: string): string {
+  return path.join(getWorkspaceMemoryDir(), escapeWorkspacePath(workDir));
+}

@@ -1,13 +1,12 @@
-import type { MemoryProvider, QueryResult } from '@zerone-agent/open-agent-sdk';
+import type { QueryResult } from '@zerone-agent/open-agent-sdk';
+import type { FileMemoryProvider } from './file-provider';
 
 export interface AutoUpdaterConfig {
   interval: number;
-  memoryProvider: MemoryProvider;
+  memoryProvider: FileMemoryProvider;
   callAgent: (systemPrompt: string, userPrompt: string) => Promise<QueryResult | null>;
   getRecentMessages: (sessionId: string, limit: number) => Promise<Array<{ role: string; content: string }>>;
 }
-
-const GLOBAL_AGENT_NAME = 'global';
 
 const TAG = '[memory-auto-updater]';
 const DELAYED_UPDATE_MS = 10 * 60 * 1000;
@@ -37,22 +36,20 @@ export class MemoryAutoUpdater {
 
   async checkAndUpdate(
     sessionId: string,
-    agentName: string,
   ): Promise<void> {
     const counter = this.sessionCounters.get(sessionId) ?? 0;
     if (counter < this.config.interval) {
       console.log(TAG, 'check skipped', { sessionId, counter, interval: this.config.interval });
-      this.scheduleDelayedUpdate(sessionId, agentName);
+      this.scheduleDelayedUpdate(sessionId);
       return;
     }
     this.sessionCounters.set(sessionId, 0);
     this.cancelDelayedUpdate(sessionId);
-    await this.performUpdate(sessionId, agentName);
+    await this.performUpdate(sessionId);
   }
 
   private scheduleDelayedUpdate(
     sessionId: string,
-    agentName: string,
   ): void {
     const existing = this.delayedTimers.get(sessionId);
     if (existing) clearTimeout(existing);
@@ -63,7 +60,7 @@ export class MemoryAutoUpdater {
       if (counter >= this.config.interval) return;
       this.sessionCounters.set(sessionId, 0);
       console.log(TAG, 'delayed update triggered', { sessionId, counter });
-      await this.performUpdate(sessionId, agentName);
+      await this.performUpdate(sessionId);
     }, DELAYED_UPDATE_MS);
 
     this.delayedTimers.set(sessionId, timer);
@@ -85,10 +82,9 @@ export class MemoryAutoUpdater {
 
   private async performUpdate(
     sessionId: string,
-    _agentName: string,
   ): Promise<void> {
     try {
-      const snapshot = await this.config.memoryProvider.renderSnapshot(GLOBAL_AGENT_NAME);
+      const snapshot = await this.config.memoryProvider.renderSnapshot();
       const recentLimit = this.config.interval * 2 + 2;
       const recentMessages = await this.config.getRecentMessages(sessionId, recentLimit);
 
