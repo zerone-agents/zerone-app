@@ -5,4 +5,6 @@ export { renderSnapshot, MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from
 export { MemoryAutoUpdater } from './auto-updater';
 export type { AutoUpdaterConfig } from './auto-updater';
 export { WorkspaceMemoryProvider } from './workspace-provider';
-export type { WorkspaceMemoryEntry, WorkspaceMemoryChangedEvent } from './workspace-provider';
+export type { WorkspaceMemoryChangedEvent } from './workspace-provider';
+export { runMemoryMigration } from './migration';
+export type { MigrationResult } from './migration';

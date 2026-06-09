@@ -7,6 +7,8 @@ export interface AutoUpdaterConfig {
   getRecentMessages: (sessionId: string, limit: number) => Promise<Array<{ role: string; content: string }>>;
 }
 
+const GLOBAL_AGENT_NAME = 'global';
+
 const TAG = '[memory-auto-updater]';
 const DELAYED_UPDATE_MS = 10 * 60 * 1000;
 
@@ -83,10 +85,10 @@ export class MemoryAutoUpdater {
 
   private async performUpdate(
     sessionId: string,
-    agentName: string,
+    _agentName: string,
   ): Promise<void> {
     try {
-      const snapshot = await this.config.memoryProvider.renderSnapshot(agentName);
+      const snapshot = await this.config.memoryProvider.renderSnapshot(GLOBAL_AGENT_NAME);
       const recentLimit = this.config.interval * 2 + 2;
       const recentMessages = await this.config.getRecentMessages(sessionId, recentLimit);
 

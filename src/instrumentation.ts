@@ -14,5 +14,8 @@ export async function register() {
 
     const { initRuntimeLog } = await import('@/lib/runtime-log');
     initRuntimeLog();
+
+    const { initDreamScheduler } = await import('@/lib/agent-client');
+    initDreamScheduler();
   }
 }

@@ -2,28 +2,19 @@ import fs from "fs";
 import path from "path";
 import os from "os";
 
-const AGENT_ID_RE = /^[a-zA-Z0-9_-]+$/;
-
-const DEFAULT_MEMORY_MD = `# Agent Notes\n\n<!-- Notes and observations for this agent -->\n`;
-const DEFAULT_USER_MD = `# User Profile\n\n<!-- User preferences and profile for this agent -->\n`;
+const DEFAULT_MEMORY_MD = `# Global Memory\n\n<!-- Notes and observations shared by all agents -->\n`;
+const DEFAULT_USER_MD = `# User Profile\n\n<!-- User preferences shared by all agents -->\n`;
 
 export function getMemoriesDir(): string {
   return path.join(os.homedir(), ".yione", "memories");
 }
 
-export function getAgentMemoryDir(agentId: string): string {
-  return path.join(getMemoriesDir(), agentId);
+export function getGlobalMemoryDir(): string {
+  return getMemoriesDir();
 }
 
-function validateAgentId(agentId: string): void {
-  if (!AGENT_ID_RE.test(agentId)) {
-    throw new Error(`Invalid agentId: ${agentId}`);
-  }
-}
-
-export function ensureAgentMemoryFiles(agentId: string): void {
-  validateAgentId(agentId);
-  const dir = getAgentMemoryDir(agentId);
+export function ensureGlobalMemoryFiles(): void {
+  const dir = getGlobalMemoryDir();
   fs.mkdirSync(dir, { recursive: true });
 
   const memoryPath = path.join(dir, "MEMORY.md");
@@ -37,12 +28,8 @@ export function ensureAgentMemoryFiles(agentId: string): void {
   }
 }
 
-export function readAgentMemory(
-  agentId: string,
-  target: "memory" | "user"
-): string {
-  validateAgentId(agentId);
-  const dir = getAgentMemoryDir(agentId);
+export function readGlobalMemory(target: "memory" | "user"): string {
+  const dir = getGlobalMemoryDir();
   const fileName = target === "memory" ? "MEMORY.md" : "USER.md";
   const filePath = path.join(dir, fileName);
   if (!fs.existsSync(filePath)) {
@@ -51,20 +38,13 @@ export function readAgentMemory(
   return fs.readFileSync(filePath, "utf-8");
 }
 
-export function writeAgentMemory(
-  agentId: string,
-  target: "memory" | "user",
-  content: string
-): void {
-  validateAgentId(agentId);
-  const dir = getAgentMemoryDir(agentId);
+export function writeGlobalMemory(target: "memory" | "user", content: string): void {
+  const dir = getGlobalMemoryDir();
   fs.mkdirSync(dir, { recursive: true });
   const fileName = target === "memory" ? "MEMORY.md" : "USER.md";
   const filePath = path.join(dir, fileName);
   fs.writeFileSync(filePath, content, "utf-8");
 }
-
-// ── Workspace memory helpers ──
 
 export function getWorkspaceMemoryDir(): string {
   return path.join(getMemoriesDir(), ".workspaces");

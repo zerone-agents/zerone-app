@@ -124,7 +124,12 @@ export async function resolveAgentStreamConfig(
     );
   }
 
-  memoryProvider.setWorkspaceDir(resolvedWorkingDirectory.path);
+  const isAutoWorkspace = /[\\/]\.yione[\\/]workspace[\\/][a-f0-9]{32}$/i.test(resolvedWorkingDirectory.path);
+  if (!isAutoWorkspace) {
+    memoryProvider.setWorkspaceDir(resolvedWorkingDirectory.path);
+  } else {
+    memoryProvider.setWorkspaceDir(undefined);
+  }
 
   const apiKey = resolved.provider?.api_key;
   if (!apiKey && !resolved.hasCredentials) {
@@ -224,7 +229,7 @@ export async function resolveAgentStreamConfig(
   const mcpPromptBlock = buildMcpSystemPromptBlock(loadedMcp);
   let memorySnapshot: string;
   try {
-    memorySnapshot = await memoryProvider.renderSnapshot(agent || 'main');
+    memorySnapshot = await memoryProvider.renderSnapshot('global');
   } catch (err) {
     console.warn('[agent-client] Failed to render memory snapshot, degrading to empty:', err);
     memorySnapshot = '';

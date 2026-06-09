@@ -5,28 +5,30 @@ import type {
 } from './dream-types';
 import { buildDreamingSystemPrompt, buildDreamingUserPrompt } from './dream-prompt';
 import type { FileMemoryProvider } from '../memory/file-provider';
+import { WorkspaceMemoryProvider } from '../memory/workspace-provider';
 import type { QueryResult } from '@zerone-agent/open-agent-sdk';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
 
 const TAG = '[dream-engine]';
+const GLOBAL_AGENT_ID = 'global';
 
 export class DreamEngine {
   private static runningAgents = new Set<string>();
   private auditLogger: { save(result: DreamingResult): Promise<void> };
 
   constructor(private config: DreamingConfig) {
-    this.auditLogger = createAuditLogger(config.agentId);
+    this.auditLogger = createAuditLogger();
   }
 
   async run(): Promise<DreamingResult | null> {
-    if (DreamEngine.runningAgents.has(this.config.agentId)) {
-      console.log(TAG, `${this.config.agentId} 已在运行中，跳过`);
+    if (DreamEngine.runningAgents.has(GLOBAL_AGENT_ID)) {
+      console.log(TAG, `${GLOBAL_AGENT_ID} 已在运行中，跳过`);
       return null;
     }
 
-    DreamEngine.runningAgents.add(this.config.agentId);
+    DreamEngine.runningAgents.add(GLOBAL_AGENT_ID);
     const startTime = Date.now();
 
     try {
@@ -42,31 +44,33 @@ export class DreamEngine {
 
       console.log(
         TAG,
-        `${this.config.agentId} Dreaming 完成，耗时 ${durationMs}ms，工具调用数: ${result.summary.toolCallCount}`,
+        `${GLOBAL_AGENT_ID} Dreaming 完成，耗时 ${durationMs}ms，工具调用数: ${result.summary.toolCallCount}，清理工作区条目: ${result.promotedCleanups.reduce((s, c) => s + c.removedCount, 0)}`,
       );
 
       return finalResult;
     } catch (err) {
-      console.error(TAG, `${this.config.agentId} Dreaming 失败:`, err);
+      console.error(TAG, `${GLOBAL_AGENT_ID} Dreaming 失败:`, err);
       throw err;
     } finally {
-      DreamEngine.runningAgents.delete(this.config.agentId);
+      DreamEngine.runningAgents.delete(GLOBAL_AGENT_ID);
     }
   }
 
   private async executeDreaming(): Promise<Omit<DreamingResult, 'durationMs'>> {
     const provider = this.config.memoryProvider as FileMemoryProvider;
     const [memoryEntries, userEntries, recentMessages] = await Promise.all([
-      provider.getAll(this.config.agentId, 'memory'),
-      provider.getAll(this.config.agentId, 'user'),
-      this.config.getRecentMessages(this.config.agentId, 20),
+      provider.getAll(GLOBAL_AGENT_ID, 'memory'),
+      provider.getAll(GLOBAL_AGENT_ID, 'user'),
+      this.config.getRecentMessages(GLOBAL_AGENT_ID, 20),
     ]);
 
-    const memoryStats = await provider.getStats(this.config.agentId, 'memory');
-    const userStats = await provider.getStats(this.config.agentId, 'user');
+    const memoryStats = await provider.getStats(GLOBAL_AGENT_ID, 'memory');
+    const userStats = await provider.getStats(GLOBAL_AGENT_ID, 'user');
 
-    const workspaceGroups = provider.getAgentWorkspaceEntries(this.config.agentId);
-    const workspaceEntries = workspaceGroups.flatMap((g) => g.entries);
+    const workspaceGroups = provider.getAgentWorkspaceEntries();
+    const workspaceEntries = (Array.isArray(workspaceGroups) ? workspaceGroups : []).flatMap((g) =>
+      (g.entries ?? []).map((e) => ({ workDir: g.workDir, content: e.content })),
+    );
     const workspaceSnapshot = workspaceEntries.map((e) => `- ${e.content}`).join('\n');
     const workspaceStats = workspaceEntries.length > 0
       ? { used: workspaceEntries.reduce((s, e) => s + e.content.length, 0), limit: 10000, percentage: Math.min(100, Math.round((workspaceEntries.reduce((s, e) => s + e.content.length, 0) / 10000) * 100)) }
@@ -79,8 +83,8 @@ export class DreamEngine {
       .join('\n');
 
     const promptInput = {
-      agentName: this.config.agentName,
-      systemPrompt: this.config.systemPrompt,
+      agentName: GLOBAL_AGENT_ID,
+      systemPrompt: '',
       memorySnapshot,
       userSnapshot,
       workspaceSnapshot: workspaceSnapshot || undefined,
@@ -91,34 +95,84 @@ export class DreamEngine {
     const systemPrompt = buildDreamingSystemPrompt(promptInput);
     const userPrompt = buildDreamingUserPrompt(promptInput);
 
-    console.log(TAG, `${this.config.agentId} 调用 agent，system prompt: ${systemPrompt.length} 字符，user prompt: ${userPrompt.length} 字符`);
+    console.log(TAG, `${GLOBAL_AGENT_ID} 调用 agent，system prompt: ${systemPrompt.length} 字符，user prompt: ${userPrompt.length} 字符`);
 
     const result = await this.config.callAgent(systemPrompt, userPrompt);
 
     if (!result) {
       return {
         timestamp: new Date().toISOString(),
-        agentId: this.config.agentId,
+        agentId: GLOBAL_AGENT_ID,
         summary: { totalEntries: memoryEntries.length + userEntries.length + workspaceEntries.length, toolCallCount: 0 },
         analysisText: 'Agent call failed',
         toolCalls: [],
+        promotedCleanups: [],
       };
     }
 
-    const toolCalls = extractToolCallResults(result);
+    const rawToolCalls = extractToolCallResults(result);
+    const addedContents = new Set(
+      rawToolCalls
+        .filter((c) => c.action === 'add' && c.target === 'memory' && typeof c.content === 'string')
+        .map((c) => c.content as string),
+    );
+
+    const promotedCleanups = await this.cleanupPromotedFromWorkspaces(addedContents, workspaceGroups);
+
+    const toolCalls: ToolCallRecord[] = rawToolCalls.map((c) => ({
+      ...c,
+      promotedFromWorkspace: typeof c.content === 'string' && addedContents.has(c.content) && isFromWorkspace(workspaceEntries, c.content),
+    }));
+
     const totalEntries = memoryEntries.length + userEntries.length + workspaceEntries.length;
 
     return {
       timestamp: new Date().toISOString(),
-      agentId: this.config.agentId,
+      agentId: GLOBAL_AGENT_ID,
       summary: {
         totalEntries,
         toolCallCount: toolCalls.length,
       },
       analysisText: result.text,
       toolCalls,
+      promotedCleanups,
     };
   }
+
+  private async cleanupPromotedFromWorkspaces(
+    addedContents: Set<string>,
+    workspaceGroups: Array<{ workDir: string; entries: import('@zerone-agent/open-agent-sdk').MemoryEntry[] }>,
+  ): Promise<Array<{ workDir: string; removedCount: number }>> {
+    if (addedContents.size === 0 || workspaceGroups.length === 0) return [];
+
+    const wsProvider = this.config.workspaceProvider ?? new WorkspaceMemoryProvider();
+    const cleanups: Array<{ workDir: string; removedCount: number }> = [];
+
+    for (const group of workspaceGroups) {
+      const matched = (group.entries ?? [])
+        .filter((e) => addedContents.has(e.content))
+        .map((e) => e.content);
+      if (matched.length === 0) continue;
+      try {
+        const removed = await wsProvider.removeByContents(group.workDir, matched);
+        if (removed > 0) {
+          cleanups.push({ workDir: group.workDir, removedCount: removed });
+          console.log(TAG, `工作区 ${group.workDir} 晋升后清理 ${removed} 条`);
+        }
+      } catch (err) {
+        console.warn(TAG, `工作区 ${group.workDir} 清理失败`, err);
+      }
+    }
+
+    return cleanups;
+  }
+}
+
+function isFromWorkspace(
+  workspaceEntries: Array<{ content: string }>,
+  content: string,
+): boolean {
+  return workspaceEntries.some((e) => e.content === content);
 }
 
 function extractToolCallResults(result: QueryResult): ToolCallRecord[] {
@@ -153,20 +207,24 @@ function extractToolCallResults(result: QueryResult): ToolCallRecord[] {
 
   for (const [id, { input }] of toolResults) {
     const output = toolOutputs.get(id);
+    const action = String(input.action ?? '');
+    const target = String(input.target ?? '');
+    const contentValue = input.content;
     records.push({
-      action: String(input.action ?? ''),
-      target: String(input.target ?? ''),
+      action,
+      target,
       ok: output ? !output.isError : false,
       message: output?.output ?? 'no result',
+      content: typeof contentValue === 'string' ? contentValue : undefined,
     });
   }
 
   return records;
 }
 
-function createAuditLogger(agentId: string) {
+function createAuditLogger() {
   const AUDIT_RETENTION_DAYS = 30;
-  const logDir = path.join(os.homedir(), '.yione', 'memories', agentId, 'dreaming');
+  const logDir = path.join(os.homedir(), '.yione', 'memories', 'dreaming');
   if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
 
   return {

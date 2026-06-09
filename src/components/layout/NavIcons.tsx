@@ -1,6 +1,6 @@
 "use client";
 
-import { Lightning, HardDrives } from "@/components/ui/icon";
+import { Lightning, HardDrives, Brain } from "@/components/ui/icon";
 
 export interface NavIconProps {
   size?: number;
@@ -173,5 +173,16 @@ export function CronIcon({ size = 24, weight = "regular", className }: NavIconPr
         strokeLinejoin="round"
       />
     </svg>
+  );
+}
+
+/* ─── Memory — brain (Phosphor Brain) ────────────────────── */
+export function MemoryIcon({ size = 24, weight = "regular", className }: NavIconProps) {
+  return (
+    <Brain
+      size={size}
+      weight={weight === "fill" ? "bold" : "regular"}
+      className={className}
+    />
   );
 }

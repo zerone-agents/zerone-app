@@ -1,12 +1,11 @@
-import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { getDb, getAgentActivationState } from '../db';
+import fs from 'fs';
 import { DreamEngine } from './dream-engine';
 import type { DreamSchedulerConfig } from './dream-types';
 
 const TAG = '[dream-scheduler]';
-const DREAM_INTERVAL_MS = 30 * 1000; // Agent 间间隔 30 秒
+const GLOBAL_AGENT_ID = 'global';
 
 export class DreamScheduler {
   private timer: NodeJS.Timeout | null = null;
@@ -20,21 +19,24 @@ export class DreamScheduler {
       return;
     }
 
-    // 计算距离下次 03:00 的时间
     const now = new Date();
     const next3am = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 3, 0, 0);
-    if (next3am <= now) {
+    const isPast = next3am <= now;
+    console.log(TAG, `[${now.toISOString()}] 时间检查: 目标=${next3am.toISOString()}, 当前>=目标=${isPast}`);
+    if (isPast) {
       next3am.setDate(next3am.getDate() + 1);
+      console.log(TAG, `[${now.toISOString()}] 时间检查结果: 已过，调整到明天 ${next3am.toISOString()}`);
+    } else {
+      console.log(TAG, `[${now.toISOString()}] 时间检查结果: 未过，今天执行`);
     }
     const delay = next3am.getTime() - now.getTime();
 
-    console.log(TAG, `下次运行时间: ${next3am.toISOString()}，距离 ${Math.round(delay / 1000 / 60)} 分钟`);
+    console.log(TAG, `[${now.toISOString()}] 下次运行时间: ${next3am.toISOString()}，距离 ${Math.round(delay / 1000 / 60)} 分钟`);
 
     this.timer = setTimeout(() => {
       this.runAll().catch((err) => {
         console.error(TAG, '首次运行失败:', err);
       });
-      // 之后每 24 小时运行一次
       this.timer = setInterval(() => {
         this.runAll().catch((err) => {
           console.error(TAG, '定时运行失败:', err);
@@ -53,117 +55,57 @@ export class DreamScheduler {
   }
 
   async runAll(): Promise<void> {
-    if (this.isRunning) {
-      console.log(TAG, '已有运行中，跳过本次');
+    const now = new Date();
+    const isRunning = this.isRunning;
+    console.log(TAG, `[${now.toISOString()}] 运行状态检查: isRunning=${isRunning}`);
+    if (isRunning) {
+      console.log(TAG, `[${now.toISOString()}] 运行状态检查结果: 已有运行中，跳过本次`);
       return;
     }
 
     this.isRunning = true;
-    console.log(TAG, '开始批量 Dreaming...');
+    console.log(TAG, `开始全局 Dreaming... 当前时间: ${new Date().toISOString()}`);
 
     try {
-      const eligibleAgents = await this.selectEligibleAgents();
-      console.log(TAG, `符合条件的 Agent: ${eligibleAgents.length} 个`, eligibleAgents.map((a) => a.id));
-
-      for (const agent of eligibleAgents) {
-        try {
-          const engine = new DreamEngine({
-            agentId: agent.id,
-            agentName: agent.name,
-            systemPrompt: agent.systemPrompt,
-            memoryProvider: this.config.memoryProvider,
-            callAgent: this.config.callAgent,
-            getRecentMessages: this.config.getRecentMessages,
-          });
-
-          const result = await engine.run();
-          if (result) {
-            this.config.onComplete?.(result);
-          }
-        } catch (err) {
-          console.error(TAG, `Agent ${agent.id} Dreaming 失败:`, err);
-          this.config.onError?.(err instanceof Error ? err : new Error(String(err)), agent.id);
-        }
-
-        // Agent 间间隔，避免 API 限流
-        if (eligibleAgents.indexOf(agent) < eligibleAgents.length - 1) {
-          await this.sleep(DREAM_INTERVAL_MS);
-        }
+      if (!this.hasGlobalMemoryFiles()) {
+        console.log(TAG, '全局记忆文件不存在，跳过本次');
+        return;
       }
 
-      console.log(TAG, '批量 Dreaming 完成');
+      const engine = new DreamEngine({
+        agentId: GLOBAL_AGENT_ID,
+        agentName: GLOBAL_AGENT_ID,
+        systemPrompt: '',
+        memoryProvider: this.config.memoryProvider,
+        callAgent: this.config.callAgent,
+        getRecentMessages: this.config.getRecentMessages,
+        workspaceProvider: this.config.workspaceProvider,
+      });
+
+      const result = await engine.run();
+      if (result) {
+        this.config.onComplete?.(result);
+      }
+
+      console.log(TAG, '全局 Dreaming 完成');
     } catch (err) {
-      console.error(TAG, '批量运行失败:', err);
-      this.config.onError?.(err instanceof Error ? err : new Error(String(err)));
+      console.error(TAG, '全局 Dreaming 失败:', err);
+      this.config.onError?.(err instanceof Error ? err : new Error(String(err)), GLOBAL_AGENT_ID);
     } finally {
       this.isRunning = false;
     }
   }
 
-  private async selectEligibleAgents(): Promise<
-    Array<{ id: string; name: string; systemPrompt: string; enabled: boolean }>
-  > {
-    const db = getDb();
-
-    // 1. 从 agent_configs 获取所有 Agent
-    const rows = db
-      .prepare(
-        "SELECT agent_id, config_json FROM agent_configs WHERE agent_id != '' AND agent_id IS NOT NULL"
-      )
-      .all() as Array<{ agent_id: string; config_json: string }>;
-
-    const eligibleAgents: Array<{ id: string; name: string; systemPrompt: string; enabled: boolean }> = [];
-
-    for (const row of rows) {
-      const agentId = row.agent_id;
-
-      // 2. 检查 enabled (is_active)
-      const isEnabled = getAgentActivationState(agentId);
-      if (!isEnabled) {
-        console.log(TAG, `${agentId}: 未激活，跳过`);
-        continue;
-      }
-
-      // 3. 检查 memories 目录
-      const memoryDir = path.join(os.homedir(), '.yione', 'memories', agentId);
-      if (!fs.existsSync(memoryDir)) {
-        console.log(TAG, `${agentId}: 记忆目录不存在，跳过`);
-        continue;
-      }
-
-      const files = fs.readdirSync(memoryDir);
-      const hasMemoryFiles = files.some(
-        (f) => f === 'MEMORY.md' || f === 'USER.md'
-      );
-      if (!hasMemoryFiles) {
-        console.log(TAG, `${agentId}: 无记忆文件，跳过`);
-        continue;
-      }
-
-      // 4. 解析 config_json 获取 name 和 systemPrompt
-      let config: { title?: { zh?: string; en?: string }; systemPrompt?: string } = {};
-      try {
-        config = JSON.parse(row.config_json) as typeof config;
-      } catch {
-        console.warn(TAG, `${agentId}: 解析 config_json 失败`);
-      }
-
-      const name =
-        config.title?.zh || config.title?.en || agentId;
-      const systemPrompt = config.systemPrompt || '';
-
-      eligibleAgents.push({
-        id: agentId,
-        name,
-        systemPrompt,
-        enabled: isEnabled,
-      });
+  private hasGlobalMemoryFiles(): boolean {
+    const now = new Date().toISOString();
+    const baseDir = path.join(os.homedir(), '.yione', 'memories');
+    if (!fs.existsSync(baseDir)) {
+      console.log(TAG, `[${now}] 全局记忆目录不存在: ${baseDir}`);
+      return false;
     }
-
-    return eligibleAgents;
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+    const files = fs.readdirSync(baseDir);
+    const hasMemory = files.includes('MEMORY.md') || files.includes('USER.md');
+    console.log(TAG, `[${now}] 检查全局记忆文件: ${hasMemory ? '存在' : '不存在'} (${files.join(', ')})`);
+    return hasMemory;
   }
 }

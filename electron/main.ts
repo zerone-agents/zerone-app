@@ -10,6 +10,7 @@ import { resolveOAuthCallback } from './auth-window';
 import { t } from './i18n';
 import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
 import { AutoStartManager } from './auto-start';
+import { runMemoryMigration } from '@/lib/memory/migration';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.yione.app');
@@ -1172,6 +1173,16 @@ app.whenReady().then(async () => {
     mainWindow?.webContents.send('auth:initialized', false);
   });
   // --- End authentication check ---
+
+  // Run memory migration before starting server
+  try {
+    const migrationResult = runMemoryMigration();
+    if (migrationResult.agentsMerged > 0 || migrationResult.workspacesConverted > 0) {
+      console.log('[main] Memory migration completed:', migrationResult);
+    }
+  } catch (err) {
+    console.warn('[main] Memory migration failed:', err);
+  }
 
   try {
     let port: number;

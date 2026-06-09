@@ -50,6 +50,7 @@ export function EditView({ content, language, isDark, onChange, onSave }: EditVi
 
   const getExtensions = useCallback(() => {
     const ext: Extension[] = [
+      EditorView.lineWrapping,
       keymap.of(defaultKeymap),
       keymap.of([
         {
@@ -63,9 +64,10 @@ export function EditView({ content, language, isDark, onChange, onSave }: EditVi
       lineNumbers(),
       syntaxHighlighting(defaultHighlightStyle),
       EditorView.theme({
-        '&': { fontSize: '11px' },
+        '&': { fontSize: '14px', height: '100%' },
+        '.cm-scroller': { overflow: 'auto' },
         '.cm-content': { fontFamily: 'monospace' },
-        '.cm-gutters': { fontSize: '11px', fontFamily: 'monospace' },
+        '.cm-gutters': { fontSize: '14px', fontFamily: 'monospace' },
       }),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {
