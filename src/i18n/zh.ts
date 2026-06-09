@@ -631,6 +631,9 @@ const zh: Record<TranslationKey, string> = {
   'composer.manageSkills': '管理技能',
   'composer.searchModels': '搜索模型...',
   'composer.manageProviders': '管理服务商',
+  'agentSelector.search': '搜索 Agent...',
+  'agentSelector.default': '默认',
+  'agentSelector.manageAgents': '管理 Agent',
 
   // ── Permission ────────────────────────────────────────────
   'permission.default': '默认权限',

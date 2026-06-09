@@ -635,6 +635,9 @@ const en = {
   'composer.manageSkills': 'Manage skills',
   'composer.searchModels': 'Search models...',
   'composer.manageProviders': 'Manage providers',
+  'agentSelector.search': 'Search agents...',
+  'agentSelector.default': 'Default',
+  'agentSelector.manageAgents': 'Manage Agents',
 
   // ── Permission ────────────────────────────────────────────
   'permission.default': 'Default',
