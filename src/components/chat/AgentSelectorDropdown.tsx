@@ -64,6 +64,7 @@ export function AgentSelectorDropdown({
 
   const mq = search.toLowerCase();
   const filteredAgents = agents.filter((a) => {
+    if (a.id === 'general') return false;
     if (!mq) return true;
     return resolveName(a.config.title).toLowerCase().includes(mq);
   });

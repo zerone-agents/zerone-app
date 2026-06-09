@@ -16,7 +16,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { useUserInfo } from "@/hooks/useUserInfo";
 import type { TranslationKey } from "@/i18n";
 
-export function UserPopover({ textOpacity }: { collapsed?: boolean; textMounted?: boolean; textOpacity: number }) {
+export function UserPopover({ textOpacity = 1 }: { textOpacity?: number }) {
   const { t } = useTranslation();
   const { userInfo, refresh } = useUserInfo();
   const [copied, setCopied] = useState(false);
