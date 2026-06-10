@@ -61,26 +61,26 @@ export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) 
   const router = useRouter();
   const { t } = useTranslation();
 
-  const [toolsExpanded, setToolsExpanded] = useState(
-    toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/")),
+  const isActiveToolsRoute = toolHrefs.some(
+    (r) => pathname === r || pathname.startsWith(r + "/"),
   );
 
   const isAgentsRoute = pathname === "/agents" || pathname.startsWith("/agents/");
   const isChatRoute = pathname === "/chat";
   const isSettingsActive =
     pathname === "/settings" || pathname.startsWith("/settings/");
-  const isToolsActive = toolHrefs.some(
-    (r) => pathname === r || pathname.startsWith(r + "/"),
-  );
+  const isToolsActive = isActiveToolsRoute;
+
+  const [toolsExpanded, setToolsExpanded] = useState(isActiveToolsRoute);
 
   useEffect(() => {
     if (pathname === "/tools") {
       router.replace("/skills");
     }
-    if (!toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/"))) {
-      setToolsExpanded(false);
+    if (!isActiveToolsRoute) {
+      requestAnimationFrame(() => setToolsExpanded(false));
     }
-  }, [pathname, router]);
+  }, [pathname, router, isActiveToolsRoute]);
 
   return (
     <aside
@@ -101,6 +101,7 @@ export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) 
                   : NAV_BTN_DEFAULT,
               )}
               onClick={() => {
+                setToolsExpanded(false);
                 router.push("/chat");
                 router.refresh();
               }}
@@ -134,6 +135,7 @@ export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) 
                   )}
                   onClick={() => {
                     if (item.href === "/agents") {
+                      setToolsExpanded(false);
                       router.push("/agents");
                     } else {
                       setToolsExpanded((prev) => !prev);
@@ -212,7 +214,7 @@ export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) 
 
           <div className="mx-3 my-2 border-t border-border/50" />
 
-          <SessionListSection onSessionSelected={onSessionSelected} />
+          <SessionListSection onSessionSelected={() => { setToolsExpanded(false); onSessionSelected?.(); }} />
 
           <div className="mx-3 border-t border-border/50" />
 
@@ -228,6 +230,7 @@ export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) 
                   : NAV_BTN_DEFAULT,
               )}
               onClick={() => {
+                setToolsExpanded(false);
                 router.push("/settings");
               }}
             >

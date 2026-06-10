@@ -342,7 +342,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
               <div
                 className="pointer-events-auto fixed left-0 top-0 bottom-0 z-30"
-                style={{ width: 16, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                style={{ width: 12, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 onMouseEnter={() => { if (!sidebarOverlayLocked) setSidebarOverlayVisible(true); }}
               />
               <div

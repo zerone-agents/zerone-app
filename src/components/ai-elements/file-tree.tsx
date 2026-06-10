@@ -20,6 +20,7 @@ import {
 import { Plus } from "@phosphor-icons/react";
 import { getFileIcon } from "@/lib/file-icon";
 import {
+  createElement,
   createContext,
   useCallback,
   useContext,
@@ -254,7 +255,14 @@ export const FileTreeFile = ({
   );
 
   const fileContextValue = useMemo(() => ({ name, path }), [name, path]);
-  const FileIcon = getFileIcon(name);
+
+  const renderFileIcon = useCallback(
+    (props: { size?: number; className?: string }) => {
+      const IconComp = getFileIcon(name);
+      return createElement(IconComp, props);
+    },
+    [name],
+  );
 
   return (
     <FileTreeFileContext.Provider value={fileContextValue}>
@@ -274,7 +282,7 @@ export const FileTreeFile = ({
         {children ?? (
           <>
             <FileTreeIcon>
-              {icon ?? <FileIcon size={16} className="text-muted-foreground" />}
+              {icon ?? renderFileIcon({ size: 16, className: "text-muted-foreground" })}
             </FileTreeIcon>
             <FileTreeName title={name} className="flex-1">{name}</FileTreeName>
             {onAdd && (

@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef } from "react";
 import { ArrowsClockwise } from "@/components/ui/icon";
-import { getFileIcon } from "@/lib/file-icon";
+
 import {
   FileTree as AIFileTree,
   FileTreeFolder,
