@@ -3,13 +3,14 @@ import type { ComponentType, ReactNode } from "react";
 const PROTOCOL_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const IMAGE_RE = /(!\[[^\]]*\]\()((?!https?:\/\/|data:|\/)[^)]+)(\))/g;
 
-export function resolveRelativeImagePaths(md: string, basePath: string): string {
+export function resolveRelativeImagePaths(md: string, basePath: string, baseDir?: string): string {
   if (!basePath) return md;
   return md.replace(IMAGE_RE, (_match, prefix: string, src: string, suffix: string) => {
     const resolved = basePath.endsWith('/')
       ? basePath + src.replace(/^\.\//, '')
       : basePath + '/' + src.replace(/^\.\//, '');
-    return `${prefix}/api/files/raw?path=${encodeURIComponent(resolved)}${suffix}`;
+    const baseDirParam = baseDir ? `&baseDir=${encodeURIComponent(baseDir)}` : '';
+    return `${prefix}/api/files/raw?path=${encodeURIComponent(resolved)}${baseDirParam}${suffix}`;
   });
 }
 

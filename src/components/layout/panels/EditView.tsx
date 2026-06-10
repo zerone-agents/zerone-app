@@ -64,10 +64,10 @@ export function EditView({ content, language, isDark, onChange, onSave }: EditVi
       lineNumbers(),
       syntaxHighlighting(defaultHighlightStyle),
       EditorView.theme({
-        '&': { fontSize: '14px', height: '100%' },
+        '&': { fontSize: '12px', height: '100%' },
         '.cm-scroller': { overflow: 'auto' },
         '.cm-content': { fontFamily: 'monospace' },
-        '.cm-gutters': { fontSize: '14px', fontFamily: 'monospace' },
+        '.cm-gutters': { fontSize: '12px', fontFamily: 'monospace' },
       }),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) {

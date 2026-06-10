@@ -30,9 +30,11 @@ function isHtml(filePath: string): boolean {
 export function RenderedView({
   content,
   filePath,
+  baseDir,
 }: {
   content: string;
   filePath: string;
+  baseDir?: string;
 }) {
   const { t } = useTranslation();
   if (isHtml(filePath)) {
@@ -47,7 +49,7 @@ export function RenderedView({
   }
 
   const dir = filePath.includes('/') ? filePath.substring(0, filePath.lastIndexOf('/')) : '';
-  const resolved = dir ? resolveRelativeImagePaths(content, dir) : content;
+  const resolved = dir ? resolveRelativeImagePaths(content, dir, baseDir) : content;
 
   return (
     <div className="px-4 py-2 overflow-x-hidden break-words text-sm max-w-full [&_img]:max-w-full [&_img]:h-auto [&_table]:max-w-full [&_table]:overflow-x-auto [&_pre]:max-w-full [&_video]:max-w-full [&_video]:h-auto">

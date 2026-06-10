@@ -398,7 +398,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               <DocxView preview={preview} />
             ) : preview.type === 'text' ? (
               isRenderable(filePath) && mdViewMode === 'preview' ? (
-                <RenderedView content={preview.content!} filePath={filePath} />
+                <RenderedView content={preview.content!} filePath={filePath} baseDir={baseDir} />
               ) : null
             ) : null
           ) : null}
