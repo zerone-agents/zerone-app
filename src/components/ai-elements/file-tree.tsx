@@ -14,10 +14,11 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
-  File,
-  CaretRight,
-  Plus,
-} from "@phosphor-icons/react";
+  Folder,
+  FolderOpen,
+} from "@/lib/file-icon";
+import { Plus } from "@phosphor-icons/react";
+import { getFileIcon } from "@/lib/file-icon";
 import {
   createContext,
   useCallback,
@@ -186,13 +187,11 @@ export const FileTreeFolder = ({
               }}
             >
               <span className="shrink-0 rounded p-0">
-                <CaretRight
-                  size={16}
-                  className={cn(
-                    "text-muted-foreground transition-transform",
-                    isExpanded && "rotate-90"
-                  )}
-                />
+                {isExpanded ? (
+                  <FolderOpen size={16} className="text-foreground/60" weight="duotone" />
+                ) : (
+                  <Folder size={16} className="text-foreground/60" weight="duotone" />
+                )}
               </span>
               <FileTreeName title={name} className="flex-1">{name}</FileTreeName>
             </div>
@@ -255,6 +254,7 @@ export const FileTreeFile = ({
   );
 
   const fileContextValue = useMemo(() => ({ name, path }), [name, path]);
+  const FileIcon = getFileIcon(name);
 
   return (
     <FileTreeFileContext.Provider value={fileContextValue}>
@@ -274,7 +274,7 @@ export const FileTreeFile = ({
         {children ?? (
           <>
             <FileTreeIcon>
-              {icon ?? <File size={16} className="text-muted-foreground" />}
+              {icon ?? <FileIcon size={16} className="text-muted-foreground" />}
             </FileTreeIcon>
             <FileTreeName title={name} className="flex-1">{name}</FileTreeName>
             {onAdd && (

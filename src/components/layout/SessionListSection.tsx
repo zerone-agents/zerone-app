@@ -31,6 +31,12 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const router = useRouter();
   const { streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = usePanel();
   const { t } = useTranslation();
+
+  const sectionArrowClass = (collapsed: boolean) =>
+    cn(
+      "shrink-0 text-muted-foreground transition-transform duration-200",
+      collapsed ? "opacity-0 group-hover:opacity-100 -rotate-90" : "opacity-0 group-hover:opacity-100",
+    );
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [deletingSession, setDeletingSession] = useState<string | null>(null);
   const [deleteConfirmSessionId, setDeleteConfirmSessionId] = useState<string | null>(null);
@@ -381,10 +387,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
                 <span className="text-sm font-medium text-muted-foreground">
                   {t('sessions.pinned')}
                 </span>
-                <CaretDown size={14} className={cn(
-                  "shrink-0 text-muted-foreground opacity-0 transition-all duration-200 group-hover:opacity-100",
-                  sectionCollapsed.pinned && "-rotate-90"
-                )} />
+                <CaretDown size={14} className={sectionArrowClass(sectionCollapsed.pinned)} />
               </div>
               {!sectionCollapsed.pinned && (
                 <div className="flex flex-col gap-0.5">
@@ -403,10 +406,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
                 <span className="text-sm font-medium text-muted-foreground">
                   {t('chatList.projects')}
                 </span>
-                <CaretDown size={14} className={cn(
-                  "shrink-0 text-muted-foreground opacity-0 transition-all duration-200 group-hover:opacity-100",
-                  sectionCollapsed.projects && "-rotate-90"
-                )} />
+                <CaretDown size={14} className={sectionArrowClass(sectionCollapsed.projects)} />
                 {!sectionCollapsed.projects && (
                   <div className="ml-auto flex items-center gap-1">
                     <Button
@@ -491,10 +491,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
                 <span className="text-sm font-medium text-muted-foreground">
                   {t('chatList.chats')}
                 </span>
-                <CaretDown size={14} className={cn(
-                  "shrink-0 text-muted-foreground opacity-0 transition-all duration-200 group-hover:opacity-100",
-                  sectionCollapsed.chats && "-rotate-90"
-                )} />
+                <CaretDown size={14} className={sectionArrowClass(sectionCollapsed.chats)} />
               </div>
               {!sectionCollapsed.chats && (
                 <div className="flex flex-col gap-0.5">

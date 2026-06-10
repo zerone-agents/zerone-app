@@ -50,34 +50,34 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   const searchParams = useSearchParams();
 
   const contentAreaRef = useRef<HTMLDivElement>(null);
-  const [contentAreaWidth, setContentAreaWidth] = useState(0);
-  useEffect(() => {
-    const el = contentAreaRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        setContentAreaWidth(entry.contentRect.width);
-      }
-    });
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
   const CONVERSATION_MIN_WIDTH = 320;
-  const FILE_TREE_WIDTH = 240;
-  const maxPreviewWidth = contentAreaWidth > 0
-    ? contentAreaWidth - CONVERSATION_MIN_WIDTH - (fileTreeOpen ? FILE_TREE_WIDTH : 0)
-    : 800;
-  const maxFileTreeWidth = contentAreaWidth > 0
-    ? contentAreaWidth - CONVERSATION_MIN_WIDTH - (previewOpen ? 480 : 0)
-    : 600;
+  const PREVIEW_MIN_WIDTH = 280;
+
+  const [fileTreeCurrentWidth, setFileTreeCurrentWidth] = useState(() => {
+    try { return parseInt(localStorage.getItem("yione:file-tree-width") || "240", 10); } catch { return 240; }
+  });
+
+  useEffect(() => {
+    const update = () => {
+      try { setFileTreeCurrentWidth(parseInt(localStorage.getItem("yione:file-tree-width") || "240", 10)); } catch {}
+    };
+    const handler = () => update();
+    window.addEventListener("file-tree-resized", handler);
+    return () => window.removeEventListener("file-tree-resized", handler);
+  }, []);
+
+  const maxPreviewWidth = (() => {
+    const w = window.innerWidth - 240 - (fileTreeOpen ? fileTreeCurrentWidth : 0) - CONVERSATION_MIN_WIDTH - 12;
+    return Math.max(PREVIEW_MIN_WIDTH, w);
+  })();
 
   useEffect(() => {
     setMaxPreviewWidth(maxPreviewWidth);
   }, [maxPreviewWidth, setMaxPreviewWidth]);
 
   useEffect(() => {
-    if (maxPreviewWidth < 320 && previewOpen) {
+    if (maxPreviewWidth < PREVIEW_MIN_WIDTH && previewOpen) {
       setPreviewOpen(false);
       setPreviewFile(null);
     }
@@ -436,7 +436,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
           )}
         </div>
         <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
-        <ChatFilePanel open={fileTreeOpen} maxWidth={maxFileTreeWidth} />
+        <ChatFilePanel open={fileTreeOpen} />
       </div>
     </div>
   );

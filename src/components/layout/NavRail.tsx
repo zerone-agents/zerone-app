@@ -31,6 +31,7 @@ const NAV_BTN_DEFAULT = "text-muted-foreground hover:bg-sidebar-accent hover:tex
 
 interface NavRailProps {
   open: boolean;
+  width?: number;
   onSessionSelected?: () => void;
 }
 
@@ -55,7 +56,7 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export function NavRail({ open, onSessionSelected }: NavRailProps) {
+export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -85,8 +86,8 @@ export function NavRail({ open, onSessionSelected }: NavRailProps) {
     <aside
       className={cn(
         "flex shrink-0 flex-col overflow-hidden bg-sidebar transition-[width] duration-200",
-        open ? "w-[240px]" : "w-0",
       )}
+      style={{ width: open ? width : 0 }}
     >
       {open && (
         <>

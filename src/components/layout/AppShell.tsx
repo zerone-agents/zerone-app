@@ -1,11 +1,11 @@
 "use client";
 
 import { useState, useEffect, useCallback, useMemo } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NavRail } from "./NavRail";
 import { PanelContext } from "@/hooks/usePanel";
-import { SidebarSimple } from "@/components/ui/icon";
+import { SidebarSimple, NotePencil } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import {
   Tooltip,
@@ -36,12 +36,15 @@ const XL_BREAKPOINT = 1320;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
 
   const [platform] = useState(() => {
     if (typeof window === 'undefined') return '';
     return (window as unknown as { electronAPI?: { versions?: { platform?: string } } }).electronAPI?.versions?.platform || '';
   });
   const isMac = platform === 'darwin';
+
+  const SIDEBAR_WIDTH = 240;
 
   const [chatListOpenRaw, setChatListOpenRaw] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -259,6 +262,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <ErrorBoundary>
               <NavRail
                 open={chatListOpen}
+                width={SIDEBAR_WIDTH}
               />
             </ErrorBoundary>
             <div className="flex min-w-[320px] flex-1 flex-col overflow-hidden bg-sidebar">
@@ -283,8 +287,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div
-            className="fixed top-[6px] z-50"
-            style={{ left: isMac ? 80 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            className="fixed top-[6px] z-50 flex items-center"
+            style={{ left: isMac ? 82 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           >
             <Tooltip>
               <TooltipTrigger asChild>
@@ -301,6 +305,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {chatListOpen ? t('topBar.collapseChatList') : t('topBar.expandChatList')}
               </TooltipContent>
             </Tooltip>
+            <div
+              className="flex items-center overflow-hidden transition-opacity duration-200"
+              style={{
+                width: 32,
+                opacity: chatListOpen ? 0 : 1,
+                pointerEvents: chatListOpen ? 'none' : 'auto',
+              }}
+            >
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="shrink-0 text-muted-foreground hover:text-foreground"
+                    onClick={() => {
+                      router.push("/chat");
+                      router.refresh();
+                    }}
+                  >
+                    <NotePencil size={16} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  {t('chat.newConversation')}
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </div>
 
           <Toaster />

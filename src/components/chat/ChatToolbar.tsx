@@ -93,10 +93,10 @@ export function ChatToolbar() {
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
       <div
-        className="flex items-center gap-1.5 min-w-0 shrink"
+        className="flex items-center gap-1.5 min-w-0 shrink transition-[padding-left] duration-200"
         style={{
           ...({ WebkitAppRegion: 'no-drag' } as React.CSSProperties),
-          paddingLeft: !chatListOpen ? (isMac ? 100 : 28) : 0,
+          paddingLeft: !chatListOpen ? (isMac ? 136 : 60) : 0,
         }}
       >
         {sessionTitle && (

@@ -1,8 +1,8 @@
 "use client";
 
 import {
-  CaretDown,
-  CaretRight,
+  Folder,
+  FolderOpen,
   Plus,
 } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
@@ -50,9 +50,9 @@ export function ProjectGroupHeader({
           onMouseLeave={onMouseLeave}
         >
           {isCollapsed ? (
-            <CaretRight size={14} className="shrink-0 text-muted-foreground" />
+            <Folder size={16} className="shrink-0 text-muted-foreground" />
           ) : (
-            <CaretDown size={14} className="shrink-0 text-muted-foreground" />
+            <FolderOpen size={16} className="shrink-0 text-muted-foreground" />
           )}
           <span className="flex-1 min-w-0 truncate text-[13px] font-medium text-sidebar-foreground">
             {displayName}

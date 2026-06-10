@@ -1,7 +1,8 @@
 "use client";
 
 import { useState, useCallback, useEffect, useRef } from "react";
-import { ArrowsClockwise, FileCode, Code, File } from "@/components/ui/icon";
+import { ArrowsClockwise } from "@/components/ui/icon";
+import { getFileIcon } from "@/lib/file-icon";
 import {
   FileTree as AIFileTree,
   FileTreeFolder,
@@ -11,44 +12,6 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { useDirectoryWatcher } from "@/hooks/useDirectoryWatcher";
 import { loadExpandedCascade } from "./file-tree-utils";
 import type { FileTreeNode } from "@/types";
-
-function getFileIcon(extension?: string) {
-  switch (extension) {
-    case "ts":
-    case "tsx":
-    case "js":
-    case "jsx":
-    case "py":
-    case "rb":
-    case "rs":
-    case "go":
-    case "java":
-    case "c":
-    case "cpp":
-    case "h":
-    case "hpp":
-    case "cs":
-    case "swift":
-    case "kt":
-    case "dart":
-    case "lua":
-    case "php":
-    case "zig":
-      return <FileCode size={16} className="text-muted-foreground" />;
-    case "json":
-    case "yaml":
-    case "yml":
-    case "toml":
-      return <Code size={16} className="text-muted-foreground" />;
-    case "md":
-    case "mdx":
-    case "txt":
-    case "csv":
-      return <File size={16} className="text-muted-foreground" />;
-    default:
-      return <File size={16} className="text-muted-foreground" />;
-  }
-}
 
 function containsMatch(node: FileTreeNode, query: string): boolean {
   const q = query.toLowerCase();
@@ -89,7 +52,6 @@ function RenderTreeNodes({ nodes, searchQuery }: { nodes: FileTreeNode[]; search
             key={node.path}
             path={node.path}
             name={node.name}
-            icon={getFileIcon(node.extension)}
           />
         );
       })}

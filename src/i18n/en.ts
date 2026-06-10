@@ -263,7 +263,7 @@ const en = {
   'preview.copyRelativePath': 'Copy relative path',
   'preview.openInFileManager': 'Reveal in file manager',
   'preview.openFolder': 'Open containing folder',
-  'preview.insufficientSpace': 'Insufficient space to preview file. Would you like to open the containing folder?',
+  'preview.insufficientSpace': 'Not enough space to preview',
   'preview.insufficientSpaceTitle': 'Cannot Open Preview',
   'preview.openFolderBtn': 'Open Folder',
   'preview.edit': 'Edit',
