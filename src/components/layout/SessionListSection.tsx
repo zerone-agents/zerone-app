@@ -5,8 +5,9 @@ import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { usePanel } from "@/hooks/usePanel";
 import { useTranslation } from "@/hooks/useTranslation";
-import { ArrowsInSimple, Plus } from "@/components/ui/icon";
+import { ArrowsInSimple, CaretDown } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { SessionListItem } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
@@ -40,9 +41,24 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   );
   const [hoveredFolder, setHoveredFolder] = useState<string | null>(null);
   const lastAutoExpandedPathRef = useRef<string | null>(null);
-  const [groupByProject, setGroupByProject] = useState(true);
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
   const [collapseSessionList, setCollapseSessionList] = useState(false);
+
+  const [sectionCollapsed, setSectionCollapsed] = useState<Record<string, boolean>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const saved = localStorage.getItem('yione:section-collapsed');
+      return saved ? JSON.parse(saved) : {};
+    } catch { return {}; }
+  });
+
+  const toggleSection = useCallback((key: string) => {
+    setSectionCollapsed(prev => {
+      const next = { ...prev, [key]: !prev[key] };
+      localStorage.setItem('yione:section-collapsed', JSON.stringify(next));
+      return next;
+    });
+  }, []);
 
   const SESSION_COLLAPSE_THRESHOLD = collapseSessionList ? 5 : Infinity;
 
@@ -86,22 +102,6 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
       if (res.ok) {
         const data = await res.json();
         window.dispatchEvent(new CustomEvent("session-created", { detail: { workingDirectory: path } }));
-        router.push(`/chat/${data.session.id}`);
-      }
-    } catch {
-    }
-  }, [router]);
-
-  const handleNewSession = useCallback(async () => {
-    try {
-      const { model, provider_id } = await resolveDefaultModel();
-      const res = await fetch("/api/chat/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model, provider_id, agent_id: 'general' }),
-      });
-      if (res.ok) {
-        const data = await res.json();
         router.push(`/chat/${data.session.id}`);
       }
     } catch {
@@ -162,7 +162,6 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   }, []);
 
   useEffect(() => {
-    if (!groupByProject) return;
     const match = pathname.match(/^\/chat\/([^/]+)$/);
     if (!match) return;
     if (lastAutoExpandedPathRef.current === pathname) return;
@@ -171,7 +170,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     if (!session) return;
     lastAutoExpandedPathRef.current = pathname;
     expandProject(session.working_directory || "__no_project");
-  }, [pathname, sessions, groupByProject, expandProject]);
+  }, [pathname, sessions, expandProject]);
 
   useEffect(() => {
     const handleCreated = (e: Event) => {
@@ -365,148 +364,143 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
 
   return (
     <>
-      <ChatListHeader
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        groupByProject={groupByProject}
-        onToggleGroupByProject={() => setGroupByProject(prev => !prev)}
-        t={t}
-      />
+        <ChatListHeader
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          t={t}
+        />
 
       <ScrollArea className="flex-1 min-h-0 pl-2 pr-3">
         <div className="flex flex-col pb-3">
           {pinnedSessions.length > 0 && (
             <div className="mb-3">
-              <div className="flex items-center px-2 py-1">
+              <div
+                className="group flex items-center gap-1 px-2 py-1 cursor-pointer select-none"
+                onClick={() => toggleSection('pinned')}
+              >
                 <span className="text-sm font-medium text-muted-foreground">
                   {t('sessions.pinned')}
                 </span>
+                <CaretDown size={14} className={cn(
+                  "shrink-0 text-muted-foreground opacity-0 transition-all duration-200 group-hover:opacity-100",
+                  sectionCollapsed.pinned && "-rotate-90"
+                )} />
               </div>
-              <div className="flex flex-col gap-0.5">
-                {pinnedSessions.map((session) => renderItem(session))}
-              </div>
+              {!sectionCollapsed.pinned && (
+                <div className="flex flex-col gap-0.5">
+                  {pinnedSessions.map((session) => renderItem(session))}
+                </div>
+              )}
             </div>
           )}
 
           {(realProjectGroups.length > 0 || (noProjectSessions.length === 0 && filteredSessions.length === 0)) && (
             <>
-              <div className="group flex items-center px-2 py-1">
+              <div
+                className="group flex items-center gap-1 px-2 py-1 cursor-pointer select-none"
+                onClick={() => toggleSection('projects')}
+              >
                 <span className="text-sm font-medium text-muted-foreground">
                   {t('chatList.projects')}
                 </span>
-                <div className="ml-auto flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="h-5 w-5 shrink-0 rounded-sm text-muted-foreground hover:text-foreground"
-                    onClick={collapseAllProjects}
-                  >
-                    <ArrowsInSimple size={13} className="size-[13px]" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    className="h-5 w-5 shrink-0 rounded-sm text-muted-foreground hover:text-foreground"
-                    onClick={handleNewSession}
-                  >
-                    <Plus size={13} className="size-[13px]" />
-                  </Button>
-                </div>
+                <CaretDown size={14} className={cn(
+                  "shrink-0 text-muted-foreground opacity-0 transition-all duration-200 group-hover:opacity-100",
+                  sectionCollapsed.projects && "-rotate-90"
+                )} />
+                {!sectionCollapsed.projects && (
+                  <div className="ml-auto flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon-xs"
+                      className="h-5 w-5 shrink-0 rounded-sm text-muted-foreground hover:text-foreground hover:bg-transparent opacity-0 transition-opacity group-hover:opacity-100"
+                      onClick={(e) => { e.stopPropagation(); collapseAllProjects(); }}
+                    >
+                      <ArrowsInSimple size={13} className="size-[13px]" />
+                    </Button>
+                  </div>
+                )}
               </div>
 
-              {filteredSessions.length === 0 ? (
-                <p className="px-2.5 py-3 text-[11px] text-muted-foreground">
-                  {searchQuery ? "No matching threads" : t('chatList.noSessions')}
-                </p>
-              ) : !groupByProject ? (
-                <div className="mt-0.5 flex flex-col gap-0.5">
-                  {unpinnedSessions.map((session) => renderItem(session))}
-                </div>
-              ) : (
-                realProjectGroups.map((group) => {
-                  const isCollapsed =
-                    !isSearching && collapsedProjects.has(group.workingDirectory);
-                  const isFolderHovered =
-                    hoveredFolder === group.workingDirectory;
+              {!sectionCollapsed.projects && (
+                <>
+                  {filteredSessions.length === 0 ? (
+                    <p className="px-2.5 py-3 text-[11px] text-muted-foreground">
+                      {searchQuery ? "No matching threads" : t('chatList.noSessions')}
+                    </p>
+                  ) : (
+                    realProjectGroups.map((group) => {
+                      const isCollapsed =
+                        !isSearching && collapsedProjects.has(group.workingDirectory);
+                      const isFolderHovered =
+                        hoveredFolder === group.workingDirectory;
 
-                  return (
-                    <div key={group.workingDirectory} className="mt-1 first:mt-0">
-                      <ProjectGroupHeader
-                        workingDirectory={group.workingDirectory}
-                        displayName={group.displayName}
-                        isCollapsed={isCollapsed}
-                        isFolderHovered={isFolderHovered}
-                        onToggle={() => toggleProject(group.workingDirectory)}
-                        onMouseEnter={() => setHoveredFolder(group.workingDirectory)}
-                        onMouseLeave={() => setHoveredFolder(null)}
-                        onCreateSession={(e) => handleCreateSessionInProject(e, group.workingDirectory)}
-                      />
+                      return (
+                        <div key={group.workingDirectory} className="mt-1 first:mt-0">
+                          <ProjectGroupHeader
+                            workingDirectory={group.workingDirectory}
+                            displayName={group.displayName}
+                            isCollapsed={isCollapsed}
+                            isFolderHovered={isFolderHovered}
+                            onToggle={() => toggleProject(group.workingDirectory)}
+                            onMouseEnter={() => setHoveredFolder(group.workingDirectory)}
+                            onMouseLeave={() => setHoveredFolder(null)}
+                            onCreateSession={(e) => handleCreateSessionInProject(e, group.workingDirectory)}
+                          />
 
-                      {!isCollapsed && (
-                        <div className="mt-0.5 flex flex-col gap-0.5">
-                          {(() => {
-                            const hasHiddenActive = group.sessions.some(
-                              (s, i) => i >= SESSION_COLLAPSE_THRESHOLD && pathname === `/chat/${s.id}`
-                            );
-                            const isExpanded = expandedProjects.has(group.workingDirectory) || hasHiddenActive;
-                            const needsTruncate = group.sessions.length > SESSION_COLLAPSE_THRESHOLD && !isExpanded;
-                            const visibleSessions = needsTruncate ? group.sessions.slice(0, SESSION_COLLAPSE_THRESHOLD) : group.sessions;
+                          {!isCollapsed && (
+                            <div className="mt-0.5 flex flex-col gap-0.5">
+                              {(() => {
+                                const hasHiddenActive = group.sessions.some(
+                                  (s, i) => i >= SESSION_COLLAPSE_THRESHOLD && pathname === `/chat/${s.id}`
+                                );
+                                const isExpanded = expandedProjects.has(group.workingDirectory) || hasHiddenActive;
+                                const needsTruncate = group.sessions.length > SESSION_COLLAPSE_THRESHOLD && !isExpanded;
+                                const visibleSessions = needsTruncate ? group.sessions.slice(0, SESSION_COLLAPSE_THRESHOLD) : group.sessions;
 
-                            return (
-                              <>
-                      {visibleSessions.map((session) => renderItem(session))}
-                                {group.sessions.length > SESSION_COLLAPSE_THRESHOLD && (
-                                  <span
-                                    className="cursor-pointer pl-[28px] py-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
-                                    onClick={() => toggleExpanded(group.workingDirectory)}
-                                  >
-                                    {needsTruncate ? t('chatList.showMore') : t('chatList.showLess')}
-                                  </span>
-                                )}
-                              </>
-                            );
-                          })()}
+                                return (
+                                  <>
+                                    {visibleSessions.map((session) => renderItem(session))}
+                                    {group.sessions.length > SESSION_COLLAPSE_THRESHOLD && (
+                                      <span
+                                        className="cursor-pointer pl-[26px] py-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+                                        onClick={() => toggleExpanded(group.workingDirectory)}
+                                      >
+                                        {needsTruncate ? t('chatList.showMore') : t('chatList.showLess')}
+                                      </span>
+                                    )}
+                                  </>
+                                );
+                              })()}
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  );
-                })
+                      );
+                    })
+                  )}
+                </>
               )}
             </>
           )}
 
-          {noProjectSessions.length > 0 && groupByProject && (
+          {noProjectSessions.length > 0 && (
             <div className="mt-3">
-              <div className="flex items-center px-2 py-1">
+              <div
+                className="group flex items-center gap-1 px-2 py-1 cursor-pointer select-none"
+                onClick={() => toggleSection('chats')}
+              >
                 <span className="text-sm font-medium text-muted-foreground">
                   {t('chatList.chats')}
                 </span>
+                <CaretDown size={14} className={cn(
+                  "shrink-0 text-muted-foreground opacity-0 transition-all duration-200 group-hover:opacity-100",
+                  sectionCollapsed.chats && "-rotate-90"
+                )} />
               </div>
-              <div className="flex flex-col gap-0.5">
-                {(() => {
-                  const NO_PROJECT_KEY = '__no_project';
-                  const hasHiddenActive = noProjectSessions.some(
-                    (s, i) => i >= SESSION_COLLAPSE_THRESHOLD && pathname === `/chat/${s.id}`
-                  );
-                  const isExpanded = expandedProjects.has(NO_PROJECT_KEY) || hasHiddenActive;
-                  const needsTruncate = noProjectSessions.length > SESSION_COLLAPSE_THRESHOLD && !isExpanded;
-                  const visibleSessions = needsTruncate ? noProjectSessions.slice(0, SESSION_COLLAPSE_THRESHOLD) : noProjectSessions;
-
-                  return (
-                    <>
-                      {visibleSessions.map((session) => renderItem(session))}
-                      {noProjectSessions.length > SESSION_COLLAPSE_THRESHOLD && (
-                        <span
-                          className="cursor-pointer pl-[28px] py-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
-                          onClick={() => toggleExpanded(NO_PROJECT_KEY)}
-                        >
-                          {needsTruncate ? t('chatList.showMore') : t('chatList.showLess')}
-                        </span>
-                      )}
-                    </>
-                  );
-                })()}
-              </div>
+              {!sectionCollapsed.chats && (
+                <div className="flex flex-col gap-0.5">
+                  {noProjectSessions.map((session) => renderItem(session))}
+                </div>
+              )}
             </div>
           )}
         </div>

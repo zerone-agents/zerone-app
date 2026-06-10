@@ -78,7 +78,7 @@ const zh: Record<TranslationKey, string> = {
   'chatList.searchSessions': '搜索会话...',
   'chatList.noSessions': '暂无会话',
   'chatList.addProjectFolder': '添加项目文件夹',
-  'chatList.projects': '项目列表',
+  'chatList.projects': '项目',
   'chatList.chats': '对话',
   'chatList.noProject': '未分组',
   'chatList.showMore': '展开更多',
@@ -109,7 +109,7 @@ const zh: Record<TranslationKey, string> = {
   'reasoning.thought': '思考内容',
 
   // ── Chat view / session page ────────────────────────────────
-  'chat.newConversation': '开始',
+  'chat.newConversation': '新对话',
 
   // ── Settings: General ───────────────────────────────────────
   'settings.title': '设置',
@@ -142,8 +142,6 @@ const zh: Record<TranslationKey, string> = {
   'settings.enableAutoApprove': '启用自动批准',
   'settings.language': '语言',
   'settings.languageDesc': '选择界面显示语言',
-  'settings.autoCollapseSidebar': '自动收起侧边栏',
-  'settings.autoCollapseSidebarDesc': '开启后，点击非工具导航项时侧边栏将自动收起',
   'settings.collapseSessionList': '折叠会话列表',
   'settings.collapseSessionListDesc': '每个项目超过 5 个会话时自动折叠，显示展开更多/收起按钮',
   'settings.hoverShowAgentList': '悬停显示会话列表',

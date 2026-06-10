@@ -26,9 +26,15 @@ export function ChatToolbar() {
     workingDirectory,
     fileTreeOpen,
     setFileTreeOpen,
+    chatListOpen,
     previewOpen,
   } = usePanel();
   const { t } = useTranslation();
+
+  const [isMac] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return (window as unknown as { electronAPI?: { versions?: { platform?: string } } }).electronAPI?.versions?.platform === 'darwin';
+  });
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -88,7 +94,10 @@ export function ChatToolbar() {
     >
       <div
         className="flex items-center gap-1.5 min-w-0 shrink"
-        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        style={{
+          ...({ WebkitAppRegion: 'no-drag' } as React.CSSProperties),
+          paddingLeft: !chatListOpen ? (isMac ? 100 : 28) : 0,
+        }}
       >
         {sessionTitle && (
           isEditingTitle ? (
@@ -104,7 +113,7 @@ export function ChatToolbar() {
             </div>
           ) : (
             <div className="flex items-center gap-1 cursor-default max-w-[200px]">
-              <h2 className="text-sm font-medium text-foreground/80 truncate">
+              <h2 className="text-sm font-medium text-foreground/80 truncate pl-2">
                 {sessionTitle}
               </h2>
               <Button

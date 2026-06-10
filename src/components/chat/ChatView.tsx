@@ -358,7 +358,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   }, []);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex h-full min-h-0 flex-col rounded-xl overflow-hidden border border-border/30 bg-background">
       <ChatToolbar />
       <div className="flex flex-1 min-h-0 overflow-hidden" ref={contentAreaRef}>
         <div className="flex flex-1 flex-col min-w-[320px]">

@@ -12,7 +12,6 @@ const ALLOWED_KEYS = [
   'locale',
   'theme',
   'theme_family',
-  'auto_collapse_sidebar',
   'hover_show_agent_list',
   'collapse_session_list',
   'chatlist_open',

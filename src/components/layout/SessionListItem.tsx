@@ -95,8 +95,8 @@ export function SessionListItem({
         className={cn(
           "flex items-center gap-1 rounded-md px-2 py-1.5 transition-all duration-150 min-w-0",
           isActive
-            ? "bg-sidebar-accent text-sidebar-accent-foreground"
-            : "text-sidebar-foreground hover:bg-accent/50"
+            ? "bg-primary/10 text-primary font-medium"
+            : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
         )}
       >
         {/* Left indicator */}

@@ -112,7 +112,7 @@ const en = {
   'reasoning.thought': 'Thought content',
 
   // ── Chat view / session page ────────────────────────────────
-  'chat.newConversation': 'Start',
+  'chat.newConversation': 'New chat',
 
   // ── Settings: General ───────────────────────────────────────
   'settings.title': 'Settings',
@@ -145,8 +145,6 @@ const en = {
   'settings.enableAutoApprove': 'Enable Auto-approve',
   'settings.language': 'Language',
   'settings.languageDesc': 'Choose the display language for the interface',
-  'settings.autoCollapseSidebar': 'Auto-collapse Sidebar',
-  'settings.autoCollapseSidebarDesc': 'When enabled, the sidebar will automatically collapse after clicking a non-tool navigation item',
   'settings.collapseSessionList': 'Collapse Session List',
   'settings.collapseSessionListDesc': 'Auto-collapse sessions exceeding 5 per project with show more/less toggle',
   'settings.hoverShowAgentList': 'Hover to Show Session List',

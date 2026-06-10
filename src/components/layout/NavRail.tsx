@@ -1,10 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CaretDown, Plus } from "@/components/ui/icon";
+import { CaretDown, NotePencil } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 
 import { cn } from "@/lib/utils";
@@ -24,9 +23,11 @@ import type { NavIconProps } from "@/components/layout/NavIcons";
 import { SessionListSection } from "@/components/layout/SessionListSection";
 import type { TranslationKey } from "@/i18n";
 
-const NAV_BTN = "flex w-full justify-start cursor-pointer items-center rounded-md py-3 transition-colors";
+const NAV_BTN = "flex w-full justify-start cursor-pointer items-center rounded-md py-2 transition-colors";
 const NAV_ICON_WRAP = "flex w-[20px] shrink-0 justify-center";
 const NAV_LABEL = "overflow-hidden whitespace-nowrap text-left text-sm transition-opacity duration-200 flex-1";
+const NAV_BTN_ACTIVATED = "bg-primary/10 text-primary/80 font-medium hover:bg-primary/15 hover:text-primary";
+const NAV_BTN_DEFAULT = "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground";
 
 interface NavRailProps {
   open: boolean;
@@ -64,6 +65,7 @@ export function NavRail({ open, onSessionSelected }: NavRailProps) {
   );
 
   const isAgentsRoute = pathname === "/agents" || pathname.startsWith("/agents/");
+  const isChatRoute = pathname === "/chat";
   const isSettingsActive =
     pathname === "/settings" || pathname.startsWith("/settings/");
   const isToolsActive = toolHrefs.some(
@@ -74,38 +76,28 @@ export function NavRail({ open, onSessionSelected }: NavRailProps) {
     if (pathname === "/tools") {
       router.replace("/skills");
     }
+    if (!toolHrefs.some((r) => pathname === r || pathname.startsWith(r + "/"))) {
+      setToolsExpanded(false);
+    }
   }, [pathname, router]);
 
   return (
     <aside
       className={cn(
-        "flex shrink-0 flex-col overflow-hidden border-r border-border/50 bg-sidebar transition-[width] duration-200",
+        "flex shrink-0 flex-col overflow-hidden bg-sidebar transition-[width] duration-200",
         open ? "w-[240px]" : "w-0",
       )}
     >
       {open && (
         <>
-          <div className="flex items-center px-2 pt-14 pb-4">
-            <div className="flex w-[52px] shrink-0 justify-center">
-              <Image
-                src="/yi-one.png"
-                alt="Yi-One"
-                width={44}
-                height={44}
-                className="shrink-0 h-11 w-11"
-                priority
-              />
-            </div>
-            <span className="overflow-hidden whitespace-nowrap text-base font-semibold text-sidebar-foreground">
-              Yi-One
-            </span>
-          </div>
-
-          <nav className="flex shrink-0 flex-col gap-1 px-2 pt-2">
+          <nav className="flex shrink-0 flex-col gap-1 px-2 pt-12 pb-1">
             <Button
+              variant="ghost"
               className={cn(
                 NAV_BTN,
-                "rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 border-0 shadow-none text-sm font-medium",
+                isChatRoute
+                  ? NAV_BTN_ACTIVATED
+                  : NAV_BTN_DEFAULT,
               )}
               onClick={() => {
                 router.push("/chat");
@@ -113,7 +105,7 @@ export function NavRail({ open, onSessionSelected }: NavRailProps) {
               }}
             >
               <div className={NAV_ICON_WRAP}>
-                <Plus size={20} weight="bold" />
+                <NotePencil size={20} weight={isChatRoute ? "fill" : "regular"} />
               </div>
               <span className={NAV_LABEL}>
                 {t('chat.newConversation')}
@@ -136,8 +128,8 @@ export function NavRail({ open, onSessionSelected }: NavRailProps) {
                   className={cn(
                     NAV_BTN,
                     isActive
-                      ? "bg-primary/10 text-primary font-medium"
-                      : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                      ? NAV_BTN_ACTIVATED
+                      : NAV_BTN_DEFAULT,
                   )}
                   onClick={() => {
                     if (item.href === "/agents") {
@@ -161,6 +153,7 @@ export function NavRail({ open, onSessionSelected }: NavRailProps) {
                       <CaretDown
                         size={20}
                         className={cn(
+                          "transition-transform duration-200",
                           isExpanded && "rotate-180"
                         )}
                       />
@@ -176,7 +169,7 @@ export function NavRail({ open, onSessionSelected }: NavRailProps) {
                   {item.href === "/tools" && (
                     <div
                       className={cn(
-                        "ml-4 mt-1 flex flex-col gap-0.5 border-l border-border/50 pl-3 overflow-hidden transition-all duration-200",
+                        "ml-4 mt-1 flex flex-col gap-0.5 border-l border-border/50 pl-1 overflow-hidden transition-all duration-200",
                       )}
                       style={{
                         opacity: toolsExpanded ? 1 : 0,
@@ -194,10 +187,10 @@ export function NavRail({ open, onSessionSelected }: NavRailProps) {
                             key={sub.href}
                             href={sub.href}
                             className={cn(
-                              "flex items-center gap-2.5 rounded-md px-3 py-2 text-[13px] transition-colors overflow-hidden whitespace-nowrap",
+                              "flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-medium transition-colors overflow-hidden whitespace-nowrap",
                               isSubActive
-                                ? "bg-primary/10 text-primary"
-                                : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                                ? NAV_BTN_ACTIVATED
+                                : NAV_BTN_DEFAULT,
                             )}
                           >
                             <sub.icon
@@ -230,8 +223,8 @@ export function NavRail({ open, onSessionSelected }: NavRailProps) {
               className={cn(
                 NAV_BTN,
                 isSettingsActive
-                  ? "bg-primary/10 text-primary font-medium"
-                  : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                  ? NAV_BTN_ACTIVATED
+                  : NAV_BTN_DEFAULT,
               )}
               onClick={() => {
                 router.push("/settings");

@@ -54,10 +54,9 @@ export function ProjectGroupHeader({
           ) : (
             <CaretDown size={14} className="shrink-0 text-muted-foreground" />
           )}
-          <span className="flex-1 min-w-0 max-w-[140px] truncate text-[13px] font-medium text-sidebar-foreground">
+          <span className="flex-1 min-w-0 truncate text-[13px] font-medium text-sidebar-foreground">
             {displayName}
           </span>
-          {/* New chat in project button (on hover) */}
           {onCreateSession && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -65,7 +64,7 @@ export function ProjectGroupHeader({
                   variant="ghost"
                   size="icon-xs"
                   className={cn(
-                    "h-5 w-5 shrink-0 text-muted-foreground hover:text-foreground transition-opacity",
+                    "h-5 w-5 shrink-0 text-muted-foreground hover:text-foreground transition-opacity hover:bg-transparent",
                     isFolderHovered ? "opacity-100" : "opacity-0"
                   )}
                   tabIndex={isFolderHovered ? 0 : -1}

@@ -604,7 +604,7 @@ function createWindow(url?: string) {
 
   if (process.platform === 'darwin') {
     windowOptions.titleBarStyle = 'hiddenInset';
-    windowOptions.trafficLightPosition = { x: 18, y: 18 };
+    windowOptions.trafficLightPosition = { x: 16, y: 15 };
   } else if (process.platform === 'win32') {
     windowOptions.titleBarStyle = 'hidden';
   }

@@ -13,6 +13,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
+import { cn } from "@/lib/utils";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { WindowControls } from "./WindowControls";
 
@@ -61,7 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isSpecificChatPage = pathname.startsWith("/chat/") && pathname !== "/chat";
-  const chatListOpen = isSpecificChatPage ? chatListOpenRaw : true;
+  const chatListOpen = chatListOpenRaw;
 
   const setChatListOpen = useCallback((open: boolean) => {
     setChatListOpenRaw(open);
@@ -260,26 +261,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 open={chatListOpen}
               />
             </ErrorBoundary>
-            <div className="flex min-w-[320px] flex-1 flex-col overflow-hidden">
-              {!isSpecificChatPage && (
-                <div
-                  className="flex h-11 shrink-0 items-center justify-end px-2"
-                  style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
-                >
-                  <WindowControls />
+            <div className="flex min-w-[320px] flex-1 flex-col overflow-hidden bg-sidebar">
+              {!isSpecificChatPage ? (
+                <div className="flex flex-1 min-h-0 flex-col overflow-hidden rounded-xl border border-border/30 bg-background">
+                  <div
+                    className="flex h-11 shrink-0 items-center justify-end px-2"
+                    style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+                  >
+                    <WindowControls />
+                  </div>
+                  <main className="relative flex-1 overflow-hidden">
+                    <ErrorBoundary>{children}</ErrorBoundary>
+                  </main>
                 </div>
-              )}
-              <div className="flex flex-1 min-h-0 overflow-hidden">
+              ) : (
                 <main className="relative flex-1 overflow-hidden">
                   <ErrorBoundary>{children}</ErrorBoundary>
                 </main>
-              </div>
+              )}
             </div>
           </div>
 
           <div
-            className="fixed top-[10px] z-50"
-            style={{ left: isMac ? 72 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            className="fixed top-[6px] z-50"
+            style={{ left: isMac ? 80 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           >
             <Tooltip>
               <TooltipTrigger asChild>
