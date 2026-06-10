@@ -694,6 +694,9 @@ const en = {
   'messageList.rollbackCancel': 'Cancel',
   'messageList.rollbackDone': 'Rollback completed',
 
+  'message.showMore': 'Show more',
+  'message.showLess': 'Show less',
+
   // ── SDK Capabilities: Regenerate ──────────────────────────
   'messageList.regenerate': 'Regenerate',
 

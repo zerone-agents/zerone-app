@@ -690,6 +690,9 @@ const zh: Record<TranslationKey, string> = {
   'messageList.rollbackCancel': '取消',
   'messageList.rollbackDone': '回退完成',
 
+  'message.showMore': '展开',
+  'message.showLess': '收起',
+
   // ── SDK Capabilities: Regenerate ──────────────────────────
   'messageList.regenerate': '重新生成',
 
