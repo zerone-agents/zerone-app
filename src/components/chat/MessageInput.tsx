@@ -408,7 +408,7 @@ export function MessageInput({
               onChange={(e) => skillsPopover.handleInputChange(e.currentTarget.value)}
               onKeyDown={handleKeyDown}
               disabled={disabled}
-              className="min-h-10"
+              className="min-h-12"
             />
             <PromptInputFooter>
               <PromptInputTools>
