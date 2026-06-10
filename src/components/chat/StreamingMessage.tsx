@@ -99,7 +99,6 @@ export function StreamingMessage({
                 return <CompactBlock key={block.id} block={block} />;
               case 'warning':
                 if (isSuppressedWarning(block.content)) {
-                  console.warn('[warning]', block.content);
                   return null;
                 }
                 return (

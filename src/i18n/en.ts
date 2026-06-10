@@ -94,6 +94,7 @@ const en = {
   'chatList.noSessions': 'No sessions yet',
   'chatList.addProjectFolder': 'Add project folder',
   'chatList.projects': 'Projects',
+  'chatList.chats': 'Chats',
   'chatList.noProject': 'No Project',
   'chatList.showMore': 'Show more',
   'chatList.showLess': 'Show less',
@@ -123,7 +124,7 @@ const en = {
   'reasoning.thought': 'Thought content',
 
   // ── Chat view / session page ────────────────────────────────
-  'chat.newConversation': 'Start',
+  'chat.newConversation': 'New chat',
 
   // ── Settings: General ───────────────────────────────────────
   'settings.title': 'Settings',
@@ -156,8 +157,6 @@ const en = {
   'settings.enableAutoApprove': 'Enable Auto-approve',
   'settings.language': 'Language',
   'settings.languageDesc': 'Choose the display language for the interface',
-  'settings.autoCollapseSidebar': 'Auto-collapse Sidebar',
-  'settings.autoCollapseSidebarDesc': 'When enabled, the sidebar will automatically collapse after clicking a non-tool navigation item',
   'settings.collapseSessionList': 'Collapse Session List',
   'settings.collapseSessionListDesc': 'Auto-collapse sessions exceeding 5 per project with show more/less toggle',
   'settings.hoverShowAgentList': 'Hover to Show Session List',
@@ -263,14 +262,14 @@ const en = {
   // ── File tree ───────────────────────────────────────────────
   'fileTree.filterFiles': 'Filter files...',
   'fileTree.refresh': 'Refresh',
+  'fileTree.collapseAll': 'Collapse all',
   'fileTree.openFolder': 'Open folder',
   'fileTree.noFiles': 'No files found',
   'fileTree.selectFolder': 'Select a project folder to view files',
-  'fileTree.currentWorkspace': 'Current Workspace',
-  'fileTree.defaultWorkspace': 'Default Workspace',
   'fileTree.workspaceMemory': 'Workspace Memory',
   'fileTree.workspaceMemoryEmpty': 'No workspace memory',
   'fileTree.workspaceMemoryCount': 'Workspace Memory ({count})',
+  'fileTree.workspace': 'Workspace',
 
   // ── Preview panel ──────────────────────────────────────────────
   'preview.unsupported': 'This file type cannot be previewed',
@@ -278,9 +277,9 @@ const en = {
   'preview.copyContent': 'Copy content',
   'preview.copyPath': 'Copy file path',
   'preview.copyRelativePath': 'Copy relative path',
-  'preview.openInFileManager': 'Reveal in file manager',
+  'preview.openInFileManager': 'Reveal in file app',
   'preview.openFolder': 'Open containing folder',
-  'preview.insufficientSpace': 'Insufficient space to preview file. Would you like to open the containing folder?',
+  'preview.insufficientSpace': 'Not enough space to preview',
   'preview.insufficientSpaceTitle': 'Cannot Open Preview',
   'preview.openFolderBtn': 'Open Folder',
   'preview.edit': 'Edit',
@@ -650,6 +649,9 @@ const en = {
   'composer.manageSkills': 'Manage skills',
   'composer.searchModels': 'Search models...',
   'composer.manageProviders': 'Manage providers',
+  'agentSelector.search': 'Search agents...',
+  'agentSelector.default': 'Default',
+  'agentSelector.manageAgents': 'Manage Agents',
 
   // ── Permission ────────────────────────────────────────────
   'permission.default': 'Default',
@@ -706,6 +708,9 @@ const en = {
   'messageList.rollbackConfirm': 'Confirm rollback',
   'messageList.rollbackCancel': 'Cancel',
   'messageList.rollbackDone': 'Rollback completed',
+
+  'message.showMore': 'Show more',
+  'message.showLess': 'Show less',
 
   // ── SDK Capabilities: Regenerate ──────────────────────────
   'messageList.regenerate': 'Regenerate',

@@ -8,6 +8,7 @@ import {
 } from '@/components/ai-elements/message';
 import { Button } from "@/components/ui/button";
 import { CaretDown, CaretUp, WarningCircle } from "@/components/ui/icon";
+import { useTranslation } from "@/hooks/useTranslation";
 import { FileAttachmentDisplay } from './FileAttachmentDisplay';
 import { SkillCard } from './MessageInputParts';
 import { parseContentBlocks, parseMessageFiles } from './message-parsers';
@@ -23,6 +24,7 @@ interface MessageItemProps {
 const COLLAPSE_HEIGHT = 300;
 
 export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback }: MessageItemProps) {
+  const { t } = useTranslation();
   const isUser = message.role === 'user';
   const isError = message.role === 'error';
 
@@ -89,25 +91,22 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
             >
               {userTextBlock.text}
             </div>
-            {isOverflowing && !isExpanded && (
-              <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-secondary to-transparent pointer-events-none" />
-            )}
             {isOverflowing && (
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => setIsExpanded(!isExpanded)}
-                className="relative z-10 flex items-center gap-1 mt-1 text-xs text-muted-foreground hover:text-foreground h-auto px-1 py-0.5 justify-start"
+                className="relative z-10 flex items-center gap-1 mt-1 text-xs text-muted-foreground hover:text-foreground h-auto !px-0 py-0.5 justify-start hover:bg-transparent"
               >
                 {isExpanded ? (
                   <>
                     <CaretUp size={12} />
-                    <span>收起</span>
+                    <span>{t('message.showLess')}</span>
                   </>
                 ) : (
                   <>
                     <CaretDown size={12} />
-                    <span>展开</span>
+                    <span>{t('message.showMore')}</span>
                   </>
                 )}
               </Button>

@@ -21,8 +21,8 @@ import {
   isRenderable,
 } from "./PreviewViews";
 
-const PREVIEW_MIN_WIDTH = 320;
-const PREVIEW_MAX_WIDTH = 800;
+const PREVIEW_MIN_WIDTH = 280;
+const PREVIEW_WIDTH_KEY = "yione:preview-width";
 const PREVIEW_DEFAULT_WIDTH = 480;
 
 export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
@@ -34,7 +34,14 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [width, setWidth] = useState(() => Math.min(PREVIEW_DEFAULT_WIDTH, maxWidth ?? PREVIEW_MAX_WIDTH));
+  const [width, setWidthRaw] = useState(() => {
+    if (typeof window === "undefined") return PREVIEW_DEFAULT_WIDTH;
+    try {
+      const saved = localStorage.getItem(PREVIEW_WIDTH_KEY);
+      if (saved) return Math.max(PREVIEW_MIN_WIDTH, parseInt(saved, 10));
+    } catch {}
+    return PREVIEW_DEFAULT_WIDTH;
+  });
   const [resizing, setResizing] = useState(false);
   const [mdViewMode, setMdViewMode] = useState<'preview' | 'source'>('preview');
   const filePath = previewFile || "";
@@ -77,15 +84,24 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     return () => clearTimeout(timer);
   }, [open]);
 
-  const effectiveMax = Math.max(PREVIEW_MIN_WIDTH, maxWidth ?? PREVIEW_MAX_WIDTH);
+  const effectiveMax = Math.max(PREVIEW_MIN_WIDTH, maxWidth ?? 800);
 
   useEffect(() => {
-    setWidth((w) => Math.min(w, effectiveMax));
+    setWidthRaw((w) => Math.min(w, effectiveMax));
   }, [effectiveMax]);
+
+  const setWidth = useCallback((next: number | ((prev: number) => number)) => {
+    setWidthRaw((prev) => {
+      const w = typeof next === "function" ? next(prev) : next;
+      const clamped = Math.max(PREVIEW_MIN_WIDTH, Math.min(800, w));
+      try { localStorage.setItem(PREVIEW_WIDTH_KEY, String(clamped)); } catch {}
+      return clamped;
+    });
+  }, []);
 
   const handleResize = useCallback((delta: number) => {
     setWidth((w) => Math.min(effectiveMax, Math.max(PREVIEW_MIN_WIDTH, w - delta)));
-  }, [effectiveMax]);
+  }, [effectiveMax, setWidth]);
 
   const handleResizeStart = useCallback(() => {
     setResizing(true);

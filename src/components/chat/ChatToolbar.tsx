@@ -4,7 +4,6 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import {
   TreeStructure,
   PencilSimple,
-  SidebarSimple,
   Brain,
 } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
@@ -29,13 +28,17 @@ export function ChatToolbar() {
     fileTreeOpen,
     setFileTreeOpen,
     chatListOpen,
-    setChatListOpen,
     previewOpen,
     setPreviewOpen,
     previewFile,
     setPreviewFile,
   } = usePanel();
   const { t } = useTranslation();
+
+  const [isMac] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return (window as unknown as { electronAPI?: { versions?: { platform?: string } } }).electronAPI?.versions?.platform === 'darwin';
+  });
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -97,26 +100,12 @@ export function ChatToolbar() {
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
       <div
-        className="flex items-center gap-1.5 min-w-0 shrink"
-        style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        className="flex items-center gap-1.5 min-w-0 shrink transition-[padding-left] duration-200"
+        style={{
+          ...({ WebkitAppRegion: 'no-drag' } as React.CSSProperties),
+          paddingLeft: !chatListOpen ? (isMac ? 136 : 60) : 0,
+        }}
       >
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="text-muted-foreground hover:text-foreground shrink-0"
-              onClick={() => setChatListOpen(!chatListOpen)}
-            >
-              <SidebarSimple size={16} />
-              <span className="sr-only">{chatListOpen ? t('topBar.collapseChatList') : t('topBar.expandChatList')}</span>
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">
-            {chatListOpen ? t('topBar.collapseChatList') : t('topBar.expandChatList')}
-          </TooltipContent>
-        </Tooltip>
-
         {sessionTitle && (
           isEditingTitle ? (
             <div style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
@@ -131,16 +120,16 @@ export function ChatToolbar() {
             </div>
           ) : (
             <div className="flex items-center gap-1 cursor-default max-w-[200px]">
-              <h2 className="text-sm font-medium text-foreground/80 truncate">
+              <h2 className="text-sm font-medium text-foreground/80 truncate pl-2">
                 {sessionTitle}
               </h2>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={handleStartEditTitle}
-                className="shrink-0 h-auto w-auto p-0.5"
-              >
-                <PencilSimple size={12} className="text-muted-foreground" />
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={handleStartEditTitle}
+                  className="shrink-0 text-muted-foreground hover:text-foreground h-7 w-7"
+                >
+                  <PencilSimple size={16} />
               </Button>
             </div>
           )
@@ -156,7 +145,7 @@ export function ChatToolbar() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-xs text-muted-foreground shrink-0 hover:text-foreground transition-colors h-auto p-0"
+                className="text-xs text-muted-foreground shrink-0 hover:text-foreground transition-colors h-auto px-2 py-1.5"
                 onClick={() => {
                   if (workingDirectory) {
                     if (window.electronAPI?.shell?.openPath) {

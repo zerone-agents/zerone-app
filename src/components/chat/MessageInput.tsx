@@ -17,6 +17,7 @@ import type { FileAttachment, Message, SessionStreamSnapshot } from '@/types';
 
 import { SkillsPopover } from './SkillsPopover';
 import { ModelSelectorDropdown } from './ModelSelectorDropdown';
+import { AgentSelectorDropdown } from './AgentSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
 import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
@@ -28,6 +29,7 @@ import {
 } from '@/components/ui/tooltip';
 import { dataUrlToFileAttachment } from '@/lib/file-utils';
 import { usePopoverState } from '@/hooks/usePopoverState';
+import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useProviderModels } from '@/hooks/useProviderModels';
 import { useCommandBadge } from '@/hooks/useCommandBadge';
 import { useSkillsPopover } from '@/hooks/useSkillsPopover';
@@ -69,6 +71,7 @@ interface MessageInputProps {
   onPermissionChange?: (profile: 'default' | 'relaxed' | 'full_access') => void;
   /** Agent ID for skill filtering */
   agentId?: string;
+  onAgentChange?: (agentId: string | null) => void;
   /** Extra directories added to the session */
   extraDirectories?: string[];
   /** Callback when extra directories change */
@@ -102,6 +105,7 @@ export function MessageInput({
   permissionProfile,
   onPermissionChange,
   agentId,
+  onAgentChange,
   extraDirectories,
   onExtraDirectoriesChange,
   messages,
@@ -154,6 +158,7 @@ export function MessageInput({
 
   // --- Extracted hooks ---
   const popover = usePopoverState();
+  const { agents, resolveName } = useRemoteAgents();
   const { providerGroups, currentProviderIdValue, modelOptions, currentModelOption, globalDefaultModel, globalDefaultProvider } = useProviderModels(providerId, modelName);
 
   // Auto-correct model when it doesn't exist in the current provider's model list.
@@ -403,7 +408,7 @@ export function MessageInput({
               onChange={(e) => skillsPopover.handleInputChange(e.currentTarget.value)}
               onKeyDown={handleKeyDown}
               disabled={disabled}
-              className="min-h-10"
+              className="min-h-12"
             />
             <PromptInputFooter>
               <PromptInputTools>
@@ -447,6 +452,13 @@ export function MessageInput({
                     {t('composer.slashCommand' as TranslationKey)}
                   </TooltipContent>
                 </Tooltip>
+
+                <AgentSelectorDropdown
+                  agents={agents}
+                  currentAgentId={agentId ?? null}
+                  onAgentChange={onAgentChange ?? (() => {})}
+                  resolveName={resolveName}
+                />
 
                 {/* Model selector */}
                 <ModelSelectorDropdown

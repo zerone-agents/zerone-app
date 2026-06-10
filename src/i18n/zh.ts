@@ -90,7 +90,8 @@ const zh: Record<TranslationKey, string> = {
   'chatList.searchSessions': '搜索会话...',
   'chatList.noSessions': '暂无会话',
   'chatList.addProjectFolder': '添加项目文件夹',
-  'chatList.projects': '项目列表',
+  'chatList.projects': '项目',
+  'chatList.chats': '对话',
   'chatList.noProject': '未分组',
   'chatList.showMore': '展开更多',
   'chatList.showLess': '收起',
@@ -120,7 +121,7 @@ const zh: Record<TranslationKey, string> = {
   'reasoning.thought': '思考内容',
 
   // ── Chat view / session page ────────────────────────────────
-  'chat.newConversation': '开始',
+  'chat.newConversation': '新对话',
 
   // ── Settings: General ───────────────────────────────────────
   'settings.title': '设置',
@@ -153,8 +154,6 @@ const zh: Record<TranslationKey, string> = {
   'settings.enableAutoApprove': '启用自动批准',
   'settings.language': '语言',
   'settings.languageDesc': '选择界面显示语言',
-  'settings.autoCollapseSidebar': '自动收起侧边栏',
-  'settings.autoCollapseSidebarDesc': '开启后，点击非工具导航项时侧边栏将自动收起',
   'settings.collapseSessionList': '折叠会话列表',
   'settings.collapseSessionListDesc': '每个项目超过 5 个会话时自动折叠，显示展开更多/收起按钮',
   'settings.hoverShowAgentList': '悬停显示会话列表',
@@ -259,14 +258,14 @@ const zh: Record<TranslationKey, string> = {
   // ── File tree ───────────────────────────────────────────────
   'fileTree.filterFiles': '筛选文件...',
   'fileTree.refresh': '刷新',
+  'fileTree.collapseAll': '折叠全部',
   'fileTree.openFolder': '打开文件夹',
   'fileTree.noFiles': '未找到文件',
   'fileTree.selectFolder': '选择项目文件夹以查看文件',
-  'fileTree.currentWorkspace': '当前工作区',
-  'fileTree.defaultWorkspace': '默认工作区',
   'fileTree.workspaceMemory': '工作区记忆',
   'fileTree.workspaceMemoryEmpty': '暂无工作区记忆',
   'fileTree.workspaceMemoryCount': '工作区记忆（{count}条）',
+  'fileTree.workspace': '工作区',
 
   // ── Preview panel ──────────────────────────────────────────────
   'preview.unsupported': '此文件类型不支持预览',
@@ -276,7 +275,7 @@ const zh: Record<TranslationKey, string> = {
   'preview.copyRelativePath': '复制相对路径',
   'preview.openInFileManager': '在文件管理器中打开',
   'preview.openFolder': '打开所在文件夹',
-  'preview.insufficientSpace': '页面空间不足，无法预览文件，你是否要打开文件所在目录',
+  'preview.insufficientSpace': '页面空间不足，无法预览文件',
   'preview.insufficientSpaceTitle': '无法打开预览',
   'preview.openFolderBtn': '打开目录',
   'preview.edit': '编辑',
@@ -646,6 +645,9 @@ const zh: Record<TranslationKey, string> = {
   'composer.manageSkills': '管理技能',
   'composer.searchModels': '搜索模型...',
   'composer.manageProviders': '管理服务商',
+  'agentSelector.search': '搜索 Agent...',
+  'agentSelector.default': '默认',
+  'agentSelector.manageAgents': '管理 Agent',
 
   // ── Permission ────────────────────────────────────────────
   'permission.default': '默认权限',
@@ -702,6 +704,9 @@ const zh: Record<TranslationKey, string> = {
   'messageList.rollbackConfirm': '确认回退',
   'messageList.rollbackCancel': '取消',
   'messageList.rollbackDone': '回退完成',
+
+  'message.showMore': '展开',
+  'message.showLess': '收起',
 
   // ── SDK Capabilities: Regenerate ──────────────────────────
   'messageList.regenerate': '重新生成',

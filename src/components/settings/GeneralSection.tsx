@@ -33,8 +33,6 @@ export function GeneralSection() {
   const [shortcutInfo, setShortcutInfo] = useState<{ accelerator: string; isRegistered: boolean } | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [shortcutError, setShortcutError] = useState<string | null>(null);
-  const [autoCollapseSidebar, setAutoCollapseSidebar] = useState(false);
-  const [hoverShowAgentList, setHoverShowAgentList] = useState(false);
   const [collapseSessionList, setCollapseSessionList] = useState(false);
   const { accountInfo } = useAccountInfo();
   const { t, locale, setLocale } = useTranslation();
@@ -58,8 +56,6 @@ export function GeneralSection() {
         const data = await res.json();
         const appSettings = data.settings || {};
         setSkipPermissions(appSettings.dangerously_skip_permissions === "true");
-        setAutoCollapseSidebar(appSettings.auto_collapse_sidebar === "true");
-        setHoverShowAgentList(appSettings.hover_show_agent_list === "true");
         setCollapseSessionList(appSettings.collapse_session_list === "true");
       }
     } catch {
@@ -97,42 +93,6 @@ export function GeneralSection() {
     } finally {
       setSkipPermSaving(false);
       setShowSkipPermWarning(false);
-    }
-  };
-
-  const handleAutoCollapseToggle = async (checked: boolean) => {
-    try {
-      const res = await fetch("/api/settings/app", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          settings: { auto_collapse_sidebar: checked ? "true" : "" },
-        }),
-      });
-      if (res.ok) {
-        setAutoCollapseSidebar(checked);
-        window.dispatchEvent(new CustomEvent('app-settings-changed'));
-      }
-    } catch {
-      // ignore
-    }
-  };
-
-  const handleHoverShowAgentListToggle = async (checked: boolean) => {
-    try {
-      const res = await fetch("/api/settings/app", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          settings: { hover_show_agent_list: checked ? "true" : "" },
-        }),
-      });
-      if (res.ok) {
-        setHoverShowAgentList(checked);
-        window.dispatchEvent(new CustomEvent('app-settings-changed'));
-      }
-    } catch {
-      // ignore
     }
   };
 
@@ -280,30 +240,6 @@ export function GeneralSection() {
               ))}
             </SelectContent>
           </Select>
-        </FieldRow>
-
-        {/* Hover show agent list toggle */}
-        <FieldRow
-          label={t('settings.hoverShowAgentList')}
-          description={t('settings.hoverShowAgentListDesc')}
-          separator
-        >
-          <Switch
-            checked={hoverShowAgentList}
-            onCheckedChange={handleHoverShowAgentListToggle}
-          />
-        </FieldRow>
-
-        {/* Auto-collapse sidebar toggle */}
-        <FieldRow
-          label={t('settings.autoCollapseSidebar')}
-          description={t('settings.autoCollapseSidebarDesc')}
-          separator
-        >
-          <Switch
-            checked={autoCollapseSidebar}
-            onCheckedChange={handleAutoCollapseToggle}
-          />
         </FieldRow>
 
         {/* Collapse session list toggle */}
