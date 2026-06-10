@@ -5,6 +5,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import type { Icon } from '@/components/ui/icon';
 import { getAgentVisualBranding } from '@/lib/agent-branding';
 import { getCachedAgent } from '@/lib/remote-agents';
+import { ipcFetch } from '@/lib/ipc-fetch';
 import type { LocalizedName } from '@/types';
 
 const DISPLAY_COUNT = 3;
@@ -56,21 +57,12 @@ export function useQuickTasks(activeAgentIds?: Set<string>) {
 
     async function fetchScenes() {
       try {
-        const token = await window.electronAPI?.auth?.getAccessToken();
-        if (!token) {
+        const json = (await ipcFetch('/api/v1/scenes')) as Record<string, unknown> | null;
+        if (!json) {
           if (!cancelled) setLoading(false);
           return;
         }
 
-        const res = await fetch('/api/scenes', {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok) {
-          if (!cancelled) setLoading(false);
-          return;
-        }
-
-        const json = await res.json() as Record<string, unknown>;
         const scenes = json.data as Record<string, unknown>[] | undefined;
         if (!Array.isArray(scenes) || cancelled) {
           if (!cancelled) setLoading(false);
