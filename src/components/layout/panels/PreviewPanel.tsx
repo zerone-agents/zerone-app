@@ -374,10 +374,19 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             <div className="flex items-center justify-center py-12">
               <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
             </div>
-          ) : error ? (
-            <div className="px-4 py-8 text-center">
-              <p className="text-sm text-destructive">{error}</p>
-            </div>
+          ) : error && filePath ? (
+            isWorkspaceMemory ? (
+              <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+                <Brain size={48} weight="thin" className="text-muted-foreground/40" />
+                <div>
+                  <p className="text-sm font-medium text-muted-foreground">{t('fileTree.workspaceMemoryEmpty')}</p>
+                </div>
+              </div>
+            ) : (
+              <div className="px-4 py-8 text-center">
+                <p className="text-sm text-destructive">{error}</p>
+              </div>
+            )
           ) : preview ? (
             preview.type === 'unsupported' ? (
               <UnsupportedView preview={preview} />
