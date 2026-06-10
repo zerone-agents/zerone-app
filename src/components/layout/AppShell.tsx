@@ -7,12 +7,6 @@ import { NavRail } from "./NavRail";
 import { PanelContext } from "@/hooks/usePanel";
 import { SidebarSimple, NotePencil } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-
 import { cn } from "@/lib/utils";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { WindowControls } from "./WindowControls";
@@ -89,6 +83,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [previewOpen, setPreviewOpenRaw] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [maxPreviewWidth, setMaxPreviewWidth] = useState(800);
+  const [sidebarOverlayLocked, setSidebarOverlayLocked] = useState(false);
+  const [sidebarOverlayVisible, setSidebarOverlayVisible] = useState(false);
+
+  useEffect(() => {
+    if (chatListOpen || !sidebarOverlayVisible) return;
+    let raf = 0;
+    const handler = (e: MouseEvent) => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const inZone = e.clientX >= 0 && e.clientX <= SIDEBAR_WIDTH;
+        if (!inZone) {
+          setSidebarOverlayVisible(false);
+          setSidebarOverlayLocked(false);
+        }
+      });
+    };
+    window.addEventListener('mousemove', handler);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('mousemove', handler); };
+  }, [chatListOpen, sidebarOverlayVisible, SIDEBAR_WIDTH]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -286,53 +299,65 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          <div
-            className="fixed top-[6px] z-50 flex items-center"
-            style={{ left: isMac ? 82 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-          >
-            <Tooltip>
-              <TooltipTrigger asChild>
+          {chatListOpen ? (
+            <div
+              className="fixed top-[6px] z-50 flex items-center"
+              style={{ left: isMac ? 82 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            >
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground hover:text-foreground"
+                onClick={() => { setChatListOpen(false); setSidebarOverlayLocked(true); }}
+              >
+                <SidebarSimple size={16} />
+              </Button>
+            </div>
+          ) : (
+            <>
+              <div
+                className="pointer-events-none fixed top-[6px] z-50 flex items-center"
+                style={{ left: isMac ? 82 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                onMouseEnter={() => { if (!sidebarOverlayLocked) setSidebarOverlayVisible(true); }}
+              >
                 <Button
                   variant="ghost"
                   size="icon-sm"
-                  className="text-muted-foreground hover:text-foreground"
-                  onClick={() => setChatListOpen(!chatListOpen)}
+                  className="pointer-events-auto text-muted-foreground hover:text-foreground"
+                  onClick={() => setChatListOpen(true)}
                 >
                   <SidebarSimple size={16} />
                 </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">
-                {chatListOpen ? t('topBar.collapseChatList') : t('topBar.expandChatList')}
-              </TooltipContent>
-            </Tooltip>
-            <div
-              className="flex items-center overflow-hidden transition-opacity duration-200"
-              style={{
-                width: 32,
-                opacity: chatListOpen ? 0 : 1,
-                pointerEvents: chatListOpen ? 'none' : 'auto',
-              }}
-            >
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    className="shrink-0 text-muted-foreground hover:text-foreground"
-                    onClick={() => {
-                      router.push("/chat");
-                      router.refresh();
-                    }}
-                  >
-                    <NotePencil size={16} />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="bottom">
-                  {t('chat.newConversation')}
-                </TooltipContent>
-              </Tooltip>
-            </div>
-          </div>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  className="pointer-events-auto text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    router.push("/chat");
+                    router.refresh();
+                  }}
+                >
+                  <NotePencil size={16} />
+                </Button>
+              </div>
+              <div
+                className="pointer-events-auto fixed left-0 top-0 bottom-0 z-30"
+                style={{ width: 16, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                onMouseEnter={() => { if (!sidebarOverlayLocked) setSidebarOverlayVisible(true); }}
+              />
+              <div
+                className={cn(
+                  "fixed top-0 left-0 h-screen flex overflow-hidden rounded-r-lg",
+                  "transition-[width] duration-200",
+                  "shadow-xl border-r border-border/30",
+                  "z-40 pointer-events-auto",
+                )}
+                style={{ width: !sidebarOverlayLocked && sidebarOverlayVisible ? SIDEBAR_WIDTH : 0 }}
+              >
+                <NavRail open={true} width={SIDEBAR_WIDTH} />
+              </div>
+            </>
+          )}
 
           <Toaster />
           <UpdateNotification />
