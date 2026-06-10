@@ -10,7 +10,6 @@ export interface AuthConfig {
   tokenExpiresIn: number;
   refreshThresholdMs: number;
   networkTimeoutMs: number;
-  oauthDomains: string[];
 }
 
 const AUTH_CONFIG: AuthConfig = {
@@ -20,9 +19,6 @@ const AUTH_CONFIG: AuthConfig = {
   tokenExpiresIn: 3600,
   refreshThresholdMs: 5 * 60 * 1000,
   networkTimeoutMs: 10000,
-  oauthDomains: process.env.AUTH_OAUTH_DOMAINS
-    ? process.env.AUTH_OAUTH_DOMAINS.split(',').map(d => d.trim())
-    : ['oauth.yioneai.cn', 'casdoor.yioneai.cn', 'github.com'],
 };
 
 export function getAuthConfig(): AuthConfig {

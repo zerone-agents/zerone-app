@@ -490,6 +490,7 @@ function startServer(port: number): Electron.UtilityProcess {
     HOME: home,
     USERPROFILE: home,
     PATH: constructedPath,
+    AGENTS_API_URL: process.env.AGENTS_API_URL || '',
   };
 
   // Use Electron's utilityProcess to run the server in a child process
