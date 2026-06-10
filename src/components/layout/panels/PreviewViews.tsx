@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ArrowSquareOut, FolderOpen } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { MarkdownContent } from '@/components/ui/markdown-content';
-import { SafeLink, NoDownloadImg, resolveRelativeImagePaths } from '@/lib/markdown-helpers';
+import { SafeLink, resolveRelativeImagePaths } from '@/lib/markdown-helpers';
 import type { FilePreview as FilePreviewType } from '@/types';
 
 
@@ -56,7 +56,9 @@ export function RenderedView({
       <MarkdownContent variant="full"
         components={{
           a: SafeLink,
-          img: NoDownloadImg,
+        }}
+        componentProps={{
+          img: { objectFit: 'contain', variant: 'borderless' as const },
         }}
       >
         {resolved}

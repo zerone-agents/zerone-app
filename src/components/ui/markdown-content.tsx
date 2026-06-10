@@ -38,6 +38,7 @@ export interface MarkdownContentProps {
   streamSmoothingPreset?: 'realtime' | 'balanced' | 'silky';
   className?: string;
   components?: ComponentProps<typeof Markdown>['components'];
+  componentProps?: ComponentProps<typeof Markdown>['componentProps'];
   children: string;
 }
 
@@ -48,6 +49,7 @@ export function MarkdownContent({
   streamSmoothingPreset,
   className,
   components,
+  componentProps,
 }: MarkdownContentProps) {
   const { resolvedTheme } = useTheme();
   const raw = typeof children === 'string' ? children : '';
@@ -67,7 +69,10 @@ export function MarkdownContent({
         streamSmoothingPreset={streamSmoothingPreset}
         enableLatex={variant === 'full'}
         enableMermaid={variant === 'full'}
-        componentProps={variant === 'full' ? { mermaid: { theme: resolvedTheme === 'dark' ? 'dark' : 'default' } } : undefined}
+        componentProps={{
+          ...(variant === 'full' ? { mermaid: { theme: resolvedTheme === 'dark' ? 'dark' : 'default' } } : {}),
+          ...componentProps,
+        }}
         fullFeaturedCodeBlock
         allowHtml
         components={components}
