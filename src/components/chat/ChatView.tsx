@@ -6,9 +6,6 @@ import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { FolderPicker } from './FolderPicker';
-import { ChatToolbar } from './ChatToolbar';
-import { ChatFilePanel } from './ChatFilePanel';
-import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
 import { usePanel } from '@/hooks/usePanel';
 import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -41,47 +38,13 @@ interface ChatViewProps {
 }
 
 export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
-  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth } = usePanel();
+  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
   const { t } = useTranslation();
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const searchParams = useSearchParams();
-
-  const contentAreaRef = useRef<HTMLDivElement>(null);
-
-  const CONVERSATION_MIN_WIDTH = 320;
-  const PREVIEW_MIN_WIDTH = 280;
-
-  const [fileTreeCurrentWidth, setFileTreeCurrentWidth] = useState(() => {
-    try { return parseInt(localStorage.getItem("yione:file-tree-width") || "240", 10); } catch { return 240; }
-  });
-
-  useEffect(() => {
-    const update = () => {
-      try { setFileTreeCurrentWidth(parseInt(localStorage.getItem("yione:file-tree-width") || "240", 10)); } catch {}
-    };
-    const handler = () => update();
-    window.addEventListener("file-tree-resized", handler);
-    return () => window.removeEventListener("file-tree-resized", handler);
-  }, []);
-
-  const maxPreviewWidth = (() => {
-    const w = window.innerWidth - 240 - (fileTreeOpen ? fileTreeCurrentWidth : 0) - CONVERSATION_MIN_WIDTH - 12;
-    return Math.max(PREVIEW_MIN_WIDTH, w);
-  })();
-
-  useEffect(() => {
-    setMaxPreviewWidth(maxPreviewWidth);
-  }, [maxPreviewWidth, setMaxPreviewWidth]);
-
-  useEffect(() => {
-    if (maxPreviewWidth < PREVIEW_MIN_WIDTH && previewOpen) {
-      setPreviewOpen(false);
-      setPreviewFile(null);
-    }
-  }, [maxPreviewWidth, previewOpen, setPreviewOpen, setPreviewFile]);
 
   const prefill = searchParams.get('prefill') || undefined;
   const dirChangeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -358,86 +321,79 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
   }, []);
 
   return (
-    <div className="flex h-full min-h-0 flex-col rounded-xl overflow-hidden border border-border/30 bg-background">
-      <ChatToolbar />
-      <div className="flex flex-1 min-h-0 overflow-hidden" ref={contentAreaRef}>
-        <div className="flex flex-1 flex-col min-w-[320px]">
-          <MessageList
-            messages={messages}
-            streamingBlocks={streamingBlocks}
-            isStreaming={isStreaming}
-            hasMore={hasMore}
-            loadingMore={loadingMore}
-            onLoadMore={loadEarlierMessages}
-            sessionId={sessionId}
-            onRollback={handleRollback}
-            streamSnapshot={streamSnapshot}
-          />
-          <PermissionPrompt
-            pendingPermission={pendingPermission}
-            permissionResolved={permissionResolved}
-            onPermissionResponse={handlePermissionResponse}
-            toolUses={streamingBlocks.filter(b => b.type === 'tool_use' && !b.isPending).map(b => ({
-              id: b.toolId!,
-              name: b.toolName!,
-              input: JSON.parse(b.content),
-            }))}
-            permissionProfile={permissionProfile}
-          />
+    <>
+      <MessageList
+        messages={messages}
+        streamingBlocks={streamingBlocks}
+        isStreaming={isStreaming}
+        hasMore={hasMore}
+        loadingMore={loadingMore}
+        onLoadMore={loadEarlierMessages}
+        sessionId={sessionId}
+        onRollback={handleRollback}
+        streamSnapshot={streamSnapshot}
+      />
+      <PermissionPrompt
+        pendingPermission={pendingPermission}
+        permissionResolved={permissionResolved}
+        onPermissionResponse={handlePermissionResponse}
+        toolUses={streamingBlocks.filter(b => b.type === 'tool_use' && !b.isPending).map(b => ({
+          id: b.toolId!,
+          name: b.toolName!,
+          input: JSON.parse(b.content),
+        }))}
+        permissionProfile={permissionProfile}
+      />
 
-          <UserQuestionPanel
-            questions={pendingQuestions}
-            onAnswer={handleAnswerQuestion}
-            onDismiss={handleDismissQuestion}
-          />
+      <UserQuestionPanel
+        questions={pendingQuestions}
+        onAnswer={handleAnswerQuestion}
+        onDismiss={handleDismissQuestion}
+      />
 
-          <MessageInput
-            key={sessionId}
-            onSend={sendMessage}
-            onStop={stopStreaming}
-            disabled={false}
-            isStreaming={isStreaming}
-            sessionId={sessionId}
-            modelName={currentModel}
-            onModelChange={setCurrentModel}
-            providerId={currentProviderId}
-            onProviderModelChange={handleProviderModelChange}
-            workingDirectory={workingDirectory}
-            effort={selectedEffort}
-            onEffortChange={setSelectedEffort}
-            sdkInitMeta={initMetaRef.current}
-            prefill={prefill}
-            initialDraft={draft}
-            onDraftClear={clearDraft}
-            onDraftSave={updateDraft}
-            onOpenFolder={showFolderPicker ? handleSelectFolder : undefined}
-            folderLocked={showFolderPicker ? localIsUserBound : undefined}
-            attachFileDisabled={false}
-            permissionProfile={permissionProfile}
-            onPermissionChange={setPermissionProfile}
-            agentId={currentAgentId}
-            onAgentChange={(id) => setCurrentAgentId(id ?? undefined)}
-            extraDirectories={extraDirectories}
-            onExtraDirectoriesChange={persistAndNotifyExtraDirs}
-            messages={messages}
-            streamSnapshot={streamSnapshot}
-          />
+      <MessageInput
+        key={sessionId}
+        onSend={sendMessage}
+        onStop={stopStreaming}
+        disabled={false}
+        isStreaming={isStreaming}
+        sessionId={sessionId}
+        modelName={currentModel}
+        onModelChange={setCurrentModel}
+        providerId={currentProviderId}
+        onProviderModelChange={handleProviderModelChange}
+        workingDirectory={workingDirectory}
+        effort={selectedEffort}
+        onEffortChange={setSelectedEffort}
+        sdkInitMeta={initMetaRef.current}
+        prefill={prefill}
+        initialDraft={draft}
+        onDraftClear={clearDraft}
+        onDraftSave={updateDraft}
+        onOpenFolder={showFolderPicker ? handleSelectFolder : undefined}
+        folderLocked={showFolderPicker ? localIsUserBound : undefined}
+        attachFileDisabled={false}
+        permissionProfile={permissionProfile}
+        onPermissionChange={setPermissionProfile}
+        agentId={currentAgentId}
+        onAgentChange={(id) => setCurrentAgentId(id ?? undefined)}
+        extraDirectories={extraDirectories}
+        onExtraDirectoriesChange={persistAndNotifyExtraDirs}
+        messages={messages}
+        streamSnapshot={streamSnapshot}
+      />
 
-          <p className="text-center text-xs text-muted-foreground pt-0 pb-2 shrink-0">
-            {t('messageInput.aiDisclaimer')}
-          </p>
+      <p className="text-center text-xs text-muted-foreground pt-0 pb-2 shrink-0">
+        {t('messageInput.aiDisclaimer')}
+      </p>
 
-          {showFolderPicker && (
-            <FolderPicker
-              open={folderPickerOpen}
-              onOpenChange={setFolderPickerOpen}
-              onSelect={handleFolderPickerSelect}
-            />
-          )}
-        </div>
-        <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
-        <ChatFilePanel open={fileTreeOpen} />
-      </div>
-    </div>
+      {showFolderPicker && (
+        <FolderPicker
+          open={folderPickerOpen}
+          onOpenChange={setFolderPickerOpen}
+          onSelect={handleFolderPickerSelect}
+        />
+      )}
+    </>
   );
 }
