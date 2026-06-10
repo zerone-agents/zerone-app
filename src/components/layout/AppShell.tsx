@@ -87,7 +87,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [sidebarOverlayVisible, setSidebarOverlayVisible] = useState(false);
 
   useEffect(() => {
-    if (chatListOpen || !sidebarOverlayVisible) return;
+    if (chatListOpen) {
+      requestAnimationFrame(() => {
+        setSidebarOverlayLocked(false);
+        setSidebarOverlayVisible(false);
+      });
+      return;
+    }
     let raf = 0;
     const handler = (e: MouseEvent) => {
       cancelAnimationFrame(raf);
@@ -101,7 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
     window.addEventListener('mousemove', handler);
     return () => { cancelAnimationFrame(raf); window.removeEventListener('mousemove', handler); };
-  }, [chatListOpen, sidebarOverlayVisible, SIDEBAR_WIDTH]);
+  }, [chatListOpen, SIDEBAR_WIDTH]);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
