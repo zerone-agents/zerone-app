@@ -1,6 +1,12 @@
 'use client';
 
-import { ConfigProvider } from 'antd';
+import { App, ConfigProvider } from 'antd';
+
+if (typeof window !== 'undefined') {
+  ConfigProvider.config({
+    holderRender: (node) => node,
+  });
+}
 
 export function AntdProvider({ children }: { children: React.ReactNode }) {
   return (
@@ -18,7 +24,7 @@ export function AntdProvider({ children }: { children: React.ReactNode }) {
       }}
       warning={{ strict: false }}
     >
-      {children}
+      <App>{children}</App>
     </ConfigProvider>
   );
 }
