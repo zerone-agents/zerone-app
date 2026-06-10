@@ -1,6 +1,6 @@
 'use client';
 
-import { App, ConfigProvider } from 'antd';
+import { ConfigProvider } from 'antd';
 
 if (typeof window !== 'undefined') {
   ConfigProvider.config({
@@ -24,7 +24,7 @@ export function AntdProvider({ children }: { children: React.ReactNode }) {
       }}
       warning={{ strict: false }}
     >
-      <App>{children}</App>
+      {children}
     </ConfigProvider>
   );
 }
