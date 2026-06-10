@@ -246,6 +246,7 @@ const zh: Record<TranslationKey, string> = {
   // ── File tree ───────────────────────────────────────────────
   'fileTree.filterFiles': '筛选文件...',
   'fileTree.refresh': '刷新',
+  'fileTree.collapseAll': '折叠全部',
   'fileTree.openFolder': '打开文件夹',
   'fileTree.noFiles': '未找到文件',
   'fileTree.selectFolder': '选择项目文件夹以查看文件',

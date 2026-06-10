@@ -116,13 +116,13 @@ export function ChatToolbar() {
               <h2 className="text-sm font-medium text-foreground/80 truncate pl-2">
                 {sessionTitle}
               </h2>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={handleStartEditTitle}
-                className="shrink-0 h-auto w-auto p-0.5"
-              >
-                <PencilSimple size={12} className="text-muted-foreground" />
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={handleStartEditTitle}
+                  className="shrink-0 text-muted-foreground hover:text-foreground h-7 w-7"
+                >
+                  <PencilSimple size={16} />
               </Button>
             </div>
           )
@@ -138,7 +138,7 @@ export function ChatToolbar() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-xs text-muted-foreground shrink-0 hover:text-foreground transition-colors h-auto p-0"
+                className="text-xs text-muted-foreground shrink-0 hover:text-foreground transition-colors h-auto px-2 py-1.5"
                 onClick={() => {
                   if (workingDirectory) {
                     if (window.electronAPI?.shell?.openPath) {

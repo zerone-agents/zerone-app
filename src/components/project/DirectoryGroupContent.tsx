@@ -186,8 +186,13 @@ export function DirectoryGroupContent({ directory, searchQuery, onFileSelect, on
 
   useEffect(() => {
     const handler = () => fetchTree();
+    const collapseHandler = () => setExpandedDirs(new Set());
     window.addEventListener('refresh-file-tree', handler);
-    return () => window.removeEventListener('refresh-file-tree', handler);
+    window.addEventListener('collapse-file-tree', collapseHandler);
+    return () => {
+      window.removeEventListener('refresh-file-tree', handler);
+      window.removeEventListener('collapse-file-tree', collapseHandler);
+    };
   }, [fetchTree]);
 
   useDirectoryWatcher({
@@ -215,6 +220,7 @@ export function DirectoryGroupContent({ directory, searchQuery, onFileSelect, on
         </div>
       ) : (
         <AIFileTree
+          expanded={expandedDirs}
           defaultExpanded={expandedDirs}
           onExpandedChange={handleExpandedChange}
           // eslint-disable-next-line @typescript-eslint/no-explicit-any -- AI Elements FileTree onSelect type conflicts with HTMLAttributes.onSelect

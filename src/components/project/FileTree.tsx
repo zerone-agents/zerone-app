@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowsClockwise, MagnifyingGlass, FolderOpen } from "@/components/ui/icon";
+import { ArrowsClockwise, ArrowsInSimple, MagnifyingGlass, FolderOpen } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -26,9 +26,9 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
   const { t } = useTranslation();
 
   return (
-    <div className="flex items-center gap-2 px-2 py-1.5 bg-muted/40 shrink-0 h-auto">
+    <div className="group/header flex items-center gap-2 px-2 py-1.5 bg-muted/40 shrink-0 h-auto">
       <span
-        className="shrink-0 cursor-pointer hover:text-foreground transition-colors"
+        className="flex items-center gap-2 min-w-0 cursor-pointer rounded"
         onClick={() => {
           if (window.electronAPI?.shell?.openPath) {
             window.electronAPI.shell.openPath(directory);
@@ -42,11 +42,30 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
         }}
         title={t('fileTree.openFolder')}
       >
-        <FolderOpen size={14} className="text-muted-foreground" />
+        <FolderOpen size={14} className="text-muted-foreground shrink-0" />
+        <span className="text-[13px] font-medium truncate">
+          {label}
+        </span>
       </span>
-      <span className="text-[13px] font-medium truncate flex-1">
-        {label}
-      </span>
+      <div className="flex-1" />
+      <div className="flex items-center gap-0.5 opacity-0 group-hover/header:opacity-100 transition-opacity shrink-0">
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="h-5 w-5 text-muted-foreground hover:text-foreground hover:bg-transparent"
+          onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new Event('collapse-file-tree')); }}
+        >
+          <ArrowsInSimple size={12} />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="h-5 w-5 text-muted-foreground hover:text-foreground hover:bg-transparent"
+          onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new Event('refresh-file-tree')); }}
+        >
+          <ArrowsClockwise size={12} />
+        </Button>
+      </div>
     </div>
   );
 }
@@ -74,15 +93,6 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
             className="h-7 pl-7 text-xs"
           />
         </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={() => window.dispatchEvent(new Event('refresh-file-tree'))}
-          className="h-7 w-7 shrink-0"
-        >
-          <ArrowsClockwise size={12} />
-          <span className="sr-only">{t('fileTree.refresh')}</span>
-        </Button>
       </div>
 
       <div className="flex-1 flex flex-col min-h-0 overflow-hidden">

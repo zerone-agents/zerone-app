@@ -250,6 +250,7 @@ const en = {
   // ── File tree ───────────────────────────────────────────────
   'fileTree.filterFiles': 'Filter files...',
   'fileTree.refresh': 'Refresh',
+  'fileTree.collapseAll': 'Collapse all',
   'fileTree.openFolder': 'Open folder',
   'fileTree.noFiles': 'No files found',
   'fileTree.selectFolder': 'Select a project folder to view files',
