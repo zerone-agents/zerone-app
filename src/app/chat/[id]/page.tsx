@@ -50,11 +50,11 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
 
   useEffect(() => {
     if (fileTreeOpen) {
-      requestAnimationFrame(() => {
+      const timer = setTimeout(() => {
         setFileTreeOverlayVisible(false);
         setFileTreeOverlayLocked(false);
-      });
-      return;
+      }, 200);
+      return () => clearTimeout(timer);
     }
     let raf = 0;
     const handler = (e: MouseEvent) => {

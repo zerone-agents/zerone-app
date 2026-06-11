@@ -229,11 +229,15 @@ export function ChatToolbar() {
           className={fileTreeOpen ? '' : 'text-muted-foreground hover:text-foreground'}
           onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
           onClick={() => {
-            if (!fileTreeOpen) {
-              setFileTreeOverlayVisible(false);
-              setFileTreeOverlayLocked(false);
+            if (fileTreeOverlayVisible && !fileTreeOpen) {
+              setFileTreeOpen(true);
+            } else {
+              if (!fileTreeOpen) {
+                setFileTreeOverlayVisible(false);
+                setFileTreeOverlayLocked(false);
+              }
+              setFileTreeOpen(!fileTreeOpen);
             }
-            setFileTreeOpen(!fileTreeOpen);
           }}
         >
           <TreeStructure size={16} />
