@@ -48,14 +48,21 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     return () => window.removeEventListener("file-tree-resized", handler);
   }, []);
 
+  const [fileTreeOverlayFading, setFileTreeOverlayFading] = useState(false);
+
   useEffect(() => {
     if (fileTreeOpen) {
-      const timer = setTimeout(() => {
+      const fadeTimer = setTimeout(() => {
+        setFileTreeOverlayFading(true);
+      }, 200);
+      const removeTimer = setTimeout(() => {
         setFileTreeOverlayVisible(false);
         setFileTreeOverlayLocked(false);
-      }, 200);
-      return () => clearTimeout(timer);
+        setFileTreeOverlayFading(false);
+      }, 400);
+      return () => { clearTimeout(fadeTimer); clearTimeout(removeTimer); };
     }
+    setFileTreeOverlayFading(false);
     let raf = 0;
     const handler = (e: MouseEvent) => {
       cancelAnimationFrame(raf);
@@ -242,8 +249,10 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
               "shadow-xl border-l border-border/30",
               "z-40 pointer-events-auto bg-background",
             )}
-            style={{ width: fileTreeOverlayVisible && !fileTreeOverlayLocked ? fileTreeCurrentWidth : 0, opacity: fileTreeOverlayVisible && !fileTreeOverlayLocked ? 1 : 0 }}
-            onMouseEnter={() => { if (!fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
+            style={{
+              width: fileTreeOverlayFading || (fileTreeOverlayVisible && !fileTreeOverlayLocked) ? fileTreeCurrentWidth : 0,
+              opacity: fileTreeOverlayVisible && !fileTreeOverlayLocked && !fileTreeOverlayFading ? 1 : 0,
+            }}
           >
             <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
               <div className="h-11 shrink-0" />
