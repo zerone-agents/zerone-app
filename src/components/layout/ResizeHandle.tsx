@@ -8,11 +8,9 @@ interface ResizeHandleProps {
   onResize: (delta: number) => void;
   onResizeStart?: () => void;
   onResizeEnd?: () => void;
-  hideLine?: boolean;
 }
 
-export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd, hideLine }: ResizeHandleProps) {
-  console.log('[ResizeHandle] render side=' + side + ' hideLine=' + JSON.stringify(hideLine));
+export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd }: ResizeHandleProps) {
   const isDragging = useRef(false);
   const startX = useRef(0);
   const elementRef = useRef<HTMLElement | null>(null);
@@ -74,10 +72,8 @@ export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd, hideL
       className={cn(
         "group relative z-10 flex w-1 shrink-0 cursor-col-resize items-center justify-center touch-none",
         side === "left" ? "-ml-0.5" : "-mr-0.5",
-        hideLine && "bg-sidebar"
       )}
     >
-      <div className="h-full w-px bg-border" style={{ minHeight: '20px', outline: '1px solid red' }} />
     </div>
   );
 }

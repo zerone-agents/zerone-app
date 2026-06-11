@@ -250,14 +250,9 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
       className={`flex h-full shrink-0 overflow-hidden ${resizing ? '' : 'transition-[width] duration-200'}`}
       style={{ width: expanded ? width : 0 }}
     >
-      {(() => {
-        if (open) {
-          console.log('[PreviewPanel] ResizeHandle render: open=' + open + ', expanded=' + expanded + ', width=' + width + ', contentOpacity=' + contentOpacity);
-        }
-        return open && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />;
-      })()}
+      {open && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
       <div
-        className="relative flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-200"
+        className="relative flex h-full flex-1 flex-col overflow-hidden border-x border-border/40 bg-background transition-opacity duration-200"
         style={{ width, minWidth: width, opacity: contentOpacity }}
       >
         {/* Header */}
