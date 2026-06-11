@@ -681,7 +681,11 @@ function createWindow(url?: string) {
     },
   ];
   const menu = Menu.buildFromTemplate(template);
-  Menu.setApplicationMenu(menu);
+  if (process.platform === 'darwin') {
+    Menu.setApplicationMenu(menu);
+  } else {
+    Menu.setApplicationMenu(null);
+  }
 
   if (isDev) {
     mainWindow.webContents.openDevTools({ mode: 'detach' });
@@ -763,8 +767,6 @@ function createPreviewWindow(filePath: string, baseDir?: string) {
   if (process.platform === 'darwin') {
     opts.titleBarStyle = 'hiddenInset';
     opts.trafficLightPosition = { x: 16, y: 15 };
-  } else if (process.platform === 'win32') {
-    opts.titleBarStyle = 'hidden';
   }
 
   const win = new BrowserWindow(opts);
