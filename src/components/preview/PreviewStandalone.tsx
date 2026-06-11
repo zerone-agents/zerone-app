@@ -166,7 +166,7 @@ export function PreviewStandalone({ filePath: initialFilePath, baseDir: initialB
 
   return (
     <div className="flex h-screen flex-col bg-background">
-      {typeof window !== 'undefined' && window.electronAPI?.platform?.isMac && (
+      {typeof window !== 'undefined' && window.electronAPI?.versions?.platform === 'darwin' && (
         <div className="h-10 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties} />
       )}
       <div className="flex shrink-0 items-center gap-1 px-4 py-1.5">
