@@ -77,7 +77,7 @@ export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd, hideL
         hideLine && "bg-sidebar"
       )}
     >
-      {!hideLine && <div className="h-full w-px bg-border" style={{ minHeight: '20px', outline: '1px solid red' }} />}
+      <div className="h-full w-px bg-border" style={{ minHeight: '20px', outline: '1px solid red' }} />
     </div>
   );
 }
