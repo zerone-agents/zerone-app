@@ -12,6 +12,7 @@ interface ResizeHandleProps {
 }
 
 export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd, hideLine }: ResizeHandleProps) {
+  console.log('[ResizeHandle] render side=' + side + ' hideLine=' + JSON.stringify(hideLine));
   const isDragging = useRef(false);
   const startX = useRef(0);
   const elementRef = useRef<HTMLElement | null>(null);
