@@ -6,10 +6,13 @@ import type { Message, MessagesResponse, ChatSession } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
 import { ChatToolbar } from '@/components/chat/ChatToolbar';
 import { ChatFilePanel } from '@/components/chat/ChatFilePanel';
+import { FileTree } from '@/components/project/FileTree';
 import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
 import { SpinnerGap } from "@/components/ui/icon";
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
+import { showToast } from '@/hooks/useToast';
+import { cn } from '@/lib/utils';
 
 interface ChatSessionPageProps {
   params: Promise<{ id: string }>;
@@ -84,6 +87,24 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       setPreviewFile(null);
     }
   }, [maxPreviewWidth, previewOpen, setPreviewOpen, setPreviewFile]);
+
+  const handleOverlayFileSelect = useCallback((path: string) => {
+    if (maxPreviewWidth < PREVIEW_MIN_WIDTH) {
+      showToast({ type: 'warning', message: t('preview.insufficientSpace') });
+      return;
+    }
+    if (previewFile === path) {
+      setPreviewFile(null);
+      setPreviewOpen(false);
+    } else {
+      setPreviewFile(path);
+      setPreviewOpen(true);
+    }
+  }, [previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth, t]);
+
+  const handleOverlayFileAdd = useCallback((path: string) => {
+    window.dispatchEvent(new CustomEvent('attach-file-to-chat', { detail: { path, baseDir: resolveBaseDir(path) } }));
+  }, [resolveBaseDir]);
 
   // Load session info and set working directory
   useEffect(() => {
@@ -212,6 +233,33 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
         <ChatFilePanel open={fileTreeOpen} />
       </div>
+      {!fileTreeOpen && (
+        <>
+          <div
+            className="pointer-events-auto fixed right-0 top-0 bottom-0 z-30"
+            style={{ width: 12 }}
+            onMouseEnter={() => { if (!fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
+          />
+          <div
+            className={cn(
+              "fixed top-0 right-0 h-screen flex overflow-hidden rounded-l-lg",
+              "transition-[width] duration-200",
+              "shadow-xl border-l border-border/30",
+              "z-40 pointer-events-auto bg-background",
+            )}
+            style={{ width: fileTreeOverlayVisible && !fileTreeOverlayLocked ? fileTreeCurrentWidth : 0 }}
+          >
+            <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
+              <FileTree
+                workingDirectory={workingDirectory}
+                workspaceDirectory={workspaceDirectory}
+                onFileSelect={handleOverlayFileSelect}
+                onFileAdd={handleOverlayFileAdd}
+              />
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }
