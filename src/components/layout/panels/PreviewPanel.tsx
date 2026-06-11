@@ -252,7 +252,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     >
       {open && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
       <div
-        className="relative flex h-full flex-1 flex-col overflow-hidden border-x border-border/40 bg-background transition-opacity duration-200"
+        className="relative flex h-full flex-1 flex-col overflow-hidden border-l border-border/40 bg-background transition-opacity duration-200"
         style={{ width, minWidth: width, opacity: contentOpacity }}
       >
         {/* Header */}
