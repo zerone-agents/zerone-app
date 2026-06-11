@@ -106,6 +106,7 @@ export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) 
                 setToolsExpanded(false);
                 router.push("/chat");
                 router.refresh();
+                window.dispatchEvent(new Event('sidebar-item-clicked'));
               }}
             >
               <div className={NAV_ICON_WRAP}>
@@ -142,6 +143,7 @@ export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) 
                     } else {
                       setToolsExpanded((prev) => !prev);
                     }
+                    window.dispatchEvent(new Event('sidebar-item-clicked'));
                   }}
                 >
                   <div className={NAV_ICON_WRAP}>
@@ -216,7 +218,7 @@ export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) 
 
           <div className="mx-3 my-2 border-t border-border/50" />
 
-          <SessionListSection onSessionSelected={() => { setToolsExpanded(false); onSessionSelected?.(); }} />
+          <SessionListSection onSessionSelected={() => { setToolsExpanded(false); onSessionSelected?.(); window.dispatchEvent(new Event('sidebar-item-clicked')); }} />
 
           <div className="mx-3 border-t border-border/50" />
 
@@ -234,6 +236,7 @@ export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) 
               onClick={() => {
                 setToolsExpanded(false);
                 router.push("/settings");
+                window.dispatchEvent(new Event('sidebar-item-clicked'));
               }}
             >
               <div className={NAV_ICON_WRAP}>

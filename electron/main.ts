@@ -713,6 +713,83 @@ function createWindow(url?: string) {
   });
 }
 
+let previewWindow: BrowserWindow | null = null;
+
+function createPreviewWindow(filePath: string, baseDir?: string) {
+  const port = serverPort || (isDev ? 3000 : 3000);
+  const params = new URLSearchParams({ path: filePath });
+  if (baseDir) params.set('baseDir', baseDir);
+  const url = `http://127.0.0.1:${port}/preview?${params.toString()}`;
+
+  const fileName = filePath.split(/[\\/]/).pop() || filePath;
+
+  if (previewWindow && !previewWindow.isDestroyed()) {
+    previewWindow.webContents.send('preview:navigate', { filePath, baseDir: baseDir || null });
+    previewWindow.setTitle(fileName);
+    if (previewWindow.isMinimized()) previewWindow.restore();
+    return;
+  }
+
+  const savedBounds = (() => {
+    try {
+      const cachePath = path.join(app.getPath('userData'), 'preview-window-bounds.json');
+      if (fs.existsSync(cachePath)) {
+        return JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
+      }
+    } catch {}
+    return null;
+  })();
+
+  const opts: Electron.BrowserWindowConstructorOptions = {
+    width: savedBounds?.width ?? 760,
+    height: savedBounds?.height ?? 820,
+    minWidth: 400,
+    minHeight: 300,
+    backgroundColor: getThemeMode() === 'dark' ? '#1a1a1a' : '#ffffff',
+    icon: getIconPath(),
+    title: fileName,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  };
+
+  if (savedBounds?.x != null && savedBounds?.y != null) {
+    opts.x = savedBounds.x;
+    opts.y = savedBounds.y;
+  }
+
+  if (process.platform === 'darwin') {
+    opts.titleBarStyle = 'hiddenInset';
+    opts.trafficLightPosition = { x: 16, y: 15 };
+  } else if (process.platform === 'win32') {
+    opts.titleBarStyle = 'hidden';
+  }
+
+  const win = new BrowserWindow(opts);
+  previewWindow = win;
+  win.loadURL(url);
+
+  win.on('close', () => {
+    try {
+      const bounds = win.getBounds();
+      const cachePath = path.join(app.getPath('userData'), 'preview-window-bounds.json');
+      fs.writeFileSync(cachePath, JSON.stringify(bounds), 'utf-8');
+    } catch {}
+    previewWindow = null;
+  });
+
+  win.webContents.setWindowOpenHandler(({ url: u }) => {
+    shell.openExternal(u);
+    return { action: 'deny' };
+  });
+
+  if (isDev) {
+    win.webContents.openDevTools({ mode: 'detach' });
+  }
+}
+
 // ── Single instance lock ──
 
 const gotTheLock = app.requestSingleInstanceLock();
@@ -824,7 +901,14 @@ app.whenReady().then(async () => {
     return { ok: true, vars: Object.keys(userShellEnv).length };
   });
 
-  // Open a folder in the system file manager (Finder / Explorer)
+  ipcMain.handle('preview:open', (_event: Electron.IpcMainInvokeEvent, filePath: string, baseDir?: string) => {
+    createPreviewWindow(filePath, baseDir);
+  });
+
+  ipcMain.on('preview:is-open', (event) => {
+    event.returnValue = previewWindow != null && !previewWindow.isDestroyed();
+  });
+
   ipcMain.handle('shell:open-path', async (_event: Electron.IpcMainInvokeEvent, folderPath: string) => {
     try {
       return await shell.openPath(folderPath);

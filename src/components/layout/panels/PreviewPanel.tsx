@@ -215,6 +215,13 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     }
   };
 
+  const handleOpenInNewWindow = () => {
+    if (window.electronAPI?.preview?.open) {
+      window.electronAPI.preview.open(filePath, baseDir);
+      handleClose();
+    }
+  };
+
   const isMarkdown = preview?.type === 'text' && isRenderable(filePath);
 
   const handleMdViewModeChange = useCallback(async (mode: 'source' | 'preview') => {
@@ -245,7 +252,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     >
       {open && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
       <div
-        className="relative flex h-full flex-1 flex-col overflow-hidden border-r border-border/40 bg-background transition-opacity duration-200"
+        className="relative flex h-full flex-1 flex-col overflow-hidden border-l border-border/40 bg-background transition-opacity duration-200"
         style={{ width, minWidth: width, opacity: contentOpacity }}
       >
         {/* Header */}
@@ -289,6 +296,16 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-48 p-1">
+              <PopoverClose asChild>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between h-auto px-2 py-1.5 text-sm"
+                  onClick={handleOpenInNewWindow}
+                >
+                  <span>{t('preview.openInNewWindow')}</span>
+                  <ArrowSquareOut size={14} className="text-muted-foreground" />
+                </Button>
+              </PopoverClose>
               <PopoverClose asChild>
                 <Button
                   variant="ghost"
