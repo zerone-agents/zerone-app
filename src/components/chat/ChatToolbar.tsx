@@ -204,6 +204,9 @@ export function ChatToolbar() {
                     setPreviewOpen(false);
                     return;
                   }
+                  if (fileTreeOverlayVisible && !fileTreeOverlayLocked) {
+                    setFileTreeOverlayLocked(true);
+                  }
                   try {
                     const res = await fetch(`/api/memory?workingDirectory=${encodeURIComponent(workingDirectory)}`);
                     const data = await res.json();
@@ -230,7 +233,13 @@ export function ChatToolbar() {
               size="icon-sm"
               className={fileTreeOpen ? '' : 'text-muted-foreground hover:text-foreground'}
               onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
-              onClick={() => setFileTreeOpen(!fileTreeOpen)}
+              onClick={() => {
+                if (fileTreeOverlayVisible && !fileTreeOpen) {
+                  setFileTreeOverlayLocked(prev => !prev);
+                } else {
+                  setFileTreeOpen(!fileTreeOpen);
+                }
+              }}
             >
               <TreeStructure size={16} />
               <span className="sr-only">{t('topBar.fileTree')}</span>
