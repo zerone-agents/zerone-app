@@ -5,7 +5,8 @@ export interface MemoryFootprint {
   sessionId: string | null;
   target: 'memory' | 'user' | 'workspace';
   action: 'add' | 'replace' | 'remove';
-  summary: string;
+  content: string;
+  oldContent: string | null;
   workspacePath: string | null;
   createdAt: string;
 }
@@ -14,7 +15,8 @@ export interface CreateMemoryFootprintInput {
   sessionId?: string | null;
   target: 'memory' | 'user' | 'workspace';
   action: 'add' | 'replace' | 'remove';
-  summary: string;
+  content: string;
+  oldContent?: string | null;
   workspacePath?: string | null;
 }
 
@@ -22,9 +24,9 @@ export function createMemoryFootprint(input: CreateMemoryFootprintInput): void {
   const db = getDb();
   const id = crypto.randomUUID();
   db.prepare(
-    `INSERT INTO memory_footprints (id, session_id, target, action, summary, workspace_path, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
-  ).run(id, input.sessionId ?? null, input.target, input.action, input.summary, input.workspacePath ?? null);
+    `INSERT INTO memory_footprints (id, session_id, target, action, content, old_content, workspace_path, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+  ).run(id, input.sessionId ?? null, input.target, input.action, input.content, input.oldContent ?? null, input.workspacePath ?? null);
 }
 
 export function listMemoryFootprints(opts?: {
@@ -58,7 +60,8 @@ export function listMemoryFootprints(opts?: {
     session_id: string | null;
     target: string;
     action: string;
-    summary: string;
+    content: string;
+    old_content: string | null;
     workspace_path: string | null;
     created_at: string;
   }>;
@@ -68,7 +71,8 @@ export function listMemoryFootprints(opts?: {
     sessionId: r.session_id,
     target: r.target as MemoryFootprint['target'],
     action: r.action as MemoryFootprint['action'],
-    summary: r.summary,
+    content: r.content,
+    oldContent: r.old_content,
     workspacePath: r.workspace_path,
     createdAt: r.created_at,
   }));

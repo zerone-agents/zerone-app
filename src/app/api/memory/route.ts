@@ -60,7 +60,7 @@ export async function PUT(request: NextRequest) {
         );
       }
       writeWorkspaceMemory(workingDirectory, content);
-      createMemoryFootprint({ target: 'workspace', action: 'add', summary: `manual save: ${content.slice(0, 80)}${content.length > 80 ? '…' : ''}`, workspacePath: workingDirectory });
+      createMemoryFootprint({ target: 'workspace', action: 'add', content, workspacePath: workingDirectory });
       return NextResponse.json({ success: true });
     }
 
@@ -72,7 +72,7 @@ export async function PUT(request: NextRequest) {
     }
 
     writeGlobalMemory(target, content);
-    createMemoryFootprint({ target, action: 'replace', summary: `manual save: ${content.slice(0, 80)}${content.length > 80 ? '…' : ''}` });
+    createMemoryFootprint({ target, action: 'replace', content });
 
     return NextResponse.json({ success: true });
   } catch (e) {

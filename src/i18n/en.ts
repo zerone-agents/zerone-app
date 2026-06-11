@@ -401,6 +401,7 @@ const en = {
   'common.disabled': 'Disabled',
   'common.collapse': 'Collapse',
   'common.showMore': 'Show more',
+  'common.copied': 'Copied',
 
   // ── Error boundary ────────────────────────────────────────
   'error.title': 'Something went wrong',
