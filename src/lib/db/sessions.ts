@@ -12,6 +12,13 @@ export function getAllSessions(): ChatSession[] {
   return (db.prepare('SELECT * FROM chat_sessions WHERE hidden = 0 ORDER BY pinned DESC, updated_at DESC').all() as Record<string, unknown>[]).map(parseSession);
 }
 
+export function getSessionsUpdatedAfter(lastSyncAt: string): ChatSession[] {
+  const db = getDb();
+  return (db.prepare(
+    'SELECT * FROM chat_sessions WHERE updated_at > ? ORDER BY updated_at ASC'
+  ).all(lastSyncAt) as Record<string, unknown>[]).map(parseSession);
+}
+
 export function getActiveSessions(): ChatSession[] {
   const db = getDb();
   return (db.prepare(

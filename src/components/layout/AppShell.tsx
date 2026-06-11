@@ -145,6 +145,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useCronScheduler(handleCronFire);
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && (window as unknown as { electronAPI?: { sync?: { start: () => void } } }).electronAPI?.sync?.start) {
+      (window as unknown as { electronAPI?: { sync?: { start: () => void } } }).electronAPI!.sync!.start();
+    }
+  }, []);
+
+  useEffect(() => {
     if (activeStreamingSessions.size === 0) return;
     const handler = (e: BeforeUnloadEvent) => {
       e.preventDefault();
