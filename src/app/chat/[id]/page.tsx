@@ -250,6 +250,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
             style={{ width: fileTreeOverlayVisible && !fileTreeOverlayLocked ? fileTreeCurrentWidth : 0 }}
           >
             <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
+              <div className="h-11 shrink-0" />
               <FileTree
                 workingDirectory={workingDirectory}
                 workspaceDirectory={workspaceDirectory}

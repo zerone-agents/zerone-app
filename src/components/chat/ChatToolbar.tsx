@@ -186,7 +186,7 @@ export function ChatToolbar() {
       <div className="flex-1" />
 
       <div
-        className="flex items-center gap-2"
+        className="relative z-50 flex items-center gap-2"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
         {canShowMemory && (() => {
