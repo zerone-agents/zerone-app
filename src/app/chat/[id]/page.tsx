@@ -234,7 +234,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
         <ChatFilePanel open={fileTreeOpen} />
       </div>
-      {!fileTreeOpen && (
+      {(!fileTreeOpen || fileTreeOverlayVisible) && (
           <div
             className={cn(
               "fixed top-0 right-0 h-screen flex overflow-hidden rounded-l-lg",
@@ -243,6 +243,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
               "z-40 pointer-events-auto bg-background",
             )}
             style={{ width: fileTreeOverlayVisible && !fileTreeOverlayLocked ? fileTreeCurrentWidth : 0, opacity: fileTreeOverlayVisible && !fileTreeOverlayLocked ? 1 : 0 }}
+            onMouseEnter={() => { if (!fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
           >
             <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
               <div className="h-11 shrink-0" />
