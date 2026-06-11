@@ -235,12 +235,6 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         <ChatFilePanel open={fileTreeOpen} />
       </div>
       {!fileTreeOpen && (
-        <>
-          <div
-            className="pointer-events-auto fixed right-0 top-21 bottom-10 z-30"
-            style={{ width: 12 }}
-            onMouseEnter={() => { if (!fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
-          />
           <div
             className={cn(
               "fixed top-0 right-0 h-screen flex overflow-hidden rounded-l-lg",
@@ -262,7 +256,6 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
               </div>
             </div>
           </div>
-        </>
       )}
     </div>
   );
