@@ -14,6 +14,7 @@ import { wechatTables } from './wechat-tables';
 import { dropLegacyColumns } from './drop-legacy-columns';
 import { humanizeProviderIds } from './humanize-provider-ids';
 import { agentSkillsColumns } from './agent-skills-columns';
+import { memoryFootprintsTable } from './memory-footprints-table';
 
 export const steps: MigrationStep[] = [
   chatSessionsColumns,
@@ -31,4 +32,5 @@ export const steps: MigrationStep[] = [
   dropLegacyColumns,
   humanizeProviderIds,
   agentSkillsColumns,
+  memoryFootprintsTable,
 ];

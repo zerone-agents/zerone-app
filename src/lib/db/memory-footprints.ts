@@ -1,0 +1,101 @@
+import { getDb } from './connection';
+
+export interface MemoryFootprint {
+  id: string;
+  sessionId: string | null;
+  target: 'memory' | 'user' | 'workspace';
+  action: 'add' | 'replace' | 'remove';
+  summary: string;
+  workspacePath: string | null;
+  createdAt: string;
+}
+
+export interface CreateMemoryFootprintInput {
+  sessionId?: string | null;
+  target: 'memory' | 'user' | 'workspace';
+  action: 'add' | 'replace' | 'remove';
+  summary: string;
+  workspacePath?: string | null;
+}
+
+export function createMemoryFootprint(input: CreateMemoryFootprintInput): void {
+  const db = getDb();
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO memory_footprints (id, session_id, target, action, summary, workspace_path, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, datetime('now'))`
+  ).run(id, input.sessionId ?? null, input.target, input.action, input.summary, input.workspacePath ?? null);
+}
+
+export function listMemoryFootprints(opts?: {
+  target?: 'memory' | 'user' | 'workspace';
+  action?: 'add' | 'replace' | 'remove';
+  limit?: number;
+  offset?: number;
+}): MemoryFootprint[] {
+  const db = getDb();
+  const conditions: string[] = [];
+  const params: (string | number)[] = [];
+
+  if (opts?.target) {
+    conditions.push('target = ?');
+    params.push(opts.target);
+  }
+  if (opts?.action) {
+    conditions.push('action = ?');
+    params.push(opts.action);
+  }
+
+  let sql = 'SELECT * FROM memory_footprints';
+  if (conditions.length > 0) {
+    sql += ' WHERE ' + conditions.join(' AND ');
+  }
+  sql += ' ORDER BY created_at DESC LIMIT ? OFFSET ?';
+  params.push(opts?.limit ?? 50, opts?.offset ?? 0);
+
+  const rows = db.prepare(sql).all(...params) as Array<{
+    id: string;
+    session_id: string | null;
+    target: string;
+    action: string;
+    summary: string;
+    workspace_path: string | null;
+    created_at: string;
+  }>;
+
+  return rows.map((r) => ({
+    id: r.id,
+    sessionId: r.session_id,
+    target: r.target as MemoryFootprint['target'],
+    action: r.action as MemoryFootprint['action'],
+    summary: r.summary,
+    workspacePath: r.workspace_path,
+    createdAt: r.created_at,
+  }));
+}
+
+export function getMemoryFootprintCount(opts?: {
+  target?: 'memory' | 'user' | 'workspace';
+  action?: 'add' | 'replace' | 'remove';
+}): number {
+  const db = getDb();
+  const conditions: string[] = [];
+  const params: (string)[] = [];
+
+  if (opts?.target) {
+    conditions.push('target = ?');
+    params.push(opts.target);
+  }
+  if (opts?.action) {
+    conditions.push('action = ?');
+    params.push(opts.action);
+  }
+
+  let sql = 'SELECT COUNT(*) as cnt FROM memory_footprints';
+  if (conditions.length > 0) {
+    sql += ' WHERE ' + conditions.join(' AND ');
+  }
+
+  const row = db.prepare(sql).get(...params) as { cnt: number } | undefined;
+  return row?.cnt ?? 0;
+}

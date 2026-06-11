@@ -7,6 +7,7 @@ import {
   writeGlobalMemory,
   getWorkspaceMemoryPath,
 } from "@/lib/memory-scanner";
+import { createMemoryFootprint } from "@/lib/db/memory-footprints";
 
 function readWorkspaceMemory(workDir: string): string {
   const fp = getWorkspaceMemoryPath(workDir);
@@ -59,6 +60,7 @@ export async function PUT(request: NextRequest) {
         );
       }
       writeWorkspaceMemory(workingDirectory, content);
+      createMemoryFootprint({ target: 'workspace', action: 'add', summary: `manual save: ${content.slice(0, 80)}${content.length > 80 ? '…' : ''}`, workspacePath: workingDirectory });
       return NextResponse.json({ success: true });
     }
 
@@ -70,6 +72,7 @@ export async function PUT(request: NextRequest) {
     }
 
     writeGlobalMemory(target, content);
+    createMemoryFootprint({ target, action: 'replace', summary: `manual save: ${content.slice(0, 80)}${content.length > 80 ? '…' : ''}` });
 
     return NextResponse.json({ success: true });
   } catch (e) {
