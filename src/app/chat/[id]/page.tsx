@@ -244,11 +244,11 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
           <div
             className={cn(
               "fixed top-0 right-0 h-screen flex overflow-hidden rounded-l-lg",
-              "transition-[width] duration-200",
+              "transition-[width,opacity] duration-200",
               "shadow-xl border-l border-border/30",
               "z-40 pointer-events-auto bg-background",
             )}
-            style={{ width: fileTreeOverlayVisible && !fileTreeOverlayLocked ? fileTreeCurrentWidth : 0 }}
+            style={{ width: fileTreeOverlayVisible && !fileTreeOverlayLocked ? fileTreeCurrentWidth : 0, opacity: fileTreeOverlayVisible && !fileTreeOverlayLocked ? 1 : 0 }}
           >
             <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
               <div className="h-11 shrink-0" />
