@@ -763,8 +763,6 @@ function createPreviewWindow(filePath: string, baseDir?: string) {
   if (process.platform === 'darwin') {
     opts.titleBarStyle = 'hiddenInset';
     opts.trafficLightPosition = { x: 16, y: 15 };
-  } else if (process.platform === 'win32') {
-    opts.titleBarStyle = 'hidden';
   }
 
   const win = new BrowserWindow(opts);
