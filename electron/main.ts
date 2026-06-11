@@ -722,8 +722,8 @@ function createPreviewWindow(filePath: string, baseDir?: string) {
   const fileName = filePath.split(/[\\/]/).pop() || filePath;
 
   const opts: Electron.BrowserWindowConstructorOptions = {
-    width: 720,
-    height: 600,
+    width: 760,
+    height: 820,
     minWidth: 400,
     minHeight: 300,
     backgroundColor: getThemeMode() === 'dark' ? '#1a1a1a' : '#ffffff',
