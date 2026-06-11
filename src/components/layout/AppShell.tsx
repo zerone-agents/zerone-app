@@ -273,6 +273,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, resolveBaseDir]
   );
 
+  const isPreviewPage = pathname === '/preview';
+
+  if (isPreviewPage) {
+    return (
+      <AntdProvider>
+        <TooltipProvider delayDuration={300}>
+          <ErrorBoundary>{children}</ErrorBoundary>
+        </TooltipProvider>
+      </AntdProvider>
+    );
+  }
+
   return (
     <AntdProvider>
     <PanelContext.Provider value={panelContextValue}>
