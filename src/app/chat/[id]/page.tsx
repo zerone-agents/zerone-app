@@ -234,34 +234,32 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
         <ChatFilePanel open={fileTreeOpen} />
       </div>
-      {!fileTreeOpen && (
-        <>
-          <div
-            className="pointer-events-auto fixed right-0 top-0 bottom-0 z-30"
-            style={{ width: 12 }}
-            onMouseEnter={() => { if (!fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
+      <div
+        className="pointer-events-auto fixed right-0 top-0 bottom-0 z-30"
+        style={{ width: fileTreeOpen ? 0 : 12 }}
+        onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
+      />
+      <div
+        className={cn(
+          "fixed top-0 right-0 h-screen flex overflow-hidden rounded-l-lg",
+          "transition-[width,opacity] duration-200",
+          "shadow-xl border-l border-border/30",
+          "z-40 pointer-events-auto bg-background",
+        )}
+        style={{ width: fileTreeOverlayVisible && !fileTreeOverlayLocked ? fileTreeCurrentWidth : 0, opacity: fileTreeOverlayVisible && !fileTreeOverlayLocked ? 1 : 0 }}
+      >
+        <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
+          <div className="h-11 shrink-0" />
+          <div className="flex-1 min-h-0">
+          <FileTree
+            workingDirectory={workingDirectory}
+            workspaceDirectory={workspaceDirectory}
+            onFileSelect={handleOverlayFileSelect}
+            onFileAdd={handleOverlayFileAdd}
           />
-          <div
-            className={cn(
-              "fixed top-0 right-0 h-screen flex overflow-hidden rounded-l-lg",
-              "z-40 pointer-events-auto bg-background",
-            )}
-            style={{ width: fileTreeOverlayVisible && !fileTreeOverlayLocked ? fileTreeCurrentWidth : 0, opacity: fileTreeOverlayVisible && !fileTreeOverlayLocked ? 1 : 0, transition: 'width 200ms, opacity 300ms' }}
-          >
-            <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
-              <div className="h-11 shrink-0" />
-              <div className="flex-1 min-h-0">
-              <FileTree
-                workingDirectory={workingDirectory}
-                workspaceDirectory={workspaceDirectory}
-                onFileSelect={handleOverlayFileSelect}
-                onFileAdd={handleOverlayFileAdd}
-              />
-              </div>
-            </div>
           </div>
-        </>
-      )}
+        </div>
+      </div>
     </div>
   );
 }

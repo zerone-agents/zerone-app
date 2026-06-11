@@ -389,17 +389,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </Button>
               </div>
               <div
-                className="pointer-events-auto fixed left-0 top-0 bottom-0 z-30"
+                className="pointer-events-auto fixed left-0 top-11 bottom-0 z-30"
                 style={{ width: 12, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 onMouseEnter={() => { if (!sidebarOverlayLocked) setSidebarOverlayVisible(true); }}
               />
               <div
                 className={cn(
                   "fixed top-0 left-0 h-screen flex overflow-hidden rounded-r-lg",
+                  "transition-[width,opacity] duration-200",
                   "shadow-xl border-r border-border/30",
                   "z-40 pointer-events-auto",
                 )}
-                style={{ width: !sidebarOverlayLocked && sidebarOverlayVisible ? SIDEBAR_WIDTH : 0, opacity: !sidebarOverlayLocked && sidebarOverlayVisible ? 1 : 0, transition: 'width 200ms, opacity 300ms' }}
+                style={{ width: !sidebarOverlayLocked && sidebarOverlayVisible ? SIDEBAR_WIDTH : 0, opacity: !sidebarOverlayLocked && sidebarOverlayVisible ? 1 : 0 }}
               >
                 <NavRail open={true} width={SIDEBAR_WIDTH} />
               </div>
