@@ -22,14 +22,18 @@ export function useMemoryFootprints() {
   const [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(true);
   const offsetRef = useRef(0);
+  const hasMoreRef = useRef(true);
+  const loadingMoreRef = useRef(false);
 
   const loadFootprints = useCallback(async (isLoadMore = false) => {
     if (isLoadMore) {
-      if (loadingMore || !hasMore) return;
+      if (loadingMoreRef.current || !hasMoreRef.current) return;
+      loadingMoreRef.current = true;
       setLoadingMore(true);
     } else {
       setLoading(true);
       offsetRef.current = 0;
+      hasMoreRef.current = true;
       setHasMore(true);
     }
     setError(null);
@@ -49,6 +53,7 @@ export function useMemoryFootprints() {
       }
 
       if (newFootprints.length < PAGE_SIZE) {
+        hasMoreRef.current = false;
         setHasMore(false);
       }
 
@@ -56,13 +61,14 @@ export function useMemoryFootprints() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unknown error");
     } finally {
+      loadingMoreRef.current = false;
       if (isLoadMore) {
         setLoadingMore(false);
       } else {
         setLoading(false);
       }
     }
-  }, [hasMore, loadingMore]);
+  }, []);
 
   const loadMore = useCallback(() => {
     void loadFootprints(true);
