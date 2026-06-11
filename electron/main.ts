@@ -749,7 +749,6 @@ function createPreviewWindow(filePath: string, baseDir?: string) {
     backgroundColor: getThemeMode() === 'dark' ? '#1a1a1a' : '#ffffff',
     icon: getIconPath(),
     title: fileName,
-    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
