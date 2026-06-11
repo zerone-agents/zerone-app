@@ -203,8 +203,9 @@ export function ChatToolbar() {
                   setPreviewOpen(false);
                   return;
                 }
-                if (fileTreeOverlayVisible && !fileTreeOverlayLocked) {
-                  setFileTreeOverlayLocked(true);
+                if (fileTreeOverlayVisible) {
+                  setFileTreeOverlayVisible(false);
+                  setFileTreeOverlayLocked(false);
                 }
                 try {
                   const res = await fetch(`/api/memory?workingDirectory=${encodeURIComponent(workingDirectory)}`);
