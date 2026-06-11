@@ -721,9 +721,19 @@ function createPreviewWindow(filePath: string, baseDir?: string) {
 
   const fileName = filePath.split(/[\\/]/).pop() || filePath;
 
+  const savedBounds = (() => {
+    try {
+      const cachePath = path.join(app.getPath('userData'), 'preview-window-bounds.json');
+      if (fs.existsSync(cachePath)) {
+        return JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
+      }
+    } catch {}
+    return null;
+  })();
+
   const opts: Electron.BrowserWindowConstructorOptions = {
-    width: 760,
-    height: 820,
+    width: savedBounds?.width ?? 760,
+    height: savedBounds?.height ?? 820,
     minWidth: 400,
     minHeight: 300,
     backgroundColor: getThemeMode() === 'dark' ? '#1a1a1a' : '#ffffff',
@@ -737,6 +747,11 @@ function createPreviewWindow(filePath: string, baseDir?: string) {
     },
   };
 
+  if (savedBounds?.x != null && savedBounds?.y != null) {
+    opts.x = savedBounds.x;
+    opts.y = savedBounds.y;
+  }
+
   if (process.platform === 'darwin') {
     opts.titleBarStyle = 'hiddenInset';
     opts.trafficLightPosition = { x: 16, y: 15 };
@@ -746,6 +761,14 @@ function createPreviewWindow(filePath: string, baseDir?: string) {
 
   const win = new BrowserWindow(opts);
   win.loadURL(url);
+
+  win.on('close', () => {
+    try {
+      const bounds = win.getBounds();
+      const cachePath = path.join(app.getPath('userData'), 'preview-window-bounds.json');
+      fs.writeFileSync(cachePath, JSON.stringify(bounds), 'utf-8');
+    } catch {}
+  });
 
   win.webContents.setWindowOpenHandler(({ url: u }) => {
     shell.openExternal(u);
