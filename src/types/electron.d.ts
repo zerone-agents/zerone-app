@@ -112,6 +112,7 @@ interface ElectronAPI {
   };
   preview: {
     open: (filePath: string, baseDir?: string) => Promise<void>;
+    isOpen: () => boolean;
   };
   install: ElectronInstallAPI;
   updater?: ElectronUpdaterAPI;

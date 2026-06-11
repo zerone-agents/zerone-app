@@ -164,6 +164,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [previewFile, setPreviewFileRaw] = useState<string | null>(null);
 
   const setPreviewFile = useCallback((path: string | null) => {
+    if (path && window.electronAPI?.preview?.isOpen?.()) {
+      const normalize = (p: string) => p.replace(/\\/g, '/');
+      const normalizedPath = normalize(path);
+      const dirs = [workingDirectory, workspaceDirectory, ...extraDirectories].filter(Boolean);
+      let baseDir: string | undefined;
+      for (const dir of dirs) {
+        const normalizedDir = normalize(dir);
+        if (normalizedPath.startsWith(normalizedDir + '/') || normalizedPath === normalizedDir) {
+          baseDir = dir;
+          break;
+        }
+      }
+      window.electronAPI.preview.open(path, baseDir);
+      return;
+    }
     setPreviewFileRaw(path);
     if (path) {
       if (sessionId) {
@@ -176,7 +191,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
       setPreviewOpen(false);
     }
-  }, [sessionId, setPreviewOpen]);
+  }, [sessionId, setPreviewOpen, workingDirectory, workspaceDirectory, extraDirectories]);
 
   const [prevSessionId, setPrevSessionId] = useState(sessionId);
   if (sessionId !== prevSessionId) {

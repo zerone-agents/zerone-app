@@ -156,7 +156,7 @@ export function PreviewStandalone({ filePath, baseDir }: { filePath: string; bas
   return (
     <div className="flex h-screen flex-col bg-background">
       <div className="h-10 shrink-0" style={{ WebkitAppRegion: 'drag' } as React.CSSProperties} />
-      <div className="flex shrink-0 items-center gap-1 px-2 py-1.5">
+      <div className="flex shrink-0 items-center gap-1 px-4 py-1.5">
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium flex items-center gap-1.5">
             {fileName}
@@ -245,7 +245,7 @@ export function PreviewStandalone({ filePath, baseDir }: { filePath: string; bas
 
       <div className="shrink-0 border-b border-border/40" />
 
-      <div className="flex-1 min-h-0 overflow-auto">
+      <div className="flex-1 min-h-0 overflow-auto mb-1">
         {editMode ? (
           <EditView
             key={`${filePath}-edit`}

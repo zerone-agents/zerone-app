@@ -713,6 +713,8 @@ function createWindow(url?: string) {
   });
 }
 
+let previewWindow: BrowserWindow | null = null;
+
 function createPreviewWindow(filePath: string, baseDir?: string) {
   const port = serverPort || (isDev ? 3000 : 3000);
   const params = new URLSearchParams({ path: filePath });
@@ -720,6 +722,14 @@ function createPreviewWindow(filePath: string, baseDir?: string) {
   const url = `http://127.0.0.1:${port}/preview?${params.toString()}`;
 
   const fileName = filePath.split(/[\\/]/).pop() || filePath;
+
+  if (previewWindow && !previewWindow.isDestroyed()) {
+    previewWindow.loadURL(url);
+    previewWindow.setTitle(fileName);
+    if (previewWindow.isMinimized()) previewWindow.restore();
+    previewWindow.focus();
+    return;
+  }
 
   const savedBounds = (() => {
     try {
@@ -760,6 +770,7 @@ function createPreviewWindow(filePath: string, baseDir?: string) {
   }
 
   const win = new BrowserWindow(opts);
+  previewWindow = win;
   win.loadURL(url);
 
   win.on('close', () => {
@@ -768,6 +779,7 @@ function createPreviewWindow(filePath: string, baseDir?: string) {
       const cachePath = path.join(app.getPath('userData'), 'preview-window-bounds.json');
       fs.writeFileSync(cachePath, JSON.stringify(bounds), 'utf-8');
     } catch {}
+    previewWindow = null;
   });
 
   win.webContents.setWindowOpenHandler(({ url: u }) => {
@@ -893,6 +905,10 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('preview:open', (_event: Electron.IpcMainInvokeEvent, filePath: string, baseDir?: string) => {
     createPreviewWindow(filePath, baseDir);
+  });
+
+  ipcMain.on('preview:is-open', (event) => {
+    event.returnValue = previewWindow != null && !previewWindow.isDestroyed();
   });
 
   ipcMain.handle('shell:open-path', async (_event: Electron.IpcMainInvokeEvent, folderPath: string) => {

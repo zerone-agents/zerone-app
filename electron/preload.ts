@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   preview: {
     open: (filePath: string, baseDir?: string) =>
       ipcRenderer.invoke('preview:open', filePath, baseDir),
+    isOpen: () => ipcRenderer.sendSync('preview:is-open'),
   },
   install: {
     checkPrerequisites: () => ipcRenderer.invoke('install:check-prerequisites'),
