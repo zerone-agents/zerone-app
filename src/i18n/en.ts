@@ -287,6 +287,7 @@ const en = {
   'preview.copyPath': 'Copy file path',
   'preview.copyRelativePath': 'Copy relative path',
   'preview.openInFileManager': 'Reveal in file app',
+  'preview.openInNewWindow': 'Open in New Window',
   'preview.openFolder': 'Open containing folder',
   'preview.insufficientSpace': 'Not enough space to preview',
   'preview.insufficientSpaceTitle': 'Cannot Open Preview',

@@ -1,11 +1,9 @@
 'use client';
 
-import { useState, useCallback } from 'react';
 import type { FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
-import { ImageThumbnail } from './ImageThumbnail';
 import { FileCard } from './FileCard';
-import { ImageLightbox } from './ImageLightbox';
+import { Image } from '@lobehub/ui';
 
 interface FileAttachmentDisplayProps {
   files: FileAttachment[];
@@ -24,21 +22,8 @@ function fileUrl(f: FileAttachment): string {
 }
 
 export function FileAttachmentDisplay({ files }: FileAttachmentDisplayProps) {
-  const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [lightboxIndex, setLightboxIndex] = useState(0);
-
   const imageFiles = files.filter((f) => isImageFile(f.type) && fileUrl(f));
   const otherFiles = files.filter((f) => !isImageFile(f.type) || !fileUrl(f));
-
-  const lightboxImages = imageFiles.map((f) => ({
-    src: fileUrl(f),
-    alt: f.name,
-  }));
-
-  const handlePreview = useCallback((index: number) => {
-    setLightboxIndex(index);
-    setLightboxOpen(true);
-  }, []);
 
   if (files.length === 0) return null;
 
@@ -52,16 +37,23 @@ export function FileAttachmentDisplay({ files }: FileAttachmentDisplayProps) {
   return (
     <div className="space-y-2 mb-2">
       {imageFiles.length > 0 && (
-        <div className={`grid gap-2 ${imageGridCols}`}>
-          {imageFiles.map((file, i) => (
-            <ImageThumbnail
-              key={file.id}
-              src={fileUrl(file)}
-              alt={file.name}
-              onClick={() => handlePreview(i)}
-            />
-          ))}
-        </div>
+        <Image.PreviewGroup
+          preview={{}}
+        >
+          <div className={`grid gap-2 ${imageGridCols}`}>
+            {imageFiles.map((file) => (
+              <Image
+                key={file.id}
+                src={fileUrl(file)}
+                alt={file.name}
+                maxHeight={128}
+                objectFit="cover"
+                variant="borderless"
+                style={{ borderRadius: 8, width: '100%', cursor: 'pointer' }}
+              />
+            ))}
+          </div>
+        </Image.PreviewGroup>
       )}
 
       {otherFiles.length > 0 && (
@@ -71,13 +63,6 @@ export function FileAttachmentDisplay({ files }: FileAttachmentDisplayProps) {
           ))}
         </div>
       )}
-
-      <ImageLightbox
-        images={lightboxImages}
-        initialIndex={lightboxIndex}
-        open={lightboxOpen}
-        onOpenChange={setLightboxOpen}
-      />
     </div>
   );
 }

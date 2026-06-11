@@ -16,6 +16,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
     openFolder: (options?: { defaultPath?: string; title?: string }) =>
       ipcRenderer.invoke('dialog:open-folder', options),
   },
+  preview: {
+    open: (filePath: string, baseDir?: string) =>
+      ipcRenderer.invoke('preview:open', filePath, baseDir),
+    isOpen: () => ipcRenderer.sendSync('preview:is-open'),
+    onNavigate: (callback: (data: { filePath: string; baseDir?: string }) => void) => {
+      const listener = (_event: unknown, data: { filePath: string; baseDir?: string }) => callback(data);
+      ipcRenderer.on('preview:navigate', listener);
+      return () => { ipcRenderer.removeListener('preview:navigate', listener); };
+    },
+  },
   install: {
     checkPrerequisites: () => ipcRenderer.invoke('install:check-prerequisites'),
     start: () => ipcRenderer.invoke('install:start'),

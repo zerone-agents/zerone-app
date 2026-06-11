@@ -85,15 +85,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [maxPreviewWidth, setMaxPreviewWidth] = useState(800);
   const [sidebarOverlayLocked, setSidebarOverlayLocked] = useState(false);
   const [sidebarOverlayVisible, setSidebarOverlayVisible] = useState(false);
+  const [sidebarOverlayFading, setSidebarOverlayFading] = useState(false);
+  const [fileTreeOverlayVisible, setFileTreeOverlayVisible] = useState(false);
+  const [fileTreeOverlayLocked, setFileTreeOverlayLocked] = useState(false);
 
   useEffect(() => {
     if (chatListOpen) {
-      requestAnimationFrame(() => {
-        setSidebarOverlayLocked(false);
+      const fadeTimer = setTimeout(() => {
+        setSidebarOverlayFading(true);
+      }, 200);
+      const removeTimer = setTimeout(() => {
         setSidebarOverlayVisible(false);
-      });
-      return;
+        setSidebarOverlayLocked(false);
+    requestAnimationFrame(() => {
+      setSidebarOverlayFading(false);
+    });
+      }, 400);
+      return () => { clearTimeout(fadeTimer); clearTimeout(removeTimer); };
     }
+    let rafClear = 0;
+    requestAnimationFrame(() => {
+      cancelAnimationFrame(rafClear);
+      rafClear = requestAnimationFrame(() => {
+        setSidebarOverlayFading(false);
+      });
+    });
     let raf = 0;
     const handler = (e: MouseEvent) => {
       cancelAnimationFrame(raf);
@@ -108,6 +124,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.addEventListener('mousemove', handler);
     return () => { cancelAnimationFrame(raf); window.removeEventListener('mousemove', handler); };
   }, [chatListOpen, SIDEBAR_WIDTH]);
+
+  useEffect(() => {
+    const handler = () => {
+      setSidebarOverlayVisible(false);
+      setSidebarOverlayLocked(false);
+    };
+    window.addEventListener('sidebar-item-clicked', handler);
+    return () => window.removeEventListener('sidebar-item-clicked', handler);
+  }, []);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -170,6 +195,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [previewFile, setPreviewFileRaw] = useState<string | null>(null);
 
   const setPreviewFile = useCallback((path: string | null) => {
+    if (path && window.electronAPI?.preview?.isOpen?.()) {
+      const normalize = (p: string) => p.replace(/\\/g, '/');
+      const normalizedPath = normalize(path);
+      const dirs = [workingDirectory, workspaceDirectory, ...extraDirectories].filter(Boolean);
+      let baseDir: string | undefined;
+      for (const dir of dirs) {
+        const normalizedDir = normalize(dir);
+        if (normalizedPath.startsWith(normalizedDir + '/') || normalizedPath === normalizedDir) {
+          baseDir = dir;
+          break;
+        }
+      }
+      window.electronAPI.preview.open(path, baseDir);
+      return;
+    }
     setPreviewFileRaw(path);
     if (path) {
       if (sessionId) {
@@ -182,7 +222,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
       setPreviewOpen(false);
     }
-  }, [sessionId, setPreviewOpen]);
+  }, [sessionId, setPreviewOpen, workingDirectory, workspaceDirectory, extraDirectories]);
 
   const [prevSessionId, setPrevSessionId] = useState(sessionId);
   if (sessionId !== prevSessionId) {
@@ -274,10 +314,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setIsUserBound,
       maxPreviewWidth,
       setMaxPreviewWidth,
+      fileTreeOverlayVisible,
+      setFileTreeOverlayVisible,
+      fileTreeOverlayLocked,
+      setFileTreeOverlayLocked,
       resolveBaseDir,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, resolveBaseDir]
+    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
   );
+
+  const isPreviewPage = pathname === '/preview';
+
+  if (isPreviewPage) {
+    return (
+      <AntdProvider>
+        <TooltipProvider delayDuration={300}>
+          <ErrorBoundary>{children}</ErrorBoundary>
+        </TooltipProvider>
+      </AntdProvider>
+    );
+  }
 
   return (
     <AntdProvider>
@@ -311,7 +367,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          {chatListOpen ? (
+          {chatListOpen && !sidebarOverlayVisible ? (
             <div
               className="fixed top-[6px] z-50 flex items-center"
               style={{ left: isMac ? 82 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
@@ -325,7 +381,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <SidebarSimple size={16} />
               </Button>
             </div>
-          ) : (
+          ) : null}
+          {!chatListOpen && (
             <>
               <div
                 className="pointer-events-none fixed top-[6px] z-50 flex items-center"
@@ -353,22 +410,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </Button>
               </div>
               <div
-                className="pointer-events-auto fixed left-0 top-0 bottom-0 z-30"
+                className="pointer-events-auto fixed left-0 top-11 bottom-0 z-30"
                 style={{ width: 12, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 onMouseEnter={() => { if (!sidebarOverlayLocked) setSidebarOverlayVisible(true); }}
               />
-              <div
-                className={cn(
-                  "fixed top-0 left-0 h-screen flex overflow-hidden rounded-r-lg",
-                  "transition-[width] duration-200",
-                  "shadow-xl border-r border-border/30",
-                  "z-40 pointer-events-auto",
-                )}
-                style={{ width: !sidebarOverlayLocked && sidebarOverlayVisible ? SIDEBAR_WIDTH : 0 }}
-              >
-                <NavRail open={true} width={SIDEBAR_WIDTH} />
-              </div>
             </>
+          )}
+          {(!chatListOpen || sidebarOverlayVisible) && (
+            <div
+              className={cn(
+                "fixed top-0 left-0 h-screen flex overflow-hidden rounded-r-lg",
+                "transition-[width,opacity] duration-200",
+                "shadow-xl border-r border-border/30",
+                "z-40 pointer-events-auto",
+              )}
+              style={{
+                width: sidebarOverlayFading || (!sidebarOverlayLocked && sidebarOverlayVisible) ? SIDEBAR_WIDTH : 0,
+                opacity: !sidebarOverlayLocked && sidebarOverlayVisible && !sidebarOverlayFading ? 1 : 0,
+              }}
+            >
+              <NavRail open={true} width={SIDEBAR_WIDTH} />
+            </div>
           )}
 
           <Toaster />

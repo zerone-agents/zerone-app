@@ -1,15 +1,18 @@
 'use client';
 
-import { useEffect, useState, use, Suspense } from 'react';
+import { useEffect, useState, use, Suspense, useCallback } from 'react';
 import Link from 'next/link';
 import type { Message, MessagesResponse, ChatSession } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
 import { ChatToolbar } from '@/components/chat/ChatToolbar';
 import { ChatFilePanel } from '@/components/chat/ChatFilePanel';
+import { FileTree } from '@/components/project/FileTree';
 import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
 import { SpinnerGap } from "@/components/ui/icon";
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
+import { showToast } from '@/hooks/useToast';
+import { cn } from '@/lib/utils';
 
 interface ChatSessionPageProps {
   params: Promise<{ id: string }>;
@@ -30,7 +33,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [sessionPermissionProfile, setSessionPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>('default');
   const [sessionAgentId, setSessionAgentId] = useState<string | undefined>(undefined);
   const [isUserBound, setIsUserBound] = useState<boolean>(false);
-  const { setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth } = usePanel();
+  const { setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth, fileTreeOverlayVisible, setFileTreeOverlayVisible, fileTreeOverlayLocked, setFileTreeOverlayLocked, workingDirectory, workspaceDirectory, resolveBaseDir } = usePanel();
   const { t } = useTranslation();
 
   const [fileTreeCurrentWidth, setFileTreeCurrentWidth] = useState(() => {
@@ -44,6 +47,37 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     window.addEventListener("file-tree-resized", handler);
     return () => window.removeEventListener("file-tree-resized", handler);
   }, []);
+
+  const [fileTreeOverlayFading, setFileTreeOverlayFading] = useState(false);
+
+  useEffect(() => {
+    if (fileTreeOpen) {
+      const fadeTimer = setTimeout(() => {
+        setFileTreeOverlayFading(true);
+      }, 200);
+      const removeTimer = setTimeout(() => {
+        setFileTreeOverlayVisible(false);
+        setFileTreeOverlayLocked(false);
+        setFileTreeOverlayFading(false);
+      }, 400);
+      return () => { clearTimeout(fadeTimer); clearTimeout(removeTimer); };
+    }
+    setFileTreeOverlayFading(false);
+    let raf = 0;
+    const handler = (e: MouseEvent) => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        if (fileTreeOverlayLocked) return;
+        const panelWidth = fileTreeCurrentWidth || 240;
+        const inZone = e.clientX >= window.innerWidth - panelWidth;
+        if (!inZone) {
+          setFileTreeOverlayVisible(false);
+        }
+      });
+    };
+    window.addEventListener('mousemove', handler);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('mousemove', handler); };
+  }, [fileTreeOpen, fileTreeOverlayLocked, fileTreeCurrentWidth, setFileTreeOverlayVisible, setFileTreeOverlayLocked]);
 
   const maxPreviewWidth = (() => {
     const w = window.innerWidth - 240 - (fileTreeOpen ? fileTreeCurrentWidth : 0) - CONVERSATION_MIN_WIDTH - 12;
@@ -60,6 +94,25 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       setPreviewFile(null);
     }
   }, [maxPreviewWidth, previewOpen, setPreviewOpen, setPreviewFile]);
+
+  const handleOverlayFileSelect = useCallback((path: string) => {
+    if (maxPreviewWidth < PREVIEW_MIN_WIDTH) {
+      showToast({ type: 'warning', message: t('preview.insufficientSpace') });
+      return;
+    }
+    if (previewFile === path) {
+      setPreviewFile(null);
+      setPreviewOpen(false);
+    } else {
+      setPreviewFile(path);
+      setPreviewOpen(true);
+    }
+    setFileTreeOverlayVisible(false);
+  }, [previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth, t, setFileTreeOverlayVisible]);
+
+  const handleOverlayFileAdd = useCallback((path: string) => {
+    window.dispatchEvent(new CustomEvent('attach-file-to-chat', { detail: { path, baseDir: resolveBaseDir(path) } }));
+  }, [resolveBaseDir]);
 
   // Load session info and set working directory
   useEffect(() => {
@@ -188,6 +241,32 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
         <ChatFilePanel open={fileTreeOpen} />
       </div>
+      {(!fileTreeOpen || fileTreeOverlayVisible) && (
+          <div
+            className={cn(
+              "fixed top-0 right-0 h-screen flex overflow-hidden rounded-l-lg",
+              "transition-[width,opacity] duration-200",
+              "shadow-xl border-l border-border/30",
+              "z-40 pointer-events-auto bg-background",
+            )}
+            style={{
+              width: fileTreeOverlayFading || (fileTreeOverlayVisible && !fileTreeOverlayLocked) ? fileTreeCurrentWidth : 0,
+              opacity: fileTreeOverlayVisible && !fileTreeOverlayLocked && !fileTreeOverlayFading ? 1 : 0,
+            }}
+          >
+            <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
+              <div className="h-11 shrink-0" />
+              <div className="flex-1 min-h-0">
+              <FileTree
+                workingDirectory={workingDirectory}
+                workspaceDirectory={workspaceDirectory}
+                onFileSelect={handleOverlayFileSelect}
+                onFileAdd={handleOverlayFileAdd}
+              />
+              </div>
+            </div>
+          </div>
+      )}
     </div>
   );
 }
