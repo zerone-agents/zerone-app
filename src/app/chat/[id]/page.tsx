@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, use, Suspense } from 'react';
+import { useEffect, useState, use, Suspense, useCallback } from 'react';
 import Link from 'next/link';
 import type { Message, MessagesResponse, ChatSession } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
@@ -30,7 +30,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [sessionPermissionProfile, setSessionPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>('default');
   const [sessionAgentId, setSessionAgentId] = useState<string | undefined>(undefined);
   const [isUserBound, setIsUserBound] = useState<boolean>(false);
-  const { setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth } = usePanel();
+  const { setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth, fileTreeOverlayVisible, setFileTreeOverlayVisible, fileTreeOverlayLocked, setFileTreeOverlayLocked, workingDirectory, workspaceDirectory, resolveBaseDir } = usePanel();
   const { t } = useTranslation();
 
   const [fileTreeCurrentWidth, setFileTreeCurrentWidth] = useState(() => {
@@ -44,6 +44,30 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     window.addEventListener("file-tree-resized", handler);
     return () => window.removeEventListener("file-tree-resized", handler);
   }, []);
+
+  useEffect(() => {
+    if (fileTreeOpen) {
+      requestAnimationFrame(() => {
+        setFileTreeOverlayVisible(false);
+        setFileTreeOverlayLocked(false);
+      });
+      return;
+    }
+    let raf = 0;
+    const handler = (e: MouseEvent) => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        if (fileTreeOverlayLocked) return;
+        const panelWidth = fileTreeCurrentWidth || 240;
+        const inZone = e.clientX >= window.innerWidth - panelWidth;
+        if (!inZone) {
+          setFileTreeOverlayVisible(false);
+        }
+      });
+    };
+    window.addEventListener('mousemove', handler);
+    return () => { cancelAnimationFrame(raf); window.removeEventListener('mousemove', handler); };
+  }, [fileTreeOpen, fileTreeOverlayLocked, fileTreeCurrentWidth]);
 
   const maxPreviewWidth = (() => {
     const w = window.innerWidth - 240 - (fileTreeOpen ? fileTreeCurrentWidth : 0) - CONVERSATION_MIN_WIDTH - 12;
