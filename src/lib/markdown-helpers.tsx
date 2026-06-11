@@ -5,12 +5,13 @@ const IMAGE_RE = /(!\[[^\]]*\]\()((?!https?:\/\/|data:|\/)[^)]+)(\))/g;
 
 export function resolveRelativeImagePaths(md: string, basePath: string, baseDir?: string): string {
   if (!basePath) return md;
+  const t = Date.now();
   return md.replace(IMAGE_RE, (_match, prefix: string, src: string, suffix: string) => {
     const resolved = basePath.endsWith('/')
       ? basePath + src.replace(/^\.\//, '')
       : basePath + '/' + src.replace(/^\.\//, '');
     const baseDirParam = baseDir ? `&baseDir=${encodeURIComponent(baseDir)}` : '';
-    return `${prefix}/api/files/raw?path=${encodeURIComponent(resolved)}${baseDirParam}${suffix}`;
+    return `${prefix}/api/files/raw?path=${encodeURIComponent(resolved)}${baseDirParam}&_t=${t}${suffix}`;
   });
 }
 

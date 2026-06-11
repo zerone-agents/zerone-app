@@ -58,7 +58,7 @@ export function RenderedView({
           a: SafeLink,
         }}
         componentProps={{
-          img: { objectFit: 'contain', variant: 'borderless' as const },
+          img: { objectFit: 'contain' as const, variant: 'borderless' as const, loading: 'eager' as const },
         }}
       >
         {resolved}
