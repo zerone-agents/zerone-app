@@ -396,11 +396,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <div
                 className={cn(
                   "fixed top-0 left-0 h-screen flex overflow-hidden rounded-r-lg",
-                  "transition-[width,opacity] duration-200",
                   "shadow-xl border-r border-border/30",
                   "z-40 pointer-events-auto",
                 )}
-                style={{ width: !sidebarOverlayLocked && sidebarOverlayVisible ? SIDEBAR_WIDTH : 0, opacity: !sidebarOverlayLocked && sidebarOverlayVisible ? 1 : 0 }}
+                style={{ width: !sidebarOverlayLocked && sidebarOverlayVisible ? SIDEBAR_WIDTH : 0, opacity: !sidebarOverlayLocked && sidebarOverlayVisible ? 1 : 0, transition: 'width 200ms, opacity 300ms' }}
               >
                 <NavRail open={true} width={SIDEBAR_WIDTH} />
               </div>
