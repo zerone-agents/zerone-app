@@ -4,6 +4,9 @@ import { useEffect, useState, use, Suspense } from 'react';
 import Link from 'next/link';
 import type { Message, MessagesResponse, ChatSession } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
+import { ChatToolbar } from '@/components/chat/ChatToolbar';
+import { ChatFilePanel } from '@/components/chat/ChatFilePanel';
+import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
 import { SpinnerGap } from "@/components/ui/icon";
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -11,6 +14,9 @@ import { useTranslation } from '@/hooks/useTranslation';
 interface ChatSessionPageProps {
   params: Promise<{ id: string }>;
 }
+
+const CONVERSATION_MIN_WIDTH = 320;
+const PREVIEW_MIN_WIDTH = 280;
 
 export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const { id } = use(params);
@@ -24,8 +30,36 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [sessionPermissionProfile, setSessionPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>('default');
   const [sessionAgentId, setSessionAgentId] = useState<string | undefined>(undefined);
   const [isUserBound, setIsUserBound] = useState<boolean>(false);
-  const { setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound } = usePanel();
+  const { setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth } = usePanel();
   const { t } = useTranslation();
+
+  const [fileTreeCurrentWidth, setFileTreeCurrentWidth] = useState(() => {
+    try { return parseInt(localStorage.getItem("yione:file-tree-width") || "240", 10); } catch { return 240; }
+  });
+
+  useEffect(() => {
+    const handler = () => {
+      try { setFileTreeCurrentWidth(parseInt(localStorage.getItem("yione:file-tree-width") || "240", 10)); } catch {}
+    };
+    window.addEventListener("file-tree-resized", handler);
+    return () => window.removeEventListener("file-tree-resized", handler);
+  }, []);
+
+  const maxPreviewWidth = (() => {
+    const w = window.innerWidth - 240 - (fileTreeOpen ? fileTreeCurrentWidth : 0) - CONVERSATION_MIN_WIDTH - 12;
+    return Math.max(PREVIEW_MIN_WIDTH, w);
+  })();
+
+  useEffect(() => {
+    setMaxPreviewWidth(maxPreviewWidth);
+  }, [maxPreviewWidth, setMaxPreviewWidth]);
+
+  useEffect(() => {
+    if (maxPreviewWidth < PREVIEW_MIN_WIDTH && previewOpen) {
+      setPreviewOpen(false);
+      setPreviewFile(null);
+    }
+  }, [maxPreviewWidth, previewOpen, setPreviewOpen, setPreviewFile]);
 
   // Load session info and set working directory
   useEffect(() => {
@@ -123,14 +157,6 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     return () => { cancelled = true; };
   }, [id]);
 
-  if (loading || !sessionInfoLoaded) {
-    return (
-      <div className="flex h-full items-center justify-center">
-        <SpinnerGap size={32} className="animate-spin text-muted-foreground" />
-      </div>
-    );
-  }
-
   if (error) {
     return (
       <div className="flex h-full items-center justify-center">
@@ -145,10 +171,23 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <Suspense fallback={<div className="flex h-full items-center justify-center"><SpinnerGap size={32} className="animate-spin text-muted-foreground" /></div>}>
-        <ChatView key={id} sessionId={id} initialMessages={messages} initialHasMore={hasMore} modelName={sessionModel} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} isUserBound={isUserBound} />
-      </Suspense>
+    <div className="flex h-full min-h-0 flex-col rounded-xl overflow-hidden border border-border/30 bg-background">
+      <ChatToolbar />
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        <div className="flex flex-1 flex-col min-w-[320px]">
+          <Suspense fallback={<div className="flex h-full items-center justify-center"><SpinnerGap size={32} className="animate-spin text-muted-foreground" /></div>}>
+            {loading || !sessionInfoLoaded ? (
+              <div className="flex h-full items-center justify-center">
+                <SpinnerGap size={32} className="animate-spin text-muted-foreground" />
+              </div>
+            ) : (
+              <ChatView key={id} sessionId={id} initialMessages={messages} initialHasMore={hasMore} modelName={sessionModel} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} isUserBound={isUserBound} />
+            )}
+          </Suspense>
+        </div>
+        <PreviewPanel open={previewOpen && !!previewFile} maxWidth={maxPreviewWidth} />
+        <ChatFilePanel open={fileTreeOpen} />
+      </div>
     </div>
   );
 }

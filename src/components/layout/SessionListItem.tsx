@@ -95,19 +95,15 @@ export function SessionListItem({
         className={cn(
           "flex items-center gap-1 rounded-md px-2 py-1.5 transition-all duration-150 min-w-0",
           isActive
-            ? "bg-sidebar-accent text-sidebar-accent-foreground"
-            : "text-sidebar-foreground hover:bg-accent/50"
+            ? "bg-primary/10 text-primary font-medium"
+            : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
         )}
       >
-        {/* Left indicator — same width as folder CaretRight (14px) */}
-        <Button
-          variant="ghost"
-          size="icon"
+        {/* Left indicator */}
+        <span
           className={cn(
-            "relative shrink-0 h-3.5 w-3.5 p-0 hover:text-foreground text-muted-foreground",
+            "relative shrink-0 flex items-center justify-center h-3.5 w-3.5",
           )}
-          onClick={(e) => { e.preventDefault(); e.stopPropagation(); onTogglePin(session.id, isPinned); }}
-          title={isPinned ? t('sessions.unpin') : t('sessions.pin')}
         >
           {isSessionStreaming && (
             <span className="relative flex h-2 w-2 group-hover:opacity-0 transition-opacity">
@@ -123,10 +119,7 @@ export function SessionListItem({
           {!isSessionStreaming && !needsApproval && hasCompletedResponse && !isActive && (
             <span className="relative inline-flex h-2 w-2 rounded-full bg-status-success group-hover:opacity-0 transition-opacity" />
           )}
-          <span className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-            {isPinned ? <PushPinSlash size={12} /> : <PushPin size={12} />}
-          </span>
-        </Button>
+        </span>
 
         {/* Title */}
         <div className="flex-1 min-w-0">
@@ -135,22 +128,33 @@ export function SessionListItem({
           </span>
         </div>
 
-        {/* Right: timestamp + delete */}
-        <div className="relative w-[38px] h-4 shrink-0">
+        {/* Right: timestamp + pin + delete */}
+        <div className="relative w-[56px] h-4 shrink-0">
           {!showDeleteConfirm && (
             <>
               <span className="absolute inset-0 flex items-center justify-end text-[11px] text-muted-foreground truncate opacity-100 group-hover:opacity-0 transition-opacity">
                 {formatRelativeTime(session.updated_at, t)}
               </span>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="absolute right-0 top-0 flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-transparent opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity h-4 w-4 p-0"
-                onClick={(e) => onDelete(e, session.id)}
-                disabled={isDeleting}
-              >
-                <Trash size={14} />
-              </Button>
+              <div className="absolute right-0 top-0 flex items-center gap-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-muted-foreground hover:text-foreground hover:bg-transparent h-4 w-4 p-0"
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); onTogglePin(session.id, isPinned); }}
+                  title={isPinned ? t('sessions.unpin') : t('sessions.pin')}
+                >
+                  {isPinned ? <PushPinSlash size={12} /> : <PushPin size={12} />}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-muted-foreground hover:text-destructive hover:bg-transparent h-4 w-4 p-0"
+                  onClick={(e) => onDelete(e, session.id)}
+                  disabled={isDeleting}
+                >
+                  <Trash size={14} />
+                </Button>
+              </div>
             </>
           )}
           {showDeleteConfirm && (

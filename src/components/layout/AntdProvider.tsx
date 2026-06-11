@@ -2,6 +2,12 @@
 
 import { ConfigProvider } from 'antd';
 
+if (typeof window !== 'undefined') {
+  ConfigProvider.config({
+    holderRender: (node) => node,
+  });
+}
+
 export function AntdProvider({ children }: { children: React.ReactNode }) {
   return (
     <ConfigProvider

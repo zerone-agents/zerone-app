@@ -8,9 +8,10 @@ interface ResizeHandleProps {
   onResize: (delta: number) => void;
   onResizeStart?: () => void;
   onResizeEnd?: () => void;
+  hideLine?: boolean;
 }
 
-export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd }: ResizeHandleProps) {
+export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd, hideLine }: ResizeHandleProps) {
   const isDragging = useRef(false);
   const startX = useRef(0);
   const elementRef = useRef<HTMLElement | null>(null);
@@ -71,10 +72,11 @@ export function ResizeHandle({ side, onResize, onResizeStart, onResizeEnd }: Res
       onLostPointerCapture={handleLostPointerCapture}
       className={cn(
         "group relative z-10 flex w-1 shrink-0 cursor-col-resize items-center justify-center touch-none",
-        side === "left" ? "-ml-0.5" : "-mr-0.5"
+        side === "left" ? "-ml-0.5" : "-mr-0.5",
+        hideLine && "bg-sidebar"
       )}
     >
-      <div className="h-full w-px bg-border" />
+      {!hideLine && <div className="h-full w-px bg-border" />}
     </div>
   );
 }

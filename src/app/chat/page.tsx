@@ -15,8 +15,6 @@ import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
 import { useProviderVersion } from '@/hooks/useProviderContext';
-import { AgentSelectorDialog } from '@/components/chat/AgentSelectorDialog';
-import { AgentSelectorTrigger } from '@/components/chat/AgentSelectorTrigger';
 import { useQuickTasks, type QuickTask } from '@/lib/quick-tasks';
 import { QuickTasksSection } from '@/components/chat/QuickTaskCards';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
@@ -132,8 +130,6 @@ export default function NewChatPage() {
     const agentFromUrl = searchParams.get('agent');
     return agentFromUrl || null;
   });
-  const [agentDialogOpen, setAgentDialogOpen] = useState(false);
-
   // Sync selectedAgentId when URL query param changes (e.g. clicking different agent in sidebar)
   const agentParam = searchParams.get('agent');
   useEffect(() => {
@@ -445,23 +441,6 @@ export default function NewChatPage() {
           input: JSON.parse(b.content),
         }))}
       />
-      {/* Agent selector — centered above input */}
-      <div className="flex justify-center pb-2">
-        <AgentSelectorTrigger
-          selectedAgentId={selectedAgentId}
-          onClick={() => setAgentDialogOpen(true)}
-        />
-      </div>
-
-      {/* Agent selector dialog */}
-      <AgentSelectorDialog
-        open={agentDialogOpen}
-        onOpenChange={setAgentDialogOpen}
-        onSelectAgent={(agentId) => {
-          setSelectedAgentId(agentId);
-          setAgentDialogOpen(false);
-        }}
-      />
 
       <MessageInput
         onSend={sendFirstMessage}
@@ -478,6 +457,7 @@ export default function NewChatPage() {
           localStorage.setItem('yione:last-model', model);
         }}
         agentId={selectedAgentId || 'general'}
+        onAgentChange={setSelectedAgentId}
         workingDirectory={workingDir}
         onOpenFolder={handleSelectFolder}
         highlightFolder={folderHighlight}

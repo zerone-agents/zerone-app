@@ -1,26 +1,16 @@
-import { MagnifyingGlass, List, SquaresFour } from "@/components/ui/icon";
+import { MagnifyingGlass } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import type { TranslationKey } from "@/i18n";
 
 interface ChatListHeaderProps {
   searchQuery: string;
   onSearchChange: (value: string) => void;
-  groupByProject?: boolean;
-  onToggleGroupByProject?: () => void;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
 }
 
 export function ChatListHeader({
   searchQuery,
   onSearchChange,
-  groupByProject,
-  onToggleGroupByProject,
   t,
 }: ChatListHeaderProps) {
   return (
@@ -38,30 +28,6 @@ export function ChatListHeader({
             className="h-7 pl-7 text-xs"
           />
         </div>
-        {onToggleGroupByProject && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={onToggleGroupByProject}
-                className="h-7 w-7 shrink-0"
-              >
-                {groupByProject ? (
-                  <List size={16} />
-                ) : (
-                  <SquaresFour size={16} />
-                )}
-                <span className="sr-only">
-                  {groupByProject ? "分组会话" : "平铺会话"}
-                </span>
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {groupByProject ? "切换为平铺会话" : "切换为分组会话"}
-            </TooltipContent>
-          </Tooltip>
-        )}
       </div>
     </div>
   );

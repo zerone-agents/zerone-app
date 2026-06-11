@@ -285,6 +285,11 @@ export function DirectoryCapsules({
   onRemove: (dir: string) => void;
   locked?: boolean;
 }) {
+  const dirLabel = (p: string) => {
+    const parts = p.replace(/\\/g, '/').split('/');
+    return parts[parts.length - 1] || p;
+  };
+
   if (!workingDirectory && extraDirectories.length === 0) return null;
   if (locked) {
     if (extraDirectories.length === 0) return null;
@@ -313,11 +318,6 @@ export function DirectoryCapsules({
       </div>
     );
   }
-
-  const dirLabel = (p: string) => {
-    const parts = p.replace(/\\/g, '/').split('/');
-    return parts[parts.length - 1] || p;
-  };
 
   return (
     <div className="flex w-full flex-wrap items-center gap-1.5 px-3 pt-2 pb-0 order-first">

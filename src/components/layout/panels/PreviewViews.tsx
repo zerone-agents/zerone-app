@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { ArrowSquareOut, FolderOpen } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { MarkdownContent } from '@/components/ui/markdown-content';
-import { SafeLink, NoDownloadImg, resolveRelativeImagePaths } from '@/lib/markdown-helpers';
+import { SafeLink, resolveRelativeImagePaths } from '@/lib/markdown-helpers';
 import type { FilePreview as FilePreviewType } from '@/types';
 
 
@@ -30,9 +30,11 @@ function isHtml(filePath: string): boolean {
 export function RenderedView({
   content,
   filePath,
+  baseDir,
 }: {
   content: string;
   filePath: string;
+  baseDir?: string;
 }) {
   const { t } = useTranslation();
   if (isHtml(filePath)) {
@@ -47,14 +49,16 @@ export function RenderedView({
   }
 
   const dir = filePath.includes('/') ? filePath.substring(0, filePath.lastIndexOf('/')) : '';
-  const resolved = dir ? resolveRelativeImagePaths(content, dir) : content;
+  const resolved = dir ? resolveRelativeImagePaths(content, dir, baseDir) : content;
 
   return (
     <div className="px-4 py-2 overflow-x-hidden break-words text-sm max-w-full [&_img]:max-w-full [&_img]:h-auto [&_table]:max-w-full [&_table]:overflow-x-auto [&_pre]:max-w-full [&_video]:max-w-full [&_video]:h-auto">
       <MarkdownContent variant="full"
         components={{
           a: SafeLink,
-          img: NoDownloadImg,
+        }}
+        componentProps={{
+          img: { objectFit: 'contain', variant: 'borderless' as const },
         }}
       >
         {resolved}
