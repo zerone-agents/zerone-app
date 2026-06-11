@@ -100,7 +100,8 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       setPreviewFile(path);
       setPreviewOpen(true);
     }
-  }, [previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth, t]);
+    setFileTreeOverlayVisible(false);
+  }, [previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth, t, setFileTreeOverlayVisible]);
 
   const handleOverlayFileAdd = useCallback((path: string) => {
     window.dispatchEvent(new CustomEvent('attach-file-to-chat', { detail: { path, baseDir: resolveBaseDir(path) } }));

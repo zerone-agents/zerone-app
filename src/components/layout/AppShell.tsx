@@ -112,6 +112,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [chatListOpen, SIDEBAR_WIDTH]);
 
   useEffect(() => {
+    const handler = () => {
+      setSidebarOverlayVisible(false);
+      setSidebarOverlayLocked(false);
+    };
+    window.addEventListener('sidebar-item-clicked', handler);
+    return () => window.removeEventListener('sidebar-item-clicked', handler);
+  }, []);
+
+  useEffect(() => {
     if (typeof window !== 'undefined') {
       localStorage.removeItem('yione:preview-file');
     }
