@@ -727,7 +727,6 @@ function createPreviewWindow(filePath: string, baseDir?: string) {
     previewWindow.webContents.send('preview:navigate', { filePath, baseDir: baseDir || null });
     previewWindow.setTitle(fileName);
     if (previewWindow.isMinimized()) previewWindow.restore();
-    previewWindow.focus();
     return;
   }
 
