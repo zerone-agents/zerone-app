@@ -274,6 +274,7 @@ const zh: Record<TranslationKey, string> = {
   'preview.copyPath': '复制文件路径',
   'preview.copyRelativePath': '复制相对路径',
   'preview.openInFileManager': '在文件管理器中打开',
+  'preview.openInNewWindow': '在新窗口中打开',
   'preview.openFolder': '打开所在文件夹',
   'preview.insufficientSpace': '页面空间不足，无法预览文件',
   'preview.insufficientSpaceTitle': '无法打开预览',

@@ -713,6 +713,50 @@ function createWindow(url?: string) {
   });
 }
 
+function createPreviewWindow(filePath: string, baseDir?: string) {
+  const port = serverPort || (isDev ? 3000 : 3000);
+  const params = new URLSearchParams({ path: filePath });
+  if (baseDir) params.set('baseDir', baseDir);
+  const url = `http://127.0.0.1:${port}/preview?${params.toString()}`;
+
+  const fileName = filePath.split(/[\\/]/).pop() || filePath;
+
+  const opts: Electron.BrowserWindowConstructorOptions = {
+    width: 720,
+    height: 600,
+    minWidth: 400,
+    minHeight: 300,
+    backgroundColor: getThemeMode() === 'dark' ? '#1a1a1a' : '#ffffff',
+    icon: getIconPath(),
+    title: fileName,
+    parent: mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  };
+
+  if (process.platform === 'darwin') {
+    opts.titleBarStyle = 'hiddenInset';
+    opts.trafficLightPosition = { x: 16, y: 15 };
+  } else if (process.platform === 'win32') {
+    opts.titleBarStyle = 'hidden';
+  }
+
+  const win = new BrowserWindow(opts);
+  win.loadURL(url);
+
+  win.webContents.setWindowOpenHandler(({ url: u }) => {
+    shell.openExternal(u);
+    return { action: 'deny' };
+  });
+
+  if (isDev) {
+    win.webContents.openDevTools({ mode: 'detach' });
+  }
+}
+
 // ── Single instance lock ──
 
 const gotTheLock = app.requestSingleInstanceLock();
@@ -824,7 +868,10 @@ app.whenReady().then(async () => {
     return { ok: true, vars: Object.keys(userShellEnv).length };
   });
 
-  // Open a folder in the system file manager (Finder / Explorer)
+  ipcMain.handle('preview:open', (_event: Electron.IpcMainInvokeEvent, filePath: string, baseDir?: string) => {
+    createPreviewWindow(filePath, baseDir);
+  });
+
   ipcMain.handle('shell:open-path', async (_event: Electron.IpcMainInvokeEvent, folderPath: string) => {
     try {
       return await shell.openPath(folderPath);

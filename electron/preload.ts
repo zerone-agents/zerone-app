@@ -16,6 +16,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     openFolder: (options?: { defaultPath?: string; title?: string }) =>
       ipcRenderer.invoke('dialog:open-folder', options),
   },
+  preview: {
+    open: (filePath: string, baseDir?: string) =>
+      ipcRenderer.invoke('preview:open', filePath, baseDir),
+  },
   install: {
     checkPrerequisites: () => ipcRenderer.invoke('install:check-prerequisites'),
     start: () => ipcRenderer.invoke('install:start'),

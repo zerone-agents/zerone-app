@@ -110,6 +110,9 @@ interface ElectronAPI {
       title?: string;
     }) => Promise<{ canceled: boolean; filePaths: string[] }>;
   };
+  preview: {
+    open: (filePath: string, baseDir?: string) => Promise<void>;
+  };
   install: ElectronInstallAPI;
   updater?: ElectronUpdaterAPI;
   bridge?: {

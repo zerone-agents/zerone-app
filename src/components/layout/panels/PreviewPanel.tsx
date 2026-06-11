@@ -215,6 +215,13 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     }
   };
 
+  const handleOpenInNewWindow = () => {
+    if (window.electronAPI?.preview?.open) {
+      window.electronAPI.preview.open(filePath, baseDir);
+      handleClose();
+    }
+  };
+
   const isMarkdown = preview?.type === 'text' && isRenderable(filePath);
 
   const handleMdViewModeChange = useCallback(async (mode: 'source' | 'preview') => {
@@ -296,6 +303,16 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                   onClick={handleOpenInDefault}
                 >
                   <span>{t('preview.openInDefault')}</span>
+                  <ArrowSquareOut size={14} className="text-muted-foreground" />
+                </Button>
+              </PopoverClose>
+              <PopoverClose asChild>
+                <Button
+                  variant="ghost"
+                  className="w-full justify-between h-auto px-2 py-1.5 text-sm"
+                  onClick={handleOpenInNewWindow}
+                >
+                  <span>{t('preview.openInNewWindow')}</span>
                   <ArrowSquareOut size={14} className="text-muted-foreground" />
                 </Button>
               </PopoverClose>
