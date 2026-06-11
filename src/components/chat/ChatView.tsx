@@ -376,7 +376,14 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         permissionProfile={permissionProfile}
         onPermissionChange={setPermissionProfile}
         agentId={currentAgentId}
-        onAgentChange={(id) => setCurrentAgentId(id ?? undefined)}
+        onAgentChange={(id) => {
+          setCurrentAgentId(id ?? undefined);
+          fetch(`/api/chat/sessions/${sessionId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ agent_id: id ?? '' }),
+          }).catch(() => {});
+        }}
         extraDirectories={extraDirectories}
         onExtraDirectoriesChange={persistAndNotifyExtraDirs}
         messages={messages}

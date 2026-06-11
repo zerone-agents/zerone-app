@@ -140,10 +140,10 @@ export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) 
                     if (item.href === "/agents") {
                       setToolsExpanded(false);
                       router.push("/agents");
+                      window.dispatchEvent(new Event('sidebar-item-clicked'));
                     } else {
                       setToolsExpanded((prev) => !prev);
                     }
-                    window.dispatchEvent(new Event('sidebar-item-clicked'));
                   }}
                 >
                   <div className={NAV_ICON_WRAP}>
@@ -199,6 +199,7 @@ export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) 
                                 ? NAV_BTN_ACTIVATED
                                 : NAV_BTN_DEFAULT,
                             )}
+                            onClick={() => window.dispatchEvent(new Event('sidebar-item-clicked'))}
                           >
                             <sub.icon
                               size={16}

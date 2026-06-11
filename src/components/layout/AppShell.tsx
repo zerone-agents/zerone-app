@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { NavRail } from "./NavRail";
-import { PanelContext } from "@/hooks/usePanel";
+import { PanelContext, StreamingContext } from "@/hooks/usePanel";
 import { SidebarSimple, NotePencil } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -304,10 +304,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setStreamingSessionId,
       pendingApprovalSessionId,
       setPendingApprovalSessionId,
-      activeStreamingSessions,
-      pendingApprovalSessionIds,
-      completedSessions,
-      markSessionRead,
       previewFile,
       setPreviewFile,
       isUserBound,
@@ -320,7 +316,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setFileTreeOverlayLocked,
       resolveBaseDir,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
+    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
+  );
+
+  const streamingContextValue = useMemo(
+    () => ({
+      activeStreamingSessions,
+      pendingApprovalSessionIds,
+      completedSessions,
+      markSessionRead,
+    }),
+    [activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead]
   );
 
   const isPreviewPage = pathname === '/preview';
@@ -338,7 +344,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <AntdProvider>
     <PanelContext.Provider value={panelContextValue}>
-      <TooltipProvider delayDuration={300}>
+      <StreamingContext.Provider value={streamingContextValue}>
+       <TooltipProvider delayDuration={300}>
           <div className="flex h-screen overflow-hidden">
             <ErrorBoundary>
               <NavRail
@@ -442,6 +449,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           />
 
         </TooltipProvider>
+      </StreamingContext.Provider>
     </PanelContext.Provider>
     </AntdProvider>
   );

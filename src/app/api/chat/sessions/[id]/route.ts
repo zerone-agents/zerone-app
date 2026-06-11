@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { deleteSession, getSession, updateSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories, updateSessionPinned } from '@/lib/db';
+import { deleteSession, getSession, updateSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories, updateSessionPinned, updateSessionAgentId } from '@/lib/db';
 import { autoApprovePendingForSession } from '@/lib/bridge/permission-broker';
 
 export async function GET(
@@ -76,6 +76,9 @@ export async function PATCH(
     }
     if (body.pinned !== undefined) {
       updateSessionPinned(id, !!body.pinned);
+    }
+    if (body.agent_id !== undefined) {
+      updateSessionAgentId(id, body.agent_id);
     }
 
     const updated = getSession(id);

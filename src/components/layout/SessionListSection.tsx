@@ -3,7 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { usePanel } from "@/hooks/usePanel";
+import { usePanel, useStreaming } from "@/hooks/usePanel";
 import { useTranslation } from "@/hooks/useTranslation";
 import { ArrowsInSimple, CaretDown } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
@@ -29,7 +29,8 @@ interface SessionListSectionProps {
 export function SessionListSection({ onSessionSelected }: SessionListSectionProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { streamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = usePanel();
+  const { streamingSessionId, pendingApprovalSessionId } = usePanel();
+  const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useStreaming();
   const { t } = useTranslation();
 
   const sectionArrowClass = (collapsed: boolean) =>

@@ -153,6 +153,11 @@ export function updateSessionPinned(id: string, pinned: boolean): void {
   db.prepare('UPDATE chat_sessions SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, id);
 }
 
+export function updateSessionAgentId(id: string, agentId: string): void {
+  const db = getDb();
+  db.prepare('UPDATE chat_sessions SET agent_id = ? WHERE id = ?').run(agentId, id);
+}
+
 export function updateSessionStatus(id: string, status: 'active' | 'archived'): void {
   const db = getDb();
   db.prepare('UPDATE chat_sessions SET status = ? WHERE id = ?').run(status, id);
