@@ -37,6 +37,7 @@ export function ChatToolbar() {
     fileTreeOverlayVisible,
     setFileTreeOverlayVisible,
     fileTreeOverlayLocked,
+    setFileTreeOverlayLocked,
   } = usePanel();
   const { t } = useTranslation();
 
@@ -235,7 +236,7 @@ export function ChatToolbar() {
               onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
               onClick={() => {
                 if (fileTreeOverlayVisible && !fileTreeOpen) {
-                  setFileTreeOverlayLocked(prev => !prev);
+                  setFileTreeOverlayLocked(!fileTreeOverlayLocked);
                 } else {
                   setFileTreeOpen(!fileTreeOpen);
                 }

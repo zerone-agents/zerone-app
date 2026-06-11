@@ -70,7 +70,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     };
     window.addEventListener('mousemove', handler);
     return () => { cancelAnimationFrame(raf); window.removeEventListener('mousemove', handler); };
-  }, [fileTreeOpen, fileTreeOverlayLocked, fileTreeCurrentWidth]);
+  }, [fileTreeOpen, fileTreeOverlayLocked, fileTreeCurrentWidth, setFileTreeOverlayVisible, setFileTreeOverlayLocked]);
 
   const maxPreviewWidth = (() => {
     const w = window.innerWidth - 240 - (fileTreeOpen ? fileTreeCurrentWidth : 0) - CONVERSATION_MIN_WIDTH - 12;
