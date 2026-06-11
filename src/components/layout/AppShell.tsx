@@ -85,6 +85,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [maxPreviewWidth, setMaxPreviewWidth] = useState(800);
   const [sidebarOverlayLocked, setSidebarOverlayLocked] = useState(false);
   const [sidebarOverlayVisible, setSidebarOverlayVisible] = useState(false);
+  const [fileTreeOverlayVisible, setFileTreeOverlayVisible] = useState(false);
+  const [fileTreeOverlayLocked, setFileTreeOverlayLocked] = useState(false);
 
   useEffect(() => {
     if (chatListOpen) {
@@ -283,9 +285,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setIsUserBound,
       maxPreviewWidth,
       setMaxPreviewWidth,
+      fileTreeOverlayVisible,
+      setFileTreeOverlayVisible,
+      fileTreeOverlayLocked,
+      setFileTreeOverlayLocked,
       resolveBaseDir,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, resolveBaseDir]
+    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead, previewFile, setPreviewFile, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
   );
 
   const isPreviewPage = pathname === '/preview';
