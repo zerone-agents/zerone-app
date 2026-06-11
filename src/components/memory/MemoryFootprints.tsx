@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SpinnerGap, Plus, PencilSimple, Trash } from "@/components/ui/icon";
 import { useMemoryFootprints } from "@/hooks/useMemoryFootprints";
@@ -90,6 +90,20 @@ export function MemoryFootprints() {
     loadMore,
   } = useMemoryFootprints();
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const [copyTip, setCopyTip] = useState<{ text: string; x: number; y: number } | null>(null);
+
+  const MAX_LEN = 80;
+
+  function ellipsis(text: string, max = MAX_LEN): string {
+    if (text.length <= max) return text;
+    return text.slice(0, max) + "…";
+  }
+
+  const handleCopy = useCallback(async (text: string, e: React.MouseEvent) => {
+    await navigator.clipboard.writeText(text);
+    setCopyTip({ text: t("common.copied"), x: e.clientX, y: e.clientY - 28 });
+    setTimeout(() => setCopyTip(null), 1200);
+  }, [t]);
 
   useEffect(() => {
     void loadFootprints();
@@ -137,7 +151,15 @@ export function MemoryFootprints() {
   }
 
   return (
-    <ScrollArea className="h-full">
+    <ScrollArea className="h-full relative">
+      {copyTip && (
+        <div
+          className="fixed z-50 px-2 py-1 text-xs bg-foreground text-background rounded shadow pointer-events-none"
+          style={{ left: copyTip.x, top: copyTip.y }}
+        >
+          {copyTip.text}
+        </div>
+      )}
       <div className="relative pl-4 pr-4 py-2">
         {/* 时间线竖线 */}
         <div className="absolute left-[27px] top-3 bottom-3 w-px bg-border" />
@@ -156,28 +178,87 @@ export function MemoryFootprints() {
 
                 {/* 内容 */}
                 <div className="flex-1 min-w-0">
-                  {/* 头部：时间和操作 */}
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1.5">
+                  {/* 内容区域 */}
+                  {fp.action === "replace" && fp.oldContent ? (
+                    <div className="mb-2 space-y-1">
+                      {/* 旧内容 */}
+                      <div
+                        className="text-xs text-muted-foreground line-through bg-muted/30 rounded px-2 py-0.5 cursor-pointer select-none"
+                        title={fp.oldContent}
+                        onDoubleClick={(e) => {
+                          if (fp.oldContent) {
+                            void handleCopy(fp.oldContent, e);
+                          }
+                        }}
+                      >
+                        {ellipsis(fp.oldContent)}
+                      </div>
+                      {/* 新内容 */}
+                      <div
+                        className="text-sm text-foreground bg-muted/40 rounded-md px-2.5 py-1.5 cursor-pointer select-none"
+                        title={fp.content}
+                        onDoubleClick={(e) => {
+                          void handleCopy(fp.content, e);
+                        }}
+                      >
+                        {ellipsis(fp.content)}
+                      </div>
+                    </div>
+                  ) : fp.action === "remove" ? (
+                    <div
+                      className="text-sm text-muted-foreground line-through bg-muted/30 rounded-md px-2.5 py-1.5 mb-2 cursor-pointer select-none"
+                      title={fp.content}
+                      onDoubleClick={(e) => {
+                        void handleCopy(fp.content, e);
+                      }}
+                    >
+                      {ellipsis(fp.content)}
+                    </div>
+                  ) : (
+                    <div
+                      className="text-sm text-foreground bg-muted/40 rounded-md px-2.5 py-1.5 mb-2 cursor-pointer select-none"
+                      title={fp.content}
+                      onDoubleClick={(e) => {
+                        void handleCopy(fp.content, e);
+                      }}
+                    >
+                      {ellipsis(fp.content)}
+                    </div>
+                  )}
+
+                  {/* 辅助信息 - 放在下面 */}
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-medium ${actionStyle.badgeBg} ${actionStyle.badgeText}`}
+                    >
+                      {actionStyle.icon}
+                      {getActionLabel(fp.action, t)}
+                    </span>
+                    <span className="text-border">·</span>
                     <span title={fp.createdAt}>
                       {formatRelativeTime(fp.createdAt, t)}
                     </span>
                     <span className="text-border">·</span>
                     <span>{getTargetLabel(fp.target, t)}</span>
-                  </div>
-
-                  {/* 操作标签 */}
-                  <div className="flex items-center gap-1.5 mb-1.5">
-                    <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${actionStyle.badgeBg} ${actionStyle.badgeText}`}
-                    >
-                      {actionStyle.icon}
-                      {getActionLabel(fp.action, t)}
-                    </span>
-                  </div>
-
-                  {/* 摘要 */}
-                  <div className="text-sm text-foreground break-words">
-                    {fp.summary}
+                    {fp.workspacePath && (
+                      <>
+                        <span className="text-border">·</span>
+                        <span
+                          className="inline-flex items-center gap-1 bg-muted/40 rounded px-1.5 py-0.5 max-w-[240px] cursor-pointer select-none"
+                          title={fp.workspacePath}
+                          onDoubleClick={(e) => {
+                            if (fp.workspacePath) {
+                              void handleCopy(fp.workspacePath, e);
+                            }
+                          }}
+                        >
+                          <span>📁</span>
+                          <span className="truncate">
+                            {fp.workspacePath}
+                          </span>
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   {/* 工作区路径 */}

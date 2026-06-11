@@ -7,7 +7,8 @@ export interface MemoryFootprint {
   sessionId: string | null;
   target: "memory" | "user" | "workspace";
   action: "add" | "replace" | "remove";
-  summary: string;
+  content: string;
+  oldContent: string | null;
   workspacePath: string | null;
   createdAt: string;
 }

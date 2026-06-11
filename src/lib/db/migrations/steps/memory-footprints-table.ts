@@ -10,7 +10,8 @@ export const memoryFootprintsTable: MigrationStep = {
         session_id TEXT,
         target TEXT NOT NULL CHECK(target IN ('memory', 'user', 'workspace')),
         action TEXT NOT NULL CHECK(action IN ('add', 'replace', 'remove')),
-        summary TEXT NOT NULL,
+        content TEXT NOT NULL,
+        old_content TEXT,
         workspace_path TEXT,
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );

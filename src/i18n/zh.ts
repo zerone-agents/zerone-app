@@ -397,6 +397,7 @@ const zh: Record<TranslationKey, string> = {
   'common.disabled': '已禁用',
   'common.collapse': '收起',
   'common.showMore': '显示更多',
+  'common.copied': '已复制',
 
   // ── Error boundary ────────────────────────────────────────
   'error.title': '出错了',

@@ -79,7 +79,7 @@ export class FileMemoryProvider {
 
         const summary = content.length > 80 ? content.slice(0, 80) + '…' : content;
         this.events.emit('memory-changed', { agentName: GLOBAL_AGENT_NAME, target, action: 'add', summary });
-        createMemoryFootprint({ target, action: 'add', summary });
+        createMemoryFootprint({ target, action: 'add', content });
 
         if (removedCount > 0) {
           return { ok: true, message: `已添加到 ${target}。为腾出空间，自动移除了 ${removedCount} 条最旧的条目。` };
@@ -215,7 +215,7 @@ export class FileMemoryProvider {
         this.writeFile(target, next);
         const summary = newText.length > 80 ? newText.slice(0, 80) + '…' : newText;
         this.events.emit('memory-changed', { agentName: GLOBAL_AGENT_NAME, target, action: 'replace', summary });
-        createMemoryFootprint({ target, action: 'replace', summary });
+        createMemoryFootprint({ target, action: 'replace', content: newText, oldContent: oldText });
         return { ok: true, message: '已替换。' };
       });
     } catch (err: unknown) {
@@ -243,7 +243,7 @@ export class FileMemoryProvider {
         this.writeFile(target, this.serializeEntries(filtered));
         const summary = text.length > 80 ? text.slice(0, 80) + '…' : text;
         this.events.emit('memory-changed', { agentName: GLOBAL_AGENT_NAME, target, action: 'remove', summary });
-        createMemoryFootprint({ target, action: 'remove', summary });
+        createMemoryFootprint({ target, action: 'remove', content: text });
         return { ok: true, message: '已删除。' };
       });
     } catch (err: unknown) {
