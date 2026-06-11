@@ -128,6 +128,11 @@ interface ElectronAPI {
     fetchAvatar: (url: string) => Promise<string | null>;
     onInitialized: (callback: (success: boolean) => void) => () => void;
   };
+  sync?: {
+    start: () => Promise<{ ok: boolean; error?: string }>;
+    stop: () => Promise<{ ok: boolean; error?: string }>;
+    now: () => Promise<{ ok: boolean; error?: string }>;
+  };
   terminal?: ElectronTerminalAPI;
   theme?: ElectronThemeAPI;
   window?: ElectronWindowAPI;

@@ -178,6 +178,25 @@ export function updateMessageBySessionAndHint(
   return { changes: 0 };
 }
 
+export function getMessagesBySessionForSync(sessionId: string): Message[] {
+  const db = getDb();
+  const rows = db.prepare(
+    'SELECT id, session_id, role, content, created_at, hidden, token_usage, feedback FROM messages WHERE session_id = ? ORDER BY created_at ASC'
+  ).all(sessionId) as Message[];
+
+  for (const row of rows) {
+    if (row.token_usage && typeof row.token_usage === 'string') {
+      try {
+        (row as unknown as Record<string, unknown>).token_usage = JSON.parse(row.token_usage);
+      } catch {
+        row.token_usage = null;
+      }
+    }
+  }
+
+  return rows;
+}
+
 export function getMessageCountAfter(sessionId: string, keepUpToRowid: number): number {
   const db = getDb();
   const row = db.prepare(

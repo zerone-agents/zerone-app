@@ -944,6 +944,55 @@ app.whenReady().then(async () => {
     }
   });
 
+  // --- Sync IPC handlers ---
+  ipcMain.handle('sync:start', async () => {
+    try {
+      const { loadTokens } = await import('./auth');
+      const { getAgentsApiUrl } = await import('./config');
+      const tokens = await loadTokens();
+      if (!tokens) {
+        console.log('[main] sync:start skipped: no tokens');
+        return { ok: false, error: 'no_tokens' };
+      }
+      const apiUrl = getAgentsApiUrl();
+      const { startSyncScheduler } = await import('../src/lib/sync/sync-scheduler');
+      startSyncScheduler(tokens.accessToken, apiUrl);
+      return { ok: true };
+    } catch (err) {
+      console.error('[main] sync:start failed:', err);
+      return { ok: false, error: String(err) };
+    }
+  });
+
+  ipcMain.handle('sync:stop', async () => {
+    try {
+      const { stopSyncScheduler } = await import('../src/lib/sync/sync-scheduler');
+      stopSyncScheduler();
+      return { ok: true };
+    } catch (err) {
+      console.error('[main] sync:stop failed:', err);
+      return { ok: false, error: String(err) };
+    }
+  });
+
+  ipcMain.handle('sync:now', async () => {
+    try {
+      const { loadTokens } = await import('./auth');
+      const { getAgentsApiUrl } = await import('./config');
+      const tokens = await loadTokens();
+      if (!tokens) {
+        return { ok: false, error: 'no_tokens' };
+      }
+      const apiUrl = getAgentsApiUrl();
+      const { syncNow } = await import('../src/lib/sync/sync-scheduler');
+      await syncNow(tokens.accessToken, apiUrl);
+      return { ok: true };
+    } catch (err) {
+      console.error('[main] sync:now failed:', err);
+      return { ok: false, error: String(err) };
+    }
+  });
+
   // --- Theme IPC handlers ---
   const getThemeData = (): { mode: string; themeFamily: string } => {
     try {
