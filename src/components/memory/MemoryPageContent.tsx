@@ -9,6 +9,7 @@ import { EditView } from "@/components/layout/panels/EditView";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { useMemory } from "@/hooks/useAgentMemory";
 import { useTranslation } from "@/hooks/useTranslation";
+import { MemoryFootprints } from "./MemoryFootprints";
 
 export function MemoryPageContent() {
   const { t } = useTranslation();
@@ -16,7 +17,7 @@ export function MemoryPageContent() {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
 
-  const [activeTab, setActiveTab] = useState<"memory" | "user">("memory");
+  const [activeTab, setActiveTab] = useState<"memory" | "user" | "footprints">("memory");
   const [editing, setEditing] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const [dirtyKeys, setDirtyKeys] = useState<Set<string>>(new Set());
@@ -59,7 +60,7 @@ export function MemoryPageContent() {
   };
 
   const handleTabChange = (tab: string) => {
-    setActiveTab(tab as "memory" | "user");
+    setActiveTab(tab as "memory" | "user" | "footprints");
     setEditing(false);
   };
 
@@ -94,36 +95,41 @@ export function MemoryPageContent() {
               <TabsTrigger value="user">
                 {t("memory.tab.user")}
               </TabsTrigger>
+              <TabsTrigger value="footprints">
+                {t("memory.tab.footprints")}
+              </TabsTrigger>
             </TabsList>
 
-            <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setEditing(!editing)}
-              >
-                {editing ? (
-                  <>
-                    <Eye size={16} />
-                    <span className="ml-1 text-xs">{t("memory.preview")}</span>
-                  </>
-                ) : (
-                  <>
-                    <PencilSimple size={16} />
-                    <span className="ml-1 text-xs">{t("memory.edit")}</span>
-                  </>
-                )}
-              </Button>
-              {editing && (
+            {activeTab !== "footprints" && (
+              <div className="flex items-center gap-2">
                 <Button
+                  variant="ghost"
                   size="sm"
-                  disabled={!currentDirty || saving}
-                  onClick={() => void handleSave()}
+                  onClick={() => setEditing(!editing)}
                 >
-                  {saving ? t("memory.saving") : t("memory.save")}
+                  {editing ? (
+                    <>
+                      <Eye size={16} />
+                      <span className="ml-1 text-xs">{t("memory.preview")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <PencilSimple size={16} />
+                      <span className="ml-1 text-xs">{t("memory.edit")}</span>
+                    </>
+                  )}
                 </Button>
-              )}
-            </div>
+                {editing && (
+                  <Button
+                    size="sm"
+                    disabled={!currentDirty || saving}
+                    onClick={() => void handleSave()}
+                  >
+                    {saving ? t("memory.saving") : t("memory.save")}
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
           <TabsContent value="memory" className="mt-3 flex-1 min-h-0">
@@ -176,6 +182,10 @@ export function MemoryPageContent() {
                 )}
               </div>
             )}
+          </TabsContent>
+
+          <TabsContent value="footprints" className="mt-3 flex-1 min-h-0">
+            <MemoryFootprints />
           </TabsContent>
 
           {error && (

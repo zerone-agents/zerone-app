@@ -7,6 +7,7 @@ import { getDb } from '../db';
 import { scanMemoryContent } from './security';
 import { renderSnapshot, MEMORY_LIMIT, USER_LIMIT } from './format';
 import { WorkspaceMemoryProvider } from './workspace-provider';
+import { createMemoryFootprint } from '@/lib/db/memory-footprints';
 import type {
   MemoryEntry,
   MemorySearchResult,
@@ -78,6 +79,7 @@ export class FileMemoryProvider {
 
         const summary = content.length > 80 ? content.slice(0, 80) + '…' : content;
         this.events.emit('memory-changed', { agentName: GLOBAL_AGENT_NAME, target, action: 'add', summary });
+        createMemoryFootprint({ target, action: 'add', summary });
 
         if (removedCount > 0) {
           return { ok: true, message: `已添加到 ${target}。为腾出空间，自动移除了 ${removedCount} 条最旧的条目。` };
@@ -213,6 +215,7 @@ export class FileMemoryProvider {
         this.writeFile(target, next);
         const summary = newText.length > 80 ? newText.slice(0, 80) + '…' : newText;
         this.events.emit('memory-changed', { agentName: GLOBAL_AGENT_NAME, target, action: 'replace', summary });
+        createMemoryFootprint({ target, action: 'replace', summary });
         return { ok: true, message: '已替换。' };
       });
     } catch (err: unknown) {
@@ -240,6 +243,7 @@ export class FileMemoryProvider {
         this.writeFile(target, this.serializeEntries(filtered));
         const summary = text.length > 80 ? text.slice(0, 80) + '…' : text;
         this.events.emit('memory-changed', { agentName: GLOBAL_AGENT_NAME, target, action: 'remove', summary });
+        createMemoryFootprint({ target, action: 'remove', summary });
         return { ok: true, message: '已删除。' };
       });
     } catch (err: unknown) {
