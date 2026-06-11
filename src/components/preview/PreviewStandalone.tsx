@@ -19,15 +19,26 @@ import {
 } from '@/components/layout/panels/PreviewViews';
 import type { FilePreview } from '@/types';
 
-export function PreviewStandalone({ filePath, baseDir }: { filePath: string; baseDir?: string }) {
+export function PreviewStandalone({ filePath: initialFilePath, baseDir: initialBaseDir }: { filePath: string; baseDir?: string }) {
   const { resolvedTheme } = useTheme();
   const { t } = useTranslation();
   const isDark = resolvedTheme === 'dark';
+  const [filePath, setFilePath] = useState(initialFilePath);
+  const [baseDir, setBaseDir] = useState(initialBaseDir);
   const [preview, setPreview] = useState<FilePreview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [mdViewMode, setMdViewMode] = useState<'preview' | 'source'>('preview');
+
+  useEffect(() => {
+    if (!window.electronAPI?.preview?.onNavigate) return;
+    return window.electronAPI.preview.onNavigate((data) => {
+      setFilePath(data.filePath);
+      setBaseDir(data.baseDir);
+      document.title = data.filePath.split(/[\\/]/).pop() || data.filePath;
+    });
+  }, []);
 
   const {
     editMode,

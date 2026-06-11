@@ -724,7 +724,7 @@ function createPreviewWindow(filePath: string, baseDir?: string) {
   const fileName = filePath.split(/[\\/]/).pop() || filePath;
 
   if (previewWindow && !previewWindow.isDestroyed()) {
-    previewWindow.loadURL(url);
+    previewWindow.webContents.send('preview:navigate', { filePath, baseDir: baseDir || null });
     previewWindow.setTitle(fileName);
     if (previewWindow.isMinimized()) previewWindow.restore();
     previewWindow.focus();
