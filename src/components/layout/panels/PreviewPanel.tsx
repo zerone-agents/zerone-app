@@ -300,9 +300,9 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                 <Button
                   variant="ghost"
                   className="w-full justify-between h-auto px-2 py-1.5 text-sm"
-                  onClick={handleOpenInDefault}
+                  onClick={handleOpenInNewWindow}
                 >
-                  <span>{t('preview.openInDefault')}</span>
+                  <span>{t('preview.openInNewWindow')}</span>
                   <ArrowSquareOut size={14} className="text-muted-foreground" />
                 </Button>
               </PopoverClose>
@@ -310,9 +310,9 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                 <Button
                   variant="ghost"
                   className="w-full justify-between h-auto px-2 py-1.5 text-sm"
-                  onClick={handleOpenInNewWindow}
+                  onClick={handleOpenInDefault}
                 >
-                  <span>{t('preview.openInNewWindow')}</span>
+                  <span>{t('preview.openInDefault')}</span>
                   <ArrowSquareOut size={14} className="text-muted-foreground" />
                 </Button>
               </PopoverClose>
