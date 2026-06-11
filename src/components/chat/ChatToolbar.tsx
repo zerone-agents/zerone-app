@@ -34,6 +34,9 @@ export function ChatToolbar() {
     setPreviewOpen,
     previewFile,
     setPreviewFile,
+    fileTreeOverlayVisible,
+    setFileTreeOverlayVisible,
+    fileTreeOverlayLocked,
   } = usePanel();
   const { t } = useTranslation();
 
@@ -194,6 +197,7 @@ export function ChatToolbar() {
                 variant={isMemoryPreviewOpen ? 'secondary' : 'ghost'}
                 size="icon-sm"
                 className={isMemoryPreviewOpen ? '' : 'text-muted-foreground hover:text-foreground'}
+                onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
                 onClick={async () => {
                   if (!workingDirectory) return;
                   if (isMemoryPreviewOpen) {
@@ -225,6 +229,7 @@ export function ChatToolbar() {
               variant={fileTreeOpen ? 'secondary' : 'ghost'}
               size="icon-sm"
               className={fileTreeOpen ? '' : 'text-muted-foreground hover:text-foreground'}
+              onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
               onClick={() => setFileTreeOpen(!fileTreeOpen)}
             >
               <TreeStructure size={16} />
