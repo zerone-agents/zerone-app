@@ -229,9 +229,9 @@ export function ChatToolbar() {
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
-              variant={fileTreeOpen ? 'secondary' : 'ghost'}
+              variant={fileTreeOpen || fileTreeOverlayVisible ? 'secondary' : 'ghost'}
               size="icon-sm"
-              className={fileTreeOpen ? '' : 'text-muted-foreground hover:text-foreground'}
+              className={fileTreeOpen || fileTreeOverlayVisible ? '' : 'text-muted-foreground hover:text-foreground'}
               onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
               onClick={() => {
                 if (fileTreeOverlayVisible && !fileTreeOpen) {
