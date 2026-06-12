@@ -88,8 +88,10 @@ const en = {
   'memory.footprints.noMore': '— No more records —',
   'memory.footprints.add': 'Added',
   'memory.footprints.replace': 'Updated',
+  'memory.footprints.replace.old': 'Before',
+  'memory.footprints.replace.new': 'After',
   'memory.footprints.remove': 'Removed',
-  'memory.footprints.target.memory': 'Long-term Memory',
+  'memory.footprints.target.memory': 'Global Memory',
   'memory.footprints.target.user': 'User Profile',
   'memory.footprints.target.workspace': 'Workspace Memory',
 

@@ -6,6 +6,8 @@ import type { DreamSchedulerConfig } from './dream-types';
 
 const TAG = '[dream-scheduler]';
 const GLOBAL_AGENT_ID = 'global';
+const LAST_RUN_FILE = path.join(os.homedir(), '.yione', 'dream-last-run.json');
+const CATCHUP_THRESHOLD_MS = 25 * 60 * 60 * 1000;
 
 export class DreamScheduler {
   private timer: NodeJS.Timeout | null = null;
@@ -19,30 +21,14 @@ export class DreamScheduler {
       return;
     }
 
-    const now = new Date();
-    const next3am = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 3, 0, 0);
-    const isPast = next3am <= now;
-    console.log(TAG, `[${now.toISOString()}] 时间检查: 目标=${next3am.toISOString()}, 当前>=目标=${isPast}`);
-    if (isPast) {
-      next3am.setDate(next3am.getDate() + 1);
-      console.log(TAG, `[${now.toISOString()}] 时间检查结果: 已过，调整到明天 ${next3am.toISOString()}`);
-    } else {
-      console.log(TAG, `[${now.toISOString()}] 时间检查结果: 未过，今天执行`);
-    }
-    const delay = next3am.getTime() - now.getTime();
+    this.scheduleNext();
 
-    console.log(TAG, `[${now.toISOString()}] 下次运行时间: ${next3am.toISOString()}，距离 ${Math.round(delay / 1000 / 60)} 分钟`);
-
-    this.timer = setTimeout(() => {
+    if (this.shouldCatchUp()) {
+      console.log(TAG, '检测到休眠补偿：距上次运行已超过阈值，立即执行');
       this.runAll().catch((err) => {
-        console.error(TAG, '首次运行失败:', err);
+        console.error(TAG, '休眠补偿运行失败:', err);
       });
-      this.timer = setInterval(() => {
-        this.runAll().catch((err) => {
-          console.error(TAG, '定时运行失败:', err);
-        });
-      }, 24 * 60 * 60 * 1000);
-    }, delay);
+    }
   }
 
   stop(): void {
@@ -87,12 +73,68 @@ export class DreamScheduler {
         this.config.onComplete?.(result);
       }
 
+      this.saveLastRun();
       console.log(TAG, '全局 Dreaming 完成');
     } catch (err) {
       console.error(TAG, '全局 Dreaming 失败:', err);
       this.config.onError?.(err instanceof Error ? err : new Error(String(err)), GLOBAL_AGENT_ID);
     } finally {
       this.isRunning = false;
+    }
+  }
+
+  private scheduleNext(): void {
+    const now = new Date();
+    const next3am = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 3, 0, 0);
+    const isPast = next3am <= now;
+    console.log(TAG, `[${now.toISOString()}] 时间检查: 目标=${next3am.toISOString()}, 当前>=目标=${isPast}`);
+    if (isPast) {
+      next3am.setDate(next3am.getDate() + 1);
+      console.log(TAG, `[${now.toISOString()}] 时间检查结果: 已过，调整到明天 ${next3am.toISOString()}`);
+    } else {
+      console.log(TAG, `[${now.toISOString()}] 时间检查结果: 未过，今天执行`);
+    }
+    const delay = next3am.getTime() - now.getTime();
+
+    console.log(TAG, `[${now.toISOString()}] 下次运行时间: ${next3am.toISOString()}，距离 ${Math.round(delay / 1000 / 60)} 分钟`);
+
+    this.timer = setTimeout(() => {
+      this.runAll().catch((err) => {
+        console.error(TAG, '首次运行失败:', err);
+      });
+      this.timer = setInterval(() => {
+        this.runAll().catch((err) => {
+          console.error(TAG, '定时运行失败:', err);
+        });
+      }, 24 * 60 * 60 * 1000);
+    }, delay);
+  }
+
+  private shouldCatchUp(): boolean {
+    const lastRun = this.loadLastRun();
+    if (!lastRun) return false;
+    const elapsed = Date.now() - lastRun;
+    console.log(TAG, `休眠补偿检查: 上次运行=${new Date(lastRun).toISOString()}, 距今=${Math.round(elapsed / 1000 / 60)} 分钟, 阈值=${CATCHUP_THRESHOLD_MS / 1000 / 60} 分钟`);
+    return elapsed >= CATCHUP_THRESHOLD_MS;
+  }
+
+  private loadLastRun(): number | null {
+    try {
+      if (!fs.existsSync(LAST_RUN_FILE)) return null;
+      const data = JSON.parse(fs.readFileSync(LAST_RUN_FILE, 'utf-8'));
+      return typeof data.timestamp === 'number' ? data.timestamp : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private saveLastRun(): void {
+    try {
+      const dir = path.dirname(LAST_RUN_FILE);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(LAST_RUN_FILE, JSON.stringify({ timestamp: Date.now() }), 'utf-8');
+    } catch (err) {
+      console.warn(TAG, '保存 last-run 时间戳失败:', err);
     }
   }
 
