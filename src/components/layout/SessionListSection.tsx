@@ -136,7 +136,14 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
       const res = await fetch("/api/chat/sessions", { signal: controller.signal });
       if (res.ok) {
         const data = await res.json();
-        setSessions(data.sessions || []);
+        setSessions(prev => {
+          const next = data.sessions || [];
+          if (prev.length === next.length &&
+              prev.every((s, i) => s.id === next[i].id && s.updated_at === next[i].updated_at)) {
+            return prev;
+          }
+          return next;
+        });
       }
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return;

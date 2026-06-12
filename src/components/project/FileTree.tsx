@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, memo } from "react";
 import { ArrowsClockwise, ArrowsInSimple, MagnifyingGlass, FolderOpen } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,7 +70,7 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
   );
 }
 
-export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, onFileAdd }: FileTreeProps) {
+export const FileTree = memo(function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, onFileAdd }: FileTreeProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const { t } = useTranslation();
 
@@ -118,4 +118,4 @@ export function FileTree({ workingDirectory, workspaceDirectory, onFileSelect, o
       </div>
     </div>
   );
-}
+});

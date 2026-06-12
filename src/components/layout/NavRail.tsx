@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, memo } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CaretDown, NotePencil } from "@/components/ui/icon";
@@ -58,7 +58,7 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) {
+export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -255,4 +255,4 @@ export function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) 
       )}
     </aside>
   );
-}
+});
