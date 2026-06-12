@@ -133,11 +133,19 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     }
   }, [filePath, baseDir]);
 
+  const handleExternalChange = useCallback(() => {
+    if (editMode) {
+      handleEnterEdit().catch(() => {});
+    } else {
+      loadPreview();
+    }
+  }, [editMode, handleEnterEdit, loadPreview]);
+
   useFileWatcher({
     filePath,
     baseDir,
-    onChange: loadPreview,
-    enabled: !!filePath && !editMode,
+    onChange: handleExternalChange,
+    enabled: !!filePath,
   });
 
   useEffect(() => {
