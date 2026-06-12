@@ -93,9 +93,9 @@ export function SessionTodoPanel() {
           {tasks.map(task => (
             <div
               key={task.id}
-              className="flex items-start gap-2 px-1 py-0.5 text-[13px] font-mono"
+              className="flex items-start gap-2 px-1 py-0.5 text-[13px] font-mono leading-[20px]"
             >
-              <span className="shrink-0 mt-0.5 text-muted-foreground">
+              <span className="shrink-0 mt-[3.5px] text-muted-foreground">
                 <StatusIcon status={task.status} />
               </span>
               <span
