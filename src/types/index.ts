@@ -237,7 +237,7 @@ export interface CliToolItem {
 // Task Types
 // ==========================================
 
-export type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'failed';
+export type TaskStatus = 'pending' | 'in_progress' | 'completed' | 'cancelled';
 
 export interface TaskItem {
   id: string;

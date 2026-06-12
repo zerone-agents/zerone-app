@@ -17,14 +17,14 @@ const statusColors: Record<TaskStatus, string> = {
   pending: "bg-status-warning",
   in_progress: "bg-primary",
   completed: "bg-status-success",
-  failed: "bg-status-error",
+  cancelled: "bg-status-error",
 };
 
 const nextStatus: Record<TaskStatus, TaskStatus> = {
   pending: "in_progress",
   in_progress: "completed",
   completed: "pending",
-  failed: "pending",
+  cancelled: "pending",
 };
 
 function formatTime(dateStr: string): string {

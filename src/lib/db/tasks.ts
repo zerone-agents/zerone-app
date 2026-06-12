@@ -59,6 +59,7 @@ export function syncSdkTasks(
       case 'completed': return 'completed';
       case 'in_progress': return 'in_progress';
       case 'pending': return 'pending';
+      case 'cancelled': return 'cancelled';
       default: return 'pending';
     }
   };

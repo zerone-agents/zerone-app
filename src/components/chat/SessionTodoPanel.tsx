@@ -1,23 +1,39 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible';
-import { CaretDown, Check } from '@/components/ui/icon';
+import { CaretDown } from '@/components/ui/icon';
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import type { TaskItem } from '@/types';
 
 const COLLAPSED_KEY = 'yione:todo-panel-collapsed';
+const COLLAPSED_EVENT = 'todo-panel-collapse-change';
+
+function subscribeCollapse(cb: () => void) {
+  window.addEventListener(COLLAPSED_EVENT, cb);
+  return () => window.removeEventListener(COLLAPSED_EVENT, cb);
+}
+
+function getCollapsedSnapshot(): boolean {
+  try { return localStorage.getItem(COLLAPSED_KEY) === 'true'; } catch { return false; }
+}
+
+function getCollapsedServerSnapshot(): boolean {
+  return false;
+}
+
+function setCollapsed(value: boolean) {
+  try { localStorage.setItem(COLLAPSED_KEY, String(value)); } catch { /* ignore */ }
+  window.dispatchEvent(new CustomEvent(COLLAPSED_EVENT));
+}
 
 export function SessionTodoPanel() {
   const { sessionId } = usePanel();
   const { t } = useTranslation();
   const [tasks, setTasks] = useState<TaskItem[]>([]);
-  const [collapsed, setCollapsed] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    try { return localStorage.getItem(COLLAPSED_KEY) === 'true'; } catch { return false; }
-  });
+  const collapsed = useSyncExternalStore(subscribeCollapse, getCollapsedSnapshot, getCollapsedServerSnapshot);
 
   const fetchTasks = useCallback(async () => {
     if (!sessionId) return;
@@ -44,7 +60,6 @@ export function SessionTodoPanel() {
 
   const handleOpenChange = (open: boolean) => {
     setCollapsed(!open);
-    try { localStorage.setItem(COLLAPSED_KEY, String(!open)); } catch { /* ignore */ }
   };
 
   if (tasks.length === 0) return null;
@@ -58,9 +73,9 @@ export function SessionTodoPanel() {
       className="border-t border-border/40"
     >
       <CollapsibleTrigger asChild>
-        <div className="flex items-center gap-1.5 px-3 py-1.5 cursor-pointer select-none hover:bg-muted/50 text-xs text-muted-foreground">
+        <div className="flex items-center gap-1.5 px-2 py-1.5 cursor-pointer select-none hover:bg-muted/50 text-[13px] text-muted-foreground">
           <CaretDown
-            size={12}
+            size={13}
             weight="fill"
             className={cn(
               'shrink-0 transition-transform duration-200',
@@ -78,15 +93,17 @@ export function SessionTodoPanel() {
           {tasks.map(task => (
             <div
               key={task.id}
-              className="flex items-center gap-2 h-6 px-1 text-xs"
+              className="flex items-start gap-2 px-1 py-0.5 text-[13px] font-mono"
             >
-              <StatusIcon status={task.status} />
+              <span className="shrink-0 mt-0.5 text-muted-foreground">
+                <StatusIcon status={task.status} />
+              </span>
               <span
                 className={cn(
-                  'flex-1 truncate',
-                  task.status === 'completed' && 'text-muted-foreground line-through',
-                  task.status === 'failed' && 'text-muted-foreground line-through',
-                  task.status === 'in_progress' && 'font-medium',
+                  'flex-1 break-words',
+                task.status === 'completed' && 'text-muted-foreground line-through',
+                task.status === 'cancelled' && 'text-muted-foreground line-through',
+                task.status === 'in_progress' && 'font-medium',
                 )}
               >
                 {task.title}
@@ -103,21 +120,30 @@ function StatusIcon({ status }: { status: TaskItem['status'] }) {
   switch (status) {
     case 'in_progress':
       return (
-        <span className="h-2 w-2 shrink-0 rounded-full bg-foreground animate-pulse" />
+        <span className="relative flex shrink-0 items-center justify-center h-[13px] w-[13px]">
+          <span className="absolute inset-0 rounded-full bg-muted-foreground" />
+          <span className="relative rounded-full h-1 w-1 bg-background" />
+        </span>
       );
     case 'completed':
       return (
-        <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-foreground text-background">
-          <Check size={8} weight="bold" />
+        <span className="flex shrink-0 items-center justify-center h-[13px] w-[13px] rounded-full bg-muted-foreground text-background">
+          <svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M2.5 6l2.5 2.5 4.5-5" />
+          </svg>
         </span>
       );
-    case 'failed':
+    case 'cancelled':
       return (
-        <span className="h-2 w-2 shrink-0 rounded-full border border-muted-foreground/40" />
+        <span className="flex shrink-0 items-center justify-center h-[13px] w-[13px] rounded-full bg-muted-foreground text-background">
+          <svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+            <path d="M3 3l6 6M9 3l-6 6" />
+          </svg>
+        </span>
       );
     default:
       return (
-        <span className="h-2 w-2 shrink-0 rounded-full border border-muted-foreground/40" />
+        <span className="flex shrink-0 items-center justify-center h-[13px] w-[13px] rounded-full border-2 border-muted-foreground" />
       );
   }
 }
