@@ -383,6 +383,7 @@ const zh: Record<TranslationKey, string> = {
   // ── Task list ───────────────────────────────────────────────
   'tasks.loading': '加载任务中...',
   'tasks.noTasks': '暂无任务',
+  'todos.title': '任务列表',
 
   // ── Tool call block ─────────────────────────────────────────
 

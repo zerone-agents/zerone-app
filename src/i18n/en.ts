@@ -387,6 +387,7 @@ const en = {
   // ── Task list ───────────────────────────────────────────────
   'tasks.loading': 'Loading tasks...',
   'tasks.noTasks': 'No tasks yet',
+  'todos.title': 'Todos',
 
   // ── Tool call block ─────────────────────────────────────────
 
