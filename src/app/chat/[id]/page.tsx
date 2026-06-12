@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, use, Suspense, useCallback } from 'react';
+import { useEffect, useState, use, Suspense, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import type { Message, MessagesResponse, ChatSession } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
@@ -49,6 +49,8 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   }, []);
 
   const [fileTreeOverlayFading, setFileTreeOverlayFading] = useState(false);
+  const overlayShownRef = useRef(false);
+  if (fileTreeOverlayVisible) overlayShownRef.current = true;
 
   useEffect(() => {
     if (fileTreeOpen) {
@@ -79,13 +81,17 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     return () => { cancelAnimationFrame(raf); window.removeEventListener('mousemove', handler); };
   }, [fileTreeOpen, fileTreeOverlayLocked, fileTreeCurrentWidth, setFileTreeOverlayVisible, setFileTreeOverlayLocked]);
 
-  const maxPreviewWidth = (() => {
+  const maxPreviewWidth = useMemo(() => {
     const w = window.innerWidth - 240 - (fileTreeOpen ? fileTreeCurrentWidth : 0) - CONVERSATION_MIN_WIDTH - 12;
     return Math.max(PREVIEW_MIN_WIDTH, w);
-  })();
+  }, [fileTreeOpen, fileTreeCurrentWidth]);
 
+  const prevMaxPreviewWidthRef = useRef(maxPreviewWidth);
   useEffect(() => {
-    setMaxPreviewWidth(maxPreviewWidth);
+    if (prevMaxPreviewWidthRef.current !== maxPreviewWidth) {
+      prevMaxPreviewWidthRef.current = maxPreviewWidth;
+      setMaxPreviewWidth(maxPreviewWidth);
+    }
   }, [maxPreviewWidth, setMaxPreviewWidth]);
 
   useEffect(() => {
@@ -257,12 +263,14 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
             <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
               <div className="h-11 shrink-0" />
               <div className="flex-1 min-h-0">
-              <FileTree
-                workingDirectory={workingDirectory}
-                workspaceDirectory={workspaceDirectory}
-                onFileSelect={handleOverlayFileSelect}
-                onFileAdd={handleOverlayFileAdd}
-              />
+              {overlayShownRef.current && (
+                <FileTree
+                  workingDirectory={workingDirectory}
+                  workspaceDirectory={workspaceDirectory}
+                  onFileSelect={handleOverlayFileSelect}
+                  onFileAdd={handleOverlayFileAdd}
+                />
+              )}
               </div>
             </div>
           </div>
