@@ -386,7 +386,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           finalPrompt as unknown as string,
         );
 
-        const pendingTodoWrites = new Map<string, Array<{ content: string; status: string; activeForm?: string }>>();
+        const pendingTodoWrites = new Map<string, Array<{ content: string; status: string }>>();
 
         interruptCheckInterval = sessionId ? setInterval(() => {
           if (!wasSessionInterrupted(sessionId)) return;

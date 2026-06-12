@@ -48,7 +48,7 @@ export async function POST(request: NextRequest) {
 /** Bulk sync SDK tasks (replace-all for source='sdk') */
 export async function PUT(request: NextRequest) {
   try {
-    const body: { session_id: string; todos: Array<{ id: string; content: string; status: string; activeForm?: string }> } = await request.json();
+    const body: { session_id: string; todos: Array<{ id: string; content: string; status: string }> } = await request.json();
 
     if (!body.session_id || !body.todos) {
       return NextResponse.json<ErrorResponse>(
