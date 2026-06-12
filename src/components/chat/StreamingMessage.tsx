@@ -89,7 +89,7 @@ export function StreamingMessage({
                     status={getToolStatus(block.toolId!)}
                     result={resultBlock?.content}
                     subagentChildren={block.children}
-                    defaultExpanded={block.toolName === 'Agent' && (block.children?.length ?? 0) > 0}
+                    defaultExpanded={block.toolName === 'Task' && (block.children?.length ?? 0) > 0}
                   />
                 );
               }
