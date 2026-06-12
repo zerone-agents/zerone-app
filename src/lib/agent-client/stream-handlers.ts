@@ -25,7 +25,7 @@ export interface StreamContext {
 export function assistantHandler(
   msg: SDKAssistantMessage,
   ctx: StreamContext,
-  pendingTodoWrites: Map<string, Array<{ content: string; status: string; activeForm?: string }>>,
+  pendingTodoWrites: Map<string, Array<{ content: string; status: string }>>,
 ): void {
   console.log('[agent-client] Received assistant message, blocks:', msg.message.content.map(b => ({
     type: b.type,
@@ -53,7 +53,7 @@ export function assistantHandler(
       if (block.name === 'TodoWrite') {
         try {
           const toolInput = block.input as {
-            todos?: Array<{ content: string; status: string; activeForm?: string }>;
+            todos?: Array<{ content: string; status: string }>;
           };
           if (toolInput?.todos && Array.isArray(toolInput.todos)) {
             pendingTodoWrites.set(block.id, toolInput.todos);
@@ -69,7 +69,7 @@ export function assistantHandler(
 export function toolResultHandler(
   msg: { type: 'tool_result'; result: { tool_use_id: string; tool_name: string; output: string } },
   ctx: StreamContext,
-  pendingTodoWrites: Map<string, Array<{ content: string; status: string; activeForm?: string }>>,
+  pendingTodoWrites: Map<string, Array<{ content: string; status: string }>>,
 ): void {
   const { tool_use_id, output } = msg.result;
   console.log('[agent-client] Tool result:', {
@@ -97,7 +97,6 @@ export function toolResultHandler(
           id: String(i),
           content: t.content,
           status: t.status,
-          activeForm: t.activeForm || '',
         })),
       }),
     });

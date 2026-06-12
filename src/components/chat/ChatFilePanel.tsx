@@ -3,6 +3,7 @@
 import { useState, useCallback } from 'react';
 import { usePanel } from '@/hooks/usePanel';
 import { FileTree } from '@/components/project/FileTree';
+import { SessionTodoPanel } from '@/components/chat/SessionTodoPanel';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { showToast } from '@/hooks/useToast';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -72,12 +73,15 @@ export function ChatFilePanel({ open }: { open: boolean }) {
     >
       {open && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
       <div className="flex h-full flex-1 flex-col bg-background overflow-hidden border-l border-border/40">
-        <FileTree
-          workingDirectory={workingDirectory}
-          workspaceDirectory={workspaceDirectory}
-          onFileSelect={handleFileSelect}
-          onFileAdd={handleFileAdd}
-        />
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <FileTree
+            workingDirectory={workingDirectory}
+            workspaceDirectory={workspaceDirectory}
+            onFileSelect={handleFileSelect}
+            onFileAdd={handleFileAdd}
+          />
+        </div>
+        <SessionTodoPanel />
       </div>
     </div>
   );

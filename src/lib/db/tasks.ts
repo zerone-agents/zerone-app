@@ -49,7 +49,7 @@ export function deleteTask(id: string): boolean {
 
 export function syncSdkTasks(
   sessionId: string,
-  todos: Array<{ id: string; content: string; status: string; activeForm?: string }>
+  todos: Array<{ id: string; content: string; status: string }>
 ): void {
   const db = getDb();
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
@@ -59,6 +59,7 @@ export function syncSdkTasks(
       case 'completed': return 'completed';
       case 'in_progress': return 'in_progress';
       case 'pending': return 'pending';
+      case 'cancelled': return 'cancelled';
       default: return 'pending';
     }
   };
@@ -74,7 +75,7 @@ export function syncSdkTasks(
     for (let i = 0; i < todos.length; i++) {
       const todo = todos[i];
       const taskId = `sdk-${sessionId}-${todo.id}`;
-      insert.run(taskId, sessionId, todo.content, mapStatus(todo.status), todo.activeForm || null, 'sdk', i, now, now);
+      insert.run(taskId, sessionId, todo.content, mapStatus(todo.status), null, 'sdk', i, now, now);
     }
   });
   txn();
