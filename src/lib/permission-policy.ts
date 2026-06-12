@@ -6,7 +6,7 @@ import { createPermissionRequest } from './db';
 import type { PermissionRequestEvent } from '@/types';
 
 export const TOOL_RISK_LEVELS = {
-  high: ['Bash', 'Write', 'Agent', 'CronCreate', 'CronDelete', 'RemoteTrigger'],
+  high: ['Bash', 'Write', 'Task', 'CronCreate', 'CronDelete', 'RemoteTrigger'],
   medium: [
     'TeamCreate', 'TeamDelete',
     'Edit', 'NotebookEdit', 'Config', 'SendMessage',

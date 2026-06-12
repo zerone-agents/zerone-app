@@ -26,7 +26,7 @@ interface ToolCallBlockProps {
 
 function getToolCategory(name: string): ToolCategory {
   const lower = name.toLowerCase();
-  if (lower === 'agent') return 'agent';
+  if (lower === 'task') return 'agent';
   if (lower === 'read' || lower === 'readfile' || lower === 'read_file') return 'read';
   if (
     lower === 'write' || lower === 'edit' || lower === 'writefile' ||
@@ -97,7 +97,7 @@ function getToolPendingKey(name: string): string {
   if (lower === 'edit') return 'tool.pending.edit';
   if (lower === 'glob' || lower === 'find_files') return 'tool.pending.glob';
   if (lower === 'grep' || lower === 'search_files') return 'tool.pending.grep';
-  if (lower === 'agent') return 'tool.pending.agent';
+  if (lower === 'task') return 'tool.pending.agent';
   return 'tool.pending.default';
 }
 
