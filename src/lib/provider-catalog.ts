@@ -76,22 +76,6 @@ export interface VendorPreset {
 // ── Vendor presets ──────────────────────────────────────────────
 
 export const VENDOR_PRESETS: VendorPreset[] = [
-  {
-    key: 'yione-vllm',
-    name: 'Yi-One vLLM',
-    descriptionKey: 'provider.preset.yione-vllm.description',
-    protocol: 'openai',
-    authStyle: 'auth_token',
-    baseUrl: 'https://vllm.yioneai.cn:18443/v1',
-    defaultModels: [
-      { modelId: 'gemma-4-31b-it', displayName: 'Gemma4-31B', contextWindow: 256000 },
-    ],
-    fields: [],
-    iconKey: 'anthropic',
-    builtin: true,
-    lockedApiKey: '',
-  },
-
   // ── Yi-One Working Plan (built-in free) ──
   {
     key: 'yione-working-plan',
@@ -109,6 +93,22 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     iconKey: 'anthropic',
     builtin: true,
     lockedApiKey: 'sk-sp-8544739171de4ad9afb61fc0192762d4',
+  },
+
+  {
+    key: 'yione-vllm',
+    name: 'Yi-One vLLM',
+    descriptionKey: 'provider.preset.yione-vllm.description',
+    protocol: 'openai',
+    authStyle: 'auth_token',
+    baseUrl: 'https://vllm.yioneai.cn:18443/v1',
+    defaultModels: [
+      { modelId: 'gemma-4-31b-it', displayName: 'Gemma4-31B', contextWindow: 256000 },
+    ],
+    fields: [],
+    iconKey: 'anthropic',
+    builtin: true,
+    lockedApiKey: '',
   },
 
   {
