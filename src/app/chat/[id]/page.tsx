@@ -50,8 +50,6 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   }, []);
 
   const [fileTreeOverlayFading, setFileTreeOverlayFading] = useState(false);
-  const overlayShownRef = useRef(false);
-  if (fileTreeOverlayVisible) overlayShownRef.current = true;
 
   useEffect(() => {
     if (fileTreeOpen) {
@@ -264,7 +262,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
             <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
               <div className="h-11 shrink-0" />
               <div className="flex-1 min-h-0">
-              {overlayShownRef.current && (
+              {fileTreeOverlayVisible && (
                 <FileTree
                   workingDirectory={workingDirectory}
                   workspaceDirectory={workspaceDirectory}

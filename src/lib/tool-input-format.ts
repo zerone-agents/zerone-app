@@ -2,7 +2,8 @@ const SKIP_KEYS = new Set(['description']);
 
 function metaTable(meta: [string, unknown][]): string {
   if (meta.length === 0) return '';
-  return `| Key | Value |\n| --- | ----- |\n${meta.map(([k, v]) => `| ${k} | \`${String(v)}\` |`).join('\n')}`;
+  const fmt = (v: unknown) => v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v);
+  return `| Key | Value |\n| --- | ----- |\n${meta.map(([k, v]) => `| ${k} | \`${fmt(v)}\` |`).join('\n')}`;
 }
 
 export function buildToolInputMarkdown(input: Record<string, unknown>): string {
