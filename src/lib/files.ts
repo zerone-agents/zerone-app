@@ -12,6 +12,11 @@ const IGNORED_NAMES = new Set([
   '.turbo',
   '.output',
   '.DS_Store',
+  'node_modules',
+  'vendor',
+  'dist',
+  'build',
+  '.pytest_cache',
 ]);
 
 const LANGUAGE_MAP: Record<string, string> = {

@@ -71,18 +71,22 @@ export function ChatFilePanel({ open }: { open: boolean }) {
       className={`flex h-full shrink-0 overflow-hidden ${resizing ? '' : 'transition-[width,min-width] duration-200'}`}
       style={{ width: effectiveWidth, minWidth: effectiveWidth, maxWidth: effectiveWidth }}
     >
-      {open && <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />}
-      <div className="flex h-full flex-1 flex-col bg-background overflow-hidden border-l border-border/40">
-        <div className="flex-1 min-h-0 overflow-hidden">
-          <FileTree
-            workingDirectory={workingDirectory}
-            workspaceDirectory={workspaceDirectory}
-            onFileSelect={handleFileSelect}
-            onFileAdd={handleFileAdd}
-          />
-        </div>
-        <SessionTodoPanel />
-      </div>
+      {open && (
+        <>
+          <ResizeHandle side="left" onResize={handleResize} onResizeStart={handleResizeStart} onResizeEnd={handleResizeEnd} />
+          <div className="flex h-full flex-1 flex-col bg-background overflow-hidden border-l border-border/40">
+            <div className="flex-1 min-h-0 overflow-hidden">
+              <FileTree
+                workingDirectory={workingDirectory}
+                workspaceDirectory={workspaceDirectory}
+                onFileSelect={handleFileSelect}
+                onFileAdd={handleFileAdd}
+              />
+            </div>
+            <SessionTodoPanel />
+          </div>
+        </>
+      )}
     </div>
   );
 }

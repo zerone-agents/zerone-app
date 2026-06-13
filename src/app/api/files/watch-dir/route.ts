@@ -82,6 +82,7 @@ export async function GET(request: NextRequest) {
         if (debounceTimer) {
           clearTimeout(debounceTimer);
         }
+        watcher.close();
         try {
           controller.close();
         } catch {
