@@ -191,7 +191,7 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     authStyle: 'api_key',
     baseUrl: 'https://api.kimi.com/coding',
     defaultModels: [
-      { modelId: 'kimi-for-coding', displayName: 'Kimi-K2.6', contextWindow: 256000 },
+      { modelId: 'kimi-for-coding', displayName: 'kimi-for-coding', contextWindow: 256000 },
     ],
     fields: [
       { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
