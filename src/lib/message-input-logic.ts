@@ -159,3 +159,13 @@ export function buildBadgeAppend(badge: CliBadge | null): string | undefined {
   if (!badge) return undefined;
   return `The user wants to use the skill "${badge.name}" for this task.`;
 }
+
+/**
+ * Detects whether a popover item is an action command (not a skill).
+ * Returns the action name if it is, or null for regular skills/files.
+ * Used by insertItem in useSkillsPopover to intercept action commands.
+ */
+export function resolveActionCommand(item: PopoverItem): 'compact' | null {
+  if (item.action === 'compact') return 'compact';
+  return null;
+}
