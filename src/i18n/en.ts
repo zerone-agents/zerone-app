@@ -706,6 +706,12 @@ const en = {
   'compact.completed': 'Context compressed',
   'compact.summary': 'Summary',
   'compact.inProgress': 'Generating compressed summary...',
+  'compact.trigger': 'Compress context',
+  'compact.triggerDescription': 'Manually summarize and compress conversation history',
+  'compact.noHistory': 'Nothing to compact yet',
+  'compact.streamingBlocked': 'Cannot compact while response is streaming',
+  'compact.confirmTitle': 'Compress context?',
+  'compact.confirmDescription': 'This will summarize the conversation history to free up context space. The compressed summary will replace older messages in the model\'s context.',
 
   'warning.imageNotSupported': 'This model does not support image input. The model may produce hallucinated descriptions — do not trust its image-related responses. Try switching to a model with vision support (e.g. Kimi-K2.5, Qwen3.6-Plus).',
 

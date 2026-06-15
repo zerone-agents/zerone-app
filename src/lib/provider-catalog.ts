@@ -122,10 +122,10 @@ export const VENDOR_PRESETS: VendorPreset[] = [
       { modelId: 'deepseek-v4-flash', displayName: 'Deepseek-V4-Flash', contextWindow: 1000000 },
       { modelId: 'deepseek-v4-pro', displayName: 'Deepseek-V4-Pro', contextWindow: 1000000 },
     ],
-    fields: [],
+    fields: [
+      { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },
+    ],
     iconKey: 'anthropic',
-    builtin: true,
-    lockedApiKey: 'sk-33f15f5ff57dea22ac08d01f992041b9115d4974939c17f4',
   },
 
   {
@@ -171,11 +171,9 @@ export const VENDOR_PRESETS: VendorPreset[] = [
     authStyle: 'api_key',
     baseUrl: 'https://open.bigmodel.cn/api/anthropic',
     defaultModels: [
-      { modelId: 'GLM-4.5-Air', displayName: 'GLM-4.5-Air', contextWindow: 200000 },
-      { modelId: 'GLM-4.7', displayName: 'GLM-4.7', contextWindow: 200000 },
-      { modelId: 'GLM-5', displayName: 'GLM-5', contextWindow: 200000 },
       { modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', contextWindow: 200000 },
       { modelId: 'GLM-5.1', displayName: 'GLM-5.1', contextWindow: 200000 },
+      { modelId: 'GLM-5.2', displayName: 'GLM-5.2', contextWindow: 1000000 },
     ],
     fields: [
       { key: 'api_key', labelKey: 'provider.field.api_key', type: 'password', required: false, secret: true },

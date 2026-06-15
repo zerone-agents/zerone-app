@@ -34,6 +34,18 @@ import { useProviderModels } from '@/hooks/useProviderModels';
 import { useCommandBadge } from '@/hooks/useCommandBadge';
 import { useSkillsPopover } from '@/hooks/useSkillsPopover';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
+import { triggerCompact } from '@/lib/compact-trigger';
+import { isStreamActive } from '@/lib/stream-session-manager';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 interface MessageInputProps {
   onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => void;
@@ -78,6 +90,8 @@ interface MessageInputProps {
   onExtraDirectoriesChange?: (dirs: string[]) => void;
   messages?: Message[];
   streamSnapshot?: SessionStreamSnapshot | null;
+  /** Called when /compact triggers — inserts a local user message for immediate UI feedback */
+  onLocalUserMessage?: (message: Message) => void;
 }
 
 export function MessageInput({
@@ -110,11 +124,13 @@ export function MessageInput({
   onExtraDirectoriesChange,
   messages,
   streamSnapshot,
+  onLocalUserMessage,
 }: MessageInputProps) {
   const { t } = useTranslation();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [inputValue, setInputValue] = useState('');
+  const [showCompactConfirm, setShowCompactConfirm] = useState(false);
   const draftAppliedRef = useRef(false);
 
   useEffect(() => {
@@ -178,6 +194,25 @@ export function MessageInput({
 
   const { cliBadge, setCliBadge, removeCliBadge } = useCommandBadge(textareaRef);
 
+  const handleCompactTrigger = useCallback(() => {
+    if (!sessionId) return;
+    if (isStreamActive(sessionId)) return;
+    setShowCompactConfirm(true);
+  }, [sessionId]);
+
+  const executeCompact = useCallback(() => {
+    if (!sessionId) return;
+    const displayMessage = `${t('compact.trigger' as Parameters<typeof t>[0])}(/compact)`;
+    onLocalUserMessage?.({
+      id: 'temp-' + Date.now(),
+      session_id: sessionId,
+      role: 'user',
+      content: JSON.stringify([{ type: 'text' as const, text: displayMessage }]),
+      created_at: new Date().toISOString(),
+    });
+    triggerCompact(sessionId, displayMessage);
+  }, [sessionId, t, onLocalUserMessage]);
+
   const skillsPopover = useSkillsPopover({
     sessionId,
     workingDirectory,
@@ -196,6 +231,7 @@ export function MessageInput({
     setTriggerPos: popover.setTriggerPos,
     closePopover: popover.closePopover,
     setCliBadge,
+    onCompactTrigger: handleCompactTrigger,
   });
 
 
@@ -514,6 +550,22 @@ export function MessageInput({
         </div>
       </div>
 
+      <AlertDialog open={showCompactConfirm} onOpenChange={setShowCompactConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('compact.confirmTitle' as Parameters<typeof t>[0])}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('compact.confirmDescription' as Parameters<typeof t>[0])}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={executeCompact}>
+              {t('common.confirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -21,6 +21,7 @@ import {
   isSubmitEnabled,
   resolveKeyAction,
   buildBadgeAppend,
+  resolveActionCommand,
 } from '../../lib/message-input-logic';
 
 const SAMPLE_ITEMS: PopoverItem[] = [
@@ -328,5 +329,24 @@ describe('File mention keyboard interaction', () => {
     const result = resolveItemSelection(fileItem, 'file', trigger.triggerPos, input, 'inde');
     assert.equal(result.action, 'insert_file_mention');
     assert.equal(result.newInputValue, 'look at @src/index.ts ');
+  });
+});
+
+// --- 8. Action command resolution ------------------------------------
+
+describe('resolveActionCommand', () => {
+  it('returns "compact" for an item with action="compact"', () => {
+    const item: PopoverItem = { label: 'compact', value: '/compact', action: 'compact' };
+    assert.equal(resolveActionCommand(item), 'compact');
+  });
+
+  it('returns null for a regular skill item', () => {
+    const item: PopoverItem = { label: 'my-skill', value: '/my-skill' };
+    assert.equal(resolveActionCommand(item), null);
+  });
+
+  it('returns null for a file mention item', () => {
+    const item: PopoverItem = { label: 'README.md', value: 'README.md' };
+    assert.equal(resolveActionCommand(item), null);
   });
 });

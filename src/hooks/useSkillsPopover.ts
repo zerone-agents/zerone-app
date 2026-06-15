@@ -2,7 +2,7 @@
 
 import { useCallback } from 'react';
 import type { PopoverItem, PopoverMode } from '@/types';
-import { detectPopoverTrigger, resolveItemSelection } from '@/lib/message-input-logic';
+import { detectPopoverTrigger, resolveItemSelection, resolveActionCommand } from '@/lib/message-input-logic';
 
 export interface UseSkillsPopoverReturn {
   insertItem: (item: PopoverItem) => void;
@@ -28,6 +28,7 @@ export function useSkillsPopover(opts: {
   setTriggerPos: (pos: number | null) => void;
   closePopover: () => void;
   setCliBadge: (badge: { id: string; name: string; type: 'skill' } | null) => void;
+  onCompactTrigger: () => void;
 }): UseSkillsPopoverReturn {
   const {
     sessionId,
@@ -47,6 +48,7 @@ export function useSkillsPopover(opts: {
     setTriggerPos,
     closePopover,
     setCliBadge,
+    onCompactTrigger,
   } = opts;
 
   const fetchFiles = useCallback(async (filter: string) => {
@@ -124,10 +126,28 @@ export function useSkillsPopover(opts: {
       }
     }
 
+    const compactItem: PopoverItem = {
+      label: 'compact',
+      value: '/compact',
+      descriptionKey: 'compact.triggerDescription',
+      source: 'installed',
+      action: 'compact',
+    };
+    apiSkills = [compactItem, ...apiSkills];
+
     return apiSkills;
   }, [sessionId, workingDirectory, sdkInitMeta, agentId]);
 
   const insertItem = useCallback((item: PopoverItem) => {
+    const actionCommand = resolveActionCommand(item);
+    if (actionCommand === 'compact') {
+      closePopover();
+      setInputValue('');
+      onCompactTrigger();
+      setTimeout(() => textareaRef.current?.focus(), 0);
+      return;
+    }
+
     if (triggerPos === null) return;
 
     const result = resolveItemSelection(item, popoverMode, triggerPos, inputValue, popoverFilter);
@@ -148,7 +168,7 @@ export function useSkillsPopover(opts: {
       setTimeout(() => textareaRef.current?.focus(), 0);
       return;
     }
-  }, [triggerPos, popoverMode, closePopover, inputValue, popoverFilter, textareaRef, setInputValue, setCliBadge]);
+  }, [triggerPos, popoverMode, closePopover, inputValue, popoverFilter, textareaRef, setInputValue, setCliBadge, onCompactTrigger]);
 
   const handleInputChange = useCallback(async (val: string) => {
     setInputValue(val);
