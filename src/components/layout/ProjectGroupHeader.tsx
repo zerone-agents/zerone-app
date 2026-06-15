@@ -42,7 +42,7 @@ export function ProjectGroupHeader({
       <TooltipTrigger asChild>
         <div
           className={cn(
-            "flex items-center gap-1 rounded-md px-2 py-1 cursor-pointer select-none transition-colors",
+            "flex items-center gap-1 rounded-md px-2 py-1 cursor-pointer select-none transition-colors min-w-0",
             "hover:bg-accent/50"
           )}
           onClick={onToggle}
@@ -54,9 +54,11 @@ export function ProjectGroupHeader({
           ) : (
             <FolderOpen size={16} className="shrink-0 text-muted-foreground" />
           )}
-          <span className="flex-1 min-w-0 truncate text-[13px] font-medium text-sidebar-foreground">
-            {displayName}
-          </span>
+          <div className="flex-1 min-w-0">
+            <span className="line-clamp-1 text-[13px] font-medium text-sidebar-foreground break-all">
+              {displayName}
+            </span>
+          </div>
           {onCreateSession && (
             <Tooltip>
               <TooltipTrigger asChild>
