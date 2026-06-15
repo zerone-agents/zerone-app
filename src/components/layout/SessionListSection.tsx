@@ -443,7 +443,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
                         hoveredFolder === group.workingDirectory;
 
                       return (
-                        <div key={group.workingDirectory} className="mt-1 first:mt-0">
+                        <div key={group.workingDirectory} className="mt-1 first:mt-0 min-w-0">
                           <ProjectGroupHeader
                             workingDirectory={group.workingDirectory}
                             displayName={group.displayName}
