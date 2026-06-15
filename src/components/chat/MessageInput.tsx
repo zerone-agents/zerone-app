@@ -36,6 +36,16 @@ import { useSkillsPopover } from '@/hooks/useSkillsPopover';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
 import { triggerCompact } from '@/lib/compact-trigger';
 import { isStreamActive } from '@/lib/stream-session-manager';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
 interface MessageInputProps {
   onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => void;
@@ -120,6 +130,7 @@ export function MessageInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [inputValue, setInputValue] = useState('');
+  const [showCompactConfirm, setShowCompactConfirm] = useState(false);
   const draftAppliedRef = useRef(false);
 
   useEffect(() => {
@@ -186,6 +197,11 @@ export function MessageInput({
   const handleCompactTrigger = useCallback(() => {
     if (!sessionId) return;
     if (isStreamActive(sessionId)) return;
+    setShowCompactConfirm(true);
+  }, [sessionId]);
+
+  const executeCompact = useCallback(() => {
+    if (!sessionId) return;
     const displayMessage = `${t('compact.trigger' as Parameters<typeof t>[0])}(/compact)`;
     onLocalUserMessage?.({
       id: 'temp-' + Date.now(),
@@ -534,6 +550,22 @@ export function MessageInput({
         </div>
       </div>
 
+      <AlertDialog open={showCompactConfirm} onOpenChange={setShowCompactConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('compact.confirmTitle' as Parameters<typeof t>[0])}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('compact.confirmDescription' as Parameters<typeof t>[0])}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={executeCompact}>
+              {t('common.confirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
