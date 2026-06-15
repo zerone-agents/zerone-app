@@ -14,8 +14,14 @@ export interface ContextUsageData {
 
 function extractUsage(messages: Message[]): TokenUsage | null {
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === 'assistant' && messages[i].token_usage) {
-      return messages[i].token_usage ?? null;
+    const msg = messages[i];
+    if (msg.role === 'assistant' && msg.token_usage) {
+      return msg.token_usage ?? null;
+    }
+    // Compact boundary: a manual compact message (no token_usage, compact-only content)
+    // signals that all prior token stats are irrelevant — context was compressed.
+    if (msg.role === 'assistant' && !msg.token_usage && msg.content.startsWith('[{"type":"compact"')) {
+      return null;
     }
   }
   return null;
