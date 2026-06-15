@@ -98,9 +98,9 @@ export function SkillsPopover({
         <GlobeSimple size={16} className="shrink-0 text-muted-foreground" />
       )}
       <span className="font-mono text-xs truncate">{item.label}</span>
-      {item.description && (
+      {(item.descriptionKey ? t(item.descriptionKey) : item.description) && (
         <span className="text-xs text-muted-foreground truncate max-w-[200px]">
-          {item.description}
+          {item.descriptionKey ? t(item.descriptionKey) : item.description}
         </span>
       )}
     </CommandListItem>

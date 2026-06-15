@@ -129,7 +129,7 @@ export function useSkillsPopover(opts: {
     const compactItem: PopoverItem = {
       label: 'compact',
       value: '/compact',
-      description: 'Manually summarize and compress conversation history',
+      descriptionKey: 'compact.triggerDescription',
       source: 'installed',
       action: 'compact',
     };
