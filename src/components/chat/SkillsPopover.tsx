@@ -90,6 +90,8 @@ export function SkillsPopover({
     >
       {popoverMode === 'file' ? (
         <At size={16} className="shrink-0 text-muted-foreground" />
+      ) : item.action ? (
+        <Lightning size={16} className="shrink-0 text-muted-foreground" />
       ) : item.source === 'sdk' ? (
         <Brain size={16} className="shrink-0 text-muted-foreground" />
       ) : (
@@ -127,9 +129,29 @@ export function SkillsPopover({
           </div>
         )}
         <CommandListItems className="max-h-48">
-          <CommandListGroup label={popoverMode === 'file' ? undefined : 'Skills'}>
-            {filteredItems.map((item, i) => renderItem(item, i))}
-          </CommandListGroup>
+          {popoverMode === 'skill' && (() => {
+            const commandItems = filteredItems.filter((item) => item.action);
+            const skillItems = filteredItems.filter((item) => !item.action);
+            return (
+              <>
+                {commandItems.length > 0 && (
+                  <CommandListGroup label="Slash Commands">
+                    {commandItems.map((item, i) => renderItem(item, i))}
+                  </CommandListGroup>
+                )}
+                {skillItems.length > 0 && (
+                  <CommandListGroup label="Skills" separator={commandItems.length > 0}>
+                    {skillItems.map((item, i) => renderItem(item, commandItems.length + i))}
+                  </CommandListGroup>
+                )}
+              </>
+            );
+          })()}
+          {popoverMode === 'file' && (
+            <CommandListGroup>
+              {filteredItems.map((item, i) => renderItem(item, i))}
+            </CommandListGroup>
+          )}
         </CommandListItems>
         {popoverMode === 'skill' && (
           <CommandListFooter>
