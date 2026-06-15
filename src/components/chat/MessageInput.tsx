@@ -34,6 +34,8 @@ import { useProviderModels } from '@/hooks/useProviderModels';
 import { useCommandBadge } from '@/hooks/useCommandBadge';
 import { useSkillsPopover } from '@/hooks/useSkillsPopover';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
+import { triggerCompact } from '@/lib/compact-trigger';
+import { isStreamActive } from '@/lib/stream-session-manager';
 
 interface MessageInputProps {
   onSend: (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => void;
@@ -178,6 +180,12 @@ export function MessageInput({
 
   const { cliBadge, setCliBadge, removeCliBadge } = useCommandBadge(textareaRef);
 
+  const handleCompactTrigger = useCallback(() => {
+    if (!sessionId) return;
+    if (isStreamActive(sessionId)) return;
+    triggerCompact(sessionId);
+  }, [sessionId]);
+
   const skillsPopover = useSkillsPopover({
     sessionId,
     workingDirectory,
@@ -196,6 +204,7 @@ export function MessageInput({
     setTriggerPos: popover.setTriggerPos,
     closePopover: popover.closePopover,
     setCliBadge,
+    onCompactTrigger: handleCompactTrigger,
   });
 
 
