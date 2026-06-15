@@ -347,6 +347,20 @@ export function insertChildToolUseBlock(
   tool: { id: string; name: string; input: unknown },
 ): void {
   const children = getOrCreateChildren(stream, parentToolUseId);
+  const pendingIdx = children.findIndex(
+    b => b.type === 'tool_use' && b.isPending && b.toolId === tool.id
+  );
+  if (pendingIdx >= 0) {
+    const updated = [...children];
+    updated[pendingIdx] = {
+      ...updated[pendingIdx],
+      content: JSON.stringify(tool.input),
+      isStreaming: true,
+      isPending: false,
+    };
+    updateParentChildren(stream, parentToolUseId, updated);
+    return;
+  }
   if (children.some(b => b.toolId === tool.id && b.type === 'tool_use')) return;
   const lastChild = children[children.length - 1];
   const closed = lastChild?.isStreaming
@@ -375,7 +389,7 @@ export function insertChildToolResultBlock(
   );
   if (toolUseIdx === -1) return;
   const updated = [...children];
-  updated[toolUseIdx] = { ...updated[toolUseIdx], isStreaming: false };
+  updated[toolUseIdx] = { ...updated[toolUseIdx], isStreaming: false, isPending: false };
   updated.splice(toolUseIdx + 1, 0, {
     type: 'tool_result',
     id: `tr-sub-${result.tool_use_id}-${Date.now()}`,

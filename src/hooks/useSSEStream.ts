@@ -75,8 +75,8 @@ export function useSSEStream() {
       callbacksRef.current = callbacks;
 
       const proxied: import('./useSSEStream/event-handlers').SSECallbacks = {
-        onText: (a) => callbacksRef.current?.onText(a),
-        onReasoning: (a) => callbacksRef.current?.onReasoning(a),
+        onText: (a, parentToolUseId) => callbacksRef.current?.onText(a, parentToolUseId),
+        onReasoning: (a, parentToolUseId) => callbacksRef.current?.onReasoning(a, parentToolUseId),
         onToolUse: (t) => callbacksRef.current?.onToolUse(t),
         onToolResult: (r) => callbacksRef.current?.onToolResult(r),
         onToolOutput: (d) => callbacksRef.current?.onToolOutput(d),
