@@ -388,6 +388,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onExtraDirectoriesChange={persistAndNotifyExtraDirs}
         messages={messages}
         streamSnapshot={streamSnapshot}
+        onLocalUserMessage={(msg) => setMessages((prev) => [...prev, msg])}
       />
 
       <p className="text-center text-xs text-muted-foreground pt-0 pb-2 shrink-0">

@@ -80,6 +80,8 @@ interface MessageInputProps {
   onExtraDirectoriesChange?: (dirs: string[]) => void;
   messages?: Message[];
   streamSnapshot?: SessionStreamSnapshot | null;
+  /** Called when /compact triggers — inserts a local user message for immediate UI feedback */
+  onLocalUserMessage?: (message: Message) => void;
 }
 
 export function MessageInput({
@@ -112,6 +114,7 @@ export function MessageInput({
   onExtraDirectoriesChange,
   messages,
   streamSnapshot,
+  onLocalUserMessage,
 }: MessageInputProps) {
   const { t } = useTranslation();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -184,8 +187,15 @@ export function MessageInput({
     if (!sessionId) return;
     if (isStreamActive(sessionId)) return;
     const displayMessage = `${t('compact.trigger' as Parameters<typeof t>[0])}(/compact)`;
+    onLocalUserMessage?.({
+      id: 'temp-' + Date.now(),
+      session_id: sessionId,
+      role: 'user',
+      content: JSON.stringify([{ type: 'text' as const, text: displayMessage }]),
+      created_at: new Date().toISOString(),
+    });
     triggerCompact(sessionId, displayMessage);
-  }, [sessionId, t]);
+  }, [sessionId, t, onLocalUserMessage]);
 
   const skillsPopover = useSkillsPopover({
     sessionId,
