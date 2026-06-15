@@ -183,8 +183,9 @@ export function MessageInput({
   const handleCompactTrigger = useCallback(() => {
     if (!sessionId) return;
     if (isStreamActive(sessionId)) return;
-    triggerCompact(sessionId);
-  }, [sessionId]);
+    const displayMessage = `${t('compact.trigger' as Parameters<typeof t>[0])}(/compact)`;
+    triggerCompact(sessionId, displayMessage);
+  }, [sessionId, t]);
 
   const skillsPopover = useSkillsPopover({
     sessionId,

@@ -10,7 +10,7 @@ import {
   updateOrCreateCompactBlock,
 } from './stream-session-manager/stream-blocks';
 
-export async function triggerCompact(sessionId: string): Promise<void> {
+export async function triggerCompact(sessionId: string, displayMessage?: string): Promise<void> {
   const map = getStreamsMap();
   const existing = map.get(sessionId);
   if (existing && existing.snapshot.phase === 'active') {
@@ -98,7 +98,7 @@ export async function triggerCompact(sessionId: string): Promise<void> {
     const response = await fetch('/api/chat/compact', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId }),
+      body: JSON.stringify({ sessionId, displayMessage }),
       signal: abortController.signal,
     });
 

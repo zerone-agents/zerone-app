@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { createAgent } from '@zerone-agent/open-agent-sdk';
 import type { AgentOptions } from '@zerone-agent/open-agent-sdk';
-import { getSession, acquireSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
+import { getSession, acquireSessionLock, releaseSessionLock, setSessionRuntimeStatus, addMessage } from '@/lib/db';
 import { resolveForClaudeCode } from '@/lib/provider-resolver';
 import { collectStreamResponse } from '../_stream-collector';
 import type { SSEEvent } from '@/types';
@@ -21,6 +21,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     sessionId = body.sessionId;
+    const displayMessage = body.displayMessage as string | undefined;
 
     if (!sessionId) {
       return NextResponse.json({ error: 'sessionId is required' }, { status: 400 });
@@ -45,6 +46,10 @@ export async function POST(request: NextRequest) {
     }
 
     setSessionRuntimeStatus(sessionId, 'compacting');
+
+    if (displayMessage) {
+      addMessage(sessionId, 'user', displayMessage);
+    }
 
     const resolved = resolveForClaudeCode(undefined, {
       providerId: session.provider_id || undefined,
