@@ -1033,7 +1033,7 @@ const en = {
 
   'notification.permissionRequest': 'Permission Request',
   'notification.userQuestion': 'User Question',
-  'notification.completed': 'Completed',
+  'notification.completed': 'Session completed',
   'notification.goToSession': 'Go to',
 } as const;
 

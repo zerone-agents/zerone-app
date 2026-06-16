@@ -1029,7 +1029,7 @@ const zh: Record<TranslationKey, string> = {
 
   'notification.permissionRequest': '权限请求',
   'notification.userQuestion': '用户提问',
-  'notification.completed': '已完成',
+  'notification.completed': '会话已完成',
   'notification.goToSession': '跳转',
 };
 

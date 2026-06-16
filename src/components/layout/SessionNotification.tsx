@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
-import { ArrowRight, WarningCircle, ChatCircleDots } from '@/components/ui/icon';
+import { ArrowRight, WarningCircle, ChatCircleDots, CheckCircle } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { NotificationItem } from '@/hooks/useSessionNotifications';
@@ -46,8 +46,13 @@ export function SessionNotification({ notification, onNavigate }: SessionNotific
   if (!notification) return null;
 
   const isPermission = notification.type === 'permission';
-  const Icon = isPermission ? WarningCircle : ChatCircleDots;
-  const typeLabel = isPermission ? t('notification.permissionRequest') : t('notification.userQuestion');
+  const isCompleted = notification.type === 'completed';
+  const Icon = isPermission ? WarningCircle : isCompleted ? CheckCircle : ChatCircleDots;
+  const typeLabel = isPermission
+    ? t('notification.permissionRequest')
+    : isCompleted
+      ? t('notification.completed')
+      : t('notification.userQuestion');
 
   const handleNavigate = () => {
     setVisible(false);
@@ -65,10 +70,12 @@ export function SessionNotification({ notification, onNavigate }: SessionNotific
       <div
         className={cn(
           'flex items-center gap-2 rounded-lg border px-3 py-2 shadow-lg backdrop-blur-sm text-sm',
-          'border-l-2 border-l-primary border-primary/30 bg-primary/10 text-foreground',
+          isCompleted
+            ? 'border-l-2 border-l-status-success border-status-success/30 bg-status-success/10 text-foreground'
+            : 'border-l-2 border-l-primary border-primary/30 bg-primary/10 text-foreground',
         )}
       >
-        <Icon size={16} className="shrink-0 mt-0.5" />
+        <Icon size={16} className={cn('shrink-0 mt-0.5', isCompleted && 'text-status-success-foreground')} />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
             <span className="text-xs font-medium opacity-70">{typeLabel}</span>
