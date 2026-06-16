@@ -21,6 +21,9 @@ export interface CreateMemoryFootprintInput {
 }
 
 export function createMemoryFootprint(input: CreateMemoryFootprintInput): void {
+  if (process.env.YIONE_DISABLE_MEMORY_FOOTPRINTS === 'true') {
+    return;
+  }
   const db = getDb();
   const id = crypto.randomUUID();
   db.prepare(

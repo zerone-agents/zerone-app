@@ -4,6 +4,8 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 
+process.env.YIONE_DISABLE_MEMORY_FOOTPRINTS = 'true';
+
 const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-memory-test-'));
 
 let memoryProvider: import('../../lib/memory/file-provider').FileMemoryProvider;
@@ -17,10 +19,6 @@ describe('FileMemoryProvider (global memory)', () => {
   });
 
   after(() => {
-    try {
-      const { closeDb } = require('../../lib/db') as typeof import('../../lib/db');
-      closeDb();
-    } catch { /* no db to close */ }
     try {
       fs.rmSync(baseDir, { recursive: true, force: true });
     } catch { /* Windows EPERM race, ignore */ }

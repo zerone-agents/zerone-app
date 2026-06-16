@@ -5,6 +5,10 @@ import fs from 'fs';
 import os from 'os';
 import type { QueryResult, Message } from '@zerone-agent/open-agent-sdk';
 
+const testMemoriesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-dream-memories-test-'));
+process.env.YIONE_MEMORIES_DIR = testMemoriesDir;
+process.env.YIONE_DISABLE_MEMORY_FOOTPRINTS = 'true';
+
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { DreamEngine } = require('../../lib/dreaming/dream-engine') as typeof import('../../lib/dreaming/dream-engine');
 const { WorkspaceMemoryProvider } = require('../../lib/memory/workspace-provider') as typeof import('../../lib/memory/workspace-provider');
@@ -67,13 +71,11 @@ function createMockProvider() {
 
 describe('DreamEngine promotion cleanup', () => {
   const workspaceDir = path.join(os.tmpdir(), 'yione-dream-promo-test');
+  const workspacesDir = path.join(os.tmpdir(), `yione-test-workspaces-${Date.now()}`);
   const workspaceProvider = new WorkspaceMemoryProvider();
   const mockProvider = createMockProvider();
 
   before(async () => {
-    try {
-      fs.rmSync(path.join(os.homedir(), '.yione', 'memories', '.workspaces'), { recursive: true, force: true });
-    } catch { /* ignore */ }
     await workspaceProvider.add(workspaceDir, 'global', '待晋升的事实');
     await workspaceProvider.add(workspaceDir, 'global', '另一条不晋升的');
 
@@ -89,6 +91,7 @@ describe('DreamEngine promotion cleanup', () => {
   after(() => {
     try {
       fs.rmSync(workspaceDir, { recursive: true, force: true });
+      fs.rmSync(testMemoriesDir, { recursive: true, force: true });
     } catch { /* ignore */ }
   });
 

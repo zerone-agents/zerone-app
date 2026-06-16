@@ -140,7 +140,7 @@ export class DreamScheduler {
 
   private hasGlobalMemoryFiles(): boolean {
     const now = new Date().toISOString();
-    const baseDir = path.join(os.homedir(), '.yione', 'memories');
+    const baseDir = this.config.memoriesDir ?? path.join(os.homedir(), '.yione', 'memories');
     if (!fs.existsSync(baseDir)) {
       console.log(TAG, `[${now}] 全局记忆目录不存在: ${baseDir}`);
       return false;
