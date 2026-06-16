@@ -175,6 +175,43 @@ export function useSessionNotifications(activeSessionId: string) {
           }
         });
       }
+
+      if (detail.type === 'completed') {
+        const isActiveSession = sessionId === activeSessionIdRef.current;
+        if (isActiveSession) return;
+
+        const completedLabel = tRef.current('notification.completed');
+        const item: NotificationItem = {
+          id: `completed-${sessionId}`,
+          type: 'completed',
+          sessionId,
+          sessionTitle: '',
+          projectName: '',
+          summary: completedLabel,
+          timestamp: Date.now(),
+        };
+
+        enqueueNotification(item);
+        syncCurrent();
+
+        fetchSessionMeta(sessionId).then(({ title, projectName }) => {
+          if (getCurrent()?.id === item.id) {
+            getCurrent()!.sessionTitle = title;
+            getCurrent()!.projectName = projectName;
+            syncCurrent();
+          }
+
+          if (document.hasFocus()) return;
+
+          if (api?.notification?.show) {
+            api.notification.show({
+              title: `${completedLabel} · ${projectName || tRef.current('chatList.noProject')}${title ? ` - ${title}` : ''}`,
+              body: completedLabel,
+              sessionId,
+            });
+          }
+        });
+      }
     };
 
     window.addEventListener('stream-session-event', handleStreamEvent);
