@@ -130,10 +130,11 @@ nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
-  createDesktopShortcut: true
+  createDesktopShortcut: false
   createStartMenuShortcut: true
   deleteAppDataOnUninstall: false
-  runAfterFinish: false
+  runAfterFinish: true
+  include: build/installer.nsh
 linux:
   icon: build/icon.png
   category: Development
