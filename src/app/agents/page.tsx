@@ -8,7 +8,17 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivation } from '@/hooks/useAgentActivation';
 import { Button } from '@/components/ui/button';
-import { Plus, SpinnerGap, ArrowClockwise } from '@/components/ui/icon';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+import { Plus, SpinnerGap, ArrowClockwise, X } from '@/components/ui/icon';
 import { AgentSkillDialog } from '@/components/agents/AgentSkillDialog';
 import { checkAgentNeedsUpdate, updateAgentSkills } from '@/lib/remote-agents';
 import type { RemoteAgent, AgentActivationState } from '@/types';
@@ -47,6 +57,7 @@ function AgentCard({
   onActivate,
   onRetry,
   onUpdateSkills,
+  onDeactivate,
   activationState,
   needsUpdate,
   updating,
@@ -58,6 +69,7 @@ function AgentCard({
   onActivate: (agent: RemoteAgent) => void;
   onRetry: (agent: RemoteAgent) => void;
   onUpdateSkills: (agent: RemoteAgent) => void;
+  onDeactivate: (agent: RemoteAgent) => void;
   activationState?: AgentActivationState;
   needsUpdate?: boolean;
   updating?: boolean;
@@ -73,6 +85,14 @@ function AgentCard({
     activationState?.status === 'pending';
   const isError = activationState?.status === 'error';
   const isInactive = !isActivated && !isDownloading && !isError;
+
+  const [deactivateConfirmOpen, setDeactivateConfirmOpen] = useState(false);
+  const canDeactivate = isActivated && !agent.isDefault;
+
+  const handleConfirmDeactivate = () => {
+    setDeactivateConfirmOpen(false);
+    onDeactivate(agent);
+  };
 
   return (
     <div className="group rounded-2xl border bg-card p-6 shadow-sm transition-[shadow,transform] duration-200 ease-out hover:-translate-y-0.5 hover:shadow-md flex flex-col justify-between">
@@ -147,24 +167,37 @@ function AgentCard({
         )}
 
         {isActivated && needsUpdate && (
-          <Button
-            size="sm"
-            className="w-full gap-1.5"
-            disabled={updating}
-            onClick={() => onUpdateSkills(agent)}
-          >
-            {updating ? (
-              <>
-                <SpinnerGap size={14} className="animate-spin" />
-                {t('agents.updatingSkills')}
-              </>
-            ) : (
-              <>
-                <ArrowClockwise size={14} />
-                {t('agents.updateSkills')}
-              </>
+          <div className="flex items-center gap-2 w-full">
+            <Button
+              size="sm"
+              className="flex-1 gap-1.5"
+              disabled={updating}
+              onClick={() => onUpdateSkills(agent)}
+            >
+              {updating ? (
+                <>
+                  <SpinnerGap size={14} className="animate-spin" />
+                  {t('agents.updatingSkills')}
+                </>
+              ) : (
+                <>
+                  <ArrowClockwise size={14} />
+                  {t('agents.updateSkills')}
+                </>
+              )}
+            </Button>
+            {canDeactivate && (
+              <Button
+                variant="outline"
+                size="icon-sm"
+                className="shrink-0 text-muted-foreground hover:text-destructive"
+                aria-label={t('agents.deactivate')}
+                onClick={() => setDeactivateConfirmOpen(true)}
+              >
+                <X size={16} />
+              </Button>
             )}
-          </Button>
+          </div>
         )}
 
         {isActivated && !needsUpdate && (
@@ -185,9 +218,37 @@ function AgentCard({
               <Plus size={16} weight="bold" />
               <span>{t('agents.newChat')}</span>
             </Button>
+            {canDeactivate && (
+              <Button
+                variant="outline"
+                size="icon-sm"
+                className="shrink-0 text-muted-foreground hover:text-destructive"
+                aria-label={t('agents.deactivate')}
+                onClick={() => setDeactivateConfirmOpen(true)}
+              >
+                <X size={16} />
+              </Button>
+            )}
           </div>
         )}
       </div>
+
+      <AlertDialog open={deactivateConfirmOpen} onOpenChange={setDeactivateConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('agents.deactivateConfirmTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('agents.deactivateConfirmDesc', { name: title })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleConfirmDeactivate}>
+              {t('common.confirm')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -196,7 +257,7 @@ export default function AgentsPage() {
   const { t } = useTranslation();
   const router = useRouter();
   const { agents, loading, error, refresh, resolveName } = useRemoteAgents();
-  const { activationMap, activateAgent, retryAgent } = useAgentActivation(agents);
+  const { activationMap, activateAgent, retryAgent, deactivateAgent } = useAgentActivation(agents);
   const [skillDialogAgent, setSkillDialogAgent] = useState<RemoteAgent | null>(null);
   const [needsUpdateMap, setNeedsUpdateMap] = useState<Record<string, boolean>>({});
   const [updatingAgentId, setUpdatingAgentId] = useState<string | null>(null);
@@ -281,6 +342,7 @@ export default function AgentsPage() {
                         onActivate={activateAgent}
                         onRetry={retryAgent}
                         onUpdateSkills={handleUpdateSkills}
+                        onDeactivate={deactivateAgent}
                         activationState={activationMap[agent.id]}
                         needsUpdate={needsUpdateMap[agent.id]}
                         updating={updatingAgentId === agent.id}
@@ -303,6 +365,7 @@ export default function AgentsPage() {
                           onActivate={activateAgent}
                           onRetry={retryAgent}
                           onUpdateSkills={handleUpdateSkills}
+                          onDeactivate={deactivateAgent}
                           activationState={activationMap[agent.id]}
                           needsUpdate={needsUpdateMap[agent.id]}
                           updating={updatingAgentId === agent.id}
