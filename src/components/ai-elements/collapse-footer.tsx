@@ -31,10 +31,10 @@ export const CollapseFooter = ({
       )}
       {...props}
     >
-      <span className="h-px flex-1 bg-border group-hover:bg-muted-foreground/50 transition-colors" />
+      <span className="h-px flex-1 bg-border/60 group-hover:bg-border transition-colors" />
       <CaretUp className="size-3" />
       <span>{t("common.collapse")}</span>
-      <span className="h-px flex-1 bg-border group-hover:bg-muted-foreground/50 transition-colors" />
+      <span className="h-px flex-1 bg-border/60 group-hover:bg-border transition-colors" />
     </Button>
   );
 };
