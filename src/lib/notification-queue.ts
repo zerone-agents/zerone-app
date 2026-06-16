@@ -1,6 +1,6 @@
 export type NotificationItem = {
   id: string;
-  type: 'permission' | 'question';
+  type: 'permission' | 'question' | 'completed';
   sessionId: string;
   sessionTitle: string;
   projectName: string;
