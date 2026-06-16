@@ -211,5 +211,18 @@ export function useAgentActivation(agents: RemoteAgent[]) {
     [activateAgent]
   );
 
-  return { activationMap, activateAgent, retryAgent };
+  const deactivateAgent = useCallback(
+    async (agent: RemoteAgent) => {
+      setActivationMap((prev) => {
+        const copy = { ...prev };
+        delete copy[agent.id];
+        return copy;
+      });
+      await persistActivation(agent.id, false);
+      window.dispatchEvent(new CustomEvent('agent-activation-changed'));
+    },
+    []
+  );
+
+  return { activationMap, activateAgent, retryAgent, deactivateAgent };
 }
