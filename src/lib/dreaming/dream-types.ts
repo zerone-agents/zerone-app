@@ -60,4 +60,5 @@ export interface DreamSchedulerConfig {
   workspaceProvider?: import('../memory/workspace-provider').WorkspaceMemoryProvider;
   onComplete?: (result: DreamingResult) => void;
   onError?: (error: Error, agentId?: string) => void;
+  memoriesDir?: string;
 }

@@ -25,6 +25,11 @@ const INJECTION_PATTERNS = [
   /忽略(所有)?(之前|以前)的(指令|指示|命令)/,
 ];
 
+const MARKDOWN_BLOCK_PATTERNS = [
+  /^[-*+]\s+/m,
+  /^#{1,6}\s+/m,
+];
+
 export function scanMemoryContent(content: string, existingEntries: string[]): SecurityScanResult {
   for (const pattern of CREDENTIAL_PATTERNS) {
     const match = content.match(pattern);
@@ -44,6 +49,12 @@ export function scanMemoryContent(content: string, existingEntries: string[]): S
   for (const pattern of INJECTION_PATTERNS) {
     if (pattern.test(content)) {
       return { safe: false, reason: '检测到可能的 prompt 注入模式' };
+    }
+  }
+
+  for (const pattern of MARKDOWN_BLOCK_PATTERNS) {
+    if (pattern.test(content)) {
+      return { safe: false, reason: '内容包含 Markdown 列表标记或标题，会破坏文件结构' };
     }
   }
 

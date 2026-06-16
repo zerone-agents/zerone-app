@@ -10,6 +10,7 @@ export const TOOL_RISK_LEVELS = {
   medium: [
     'TeamCreate', 'TeamDelete',
     'Edit', 'NotebookEdit', 'Config', 'SendMessage',
+    'Memory',
   ],
   low: [
     'Read', 'Glob', 'Grep', 'LSP', 'Skill', 'TodoWrite',

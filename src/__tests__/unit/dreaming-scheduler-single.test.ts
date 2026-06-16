@@ -34,7 +34,7 @@ function emptyQueryResult(): QueryResult {
 }
 
 describe('DreamScheduler (single-instance global)', () => {
-  const memoriesDir = path.join(os.homedir(), '.yione', 'memories');
+  const memoriesDir = path.join(os.tmpdir(), `yione-test-memories-${Date.now()}`);
 
   before(() => {
     fs.mkdirSync(memoriesDir, { recursive: true });
@@ -42,12 +42,7 @@ describe('DreamScheduler (single-instance global)', () => {
 
   after(() => {
     try {
-      const dreamingDir = path.join(memoriesDir, 'dreaming');
-      if (fs.existsSync(dreamingDir)) {
-        for (const f of fs.readdirSync(dreamingDir)) {
-          try { fs.unlinkSync(path.join(dreamingDir, f)); } catch { /* ignore */ }
-        }
-      }
+      fs.rmSync(memoriesDir, { recursive: true, force: true });
     } catch { /* ignore */ }
   });
 
@@ -63,6 +58,7 @@ describe('DreamScheduler (single-instance global)', () => {
     const onComplete = mock.fn(() => {});
     const scheduler = new DreamScheduler({
       schedule: '0 3 * * *',
+      memoriesDir,
       memoryProvider: createMockProvider() as never,
       callAgent,
       getRecentMessages: () => Promise.resolve([]),
@@ -98,6 +94,7 @@ describe('DreamScheduler (single-instance global)', () => {
     const callAgent = mock.fn(() => Promise.resolve(emptyQueryResult()));
     const scheduler = new DreamScheduler({
       schedule: '0 3 * * *',
+      memoriesDir,
       memoryProvider: createMockProvider() as never,
       callAgent,
       getRecentMessages: () => Promise.resolve([]),

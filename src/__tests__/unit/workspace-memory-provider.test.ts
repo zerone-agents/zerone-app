@@ -4,6 +4,10 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 
+const testMemoriesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-ws-memories-test-'));
+process.env.YIONE_MEMORIES_DIR = testMemoriesDir;
+process.env.YIONE_DISABLE_MEMORY_FOOTPRINTS = 'true';
+
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { WorkspaceMemoryProvider } = require('../../lib/memory/workspace-provider') as typeof import('../../lib/memory/workspace-provider');
 const { WORKSPACE_MEMORY_LIMIT } = require('../../lib/memory/format') as typeof import('../../lib/memory/format');
@@ -14,14 +18,11 @@ describe('WorkspaceMemoryProvider (markdown, agent-agnostic)', () => {
 
   before(() => {
     provider = new WorkspaceMemoryProvider();
-    try {
-      fs.rmSync(path.join(os.homedir(), '.yione', 'memories', '.workspaces'), { recursive: true, force: true });
-    } catch { /* ignore */ }
   });
 
   after(() => {
     try {
-      fs.rmSync(path.join(os.homedir(), '.yione', 'memories', '.workspaces'), { recursive: true, force: true });
+      fs.rmSync(testMemoriesDir, { recursive: true, force: true });
     } catch { /* ignore */ }
   });
 
@@ -46,11 +47,11 @@ describe('WorkspaceMemoryProvider (markdown, agent-agnostic)', () => {
 
     it('persists entries in markdown format under .workspaces', async () => {
       await provider.add(workspaceDir, 'global', '其他项目信息');
-      const mdFiles = fs.readdirSync(path.join(os.homedir(), '.yione', 'memories', '.workspaces'))
+      const mdFiles = fs.readdirSync(path.join(testMemoriesDir, '.workspaces'))
         .filter((f) => f.endsWith('.md'));
       assert.ok(mdFiles.length >= 1);
       const content = fs.readFileSync(
-        path.join(os.homedir(), '.yione', 'memories', '.workspaces', mdFiles[0]),
+        path.join(testMemoriesDir, '.workspaces', mdFiles[0]),
         'utf-8',
       );
       assert.ok(content.includes('- '));
