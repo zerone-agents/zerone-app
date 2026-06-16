@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { StreamingBlock } from '@/types';
+import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
 
 interface CompactBlockProps {
   block: StreamingBlock;
@@ -83,6 +84,7 @@ export function CompactBlock({ block }: CompactBlockProps) {
                     {t('compact.inProgress')}
                   </div>
                 )}
+                <CollapseFooter onCollapse={() => setExpanded(false)} />
               </div>
             </motion.div>
           </motion.div>
