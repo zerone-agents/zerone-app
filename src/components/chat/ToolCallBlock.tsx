@@ -11,6 +11,7 @@ import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-e
 import { MessageResponse } from '@/components/ai-elements/message';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { StreamingBlock } from '@/types';
+import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
 
 type ToolCategory = 'read' | 'write' | 'bash' | 'search' | 'agent' | 'other';
 type ToolStatus = 'running' | 'success' | 'error' | 'denied';
@@ -230,6 +231,7 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
                           return null;
                       }
                     })}
+                    <CollapseFooter onCollapse={() => setExpanded(false)} />
                   </div>
                 ) : (
                   <>
@@ -244,6 +246,7 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
                         </div>
                       );
                     })()}
+                    <CollapseFooter onCollapse={() => setExpanded(false)} />
                   </>
                 )}
               </div>
