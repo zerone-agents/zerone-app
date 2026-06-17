@@ -429,6 +429,13 @@ const en = {
   'update.installUpdate': 'Download & Install',
   'update.later': 'Later',
   'update.updateFailed': 'Update Failed',
+  'update.apply': 'Update',
+  'update.confirmTitle': 'Apply Update',
+  'update.confirmDesc': 'Restart the app to finish installing Yi-One v{version}?',
+  'update.downloadFailed': 'Update download failed. Please try again later.',
+  'update.downloadingStatus': 'Downloading in background…',
+  'update.readyStatus': 'v{version} is ready',
+  'update.failedStatus': 'Update failed. Please try again later.',
 
   // ── Image Generation ──────────────────────────────────────
 
