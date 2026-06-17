@@ -6,6 +6,7 @@ import { scanMemoryContent } from './security';
 import { WORKSPACE_MEMORY_LIMIT } from './format';
 import { getWorkspaceMemoryPath, getWorkspaceMemoryDir } from '@/lib/memory-scanner';
 import { createMemoryFootprint } from '@/lib/db/memory-footprints';
+import type { MemoryFootprintSource } from '@/lib/db/memory-footprints';
 
 export interface WorkspaceMemoryChangedEvent {
   agentName: string;
@@ -25,8 +26,17 @@ function serializeEntries(entries: string[]): string {
   return '# Workspace Memory\n\n' + entries.map((e) => `- ${e}`).join('\n') + '\n';
 }
 
+export interface WorkspaceMemoryProviderOptions {
+  footprintSource?: MemoryFootprintSource;
+}
+
 export class WorkspaceMemoryProvider {
   readonly events = new EventEmitter();
+  private readonly footprintSource?: MemoryFootprintSource;
+
+  constructor(options?: WorkspaceMemoryProviderOptions) {
+    this.footprintSource = options?.footprintSource;
+  }
 
   private async withFileLock<T>(fp: string, fn: () => Promise<T>): Promise<T> {
     const dir = path.dirname(fp);
@@ -87,7 +97,7 @@ export class WorkspaceMemoryProvider {
 
         const summary = content.length > 80 ? content.slice(0, 80) + '…' : content;
         this.events.emit('memory-changed', { agentName: 'global', action: 'add', summary });
-        createMemoryFootprint({ target: 'workspace', action: 'add', content, workspacePath: workDir });
+        createMemoryFootprint({ target: 'workspace', action: 'add', content, workspacePath: workDir, source: this.footprintSource });
 
         if (removedCount > 0) {
           return { ok: true, message: `已添加到工作区记忆。为腾出空间，自动移除了 ${removedCount} 条最旧的条目。` };
@@ -115,7 +125,7 @@ export class WorkspaceMemoryProvider {
         this.writeEntries(workDir, entries);
         const summary = newText.length > 80 ? newText.slice(0, 80) + '…' : newText;
         this.events.emit('memory-changed', { agentName: 'global', action: 'replace', summary });
-        createMemoryFootprint({ target: 'workspace', action: 'replace', content: newText, oldContent: oldText, workspacePath: workDir });
+        createMemoryFootprint({ target: 'workspace', action: 'replace', content: newText, oldContent: oldText, workspacePath: workDir, source: this.footprintSource });
         return { ok: true, message: '已替换。' };
       });
     } catch (err: unknown) {
@@ -138,7 +148,7 @@ export class WorkspaceMemoryProvider {
         this.writeEntries(workDir, filtered);
         const summary = text.length > 80 ? text.slice(0, 80) + '…' : text;
         this.events.emit('memory-changed', { agentName: 'global', action: 'remove', summary });
-        createMemoryFootprint({ target: 'workspace', action: 'remove', content: text, workspacePath: workDir });
+        createMemoryFootprint({ target: 'workspace', action: 'remove', content: text, workspacePath: workDir, source: this.footprintSource });
         return { ok: true, message: '已删除。' };
       });
     } catch (err: unknown) {

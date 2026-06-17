@@ -1,0 +1,297 @@
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'path';
+import fs from 'fs';
+import os from 'os';
+import type { QueryResult } from '@zerone-agent/open-agent-sdk';
+import { MemorySummary } from '../../lib/memory/summary';
+import type { SummaryConfig } from '../../lib/memory/summary';
+import { createMemoryTool } from '../../lib/memory/memory-tool';
+import { createSessionSearchTool } from '../../lib/memory/session-search-tool';
+import type { MemoryTarget } from '../../lib/memory/types';
+import type { ChatSession } from '@/types';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-summary-test-'));
+process.env.YIONE_DATA_DIR = tmpDir;
+
+/* eslint-disable @typescript-eslint/no-require-imports */
+const { FileMemoryProvider } = require('../../lib/memory/file-provider') as typeof import('../../lib/memory/file-provider');
+const { listMemoryFootprints } = require('../../lib/db/memory-footprints') as typeof import('../../lib/db/memory-footprints');
+const { closeDb } = require('../../lib/db') as typeof import('../../lib/db');
+
+function createProvider(): import('../../lib/memory/file-provider').FileMemoryProvider {
+  return new FileMemoryProvider(path.join(tmpDir, 'memories'), { footprintSource: 'summary' });
+}
+
+function createTools(provider: import('../../lib/memory/file-provider').FileMemoryProvider) {
+  return [
+    createMemoryTool(provider, { allowedTargets: ['workspace'] as MemoryTarget[] }),
+    createSessionSearchTool(provider),
+  ];
+}
+
+function makeSession(overrides: Partial<ChatSession> = {}): ChatSession {
+  return {
+    id: 'session-1',
+    title: 'Test',
+    working_directory: path.join(tmpDir, 'project'),
+    agent_id: 'global',
+    ...overrides,
+  } as ChatSession;
+}
+
+function makeConfig(overrides: Partial<SummaryConfig> = {}): SummaryConfig {
+  const provider = createProvider();
+  return {
+    intervalMs: 60000,
+    inactivityThresholdMs: 10000,
+    memoryProvider: provider,
+    tools: createTools(provider),
+    callAgent: async () => null,
+    getSessions: () => [],
+    getLatestMessage: () => undefined,
+    getRecentMessages: async () => [],
+    ...overrides,
+  };
+}
+
+function toDbTime(iso: string): string {
+  return iso.replace('T', ' ').split('.')[0];
+}
+
+describe('MemorySummary', () => {
+  beforeEach(() => {
+    fs.mkdirSync(path.join(tmpDir, 'project'), { recursive: true });
+  });
+
+  afterEach(() => {
+    closeDb();
+  });
+
+  it('skips sessions without working directory', async () => {
+    let called = false;
+    const config = makeConfig({
+      getSessions: () => [makeSession({ working_directory: '' })],
+      getLatestMessage: () => {
+        called = true;
+        return undefined;
+      },
+    });
+
+    const summary = new MemorySummary(config);
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+
+    assert.equal(called, false);
+  });
+
+  it('skips sessions still active within threshold', async () => {
+    let called = false;
+    const now = toDbTime(new Date().toISOString());
+    const config = makeConfig({
+      getSessions: () => [makeSession()],
+      getLatestMessage: () => ({ createdAt: now }),
+      callAgent: async () => {
+        called = true;
+        return null;
+      },
+    });
+
+    const summary = new MemorySummary(config);
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+
+    assert.equal(called, false);
+  });
+
+  it('refuses to summarize if required tools are missing', async () => {
+    const provider = createProvider();
+    const config = makeConfig({
+      getSessions: () => [makeSession()],
+      getLatestMessage: () => ({ createdAt: toDbTime(new Date(Date.now() - 20 * 60 * 1000).toISOString()) }),
+      getRecentMessages: async () => [{ role: 'user', content: 'hello' }],
+      memoryProvider: provider,
+      tools: [createMemoryTool(provider, { allowedTargets: ['workspace'] as MemoryTarget[] })],
+    });
+
+    const summary = new MemorySummary(config);
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+
+    const footprints = listMemoryFootprints({ target: 'workspace', limit: 10 });
+    assert.equal(footprints.length, 0);
+  });
+
+  it('includes previous workspace memory snapshot in system prompt', async () => {
+    const oldDate = toDbTime(new Date(Date.now() - 20 * 60 * 1000).toISOString());
+    const provider = createProvider();
+    provider.setWorkspaceDir(path.join(tmpDir, 'project'));
+    await provider.add('workspace', '项目使用 pnpm');
+    provider.setWorkspaceDir(undefined);
+
+    const captured: { systemPrompt: string; userPrompt: string }[] = [];
+    const config = makeConfig({
+      memoryProvider: provider,
+      getSessions: () => [makeSession()],
+      getLatestMessage: () => ({ createdAt: oldDate }),
+      getRecentMessages: async () => [
+        { role: 'user', content: 'hello' },
+        { role: 'assistant', content: 'hi' },
+      ],
+      callAgent: async (systemPrompt, userPrompt) => {
+        captured.push({ systemPrompt, userPrompt });
+        return {
+          text: '无需更新',
+          num_turns: 1,
+          messages: [],
+          usage: { input_tokens: 0, output_tokens: 0, totalInputTokens: 0 },
+        } as unknown as QueryResult;
+      },
+    });
+
+    const summary = new MemorySummary(config);
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+
+    assert.equal(captured.length, 1);
+    assert.ok(captured[0].systemPrompt.includes('<workspace_memory'));
+    assert.ok(captured[0].systemPrompt.includes('项目使用 pnpm'));
+    assert.ok(captured[0].userPrompt.includes(path.join(tmpDir, 'project')));
+  });
+
+  it('summarizes inactive sessions with new messages via Memory tool', async () => {
+    const oldDate = toDbTime(new Date(Date.now() - 20 * 60 * 1000).toISOString());
+    const captured: { systemPrompt: string; userPrompt: string; tools: string[] }[] = [];
+    const config = makeConfig({
+      getSessions: () => [makeSession()],
+      getLatestMessage: () => ({ createdAt: oldDate }),
+      getRecentMessages: async () => [
+        { role: 'user', content: 'hello' },
+        { role: 'assistant', content: 'hi' },
+      ],
+      callAgent: async (systemPrompt, userPrompt, context) => {
+        captured.push({ systemPrompt, userPrompt, tools: context.tools.map((t) => t.name) });
+        const memoryTool = context.tools.find((t) => t.name === 'Memory');
+        if (memoryTool) {
+          await (memoryTool as unknown as { call: (input: unknown) => Promise<unknown> }).call({
+            action: 'add',
+            target: 'workspace',
+            content: '用户打招呼，助手回应',
+          });
+        }
+        return {
+          text: '已记录工作区记忆',
+          num_turns: 1,
+          messages: [],
+          summary: { toolCallCount: 1 },
+          usage: { input_tokens: 0, output_tokens: 0, totalInputTokens: 0 },
+        } as unknown as QueryResult;
+      },
+    });
+
+    const summary = new MemorySummary(config);
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+
+    assert.equal(captured.length, 1);
+    assert.deepEqual(captured[0].tools.sort(), ['Memory', 'SessionSearch']);
+
+    const footprints = listMemoryFootprints({ target: 'workspace', limit: 10 });
+    assert.ok(footprints.length >= 1);
+    assert.equal(footprints[0].source, 'summary');
+    assert.ok(footprints.some((f) => f.content === '用户打招呼，助手回应'));
+  });
+
+  it('does not summarize same messages twice', async () => {
+    const oldDate = toDbTime(new Date(Date.now() - 20 * 60 * 1000).toISOString());
+    let callCount = 0;
+    const config = makeConfig({
+      getSessions: () => [makeSession()],
+      getLatestMessage: () => ({ createdAt: oldDate }),
+      getRecentMessages: async (sessionId, afterTime) => {
+        const messageTime = new Date(oldDate).getTime();
+        const after = new Date(afterTime).getTime();
+        if (after > messageTime) {
+          return [];
+        }
+        return [{ role: 'user', content: 'hello' }];
+      },
+      callAgent: async () => {
+        callCount++;
+        return {
+          text: '无需更新',
+          num_turns: 1,
+          messages: [],
+          usage: { input_tokens: 0, output_tokens: 0, totalInputTokens: 0 },
+        } as unknown as QueryResult;
+      },
+    });
+
+    const summary = new MemorySummary(config);
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+
+    assert.equal(callCount, 1);
+  });
+
+  it('summarizes only messages newer than last run', async () => {
+    const oldDate = toDbTime(new Date(Date.now() - 20 * 60 * 1000).toISOString());
+    const capturedAfterTime: string[] = [];
+    const config = makeConfig({
+      getSessions: () => [makeSession()],
+      getLatestMessage: () => ({ createdAt: oldDate }),
+      getRecentMessages: async (sessionId, afterTime) => {
+        capturedAfterTime.push(afterTime);
+        return [
+          { role: 'user', content: 'old message' },
+          { role: 'user', content: 'new message' },
+        ];
+      },
+      callAgent: async () => ({
+        text: '无需更新',
+        num_turns: 1,
+        messages: [],
+        usage: { input_tokens: 0, output_tokens: 0, totalInputTokens: 0 },
+      } as unknown as QueryResult),
+    });
+
+    const summary = new MemorySummary(config);
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+
+    assert.equal(capturedAfterTime.length, 2);
+    const first = capturedAfterTime[0];
+    const second = capturedAfterTime[1];
+    assert.ok(new Date(second).getTime() > new Date(first).getTime());
+  });
+
+  it('retries failed agent calls', async () => {
+    const oldDate = toDbTime(new Date(Date.now() - 20 * 60 * 1000).toISOString());
+    let callCount = 0;
+    const config = makeConfig({
+      getSessions: () => [makeSession()],
+      getLatestMessage: () => ({ createdAt: oldDate }),
+      getRecentMessages: async () => [{ role: 'user', content: 'hello' }],
+      callAgent: async () => {
+        callCount++;
+        if (callCount < 2) {
+          throw new Error('temporary failure');
+        }
+        return {
+          text: '无需更新',
+          num_turns: 1,
+          messages: [],
+          usage: { input_tokens: 0, output_tokens: 0, totalInputTokens: 0 },
+        } as unknown as QueryResult;
+      },
+    });
+
+    const summary = new MemorySummary(config);
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+
+    assert.equal(callCount, 2);
+  });
+
+  it('starts and stops interval timer', () => {
+    const summary = new MemorySummary(makeConfig());
+    summary.start();
+    summary.stop();
+    summary.destroy();
+    assert.ok(true);
+  });
+});

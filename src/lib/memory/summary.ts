@@ -1,0 +1,250 @@
+import type { QueryResult, ToolDefinition } from '@zerone-agent/open-agent-sdk';
+import type { ChatSession } from '@/types';
+import type { FileMemoryProvider } from './file-provider';
+
+export interface SummaryConfig {
+  intervalMs: number;
+  inactivityThresholdMs: number;
+  memoryProvider: FileMemoryProvider;
+  tools: ToolDefinition[];
+  getSessions: () => ChatSession[];
+  getLatestMessage: (sessionId: string) => { createdAt: string } | undefined;
+  getRecentMessages: (sessionId: string, afterTime: string) => Promise<Array<{ role: string; content: string }>>;
+  callAgent: (
+    systemPrompt: string,
+    userPrompt: string,
+    context: { tools: ToolDefinition[]; allowedTools: string[] },
+  ) => Promise<QueryResult | null>;
+}
+
+const TAG = '[memory-summary]';
+const MAX_RETRIES = 3;
+const RETRY_DELAY_MS = 2000;
+
+function buildSystemPrompt(
+  workspaceSnapshot: string,
+  workspaceStats: { used: number; limit: number; percentage: number },
+): string {
+  return `你是工作区记忆整理助手。你的任务是在会话沉寂后，回顾该会话自上次总结以来的新消息，并决定是否需要更新该会话关联工作区目录下的 workspace 记忆。
+
+## 当前工作区记忆快照
+
+<memories>
+<workspace_memory usage="${workspaceStats.percentage}%" chars="${workspaceStats.used}/${workspaceStats.limit}">
+${workspaceSnapshot || '(empty)'}
+</workspace_memory>
+</memories>
+
+## 工作原则
+
+1. 只能操作 target=workspace；禁止修改 memory（全局长期记忆）和 user（用户画像）。
+2. 先读取上方 <workspace_memory> 快照，再读取用户提示中的新消息。
+3. 判断新消息中是否包含对该工作区有长期价值的信息（本地配置、目录约定、构建/测试/运行命令、项目特有决策、未沉淀为通用规则的经验）。
+4. 不要记录：一次性操作、闲聊、已解决且无需回顾的细节、不确定的猜测、跨项目通用事实、用户个人偏好。
+5. 如果新消息没有带来值得记录的内容，直接结束，不要调用任何工具。
+6. 所有 workspace 记忆的更新必须使用 Memory 工具完成，并严格遵循该工具描述中的目标定义、何时调用、写入前自检、操作说明、增量更新、容量管理。
+
+## 可选工具
+
+- 如需跨会话或更早历史来确认事实，可使用 SessionSearch 工具。
+
+## 输出
+
+- 调用 Memory 工具完成更新后，返回一句简短总结（中文），说明本次更新/无更新。
+- 如果无需更新，直接回复“无需更新”并结束。`;
+}
+
+function buildUserPrompt(workingDir: string, transcript: string): string {
+  return `工作区目录：${workingDir}
+
+自上次总结以来的新消息：
+${transcript}
+
+请基于系统提示词中的 <workspace_memory> 快照和上述新消息，评估是否需要更新工作区记忆。如需更新，仅使用 target=workspace 的 Memory 工具；如需参考历史，可使用 SessionSearch。`;
+}
+
+export class MemorySummary {
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private lastRunAt: string = new Date(0).toISOString();
+
+  constructor(private config: SummaryConfig) {}
+
+  start(): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => {
+      void this.tick();
+    }, this.config.intervalMs);
+    console.log(TAG, 'started', { intervalMs: this.config.intervalMs, inactivityThresholdMs: this.config.inactivityThresholdMs });
+  }
+
+  stop(): void {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  destroy(): void {
+    this.stop();
+    this.lastRunAt = new Date(0).toISOString();
+  }
+
+  private async tick(): Promise<void> {
+    console.log(TAG, 'tick');
+    const now = Date.now();
+    const tickStartAt = new Date().toISOString();
+    const sessions = this.config.getSessions();
+
+    for (const session of sessions) {
+      if (!session.working_directory) continue;
+
+      const latest = this.config.getLatestMessage(session.id);
+      if (!latest) continue;
+
+      const lastActiveAt = new Date(latest.createdAt).getTime();
+      if (Number.isNaN(lastActiveAt)) continue;
+
+      if (now - lastActiveAt < this.config.inactivityThresholdMs) {
+        continue;
+      }
+
+      await this.summarizeSession(session, this.lastRunAt, tickStartAt);
+    }
+
+    this.lastRunAt = tickStartAt;
+  }
+
+  private async summarizeSession(
+    session: ChatSession,
+    afterTime: string,
+    upToTime: string,
+  ): Promise<void> {
+    try {
+      const recentMessages = await this.config.getRecentMessages(session.id, afterTime);
+      if (recentMessages.length === 0) {
+        return;
+      }
+
+      const transcript = recentMessages
+        .map((m) => {
+          const label = m.role === 'user' ? 'Human' : 'Assistant';
+          let content = m.content;
+          if (m.role === 'assistant' && content.startsWith('[')) {
+            try {
+              const blocks = JSON.parse(content);
+              const parts: string[] = [];
+              for (const b of blocks) {
+                if (b.type === 'text' && b.text) parts.push(b.text);
+              }
+              content = parts.length > 0 ? parts.join('\n') : '(assistant used tools)';
+            } catch { /* not JSON, use as-is */ }
+          }
+          return `${label}: ${content}`;
+        })
+        .join('\n');
+
+      const workDir = session.working_directory!;
+      this.config.memoryProvider.setWorkspaceDir(workDir);
+      try {
+        const workspaceSnapshot = this.config.memoryProvider.renderWorkspaceSnapshot();
+        const workspaceStats = this.config.memoryProvider.getWorkspaceStats();
+        const systemPrompt = buildSystemPrompt(workspaceSnapshot, workspaceStats);
+        const userPrompt = buildUserPrompt(workDir, transcript);
+
+        console.log(TAG, 'prompt', {
+          sessionId: session.id,
+          systemPrompt: systemPrompt.slice(0, 2000),
+          userPrompt: userPrompt.slice(0, 2000),
+        });
+
+        const result = await this.callAgentWithRetry(systemPrompt, userPrompt);
+        if (!result) {
+          console.warn(TAG, 'summarize failed after retries', { sessionId: session.id });
+          return;
+        }
+
+        const toolCalls = extractToolCalls(result);
+        console.log(TAG, 'summarized', {
+          sessionId: session.id,
+          text: result.text?.slice(0, 200),
+          toolCalls,
+          messages: result.messages?.map((m) => ({
+            type: m.type,
+            role: (m.message as { role?: string }).role,
+            content: typeof m.message.content === 'string' ? m.message.content.slice(0, 500) : JSON.stringify(m.message.content).slice(0, 500),
+          })),
+          upToTime,
+        });
+      } finally {
+        this.config.memoryProvider.setWorkspaceDir(undefined);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.warn(TAG, 'summarize session failed', { sessionId: session.id, error: message });
+    }
+  }
+
+  private async callAgentWithRetry(systemPrompt: string, userPrompt: string): Promise<QueryResult | null> {
+    const toolNames = this.config.tools.map((t) => t.name);
+    if (!toolNames.includes('Memory') || !toolNames.includes('SessionSearch')) {
+      console.error(TAG, 'Missing required tools: Memory and SessionSearch. Refusing to summarize.');
+      return null;
+    }
+
+    for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+      try {
+        const result = await this.config.callAgent(systemPrompt, userPrompt, {
+          tools: this.config.tools,
+          allowedTools: toolNames,
+        });
+        if (result) return result;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.warn(TAG, 'call agent attempt failed', { attempt, error: message });
+      }
+      if (attempt < MAX_RETRIES) {
+        await sleep(RETRY_DELAY_MS);
+      }
+    }
+    return null;
+  }
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function extractToolCalls(result: QueryResult): Array<{ id: string; name: string; input: Record<string, unknown>; output?: string; isError?: boolean }> {
+  const calls = new Map<string, { id: string; name: string; input: Record<string, unknown> }>();
+
+  for (const msg of result.messages ?? []) {
+    if (msg.type !== 'assistant') continue;
+    const content = typeof msg.message.content === 'string' ? [] : (msg.message.content as Array<unknown>);
+    for (const block of content) {
+      if (typeof block === 'object' && block !== null && 'type' in block && (block as { type: string }).type === 'tool_use') {
+        const typed = block as unknown as { id: string; name: string; input: Record<string, unknown> };
+        calls.set(typed.id, { id: typed.id, name: typed.name, input: typed.input });
+      }
+    }
+  }
+
+  const outputs = new Map<string, { output: string; isError: boolean }>();
+  for (const msg of result.messages ?? []) {
+    if (msg.type !== 'user') continue;
+    const content = typeof msg.message.content === 'string' ? [] : (msg.message.content as Array<unknown>);
+    for (const block of content) {
+      if (typeof block === 'object' && block !== null && 'type' in block && (block as { type: string }).type === 'tool_result') {
+        const typed = block as { tool_use_id?: string; content?: string | Array<unknown>; is_error?: boolean };
+        if (typed.tool_use_id) {
+          const output = typeof typed.content === 'string' ? typed.content : JSON.stringify(typed.content);
+          outputs.set(typed.tool_use_id, { output, isError: !!typed.is_error });
+        }
+      }
+    }
+  }
+
+  return Array.from(calls.values()).map((call) => {
+    const out = outputs.get(call.id);
+    return { ...call, output: out?.output, isError: out?.isError };
+  });
+}

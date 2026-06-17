@@ -80,6 +80,38 @@ function getTargetLabel(
   }
 }
 
+function getSourceLabel(
+  source: "session" | "summary" | "dreaming" | null,
+  t: (key: TranslationKey, params?: Record<string, string | number>) => string
+): string | null {
+  switch (source) {
+    case "session":
+      return t("memory.footprints.source.session");
+    case "summary":
+      return t("memory.footprints.source.summary");
+    case "dreaming":
+      return t("memory.footprints.source.dreaming");
+    default:
+      return null;
+  }
+}
+
+function getSourceStyle(source: "session" | "summary" | "dreaming" | null): {
+  badgeBg: string;
+  badgeText: string;
+} {
+  switch (source) {
+    case "session":
+      return { badgeBg: "bg-primary/10", badgeText: "text-primary" };
+    case "summary":
+      return { badgeBg: "bg-status-warning/10", badgeText: "text-status-warning" };
+    case "dreaming":
+      return { badgeBg: "bg-status-info/10", badgeText: "text-status-info" };
+    default:
+      return { badgeBg: "", badgeText: "" };
+  }
+}
+
 const MAX_LEN = 30;
 
 function ellipsis(text: string, max = MAX_LEN): string {
@@ -114,6 +146,17 @@ function DetailPanel({
     >
       <div className="flex items-center justify-between px-4 py-3 border-b shrink-0">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          {(() => {
+            const sourceLabel = getSourceLabel(footprint.source, t);
+            const sourceStyle = getSourceStyle(footprint.source);
+            return sourceLabel ? (
+              <span
+                className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium ${sourceStyle.badgeBg} ${sourceStyle.badgeText}`}
+              >
+                {sourceLabel}
+              </span>
+            ) : null;
+          })()}
           <span
             className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-medium ${actionStyle.badgeBg} ${actionStyle.badgeText}`}
           >
@@ -121,11 +164,11 @@ function DetailPanel({
             {getActionLabel(footprint.action, t)}
           </span>
           <span className="text-border">·</span>
-          <span>{getTargetLabel(footprint.target, t)}</span>
-          <span className="text-border">·</span>
           <span title={footprint.createdAt}>
             {formatRelativeTime(footprint.createdAt, t)}
           </span>
+          <span className="text-border">·</span>
+          <span>{getTargetLabel(footprint.target, t)}</span>
         </div>
         <button
           type="button"
@@ -332,6 +375,17 @@ export function MemoryFootprints() {
                     )}
 
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      {(() => {
+                        const sourceLabel = getSourceLabel(fp.source, t);
+                        const sourceStyle = getSourceStyle(fp.source);
+                        return sourceLabel ? (
+                          <span
+                            className={`inline-flex items-center px-1.5 py-0.5 rounded-full text-[11px] font-medium ${sourceStyle.badgeBg} ${sourceStyle.badgeText}`}
+                          >
+                            {sourceLabel}
+                          </span>
+                        ) : null;
+                      })()}
                       <span
                         className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-medium ${actionStyle.badgeBg} ${actionStyle.badgeText}`}
                       >

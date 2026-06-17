@@ -1,8 +1,8 @@
 import { defineTool } from '@zerone-agent/open-agent-sdk';
 import type { FileMemoryProvider } from './file-provider';
-import { MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
+import type { MemoryTarget } from './types';
 
-export function createMemoryTool(provider: FileMemoryProvider) {
+export function createMemoryTool(provider: FileMemoryProvider, options?: { allowedTargets?: MemoryTarget[] }) {
   return defineTool({
     name: 'Memory',
     description: `管理跨会话持久记忆。变更立即持久化，下次会话生效。
@@ -17,7 +17,7 @@ user（用户画像）：用户偏好与习惯。
   记录：沟通风格、技术偏好、工作习惯、明确说过的"我喜欢/不要/总是/从不..."。
   不记录：单次情绪或临时决定、无关私人信息、未确认的猜测。
 
-workspace（工作区记忆）：与当前工作目录绑定的局部知识。
+workspace（工作区记忆）：与当前工作目录绑定的局部知识。**仅当当前会话存在工作区目录时才可写入。**
   记录：本地配置（如 .yione/mcp.json、本地脚本、环境变量文件）、目录文件结构约定、仅在此目录生效的构建/运行/测试命令、未沉淀为通用规则的临时调试经验。
   不记录：跨项目通用事实（放 memory）、用户个人偏好（放 user）、一次性调试命令。
   生命周期：目录绑定；质量足够高时由 Dreaming 晋升为 memory。
@@ -60,7 +60,17 @@ replace：替换已有条目。必填 target、old_text、new_text。
   - content 字段不生效，使用 new_text。
 
 remove：删除已有条目。必填 target、old_text（或 content）。
-  - old_text 必须取自当前系统提示词 \u003cmemories\u003e 中对应 target 的完整条目，精确匹配整条条目。
+  - old_text 必须取自当前系统提示词 \u003cmemories\u003e 中对应 target 的某条完整条目，精确匹配整条条目。
+
+## 增量更新
+
+新信息与当前快照条目相关时：
+- **独立性较高**：用 add 添加新条目。
+  - 例：已有"用户喜欢轻松随和的聊天口吻"，新增"做事严谨负责" → {"action":"add","target":"user","content":"用户做事风格严谨负责"}
+- **相关性较高**：用 replace 合并进旧条目。
+  - 例：已有"用户喜欢轻松随和的聊天口吻"，新增"聊天时也喜欢开玩笑" → {"action":"replace","target":"user","old_text":"用户喜欢轻松随和的聊天口吻","new_text":"用户喜欢轻松随和、爱开玩笑的聊天口吻"}
+
+禁止 add 一条包含旧信息完整内容的新条目，避免重复。
 
 ## 容量管理
 
@@ -97,6 +107,10 @@ target 使用率超过 80% 时，优先删除过时条目或合并精简条目�
     isReadOnly: false,
     isConcurrencySafe: false,
     async call(input) {
+      const target = input.target as MemoryTarget | undefined;
+      if (options?.allowedTargets?.length && target && !options.allowedTargets.includes(target)) {
+        return `当前工具仅允许操作以下 target：${options.allowedTargets.join('、')}。`;
+      }
       switch (input.action) {
         case 'add':
           return (await provider.add(input.target, input.content)).message;

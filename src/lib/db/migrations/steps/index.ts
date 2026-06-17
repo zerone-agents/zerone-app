@@ -15,6 +15,7 @@ import { dropLegacyColumns } from './drop-legacy-columns';
 import { humanizeProviderIds } from './humanize-provider-ids';
 import { agentSkillsColumns } from './agent-skills-columns';
 import { memoryFootprintsTable } from './memory-footprints-table';
+import { memoryFootprintsSource } from './memory-footprints-source';
 
 export const steps: MigrationStep[] = [
   chatSessionsColumns,
@@ -33,4 +34,5 @@ export const steps: MigrationStep[] = [
   humanizeProviderIds,
   agentSkillsColumns,
   memoryFootprintsTable,
+  memoryFootprintsSource,
 ];

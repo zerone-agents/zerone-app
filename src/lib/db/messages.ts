@@ -197,6 +197,47 @@ export function getMessagesBySessionForSync(sessionId: string): Message[] {
   return rows;
 }
 
+export function getLatestMessage(sessionId: string): { id: string; role: string; content: string; createdAt: string } | undefined {
+  const db = getDb();
+  const row = db.prepare(
+    'SELECT id, role, content, created_at FROM messages WHERE session_id = ? ORDER BY created_at DESC LIMIT 1'
+  ).get(sessionId) as { id: string; role: string; content: string; created_at: string } | undefined;
+  if (!row) return undefined;
+  return {
+    id: row.id,
+    role: row.role,
+    content: row.content,
+    createdAt: row.created_at,
+  };
+}
+
+export function getMessagesAfterTime(
+  sessionId: string,
+  afterTime: string,
+  options?: { limit?: number },
+): { messages: Message[]; hasMore: boolean } {
+  const db = getDb();
+  const limit = options?.limit ?? 500;
+  const rows = db.prepare(
+    'SELECT *, rowid as _rowid FROM messages WHERE session_id = ? AND created_at >= ? ORDER BY created_at ASC LIMIT ?'
+  ).all(sessionId, afterTime, limit + 1) as Message[];
+
+  const hasMore = rows.length > limit;
+  const trimmed = hasMore ? rows.slice(0, limit) : rows;
+
+  for (const row of trimmed) {
+    if (row.token_usage && typeof row.token_usage === 'string') {
+      try {
+        (row as unknown as Record<string, unknown>).token_usage = JSON.parse(row.token_usage);
+      } catch {
+        row.token_usage = null;
+      }
+    }
+  }
+
+  return { messages: trimmed, hasMore };
+}
+
 export function getMessageCountAfter(sessionId: string, keepUpToRowid: number): number {
   const db = getDb();
   const row = db.prepare(

@@ -97,6 +97,9 @@ const en = {
   'memory.footprints.target.memory': 'Global Memory',
   'memory.footprints.target.user': 'User Profile',
   'memory.footprints.target.workspace': 'Workspace Memory',
+  'memory.footprints.source.session': 'Source: Chat',
+  'memory.footprints.source.summary': 'Source: Summary',
+  'memory.footprints.source.dreaming': 'Source: Dreaming',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.minutesAgo': '{n}m',

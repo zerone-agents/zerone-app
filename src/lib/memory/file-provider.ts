@@ -8,6 +8,7 @@ import { scanMemoryContent } from './security';
 import { renderSnapshot, MEMORY_LIMIT, USER_LIMIT } from './format';
 import { WorkspaceMemoryProvider } from './workspace-provider';
 import { createMemoryFootprint } from '@/lib/db/memory-footprints';
+import type { MemoryFootprintSource } from '@/lib/db/memory-footprints';
 import type {
   MemoryEntry,
   MemorySearchResult,
@@ -24,20 +25,33 @@ export interface MemoryChangedEvent {
   summary: string;
 }
 
+export interface FileMemoryProviderOptions {
+  footprintSource?: MemoryFootprintSource;
+  events?: EventEmitter;
+}
+
 const GLOBAL_AGENT_NAME = 'global';
 
 export class FileMemoryProvider {
-  readonly events = new EventEmitter();
+  readonly events: EventEmitter;
   private baseDir: string;
   private workspaceDir?: string;
-  private workspaceProvider = new WorkspaceMemoryProvider();
+  private workspaceProvider: WorkspaceMemoryProvider;
+  private readonly footprintSource?: MemoryFootprintSource;
 
-  constructor(baseDir?: string) {
+  constructor(baseDir?: string, options?: FileMemoryProviderOptions) {
     this.baseDir = baseDir || path.join(os.homedir(), '.yione', 'memories');
+    this.footprintSource = options?.footprintSource;
+    this.events = options?.events ?? new EventEmitter();
+    this.workspaceProvider = new WorkspaceMemoryProvider({ footprintSource: this.footprintSource });
   }
 
   setWorkspaceDir(workDir: string | undefined): void {
     this.workspaceDir = workDir;
+  }
+
+  getWorkspaceDir(): string | undefined {
+    return this.workspaceDir;
   }
 
   async addGlobal(target: MemoryTarget, content: string): Promise<{ ok: boolean; message: string }> {
@@ -79,7 +93,7 @@ export class FileMemoryProvider {
 
         const summary = content.length > 80 ? content.slice(0, 80) + '…' : content;
         this.events.emit('memory-changed', { agentName: GLOBAL_AGENT_NAME, target, action: 'add', summary });
-        createMemoryFootprint({ target, action: 'add', content });
+        createMemoryFootprint({ target, action: 'add', content, source: this.footprintSource });
 
         if (removedCount > 0) {
           return { ok: true, message: `已添加到 ${target}。为腾出空间，自动移除了 ${removedCount} 条最旧的条目。` };
@@ -109,6 +123,11 @@ export class FileMemoryProvider {
       createdAt: '',
       updatedAt: '',
     }));
+  }
+
+  renderWorkspaceSnapshot(): string {
+    if (!this.workspaceDir) return '';
+    return this.workspaceProvider.renderAllSnapshot(this.workspaceDir);
   }
 
   getWorkspaceStats(): MemoryStats {
@@ -215,7 +234,7 @@ export class FileMemoryProvider {
         this.writeFile(target, next);
         const summary = newText.length > 80 ? newText.slice(0, 80) + '…' : newText;
         this.events.emit('memory-changed', { agentName: GLOBAL_AGENT_NAME, target, action: 'replace', summary });
-        createMemoryFootprint({ target, action: 'replace', content: newText, oldContent: oldText });
+        createMemoryFootprint({ target, action: 'replace', content: newText, oldContent: oldText, source: this.footprintSource });
         return { ok: true, message: '已替换。' };
       });
     } catch (err: unknown) {
@@ -243,7 +262,7 @@ export class FileMemoryProvider {
         this.writeFile(target, this.serializeEntries(filtered));
         const summary = text.length > 80 ? text.slice(0, 80) + '…' : text;
         this.events.emit('memory-changed', { agentName: GLOBAL_AGENT_NAME, target, action: 'remove', summary });
-        createMemoryFootprint({ target, action: 'remove', content: text });
+        createMemoryFootprint({ target, action: 'remove', content: text, source: this.footprintSource });
         return { ok: true, message: '已删除。' };
       });
     } catch (err: unknown) {

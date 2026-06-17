@@ -1,15 +1,17 @@
 import { createAgent, initCronTools, setQuestionHandler } from '@zerone-agent/open-agent-sdk';
-import type { Agent, ToolDefinition } from '@zerone-agent/open-agent-sdk';
+import type { Agent } from '@zerone-agent/open-agent-sdk';
+import { EventEmitter } from 'node:events';
 import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
 import { createMemoryTool } from './memory/memory-tool';
 import { createSessionSearchTool } from './memory/session-search-tool';
-import { MemoryAutoUpdater } from './memory/auto-updater';
+import { MemorySummary } from './memory/summary';
+import type { MemoryTarget } from './memory/types';
 import type { AgentStreamOptions, SSEEvent } from '@/types';
 import { isImageFile } from '@/types';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
 import { setCachedMcpStatus } from './agent-sdk-capabilities';
-import { updateSdkSessionId, getMessages } from './db';
+import { updateSdkSessionId, getAllSessions, getLatestMessage, getMessagesAfterTime } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { registerPendingQuestion } from './question-registry';
 import { resolveForClaudeCode } from './provider-resolver';
@@ -32,65 +34,79 @@ import {
 
 // ── Module-level init ──
 
-const memoryProvider = new FileMemoryProvider();
+const sharedMemoryEvents = new EventEmitter();
+
+const sessionMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'session', events: sharedMemoryEvents });
+const summaryMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'summary', events: sharedMemoryEvents });
+const dreamingMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'dreaming', events: sharedMemoryEvents });
 initCronTools(new SqliteCronStorage(), {});
 
-export const memoryTool = createMemoryTool(memoryProvider);
-export const sessionSearchTool = createSessionSearchTool(memoryProvider);
+const summaryMemoryTool = createMemoryTool(summaryMemoryProvider, { allowedTargets: ['workspace'] as MemoryTarget[] });
+const summarySessionSearchTool = createSessionSearchTool(summaryMemoryProvider);
+const dreamingMemoryTool = createMemoryTool(dreamingMemoryProvider);
 
-const CUSTOM_TOOLS: ToolDefinition[] = [memoryTool, sessionSearchTool];
+const MEMORY_SUMMARY_INTERVAL_MS = 10 * 60 * 1000;
+const MEMORY_SUMMARY_INACTIVITY_MS = 10 * 60 * 1000;
+let memorySummaryScheduler: MemorySummary | null = null;
 
-const MEMORY_AUTO_UPDATE_INTERVAL = 5;
-const autoUpdater = new MemoryAutoUpdater({
-  interval: MEMORY_AUTO_UPDATE_INTERVAL,
-  memoryProvider,
-  callAgent: async (systemPrompt, userPrompt) => {
-    const resolved = resolveForClaudeCode();
-    const agent = createAgent({
-      apiKey: resolved.provider?.api_key ?? undefined,
-      baseURL: resolved.provider?.base_url ?? undefined,
-      apiType: resolved.apiType,
-      model: resolved.model,
-      maxTurns: 10,
-      permissionMode: 'bypassPermissions',
-      allowedTools: ['Memory'],
-      tools: CUSTOM_TOOLS,
-      systemPrompt,
-    });
-    try {
-      const result = await agent.prompt(userPrompt);
-      if (!result.text && result.num_turns <= 1) {
-        console.warn('[memory-auto-updater] callAgent returned no text and no tool calls', {
-          num_turns: result.num_turns,
-          usage: result.usage,
-        });
+export function initMemorySummaryScheduler(): void {
+  if (memorySummaryScheduler) return;
+
+  memorySummaryScheduler = new MemorySummary({
+    intervalMs: MEMORY_SUMMARY_INTERVAL_MS,
+    inactivityThresholdMs: MEMORY_SUMMARY_INACTIVITY_MS,
+    memoryProvider: summaryMemoryProvider,
+    tools: [summaryMemoryTool, summarySessionSearchTool],
+    callAgent: async (systemPrompt, userPrompt, context) => {
+      const resolved = resolveForClaudeCode();
+      const agent = createAgent({
+        apiKey: resolved.provider?.api_key ?? undefined,
+        baseURL: resolved.provider?.base_url ?? undefined,
+        apiType: resolved.apiType,
+        model: resolved.model,
+        maxTurns: 10,
+        permissionMode: 'bypassPermissions',
+        allowedTools: context.allowedTools,
+        tools: context.tools,
+        systemPrompt,
+      });
+      try {
+        const result = await agent.prompt(userPrompt);
+        return result;
+      } catch (err) {
+        console.warn('[memory-summary] callAgent error', { error: String(err) });
+        return null;
+      } finally {
+        agent.close().catch(() => {});
       }
-      return result;
-    } catch (err) {
-      console.warn('[memory-auto-updater] callAgent error', { error: String(err) });
-      return null;
-    } finally {
-      agent.close().catch(() => {});
-    }
-  },
-  getRecentMessages: async (sessionId, limit) => {
-    const { messages } = getMessages(sessionId, { limit });
-    return messages.map((m) => {
-      let content = m.content;
-      if (content.startsWith('[')) {
-        try {
-          const blocks = JSON.parse(content);
-          const parts: string[] = [];
-          for (const b of blocks) {
-            if (b.type === 'text' && b.text) parts.push(b.text);
-          }
-          content = parts.length > 0 ? parts.join('\n') : '';
-        } catch { /* not JSON, use as-is */ }
-      }
-      return { role: m.role, content };
-    });
-  },
-});
+    },
+    getSessions: () => getAllSessions(),
+    getLatestMessage: (sessionId) => getLatestMessage(sessionId),
+    getRecentMessages: async (sessionId, afterTime) => {
+      const { messages } = getMessagesAfterTime(sessionId, afterTime, { limit: 500 });
+      return messages.map((m) => {
+        let content = m.content;
+        if (content.startsWith('[')) {
+          try {
+            const blocks = JSON.parse(content);
+            const parts: string[] = [];
+            for (const b of blocks) {
+              if (b.type === 'text' && b.text) parts.push(b.text);
+            }
+            content = parts.length > 0 ? parts.join('\n') : '';
+          } catch { /* not JSON, use as-is */ }
+        }
+        return { role: m.role, content };
+      });
+    },
+  });
+  memorySummaryScheduler.start();
+}
+
+export function stopMemorySummaryScheduler(): void {
+  memorySummaryScheduler?.stop();
+  memorySummaryScheduler = null;
+}
 
 // Dreaming 调度器：每天凌晨 3:00 自动整理记忆
 // 遍历所有 enabled=true 且有记忆文件的 Agent，串行执行 Dreaming
@@ -101,7 +117,7 @@ export function initDreamScheduler(): void {
 
   dreamScheduler = new DreamScheduler({
     schedule: '0 3 * * *',
-    memoryProvider,
+    memoryProvider: dreamingMemoryProvider,
     callAgent: async (systemPrompt, userPrompt) => {
       const resolved = resolveForClaudeCode();
       const agent = createAgent({
@@ -112,7 +128,7 @@ export function initDreamScheduler(): void {
         maxTurns: 20,
         permissionMode: 'bypassPermissions',
         allowedTools: ['Memory'],
-        tools: CUSTOM_TOOLS,
+        tools: [dreamingMemoryTool],
         systemPrompt,
       });
       try {
@@ -246,7 +262,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           }),
         }));
       };
-      memoryProvider.events.on('memory-changed', onMemoryChanged);
+      sharedMemoryEvents.on('memory-changed', onMemoryChanged);
 
       const enqueue = (event: SSEEvent) => {
         controller.enqueue(formatSSE(event));
@@ -255,7 +271,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
       let resolved: (Awaited<ReturnType<typeof resolveAgentStreamConfig>>)['resolved'] | undefined;
       try {
         // ── Step 1: Resolve config ──
-        const config = await resolveAgentStreamConfig(options, memoryProvider, enqueue);
+        const config = await resolveAgentStreamConfig(options, sessionMemoryProvider, enqueue);
         const { agentOptions, shouldResume, resolvedWorkingDirectory, skipPermissions, telegramOpts } = config;
         resolved = config.resolved;
 
@@ -285,7 +301,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
 
         // ── Step 3: Build prompt ──
-        autoUpdater.onUserMessage(sessionId);
         const finalPrompt = await buildFinalPrompt({
           prompt,
           files,
@@ -473,10 +488,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           controller.enqueue(formatSSE({ type: 'done', data: '' }));
           controller.close();
         }
-
-        autoUpdater.checkAndUpdate(sessionId).catch((err) => {
-          console.warn('[memory-auto-updater] background update failed', err);
-        });
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') {
           console.info('[agent-client] Stream aborted by client (stop button)');
@@ -563,7 +574,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
       } finally {
         if (interruptCheckInterval) clearInterval(interruptCheckInterval);
         if (sessionId) clearSessionInterrupted(sessionId);
-        memoryProvider.events.off('memory-changed', onMemoryChanged);
+        sharedMemoryEvents.off('memory-changed', onMemoryChanged);
         unregisterConversation(sessionId);
         SessionApprovedRegistry.clear(sessionId);
         sdkAgent?.close().catch(() => { });
