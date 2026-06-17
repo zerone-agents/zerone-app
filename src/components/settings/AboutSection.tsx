@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Globe, Book, File, Lock, SpinnerGap } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useUpdater } from "@/hooks/useUpdater";
@@ -13,15 +14,21 @@ export function AboutSection() {
   const statusText =
     status === 'checking'
       ? t('settings.checking')
-      : status === 'available' || status === 'downloading' || status === 'downloaded'
-        ? info?.version
-          ? t('settings.updateAvailable', { version: info.version })
-          : null
-        : status === 'not-available'
-          ? t('settings.latestVersion')
-          : status === 'error'
-            ? null
-            : null;
+      : status === 'downloading'
+        ? t('update.downloadingStatus')
+        : status === 'downloaded'
+          ? t('update.readyStatus', { version: info?.version || '' })
+          : status === 'available'
+            ? info?.version
+              ? t('settings.updateAvailable', { version: info.version })
+              : null
+            : status === 'error'
+              ? t('update.failedStatus')
+              : status === 'not-available'
+                ? t('settings.latestVersion')
+                : null;
+
+  const statusColor = status === 'error' ? 'text-destructive' : 'text-primary';
 
   return (
     <div className="space-y-6">
@@ -47,7 +54,7 @@ export function AboutSection() {
             <p className="text-xs text-muted-foreground mt-0.5">
               v{process.env.NEXT_PUBLIC_APP_VERSION || '0.0.0'}
               {statusText && (
-                <span className="ml-2 text-primary">{statusText}</span>
+                <span className={cn('ml-2', statusColor)}>{statusText}</span>
               )}
             </p>
           </div>
