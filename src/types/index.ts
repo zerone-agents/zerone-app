@@ -270,6 +270,7 @@ export interface Message {
   _rowid?: number; // SQLite rowid, used for cursor pagination
   token_usage?: TokenUsage | null;
   feedback?: 'positive' | 'negative' | null;
+  sdk_message_id?: string | null;
 }
 
 // Structured message content blocks (stored as JSON in messages.content)
