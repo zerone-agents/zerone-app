@@ -273,7 +273,7 @@ export function updateMessageSdkId(messageId: string, sdkMessageId: string): voi
   db.prepare('UPDATE messages SET sdk_message_id = ? WHERE id = ?').run(sdkMessageId, messageId);
 }
 
-export function truncateMessagesAfterKeepSdk(sessionId: string, keepUpToRowid: number): number {
+export function truncateMessagesAfterPreservingSdkSession(sessionId: string, keepUpToRowid: number): number {
   const db = getDb();
   const result = db.prepare(
     'DELETE FROM messages WHERE session_id = ? AND rowid > ?'
@@ -281,8 +281,14 @@ export function truncateMessagesAfterKeepSdk(sessionId: string, keepUpToRowid: n
   return result.changes;
 }
 
-export function getMessageSdkId(rowid: number): string | null {
+export function getMessageSdkIdByRowid(rowid: number): string | null {
   const db = getDb();
   const row = db.prepare('SELECT sdk_message_id FROM messages WHERE rowid = ?').get(rowid) as { sdk_message_id: string | null } | undefined;
+  return row?.sdk_message_id ?? null;
+}
+
+export function getMessageSdkId(messageId: string): string | null {
+  const db = getDb();
+  const row = db.prepare('SELECT sdk_message_id FROM messages WHERE id = ?').get(messageId) as { sdk_message_id: string | null } | undefined;
   return row?.sdk_message_id ?? null;
 }
