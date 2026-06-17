@@ -96,6 +96,19 @@ describe('FileMemoryProvider (global memory)', () => {
       assert.match(result.message!, /已替换/);
     });
 
+    it('merges related preferences via replace to avoid duplicates', async () => {
+      await memoryProvider.add('user', '用户喜欢轻松随和的聊天口吻');
+      const result = await memoryProvider.replace(
+        'user',
+        '用户喜欢轻松随和的聊天口吻',
+        '用户喜欢轻松随和的聊天口吻，做事严谨负责',
+      );
+      assert.equal(result.ok, true);
+      const entries = await memoryProvider.getAll('user');
+      assert.ok(entries.some((e) => e.content === '用户喜欢轻松随和的聊天口吻，做事严谨负责'));
+      assert.ok(!entries.some((e) => e.content === '用户喜欢轻松随和的聊天口吻'));
+    });
+
     it('returns false for non-matching content', async () => {
       const result = await memoryProvider.replace('memory', '不存在的条目xyz', '新内容');
       assert.equal(result.ok, false);

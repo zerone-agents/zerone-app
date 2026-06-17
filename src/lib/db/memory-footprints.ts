@@ -1,5 +1,7 @@
 import { getDb } from './connection';
 
+export type MemoryFootprintSource = 'session' | 'summary' | 'dreaming';
+
 export interface MemoryFootprint {
   id: string;
   sessionId: string | null;
@@ -8,6 +10,7 @@ export interface MemoryFootprint {
   content: string;
   oldContent: string | null;
   workspacePath: string | null;
+  source: MemoryFootprintSource | null;
   createdAt: string;
 }
 
@@ -18,6 +21,7 @@ export interface CreateMemoryFootprintInput {
   content: string;
   oldContent?: string | null;
   workspacePath?: string | null;
+  source?: MemoryFootprintSource;
 }
 
 export function createMemoryFootprint(input: CreateMemoryFootprintInput): void {
@@ -27,9 +31,9 @@ export function createMemoryFootprint(input: CreateMemoryFootprintInput): void {
   const db = getDb();
   const id = crypto.randomUUID();
   db.prepare(
-    `INSERT INTO memory_footprints (id, session_id, target, action, content, old_content, workspace_path, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now'))`
-  ).run(id, input.sessionId ?? null, input.target, input.action, input.content, input.oldContent ?? null, input.workspacePath ?? null);
+    `INSERT INTO memory_footprints (id, session_id, target, action, content, old_content, workspace_path, source, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))`
+  ).run(id, input.sessionId ?? null, input.target, input.action, input.content, input.oldContent ?? null, input.workspacePath ?? null, input.source ?? null);
 }
 
 export function listMemoryFootprints(opts?: {
@@ -66,6 +70,7 @@ export function listMemoryFootprints(opts?: {
     content: string;
     old_content: string | null;
     workspace_path: string | null;
+    source: string | null;
     created_at: string;
   }>;
 
@@ -77,8 +82,13 @@ export function listMemoryFootprints(opts?: {
     content: r.content,
     oldContent: r.old_content,
     workspacePath: r.workspace_path,
+    source: isKnownSource(r.source) ? r.source : null,
     createdAt: r.created_at,
   }));
+}
+
+function isKnownSource(value: string | null): value is MemoryFootprintSource {
+  return value === 'session' || value === 'summary' || value === 'dreaming';
 }
 
 export function getMemoryFootprintCount(opts?: {

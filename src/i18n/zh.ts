@@ -94,6 +94,9 @@ const zh: Record<TranslationKey, string> = {
   'memory.footprints.target.memory': '全局记忆',
   'memory.footprints.target.user': '用户画像',
   'memory.footprints.target.workspace': '工作区记忆',
+  'memory.footprints.source.session': '来源：会话',
+  'memory.footprints.source.summary': '来源：总结',
+  'memory.footprints.source.dreaming': '来源：梦境',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.minutesAgo': '{n}分钟',

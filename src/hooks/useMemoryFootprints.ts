@@ -2,6 +2,8 @@
 
 import { useState, useCallback, useRef } from "react";
 
+import type { MemoryFootprintSource } from "@/lib/db/memory-footprints";
+
 export interface MemoryFootprint {
   id: string;
   sessionId: string | null;
@@ -10,6 +12,7 @@ export interface MemoryFootprint {
   content: string;
   oldContent: string | null;
   workspacePath: string | null;
+  source: MemoryFootprintSource | null;
   createdAt: string;
 }
 
