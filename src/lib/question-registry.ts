@@ -14,6 +14,7 @@ interface PendingQuestion {
   reject: (error: Error) => void;
   question: string;
   options?: string[];
+  sessionId: string;
   createdAt: number;
   timeoutId: ReturnType<typeof setTimeout>;
 }
@@ -37,12 +38,13 @@ function getQuestionsMap(): Map<string, PendingQuestion> {
  */
 export function registerPendingQuestion(
   question: string,
-  options?: string[]
+  options: string[] | undefined,
+  sessionId: string,
 ): { questionId: string; promise: Promise<string> } {
   const map = getQuestionsMap();
   const questionId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-  console.log(`  [registry] Question registered: ${questionId}`)
+  console.log(`  [registry] Question registered: ${questionId} (session: ${sessionId})`)
   console.log(`  [registry] Pending questions: ${map.size + 1}`)
 
   const promise = new Promise<string>((resolve, reject) => {
@@ -59,6 +61,7 @@ export function registerPendingQuestion(
       reject,
       question,
       options,
+      sessionId,
       createdAt: Date.now(),
       timeoutId,
     });
@@ -107,13 +110,36 @@ export function rejectPendingQuestion(questionId: string): boolean {
 /**
  * Get all pending questions (for UI display).
  */
-export function getPendingQuestions(): Array<{ questionId: string; question: string; options?: string[] }> {
+export function getPendingQuestions(sessionId?: string): Array<{ questionId: string; question: string; options?: string[] }> {
   const map = getQuestionsMap();
-  return Array.from(map.entries()).map(([id, entry]) => ({
-    questionId: id,
-    question: entry.question,
-    options: entry.options,
-  }));
+  return Array.from(map.entries())
+    .filter(([, entry]) => !sessionId || entry.sessionId === sessionId)
+    .map(([id, entry]) => ({
+      questionId: id,
+      question: entry.question,
+      options: entry.options,
+    }));
+}
+
+/**
+ * Reject all pending questions belonging to a session (e.g. on stream end).
+ * Returns the number of questions rejected.
+ */
+export function rejectPendingQuestionsForSession(sessionId: string): number {
+  const map = getQuestionsMap();
+  let count = 0;
+  for (const [id, entry] of map.entries()) {
+    if (entry.sessionId === sessionId) {
+      clearTimeout(entry.timeoutId);
+      entry.reject(new Error('Session ended'));
+      map.delete(id);
+      count++;
+    }
+  }
+  if (count > 0) {
+    console.log(`[question-registry] Rejected ${count} pending question(s) for session ${sessionId}`);
+  }
+  return count;
 }
 
 /**

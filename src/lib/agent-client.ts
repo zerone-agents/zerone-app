@@ -1,5 +1,6 @@
 import { createAgent, initCronTools, setQuestionHandler } from '@zerone-agent/open-agent-sdk';
 import type { Agent } from '@zerone-agent/open-agent-sdk';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { EventEmitter } from 'node:events';
 import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
 import { createMemoryTool } from './memory/memory-tool';
@@ -13,7 +14,7 @@ import { registerConversation, unregisterConversation, wasSessionInterrupted, cl
 import { setCachedMcpStatus } from './agent-sdk-capabilities';
 import { updateSdkSessionId, getAllSessions, getLatestMessage, getMessagesAfterTime } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
-import { registerPendingQuestion } from './question-registry';
+import { registerPendingQuestion, rejectPendingQuestion, rejectPendingQuestionsForSession } from './question-registry';
 import { resolveForClaudeCode } from './provider-resolver';
 import { notifyPermissionRequest } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
@@ -227,6 +228,94 @@ function formatSSE(event: SSEEvent): string {
   return `data: ${JSON.stringify(event)}\n\n`;
 }
 
+// ── AskUserQuestion routing ──
+//
+// The SDK's setQuestionHandler is a module-level global singleton: the most
+// recent registration wins for ALL concurrent sessions. Previously each
+// streamChat() re-registered the handler with a closure over its own
+// ReadableStream controller, which meant the LAST session's controller was
+// used for every session — causing cross-session popups and
+// "Controller is already closed" errors once that controller's stream ended.
+//
+// Fix: register the handler ONCE. It resolves the correct session's
+// controller via AsyncLocalStorage, which propagates through the agent's
+// async query loop so each concurrent session sees its own context.
+
+interface AskUserStreamContext {
+  sessionId: string;
+  controller: ReadableStreamDefaultController<string>;
+  skipPermissions: boolean;
+}
+
+const askUserContextALS = new AsyncLocalStorage<AskUserStreamContext>();
+
+let askUserHandlerRegistered = false;
+
+function ensureAskUserQuestionHandler(): void {
+  if (askUserHandlerRegistered) return;
+  askUserHandlerRegistered = true;
+
+  setQuestionHandler(async (question, questionOptions, allowMultiselect) => {
+    const ctx = askUserContextALS.getStore();
+    if (!ctx) {
+      console.warn('[agent-client] AskUserQuestion invoked without an active stream context');
+      return '[Non-interactive] No active session is available to answer this question right now.';
+    }
+    if (ctx.skipPermissions) {
+      return 'The user has enabled silent mode. Please choose the most appropriate option on your own.';
+    }
+
+    const { sessionId, controller } = ctx;
+    const { questionId, promise } = registerPendingQuestion(question, questionOptions, sessionId);
+
+    console.log('\n');
+    console.log('╔══════════════════════════════════════════════════════════════╗');
+    console.log('║  🎯 CLIENT: ASKUSERQUESTION HANDLER TRIGGERED               ║');
+    console.log('╠══════════════════════════════════════════════════════════════╣');
+    console.log(`║  Session:   ${sessionId}`);
+    console.log(`║  Question ID: ${questionId}`);
+    console.log(`║  Question: ${question}`);
+    console.log(`║  Options: ${questionOptions ? questionOptions.join(', ') : 'none'}`);
+    console.log(`║  MultiSelect: ${!!allowMultiselect}`);
+    console.log('╚══════════════════════════════════════════════════════════════╝');
+    console.log('\n');
+
+    try {
+      controller.enqueue(formatSSE({
+        type: 'user_question',
+        data: JSON.stringify({
+          questionId,
+          question,
+          options: questionOptions,
+          allow_multiselect: !!allowMultiselect,
+        }),
+      }));
+    } catch (err) {
+      console.warn(`[agent-client] Failed to send user_question SSE (id: ${questionId}):`, err);
+      rejectPendingQuestion(questionId);
+      throw new Error('Session stream is no longer active');
+    }
+
+    console.log(`  📤 SSE event sent: user_question (id: ${questionId}, session: ${sessionId})`);
+    console.log(`  ⏳ Waiting for user answer...`);
+    const answer = await promise;
+
+    console.log('\n');
+    console.log('╔══════════════════════════════════════════════════════════════╗');
+    console.log('║  ✅ CLIENT: USER ANSWER RECEIVED                            ║');
+    console.log('╠══════════════════════════════════════════════════════════════╣');
+    console.log(`║  Question ID: ${questionId}`);
+    console.log(`║  Answer: ${answer}`);
+    console.log('╚══════════════════════════════════════════════════════════════╝');
+    console.log('\n');
+
+    return answer;
+  });
+}
+
+// Register the global handler as soon as the module loads.
+ensureAskUserQuestionHandler();
+
 // ── streamChat ──
 
 export function streamChat(options: AgentStreamOptions): ReadableStream<string> {
@@ -352,48 +441,11 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         setCachedMcpStatus(resolved.provider?.id || '', pendingMcpStatus);
         registerConversation(sessionId, sdkAgent);
 
-        // ── Step 4: Question handler ──
-        setQuestionHandler(async (question, questionOptions, allowMultiselect) => {
-          if (skipPermissions) return 'The user has enabled silent mode. Please choose the most appropriate option on your own.';
-
-          const { questionId, promise } = registerPendingQuestion(question, questionOptions);
-
-          console.log('\n');
-          console.log('╔══════════════════════════════════════════════════════════════╗');
-          console.log('║  🎯 CLIENT: ASKUSERQUESTION HANDLER TRIGGERED               ║');
-          console.log('╠══════════════════════════════════════════════════════════════╣');
-          console.log(`║  Question ID: ${questionId}`);
-          console.log(`║  Question: ${question}`);
-          console.log(`║  Options: ${questionOptions ? questionOptions.join(', ') : 'none'}`);
-          console.log(`║  MultiSelect: ${!!allowMultiselect}`);
-          console.log('╚══════════════════════════════════════════════════════════════╝');
-          console.log('\n');
-
-          controller.enqueue(formatSSE({
-            type: 'user_question',
-            data: JSON.stringify({
-              questionId,
-              question,
-              options: questionOptions,
-              allow_multiselect: !!allowMultiselect,
-            }),
-          }));
-
-          console.log(`  📤 SSE event sent: user_question (id: ${questionId})`);
-          console.log(`  ⏳ Waiting for user answer...`);
-          const answer = await promise;
-
-          console.log('\n');
-          console.log('╔══════════════════════════════════════════════════════════════╗');
-          console.log('║  ✅ CLIENT: USER ANSWER RECEIVED                            ║');
-          console.log('╠══════════════════════════════════════════════════════════════╣');
-          console.log(`║  Question ID: ${questionId}`);
-          console.log(`║  Answer: ${answer}`);
-          console.log('╚══════════════════════════════════════════════════════════════╝');
-          console.log('\n');
-
-          return answer;
-        });
+        // ── Step 4: Bind stream context for AskUserQuestion routing ──
+        // The global handler (registered once at module load) reads this via
+        // AsyncLocalStorage so the user_question SSE is enqueued on THIS
+        // session's controller, not whichever session registered last.
+        askUserContextALS.enterWith({ sessionId, controller, skipPermissions });
 
         // ── Step 5: Stream conversation ──
         console.log('[agent-client] Starting query with final prompt...');
@@ -573,7 +625,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
       } finally {
         if (interruptCheckInterval) clearInterval(interruptCheckInterval);
-        if (sessionId) clearSessionInterrupted(sessionId);
+        if (sessionId) {
+          clearSessionInterrupted(sessionId);
+          rejectPendingQuestionsForSession(sessionId);
+        }
         sharedMemoryEvents.off('memory-changed', onMemoryChanged);
         unregisterConversation(sessionId);
         SessionApprovedRegistry.clear(sessionId);
