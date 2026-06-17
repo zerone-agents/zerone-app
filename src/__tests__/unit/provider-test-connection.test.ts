@@ -34,7 +34,7 @@ describe('Provider Test Connection — catalog resolution', () => {
     const preset = getPreset('glm-cn');
     assert.ok(preset);
     assert.ok(preset.defaultModels.length > 0);
-    assert.equal(preset.defaultModels[0].modelId, 'GLM-4.5-Air');
+    assert.equal(preset.defaultModels[0].modelId, 'GLM-5-Turbo');
   });
 
   it('cleans trailing slashes from base URL', () => {
