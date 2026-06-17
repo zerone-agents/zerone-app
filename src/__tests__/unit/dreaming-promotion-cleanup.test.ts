@@ -71,7 +71,6 @@ function createMockProvider() {
 
 describe('DreamEngine promotion cleanup', () => {
   const workspaceDir = path.join(os.tmpdir(), 'yione-dream-promo-test');
-  const workspacesDir = path.join(os.tmpdir(), `yione-test-workspaces-${Date.now()}`);
   const workspaceProvider = new WorkspaceMemoryProvider();
   const mockProvider = createMockProvider();
 
