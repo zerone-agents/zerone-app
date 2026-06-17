@@ -48,6 +48,9 @@ const zh: Record<TranslationKey, string> = {
   'agents.updatingSkills': '正在更新技能...',
   'agents.skillsAvailable': '有技能更新',
   'agents.downloadingSkills': '正在下载技能... ({current}/{total})',
+  'agents.deactivate': '反激活',
+  'agents.deactivateConfirmTitle': '停用该 Agent？',
+  'agents.deactivateConfirmDesc': '确定要停用 "{name}" 吗？之后可以重新激活。',
   'agents.activating': '激活中...',
   'agents.installingSkill': '正在安装 {name}...',
   'agents.skills.loadFailed': '加载技能失败',
@@ -1026,6 +1029,7 @@ const zh: Record<TranslationKey, string> = {
 
   'notification.permissionRequest': '权限请求',
   'notification.userQuestion': '用户提问',
+  'notification.completed': '会话已完成',
   'notification.goToSession': '跳转',
 };
 

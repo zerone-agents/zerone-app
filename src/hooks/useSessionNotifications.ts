@@ -8,6 +8,7 @@ import {
   removeNotification,
   clearQueue,
   getCurrent,
+  updateCurrent,
   type NotificationItem,
 } from '@/lib/notification-queue';
 import { getSnapshot } from '@/lib/stream-session-manager';
@@ -17,18 +18,21 @@ export type { NotificationItem };
 async function fetchSessionMeta(sessionId: string): Promise<{ title: string; projectName: string }> {
   try {
     const res = await fetch(`/api/chat/sessions/${sessionId}`);
+    console.log('[fetchSessionMeta] status', sessionId, res.status, res.statusText);
     if (!res.ok) return { title: '', projectName: '' };
     const data = await res.json();
+    console.log('[fetchSessionMeta] data', sessionId, data);
     return {
       title: data.session?.title || '',
       projectName: data.session?.project_name || '',
     };
-  } catch {
+  } catch (err) {
+    console.log('[fetchSessionMeta] error', sessionId, err);
     return { title: '', projectName: '' };
   }
 }
 
-export function useSessionNotifications(activeSessionId: string) {
+export function useSessionNotifications(activeSessionId: string, onSessionRead?: (sessionId: string) => void) {
   const router = useRouter();
   const { t } = useTranslation();
   const [currentNotification, setCurrentNotification] = useState<NotificationItem | null>(null);
@@ -55,8 +59,9 @@ export function useSessionNotifications(activeSessionId: string) {
   const handleNavigate = useCallback((sessionId: string) => {
     removeNotification(getCurrent()?.id ?? '');
     syncCurrent();
+    onSessionRead?.(sessionId);
     router.push(`/chat/${sessionId}`);
-  }, [router, syncCurrent]);
+  }, [router, syncCurrent, onSessionRead]);
 
   useEffect(() => {
     const api = window.electronAPI;
@@ -170,6 +175,44 @@ export function useSessionNotifications(activeSessionId: string) {
             api.notification.show({
               title: `${questionLabel} · ${projectName || tRef.current('chatList.noProject')}${title ? ` - ${title}` : ''}`,
               body: item.summary,
+              sessionId,
+            });
+          }
+        });
+      }
+
+      if (detail.type === 'completed') {
+        const isActiveSession = sessionId === activeSessionIdRef.current;
+        if (isActiveSession) return;
+
+        const completedLabel = tRef.current('notification.completed');
+        const item: NotificationItem = {
+          id: `completed-${sessionId}`,
+          type: 'completed',
+          sessionId,
+          sessionTitle: '',
+          projectName: '',
+          summary: completedLabel,
+          timestamp: Date.now(),
+        };
+
+        enqueueNotification(item);
+        syncCurrent();
+
+        fetchSessionMeta(sessionId).then(({ title, projectName }) => {
+          updateCurrent((cur) =>
+            cur?.id === item.id
+              ? { ...cur, sessionTitle: title, projectName }
+              : cur
+          );
+          syncCurrent();
+
+          if (document.hasFocus()) return;
+
+          if (api?.notification?.show) {
+            api.notification.show({
+              title: `${completedLabel} · ${projectName || tRef.current('chatList.noProject')}${title ? ` - ${title}` : ''}`,
+              body: completedLabel,
               sessionId,
             });
           }

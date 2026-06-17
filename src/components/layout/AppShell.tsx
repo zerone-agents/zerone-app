@@ -150,7 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [isUserBound, setIsUserBound] = useState(false);
 
   const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useCronHandler(sessionId);
-  const { currentNotification, handleNavigate: handleNotificationNavigate } = useSessionNotifications(sessionId);
+  const { currentNotification, handleNavigate: handleNotificationNavigate } = useSessionNotifications(sessionId, markSessionRead);
   const { t } = useTranslation();
 
   const effectiveStreamingSessionId = streamingSessionId && activeStreamingSessions.has(streamingSessionId)

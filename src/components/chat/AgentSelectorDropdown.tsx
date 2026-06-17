@@ -16,6 +16,7 @@ import {
   CommandListFooter,
   CommandListFooterAction,
 } from '@/components/patterns';
+import { getCachedAgents } from '@/lib/remote-agents';
 import type { RemoteAgent, LocalizedName } from '@/types';
 
 interface AgentSelectorDropdownProps {
@@ -26,7 +27,7 @@ interface AgentSelectorDropdownProps {
 }
 
 export function AgentSelectorDropdown({
-  agents,
+  agents: initialAgents,
   currentAgentId,
   onAgentChange,
   resolveName,
@@ -36,8 +37,28 @@ export function AgentSelectorDropdown({
   const menuRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [agents, setAgents] = useState<RemoteAgent[]>(initialAgents);
+  const [activationStates, setActivationStates] = useState<Record<string, boolean>>({});
 
   const currentAgent = agents.find((a) => a.id === currentAgentId);
+
+  useEffect(() => {
+    setAgents(initialAgents);
+  }, [initialAgents]);
+
+  useEffect(() => {
+    const fetchStates = () => {
+      fetch('/api/agents/activation-states')
+        .then((res) => res.json())
+        .then((data: { states: Record<string, boolean> }) => {
+          setActivationStates(data.states);
+        })
+        .catch(() => {});
+    };
+    fetchStates();
+    window.addEventListener('agent-activation-changed', fetchStates);
+    return () => window.removeEventListener('agent-activation-changed', fetchStates);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -62,9 +83,20 @@ export function AgentSelectorDropdown({
     setSearch('');
   }, []);
 
+  const handleToggle = useCallback(() => {
+    setIsOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        setAgents(getCachedAgents());
+      }
+      return next;
+    });
+  }, []);
+
   const mq = search.toLowerCase();
   const filteredAgents = agents.filter((a) => {
     if (a.id === 'general') return false;
+    if (!activationStates[a.id]) return false;
     if (!mq) return true;
     return resolveName(a.config.title).toLowerCase().includes(mq);
   });
@@ -72,7 +104,7 @@ export function AgentSelectorDropdown({
   return (
     <div className="relative" ref={menuRef}>
       <PromptInputButton
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={handleToggle}
       >
         {currentAgent ? (
           <AgentMiniIcon agentId={currentAgent.id} iconName={currentAgent.config.iconName} iconColor={currentAgent.config.iconColor} />

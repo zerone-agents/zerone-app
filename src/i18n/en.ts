@@ -51,6 +51,9 @@ const en = {
   'agents.updatingSkills': 'Updating skills...',
   'agents.skillsAvailable': 'Skills update available',
   'agents.downloadingSkills': 'Downloading skills... ({current}/{total})',
+  'agents.deactivate': 'Deactivate',
+  'agents.deactivateConfirmTitle': 'Deactivate Agent?',
+  'agents.deactivateConfirmDesc': 'Are you sure you want to deactivate "{name}"? You can reactivate it later.',
   'agents.activating': 'Activating...',
   'agents.installingSkill': 'Installing {name}...',
   'agents.skills.loadFailed': 'Failed to load skills',
@@ -1030,6 +1033,7 @@ const en = {
 
   'notification.permissionRequest': 'Permission Request',
   'notification.userQuestion': 'User Question',
+  'notification.completed': 'Session completed',
   'notification.goToSession': 'Go to',
 } as const;
 

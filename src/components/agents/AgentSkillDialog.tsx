@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Switch } from '@/components/ui/switch';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@/components/ui/tooltip';
 import { Input } from '@/components/ui/input';
 import { MagnifyingGlass, SpinnerGap } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -52,6 +52,7 @@ function SkillGroup({
   if (skills.length === 0) return null;
 
   return (
+    <TooltipProvider delayDuration={500}>
     <div>
       <h3 className="text-sm font-medium text-foreground mb-2">{title}</h3>
       <div className="grid grid-cols-3 gap-3">
@@ -59,10 +60,11 @@ function SkillGroup({
           <div
             key={skill.name}
             className="flex items-center justify-between rounded-lg border p-3"
+            onClick={() => onToggle(skill.name, !skill.enabled)}
           >
             <Tooltip>
               <TooltipTrigger asChild>
-                <div className="flex-1 min-w-0 mr-3">
+                <div className="flex-1 min-w-0 mr-3 select-text cursor-default">
               <p className="text-sm font-medium text-foreground truncate">{skill.name}</p>
               <p className="text-xs text-muted-foreground line-clamp-2">{skill.description}</p>
                 </div>
@@ -76,12 +78,14 @@ function SkillGroup({
             <Switch
               checked={skill.enabled}
               onCheckedChange={(checked) => onToggle(skill.name, checked)}
+              onClick={(e) => e.stopPropagation()}
               className="scale-90 origin-right"
             />
           </div>
         ))}
       </div>
     </div>
+    </TooltipProvider>
   );
 }
 

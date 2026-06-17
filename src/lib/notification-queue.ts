@@ -1,6 +1,6 @@
 export type NotificationItem = {
   id: string;
-  type: 'permission' | 'question';
+  type: 'permission' | 'question' | 'completed';
   sessionId: string;
   sessionTitle: string;
   projectName: string;
@@ -37,6 +37,12 @@ export function removeNotification(id: string): void {
     return;
   }
   queue = queue.filter(q => q.id !== id);
+}
+
+export function updateCurrent(updater: (item: NotificationItem) => NotificationItem): void {
+  if (current) {
+    current = updater(current);
+  }
 }
 
 export function getCurrent(): NotificationItem | null {
