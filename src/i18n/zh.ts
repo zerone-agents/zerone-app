@@ -417,14 +417,13 @@ const zh: Record<TranslationKey, string> = {
   'error.reloadApp': '重新加载',
 
   // ── Update ─────────────────────────────────────────────────
-  'update.newVersionAvailable': '有新版本可用',
-  'update.availableAnnouncement': 'Yi-One v{version} 现已可用',
-  'update.downloading': '下载中',
-  'update.restartNow': '立即重启',
-  'update.readyToInstall': 'Yi-One v{version} 已就绪 — 重启以完成更新',
-  'update.installUpdate': '下载并安装',
-  'update.later': '稍后',
-  'update.updateFailed': '更新失败',
+  'update.apply': '更新',
+  'update.confirmTitle': '应用更新',
+  'update.confirmDesc': '将重启应用以完成 Yi-One v{version} 的安装，确定吗？',
+  'update.downloadFailed': '更新下载失败，请稍后重试',
+  'update.downloadingStatus': '后台下载中…',
+  'update.readyStatus': 'v{version} 已就绪',
+  'update.failedStatus': '更新失败，请稍后重试',
 
   // ── Image Generation ──────────────────────────────────────
 

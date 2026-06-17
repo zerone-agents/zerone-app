@@ -2,8 +2,13 @@ import { app } from 'electron';
 import { autoUpdater } from 'electron-updater';
 import type { BrowserWindow } from 'electron';
 import type { UpdateStatusEvent } from '../src/types/electron';
+import {
+  shouldRetry,
+  MAX_DOWNLOAD_RETRIES,
+  RETRY_DELAY_MS,
+} from '../src/lib/update-retry';
 
-autoUpdater.autoDownload = false;
+autoUpdater.autoDownload = true;
 autoUpdater.autoRunAppAfterInstall = true;
 
 let win: BrowserWindow | null = null;
@@ -12,6 +17,10 @@ const MIN_CHECK_INTERVAL = 5 * 1000; // 5 seconds
 let lastCheckTime = 0;
 const HOURLY_CHECK_INTERVAL = 60 * 60 * 1000; // 1 hour
 let hourlyCheckTimer: NodeJS.Timeout | null = null;
+
+// Download retry state — only download-phase errors are retried silently.
+let hasUpdateAvailable = false;
+let downloadRetryCount = 0;
 
 let lastStatusEvent: UpdateStatusEvent = { status: 'idle', lastCheckTime: null };
 
@@ -41,6 +50,8 @@ export function initAutoUpdater(mainWindow: BrowserWindow) {
 
   autoUpdater.on('update-available', (info) => {
     isChecking = false;
+    hasUpdateAvailable = true;
+    downloadRetryCount = 0;
     sendStatus({
       status: 'available',
       info: {
@@ -72,6 +83,8 @@ export function initAutoUpdater(mainWindow: BrowserWindow) {
   });
 
   autoUpdater.on('update-downloaded', (info) => {
+    hasUpdateAvailable = false;
+    downloadRetryCount = 0;
     sendStatus({
       status: 'downloaded',
       info: {
@@ -92,6 +105,20 @@ export function initAutoUpdater(mainWindow: BrowserWindow) {
     console.error('[updater] Error stack:', err.stack);
     console.error('[updater] Current feedURL:', autoUpdater.getFeedURL?.() || 'unknown');
     console.error('[updater] ===================');
+
+    if (shouldRetry(hasUpdateAvailable, downloadRetryCount, MAX_DOWNLOAD_RETRIES)) {
+      downloadRetryCount += 1;
+      console.log(
+        `[updater] Download failed — retrying ${downloadRetryCount}/${MAX_DOWNLOAD_RETRIES} in ${RETRY_DELAY_MS / 1000}s (silent)`,
+      );
+      setTimeout(() => {
+        autoUpdater.downloadUpdate().catch((retryErr) => {
+          console.error('[updater] Retry attempt failed:', retryErr.message);
+        });
+      }, RETRY_DELAY_MS);
+      return;
+    }
+
     sendStatus({ status: 'error', error: err.message, lastCheckTime });
   });
 

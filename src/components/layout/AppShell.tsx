@@ -15,7 +15,6 @@ import { useCronScheduler } from "@/hooks/useCronScheduler";
 import { useTranslation } from "@/hooks/useTranslation";
 import { showToast } from "@/hooks/useToast";
 import { Toaster } from '@/components/ui/toast';
-import { UpdateNotification } from '@/components/ui/UpdateNotification';
 import { useCronHandler } from "./use-cron-handler";
 import { useSessionNotifications } from "@/hooks/useSessionNotifications";
 import { SessionNotification } from "./SessionNotification";
@@ -351,6 +350,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <NavRail
                 open={chatListOpen}
                 width={SIDEBAR_WIDTH}
+                showUpdateButton
               />
             </ErrorBoundary>
             <div className="flex min-w-[320px] flex-1 flex-col overflow-hidden bg-sidebar">
@@ -441,7 +441,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
 
           <Toaster />
-          <UpdateNotification />
           <SessionNotification
             notification={currentNotification}
             onNavigate={handleNotificationNavigate}
