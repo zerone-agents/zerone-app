@@ -39,6 +39,12 @@ export function removeNotification(id: string): void {
   queue = queue.filter(q => q.id !== id);
 }
 
+export function updateCurrent(updater: (item: NotificationItem) => NotificationItem): void {
+  if (current) {
+    current = updater(current);
+  }
+}
+
 export function getCurrent(): NotificationItem | null {
   return current;
 }
