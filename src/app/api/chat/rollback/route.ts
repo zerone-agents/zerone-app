@@ -43,6 +43,18 @@ export async function POST(request: NextRequest) {
       });
     }
 
+    const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+    const activeLock = db.prepare(
+      "SELECT 1 FROM session_runtime_locks WHERE session_id = ? AND expires_at > ? LIMIT 1"
+    ).get(sessionId, now);
+
+    if (activeLock) {
+      return NextResponse.json(
+        { success: false, error: 'Session is currently running, cannot rollback' },
+        { status: 409 },
+      );
+    }
+
     const sdkSessionId = session.sdk_session_id;
     const sdkMessageId = getMessageSdkIdByRowid(rowid);
     let changedFiles: string[] = [];
@@ -58,6 +70,12 @@ export async function POST(request: NextRequest) {
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('auto-compaction') || msg.includes('summarized')) {
+          return NextResponse.json(
+            { success: false, error: '该消息已被压缩，无法回退' },
+            { status: 409 },
+          );
+        }
         console.warn('[rollback] SDK revert failed, falling back to DB-only truncation', msg);
         revertSkipped = true;
       }

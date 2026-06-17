@@ -403,6 +403,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         );
 
         const pendingTodoWrites = new Map<string, Array<{ content: string; status: string }>>();
+        let sdkUserIdCaptured = false;
 
         interruptCheckInterval = sessionId ? setInterval(() => {
           if (!wasSessionInterrupted(sessionId)) return;
@@ -435,7 +436,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           switch ((message as { type: string }).type) {
             case 'user': {
               const userMsg = message as { type: 'user'; uuid: string };
-              if (currentUserMessageId && userMsg.uuid) {
+              if (!sdkUserIdCaptured && currentUserMessageId && userMsg.uuid) {
+                sdkUserIdCaptured = true;
                 try {
                   updateMessageSdkId(currentUserMessageId, userMsg.uuid);
                   console.log('[agent-client] Captured sdk_message_id', { dbMessageId: currentUserMessageId, sdkUuid: userMsg.uuid });
