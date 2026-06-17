@@ -51,6 +51,7 @@ export function initAutoUpdater(mainWindow: BrowserWindow) {
   autoUpdater.on('update-available', (info) => {
     isChecking = false;
     hasUpdateAvailable = true;
+    downloadRetryCount = 0;
     sendStatus({
       status: 'available',
       info: {

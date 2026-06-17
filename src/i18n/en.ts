@@ -421,14 +421,6 @@ const en = {
   'error.reloadApp': 'Reload App',
 
   // ── Update ─────────────────────────────────────────────────
-  'update.newVersionAvailable': 'New Version Available',
-  'update.availableAnnouncement': 'Yi-One v{version} is now available',
-  'update.downloading': 'Downloading',
-  'update.restartNow': 'Restart Now',
-  'update.readyToInstall': 'Yi-One v{version} is ready — restart to update',
-  'update.installUpdate': 'Download & Install',
-  'update.later': 'Later',
-  'update.updateFailed': 'Update Failed',
   'update.apply': 'Update',
   'update.confirmTitle': 'Apply Update',
   'update.confirmDesc': 'Restart the app to finish installing Yi-One v{version}?',
