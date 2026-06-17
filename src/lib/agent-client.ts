@@ -11,7 +11,7 @@ import { isImageFile } from '@/types';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
 import { setCachedMcpStatus } from './agent-sdk-capabilities';
-import { updateSdkSessionId, getAllSessions, getLatestMessage, getMessagesAfterTime } from './db';
+import { updateSdkSessionId, getAllSessions, getLatestMessage, getMessagesAfterTime, updateMessageSdkId } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { registerPendingQuestion } from './question-registry';
 import { resolveForClaudeCode } from './provider-resolver';
@@ -237,6 +237,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
     files,
     onRuntimeStatusChange,
     effort,
+    currentUserMessageId,
   } = options;
 
   return new ReadableStream<string>({
@@ -432,6 +433,19 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           }
 
           switch ((message as { type: string }).type) {
+            case 'user': {
+              const userMsg = message as { type: 'user'; uuid: string };
+              if (currentUserMessageId && userMsg.uuid) {
+                try {
+                  updateMessageSdkId(currentUserMessageId, userMsg.uuid);
+                  console.log('[agent-client] Captured sdk_message_id', { dbMessageId: currentUserMessageId, sdkUuid: userMsg.uuid });
+                } catch (e) {
+                  console.warn('[agent-client] Failed to persist sdk_message_id', e);
+                }
+              }
+              break;
+            }
+
             case 'assistant': {
               assistantHandler(message as import('@zerone-agent/open-agent-sdk').SDKAssistantMessage, streamCtx, pendingTodoWrites);
               break;
