@@ -22,6 +22,7 @@ import {
 } from "@/components/layout/NavIcons";
 import type { NavIconProps } from "@/components/layout/NavIcons";
 import { SessionListSection } from "@/components/layout/SessionListSection";
+import { UpdateButton } from "@/components/layout/UpdateButton";
 import type { TranslationKey } from "@/i18n";
 
 const NAV_BTN = "flex w-full justify-start cursor-pointer items-center rounded-md py-2 transition-colors";
@@ -34,6 +35,7 @@ interface NavRailProps {
   open: boolean;
   width?: number;
   onSessionSelected?: () => void;
+  showUpdateButton?: boolean;
 }
 
 interface NavItem {
@@ -58,7 +60,7 @@ const toolSubItems: NavItem[] = [
 
 const toolHrefs = toolSubItems.map((i) => i.href);
 
-export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelected }: NavRailProps) {
+export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelected, showUpdateButton = false }: NavRailProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
@@ -87,10 +89,11 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
   return (
     <aside
       className={cn(
-        "flex shrink-0 flex-col overflow-hidden bg-sidebar transition-[width] duration-200",
+        "relative flex shrink-0 flex-col overflow-hidden bg-sidebar transition-[width] duration-200",
       )}
       style={{ width: open ? width : 0 }}
     >
+      {showUpdateButton && <UpdateButton />}
       {open && (
         <>
           <nav className="flex shrink-0 flex-col gap-1 px-2 pt-12 pb-1">
