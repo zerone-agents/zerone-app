@@ -16,7 +16,7 @@ const TAG = '[dream-engine]';
 const GLOBAL_AGENT_ID = 'global';
 
 export class DreamEngine {
-  private static runningAgents = new Set<string>();
+  private isRunning = false;
   private auditLogger: { save(result: DreamingResult): Promise<void> };
 
   constructor(private config: DreamingConfig) {
@@ -24,12 +24,12 @@ export class DreamEngine {
   }
 
   async run(): Promise<DreamingResult | null> {
-    if (DreamEngine.runningAgents.has(GLOBAL_AGENT_ID)) {
+    if (this.isRunning) {
       console.log(TAG, `${GLOBAL_AGENT_ID} 已在运行中，跳过`);
       return null;
     }
 
-    DreamEngine.runningAgents.add(GLOBAL_AGENT_ID);
+    this.isRunning = true;
     const startTime = Date.now();
 
     try {
@@ -53,17 +53,15 @@ export class DreamEngine {
       console.error(TAG, `${GLOBAL_AGENT_ID} Dreaming 失败:`, err);
       throw err;
     } finally {
-      DreamEngine.runningAgents.delete(GLOBAL_AGENT_ID);
+      this.isRunning = false;
     }
   }
 
   private async executeDreaming(): Promise<Omit<DreamingResult, 'durationMs'>> {
     const provider = this.config.memoryProvider as FileMemoryProvider;
-    const [memoryEntries, userEntries, recentMessages] = await Promise.all([
-      provider.getAll('memory'),
-      provider.getAll('user'),
-      this.config.getRecentMessages(GLOBAL_AGENT_ID, 20),
-    ]);
+    const memoryEntries = await provider.getAll('memory');
+    const userEntries = await provider.getAll('user');
+    const recentMessages = await this.config.getRecentMessages(20);
 
     const memoryStats = await provider.getStats('memory');
     const userStats = await provider.getStats('user');
@@ -84,8 +82,7 @@ export class DreamEngine {
       .join('\n');
 
     const promptInput = {
-      agentName: GLOBAL_AGENT_ID,
-      systemPrompt: '',
+      systemPrompt: this.config.systemPrompt,
       memorySnapshot,
       userSnapshot,
       workspaceSnapshot: workspaceSnapshot || undefined,

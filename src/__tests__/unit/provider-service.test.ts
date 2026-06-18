@@ -5,9 +5,24 @@ import os from 'os';
 import fs from 'fs';
 import type { ApiProvider } from '../../types';
 
+let tmpDir: string;
+const originalDataDir = process.env.YIONE_DATA_DIR;
+const cleanupDirs: string[] = [];
+
+process.on('exit', () => {
+  for (const dir of cleanupDirs) {
+    try {
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } catch { /* ignore on exit */ }
+  }
+});
+
 // Set a temp data dir before importing db module
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-test-'));
+tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-test-'));
 process.env.YIONE_DATA_DIR = tmpDir;
+cleanupDirs.push(tmpDir);
 
 import {
   getProvider as dbGetProvider,
@@ -53,6 +68,10 @@ describe('ProviderService', () => {
 
   beforeEach(() => {
     testProviderIds = [];
+    closeDb();
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-test-'));
+    process.env.YIONE_DATA_DIR = tmpDir;
+    cleanupDirs.push(tmpDir);
   });
 
   afterEach(() => {
@@ -63,6 +82,11 @@ describe('ProviderService', () => {
     }
     testProviderIds = [];
     closeDb();
+    if (originalDataDir === undefined) {
+      delete process.env.YIONE_DATA_DIR;
+    } else {
+      process.env.YIONE_DATA_DIR = originalDataDir;
+    }
   });
 
   describe('getProviders', () => {

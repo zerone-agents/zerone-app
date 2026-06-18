@@ -96,7 +96,7 @@ export class MemorySummary {
     const sessions = this.config.getSessions();
 
     for (const session of sessions) {
-      if (!session.working_directory) continue;
+      if (!session.is_user_bound || !session.working_directory) continue;
 
       const latest = this.config.getLatestMessage(session.id);
       if (!latest) continue;
@@ -108,7 +108,9 @@ export class MemorySummary {
         continue;
       }
 
-      await this.summarizeSession(session, this.lastRunAt, tickStartAt);
+      const afterTime = new Date(Date.parse(this.lastRunAt) - this.config.inactivityThresholdMs).toISOString();
+      const upToTime = new Date(now - this.config.inactivityThresholdMs).toISOString();
+      await this.summarizeSession(session, afterTime, upToTime);
     }
 
     this.lastRunAt = tickStartAt;

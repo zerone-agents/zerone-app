@@ -61,12 +61,8 @@ describe('DreamScheduler (single-instance global)', () => {
       memoriesDir,
       memoryProvider: createMockProvider() as never,
       callAgent,
+      systemPrompt: '',
       getRecentMessages: () => Promise.resolve([]),
-      getAgentConfigs: () => Promise.resolve([
-        { id: 'a', name: 'A', systemPrompt: '', enabled: true },
-        { id: 'b', name: 'B', systemPrompt: '', enabled: true },
-        { id: 'c', name: 'C', systemPrompt: '', enabled: true },
-      ]),
       onComplete,
     });
 
@@ -83,7 +79,7 @@ describe('DreamScheduler (single-instance global)', () => {
     scheduler.stop();
   });
 
-  it('skips when global memory files do not exist', async () => {
+  it('runs even when global memory files do not exist', async () => {
     try {
       fs.unlinkSync(path.join(memoriesDir, 'MEMORY.md'));
     } catch { /* ignore */ }
@@ -97,12 +93,12 @@ describe('DreamScheduler (single-instance global)', () => {
       memoriesDir,
       memoryProvider: createMockProvider() as never,
       callAgent,
+      systemPrompt: '',
       getRecentMessages: () => Promise.resolve([]),
-      getAgentConfigs: () => Promise.resolve([]),
     });
 
     await scheduler.runAll();
-    assert.equal(callAgent.mock.callCount(), 0);
+    assert.equal(callAgent.mock.callCount(), 1);
 
     scheduler.stop();
   });

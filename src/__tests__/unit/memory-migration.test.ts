@@ -7,21 +7,10 @@ import os from 'os';
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { runMemoryMigration, getMigrationMarkerPath } = require('../../lib/memory/migration') as typeof import('../../lib/memory/migration');
 
-function freshMemoriesDir(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-mem-mig-'));
-  return dir;
-}
-
-function setHome(dir: string): void {
-  process.env.HOME = dir;
-  process.env.USERPROFILE = dir;
-  process.env.HOMEDRIVE = '';
-  process.env.HOMEPATH = '';
-}
-
 describe('Memory migration', () => {
   let tmpRoot: string;
   let originalEnv: NodeJS.ProcessEnv;
+  const cleanupDirs: string[] = [];
 
   before(() => {
     originalEnv = { ...process.env };
@@ -29,7 +18,27 @@ describe('Memory migration', () => {
 
   after(() => {
     process.env = originalEnv;
+    for (const dir of cleanupDirs) {
+      try {
+        if (fs.existsSync(dir)) {
+          fs.rmSync(dir, { recursive: true, force: true });
+        }
+      } catch { /* ignore */ }
+    }
   });
+
+  function freshMemoriesDir(): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-mem-mig-'));
+    cleanupDirs.push(dir);
+    return dir;
+  }
+
+  function setHome(dir: string): void {
+    process.env.HOME = dir;
+    process.env.USERPROFILE = dir;
+    process.env.HOMEDRIVE = '';
+    process.env.HOMEPATH = '';
+  }
 
   it('skips when migration marker exists', () => {
     tmpRoot = freshMemoriesDir();

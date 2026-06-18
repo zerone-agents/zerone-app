@@ -56,7 +56,13 @@ export function ensureWorkspaceMemoryDir(): void {
 
 export function escapeWorkspacePath(workDir: string): string {
   const normalized = path.normalize(workDir);
-  return normalized.replace(/^([A-Za-z]):/, '$1').replace(/[\\/]/g, '_') + '.md';
+  const driveStripped = normalized.replace(/^([A-Za-z]):/, '$1');
+  const escaped = driveStripped
+    .replace(/[\\/]+/g, '_')
+    .replace(/[<>:"|?*]+/g, '_')
+    .replace(/\.+$/, '_')
+    .replace(/^_+|_+$/g, '');
+  return (escaped || '_') + '.md';
 }
 
 export function getWorkspaceMemoryPath(workDir: string): string {

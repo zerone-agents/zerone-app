@@ -11,8 +11,20 @@ import { createSessionSearchTool } from '../../lib/memory/session-search-tool';
 import type { MemoryTarget } from '../../lib/memory/types';
 import type { ChatSession } from '@/types';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-summary-test-'));
-process.env.YIONE_DATA_DIR = tmpDir;
+let tmpDir: string;
+const originalDataDir = process.env.YIONE_DATA_DIR;
+const originalMemoriesDir = process.env.YIONE_MEMORIES_DIR;
+const cleanupDirs: string[] = [];
+
+process.on('exit', () => {
+  for (const dir of cleanupDirs) {
+    try {
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } catch { /* ignore on exit */ }
+  }
+});
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { FileMemoryProvider } = require('../../lib/memory/file-provider') as typeof import('../../lib/memory/file-provider');
@@ -35,6 +47,7 @@ function makeSession(overrides: Partial<ChatSession> = {}): ChatSession {
     id: 'session-1',
     title: 'Test',
     working_directory: path.join(tmpDir, 'project'),
+    is_user_bound: true,
     agent_id: 'global',
     ...overrides,
   } as ChatSession;
@@ -61,11 +74,25 @@ function toDbTime(iso: string): string {
 
 describe('MemorySummary', () => {
   beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-summary-test-'));
+    process.env.YIONE_DATA_DIR = tmpDir;
+    process.env.YIONE_MEMORIES_DIR = path.join(tmpDir, 'memories');
+    cleanupDirs.push(tmpDir);
     fs.mkdirSync(path.join(tmpDir, 'project'), { recursive: true });
   });
 
   afterEach(() => {
     closeDb();
+    if (originalDataDir === undefined) {
+      delete process.env.YIONE_DATA_DIR;
+    } else {
+      process.env.YIONE_DATA_DIR = originalDataDir;
+    }
+    if (originalMemoriesDir === undefined) {
+      delete process.env.YIONE_MEMORIES_DIR;
+    } else {
+      process.env.YIONE_MEMORIES_DIR = originalMemoriesDir;
+    }
   });
 
   it('skips sessions without working directory', async () => {

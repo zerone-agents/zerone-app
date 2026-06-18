@@ -4,8 +4,19 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-weixin-ack-test-'));
-process.env.YIONE_DATA_DIR = tmpDir;
+let tmpDir: string;
+const originalDataDir = process.env.YIONE_DATA_DIR;
+const cleanupDirs: string[] = [];
+
+process.on('exit', () => {
+  for (const dir of cleanupDirs) {
+    try {
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } catch { /* ignore on exit */ }
+  }
+});
 
 let WeixinAdapter: typeof import('../../lib/bridge/adapters/weixin-adapter').WeixinAdapter;
 let getChannelOffset: typeof import('../../lib/db').getChannelOffset;
@@ -27,13 +38,20 @@ interface TestWeixinAdapter {
 }
 
 before(async () => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-weixin-ack-test-'));
+  process.env.YIONE_DATA_DIR = tmpDir;
+  cleanupDirs.push(tmpDir);
   ({ WeixinAdapter } = await import('../../lib/bridge/adapters/weixin-adapter'));
   ({ getChannelOffset, closeDb } = await import('../../lib/db'));
 });
 
 after(() => {
   closeDb();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  if (originalDataDir === undefined) {
+    delete process.env.YIONE_DATA_DIR;
+  } else {
+    process.env.YIONE_DATA_DIR = originalDataDir;
+  }
 });
 
 describe('WeixinAdapter deferred cursor ack', () => {

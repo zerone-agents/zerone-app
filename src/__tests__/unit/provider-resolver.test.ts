@@ -1,4 +1,4 @@
-import { after, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import os from 'node:os';
@@ -7,8 +7,19 @@ import {
   VENDOR_PRESETS,
 } from '../../lib/provider-catalog';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-resolver-test-'));
-process.env.YIONE_DATA_DIR = tmpDir;
+let tmpDir: string;
+const originalDataDir = process.env.YIONE_DATA_DIR;
+const cleanupDirs: string[] = [];
+
+process.on('exit', () => {
+  for (const dir of cleanupDirs) {
+    try {
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } catch { /* ignore on exit */ }
+  }
+});
 
 // ── Provider Catalog Tests ──────────────────────────────────────
 
@@ -69,9 +80,19 @@ describe('Provider Catalog', () => {
 import { resolveProvider } from '../../lib/provider-resolver';
 import { getSetting, setSetting, createProvider, getAllProviders, deleteProvider, closeDb } from '../../lib/db';
 
+before(() => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-resolver-test-'));
+  process.env.YIONE_DATA_DIR = tmpDir;
+  cleanupDirs.push(tmpDir);
+});
+
 after(() => {
   closeDb();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  if (originalDataDir === undefined) {
+    delete process.env.YIONE_DATA_DIR;
+  } else {
+    process.env.YIONE_DATA_DIR = originalDataDir;
+  }
 });
 
 describe('Entry Point Consistency', () => {
