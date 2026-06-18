@@ -12,7 +12,7 @@ import { ToolCallBlock, PendingToolIndicator } from './ToolCallBlock';
 import { CompactBlock } from './CompactBlock';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Warning } from '@/components/ui/icon';
-import { CopyButton, FeedbackButtons } from './message-actions';
+import { CopyButton, FeedbackButtons, ForkButton } from './message-actions';
 import { parseDBDate, cn } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
 
@@ -21,6 +21,8 @@ interface StreamingMessageProps {
   isStreaming: boolean;
   completedAt?: string;
   messageId?: string;
+  rowid?: number;
+  sessionId?: string;
   feedback?: 'positive' | 'negative' | null;
   onFeedbackChange?: (feedback: 'positive' | 'negative' | null) => void;
   alwaysShowActions?: boolean;
@@ -31,6 +33,8 @@ export function StreamingMessage({
   isStreaming,
   completedAt,
   messageId,
+  rowid,
+  sessionId,
   feedback,
   onFeedbackChange,
   alwaysShowActions,
@@ -122,6 +126,9 @@ export function StreamingMessage({
           alwaysShowActions ? "opacity-100" : "opacity-0 group-hover:opacity-100"
         )}>
           {textForCopy && <CopyButton text={textForCopy} />}
+          {textForCopy && sessionId && rowid && (
+            <ForkButton sessionId={sessionId} rowid={rowid} />
+          )}
           {messageId && onFeedbackChange && (
             <FeedbackButtons messageId={messageId} feedback={feedback ?? null} onChange={onFeedbackChange} />
           )}

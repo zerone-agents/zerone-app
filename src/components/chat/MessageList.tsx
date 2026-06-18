@@ -127,6 +127,8 @@ export function MessageList({
                   isStreaming={false}
                   completedAt={message.created_at}
                   messageId={message.id}
+                  rowid={message._rowid}
+                  sessionId={sessionId}
                   feedback={feedbackMap[message.id] ?? message.feedback ?? null}
                   onFeedbackChange={(fb) => setFeedbackMap(prev => ({ ...prev, [message.id]: fb }))}
                   alwaysShowActions={isLastAssistant}
