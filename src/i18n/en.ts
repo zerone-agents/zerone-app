@@ -734,6 +734,11 @@ const en = {
   'messageList.rollbackCancel': 'Cancel',
   'messageList.rollbackDone': 'Rollback completed',
 
+  // ── SDK Capabilities: Fork ────────────────────────────────
+  'messageList.forkFromHere': 'Fork from here',
+  'messageList.forkDone': 'Forked to new chat',
+  'messageList.forkFailed': 'Fork failed',
+
   'message.showMore': 'Show more',
   'message.showLess': 'Show less',
 
