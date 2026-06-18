@@ -730,6 +730,11 @@ const zh: Record<TranslationKey, string> = {
   'messageList.rollbackCancel': '取消',
   'messageList.rollbackDone': '回退完成',
 
+  // ── SDK Capabilities: Fork ────────────────────────────────
+  'messageList.forkFromHere': '从此处分叉',
+  'messageList.forkDone': '已分叉到新对话',
+  'messageList.forkFailed': '分叉失败',
+
   'message.showMore': '展开',
   'message.showLess': '收起',
 

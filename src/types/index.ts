@@ -560,6 +560,7 @@ export type SSEEventType =
   | 'task_update'        // SDK TodoWrite task sync
   | 'keep_alive'         // SDK keep-alive heartbeat (resets idle timer)
   | 'stopped'            // backend force-stopped after interrupt timeout
+  | 'assistant_uuid'     // SDK assistant message UUID (for fork support)
   | 'done';              // stream complete
 
 export interface SSEEvent {

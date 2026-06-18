@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from "@/components/ui/button";
-import { Copy, Check, Rewind, SpinnerGap, ThumbsUp, ThumbsDown } from "@/components/ui/icon";
+import { Copy, Check, Rewind, SpinnerGap, ThumbsUp, ThumbsDown, GitFork } from "@/components/ui/icon";
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 
@@ -90,6 +91,53 @@ export function CopyButton({ text }: { text: string }) {
         <Check size={12} className="text-status-success-foreground" />
       ) : (
         <Copy size={12} />
+      )}
+    </Button>
+  );
+}
+
+export function ForkButton({
+  sessionId,
+  rowid,
+}: {
+  sessionId: string;
+  rowid: number;
+}) {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const [state, setState] = useState<'idle' | 'loading'>('idle');
+
+  const handleFork = useCallback(async () => {
+    setState('loading');
+    try {
+      const res = await fetch('/api/chat/fork', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, rowid }),
+      });
+      const data = await res.json();
+      if (data.success && data.newSessionId) {
+        router.push(`/chat/${data.newSessionId}`);
+      } else {
+        setState('idle');
+      }
+    } catch {
+      setState('idle');
+    }
+  }, [sessionId, rowid, router]);
+
+  return (
+    <Button
+      variant="ghost"
+      onClick={handleFork}
+      disabled={state === 'loading'}
+      className={ACTION_BUTTON_CLASS}
+      title={t('messageList.forkFromHere' as TranslationKey)}
+    >
+      {state === 'loading' ? (
+        <SpinnerGap size={12} className="animate-spin" />
+      ) : (
+        <GitFork size={12} className="rotate-90" />
       )}
     </Button>
   );

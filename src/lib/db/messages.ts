@@ -292,3 +292,43 @@ export function getMessageSdkId(messageId: string): string | null {
   const row = db.prepare('SELECT sdk_message_id FROM messages WHERE id = ?').get(messageId) as { sdk_message_id: string | null } | undefined;
   return row?.sdk_message_id ?? null;
 }
+
+export function copyMessagesToSession(
+  fromSessionId: string,
+  toSessionId: string,
+  upToRowid: number,
+): number {
+  const db = getDb();
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  const rows = db.prepare(
+    'SELECT role, content, token_usage, sdk_message_id FROM messages WHERE session_id = ? AND rowid <= ? AND hidden = 0 ORDER BY rowid ASC'
+  ).all(fromSessionId, upToRowid) as Array<{
+    role: string;
+    content: string;
+    token_usage: string | null;
+    sdk_message_id: string | null;
+  }>;
+
+  if (rows.length === 0) return 0;
+
+  const insert = db.prepare(
+    'INSERT INTO messages (id, session_id, role, content, created_at, token_usage, sdk_message_id) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  );
+  const insertFts = db.prepare(
+    'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
+  );
+
+  const copyAll = db.transaction(() => {
+    for (const row of rows) {
+      const newId = crypto.randomBytes(16).toString('hex');
+      insert.run(newId, toSessionId, row.role, row.content, now, row.token_usage, row.sdk_message_id);
+      const cleanText = extractCleanText(row.content);
+      if (cleanText) {
+        insertFts.run(newId, cleanText, toSessionId, row.role, now);
+      }
+    }
+  });
+
+  copyAll();
+  return rows.length;
+}
