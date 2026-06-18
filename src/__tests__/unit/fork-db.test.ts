@@ -43,7 +43,7 @@ function rowidOf(messageId: string): number {
 describe('copyMessagesToSession', () => {
   it('copies messages up to and including upToRowid', () => {
     const src = createSession('fork-copy-src');
-    const m1 = addMessage(src.id, 'user', 'hello');
+    addMessage(src.id, 'user', 'hello');
     const m2 = addMessage(src.id, 'assistant', 'hi there');
     addMessage(src.id, 'user', 'second');
     addMessage(src.id, 'assistant', 'reply');
