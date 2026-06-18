@@ -54,9 +54,6 @@ export async function POST(request: NextRequest) {
           { preserveIds: true },
         );
         sdkForked = !!forkedId;
-        if (sdkForked) {
-          console.log('[fork] SDK fork succeeded', { sdkSessionId, sdkMessageId, forkedId });
-        }
       } catch (err) {
         console.warn('[fork] SDK fork failed, falling back to DB-only copy', err instanceof Error ? err.message : String(err));
       }
