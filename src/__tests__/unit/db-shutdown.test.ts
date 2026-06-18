@@ -16,20 +16,38 @@ import path from 'path';
 import os from 'os';
 import fs from 'fs';
 
-// Set a temp data dir before importing db module
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-db-test-'));
-process.env.YIONE_DATA_DIR = tmpDir;
+let tmpDir: string;
+const originalDataDir = process.env.YIONE_DATA_DIR;
+const cleanupDirs: string[] = [];
+
+process.on('exit', () => {
+  for (const dir of cleanupDirs) {
+    try {
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } catch { /* ignore on exit */ }
+  }
+});
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { getDb, closeDb, createSession, getSession } = require('../../lib/db') as typeof import('../../lib/db');
 
 describe('closeDb', () => {
   beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-db-test-'));
+    process.env.YIONE_DATA_DIR = tmpDir;
+    cleanupDirs.push(tmpDir);
     closeDb();
   });
 
   afterEach(() => {
     closeDb();
+    if (originalDataDir === undefined) {
+      delete process.env.YIONE_DATA_DIR;
+    } else {
+      process.env.YIONE_DATA_DIR = originalDataDir;
+    }
   });
 
   it('should close the database without errors', () => {

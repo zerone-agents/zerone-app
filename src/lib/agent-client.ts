@@ -18,7 +18,7 @@ import { registerPendingQuestion, rejectPendingQuestion, rejectPendingQuestionsF
 import { resolveForClaudeCode } from './provider-resolver';
 import { notifyPermissionRequest } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
-import { DreamScheduler } from './dreaming';
+import { DreamScheduler, DEFAULT_GLOBAL_DREAM_PROMPT } from './dreaming';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
 import {
@@ -46,7 +46,7 @@ const summaryMemoryTool = createMemoryTool(summaryMemoryProvider, { allowedTarge
 const summarySessionSearchTool = createSessionSearchTool(summaryMemoryProvider);
 const dreamingMemoryTool = createMemoryTool(dreamingMemoryProvider);
 
-const MEMORY_SUMMARY_INTERVAL_MS = 10 * 60 * 1000;
+const MEMORY_SUMMARY_INTERVAL_MS = 30 * 60 * 1000;
 const MEMORY_SUMMARY_INACTIVITY_MS = 10 * 60 * 1000;
 let memorySummaryScheduler: MemorySummary | null = null;
 
@@ -118,6 +118,7 @@ export function initDreamScheduler(): void {
 
   dreamScheduler = new DreamScheduler({
     schedule: '0 3 * * *',
+    systemPrompt: DEFAULT_GLOBAL_DREAM_PROMPT,
     memoryProvider: dreamingMemoryProvider,
     callAgent: async (systemPrompt, userPrompt) => {
       const resolved = resolveForClaudeCode();
@@ -142,18 +143,16 @@ export function initDreamScheduler(): void {
         agent.close().catch(() => {});
       }
     },
-    getRecentMessages: async (agentId, limit) => {
+    getRecentMessages: async (limit) => {
       const db = (await import('./db')).getDb();
       const rows = db
         .prepare(
           `SELECT m.role, m.content, m.created_at
            FROM messages m
-           JOIN chat_sessions s ON m.session_id = s.id
-           WHERE s.agent_id = ?
            ORDER BY m.created_at DESC
            LIMIT ?`
         )
-        .all(agentId, limit) as Array<{
+        .all(limit) as Array<{
           role: string;
           content: string;
           created_at: string;
@@ -174,29 +173,6 @@ export function initDreamScheduler(): void {
         return { role: m.role, content, created_at: m.created_at };
       });
     },
-    getAgentConfigs: async () => {
-      const db = (await import('./db')).getDb();
-      const rows = db
-        .prepare(
-          "SELECT agent_id, config_json FROM agent_configs WHERE agent_id != '' AND agent_id IS NOT NULL"
-        )
-        .all() as Array<{ agent_id: string; config_json: string }>;
-
-      return rows.map((row) => {
-        let config: { title?: { zh?: string; en?: string }; systemPrompt?: string } = {};
-        try {
-          config = JSON.parse(row.config_json);
-        } catch {
-          // ignore
-        }
-        return {
-          id: row.agent_id,
-          name: config.title?.zh || config.title?.en || row.agent_id,
-          systemPrompt: config.systemPrompt || '',
-          enabled: true,
-        };
-      });
-    },
     onComplete: (result) => {
       console.log('[dream-scheduler] Dreaming 完成', {
         agentId: result.agentId,
@@ -204,8 +180,8 @@ export function initDreamScheduler(): void {
         totalEntries: result.summary.totalEntries,
       });
     },
-    onError: (error, agentId) => {
-      console.error('[dream-scheduler] Dreaming 错误', { agentId, error: error.message });
+    onError: (error) => {
+      console.error('[dream-scheduler] Dreaming 错误', { error: error.message });
     },
   });
 

@@ -96,8 +96,6 @@ describe('DreamEngine promotion cleanup', () => {
 
   it('removes promoted workspace entries that exactly match Memory.add content', async () => {
     const engine = new DreamEngine({
-      agentId: 'global',
-      agentName: 'global',
       systemPrompt: '',
       memoryProvider: mockProvider as never,
       callAgent: () => Promise.resolve(createQueryResult([
@@ -126,8 +124,6 @@ describe('DreamEngine promotion cleanup', () => {
 
   it('marks tool calls as not promotedFromWorkspace for content not in workspace', async () => {
     const engine = new DreamEngine({
-      agentId: 'global',
-      agentName: 'global',
       systemPrompt: '',
       memoryProvider: mockProvider as never,
       callAgent: () => Promise.resolve(createQueryResult([

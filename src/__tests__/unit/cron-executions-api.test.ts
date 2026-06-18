@@ -4,8 +4,19 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-cron-api-test-'));
-process.env.YIONE_DATA_DIR = tmpDir;
+let tmpDir: string;
+const originalDataDir = process.env.YIONE_DATA_DIR;
+const cleanupDirs: string[] = [];
+
+process.on('exit', () => {
+  for (const dir of cleanupDirs) {
+    try {
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } catch { /* ignore on exit */ }
+  }
+});
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { closeDb, getDb } = require('../../lib/db') as typeof import('../../lib/db');
@@ -48,11 +59,19 @@ function seedCronTask(id: string, prompt: string) {
 
 describe('cron execution API routes', () => {
   beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-cron-api-test-'));
+    process.env.YIONE_DATA_DIR = tmpDir;
+    cleanupDirs.push(tmpDir);
     closeDb();
   });
 
   afterEach(() => {
     closeDb();
+    if (originalDataDir === undefined) {
+      delete process.env.YIONE_DATA_DIR;
+    } else {
+      process.env.YIONE_DATA_DIR = originalDataDir;
+    }
   });
 
   it('creates and lists cron executions for a task', async () => {

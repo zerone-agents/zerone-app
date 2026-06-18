@@ -4,8 +4,19 @@ import path from 'path';
 import os from 'os';
 import fs from 'fs';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-fts-test-'));
-process.env.YIONE_DATA_DIR = tmpDir;
+let tmpDir: string;
+const originalDataDir = process.env.YIONE_DATA_DIR;
+const cleanupDirs: string[] = [];
+
+process.on('exit', () => {
+  for (const dir of cleanupDirs) {
+    try {
+      if (fs.existsSync(dir)) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } catch { /* ignore on exit */ }
+  }
+});
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const {
@@ -27,8 +38,14 @@ function session(name: string): string {
   return s.id;
 }
 
+function setupTestDir(): void {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-fts-test-'));
+  process.env.YIONE_DATA_DIR = tmpDir;
+  cleanupDirs.push(tmpDir);
+}
+
 describe('extractCleanText via addMessage', () => {
-  before(() => { sessionId = session('extract-test'); });
+  before(() => { setupTestDir(); sessionId = session('extract-test'); });
 
   it('extracts text from JSON array', () => {
     const content = JSON.stringify([
@@ -68,7 +85,7 @@ describe('extractCleanText via addMessage', () => {
 });
 
 describe('addMessage + FTS search', () => {
-  before(() => { sessionId = session('search-test'); });
+  before(() => { setupTestDir(); sessionId = session('search-test'); });
 
   it('writes to message_texts and supports MATCH', () => {
     addMessage(sessionId, 'user', 'The payment flow is broken');
@@ -86,7 +103,7 @@ describe('addMessage + FTS search', () => {
 });
 
 describe('updateMessageContent', () => {
-  before(() => { sessionId = session('update-test'); });
+  before(() => { setupTestDir(); sessionId = session('update-test'); });
 
   it('syncs FTS after content update', () => {
     const msg = addMessage(sessionId, 'assistant', 'Old content');
@@ -109,6 +126,7 @@ describe('updateMessageContent', () => {
 
 describe('updateLatestAssistantMessage', () => {
   before(() => {
+    setupTestDir();
     const s = createSession('latest-test');
     sessionId = s.id;
     addMessage(s.id, 'user', 'q1');
@@ -131,7 +149,7 @@ describe('updateLatestAssistantMessage', () => {
 });
 
 describe('updateMessageBySessionAndHint', () => {
-  before(() => { sessionId = session('hint-test'); });
+  before(() => { setupTestDir(); sessionId = session('hint-test'); });
 
   it('syncs FTS via strategy 1 (rawRequestBlock)', () => {
     addMessage(sessionId, 'assistant', 'prefix ```image-gen-request\nprompt: draw a cat\n``` suffix');
@@ -156,7 +174,7 @@ describe('updateMessageBySessionAndHint', () => {
 });
 
 describe('transaction atomicity', () => {
-  before(() => { sessionId = session('atomic-test'); });
+  before(() => { setupTestDir(); sessionId = session('atomic-test'); });
 
   it('message and FTS are in sync after addMessage', () => {
     const msg = addMessage(sessionId, 'user', 'Atomic test');
@@ -180,5 +198,9 @@ describe('transaction atomicity', () => {
 
 after(() => {
   closeDb();
-  fs.rmSync(tmpDir, { recursive: true, force: true });
+  if (originalDataDir === undefined) {
+    delete process.env.YIONE_DATA_DIR;
+  } else {
+    process.env.YIONE_DATA_DIR = originalDataDir;
+  }
 });

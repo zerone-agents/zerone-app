@@ -5,7 +5,6 @@ import { DreamEngine } from './dream-engine';
 import type { DreamSchedulerConfig } from './dream-types';
 
 const TAG = '[dream-scheduler]';
-const GLOBAL_AGENT_ID = 'global';
 const LAST_RUN_FILE = path.join(os.homedir(), '.yione', 'dream-last-run.json');
 const CATCHUP_THRESHOLD_MS = 25 * 60 * 60 * 1000;
 
@@ -53,15 +52,8 @@ export class DreamScheduler {
     console.log(TAG, `开始全局 Dreaming... 当前时间: ${new Date().toISOString()}`);
 
     try {
-      if (!this.hasGlobalMemoryFiles()) {
-        console.log(TAG, '全局记忆文件不存在，跳过本次');
-        return;
-      }
-
       const engine = new DreamEngine({
-        agentId: GLOBAL_AGENT_ID,
-        agentName: GLOBAL_AGENT_ID,
-        systemPrompt: '',
+        systemPrompt: this.config.systemPrompt,
         memoryProvider: this.config.memoryProvider,
         callAgent: this.config.callAgent,
         getRecentMessages: this.config.getRecentMessages,
@@ -77,7 +69,7 @@ export class DreamScheduler {
       console.log(TAG, '全局 Dreaming 完成');
     } catch (err) {
       console.error(TAG, '全局 Dreaming 失败:', err);
-      this.config.onError?.(err instanceof Error ? err : new Error(String(err)), GLOBAL_AGENT_ID);
+      this.config.onError?.(err instanceof Error ? err : new Error(String(err)));
     } finally {
       this.isRunning = false;
     }
@@ -136,18 +128,5 @@ export class DreamScheduler {
     } catch (err) {
       console.warn(TAG, '保存 last-run 时间戳失败:', err);
     }
-  }
-
-  private hasGlobalMemoryFiles(): boolean {
-    const now = new Date().toISOString();
-    const baseDir = this.config.memoriesDir ?? path.join(os.homedir(), '.yione', 'memories');
-    if (!fs.existsSync(baseDir)) {
-      console.log(TAG, `[${now}] 全局记忆目录不存在: ${baseDir}`);
-      return false;
-    }
-    const files = fs.readdirSync(baseDir);
-    const hasMemory = files.includes('MEMORY.md') || files.includes('USER.md');
-    console.log(TAG, `[${now}] 检查全局记忆文件: ${hasMemory ? '存在' : '不存在'} (${files.join(', ')})`);
-    return hasMemory;
   }
 }
