@@ -137,7 +137,7 @@ export function ForkButton({
       {state === 'loading' ? (
         <SpinnerGap size={12} className="animate-spin" />
       ) : (
-        <GitFork size={12} />
+        <GitFork size={12} className="rotate-90" />
       )}
     </Button>
   );
