@@ -19,6 +19,8 @@ const eslintConfig = defineConfig([
     "apps/site/.source/**",
     // External reference materials / vendored packages (not part of the main codebase)
     "资料/**",
+    // Git worktrees are separate working directories (gitignored), never lint them
+    ".worktrees/**",
   ]),
 
   // ── Electron (main process) ──
