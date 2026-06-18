@@ -208,6 +208,9 @@ export function toSdkMcpConfig(
         if (config.headers && Object.keys(config.headers).length > 0) {
           sseConfig.headers = config.headers;
         }
+        if (config.retryPolicy) {
+          sseConfig.retryPolicy = config.retryPolicy;
+        }
         result[name] = sseConfig;
         console.log('[mcp-load] server converted', { name, transport });
         break;
@@ -225,6 +228,9 @@ export function toSdkMcpConfig(
         if (config.headers && Object.keys(config.headers).length > 0) {
           httpConfig.headers = config.headers;
         }
+        if (config.retryPolicy) {
+          httpConfig.retryPolicy = config.retryPolicy;
+        }
         result[name] = httpConfig;
         console.log('[mcp-load] server converted', { name, transport });
         break;
@@ -240,6 +246,9 @@ export function toSdkMcpConfig(
           args: config.args,
           env: config.env,
         };
+        if (config.retryPolicy) {
+          stdioConfig.retryPolicy = config.retryPolicy;
+        }
         result[name] = stdioConfig;
         console.log('[mcp-load] server converted', { name, transport });
         break;
