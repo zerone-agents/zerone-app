@@ -267,3 +267,28 @@ export function truncateMessagesAfter(sessionId: string, keepUpToRowid: number):
   db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run('', sessionId);
   return result.changes;
 }
+
+export function updateMessageSdkId(messageId: string, sdkMessageId: string): void {
+  const db = getDb();
+  db.prepare('UPDATE messages SET sdk_message_id = ? WHERE id = ?').run(sdkMessageId, messageId);
+}
+
+export function truncateMessagesAfterPreservingSdkSession(sessionId: string, keepUpToRowid: number): number {
+  const db = getDb();
+  const result = db.prepare(
+    'DELETE FROM messages WHERE session_id = ? AND rowid > ?'
+  ).run(sessionId, keepUpToRowid);
+  return result.changes;
+}
+
+export function getMessageSdkIdByRowid(rowid: number): string | null {
+  const db = getDb();
+  const row = db.prepare('SELECT sdk_message_id FROM messages WHERE rowid = ?').get(rowid) as { sdk_message_id: string | null } | undefined;
+  return row?.sdk_message_id ?? null;
+}
+
+export function getMessageSdkId(messageId: string): string | null {
+  const db = getDb();
+  const row = db.prepare('SELECT sdk_message_id FROM messages WHERE id = ?').get(messageId) as { sdk_message_id: string | null } | undefined;
+  return row?.sdk_message_id ?? null;
+}

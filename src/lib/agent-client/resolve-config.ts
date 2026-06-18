@@ -99,7 +99,6 @@ export async function resolveAgentStreamConfig(
     outputFormat,
     agents,
     agent,
-    enableFileCheckpointing,
     agentId,
   } = options;
 
@@ -269,9 +268,6 @@ export async function resolveAgentStreamConfig(
   }
   if (agent) {
     agentOptions.agent = agent;
-  }
-  if (enableFileCheckpointing) {
-    agentOptions.enableFileCheckpointing = true;
   }
 
   let shouldResume = !!sdkSessionId;

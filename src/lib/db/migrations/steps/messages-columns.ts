@@ -22,5 +22,8 @@ export const messagesColumns: MigrationStep = {
     if (!msgColNames.includes('feedback')) {
       db.exec("ALTER TABLE messages ADD COLUMN feedback TEXT");
     }
+    if (!msgColNames.includes('sdk_message_id')) {
+      db.exec("ALTER TABLE messages ADD COLUMN sdk_message_id TEXT");
+    }
   },
 };
