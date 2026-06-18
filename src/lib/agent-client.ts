@@ -435,7 +435,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
           switch ((message as { type: string }).type) {
             case 'user': {
-              const userMsg = message as { type: 'user'; uuid: string };
+              const userMsg = message as import('@zerone-agent/open-agent-sdk').SDKUserMessage;
               if (!sdkUserIdCaptured && currentUserMessageId && userMsg.uuid) {
                 sdkUserIdCaptured = true;
                 try {
