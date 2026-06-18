@@ -1,4 +1,4 @@
-import { addMessage, updateSdkSessionId, updateSessionModel, syncSdkTasks } from '@/lib/db';
+import { addMessage, updateMessageSdkId, updateSdkSessionId, updateSessionModel, syncSdkTasks } from '@/lib/db';
 import { wasSessionInterrupted } from '@/lib/conversation-registry';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 import { notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
@@ -12,6 +12,7 @@ interface CollectorState {
   seenToolResultIds: Set<string>;
   reasoningStartTime: number | null;
   tokenUsage: TokenUsage | undefined;
+  assistantSdkUuid: string | null;
 }
 
 function createState(): CollectorState {
@@ -23,6 +24,7 @@ function createState(): CollectorState {
     seenToolResultIds: new Set(),
     reasoningStartTime: null,
     tokenUsage: undefined,
+    assistantSdkUuid: null,
   };
 }
 
@@ -227,6 +229,9 @@ function processSSELine(sessionId: string, state: CollectorState, line: string):
       case 'result':
         handleResultEvent(sessionId, state, event);
         break;
+      case 'assistant_uuid':
+        state.assistantSdkUuid = event.data || null;
+        break;
       case 'stopped':
       case 'done':
         return true;
@@ -254,7 +259,14 @@ function persistCollectedContent(sessionId: string, state: CollectorState): void
 
   if (content) {
     try {
-      addMessage(sessionId, 'assistant', content, state.tokenUsage);
+      const msg = addMessage(sessionId, 'assistant', content, state.tokenUsage);
+      if (state.assistantSdkUuid) {
+        try {
+          updateMessageSdkId(msg.id, state.assistantSdkUuid);
+        } catch {
+          // best effort — fork still works without it (DB-only fallback)
+        }
+      }
     } catch (dbError) {
       console.warn('[collectStreamResponse] Failed to save assistant message (session may have been deleted):', dbError instanceof Error ? dbError.message : dbError);
     }

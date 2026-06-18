@@ -501,7 +501,16 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             }
 
             case 'assistant': {
-              assistantHandler(message as import('@zerone-agent/open-agent-sdk').SDKAssistantMessage, streamCtx, pendingTodoWrites);
+              const assistantMsg = message as import('@zerone-agent/open-agent-sdk').SDKAssistantMessage;
+              if (assistantMsg.uuid) {
+                try {
+                  controller.enqueue(formatSSE({
+                    type: 'assistant_uuid',
+                    data: assistantMsg.uuid,
+                  }));
+                } catch {}
+              }
+              assistantHandler(assistantMsg, streamCtx, pendingTodoWrites);
               break;
             }
 
