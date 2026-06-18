@@ -607,6 +607,13 @@ export interface PermissionResponseRequest {
   };
 }
 
+export interface McpRetryPolicy {
+  /** Maximum number of initialization retries. */
+  maxRetries?: number;
+  /** Initialization timeout in milliseconds. */
+  timeoutMs?: number;
+}
+
 export interface MCPServerConfig {
   command?: string;
   args?: string[];
@@ -616,6 +623,8 @@ export interface MCPServerConfig {
   headers?: Record<string, string>;
   /** Persistent enable/disable. undefined or true = enabled; false = disabled. */
   enabled?: boolean;
+  /** Retry policy for MCP server initialization. */
+  retryPolicy?: McpRetryPolicy;
 }
 
 export interface MCPConfig {
