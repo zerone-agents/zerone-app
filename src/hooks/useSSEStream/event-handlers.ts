@@ -1,6 +1,28 @@
 import type { SSEEvent, PermissionRequestEvent, TokenUsage } from '@/types';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 
+interface RawSdkUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  total_input_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
+}
+
+export function toTokenUsage(raw: RawSdkUsage): TokenUsage {
+  const totalInput = raw.total_input_tokens
+    || ((raw.input_tokens || 0)
+      + (raw.cache_read_input_tokens || 0)
+      + (raw.cache_creation_input_tokens || 0));
+  return {
+    inputTokens: raw.input_tokens ?? 0,
+    outputTokens: raw.output_tokens ?? 0,
+    totalInputTokens: totalInput,
+    cacheReadTokens: raw.cache_read_input_tokens ?? 0,
+    cacheCreationTokens: raw.cache_creation_input_tokens ?? 0,
+  };
+}
+
 export interface ToolUseInfo {
   id: string;
   name: string;
