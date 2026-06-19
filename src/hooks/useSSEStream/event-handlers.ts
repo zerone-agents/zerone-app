@@ -233,24 +233,25 @@ export function handleSSEEvent(
         }
         let usage: TokenUsage | undefined;
         if (resultData.usage) {
-          const raw = resultData.usage;
-          const totalInput = raw.total_input_tokens
-            || ((raw.input_tokens || 0)
-              + (raw.cache_read_input_tokens || 0)
-              + (raw.cache_creation_input_tokens || 0));
-          usage = {
-            inputTokens: raw.input_tokens ?? 0,
-            outputTokens: raw.output_tokens ?? 0,
-            totalInputTokens: totalInput,
-            cacheReadTokens: raw.cache_read_input_tokens ?? 0,
-            cacheCreationTokens: raw.cache_creation_input_tokens ?? 0,
-          };
+          usage = toTokenUsage(resultData.usage);
         }
         callbacks.onResult?.(usage);
       } catch {
         // skip
       }
       callbacks.onStatus(undefined);
+      return accumulated;
+    }
+
+    case 'usage': {
+      try {
+        const raw = JSON.parse(event.data);
+        if (raw && typeof raw === 'object') {
+          callbacks.onUsage?.(toTokenUsage(raw));
+        }
+      } catch {
+        // skip malformed usage data
+      }
       return accumulated;
     }
 

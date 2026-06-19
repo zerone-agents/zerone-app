@@ -1,7 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { toTokenUsage } from '../../hooks/useSSEStream/event-handlers';
+import { handleSSEEvent, toTokenUsage } from '../../hooks/useSSEStream/event-handlers';
+import type { SSEEvent, TokenUsage } from '../../types';
 
 describe('toTokenUsage', () => {
   it('uses total_input_tokens when present', () => {
@@ -36,5 +37,53 @@ describe('toTokenUsage', () => {
     assert.equal(usage.totalInputTokens, 0);
     assert.equal(usage.cacheReadTokens, 0);
     assert.equal(usage.cacheCreationTokens, 0);
+  });
+});
+
+describe('handleSSEEvent usage case', () => {
+  it('invokes onUsage with mapped TokenUsage', () => {
+    const captured: TokenUsage[] = [];
+    const event: SSEEvent = {
+      type: 'usage',
+      data: JSON.stringify({
+        input_tokens: 200,
+        output_tokens: 80,
+        total_input_tokens: 400,
+        cache_read_input_tokens: 20,
+        cache_creation_input_tokens: 0,
+      }),
+    };
+    handleSSEEvent(event, '', new Map(), {
+      onText: () => {},
+      onReasoning: () => {},
+      onToolUse: () => {},
+      onToolResult: () => {},
+      onToolOutput: () => {},
+      onToolProgress: () => {},
+      onCompact: () => {},
+      onStatus: () => {},
+      onPermissionRequest: () => {},
+      onToolTimeout: () => {},
+      onModeChanged: () => {},
+      onTaskUpdate: () => {},
+      onKeepAlive: () => {},
+      onError: () => {},
+      onUsage: (u) => captured.push(u),
+    });
+    assert.equal(captured.length, 1);
+    assert.equal(captured[0].totalInputTokens, 400);
+    assert.equal(captured[0].outputTokens, 80);
+  });
+
+  it('ignores malformed usage payload', () => {
+    let called = false;
+    handleSSEEvent({ type: 'usage', data: 'not-json' }, '', new Map(), {
+      onText: () => {}, onReasoning: () => {}, onToolUse: () => {}, onToolResult: () => {},
+      onToolOutput: () => {}, onToolProgress: () => {}, onCompact: () => {}, onStatus: () => {},
+      onPermissionRequest: () => {}, onToolTimeout: () => {}, onModeChanged: () => {},
+      onTaskUpdate: () => {}, onKeepAlive: () => {}, onError: () => {},
+      onUsage: () => { called = true; },
+    });
+    assert.equal(called, false);
   });
 });
