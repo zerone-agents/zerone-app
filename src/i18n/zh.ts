@@ -713,6 +713,9 @@ const zh: Record<TranslationKey, string> = {
   'compact.streamingBlocked': '对话进行中，无法压缩',
   'compact.confirmTitle': '确认压缩上下文？',
   'compact.confirmDescription': '这将摘要对话历史以释放上下文空间。压缩后的摘要将替代较早的消息进入模型上下文。',
+  'modelSwitch.warningTitle': '上下文可能超出该模型',
+  'modelSwitch.warningDescription': '当前 Token 用量接近 {model} 的上下文窗口。建议先使用 /compact 压缩，否则可能无法继续对话。',
+  'modelSwitch.switchAnyway': '仍要切换',
 
   'warning.imageNotSupported': '当前模型不支持图片输入。模型可能会产生幻觉描述，请不要相信其与图片相关的回复。可以切换到支持视觉的模型（如 Kimi-K2.5、Qwen3.6-Plus）重试。',
 
