@@ -56,6 +56,7 @@ export interface SSECallbacks {
     message: string;
   }) => void;
   onResult?: (usage?: TokenUsage) => void;
+  onUsage?: (usage: TokenUsage) => void;
   onStopped?: () => void;
 }
 

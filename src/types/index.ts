@@ -553,6 +553,7 @@ export type SSEEventType =
   | 'compact'            // auto-compact streaming event (start/progress/end)
   | 'status'             // status update (connected, notification, etc.)
   | 'result'             // final result with usage stats
+  | 'usage'              // per-turn token usage (progressive, from SDKAssistantMessage)
   | 'error'              // error occurred
   | 'permission_request' // permission approval needed
   | 'user_question'      // AskUserQuestion tool waiting for user input
