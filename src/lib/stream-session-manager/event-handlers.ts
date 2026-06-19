@@ -2,6 +2,7 @@ import { showToast } from '@/hooks/useToast';
 import type { SSECallbacks } from '@/hooks/useSSEStream';
 import type { ActiveStream, StartStreamParams } from './stream-blocks';
 import {
+  applyUsage,
   emit,
   updateOrAppendTextBlock,
   updateOrAppendChildTextBlock,
@@ -195,8 +196,11 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
     },
     onResult: (usage) => {
       markActive();
-      stream.snapshot = { ...stream.snapshot, lastUsage: usage ?? null };
-      emit(stream, 'snapshot-updated');
+      applyUsage(stream, usage ?? null);
+    },
+    onUsage: (usage) => {
+      markActive();
+      applyUsage(stream, usage);
     },
     onStopped: () => {
       markActive();

@@ -64,6 +64,13 @@ export function assistantHandler(
       }
     }
   }
+
+  if (msg.usage) {
+    ctx.enqueue({
+      type: 'usage',
+      data: JSON.stringify(msg.usage),
+    });
+  }
 }
 
 export function toolResultHandler(

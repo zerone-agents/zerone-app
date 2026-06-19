@@ -4,9 +4,20 @@ import { useRef, useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { CaretDown, Gear } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
+import { isContextOverflowRisk } from '@/lib/model-switch-guard';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 import { PromptInputButton } from '@/components/ai-elements/prompt-input';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import type { ProviderModelGroup } from '@/types';
 import {
   CommandList,
@@ -32,6 +43,8 @@ interface ModelSelectorDropdownProps {
   modelOptions: ModelOption[];
   onModelChange?: (model: string) => void;
   onProviderModelChange?: (providerId: string, model: string) => void;
+  /** Current absolute token usage of the conversation; used to guard switches to smaller-context models. */
+  currentUsedTokens?: number;
   /** Global default model value */
   globalDefaultModel?: string;
   /** Global default model's provider ID */
@@ -45,6 +58,7 @@ export function ModelSelectorDropdown({
   modelOptions,
   onModelChange,
   onProviderModelChange,
+  currentUsedTokens,
   globalDefaultModel,
   globalDefaultProvider,
 }: ModelSelectorDropdownProps) {
@@ -54,6 +68,7 @@ export function ModelSelectorDropdown({
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState('');
+  const [pendingSwitch, setPendingSwitch] = useState<{ providerId: string; modelValue: string } | null>(null);
 
   const currentModelOption = modelOptions.find((m) => m.value === currentModelValue) || modelOptions[0];
 
@@ -78,7 +93,7 @@ export function ModelSelectorDropdown({
     return () => document.removeEventListener('mousedown', handler);
   }, [modelMenuOpen]);
 
-  const handleModelSelect = useCallback((providerId: string, modelValue: string) => {
+  const doSwitch = useCallback((providerId: string, modelValue: string) => {
     onModelChange?.(modelValue);
     onProviderModelChange?.(providerId, modelValue);
     localStorage.setItem('yione:last-model', modelValue);
@@ -86,6 +101,19 @@ export function ModelSelectorDropdown({
     setModelMenuOpen(false);
     setModelSearch('');
   }, [onModelChange, onProviderModelChange]);
+
+  const handleModelSelect = useCallback((providerId: string, modelValue: string) => {
+    const targetModel = providerGroups
+      .find((g) => g.provider_id === providerId)
+      ?.models.find((m) => m.value === modelValue);
+    if (isContextOverflowRisk(currentUsedTokens, targetModel?.contextWindow)) {
+      setPendingSwitch({ providerId, modelValue });
+      setModelMenuOpen(false);
+      setModelSearch('');
+      return;
+    }
+    doSwitch(providerId, modelValue);
+  }, [providerGroups, currentUsedTokens, doSwitch]);
 
   const mq = modelSearch.toLowerCase();
   const filteredGroups = providerGroups.map(group => ({
@@ -175,6 +203,35 @@ export function ModelSelectorDropdown({
           </CommandListFooter>
         </CommandList>
       )}
+      <AlertDialog open={!!pendingSwitch} onOpenChange={(open) => { if (!open) setPendingSwitch(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('modelSwitch.warningTitle' as TranslationKey)}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t('modelSwitch.warningDescription' as TranslationKey, {
+                model: pendingSwitch
+                  ? (providerGroups
+                      .find((g) => g.provider_id === pendingSwitch.providerId)
+                      ?.models.find((m) => m.value === pendingSwitch.modelValue)?.label ?? pendingSwitch.modelValue)
+                  : '',
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (pendingSwitch) {
+                  doSwitch(pendingSwitch.providerId, pendingSwitch.modelValue);
+                  setPendingSwitch(null);
+                }
+              }}
+            >
+              {t('modelSwitch.switchAnyway' as TranslationKey)}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

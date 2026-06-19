@@ -4,6 +4,7 @@ import { useRef, useState, useCallback, useEffect, type KeyboardEvent, type Form
 import { Lightning } from "@/components/ui/icon";
 import type { TranslationKey } from '@/i18n';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useContextUsage } from '@/hooks/useContextUsage';
 
 import {
   PromptInput,
@@ -176,6 +177,13 @@ export function MessageInput({
   const popover = usePopoverState();
   const { agents, resolveName } = useRemoteAgents();
   const { providerGroups, currentProviderIdValue, modelOptions, currentModelOption, globalDefaultModel, globalDefaultProvider } = useProviderModels(providerId, modelName);
+
+  const usage = useContextUsage(
+    messages ?? [],
+    modelName ?? '',
+    streamSnapshot,
+    currentModelOption?.contextWindow,
+  );
 
   // Auto-correct model when it doesn't exist in the current provider's model list.
   // This prevents sending an unsupported model name (e.g. 'opus' to MiniMax which only has 'sonnet').
@@ -506,6 +514,7 @@ export function MessageInput({
                   onProviderModelChange={onProviderModelChange}
                   globalDefaultModel={globalDefaultModel}
                   globalDefaultProvider={globalDefaultProvider}
+                  currentUsedTokens={usage.used}
                 />
 
                 {/* Effort selector — only visible when model supports effort */}

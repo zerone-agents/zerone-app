@@ -6,6 +6,7 @@ import type {
   StreamEvent,
   StreamEventListener,
   FileAttachment,
+  TokenUsage,
 } from '@/types';
 
 export interface ActiveStream {
@@ -87,6 +88,11 @@ export function buildSnapshot(stream: ActiveStream): SessionStreamSnapshot {
     pendingQuestions: stream.snapshot.pendingQuestions,
     lastUsage: stream.snapshot.lastUsage,
   };
+}
+
+export function applyUsage(stream: ActiveStream, usage: TokenUsage | null): void {
+  stream.snapshot = { ...stream.snapshot, lastUsage: usage };
+  emit(stream, 'snapshot-updated');
 }
 
 export function emit(stream: ActiveStream, type: StreamEvent['type']) {
