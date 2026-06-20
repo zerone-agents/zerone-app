@@ -4,6 +4,7 @@ import type {
   SDKResultMessage,
   SDKPartialMessage,
   SDKSubagentMessage,
+  SDKToolResultMessage,
   AgentOptions,
 } from '@zerone-agent/open-agent-sdk';
 import type { SSEEvent } from '@/types';
@@ -25,7 +26,6 @@ export interface StreamContext {
 export function assistantHandler(
   msg: SDKAssistantMessage,
   ctx: StreamContext,
-  pendingTodoWrites: Map<string, Array<{ content: string; status: string }>>,
 ): void {
   console.log('[agent-client] Received assistant message, blocks:', msg.message.content.map(b => ({
     type: b.type,
@@ -49,19 +49,6 @@ export function assistantHandler(
           input: block.input,
         }),
       });
-
-      if (block.name === 'TodoWrite') {
-        try {
-          const toolInput = block.input as {
-            todos?: Array<{ content: string; status: string }>;
-          };
-          if (toolInput?.todos && Array.isArray(toolInput.todos)) {
-            pendingTodoWrites.set(block.id, toolInput.todos);
-          }
-        } catch (e) {
-          console.warn('[agent-client] Failed to parse TodoWrite input:', e);
-        }
-      }
     }
   }
 
@@ -74,14 +61,13 @@ export function assistantHandler(
 }
 
 export function toolResultHandler(
-  msg: { type: 'tool_result'; result: { tool_use_id: string; tool_name: string; output: string } },
+  msg: SDKToolResultMessage,
   ctx: StreamContext,
-  pendingTodoWrites: Map<string, Array<{ content: string; status: string }>>,
 ): void {
-  const { tool_use_id, output } = msg.result;
+  const { tool_use_id, tool_name, output, metadata } = msg.result;
   console.log('[agent-client] Tool result:', {
     tool_use_id,
-    tool_name: msg.result.tool_name,
+    tool_name,
     output: output?.slice(0, 200),
   });
   ctx.enqueue({
@@ -93,20 +79,21 @@ export function toolResultHandler(
     }),
   });
 
-  if (pendingTodoWrites.has(tool_use_id)) {
-    const todos = pendingTodoWrites.get(tool_use_id)!;
-    pendingTodoWrites.delete(tool_use_id);
-    ctx.enqueue({
-      type: 'task_update',
-      data: JSON.stringify({
-        session_id: ctx.sessionId,
-        todos: todos.map((t, i) => ({
-          id: String(i),
-          content: t.content,
-          status: t.status,
-        })),
-      }),
-    });
+  if (tool_name === 'TodoWrite') {
+    const meta = metadata as { todos?: Array<{ id?: string; content: string; status: string; priority?: string }> } | undefined;
+    if (meta?.todos?.length) {
+      ctx.enqueue({
+        type: 'task_update',
+        data: JSON.stringify({
+          session_id: ctx.sessionId,
+          todos: meta.todos.map((t, i) => ({
+            id: String(i),
+            content: t.content,
+            status: t.status,
+          })),
+        }),
+      });
+    }
   }
 }
 
