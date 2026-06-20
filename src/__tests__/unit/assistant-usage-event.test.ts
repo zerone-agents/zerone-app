@@ -36,7 +36,6 @@ describe('assistantHandler usage emission', () => {
         },
       } as never,
       ctx as never,
-      new Map(),
     );
     const usageEvent = enqueued.find((e) => e.type === 'usage');
     assert.ok(usageEvent, 'expected a usage event to be enqueued');
@@ -50,7 +49,6 @@ describe('assistantHandler usage emission', () => {
     assistantHandler(
       { type: 'assistant', uuid: 'a2', message: { role: 'assistant', content: [] } } as never,
       ctx as never,
-      new Map(),
     );
     assert.equal(enqueued.some((e) => e.type === 'usage'), false);
   });

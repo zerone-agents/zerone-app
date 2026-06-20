@@ -4,6 +4,7 @@ import { useState, useMemo } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { cn } from '@/lib/utils';
 import { translate, type Locale, type TranslationKey } from '@/i18n';
 
 const CJK_RANGE = /[\u4e00-\u9fff\u3400-\u4dbf\u3000-\u303f\uff00-\uffef]/;
@@ -118,10 +119,12 @@ function OptionsQuestion({ q, onAnswer, onDismiss }: {
               variant="outline"
               size="sm"
               onClick={() => toggleOption(opt)}
-              className={isSelected
-                ? 'border-primary bg-primary/10 text-primary'
-                : 'border-border bg-background text-foreground hover:bg-muted'
-              }
+              className={cn(
+                isSelected
+                  ? 'border-primary bg-primary/10 text-primary'
+                  : 'border-border bg-background text-foreground hover:bg-muted',
+                'h-auto min-h-8 whitespace-normal break-words text-left max-w-full'
+              )}
             >
               {multi && (
                 <span className="mr-1.5">{isSelected ? '☑' : '☐'}</span>

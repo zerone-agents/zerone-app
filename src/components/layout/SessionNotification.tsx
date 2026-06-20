@@ -78,7 +78,7 @@ export function SessionNotification({ notification, onNavigate }: SessionNotific
         <Icon size={16} className={cn('shrink-0 mt-0.5', isCompleted && 'text-status-success-foreground')} />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 flex-nowrap min-w-0">
-            <span className="text-xs font-medium opacity-70">{typeLabel}</span>
+            <span className="text-xs font-medium opacity-70 whitespace-nowrap">{typeLabel}</span>
             <span className="text-xs opacity-50">·</span>
             <span className="text-xs opacity-50 truncate">
               {notification.projectName || t('chatList.noProject')}

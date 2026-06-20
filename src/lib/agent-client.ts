@@ -430,7 +430,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           finalPrompt as unknown as string,
         );
 
-        const pendingTodoWrites = new Map<string, Array<{ content: string; status: string }>>();
         let sdkUserIdCaptured = false;
 
         interruptCheckInterval = sessionId ? setInterval(() => {
@@ -486,15 +485,14 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                   }));
                 } catch {}
               }
-              assistantHandler(assistantMsg, streamCtx, pendingTodoWrites);
+              assistantHandler(assistantMsg, streamCtx);
               break;
             }
 
             case 'tool_result': {
               toolResultHandler(
-                message as { type: 'tool_result'; result: { tool_use_id: string; tool_name: string; output: string } },
+                message as import('@zerone-agent/open-agent-sdk').SDKToolResultMessage,
                 streamCtx,
-                pendingTodoWrites,
               );
               break;
             }

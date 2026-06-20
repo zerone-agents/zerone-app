@@ -136,7 +136,7 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
   const [expanded, setExpanded] = useState(defaultExpanded ?? false);
   const hasChildren = subagentChildren && subagentChildren.length > 0;
 
-  const label = category === 'bash' ? '' : toolName;
+  const label = toolName;
 
   const getChildToolStatus = (childToolId: string): ToolStatus => {
     if (!subagentChildren) return status === 'error' ? 'error' : 'running';
@@ -166,7 +166,7 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
         />
         {createElement(toolIcon, { size: 14, className: cn("shrink-0 text-muted-foreground", category === 'agent' && "text-primary") })}
         {label && (
-          <span className={cn("font-medium shrink-0", category === 'agent' ? "text-primary" : "text-muted-foreground")}>{label}</span>
+          <span className={cn("font-mono shrink-0", category === 'agent' ? "text-primary" : "text-muted-foreground")}>{label}</span>
         )}
         <span className="font-mono text-muted-foreground truncate flex-1">
           {summary}
