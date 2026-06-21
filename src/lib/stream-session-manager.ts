@@ -232,7 +232,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
             const toolInfo = finalToolUses.find(t => t.id === block.toolId);
             partialBlocks.push({ type: 'tool_use', id: block.toolId!, name: block.toolName!, input: toolInfo?.input ?? {} });
           } else if (block.type === 'tool_result') {
-            partialBlocks.push({ type: 'tool_result', tool_use_id: block.toolId!, content: block.content, ...(block.isError ? { is_error: true } : {}) });
+            partialBlocks.push({ type: 'tool_result', tool_use_id: block.toolId!, content: block.content, ...(block.isError ? { is_error: true } : {}), ...(block.metadata !== undefined ? { metadata: block.metadata } : {}) });
           }
         }
         if (stream.accumulatedText.trim()) {

@@ -34,6 +34,7 @@ export interface ToolResultInfo {
   tool_use_id: string;
   content: string;
   parent_tool_use_id?: string;
+  metadata?: unknown;
 }
 
 export interface PendingToolUseInfo {
@@ -142,6 +143,7 @@ export function handleSSEEvent(
           tool_use_id: resultData.tool_use_id,
           content: resultData.content,
           parent_tool_use_id: ptuid,
+          metadata: resultData.metadata,
         });
       } catch {
         // skip malformed tool_result data

@@ -92,6 +92,7 @@ export function StreamingMessage({
                     input={JSON.parse(block.content)}
                     status={getToolStatus(block.toolId!)}
                     result={resultBlock?.content}
+                    metadata={resultBlock?.metadata}
                     subagentChildren={block.children}
                   />
                 );

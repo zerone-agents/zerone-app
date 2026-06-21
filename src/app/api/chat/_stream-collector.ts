@@ -86,6 +86,7 @@ function handleToolResultEvent(state: CollectorState, event: SSEEvent): void {
       tool_use_id: resultData.tool_use_id,
       content: resultData.content,
       is_error: resultData.is_error || false,
+      ...(resultData.metadata !== undefined ? { metadata: resultData.metadata } : {}),
     };
     if (state.seenToolResultIds.has(resultData.tool_use_id)) {
       const idx = state.contentBlocks.findIndex(

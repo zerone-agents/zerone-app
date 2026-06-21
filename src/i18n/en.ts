@@ -1040,6 +1040,8 @@ const en = {
   'tool.pending.agent': 'Starting sub-agent...',
   'tool.pending.default': 'Calling {tool}...',
   'tool.result': 'Result',
+  'tool.diff.original': 'Original',
+  'tool.diff.modified': 'Modified',
 
   'notification.permissionRequest': 'Permission Request',
   'notification.userQuestion': 'User Question',

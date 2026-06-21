@@ -277,6 +277,7 @@ export function insertToolResultBlock(stream: ActiveStream, result: ToolResultIn
       content: result.content,
       isError: result.is_error,
       isStreaming: false,
+      metadata: result.metadata,
     });
     stream.streamingBlocksArray = newBlocks;
   }
@@ -386,7 +387,7 @@ export function insertChildToolUseBlock(
 export function insertChildToolResultBlock(
   stream: ActiveStream,
   parentToolUseId: string,
-  result: { tool_use_id: string; content: string; is_error?: boolean },
+  result: { tool_use_id: string; content: string; is_error?: boolean; metadata?: unknown },
 ): void {
   const children = getOrCreateChildren(stream, parentToolUseId);
   if (children.some(b => b.toolId === result.tool_use_id && b.type === 'tool_result')) return;
@@ -404,6 +405,7 @@ export function insertChildToolResultBlock(
     isError: result.is_error,
     isStreaming: false,
     parentToolUseId,
+    metadata: result.metadata,
   });
   updateParentChildren(stream, parentToolUseId, updated);
 }

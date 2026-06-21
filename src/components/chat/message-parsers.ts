@@ -4,7 +4,7 @@ export type ParsedContentBlock =
   | { type: 'text'; content: string }
   | { type: 'reasoning'; content: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
-  | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
+  | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean; metadata?: unknown }
   | { type: 'compact'; phase?: string; summary?: string; content?: string }
   | { type: 'warning'; content: string }
   | { type: 'skill'; name: string };
@@ -19,6 +19,7 @@ interface RawBlock {
   tool_use_id?: string;
   content?: string;
   is_error?: boolean;
+  metadata?: unknown;
   phase?: string;
   summary?: string;
 }
@@ -33,7 +34,7 @@ function toParsedBlock(block: RawBlock): ParsedContentBlock | null {
   if (block.type === 'text' && block.text) return { type: 'text', content: block.text };
   if (block.type === 'reasoning' && block.reasoning) return { type: 'reasoning', content: block.reasoning };
   if (block.type === 'tool_use' && block.id && block.name) return { type: 'tool_use', id: block.id, name: block.name, input: block.input ?? {} };
-  if (block.type === 'tool_result' && block.tool_use_id) return { type: 'tool_result', tool_use_id: block.tool_use_id, content: block.content ?? '', is_error: block.is_error };
+  if (block.type === 'tool_result' && block.tool_use_id) return { type: 'tool_result', tool_use_id: block.tool_use_id, content: block.content ?? '', is_error: block.is_error, metadata: block.metadata };
   if (block.type === 'compact') return { type: 'compact', phase: block.phase, summary: block.summary, content: block.content };
   if (block.type === 'warning' && block.content) return { type: 'warning', content: block.content };
   if (block.type === 'skill' && block.name) return { type: 'skill', name: block.name };
@@ -101,6 +102,7 @@ export function parsedToStreamingBlocks(content: string): StreamingBlock[] {
           content: block.content,
           isError: block.is_error,
           isStreaming: false,
+          metadata: block.metadata,
         };
       case 'compact':
         return {

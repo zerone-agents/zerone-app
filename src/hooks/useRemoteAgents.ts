@@ -5,7 +5,7 @@ import type { RemoteAgent, LocalizedName } from '@/types';
 import { refreshAgentsIfNeeded, getCachedAgent, getCachedAgents } from '@/lib/remote-agents';
 import { useTranslation } from '@/hooks/useTranslation';
 
-interface UseRemoteAgentsReturn {
+export interface UseRemoteAgentsReturn {
   agents: RemoteAgent[];
   loading: boolean;
   error: string | null;

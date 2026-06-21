@@ -76,6 +76,7 @@ export function toolResultHandler(
       tool_use_id,
       content: output,
       is_error: false,
+      metadata,
     }),
   });
 
@@ -144,10 +145,15 @@ export function subagentHandler(msg: SDKSubagentMessage, ctx: StreamContext): vo
       }
     }
   } else if (inner.type === 'tool_result') {
-    const trMsg = inner as { type: 'tool_result'; result: { tool_use_id: string; tool_name: string; output: string } };
+    const trMsg = inner as SDKToolResultMessage;
     ctx.enqueue({
       type: 'tool_result',
-      data: JSON.stringify({ tool_use_id: trMsg.result.tool_use_id, content: trMsg.result.output, is_error: false }),
+      data: JSON.stringify({
+        tool_use_id: trMsg.result.tool_use_id,
+        content: trMsg.result.output,
+        is_error: false,
+        metadata: trMsg.result.metadata,
+      }),
       parent_tool_use_id: ptuid,
     });
   }
