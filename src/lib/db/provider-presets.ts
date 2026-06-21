@@ -1,6 +1,5 @@
-import crypto from 'crypto';
 import { getDb } from './connection';
-import type { CatalogModel, PresetField, Protocol, AuthStyle } from '@/lib/provider-catalog';
+import type { Protocol, AuthStyle } from '@/lib/provider-catalog';
 
 export interface DbProviderPreset {
   key: string;
@@ -53,7 +52,6 @@ export function upsertProviderPreset(data: {
   synced_at: string;
 }): void {
   const db = getDb();
-  const id = crypto.randomBytes(16).toString('hex');
   db.prepare(
     `INSERT INTO provider_presets (key, name, description, description_en, protocol, auth_style, base_url, default_models_json, fields_json, icon_key, builtin, locked_api_key, created_at, updated_at, synced_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
