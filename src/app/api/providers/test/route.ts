@@ -33,9 +33,14 @@ export async function POST(request: NextRequest) {
 
     const apiKey = body.api_key || preset.lockedApiKey || '';
 
-    const model = body.model
-      || preset.defaultModels[0]?.modelId
-      || (preset.protocol === 'anthropic' ? 'sonnet' : 'gpt-4o-mini');
+    const model = body.model || preset.defaultModels[0]?.modelId;
+
+    if (!model) {
+      return NextResponse.json<ErrorResponse>(
+        { error: 'No available models for this provider' },
+        { status: 400 }
+      );
+    }
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15_000);
