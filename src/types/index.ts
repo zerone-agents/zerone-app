@@ -951,7 +951,7 @@ export interface AgentStreamOptions {
   /** Output format for structured responses */
   outputFormat?: { type: 'json_schema'; schema: Record<string, unknown> };
   /** Custom agent definitions */
-  agents?: Record<string, { description: string; prompt?: string; tools?: string[]; disallowedTools?: string[] }>;
+  agents?: Record<string, { description: string; prompt?: string; tools?: string[]; disallowedTools?: string[]; skills?: string[]; maxTurns?: number }>;
   /** Agent name for the main thread */
   agent?: string;
   /** Agent ID — triggers agent-specific systemPrompt, tools, permissionMode, maxTurns */
