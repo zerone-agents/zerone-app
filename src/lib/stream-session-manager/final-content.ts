@@ -32,6 +32,7 @@ export function assembleFinalContent(stream: ActiveStream, accumulated: string):
           tool_use_id: block.toolId!,
           content: block.content,
           ...(block.isError ? { is_error: true } : {}),
+          ...(block.metadata !== undefined ? { metadata: block.metadata } : {}),
         });
       } else if (block.type === 'compact') {
         contentBlocks.push({

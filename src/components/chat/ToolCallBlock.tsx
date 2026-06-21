@@ -176,8 +176,6 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
         <StatusDot status={status} />
       </Button>
 
-      {category === 'write' && <EditDiffViewer metadata={metadata} />}
-
       <AnimatePresence initial={false}>
         {expanded && (
           <motion.div
@@ -259,6 +257,12 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
           </motion.div>
         )}
       </AnimatePresence>
+
+      {category === 'write' && (
+        <div className="ml-1.5 pl-2 border-l-2 border-border/50">
+          <EditDiffViewer metadata={metadata} />
+        </div>
+      )}
     </div>
   );
 }
