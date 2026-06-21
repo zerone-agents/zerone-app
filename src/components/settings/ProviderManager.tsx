@@ -94,6 +94,14 @@ export function ProviderManager() {
     }
   }, []);
 
+  const syncCatalog = useCallback(async () => {
+    try {
+      await fetch('/api/providers/sync', { method: 'POST' });
+    } catch {
+      // best-effort sync, ignore errors
+    }
+  }, []);
+
   const mutations = useProviderMutations(() => {
     refreshProviders();
     refreshModels();
@@ -101,9 +109,11 @@ export function ProviderManager() {
   });
 
   useEffect(() => {
-    refreshProviders();
-    refreshModels();
-  }, [refreshProviders, refreshModels, providerVersion]);
+    syncCatalog().then(() => {
+      refreshProviders();
+      refreshModels();
+    });
+  }, [syncCatalog, refreshProviders, refreshModels, providerVersion]);
 
   const handleEdit = (provider: ApiProvider) => {
     const matchedPreset = provider.preset_key ? getPreset(provider.preset_key) : undefined;

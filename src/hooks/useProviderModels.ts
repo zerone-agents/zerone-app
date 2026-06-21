@@ -30,6 +30,14 @@ export function useProviderModels(
   const [globalDefaultProvider, setGlobalDefaultProvider] = useState<string | undefined>();
   const providerVersion = useProviderVersion();
 
+  const syncCatalog = useCallback(async () => {
+    try {
+      await fetch('/api/providers/sync', { method: 'POST' });
+    } catch {
+      // best-effort sync, ignore errors
+    }
+  }, []);
+
   const fetchAll = useCallback(() => {
     fetch('/api/providers/models')
       .then((r) => r.json())
@@ -58,8 +66,8 @@ export function useProviderModels(
 
   // Load on mount and re-fetch when provider version changes
   useEffect(() => {
-    fetchAll();
-  }, [fetchAll, providerVersion]);
+    syncCatalog().then(fetchAll);
+  }, [syncCatalog, fetchAll, providerVersion]);
 
   // Derive flat model list for current provider
   // Use globalDefaultProvider as fallback instead of the legacy default_provider_id
