@@ -145,10 +145,7 @@ export function subagentHandler(msg: SDKSubagentMessage, ctx: StreamContext): vo
       }
     }
   } else if (inner.type === 'tool_result') {
-    const trMsg = inner as {
-      type: 'tool_result';
-      result: { tool_use_id: string; tool_name: string; output: string; metadata?: unknown };
-    };
+    const trMsg = inner as SDKToolResultMessage;
     ctx.enqueue({
       type: 'tool_result',
       data: JSON.stringify({
