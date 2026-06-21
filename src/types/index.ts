@@ -432,6 +432,22 @@ export interface ProviderResponse {
 }
 
 // ==========================================
+// Scene Types (cached from middle-ground /api/v1/scenes)
+// ==========================================
+
+export interface RemoteScene {
+  id: number | string;
+  title: string;
+  titleEn?: string;
+  prompt: string;
+  promptEn?: string;
+  agent?: string;
+  enabled?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+// ==========================================
 // API Request Types
 // ==========================================
 

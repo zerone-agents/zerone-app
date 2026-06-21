@@ -17,6 +17,7 @@ import { agentSkillsColumns } from './agent-skills-columns';
 import { memoryFootprintsTable } from './memory-footprints-table';
 import { memoryFootprintsSource } from './memory-footprints-source';
 import { providerPresetsCache } from './provider-presets-cache';
+import { scenesCache } from './scenes-cache';
 
 export const steps: MigrationStep[] = [
   chatSessionsColumns,
@@ -37,4 +38,5 @@ export const steps: MigrationStep[] = [
   agentSkillsColumns,
   memoryFootprintsTable,
   memoryFootprintsSource,
+  scenesCache,
 ];
