@@ -198,7 +198,7 @@ export interface FilePreview {
 
 import type { TranslationKey } from '@/i18n';
 import type { ComponentType, SVGAttributes, RefAttributes } from 'react';
-import type { Protocol } from '@/lib/provider-catalog';
+import type { AuthStyle, CatalogModel, Protocol } from '@/lib/provider-catalog';
 
 /** Generic icon component type — compatible with Phosphor, Lucide, or any SVG icon. */
 export type IconComponent = ComponentType<
@@ -383,6 +383,36 @@ export interface UpdateProviderRequest {
   notes?: string;
   preset_key?: string;
   custom_models?: CustomModelEntry[];
+}
+
+export interface RemoteProviderField {
+  key: string;
+  label?: string;
+  labelEn?: string;
+  type: 'text' | 'password' | 'select';
+  placeholder?: string;
+  placeholderEn?: string;
+  required?: boolean;
+  secret?: boolean;
+  options?: { label: string; value: string }[];
+}
+
+export interface RemoteProviderPreset {
+  id: number;
+  key: string;
+  name: string;
+  description: string;
+  descriptionEn: string;
+  protocol: Protocol;
+  authStyle: AuthStyle;
+  baseUrl: string;
+  defaultModels: CatalogModel[];
+  fields: RemoteProviderField[];
+  iconKey: string;
+  builtin: boolean;
+  lockedApiKey: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** Provider options stored in options_json (per-provider) or settings (global) */
