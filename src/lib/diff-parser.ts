@@ -28,6 +28,8 @@ export function parseUnifiedDiff(diff: string): ParsedDiff {
   const lines = diff.split('\n');
   const hunks: ParsedDiffHunk[] = [];
   let currentHunk: ParsedDiffHunk | null = null;
+  let oldLine = 0;
+  let newLine = 0;
   let additions = 0;
   let deletions = 0;
 
@@ -48,6 +50,8 @@ export function parseUnifiedDiff(diff: string): ParsedDiff {
           newCount,
           lines: [],
         };
+        oldLine = oldStart;
+        newLine = newStart;
       }
       continue;
     }
@@ -60,24 +64,28 @@ export function parseUnifiedDiff(diff: string): ParsedDiff {
     if (marker === ' ') {
       currentHunk.lines.push({
         type: 'context',
-        content: rawLine.length === 0 ? '' : content,
-        oldLine: currentHunk.oldStart + currentHunk.lines.filter(l => l.type === 'context' || l.type === 'remove').length,
-        newLine: currentHunk.newStart + currentHunk.lines.filter(l => l.type === 'context' || l.type === 'add').length,
+        content,
+        oldLine,
+        newLine,
       });
+      oldLine++;
+      newLine++;
     } else if (marker === '+') {
       additions++;
       currentHunk.lines.push({
         type: 'add',
         content,
-        newLine: currentHunk.newStart + currentHunk.lines.filter(l => l.type === 'context' || l.type === 'add').length,
+        newLine,
       });
+      newLine++;
     } else if (marker === '-') {
       deletions++;
       currentHunk.lines.push({
         type: 'remove',
         content,
-        oldLine: currentHunk.oldStart + currentHunk.lines.filter(l => l.type === 'context' || l.type === 'remove').length,
+        oldLine,
       });
+      oldLine++;
     }
   }
 
