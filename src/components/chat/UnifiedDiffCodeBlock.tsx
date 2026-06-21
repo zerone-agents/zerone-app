@@ -15,8 +15,9 @@ export function UnifiedDiffCodeBlock({ diff }: UnifiedDiffCodeBlockProps) {
         <tbody>
           {lines.map((line, idx) => {
             const marker = line.charAt(0);
-            const isAdd = marker === '+';
-            const isRemove = marker === '-';
+            const isFileHeader = line.startsWith('---') || line.startsWith('+++');
+            const isAdd = !isFileHeader && marker === '+';
+            const isRemove = !isFileHeader && marker === '-';
             return (
               <tr
                 key={idx}

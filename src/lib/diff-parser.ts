@@ -1,4 +1,4 @@
-export type DiffLineType = 'context' | 'add' | 'remove';
+export type DiffLineType = 'context' | 'add' | 'remove' | 'change';
 
 export interface ParsedDiffLine {
   type: DiffLineType;
@@ -95,7 +95,7 @@ export function parseUnifiedDiff(diff: string): ParsedDiff {
 }
 
 export interface AlignedDiffRow {
-  type: 'context' | 'add' | 'remove';
+  type: 'context' | 'add' | 'remove' | 'change';
   oldLine?: number | null;
   oldContent?: string;
   newLine?: number | null;
@@ -115,7 +115,7 @@ export function alignHunkRows(hunk: ParsedDiffHunk): AlignedDiffRow[] {
 
     for (let i = 0; i < max; i++) {
       rows.push({
-        type: removes[i] && adds[i] ? 'context' : (removes[i] ? 'remove' : 'add'),
+        type: removes[i] && adds[i] ? 'change' : (removes[i] ? 'remove' : 'add'),
         oldLine: removes[i]?.oldLine ?? null,
         oldContent: removes[i]?.content,
         newLine: adds[i]?.newLine ?? null,

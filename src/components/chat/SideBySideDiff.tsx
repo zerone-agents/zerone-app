@@ -23,11 +23,12 @@ function CodeCell({
   side,
 }: {
   content?: string;
-  type: 'context' | 'add' | 'remove';
+  type: 'context' | 'add' | 'remove' | 'change';
   side: 'old' | 'new';
 }) {
   const isHighlight =
-    (side === 'old' && type === 'remove') || (side === 'new' && type === 'add');
+    (side === 'old' && (type === 'remove' || type === 'change')) ||
+    (side === 'new' && (type === 'add' || type === 'change'));
   return (
     <div
       className={cn(

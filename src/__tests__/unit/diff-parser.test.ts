@@ -55,7 +55,7 @@ describe('diff-parser', () => {
     const parsed = parseUnifiedDiff(diff);
     const rows = alignHunkRows(parsed.hunks[0]);
     assert.equal(rows.length, 2);
-    assert.equal(rows[1].type, 'context');
+    assert.equal(rows[1].type, 'change');
     assert.equal(rows[1].oldContent, 'b');
     assert.equal(rows[1].newContent, 'c');
   });
@@ -123,12 +123,12 @@ describe('diff-parser', () => {
     assert.equal(rows[0].type, 'context');
     assert.equal(rows[0].oldLine, 1);
     assert.equal(rows[0].newLine, 1);
-    assert.equal(rows[1].type, 'context');
+    assert.equal(rows[1].type, 'change');
     assert.equal(rows[1].oldContent, 'c');
     assert.equal(rows[1].newContent, 'b');
     assert.equal(rows[1].oldLine, 2);
     assert.equal(rows[1].newLine, 2);
-    assert.equal(rows[2].type, 'context');
+    assert.equal(rows[2].type, 'change');
     assert.equal(rows[2].oldContent, 'e');
     assert.equal(rows[2].newContent, 'd');
     assert.equal(rows[2].oldLine, 3);
