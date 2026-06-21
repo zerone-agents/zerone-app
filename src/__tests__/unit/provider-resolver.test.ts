@@ -4,8 +4,47 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs';
 import {
-  VENDOR_PRESETS,
+  getVendorPresets,
 } from '../../lib/provider-catalog';
+import { syncProviderCatalog, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
+
+async function seedPresetCache() {
+  (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH = {
+    success: true,
+    data: [
+      {
+        id: 1, key: 'glm-cn', name: 'GLM Coding Plan', description: '智谱', descriptionEn: 'Zhipu',
+        protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+        defaultModels: [{ modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', contextWindow: 200000 }],
+        fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+        iconKey: 'zhipu', builtin: false, lockedApiKey: '',
+        createdAt: '', updatedAt: '',
+      },
+      {
+        id: 2, key: 'bailian', name: 'Bailian', description: '', descriptionEn: 'Bailian',
+        protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
+        defaultModels: [], fields: [], iconKey: 'bailian', builtin: false, lockedApiKey: '',
+        createdAt: '', updatedAt: '',
+      },
+      {
+        id: 3, key: 'anthropic-thirdparty', name: 'Anthropic', description: '', descriptionEn: 'Anthropic API',
+        protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
+        defaultModels: [], fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+        iconKey: 'anthropic', builtin: false, lockedApiKey: '',
+        createdAt: '', updatedAt: '',
+      },
+      {
+        id: 4, key: 'openai-thirdparty', name: 'OpenAI Compatible', description: '', descriptionEn: 'OpenAI Compatible',
+        protocol: 'openai', authStyle: 'auth_token', baseUrl: '',
+        defaultModels: [], fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+        iconKey: 'openai', builtin: false, lockedApiKey: '',
+        createdAt: '', updatedAt: '',
+      },
+    ],
+  };
+  clearProviderCatalogCache();
+  await syncProviderCatalog();
+}
 
 let tmpDir: string;
 const originalDataDir = process.env.YIONE_DATA_DIR;
@@ -26,7 +65,7 @@ process.on('exit', () => {
 describe('Provider Catalog', () => {
   describe('VENDOR_PRESETS', () => {
     it('all presets have required fields', () => {
-      for (const preset of VENDOR_PRESETS) {
+      for (const preset of getVendorPresets()) {
         assert.ok(preset.key, `Preset missing key`);
         assert.ok(preset.name, `Preset ${preset.key} missing name`);
         assert.ok(preset.protocol, `Preset ${preset.key} missing protocol`);
@@ -38,13 +77,13 @@ describe('Provider Catalog', () => {
     });
 
     it('preset keys are unique', () => {
-      const keys = VENDOR_PRESETS.map(p => p.key);
+      const keys = getVendorPresets().map(p => p.key);
       const unique = new Set(keys);
       assert.equal(keys.length, unique.size, `Duplicate preset keys found`);
     });
 
     it('GLM preset uses anthropic protocol', () => {
-      const glmPresets = VENDOR_PRESETS.filter(p => p.key.startsWith('glm-'));
+      const glmPresets = getVendorPresets().filter(p => p.key.startsWith('glm-'));
       assert.ok(glmPresets.length >= 1, 'Expected at least 1 GLM preset');
       for (const p of glmPresets) {
         assert.equal(p.protocol, 'anthropic', `GLM preset ${p.key} should use anthropic protocol`);
@@ -52,7 +91,7 @@ describe('Provider Catalog', () => {
     });
 
     it('bailian preset uses anthropic protocol', () => {
-      const bailian = VENDOR_PRESETS.find(p => p.key === 'bailian');
+      const bailian = getVendorPresets().find(p => p.key === 'bailian');
       assert.ok(bailian, 'Bailian preset not found');
       assert.equal(bailian.protocol, 'anthropic');
     });
@@ -60,13 +99,13 @@ describe('Provider Catalog', () => {
 
 
     it('anthropic-thirdparty preset uses anthropic protocol', () => {
-      const preset = VENDOR_PRESETS.find(p => p.key === 'anthropic-thirdparty');
+      const preset = getVendorPresets().find(p => p.key === 'anthropic-thirdparty');
       assert.ok(preset, 'anthropic-thirdparty preset not found');
       assert.equal(preset.protocol, 'anthropic');
     });
 
     it('openai-thirdparty preset uses openai protocol', () => {
-      const preset = VENDOR_PRESETS.find(p => p.key === 'openai-thirdparty');
+      const preset = getVendorPresets().find(p => p.key === 'openai-thirdparty');
       assert.ok(preset, 'openai-thirdparty preset not found');
       assert.equal(preset.protocol, 'openai');
       assert.equal(preset.authStyle, 'auth_token');
@@ -80,14 +119,16 @@ describe('Provider Catalog', () => {
 import { resolveProvider } from '../../lib/provider-resolver';
 import { getSetting, setSetting, createProvider, getAllProviders, deleteProvider, closeDb } from '../../lib/db';
 
-before(() => {
+before(async () => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-resolver-test-'));
   process.env.YIONE_DATA_DIR = tmpDir;
   cleanupDirs.push(tmpDir);
+  await seedPresetCache();
 });
 
 after(() => {
   closeDb();
+  (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH = null;
   if (originalDataDir === undefined) {
     delete process.env.YIONE_DATA_DIR;
   } else {

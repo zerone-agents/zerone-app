@@ -80,7 +80,7 @@ export function clearProviderCatalogCache(): void {
 
 async function ipcFetchWrapper(path: string): Promise<unknown | null> {
   const mock = (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH;
-  if (mock !== undefined && mock !== null) return mock as unknown | null;
+  if (mock !== undefined) return mock as unknown | null;
   const { ipcFetch } = await import('@/lib/ipc-fetch');
   return ipcFetch(path);
 }

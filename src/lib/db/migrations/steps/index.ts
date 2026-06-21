@@ -28,6 +28,7 @@ export const steps: MigrationStep[] = [
   runtimeLocks,
   startupRecovery,
   presetKey,
+  providerPresetsCache,
   settingsToProvider,
   bridgeTables,
   wechatTables,
@@ -36,5 +37,4 @@ export const steps: MigrationStep[] = [
   agentSkillsColumns,
   memoryFootprintsTable,
   memoryFootprintsSource,
-  providerPresetsCache,
 ];
