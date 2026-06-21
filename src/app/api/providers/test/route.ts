@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getPreset } from '@/lib/provider-catalog';
+import { getPreset } from '@/lib/provider-catalog-sync';
 import type { ErrorResponse } from '@/types';
 
 export async function POST(request: NextRequest) {

@@ -38,8 +38,8 @@ import {
   getVendorPresets,
   getPreset,
   getDefaultModelsForProvider,
-  type CatalogModel,
-} from './provider-catalog';
+} from './provider-catalog-sync';
+import type { CatalogModel } from './provider-catalog';
 
 // ── Builtin Provider Merge ─────────────────────────────────────────
 

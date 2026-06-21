@@ -1,40 +1,23 @@
 /**
- * Provider Catalog — vendor presets, protocol definitions, and default model catalogs.
+ * Provider Catalog — vendor preset types and pure helpers.
  *
- * This is the single source of truth for:
- * - Which protocol a vendor uses (anthropic, bedrock, vertex, etc.)
- * - Default model catalogs (role → upstream model id mapping)
- * - Auth key injection style (API Key vs Auth Token)
+ * Client-safe: no DB or Node-only imports here.
+ * DB-backed preset lookups live in `./provider-catalog-sync` (server-only).
  */
-
-import { getPreset } from './provider-catalog-sync';
 
 // ── Protocol types ──────────────────────────────────────────────
 
-/**
- * Protocol describes how to talk to a provider's API.
- * This determines which SDK client to instantiate.
- */
 export type Protocol =
-  | 'anthropic'           // Native Anthropic API (official + third-party compatible)
-  | 'openai';             // OpenAI-compatible API (future use)
+  | 'anthropic'
+  | 'openai';
 
-/**
- * How the provider authenticates: which header style to use.
- */
 export type AuthStyle =
-  | 'api_key'             // X-Api-Key header
-  | 'auth_token'          // Authorization: Bearer header
+  | 'api_key'
+  | 'auth_token';
 
-/**
- * A model entry in the catalog.
- */
 export interface CatalogModel {
-  /** Model ID (used for both UI display and API calls) */
   modelId: string;
-  /** Display name for UI */
   displayName: string;
-  /** Context window size in tokens (defaults to 200000 if omitted) */
   contextWindow?: number;
 }
 
@@ -51,44 +34,27 @@ export interface PresetField {
 }
 
 export interface VendorPreset {
-  /** Unique preset key (used as lookup key) */
   key: string;
-  /** Display name */
   name: string;
-  /** i18n key for description */
   descriptionKey: string;
-  /** Wire protocol */
   protocol: Protocol;
-  /** Auth style */
   authStyle: AuthStyle;
-  /** Base URL (optional for custom providers) */
   baseUrl: string;
-  /** Default models to seed when creating from this preset */
   defaultModels: CatalogModel[];
-  /** Which fields the quick-connect form shows */
   fields: PresetField[];
-  /** Icon key for UI */
   iconKey: string;
-  /** Built-in provider (free tier, locked API key) */
   builtin?: boolean;
-  /** Locked API key for built-in providers */
   lockedApiKey?: string;
 }
 
-// ── Re-exported lookup helpers (backed by synced cache) ─────────
+// ── Pure helpers ────────────────────────────────────────────────
 
-export {
-  getVendorPresets,
-  getPreset,
-  getDefaultModelsForProvider,
-  clearProviderCatalogCache,
-} from './provider-catalog-sync';
-
-export function getIconKeyForProvider(presetKey: string | null | undefined, name: string): string {
-  if (presetKey) {
-    const preset = getPreset(presetKey);
-    if (preset) return preset.iconKey;
-  }
+/**
+ * Derive an icon key from a provider's display name.
+ * Use `preset.iconKey` directly when you have preset data;
+ * this is a name-based fallback for connected providers.
+ */
+export function getIconKeyForProvider(name: string): string {
   const lower = name.toLowerCase();
   if (lower.includes('anthropic')) return 'anthropic';
   if (lower.includes('glm') || lower.includes('zhipu')) return 'zhipu';

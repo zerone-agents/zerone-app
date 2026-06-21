@@ -5,8 +5,9 @@ import os from 'node:os';
 import fs from 'node:fs';
 import {
   getVendorPresets,
-} from '../../lib/provider-catalog';
-import { syncProviderCatalog, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
+  syncProviderCatalog,
+  clearProviderCatalogCache,
+} from '../../lib/provider-catalog-sync';
 
 async function seedPresetCache() {
   clearProviderCatalogCache();

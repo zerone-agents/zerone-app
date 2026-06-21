@@ -11,10 +11,12 @@ import {
   type Protocol,
   type AuthStyle,
   type CatalogModel,
+} from './provider-catalog';
+import {
   getDefaultModelsForProvider,
   getPreset,
   getVendorPresets,
-} from './provider-catalog';
+} from './provider-catalog-sync';
 import {
   getProvider,
   getProviders as getAllProviders,

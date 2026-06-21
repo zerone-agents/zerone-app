@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'path';
 import os from 'os';
 import fs from 'fs';
-import { getPreset } from '../../lib/provider-catalog';
-import { syncProviderCatalog, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
+import { getPreset, syncProviderCatalog, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
 import { closeDb } from '../../lib/db';
 
 let tmpDir: string;

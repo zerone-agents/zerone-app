@@ -1,6 +1,6 @@
 import Database from 'better-sqlite3';
 import crypto from 'crypto';
-import { getVendorPresets } from '../../../provider-catalog';
+import { getVendorPresets } from '../../../provider-catalog-sync';
 import type { ApiProvider } from '@/types';
 import type { MigrationStep } from '../types';
 
