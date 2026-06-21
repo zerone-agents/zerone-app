@@ -23,6 +23,7 @@ import {
 } from "@/lib/provider-catalog";
 import { useProviderMutations } from "@/hooks/useProviderMutations";
 import { useProviderRefresh, useProviderVersion } from "@/hooks/useProviderContext";
+import { syncProviderCatalogRemotely } from "@/lib/provider-catalog-client";
 import type { ApiProvider, ProviderModelGroup } from "@/types";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
@@ -109,7 +110,7 @@ export function ProviderManager() {
 
   const syncCatalog = useCallback(async () => {
     try {
-      await fetch('/api/providers/sync', { method: 'POST' });
+      await syncProviderCatalogRemotely();
     } catch {
       // best-effort sync, ignore errors
     }

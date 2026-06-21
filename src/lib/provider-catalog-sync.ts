@@ -1,9 +1,10 @@
 import {
-  getAllProviderPresets,
-  getProviderPreset,
   clearProviderPresets,
   upsertProviderPreset,
+  getAllProviderPresets,
+  getProviderPreset,
 } from '@/lib/db/provider-presets';
+import { getDb } from '@/lib/db/connection';
 import type { CatalogModel, PresetField, VendorPreset, Protocol, AuthStyle } from '@/lib/provider-catalog';
 import type { RemoteProviderPreset, RemoteProviderField } from '@/types';
 
@@ -76,26 +77,13 @@ export function clearProviderCatalogCache(): void {
   memoryCache = null;
 }
 
-export async function syncProviderCatalog(
-  fetcher: (path: string) => Promise<unknown | null> = async (path) => {
-    const { ipcFetch } = await import('@/lib/ipc-fetch');
-    return ipcFetch(path);
-  },
-): Promise<boolean> {
-  const result = await fetcher('/api/v1/providers');
-  if (!result) {
-    console.warn('[provider-catalog-sync] ipcFetch returned null');
-    return false;
-  }
-  const json = result as { success?: boolean; data?: unknown };
-  if (json.success !== true || !Array.isArray(json.data)) {
-    console.warn('[provider-catalog-sync] unexpected response format', json);
-    return false;
-  }
-
-  const presets = json.data as RemoteProviderPreset[];
+/**
+ * Replace the entire provider_presets cache with the given remote presets.
+ * Runs a transactional clear + insert. Server-only (writes to SQLite).
+ */
+export function replaceProviderPresets(presets: RemoteProviderPreset[]): void {
   const syncedAt = toNow();
-  const db = (await import('@/lib/db/connection')).getDb();
+  const db = getDb();
 
   db.transaction(() => {
     clearProviderPresets();
@@ -121,5 +109,4 @@ export async function syncProviderCatalog(
   })();
 
   memoryCache = null;
-  return true;
 }

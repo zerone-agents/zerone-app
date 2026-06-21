@@ -47,21 +47,18 @@ import {
   setOptions,
   createFromPreset,
 } from '../../lib/provider-service';
-import { syncProviderCatalog, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
+import { replaceProviderPresets, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
 
-async function seedGlmPreset() {
+function seedGlmPreset() {
   clearProviderCatalogCache();
-  await syncProviderCatalog(async () => ({
-    success: true,
-    data: [{
-      id: 1, key: 'glm-cn', name: 'GLM Coding Plan', description: '', descriptionEn: '',
-      protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://open.bigmodel.cn/api/anthropic',
-      defaultModels: [{ modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', contextWindow: 200000 }],
-      fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
-      iconKey: 'zhipu', builtin: false, lockedApiKey: '',
-      createdAt: '', updatedAt: '',
-    }],
-  }));
+  replaceProviderPresets([{
+    id: 1, key: 'glm-cn', name: 'GLM Coding Plan', description: '', descriptionEn: '',
+    protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+    defaultModels: [{ modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', contextWindow: 200000 }],
+    fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+    iconKey: 'zhipu', builtin: false, lockedApiKey: '',
+    createdAt: '', updatedAt: '',
+  }]);
 }
 
 describe('ProviderService', () => {
@@ -82,13 +79,13 @@ describe('ProviderService', () => {
     return provider;
   };
 
-  beforeEach(async () => {
+  beforeEach(() => {
     testProviderIds = [];
     closeDb();
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-test-'));
     process.env.YIONE_DATA_DIR = tmpDir;
     cleanupDirs.push(tmpDir);
-    await seedGlmPreset();
+    seedGlmPreset();
   });
 
   afterEach(() => {

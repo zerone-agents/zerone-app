@@ -20,11 +20,32 @@ process.env.YIONE_DATA_DIR = tmpDir;
 cleanupDirs.push(tmpDir);
 
 import { closeDb, getProviderPreset } from '../../lib/db';
-import { syncProviderCatalog, getPreset, getDefaultModelsForProvider, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
+import {
+  replaceProviderPresets,
+  getPreset,
+  getDefaultModelsForProvider,
+  clearProviderCatalogCache,
+} from '../../lib/provider-catalog-sync';
+import type { RemoteProviderPreset } from '../../types';
 
-function createMockFetcher(data: unknown) {
-  return async () => data;
-}
+const glmPreset = (overrides: Partial<RemoteProviderPreset> = {}): RemoteProviderPreset => ({
+  id: 1,
+  key: 'glm-cn',
+  name: 'GLM Coding Plan',
+  description: '智谱',
+  descriptionEn: 'Zhipu',
+  protocol: 'anthropic',
+  authStyle: 'api_key',
+  baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+  defaultModels: [{ modelId: 'GLM-5', displayName: 'GLM-5', contextWindow: 200000 }],
+  fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+  iconKey: 'zhipu',
+  builtin: false,
+  lockedApiKey: '',
+  createdAt: '2026-06-21T00:00:00Z',
+  updatedAt: '2026-06-21T00:00:00Z',
+  ...overrides,
+});
 
 describe('ProviderCatalogSync', () => {
   beforeEach(() => {
@@ -39,79 +60,41 @@ describe('ProviderCatalogSync', () => {
     closeDb();
   });
 
-  it('writes remote presets to cache on sync', async () => {
-    const ok = await syncProviderCatalog(createMockFetcher({
-      success: true,
-      data: [{
-        id: 1,
-        key: 'glm-cn',
-        name: 'GLM Coding Plan',
-        description: '智谱',
-        descriptionEn: 'Zhipu',
-        protocol: 'anthropic',
-        authStyle: 'api_key',
-        baseUrl: 'https://open.bigmodel.cn/api/anthropic',
-        defaultModels: [{ modelId: 'GLM-5', displayName: 'GLM-5', contextWindow: 200000 }],
-        fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
-        iconKey: 'zhipu',
-        builtin: false,
-        lockedApiKey: '',
-        createdAt: '2026-06-21T00:00:00Z',
-        updatedAt: '2026-06-21T00:00:00Z',
-      }],
-    }));
-    assert.equal(ok, true);
+  it('writes remote presets to cache on sync', () => {
+    replaceProviderPresets([glmPreset()]);
 
     const preset = getProviderPreset('glm-cn');
     assert.ok(preset);
     assert.equal(preset.name, 'GLM Coding Plan');
   });
 
-  it('reduces models when remote reduces models', async () => {
-    await syncProviderCatalog(createMockFetcher({
-      success: true,
-      data: [{
-        id: 1, key: 'glm-cn', name: 'GLM', description: '', descriptionEn: '',
-        protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
-        defaultModels: [{ modelId: 'A', displayName: 'A' }, { modelId: 'B', displayName: 'B' }],
-        fields: [], iconKey: 'zhipu', builtin: false, lockedApiKey: '',
-        createdAt: '', updatedAt: '',
-      }],
-    }));
+  it('reduces models when remote reduces models', () => {
+    replaceProviderPresets([glmPreset({
+      defaultModels: [{ modelId: 'A', displayName: 'A' }, { modelId: 'B', displayName: 'B' }],
+    })]);
     assert.equal(getDefaultModelsForProvider('glm-cn').length, 2);
 
     clearProviderCatalogCache();
-    await syncProviderCatalog(createMockFetcher({
-      success: true,
-      data: [{
-        id: 1, key: 'glm-cn', name: 'GLM', description: '', descriptionEn: '',
-        protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
-        defaultModels: [{ modelId: 'A', displayName: 'A' }],
-        fields: [], iconKey: 'zhipu', builtin: false, lockedApiKey: '',
-        createdAt: '', updatedAt: '',
-      }],
-    }));
+    replaceProviderPresets([glmPreset({
+      defaultModels: [{ modelId: 'A', displayName: 'A' }],
+    })]);
     assert.equal(getDefaultModelsForProvider('glm-cn').length, 1);
   });
 
-  it('returns false and keeps cache on failure', async () => {
-    const ok = await syncProviderCatalog(createMockFetcher(null));
-    assert.equal(ok, false);
+  it('removes presets that no longer exist in remote', () => {
+    replaceProviderPresets([glmPreset()]);
+    assert.ok(getPreset('glm-cn'));
+
+    clearProviderCatalogCache();
+    replaceProviderPresets([]);
+    assert.equal(getPreset('glm-cn'), undefined);
   });
 
-  it('returns undefined for deleted preset', async () => {
-    await syncProviderCatalog(createMockFetcher({
-      success: true,
-      data: [{
-        id: 1, key: 'glm-cn', name: 'GLM', description: '', descriptionEn: '',
-        protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
-        defaultModels: [], fields: [], iconKey: 'zhipu', builtin: false, lockedApiKey: '',
-        createdAt: '', updatedAt: '',
-      }],
-    }));
+  it('handles empty remote list (clears cache)', () => {
+    replaceProviderPresets([glmPreset()]);
     clearProviderCatalogCache();
-    await syncProviderCatalog(createMockFetcher({ success: true, data: [] }));
-    assert.equal(getPreset('glm-cn'), undefined);
+    replaceProviderPresets([]);
+    assert.equal(getDefaultModelsForProvider('glm-cn').length, 0);
   });
 
   it('cleanup', () => {

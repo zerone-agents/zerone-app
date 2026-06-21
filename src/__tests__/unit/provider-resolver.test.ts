@@ -5,45 +5,42 @@ import os from 'node:os';
 import fs from 'node:fs';
 import {
   getVendorPresets,
-  syncProviderCatalog,
+  replaceProviderPresets,
   clearProviderCatalogCache,
 } from '../../lib/provider-catalog-sync';
 
-async function seedPresetCache() {
+function seedPresetCache() {
   clearProviderCatalogCache();
-  await syncProviderCatalog(async () => ({
-    success: true,
-    data: [
-      {
-        id: 1, key: 'glm-cn', name: 'GLM Coding Plan', description: '智谱', descriptionEn: 'Zhipu',
-        protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://open.bigmodel.cn/api/anthropic',
-        defaultModels: [{ modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', contextWindow: 200000 }],
-        fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
-        iconKey: 'zhipu', builtin: false, lockedApiKey: '',
-        createdAt: '', updatedAt: '',
-      },
-      {
-        id: 2, key: 'bailian', name: 'Bailian', description: '', descriptionEn: 'Bailian',
-        protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
-        defaultModels: [], fields: [], iconKey: 'bailian', builtin: false, lockedApiKey: '',
-        createdAt: '', updatedAt: '',
-      },
-      {
-        id: 3, key: 'anthropic-thirdparty', name: 'Anthropic', description: '', descriptionEn: 'Anthropic API',
-        protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
-        defaultModels: [], fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'api_key', label: 'API Key', type: 'password', secret: true }],
-        iconKey: 'anthropic', builtin: false, lockedApiKey: '',
-        createdAt: '', updatedAt: '',
-      },
-      {
-        id: 4, key: 'openai-thirdparty', name: 'OpenAI Compatible', description: '', descriptionEn: 'OpenAI Compatible',
-        protocol: 'openai', authStyle: 'auth_token', baseUrl: '',
-        defaultModels: [], fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'api_key', label: 'API Key', type: 'password', secret: true }],
-        iconKey: 'openai', builtin: false, lockedApiKey: '',
-        createdAt: '', updatedAt: '',
-      },
-    ],
-  }));
+  replaceProviderPresets([
+    {
+      id: 1, key: 'glm-cn', name: 'GLM Coding Plan', description: '智谱', descriptionEn: 'Zhipu',
+      protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+      defaultModels: [{ modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', contextWindow: 200000 }],
+      fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+      iconKey: 'zhipu', builtin: false, lockedApiKey: '',
+      createdAt: '', updatedAt: '',
+    },
+    {
+      id: 2, key: 'bailian', name: 'Bailian', description: '', descriptionEn: 'Bailian',
+      protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
+      defaultModels: [], fields: [], iconKey: 'bailian', builtin: false, lockedApiKey: '',
+      createdAt: '', updatedAt: '',
+    },
+    {
+      id: 3, key: 'anthropic-thirdparty', name: 'Anthropic', description: '', descriptionEn: 'Anthropic API',
+      protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
+      defaultModels: [], fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+      iconKey: 'anthropic', builtin: false, lockedApiKey: '',
+      createdAt: '', updatedAt: '',
+    },
+    {
+      id: 4, key: 'openai-thirdparty', name: 'OpenAI Compatible', description: '', descriptionEn: 'OpenAI Compatible',
+      protocol: 'openai', authStyle: 'auth_token', baseUrl: '',
+      defaultModels: [], fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+      iconKey: 'openai', builtin: false, lockedApiKey: '',
+      createdAt: '', updatedAt: '',
+    },
+  ]);
 }
 
 let tmpDir: string;
@@ -119,16 +116,15 @@ describe('Provider Catalog', () => {
 import { resolveProvider } from '../../lib/provider-resolver';
 import { getSetting, setSetting, createProvider, getAllProviders, deleteProvider, closeDb } from '../../lib/db';
 
-before(async () => {
+before(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-resolver-test-'));
   process.env.YIONE_DATA_DIR = tmpDir;
   cleanupDirs.push(tmpDir);
-  await seedPresetCache();
+  seedPresetCache();
 });
 
 after(() => {
   closeDb();
-  (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH = null;
   if (originalDataDir === undefined) {
     delete process.env.YIONE_DATA_DIR;
   } else {

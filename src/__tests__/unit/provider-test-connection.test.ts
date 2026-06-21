@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'path';
 import os from 'os';
 import fs from 'fs';
-import { getPreset, syncProviderCatalog, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
+import { getPreset, replaceProviderPresets, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
 import { closeDb } from '../../lib/db';
 
 let tmpDir: string;
@@ -18,42 +18,39 @@ process.on('exit', () => {
   }
 });
 
-async function seedPresetCache() {
+function seedPresetCache() {
   clearProviderCatalogCache();
-  await syncProviderCatalog(async () => ({
-    success: true,
-    data: [
-      {
-        id: 1, key: 'glm-cn', name: 'GLM Coding Plan', description: '智谱', descriptionEn: 'Zhipu',
-        protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://open.bigmodel.cn/api/anthropic',
-        defaultModels: [{ modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', contextWindow: 200000 }],
-        fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
-        iconKey: 'zhipu', builtin: false, lockedApiKey: '',
-        createdAt: '', updatedAt: '',
-      },
-      {
-        id: 2, key: 'anthropic-thirdparty', name: 'Anthropic', description: '', descriptionEn: '',
-        protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
-        defaultModels: [], fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'api_key', label: 'API Key', type: 'password', secret: true }],
-        iconKey: 'anthropic', builtin: false, lockedApiKey: '',
-        createdAt: '', updatedAt: '',
-      },
-      {
-        id: 3, key: 'openai-thirdparty', name: 'OpenAI Compatible', description: '', descriptionEn: '',
-        protocol: 'openai', authStyle: 'auth_token', baseUrl: '',
-        defaultModels: [], fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'api_key', label: 'API Key', type: 'password', secret: true }],
-        iconKey: 'openai', builtin: false, lockedApiKey: '',
-        createdAt: '', updatedAt: '',
-      },
-    ],
-  }));
+  replaceProviderPresets([
+    {
+      id: 1, key: 'glm-cn', name: 'GLM Coding Plan', description: '智谱', descriptionEn: 'Zhipu',
+      protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+      defaultModels: [{ modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', contextWindow: 200000 }],
+      fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+      iconKey: 'zhipu', builtin: false, lockedApiKey: '',
+      createdAt: '', updatedAt: '',
+    },
+    {
+      id: 2, key: 'anthropic-thirdparty', name: 'Anthropic', description: '', descriptionEn: '',
+      protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
+      defaultModels: [], fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+      iconKey: 'anthropic', builtin: false, lockedApiKey: '',
+      createdAt: '', updatedAt: '',
+    },
+    {
+      id: 3, key: 'openai-thirdparty', name: 'OpenAI Compatible', description: '', descriptionEn: '',
+      protocol: 'openai', authStyle: 'auth_token', baseUrl: '',
+      defaultModels: [], fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+      iconKey: 'openai', builtin: false, lockedApiKey: '',
+      createdAt: '', updatedAt: '',
+    },
+  ]);
 }
 
-before(async () => {
+before(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-test-connection-test-'));
   process.env.YIONE_DATA_DIR = tmpDir;
   cleanupDirs.push(tmpDir);
-  await seedPresetCache();
+  seedPresetCache();
 });
 
 after(() => {

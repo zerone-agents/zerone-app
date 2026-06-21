@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import type { ProviderModelGroup, ProviderModelEntry } from '@/types';
 import { useProviderVersion } from './useProviderContext';
+import { syncProviderCatalogRemotely } from '@/lib/provider-catalog-client';
 
 // Default Claude model options — used as fallback when API is unavailable
 export const DEFAULT_MODEL_OPTIONS = [
@@ -32,7 +33,7 @@ export function useProviderModels(
 
   const syncCatalog = useCallback(async () => {
     try {
-      await fetch('/api/providers/sync', { method: 'POST' });
+      await syncProviderCatalogRemotely();
     } catch {
       // best-effort sync, ignore errors
     }
