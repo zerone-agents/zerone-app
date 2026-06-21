@@ -32,7 +32,7 @@ function CodeCell({
   return (
     <div
       className={cn(
-        'flex-1 px-2 font-mono whitespace-pre overflow-hidden',
+        'flex-1 px-2 font-mono whitespace-pre overflow-x-auto',
         isHighlight &&
           side === 'new' &&
           'bg-status-success-muted text-status-success-foreground',

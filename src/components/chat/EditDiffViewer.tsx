@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect, useMemo } from 'react';
 
 import { SideBySideDiff } from './SideBySideDiff';
 import { UnifiedDiffCodeBlock } from './UnifiedDiffCodeBlock';
@@ -29,9 +29,13 @@ export function EditDiffViewer({ metadata }: EditDiffViewerProps) {
     return () => observer.disconnect();
   }, []);
 
-  if (!metadata || typeof metadata !== 'object') return null;
-  const diff = (metadata as Record<string, unknown>).diff;
-  if (typeof diff !== 'string' || !diff.trim()) return null;
+  const diff =
+    metadata && typeof metadata === 'object'
+      ? (metadata as Record<string, unknown>).diff
+      : undefined;
+  const safeDiff = typeof diff === 'string' ? diff : '';
+  const parsed = useMemo(() => parseUnifiedDiff(safeDiff), [safeDiff]);
+  if (!metadata || typeof metadata !== 'object' || typeof diff !== 'string' || !diff.trim()) return null;
 
   if (!wide) {
     return (
@@ -41,7 +45,6 @@ export function EditDiffViewer({ metadata }: EditDiffViewerProps) {
     );
   }
 
-  const parsed = parseUnifiedDiff(diff);
   if (parsed.hunks.length === 0) {
     return (
       <div ref={containerRef} className="mt-1">
