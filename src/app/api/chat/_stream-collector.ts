@@ -198,6 +198,12 @@ function processSSELine(sessionId: string, state: CollectorState, line: string):
   try {
     const event: SSEEvent = JSON.parse(line.slice(6));
 
+    // Skip subagent-internal events — these belong to Task tool children and
+    // should not be flattened into the parent assistant message.
+    if ((event as { parent_tool_use_id?: string }).parent_tool_use_id) {
+      return false;
+    }
+
     switch (event.type) {
       case 'permission_request':
       case 'tool_output':

@@ -137,6 +137,13 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
   const summary = getToolSummary(toolName, input, category);
   const [expanded, setExpanded] = useState(defaultExpanded ?? false);
   const hasChildren = subagentChildren && subagentChildren.length > 0;
+  const isRunning = status === 'running';
+
+  const [resultLimit, setResultLimit] = useState(1000);
+  const resultHasMore = result && result.length > resultLimit;
+  const resultDisplay = result
+    ? result.slice(0, resultLimit) + (resultHasMore ? '\n...(truncated)' : '')
+    : undefined;
 
   const label = toolName;
 
@@ -147,6 +154,35 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
     const resultBlock = subagentChildren.find((b: StreamingBlock) => b.toolId === childToolId && b.type === 'tool_result');
     return resultBlock?.isError ? 'error' : 'success';
   };
+
+  const renderResult = () => (
+    <>
+      <MarkdownContent variant="simple">{buildToolInputMarkdown(input as Record<string, unknown>)}</MarkdownContent>
+      {resultDisplay && (() => {
+        const looksLikeJson = (() => { try { JSON.parse(resultDisplay); return true; } catch { return false; } })();
+        const escaped = resultDisplay.replace(/```/g, '\\`\\`\\`');
+        const lang = looksLikeJson ? 'json' : 'text';
+        const showMoreLabel = t('tool.showMore');
+        return (
+          <div className="mt-1 pt-1 border-t border-border/30">
+            <div className="text-xs font-bold mb-0.5">{t('tool.result')}</div>
+            <MarkdownContent variant="simple">{`\`\`\`${lang}\n${escaped}\n\`\`\``}</MarkdownContent>
+            {resultHasMore && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setResultLimit((prev) => prev + 2000)}
+                className="mb-1 h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
+              >
+                {showMoreLabel}
+              </Button>
+            )}
+          </div>
+        );
+      })()}
+      <CollapseFooter onCollapse={() => setExpanded(false)} />
+    </>
+  );
 
   return (
     <div className="w-full">
@@ -195,7 +231,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
                 "ml-1.5 mt-0.5 border-l-2 pl-2 py-1",
                 status === 'error' ? "border-destructive/50" : category === 'agent' ? "border-primary/30" : "border-border/50"
               )}>
-                {category === 'agent' && hasChildren ? (
+                {category === 'agent' && isRunning && hasChildren ? (
                   <div className="space-y-0.5">
                     {subagentChildren!.filter((b: StreamingBlock) => b.type !== 'tool_result').map((block: StreamingBlock) => {
                       switch (block.type) {
@@ -237,20 +273,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
                     <CollapseFooter onCollapse={() => setExpanded(false)} />
                   </div>
                 ) : (
-                  <>
-                    <MarkdownContent variant="simple">{buildToolInputMarkdown(input as Record<string, unknown>)}</MarkdownContent>
-                    {result && (() => {
-                      const trimmed = result.length > 5000 ? result.slice(0, 5000) + '\n...(truncated)' : result;
-                      const lang = (() => { try { JSON.parse(trimmed); return 'json'; } catch { return 'text'; } })();
-                      return (
-                        <div className="mt-1 pt-1 border-t border-border/30">
-                          <div className="text-xs font-bold mb-0.5">{t('tool.result')}</div>
-                          <MarkdownContent variant="simple">{`\`\`\`${lang}\n${trimmed}\n\`\`\``}</MarkdownContent>
-                        </div>
-                      );
-                    })()}
-                    <CollapseFooter onCollapse={() => setExpanded(false)} />
-                  </>
+                  renderResult()
                 )}
               </div>
             </motion.div>

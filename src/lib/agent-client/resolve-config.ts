@@ -1,4 +1,4 @@
-import type { AgentOptions, ToolDefinition } from '@zerone-agent/open-agent-sdk';
+import type { AgentDefinition, AgentOptions, ToolDefinition } from '@zerone-agent/open-agent-sdk';
 import { getAllBaseTools } from '@zerone-agent/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent } from '@/types';
 import { getAgentConfig, getSetting, updateSdkSessionId } from '../db';
@@ -268,6 +268,7 @@ export async function resolveAgentStreamConfig(
   }
   if (agent) {
     agentOptions.agent = agent;
+    agentOptions.agents = ensureSelfAgentDefinition(agentOptions, agentId);
   }
 
   let shouldResume = !!sdkSessionId;
@@ -314,6 +315,43 @@ export async function resolveAgentStreamConfig(
     resolved,
     skipPermissions,
     telegramOpts,
+  };
+}
+
+function ensureSelfAgentDefinition(
+  options: AgentOptions & { contextWindow?: number },
+  agentId?: string,
+): Record<string, AgentDefinition> {
+  const id = options.agent || 'general';
+  const existing = options.agents?.[id];
+  if (existing) {
+    return { ...options.agents };
+  }
+
+  const resolvedAgentId = agentId || id;
+  const dbConfig = getAgentConfig(resolvedAgentId);
+  const cfg = dbConfig?.config as Record<string, unknown> | undefined;
+  const desc = cfg?.description as Record<string, string> | undefined;
+  const description = desc?.en || desc?.zh || String(cfg?.title || resolvedAgentId);
+
+  const baseTools = options.allowedTools && options.allowedTools.length > 0
+    ? options.allowedTools.filter((name) => !SUBAGENT_DISALLOWED_TOOLS.includes(name))
+    : getAllBaseTools().map((t) => t.name).filter((name) => !SUBAGENT_DISALLOWED_TOOLS.includes(name));
+
+  const selfDisallowed = options.disallowedTools && options.disallowedTools.length > 0
+    ? [...new Set([...options.disallowedTools, ...SUBAGENT_DISALLOWED_TOOLS])]
+    : SUBAGENT_DISALLOWED_TOOLS;
+
+  return {
+    ...(options.agents ?? {}),
+    [id]: {
+      description,
+      prompt: typeof options.systemPrompt === 'string' ? options.systemPrompt : '',
+      tools: baseTools,
+      disallowedTools: selfDisallowed,
+      ...(options.maxTurns ? { maxTurns: options.maxTurns } : {}),
+      ...(options.allowedSkills && options.allowedSkills.length > 0 ? { skills: options.allowedSkills } : {}),
+    },
   };
 }
 
