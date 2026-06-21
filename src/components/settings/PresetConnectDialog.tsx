@@ -22,7 +22,7 @@ import {
 import { SpinnerGap } from "@/components/ui/icon";
 import { ProviderIcon } from "./provider-icons";
 import type { VendorPreset, AuthStyle } from "@/lib/provider-catalog";
-import { VENDOR_PRESETS } from "@/lib/provider-catalog";
+import { getVendorPresets } from "@/lib/provider-catalog";
 import type { ApiProvider, CustomModelEntry } from "@/types";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
@@ -30,7 +30,7 @@ import type { TranslationKey } from "@/i18n";
 function inferAuthStyleFromUrl(url: string): "api_key" | "auth_token" | null {
   if (!url) return null;
   const urlLower = url.toLowerCase();
-  for (const p of VENDOR_PRESETS) {
+  for (const p of getVendorPresets()) {
     if (!p.baseUrl) continue;
     try {
       const presetHost = new URL(p.baseUrl).hostname;

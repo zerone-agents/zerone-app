@@ -18,7 +18,7 @@ import { ProviderIcon } from "./provider-icons";
 import { ProviderForm } from "./ProviderForm";
 import { PresetConnectDialog } from "./PresetConnectDialog";
 import {
-  VENDOR_PRESETS,
+  getVendorPresets,
   getIconKeyForProvider,
   getPreset,
   type VendorPreset,
@@ -208,15 +208,18 @@ await mutations.createFromPreset(preset.key, {
   const sorted = [...providers].sort((a, b) => a.sort_order - b.sort_order);
 
   const presetsByCategory = {
-    builtin: VENDOR_PRESETS.filter(p => p.builtin),
-    thirdparty: VENDOR_PRESETS.filter(p => !p.builtin),
+    builtin: getVendorPresets().filter((p: VendorPreset) => p.builtin),
+    thirdparty: getVendorPresets().filter((p: VendorPreset) => !p.builtin),
   };
 
   const connectedBuiltinKeys = new Set(
-    providers.filter(p => p.is_builtin).map(p => p.preset_key).filter(Boolean),
+    providers
+      .filter((p: ApiProvider) => p.is_builtin)
+      .map((p: ApiProvider) => p.preset_key)
+      .filter(Boolean),
   );
   const availableBuiltin = presetsByCategory.builtin.filter(
-    p => !connectedBuiltinKeys.has(p.key),
+    (p: VendorPreset) => !connectedBuiltinKeys.has(p.key),
   );
 
   return (
@@ -344,7 +347,7 @@ await mutations.createFromPreset(preset.key, {
               <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
                 {t('provider.defaultProviders')}
               </h4>
-              {availableBuiltin.map((preset) => (
+              {availableBuiltin.map((preset: VendorPreset) => (
                 <div
                   key={preset.key}
                   className="flex items-center gap-3 py-2.5 px-1 border-b border-border/30 last:border-b-0"
@@ -376,7 +379,7 @@ await mutations.createFromPreset(preset.key, {
               <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
                 {t('provider.chatProviders')}
               </h4>
-              {presetsByCategory.thirdparty.map((preset) => (
+              {presetsByCategory.thirdparty.map((preset: VendorPreset) => (
                 <div
                   key={preset.key}
                   className="flex items-center gap-3 py-2.5 px-1 border-b border-border/30 last:border-b-0"
