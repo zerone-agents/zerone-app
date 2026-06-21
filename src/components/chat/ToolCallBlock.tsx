@@ -9,6 +9,7 @@ import { MarkdownContent } from '@/components/ui/markdown-content';
 import { buildToolInputMarkdown } from '@/lib/tool-input-format';
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { MessageResponse } from '@/components/ai-elements/message';
+import { EditDiffViewer } from './EditDiffViewer';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { StreamingBlock } from '@/types';
 import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
@@ -21,6 +22,7 @@ interface ToolCallBlockProps {
   input: unknown;
   status: ToolStatus;
   result?: string;
+  metadata?: unknown;
   subagentChildren?: StreamingBlock[];
   defaultExpanded?: boolean;
 }
@@ -128,7 +130,7 @@ function StatusDot({ status }: { status: ToolStatus }) {
   }
 }
 
-export function ToolCallBlock({ toolName, input, status, result, subagentChildren, defaultExpanded }: ToolCallBlockProps) {
+export function ToolCallBlock({ toolName, input, status, result, metadata, subagentChildren, defaultExpanded }: ToolCallBlockProps) {
   const { t } = useTranslation();
   const category = getToolCategory(toolName);
   const toolIcon = getToolIcon(category);
@@ -174,6 +176,8 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
         <StatusDot status={status} />
       </Button>
 
+      {category === 'write' && <EditDiffViewer metadata={metadata} />}
+
       <AnimatePresence initial={false}>
         {expanded && (
           <motion.div
@@ -218,6 +222,7 @@ export function ToolCallBlock({ toolName, input, status, result, subagentChildre
                               input={JSON.parse(block.content)}
                               status={getChildToolStatus(block.toolId!)}
                               result={childResult?.content}
+                              metadata={childResult?.metadata}
                             />
                           );
                         }
