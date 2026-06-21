@@ -9,7 +9,8 @@ import {
 import { syncProviderCatalog, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
 
 async function seedPresetCache() {
-  (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH = {
+  clearProviderCatalogCache();
+  await syncProviderCatalog(async () => ({
     success: true,
     data: [
       {
@@ -41,9 +42,7 @@ async function seedPresetCache() {
         createdAt: '', updatedAt: '',
       },
     ],
-  };
-  clearProviderCatalogCache();
-  await syncProviderCatalog();
+  }));
 }
 
 let tmpDir: string;
@@ -63,7 +62,7 @@ process.on('exit', () => {
 // ── Provider Catalog Tests ──────────────────────────────────────
 
 describe('Provider Catalog', () => {
-  describe('VENDOR_PRESETS', () => {
+  describe('getVendorPresets', () => {
     it('all presets have required fields', () => {
       for (const preset of getVendorPresets()) {
         assert.ok(preset.key, `Preset missing key`);

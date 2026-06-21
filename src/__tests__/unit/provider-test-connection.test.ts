@@ -20,7 +20,8 @@ process.on('exit', () => {
 });
 
 async function seedPresetCache() {
-  (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH = {
+  clearProviderCatalogCache();
+  await syncProviderCatalog(async () => ({
     success: true,
     data: [
       {
@@ -46,9 +47,7 @@ async function seedPresetCache() {
         createdAt: '', updatedAt: '',
       },
     ],
-  };
-  clearProviderCatalogCache();
-  await syncProviderCatalog();
+  }));
 }
 
 before(async () => {
@@ -60,7 +59,6 @@ before(async () => {
 
 after(() => {
   closeDb();
-  (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH = null;
   if (originalDataDir === undefined) {
     delete process.env.YIONE_DATA_DIR;
   } else {

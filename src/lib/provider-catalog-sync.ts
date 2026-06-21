@@ -78,15 +78,13 @@ export function clearProviderCatalogCache(): void {
   memoryCache = null;
 }
 
-async function ipcFetchWrapper(path: string): Promise<unknown | null> {
-  const mock = (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH;
-  if (mock !== undefined) return mock as unknown | null;
-  const { ipcFetch } = await import('@/lib/ipc-fetch');
-  return ipcFetch(path);
-}
-
-export async function syncProviderCatalog(): Promise<boolean> {
-  const result = await ipcFetchWrapper('/api/v1/providers');
+export async function syncProviderCatalog(
+  fetcher: (path: string) => Promise<unknown | null> = async (path) => {
+    const { ipcFetch } = await import('@/lib/ipc-fetch');
+    return ipcFetch(path);
+  },
+): Promise<boolean> {
+  const result = await fetcher('/api/v1/providers');
   if (!result) {
     console.warn('[provider-catalog-sync] ipcFetch returned null');
     return false;

@@ -50,7 +50,8 @@ import {
 import { syncProviderCatalog, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
 
 async function seedGlmPreset() {
-  (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH = {
+  clearProviderCatalogCache();
+  await syncProviderCatalog(async () => ({
     success: true,
     data: [{
       id: 1, key: 'glm-cn', name: 'GLM Coding Plan', description: '', descriptionEn: '',
@@ -60,9 +61,7 @@ async function seedGlmPreset() {
       iconKey: 'zhipu', builtin: false, lockedApiKey: '',
       createdAt: '', updatedAt: '',
     }],
-  };
-  clearProviderCatalogCache();
-  await syncProviderCatalog();
+  }));
 }
 
 describe('ProviderService', () => {

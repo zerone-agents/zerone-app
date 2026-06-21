@@ -22,8 +22,8 @@ cleanupDirs.push(tmpDir);
 import { closeDb, getProviderPreset } from '../../lib/db';
 import { syncProviderCatalog, getPreset, getDefaultModelsForProvider, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
 
-function mockIpcFetch(data: unknown) {
-  (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH = data;
+function createMockFetcher(data: unknown) {
+  return async () => data;
 }
 
 describe('ProviderCatalogSync', () => {
@@ -33,16 +33,14 @@ describe('ProviderCatalogSync', () => {
     process.env.YIONE_DATA_DIR = tmpDir;
     cleanupDirs.push(tmpDir);
     clearProviderCatalogCache();
-    (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH = null;
   });
 
   afterEach(() => {
     closeDb();
-    (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH = null;
   });
 
   it('writes remote presets to cache on sync', async () => {
-    mockIpcFetch({
+    const ok = await syncProviderCatalog(createMockFetcher({
       success: true,
       data: [{
         id: 1,
@@ -61,9 +59,7 @@ describe('ProviderCatalogSync', () => {
         createdAt: '2026-06-21T00:00:00Z',
         updatedAt: '2026-06-21T00:00:00Z',
       }],
-    });
-
-    const ok = await syncProviderCatalog();
+    }));
     assert.equal(ok, true);
 
     const preset = getProviderPreset('glm-cn');
@@ -72,7 +68,7 @@ describe('ProviderCatalogSync', () => {
   });
 
   it('reduces models when remote reduces models', async () => {
-    mockIpcFetch({
+    await syncProviderCatalog(createMockFetcher({
       success: true,
       data: [{
         id: 1, key: 'glm-cn', name: 'GLM', description: '', descriptionEn: '',
@@ -81,11 +77,11 @@ describe('ProviderCatalogSync', () => {
         fields: [], iconKey: 'zhipu', builtin: false, lockedApiKey: '',
         createdAt: '', updatedAt: '',
       }],
-    });
-    await syncProviderCatalog();
+    }));
     assert.equal(getDefaultModelsForProvider('glm-cn').length, 2);
 
-    mockIpcFetch({
+    clearProviderCatalogCache();
+    await syncProviderCatalog(createMockFetcher({
       success: true,
       data: [{
         id: 1, key: 'glm-cn', name: 'GLM', description: '', descriptionEn: '',
@@ -94,20 +90,17 @@ describe('ProviderCatalogSync', () => {
         fields: [], iconKey: 'zhipu', builtin: false, lockedApiKey: '',
         createdAt: '', updatedAt: '',
       }],
-    });
-    clearProviderCatalogCache();
-    await syncProviderCatalog();
+    }));
     assert.equal(getDefaultModelsForProvider('glm-cn').length, 1);
   });
 
   it('returns false and keeps cache on failure', async () => {
-    mockIpcFetch(null);
-    const ok = await syncProviderCatalog();
+    const ok = await syncProviderCatalog(createMockFetcher(null));
     assert.equal(ok, false);
   });
 
   it('returns undefined for deleted preset', async () => {
-    mockIpcFetch({
+    await syncProviderCatalog(createMockFetcher({
       success: true,
       data: [{
         id: 1, key: 'glm-cn', name: 'GLM', description: '', descriptionEn: '',
@@ -115,11 +108,9 @@ describe('ProviderCatalogSync', () => {
         defaultModels: [], fields: [], iconKey: 'zhipu', builtin: false, lockedApiKey: '',
         createdAt: '', updatedAt: '',
       }],
-    });
-    await syncProviderCatalog();
-    mockIpcFetch({ success: true, data: [] });
+    }));
     clearProviderCatalogCache();
-    await syncProviderCatalog();
+    await syncProviderCatalog(createMockFetcher({ success: true, data: [] }));
     assert.equal(getPreset('glm-cn'), undefined);
   });
 
