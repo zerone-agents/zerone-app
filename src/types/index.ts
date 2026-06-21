@@ -863,6 +863,7 @@ export interface ToolResultInfo {
   tool_use_id: string;
   content: string;
   is_error?: boolean;
+  metadata?: unknown;
 }
 
 export interface StreamingBlock {
@@ -881,6 +882,7 @@ export interface StreamingBlock {
   agentName?: string;
   compactPhase?: 'start' | 'progress' | 'end' | 'boundary';
   compactSummary?: string;
+  metadata?: unknown;
 }
 
 export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped';
