@@ -391,6 +391,18 @@ const zh: Record<TranslationKey, string> = {
   'tasks.noTasks': '暂无任务',
   'todos.title': '任务列表',
 
+  // ── Git panel ───────────────────────────────────────────────
+  'git.title': 'Git',
+  'git.detached': '分离头指针',
+  'git.clean': '干净',
+  'git.dirty': '有改动',
+  'git.ahead': '超前 {count}',
+  'git.behind': '落后 {count}',
+  'git.upToDate': '与远程同步',
+  'git.noUpstream': '无上游',
+  'git.notRepo': '非 Git 仓库',
+  'git.loading': '读取中…',
+
   // ── Tool call block ─────────────────────────────────────────
 
   // ── Common ──────────────────────────────────────────────────

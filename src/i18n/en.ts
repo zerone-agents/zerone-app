@@ -395,6 +395,18 @@ const en = {
   'tasks.noTasks': 'No tasks yet',
   'todos.title': 'Todos',
 
+  // ── Git panel ───────────────────────────────────────────────
+  'git.title': 'Git',
+  'git.detached': 'Detached HEAD',
+  'git.clean': 'Clean',
+  'git.dirty': 'Modified',
+  'git.ahead': 'Ahead {count}',
+  'git.behind': 'Behind {count}',
+  'git.upToDate': 'Up to date',
+  'git.noUpstream': 'No upstream',
+  'git.notRepo': 'Not a git repo',
+  'git.loading': 'Loading…',
+
   // ── Tool call block ─────────────────────────────────────────
 
   // ── Common ──────────────────────────────────────────────────

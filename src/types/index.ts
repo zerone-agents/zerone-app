@@ -584,6 +584,32 @@ export interface TaskResponse {
   task: TaskItem;
 }
 
+// --- Git API Responses ---
+
+export interface GitCommit {
+  hash: string;
+  subject: string;
+}
+
+export interface GitChangedFile {
+  path: string;
+  status: string;
+  additions?: number;
+  deletions?: number;
+}
+
+export interface GitStatusResponse {
+  isRepo: boolean;
+  branch: string | null;
+  detached: boolean;
+  dirty: boolean;
+  changedFiles: GitChangedFile[];
+  ahead: number;
+  behind: number;
+  hasUpstream: boolean;
+  recentCommits: GitCommit[];
+}
+
 // ==========================================
 // SSE Event Types (streaming chat response)
 // ==========================================

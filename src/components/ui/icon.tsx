@@ -47,6 +47,7 @@ export {
   Funnel,
   GameController,
   Gear,
+  GitBranch,
   GitFork,
   Globe,
   GlobeSimple,

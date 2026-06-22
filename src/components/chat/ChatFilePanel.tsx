@@ -4,6 +4,7 @@ import { useState, useCallback } from 'react';
 import { usePanel } from '@/hooks/usePanel';
 import { FileTree } from '@/components/project/FileTree';
 import { SessionTodoPanel } from '@/components/chat/SessionTodoPanel';
+import { SessionGitPanel } from '@/components/chat/SessionGitPanel';
 import { ResizeHandle } from '@/components/layout/ResizeHandle';
 import { showToast } from '@/hooks/useToast';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -83,6 +84,7 @@ export function ChatFilePanel({ open }: { open: boolean }) {
                 onFileAdd={handleFileAdd}
               />
             </div>
+            <SessionGitPanel />
             <SessionTodoPanel />
           </div>
         </>
