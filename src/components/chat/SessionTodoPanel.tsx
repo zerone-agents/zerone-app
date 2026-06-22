@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible';
-import { CaretDown } from '@/components/ui/icon';
+import { CaretDown, CheckCircle, Circle, SpinnerGap, XCircle } from '@/components/ui/icon';
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
@@ -95,9 +95,7 @@ export function SessionTodoPanel() {
               key={task.id}
               className="flex items-start gap-2 px-1 py-0.5 text-[13px] font-mono leading-[20px]"
             >
-              <span className="shrink-0 mt-[3.5px] text-muted-foreground">
-                <StatusIcon status={task.status} />
-              </span>
+              <StatusIcon status={task.status} />
               <span
                 className={cn(
                   'flex-1 break-words',
@@ -120,30 +118,35 @@ function StatusIcon({ status }: { status: TaskItem['status'] }) {
   switch (status) {
     case 'in_progress':
       return (
-        <span className="relative flex shrink-0 items-center justify-center h-[13px] w-[13px]">
-          <span className="absolute inset-0 rounded-full bg-muted-foreground" />
-          <span className="relative rounded-full h-1 w-1 bg-background" />
-        </span>
+        <SpinnerGap
+          size={14}
+          weight="bold"
+          className="shrink-0 animate-spin text-muted-foreground"
+        />
       );
     case 'completed':
       return (
-        <span className="flex shrink-0 items-center justify-center h-[13px] w-[13px] rounded-full bg-muted-foreground text-background">
-          <svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M2.5 6l2.5 2.5 4.5-5" />
-          </svg>
-        </span>
+        <CheckCircle
+          size={14}
+          weight="fill"
+          className="shrink-0 text-muted-foreground"
+        />
       );
     case 'cancelled':
       return (
-        <span className="flex shrink-0 items-center justify-center h-[13px] w-[13px] rounded-full bg-muted-foreground text-background">
-          <svg width="8" height="8" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-            <path d="M3 3l6 6M9 3l-6 6" />
-          </svg>
-        </span>
+        <XCircle
+          size={14}
+          weight="fill"
+          className="shrink-0 text-muted-foreground"
+        />
       );
     default:
       return (
-        <span className="flex shrink-0 items-center justify-center h-[13px] w-[13px] rounded-full border-2 border-muted-foreground" />
+        <Circle
+          size={14}
+          weight="regular"
+          className="shrink-0 text-muted-foreground"
+        />
       );
   }
 }
