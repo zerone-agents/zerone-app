@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment } from 'react';
+import { Fragment, memo, useMemo } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   Message as AIMessage,
@@ -13,11 +13,13 @@ import { CompactBlock } from './CompactBlock';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Warning } from '@/components/ui/icon';
 import { CopyButton, FeedbackButtons, ForkButton } from './message-actions';
+import { parsedToStreamingBlocks } from './message-parsers';
 import { parseDBDate, cn } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
 
 interface StreamingMessageProps {
-  streamingBlocks: StreamingBlock[];
+  content?: string;
+  streamingBlocks?: StreamingBlock[];
   isStreaming: boolean;
   completedAt?: string;
   messageId?: string;
@@ -28,8 +30,9 @@ interface StreamingMessageProps {
   alwaysShowActions?: boolean;
 }
 
-export function StreamingMessage({
-  streamingBlocks,
+function StreamingMessageImpl({
+  content,
+  streamingBlocks: streamingBlocksProp,
   isStreaming,
   completedAt,
   messageId,
@@ -40,6 +43,10 @@ export function StreamingMessage({
   alwaysShowActions,
 }: StreamingMessageProps) {
   const { t } = useTranslation();
+  const streamingBlocks = useMemo(
+    () => streamingBlocksProp ?? parsedToStreamingBlocks(content ?? ''),
+    [content, streamingBlocksProp],
+  );
 
   const getToolStatus = (toolId: string): 'running' | 'success' | 'error' | 'denied' => {
     const hasResult = streamingBlocks.some(
@@ -139,6 +146,8 @@ export function StreamingMessage({
     </AIMessage>
   );
 }
+
+export const StreamingMessage = memo(StreamingMessageImpl);
 
 function renderTextBlock(block: StreamingBlock, isStreaming: boolean): React.ReactNode {
   const content = block.content;
