@@ -128,7 +128,7 @@ export function ModelSelectorDropdown({
       <PromptInputButton
         onClick={() => setModelMenuOpen((prev) => !prev)}
       >
-        <span className="text-xs font-mono">{currentModelOption?.label}</span>
+        <span className="text-xs font-mono">{currentModelOption?.label ?? currentModelValue}</span>
         {isCurrentDefault && (
           <span className="text-[9px] px-1 py-0 rounded bg-primary/10 text-primary font-medium ml-0.5">
             {isZh ? '默认' : 'Default'}
