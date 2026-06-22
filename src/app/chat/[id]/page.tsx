@@ -2,7 +2,7 @@
 
 import { useEffect, useState, use, Suspense, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
-import type { Message, ChatSession } from '@/types';
+import type { Message, ChatSession, MessagesResponse } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
 import { ChatToolbar } from '@/components/chat/ChatToolbar';
 import { ChatFilePanel } from '@/components/chat/ChatFilePanel';
@@ -28,7 +28,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [sessionModel, setSessionModel] = useState<string>('');
   const [sessionProviderId, setSessionProviderId] = useState<string>('');
   const [sessionInfoLoaded, setSessionInfoLoaded] = useState(false);
@@ -147,6 +147,8 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       setExtraDirectories([]);
       setSessionModel('');
       setSessionProviderId('');
+      setSessionPermissionProfile('default');
+      setSessionAgentId(undefined);
       setSessionInfoLoaded(false);
       setIsUserBound(false);
       setPanelIsUserBound(false);
@@ -158,10 +160,16 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     async function revalidate() {
       try {
         const [sessionRes, msgRes] = await Promise.all([
-          fetch(`/api/chat/sessions/${id}`).then(r => r.ok ? r.json() : null),
-          fetch(`/api/chat/sessions/${id}/messages?limit=50`).then(r => r.ok ? r.json() : null),
+          fetch(`/api/chat/sessions/${id}`).then(r => r.ok ? r.json() as Promise<{ session: ChatSession }> : null),
+          fetch(`/api/chat/sessions/${id}/messages?limit=50`).then(r => r.ok ? r.json() as Promise<MessagesResponse> : null),
         ]);
         if (cancelled) return;
+
+        if (!sessionRes && !msgRes) {
+          setError('Session not found');
+          return;
+        }
+        setError(null);
 
         let sessionInfo: CachedSessionInfo | null = null;
 
