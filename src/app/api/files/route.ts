@@ -4,6 +4,8 @@ import os from 'os';
 import { scanDirectory, isPathSafe, isRootPath } from '@/lib/files';
 import type { FileTreeResponse, ErrorResponse } from '@/types';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const dir = searchParams.get('dir');

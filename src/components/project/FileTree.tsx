@@ -54,6 +54,8 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
           size="icon-sm"
           className="h-5 w-5 text-muted-foreground hover:text-foreground hover:bg-transparent"
           onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new Event('collapse-file-tree')); }}
+          aria-label={t('fileTree.collapseAll')}
+          title={t('fileTree.collapseAll')}
         >
           <ArrowsInSimple size={12} />
         </Button>
@@ -62,6 +64,8 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
           size="icon-sm"
           className="h-5 w-5 text-muted-foreground hover:text-foreground hover:bg-transparent"
           onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new Event('refresh-file-tree')); }}
+          aria-label={t('fileTree.refresh')}
+          title={t('fileTree.refresh')}
         >
           <ArrowsClockwise size={12} />
         </Button>
