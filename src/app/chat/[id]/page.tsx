@@ -2,7 +2,7 @@
 
 import { useEffect, useState, use, Suspense, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
-import type { Message, MessagesResponse, ChatSession } from '@/types';
+import type { Message, ChatSession } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
 import { ChatToolbar } from '@/components/chat/ChatToolbar';
 import { ChatFilePanel } from '@/components/chat/ChatFilePanel';
@@ -14,6 +14,7 @@ import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { showToast } from '@/hooks/useToast';
 import { cn } from '@/lib/utils';
+import { getSessionCache, setSessionCache, type CachedSessionInfo } from '@/lib/session-cache';
 
 interface ChatSessionPageProps {
   params: Promise<{ id: string }>;
@@ -27,7 +28,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error] = useState<string | null>(null);
   const [sessionModel, setSessionModel] = useState<string>('');
   const [sessionProviderId, setSessionProviderId] = useState<string>('');
   const [sessionInfoLoaded, setSessionInfoLoaded] = useState(false);
@@ -119,101 +120,111 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     window.dispatchEvent(new CustomEvent('attach-file-to-chat', { detail: { path, baseDir: resolveBaseDir(path) } }));
   }, [resolveBaseDir]);
 
-  // Load session info and set working directory
   useEffect(() => {
     let cancelled = false;
-    // Clear stale state immediately so ChatView doesn't inherit previous session's values
-    setWorkingDirectory('');
-    setWorkspaceDirectory('');
-    setExtraDirectories([]);
-    setSessionModel('');
-    setSessionProviderId('');
-    setSessionInfoLoaded(false);
-    setIsUserBound(false);
-    setPanelIsUserBound(false);
 
-    async function loadSession() {
+    const cached = getSessionCache(id);
+
+    if (cached) {
+      setMessages(cached.messages);
+      setHasMore(cached.hasMore);
+      setSessionModel(cached.sessionInfo.model);
+      setSessionProviderId(cached.sessionInfo.providerId);
+      setSessionPermissionProfile(cached.sessionInfo.permissionProfile);
+      setSessionAgentId(cached.sessionInfo.agentId || undefined);
+      setIsUserBound(cached.sessionInfo.isUserBound);
+      setPanelIsUserBound(cached.sessionInfo.isUserBound);
+      setWorkingDirectory(cached.sessionInfo.workingDirectory);
+      setWorkspaceDirectory(cached.sessionInfo.workspaceDirectory);
+      setExtraDirectories(cached.sessionInfo.extraDirectories);
+      setSessionId(id);
+      setPanelSessionTitle(cached.sessionInfo.title || t('chat.newConversation'));
+      setLoading(false);
+      setSessionInfoLoaded(true);
+    } else {
+      setWorkingDirectory('');
+      setWorkspaceDirectory('');
+      setExtraDirectories([]);
+      setSessionModel('');
+      setSessionProviderId('');
+      setSessionInfoLoaded(false);
+      setIsUserBound(false);
+      setPanelIsUserBound(false);
+      setLoading(true);
+      setMessages([]);
+      setHasMore(false);
+    }
+
+    async function revalidate() {
       try {
-        const res = await fetch(`/api/chat/sessions/${id}`);
+        const [sessionRes, msgRes] = await Promise.all([
+          fetch(`/api/chat/sessions/${id}`).then(r => r.ok ? r.json() : null),
+          fetch(`/api/chat/sessions/${id}/messages?limit=50`).then(r => r.ok ? r.json() : null),
+        ]);
         if (cancelled) return;
-        if (res.ok) {
-          const data: { session: ChatSession } = await res.json();
-          if (cancelled) return;
-          // Set workspace directory (always exists, auto-created)
-          if (data.session.workspace_directory) {
-            setWorkspaceDirectory(data.session.workspace_directory);
+
+        let sessionInfo: CachedSessionInfo | null = null;
+
+        if (sessionRes?.session) {
+          const s = sessionRes.session as ChatSession;
+          if (s.workspace_directory) setWorkspaceDirectory(s.workspace_directory);
+          if (s.working_directory) {
+            setWorkingDirectory(s.working_directory);
+            localStorage.setItem("yione:last-working-directory", s.working_directory);
           }
-          // Set user-bound working directory if exists
-          if (data.session.working_directory) {
-            setWorkingDirectory(data.session.working_directory);
-            localStorage.setItem("yione:last-working-directory", data.session.working_directory);
-          }
-          // Set user bound status
-          const userBound = data.session.is_user_bound || false;
+          const userBound = s.is_user_bound || false;
           setIsUserBound(userBound);
           setPanelIsUserBound(userBound);
           window.dispatchEvent(new Event('refresh-file-tree'));
           setSessionId(id);
-          const title = data.session.title || t('chat.newConversation');
+          const title = s.title || t('chat.newConversation');
           setPanelSessionTitle(title);
-          setSessionModel(data.session.model || '');
-          setSessionProviderId(data.session.provider_id || '');
-          setSessionPermissionProfile(data.session.permission_profile || 'default');
-          setSessionAgentId(data.session.agent_id || undefined);
-          setExtraDirectories(data.session.extra_directories || []);
+          setSessionModel(s.model || '');
+          setSessionProviderId(s.provider_id || '');
+          setSessionPermissionProfile(s.permission_profile || 'default');
+          setSessionAgentId(s.agent_id || undefined);
+          setExtraDirectories(s.extra_directories || []);
+
+          sessionInfo = {
+            title,
+            model: s.model || '',
+            providerId: s.provider_id || '',
+            workspaceDirectory: s.workspace_directory || '',
+            workingDirectory: s.working_directory || '',
+            permissionProfile: s.permission_profile || 'default',
+            agentId: s.agent_id || '',
+            extraDirectories: s.extra_directories || [],
+            isUserBound: userBound,
+          };
+        }
+
+        if (msgRes?.messages) {
+          setMessages(msgRes.messages);
+          setHasMore(msgRes.hasMore ?? false);
+        }
+
+        if (sessionInfo) {
+          setSessionCache(id, {
+            messages: msgRes?.messages ?? cached?.messages ?? [],
+            hasMore: msgRes?.hasMore ?? false,
+            sessionInfo,
+            cachedAt: Date.now(),
+          });
         }
       } catch {
-        // Session info load failed - panel will still work without directory
+        // Network error — keep cached data if available
       } finally {
-        if (!cancelled) setSessionInfoLoaded(true);
+        if (!cancelled) {
+          setSessionInfoLoaded(true);
+          setLoading(false);
+        }
       }
     }
 
-    loadSession();
+    revalidate();
+
     return () => { cancelled = true; };
   }, [id, setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setPanelSessionTitle, setPanelIsUserBound, t]);
-
-  useEffect(() => {
-    // Reset state when switching sessions
-    setLoading(true);
-    setError(null);
-    setMessages([]);
-    setHasMore(false);
-
-    let cancelled = false;
-
-    async function loadMessages() {
-      try {
-        const res = await fetch(`/api/chat/sessions/${id}/messages?limit=50`);
-        if (cancelled) return;
-        if (!res.ok) {
-          if (res.status === 404) {
-            const sessionRes = await fetch(`/api/chat/sessions/${id}`);
-            if (cancelled) return;
-            if (!sessionRes.ok) {
-              setError('Session not found');
-              return;
-            }
-            return;
-          }
-          throw new Error('Failed to load messages');
-        }
-        const data: MessagesResponse = await res.json();
-        if (cancelled) return;
-        setMessages(data.messages);
-        setHasMore(data.hasMore ?? false);
-      } catch (err) {
-        if (cancelled) return;
-        setError(err instanceof Error ? err.message : 'Failed to load messages');
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    loadMessages();
-
-    return () => { cancelled = true; };
-  }, [id]);
 
   if (error) {
     return (
