@@ -50,14 +50,14 @@ export function UpdateButton() {
       <Button
         variant="default"
         size="sm"
-        className="absolute top-3 right-2 z-30"
+        className="absolute top-3 right-2 z-30 h-5 px-2 text-xs"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         onClick={() => setConfirmOpen(true)}
       >
         {t('update.apply')}
       </Button>
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <AlertDialogContent size="sm">
+        <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t('update.confirmTitle')}</AlertDialogTitle>
             <AlertDialogDescription>
