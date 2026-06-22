@@ -20,7 +20,12 @@ export interface CachedSession {
 }
 
 const MAX_SIZE = 10;
-const cache = new Map<string, CachedSession>();
+const GLOBAL_KEY = '__yione_session_cache__' as const;
+
+const cache: Map<string, CachedSession> =
+  ((globalThis as Record<string, unknown>)[GLOBAL_KEY] as Map<string, CachedSession> | undefined) ??
+  new Map<string, CachedSession>();
+(globalThis as Record<string, unknown>)[GLOBAL_KEY] = cache;
 
 export function getSessionCache(sessionId: string): CachedSession | undefined {
   const entry = cache.get(sessionId);
@@ -42,8 +47,12 @@ export function setSessionCache(sessionId: string, data: CachedSession): void {
 export function appendCachedMessages(sessionId: string, msgs: Message[]): void {
   const existing = cache.get(sessionId);
   if (!existing) return;
-  existing.messages = [...existing.messages, ...msgs];
-  existing.cachedAt = Date.now();
+  cache.delete(sessionId);
+  cache.set(sessionId, {
+    ...existing,
+    messages: [...existing.messages, ...msgs],
+    cachedAt: Date.now(),
+  });
 }
 
 export function invalidateSessionCache(sessionId: string): void {
