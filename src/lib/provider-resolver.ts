@@ -11,10 +11,12 @@ import {
   type Protocol,
   type AuthStyle,
   type CatalogModel,
+} from './provider-catalog';
+import {
   getDefaultModelsForProvider,
   getPreset,
-  VENDOR_PRESETS,
-} from './provider-catalog';
+  getVendorPresets,
+} from './provider-catalog-sync';
 import {
   getProvider,
   getProviders as getAllProviders,
@@ -152,7 +154,7 @@ function buildResolution(
   // Get available models: DB provider_models take priority, then catalog defaults
   let availableModels: CatalogModel[];
   if (provider.is_builtin) {
-    const builtinPreset = VENDOR_PRESETS.find(p => p.key === provider.preset_key);
+    const builtinPreset = getVendorPresets().find(p => p.key === provider.preset_key);
     availableModels = builtinPreset?.defaultModels ?? [];
   } else {
     availableModels = getDefaultModelsForProvider(provider.preset_key);

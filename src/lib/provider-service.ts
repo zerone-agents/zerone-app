@@ -35,11 +35,11 @@ import {
   deleteProviderModel,
 } from './db';
 import {
-  VENDOR_PRESETS,
+  getVendorPresets,
   getPreset,
   getDefaultModelsForProvider,
-  type CatalogModel,
-} from './provider-catalog';
+} from './provider-catalog-sync';
+import type { CatalogModel } from './provider-catalog';
 
 // ── Builtin Provider Merge ─────────────────────────────────────────
 
@@ -396,7 +396,7 @@ export function ensureProviderExists(): void {
   const providers = getAllProviders();
 
   if (providers.length === 0) {
-    const builtinPreset = VENDOR_PRESETS.find(p => p.builtin);
+    const builtinPreset = getVendorPresets().find(p => p.builtin);
     if (builtinPreset) {
       createFromPreset(builtinPreset.key);
       console.log('[provider-service] Auto-created builtin provider:', builtinPreset.key);

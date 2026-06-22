@@ -5,7 +5,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import type { Icon } from '@/components/ui/icon';
 import { getAgentVisualBranding } from '@/lib/agent-branding';
 import { getCachedAgent } from '@/lib/remote-agents';
-import { ipcFetch } from '@/lib/ipc-fetch';
+import { syncScenesRemotely } from '@/lib/scenes-catalog-client';
 import type { LocalizedName } from '@/types';
 
 const DISPLAY_COUNT = 3;
@@ -21,6 +21,16 @@ export interface QuickTask {
   icon: Icon;
   iconBg: string;
   iconColor: string;
+}
+
+interface CachedScene {
+  id: string;
+  title: string;
+  titleEn: string;
+  prompt: string;
+  promptEn: string;
+  agent: string;
+  enabled: boolean;
 }
 
 function resolveLocalizedName(name: LocalizedName | undefined, locale: string, fallback: string): string {
@@ -52,48 +62,52 @@ export function useQuickTasks(activeAgentIds?: Set<string>) {
     return shuffled.slice(0, DISPLAY_COUNT);
   }, [eligible, shuffleKey]);
 
+  const mapScenes = useCallback((scenes: CachedScene[]): QuickTask[] => {
+    const isEn = locale === 'en';
+    return scenes
+      .filter((s) => s.enabled)
+      .map((scene) => {
+        const agentId = scene.agent || null;
+        const agent = agentId ? getCachedAgent(agentId) : null;
+        const branding = getAgentVisualBranding(agentId ?? '', agent?.config);
+        return {
+          id: scene.id,
+          agentId,
+          agentName: resolveLocalizedName(agent?.config.title, locale, agentId ?? t('chat.yiAssistant')),
+          title: (isEn && scene.titleEn) ? scene.titleEn : scene.title,
+          description: (isEn && scene.promptEn) ? scene.promptEn : scene.prompt,
+          prompt: (isEn && scene.promptEn) ? scene.promptEn : scene.prompt,
+          iconUrl: undefined,
+          icon: branding.icon,
+          iconBg: branding.bg,
+          iconColor: branding.color,
+        };
+      });
+  }, [t, locale]);
+
   useEffect(() => {
     let cancelled = false;
 
-    async function fetchScenes() {
+    async function loadScenes() {
       try {
-        const json = (await ipcFetch('/api/v1/scenes')) as Record<string, unknown> | null;
-        if (!json) {
+        // Best-effort remote sync (non-blocking on failure — we fall back to cache).
+        await syncScenesRemotely();
+      } catch {
+        // ignore — sync is best-effort
+      }
+
+      if (cancelled) return;
+
+      try {
+        const res = await fetch('/api/scenes');
+        if (!res.ok) {
           if (!cancelled) setLoading(false);
           return;
         }
-
-        const scenes = json.data as Record<string, unknown>[] | undefined;
-        if (!Array.isArray(scenes) || cancelled) {
-          if (!cancelled) setLoading(false);
-          return;
-        }
-
-        const mapped: QuickTask[] = scenes
-          .filter((s) => s.enabled !== false)
-          .map((scene) => {
-            const agentId = (scene.agent as string) || null;
-            const agent = agentId ? getCachedAgent(agentId) : null;
-            const branding = getAgentVisualBranding(agentId ?? '', agent?.config);
-            const isEn = locale === 'en';
-            const titleEn = scene.titleEn as string | undefined;
-            const promptEn = scene.promptEn as string | undefined;
-            return {
-              id: String(scene.id ?? ''),
-              agentId,
-              agentName: resolveLocalizedName(agent?.config.title, locale, agentId ?? t('chat.yiAssistant')),
-              title: (isEn && titleEn) ? titleEn : String(scene.title ?? ''),
-              description: (isEn && promptEn) ? promptEn : String(scene.prompt ?? ''),
-              prompt: (isEn && promptEn) ? promptEn : String(scene.prompt ?? ''),
-              iconUrl: undefined,
-              icon: branding.icon,
-              iconBg: branding.bg,
-              iconColor: branding.color,
-            };
-          });
-
-        if (!cancelled) {
-          setAllMapped(mapped);
+        const data = await res.json() as { scenes?: CachedScene[] };
+        if (cancelled) return;
+        if (Array.isArray(data.scenes)) {
+          setAllMapped(mapScenes(data.scenes));
         }
       } catch {
         // Silently leave tasks empty
@@ -102,9 +116,9 @@ export function useQuickTasks(activeAgentIds?: Set<string>) {
       }
     }
 
-    fetchScenes();
+    loadScenes();
     return () => { cancelled = true; };
-  }, [t, locale]);
+  }, [mapScenes]);
 
   const refresh = useCallback(() => {
     setShuffleKey(s => s + 1);

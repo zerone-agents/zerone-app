@@ -1,11 +1,11 @@
 import Database from 'better-sqlite3';
 import crypto from 'crypto';
-import { VENDOR_PRESETS } from '../../../provider-catalog';
+import { getVendorPresets } from '../../../provider-catalog-sync';
 import type { ApiProvider } from '@/types';
 import type { MigrationStep } from '../types';
 
 function syncBuiltinProvider(db: Database.Database): void {
-  const builtinPresets = VENDOR_PRESETS.filter(p => p.builtin);
+  const builtinPresets = getVendorPresets().filter(p => p.builtin);
   if (builtinPresets.length === 0) return;
 
   const dismissed = db.prepare("SELECT value FROM settings WHERE key = 'builtin_provider_dismissed'").get() as { value: string } | undefined;

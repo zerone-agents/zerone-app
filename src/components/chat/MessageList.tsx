@@ -13,7 +13,6 @@ import {
 } from '@/components/ai-elements/conversation';
 import { MessageItem } from './MessageItem';
 import { StreamingMessage } from './StreamingMessage';
-import { parsedToStreamingBlocks } from './message-parsers';
 
 function ScrollOnStream({ isStreaming, messageCount }: { isStreaming: boolean; messageCount: number }) {
   const { scrollToBottom } = useStickToBottomContext();
@@ -123,7 +122,7 @@ export function MessageList({
             return (
               <div key={message.id} id={`msg-${message.id}`} className="group">
                 <StreamingMessage
-                  streamingBlocks={parsedToStreamingBlocks(message.content)}
+                  content={message.content}
                   isStreaming={false}
                   completedAt={message.created_at}
                   messageId={message.id}

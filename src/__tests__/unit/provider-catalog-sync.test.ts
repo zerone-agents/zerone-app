@@ -1,0 +1,104 @@
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'path';
+import os from 'os';
+import fs from 'fs';
+
+let tmpDir: string;
+const cleanupDirs: string[] = [];
+
+process.on('exit', () => {
+  for (const dir of cleanupDirs) {
+    try {
+      if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+    } catch { /* ignore */ }
+  }
+});
+
+tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-catalog-sync-test-'));
+process.env.YIONE_DATA_DIR = tmpDir;
+cleanupDirs.push(tmpDir);
+
+import { closeDb, getProviderPreset } from '../../lib/db';
+import {
+  replaceProviderPresets,
+  getPreset,
+  getDefaultModelsForProvider,
+  clearProviderCatalogCache,
+} from '../../lib/provider-catalog-sync';
+import type { RemoteProviderPreset } from '../../types';
+
+const glmPreset = (overrides: Partial<RemoteProviderPreset> = {}): RemoteProviderPreset => ({
+  id: 1,
+  key: 'glm-cn',
+  name: 'GLM Coding Plan',
+  description: '智谱',
+  descriptionEn: 'Zhipu',
+  protocol: 'anthropic',
+  authStyle: 'api_key',
+  baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+  defaultModels: [{ modelId: 'GLM-5', displayName: 'GLM-5', contextWindow: 200000 }],
+  fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+  iconKey: 'zhipu',
+  builtin: false,
+  lockedApiKey: '',
+  createdAt: '2026-06-21T00:00:00Z',
+  updatedAt: '2026-06-21T00:00:00Z',
+  ...overrides,
+});
+
+describe('ProviderCatalogSync', () => {
+  beforeEach(() => {
+    closeDb();
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-catalog-sync-test-'));
+    process.env.YIONE_DATA_DIR = tmpDir;
+    cleanupDirs.push(tmpDir);
+    clearProviderCatalogCache();
+  });
+
+  afterEach(() => {
+    closeDb();
+  });
+
+  it('writes remote presets to cache on sync', () => {
+    replaceProviderPresets([glmPreset()]);
+
+    const preset = getProviderPreset('glm-cn');
+    assert.ok(preset);
+    assert.equal(preset.name, 'GLM Coding Plan');
+  });
+
+  it('reduces models when remote reduces models', () => {
+    replaceProviderPresets([glmPreset({
+      defaultModels: [{ modelId: 'A', displayName: 'A' }, { modelId: 'B', displayName: 'B' }],
+    })]);
+    assert.equal(getDefaultModelsForProvider('glm-cn').length, 2);
+
+    clearProviderCatalogCache();
+    replaceProviderPresets([glmPreset({
+      defaultModels: [{ modelId: 'A', displayName: 'A' }],
+    })]);
+    assert.equal(getDefaultModelsForProvider('glm-cn').length, 1);
+  });
+
+  it('removes presets that no longer exist in remote', () => {
+    replaceProviderPresets([glmPreset()]);
+    assert.ok(getPreset('glm-cn'));
+
+    clearProviderCatalogCache();
+    replaceProviderPresets([]);
+    assert.equal(getPreset('glm-cn'), undefined);
+  });
+
+  it('handles empty remote list (clears cache)', () => {
+    replaceProviderPresets([glmPreset()]);
+    clearProviderCatalogCache();
+    replaceProviderPresets([]);
+    assert.equal(getDefaultModelsForProvider('glm-cn').length, 0);
+  });
+
+  it('cleanup', () => {
+    closeDb();
+    if (fs.existsSync(tmpDir)) fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+});

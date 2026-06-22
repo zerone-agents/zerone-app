@@ -1,6 +1,66 @@
-import { describe, it } from 'node:test';
+import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { getPreset } from '../../lib/provider-catalog';
+import path from 'path';
+import os from 'os';
+import fs from 'fs';
+import { getPreset, replaceProviderPresets, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
+import { closeDb } from '../../lib/db';
+
+let tmpDir: string;
+const originalDataDir = process.env.YIONE_DATA_DIR;
+const cleanupDirs: string[] = [];
+
+process.on('exit', () => {
+  for (const dir of cleanupDirs) {
+    try {
+      if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+    } catch { /* ignore */ }
+  }
+});
+
+function seedPresetCache() {
+  clearProviderCatalogCache();
+  replaceProviderPresets([
+    {
+      id: 1, key: 'glm-cn', name: 'GLM Coding Plan', description: '智谱', descriptionEn: 'Zhipu',
+      protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+      defaultModels: [{ modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', contextWindow: 200000 }],
+      fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+      iconKey: 'zhipu', builtin: false, lockedApiKey: '',
+      createdAt: '', updatedAt: '',
+    },
+    {
+      id: 2, key: 'anthropic-thirdparty', name: 'Anthropic', description: '', descriptionEn: '',
+      protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
+      defaultModels: [], fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+      iconKey: 'anthropic', builtin: false, lockedApiKey: '',
+      createdAt: '', updatedAt: '',
+    },
+    {
+      id: 3, key: 'openai-thirdparty', name: 'OpenAI Compatible', description: '', descriptionEn: '',
+      protocol: 'openai', authStyle: 'auth_token', baseUrl: '',
+      defaultModels: [], fields: [{ key: 'name', label: 'Name', type: 'text' }, { key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+      iconKey: 'openai', builtin: false, lockedApiKey: '',
+      createdAt: '', updatedAt: '',
+    },
+  ]);
+}
+
+before(() => {
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-test-connection-test-'));
+  process.env.YIONE_DATA_DIR = tmpDir;
+  cleanupDirs.push(tmpDir);
+  seedPresetCache();
+});
+
+after(() => {
+  closeDb();
+  if (originalDataDir === undefined) {
+    delete process.env.YIONE_DATA_DIR;
+  } else {
+    process.env.YIONE_DATA_DIR = originalDataDir;
+  }
+});
 
 describe('Provider Test Connection — catalog resolution', () => {
   it('resolves anthropic protocol for glm-cn preset', () => {
@@ -18,16 +78,14 @@ describe('Provider Test Connection — catalog resolution', () => {
     assert.equal(preset.authStyle, 'auth_token');
   });
 
-  it('uses fallback model when preset has no default models', () => {
+  it('has no default models for thirdparty presets', () => {
     const anthropicPreset = getPreset('anthropic-thirdparty');
     assert.ok(anthropicPreset);
-    const model = anthropicPreset.defaultModels[0]?.modelId || 'sonnet';
-    assert.equal(model, 'sonnet');
+    assert.equal(anthropicPreset.defaultModels.length, 0);
 
     const openaiPreset = getPreset('openai-thirdparty');
     assert.ok(openaiPreset);
-    const openaiModel = openaiPreset.defaultModels[0]?.modelId || 'gpt-4o-mini';
-    assert.equal(openaiModel, 'gpt-4o-mini');
+    assert.equal(openaiPreset.defaultModels.length, 0);
   });
 
   it('uses preset default model when available', () => {

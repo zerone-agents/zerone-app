@@ -148,8 +148,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [pendingApprovalSessionId, setPendingApprovalSessionId] = useState("");
   const [isUserBound, setIsUserBound] = useState(false);
 
-  const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useCronHandler(sessionId);
-  const { currentNotification, handleNavigate: handleNotificationNavigate } = useSessionNotifications(sessionId, markSessionRead);
+  const effectiveSessionId = isSpecificChatPage ? sessionId : "";
+
+  const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useCronHandler(effectiveSessionId);
+  const { currentNotification, handleNavigate: handleNotificationNavigate } = useSessionNotifications(effectiveSessionId, markSessionRead);
   const { t } = useTranslation();
 
   const effectiveStreamingSessionId = streamingSessionId && activeStreamingSessions.has(streamingSessionId)

@@ -233,7 +233,7 @@ export function MessageInput(props: MessageInputProps) {
               )}
 
               <div className="ml-auto flex items-center gap-1">
-              {props.modelName && props.messages && (
+              {props.modelName && props.messages && currentModelOption?.contextWindow && (
                 <ContextUsageIndicator
                   messages={props.messages}
                   modelName={props.modelName}

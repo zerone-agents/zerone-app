@@ -47,6 +47,19 @@ import {
   setOptions,
   createFromPreset,
 } from '../../lib/provider-service';
+import { replaceProviderPresets, clearProviderCatalogCache } from '../../lib/provider-catalog-sync';
+
+function seedGlmPreset() {
+  clearProviderCatalogCache();
+  replaceProviderPresets([{
+    id: 1, key: 'glm-cn', name: 'GLM Coding Plan', description: '', descriptionEn: '',
+    protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+    defaultModels: [{ modelId: 'GLM-5-Turbo', displayName: 'GLM-5-Turbo', contextWindow: 200000 }],
+    fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+    iconKey: 'zhipu', builtin: false, lockedApiKey: '',
+    createdAt: '', updatedAt: '',
+  }]);
+}
 
 describe('ProviderService', () => {
   let testProviderIds: string[] = [];
@@ -72,6 +85,7 @@ describe('ProviderService', () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-test-'));
     process.env.YIONE_DATA_DIR = tmpDir;
     cleanupDirs.push(tmpDir);
+    seedGlmPreset();
   });
 
   afterEach(() => {
@@ -82,6 +96,7 @@ describe('ProviderService', () => {
     }
     testProviderIds = [];
     closeDb();
+    (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH = null;
     if (originalDataDir === undefined) {
       delete process.env.YIONE_DATA_DIR;
     } else {
@@ -195,7 +210,7 @@ describe('ProviderService', () => {
 
   describe('getAllModelGroups', () => {
     it('returns groups with models', () => {
-      createTestProvider({ name: 'Group Test' });
+      createTestProvider({ name: 'Group Test', preset_key: 'glm-cn' });
       const groups = getAllModelGroups();
       assert.ok(groups.length > 0);
       assert.ok(groups[0].models.length > 0);

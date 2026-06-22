@@ -23,6 +23,7 @@ import {
   clearSnapshot,
   respondToPermission,
 } from '@/lib/stream-session-manager';
+import { invalidateSessionCache } from '@/lib/session-cache';
 import { UserQuestionPanel } from './UserQuestionPanel';
 
 interface ChatViewProps {
@@ -261,6 +262,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       stopStream(sessionId);
     }
     clearSnapshot(sessionId);
+    invalidateSessionCache(sessionId);
     setStreamSnapshot(null);
     try {
       const res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=50&_t=${Date.now()}`);

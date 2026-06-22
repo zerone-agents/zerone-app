@@ -18,13 +18,12 @@ import { ProviderIcon } from "./provider-icons";
 import { ProviderForm } from "./ProviderForm";
 import { PresetConnectDialog } from "./PresetConnectDialog";
 import {
-  VENDOR_PRESETS,
   getIconKeyForProvider,
-  getPreset,
   type VendorPreset,
 } from "@/lib/provider-catalog";
 import { useProviderMutations } from "@/hooks/useProviderMutations";
 import { useProviderRefresh, useProviderVersion } from "@/hooks/useProviderContext";
+import { syncProviderCatalogRemotely } from "@/lib/provider-catalog-client";
 import type { ApiProvider, ProviderModelGroup } from "@/types";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
@@ -61,6 +60,9 @@ export function ProviderManager() {
   const [providerGroups, setProviderGroups] = useState<ProviderModelGroup[]>([]);
   const [globalDefaultModel, setGlobalDefaultModel] = useState('');
   const [globalDefaultProvider, setGlobalDefaultProvider] = useState('');
+  const [presets, setPresets] = useState<VendorPreset[]>([]);
+
+  const presetByKey = new Map(presets.map(p => [p.key, p]));
 
   const refreshProviders = useCallback(async () => {
     try {
@@ -94,6 +96,26 @@ export function ProviderManager() {
     }
   }, []);
 
+  const refreshPresets = useCallback(async () => {
+    try {
+      const res = await fetch('/api/providers/presets');
+      if (res.ok) {
+        const data = await res.json();
+        setPresets(data.presets || []);
+      }
+    } catch {
+      // best-effort, ignore
+    }
+  }, []);
+
+  const syncCatalog = useCallback(async () => {
+    try {
+      await syncProviderCatalogRemotely();
+    } catch {
+      // best-effort sync, ignore errors
+    }
+  }, []);
+
   const mutations = useProviderMutations(() => {
     refreshProviders();
     refreshModels();
@@ -101,12 +123,15 @@ export function ProviderManager() {
   });
 
   useEffect(() => {
-    refreshProviders();
-    refreshModels();
-  }, [refreshProviders, refreshModels, providerVersion]);
+    syncCatalog().then(() => {
+      refreshProviders();
+      refreshModels();
+      refreshPresets();
+    });
+  }, [syncCatalog, refreshProviders, refreshModels, refreshPresets, providerVersion]);
 
   const handleEdit = (provider: ApiProvider) => {
-    const matchedPreset = provider.preset_key ? getPreset(provider.preset_key) : undefined;
+    const matchedPreset = provider.preset_key ? presetByKey.get(provider.preset_key) : undefined;
     if (matchedPreset) {
       const presetModelIds = new Set(matchedPreset.defaultModels.map(m => m.modelId));
       const group = providerGroups.find(g => g.provider_id === provider.id);
@@ -198,15 +223,18 @@ await mutations.createFromPreset(preset.key, {
   const sorted = [...providers].sort((a, b) => a.sort_order - b.sort_order);
 
   const presetsByCategory = {
-    builtin: VENDOR_PRESETS.filter(p => p.builtin),
-    thirdparty: VENDOR_PRESETS.filter(p => !p.builtin),
+    builtin: presets.filter((p: VendorPreset) => p.builtin),
+    thirdparty: presets.filter((p: VendorPreset) => !p.builtin),
   };
 
   const connectedBuiltinKeys = new Set(
-    providers.filter(p => p.is_builtin).map(p => p.preset_key).filter(Boolean),
+    providers
+      .filter((p: ApiProvider) => p.is_builtin)
+      .map((p: ApiProvider) => p.preset_key)
+      .filter(Boolean),
   );
   const availableBuiltin = presetsByCategory.builtin.filter(
-    p => !connectedBuiltinKeys.has(p.key),
+    (p: VendorPreset) => !connectedBuiltinKeys.has(p.key),
   );
 
   return (
@@ -277,7 +305,7 @@ await mutations.createFromPreset(preset.key, {
               >
                 <div className="flex items-center gap-3">
                   <div className="shrink-0 w-[22px] flex justify-center">
-                    <ProviderIcon iconKey={getIconKeyForProvider(provider.preset_key, provider.name)} />
+                    <ProviderIcon iconKey={presetByKey.get(provider.preset_key || '')?.iconKey ?? getIconKeyForProvider(provider.name)} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
@@ -285,7 +313,7 @@ await mutations.createFromPreset(preset.key, {
                       {!provider.is_builtin && (
                         <Badge variant="secondary" className="text-[10px] px-1.5 py-0">
                           {provider.api_key
-                            ? (provider.preset_key && getPreset(provider.preset_key)?.authStyle === "auth_token" ? "Auth Token" : "API Key")
+                            ? (provider.preset_key && presetByKey.get(provider.preset_key)?.authStyle === "auth_token" ? "Auth Token" : "API Key")
                             : t('provider.configured')}
                         </Badge>
                       )}
@@ -334,7 +362,7 @@ await mutations.createFromPreset(preset.key, {
               <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
                 {t('provider.defaultProviders')}
               </h4>
-              {availableBuiltin.map((preset) => (
+              {availableBuiltin.map((preset: VendorPreset) => (
                 <div
                   key={preset.key}
                   className="flex items-center gap-3 py-2.5 px-1 border-b border-border/30 last:border-b-0"
@@ -366,7 +394,7 @@ await mutations.createFromPreset(preset.key, {
               <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
                 {t('provider.chatProviders')}
               </h4>
-              {presetsByCategory.thirdparty.map((preset) => (
+              {presetsByCategory.thirdparty.map((preset: VendorPreset) => (
                 <div
                   key={preset.key}
                   className="flex items-center gap-3 py-2.5 px-1 border-b border-border/30 last:border-b-0"
@@ -414,6 +442,7 @@ await mutations.createFromPreset(preset.key, {
         onSave={presetEditProvider ? handleEditSave : handlePresetAdd}
         editProvider={presetEditProvider}
         initialCustomModels={editInitialCustomModels}
+        presets={presets}
       />
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>

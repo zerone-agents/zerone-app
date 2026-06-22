@@ -4,6 +4,7 @@ import {
   startStream,
   clearSnapshot,
 } from '@/lib/stream-session-manager';
+import { appendCachedMessages } from '@/lib/session-cache';
 
 interface UseChatSendMessageOptions {
   sessionId: string;
@@ -77,6 +78,7 @@ export function useChatSendMessage({
         created_at: new Date().toISOString(),
       };
       setMessages((prev) => [...prev, userMessage]);
+      appendCachedMessages(sessionId, [userMessage]);
 
       const notices = pendingImageNoticesRef.current.length > 0
         ? [...pendingImageNoticesRef.current]

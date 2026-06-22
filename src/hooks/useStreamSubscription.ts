@@ -6,6 +6,7 @@ import {
   clearSnapshot,
 } from '@/lib/stream-session-manager';
 import { useTranslation } from '@/hooks/useTranslation';
+import { getSessionCache, setSessionCache } from '@/lib/session-cache';
 import type { TranslationKey } from '@/i18n';
 
 interface UseStreamSubscriptionOpts {
@@ -184,7 +185,13 @@ export function useStreamSubscription({
             fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
               .then(res => res.ok ? res.json() : null)
               .then(data => {
-                if (data?.messages) setMessages(data.messages);
+                if (data?.messages) {
+                  setMessages(data.messages);
+                  const existing = getSessionCache(sessionId);
+                  if (existing) {
+                    setSessionCache(sessionId, { ...existing, messages: data.messages });
+                  }
+                }
               })
               .catch(() => {});
           }, 5000);
@@ -207,6 +214,10 @@ export function useStreamSubscription({
                 }
               }
               setMessages(data.messages);
+              const existing = getSessionCache(sessionId);
+              if (existing) {
+                setSessionCache(sessionId, { ...existing, messages: data.messages });
+              }
               clearSnapshot(sessionId);
               startTransition(() => {
                 setStreamSnapshot(null);

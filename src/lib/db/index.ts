@@ -18,3 +18,6 @@ export * from './cron';
 export * from './agents';
 export * from './cloud-skills';
 export * from './memory-footprints';
+export * from './provider-presets';
+export * from './scenes';
+export * from './provider-presets';
