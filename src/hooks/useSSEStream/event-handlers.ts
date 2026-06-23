@@ -28,12 +28,16 @@ export interface ToolUseInfo {
   name: string;
   input: unknown;
   parent_tool_use_id?: string;
+  task_index?: number;
+  task_description?: string;
 }
 
 export interface ToolResultInfo {
   tool_use_id: string;
   content: string;
   parent_tool_use_id?: string;
+  task_index?: number;
+  task_description?: string;
   metadata?: unknown;
 }
 
@@ -41,14 +45,26 @@ export interface PendingToolUseInfo {
   tool_name: string;
   tool_use_id: string;
   parent_tool_use_id?: string;
+  task_index?: number;
+  task_description?: string;
+}
+
+export interface SubagentDoneInfo {
+  parent_tool_use_id: string;
+  task_index?: number;
+  task_description?: string;
+  subtype: string;
+  is_error: boolean;
+  max_turns_hit: boolean;
 }
 
 export interface SSECallbacks {
-  onText: (accumulated: string, parentToolUseId?: string) => void;
-  onReasoning: (accumulated: string, parentToolUseId?: string) => void;
+  onText: (accumulated: string, parentToolUseId?: string, taskIndex?: number, taskDescription?: string) => void;
+  onReasoning: (accumulated: string, parentToolUseId?: string, taskIndex?: number, taskDescription?: string) => void;
   onToolUse: (tool: ToolUseInfo) => void;
   onToolUsePending?: (tool: PendingToolUseInfo) => void;
   onToolResult: (result: ToolResultInfo) => void;
+  onSubagentDone?: (info: SubagentDoneInfo) => void;
   onToolOutput: (data: string) => void;
   onToolProgress: (toolName: string, elapsedSeconds: number) => void;
   onCompact: (data: { phase: string; text?: string; summary?: string }) => void;
@@ -91,14 +107,19 @@ export function handleSSEEvent(
 ): string {
   const ptuid = event.parent_tool_use_id;
   const isSubagent = !!ptuid;
+  const taskIndex = event.task_index;
+  const taskDescription = event.task_description;
+  // 多个并行子代理共享同一 ptuid，需要再按 taskIndex 切分累积
+  // 普通 Task 工具 taskIndex 为 undefined，key 退化为纯 ptuid
+  const subKey = taskIndex === undefined ? ptuid! : `${ptuid}::${taskIndex}`;
 
   switch (event.type) {
     case 'text': {
       if (isSubagent) {
-        const prev = accumulatedByParent.get(ptuid!) || '';
+        const prev = accumulatedByParent.get(subKey) || '';
         const next = prev + event.data;
-        accumulatedByParent.set(ptuid!, next);
-        callbacks.onText(next, ptuid);
+        accumulatedByParent.set(subKey, next);
+        callbacks.onText(next, ptuid, taskIndex, taskDescription);
       } else {
         const next = accumulated + event.data;
         callbacks.onText(next);
@@ -115,6 +136,8 @@ export function handleSSEEvent(
           name: toolData.name,
           input: toolData.input,
           parent_tool_use_id: ptuid,
+          task_index: taskIndex,
+          task_description: taskDescription,
         });
       } catch {
         // skip malformed tool_use data
@@ -129,6 +152,8 @@ export function handleSSEEvent(
           tool_name: pendingData.tool_name,
           tool_use_id: pendingData.tool_use_id,
           parent_tool_use_id: ptuid,
+          task_index: taskIndex,
+          task_description: taskDescription,
         });
       } catch {
         // skip malformed tool_use_pending data
@@ -143,10 +168,29 @@ export function handleSSEEvent(
           tool_use_id: resultData.tool_use_id,
           content: resultData.content,
           parent_tool_use_id: ptuid,
+          task_index: taskIndex,
+          task_description: taskDescription,
           metadata: resultData.metadata,
         });
       } catch {
         // skip malformed tool_result data
+      }
+      return accumulated;
+    }
+
+    case 'subagent_done': {
+      try {
+        const doneData = JSON.parse(event.data);
+        callbacks.onSubagentDone?.({
+          parent_tool_use_id: doneData.parent_tool_use_id || ptuid!,
+          task_index: doneData.task_index ?? taskIndex,
+          task_description: doneData.task_description ?? taskDescription,
+          subtype: doneData.subtype || 'success',
+          is_error: !!doneData.is_error,
+          max_turns_hit: !!doneData.max_turns_hit,
+        });
+      } catch {
+        // skip malformed subagent_done data
       }
       return accumulated;
     }

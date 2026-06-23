@@ -631,6 +631,7 @@ export type SSEEventType =
   | 'user_question'      // AskUserQuestion tool waiting for user input
   | 'mode_changed'       // SDK permission mode changed (e.g. plan → code)
   | 'task_update'        // SDK TodoWrite task sync
+  | 'subagent_done'     // subagent (Task/MultiTask child) finished — carries task_index
   | 'keep_alive'         // SDK keep-alive heartbeat (resets idle timer)
   | 'stopped'            // backend force-stopped after interrupt timeout
   | 'assistant_uuid'     // SDK assistant message UUID (for fork support)
@@ -640,6 +641,10 @@ export interface SSEEvent {
   type: SSEEventType;
   data: string;
   parent_tool_use_id?: string;
+  /** MultiTask 子任务索引（仅 subagent 事件携带） */
+  task_index?: number;
+  /** MultiTask 子任务描述（仅 subagent 事件携带） */
+  task_description?: string;
 }
 
 // ==========================================
@@ -950,6 +955,12 @@ export interface StreamingBlock {
   durationMs?: number;
   _startedAt?: number;
   parentToolUseId?: string;
+  /** MultiTask 子任务索引（同一 parentToolUseId 下区分多个并行子代理） */
+  taskIndex?: number;
+  /** MultiTask 子任务描述 */
+  taskDescription?: string;
+  /** 标记该 block 是子代理完成 marker（不是真实 tool_result，仅供状态判定） */
+  isDoneMarker?: boolean;
   children?: StreamingBlock[];
   agentName?: string;
   compactPhase?: 'start' | 'progress' | 'end' | 'boundary';

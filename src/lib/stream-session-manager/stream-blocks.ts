@@ -209,7 +209,7 @@ export function insertToolUseBlock(stream: ActiveStream, tool: ToolUseInfo): voi
 
 export function insertPendingToolUseBlock(
   stream: ActiveStream,
-  pending: { tool_name: string; tool_use_id: string; parent_tool_use_id?: string },
+  pending: { tool_name: string; tool_use_id: string; parent_tool_use_id?: string; task_index?: number; task_description?: string },
 ): void {
   if (pending.parent_tool_use_id) {
     insertPendingChildToolUseBlock(stream, pending.parent_tool_use_id, pending);
@@ -237,13 +237,17 @@ export function insertPendingToolUseBlock(
 export function insertPendingChildToolUseBlock(
   stream: ActiveStream,
   parentToolUseId: string,
-  pending: { tool_name: string; tool_use_id: string },
+  pending: { tool_name: string; tool_use_id: string; task_index?: number; task_description?: string },
 ): void {
+  const taskIndex = pending.task_index;
+  const taskDescription = pending.task_description;
   const children = getOrCreateChildren(stream, parentToolUseId);
-  if (children.some(b => b.toolId === pending.tool_use_id && b.type === 'tool_use')) return;
-  const lastChild = children[children.length - 1];
+  if (children.some(b => b.toolId === pending.tool_use_id && b.type === 'tool_use' && b.taskIndex === taskIndex)) return;
+  // 找出同 task 子代理的最后一个块（仅在同 task 内部判断是否需要关闭流式块）
+  const sameTaskChildren = children.filter(b => b.taskIndex === taskIndex);
+  const lastChild = sameTaskChildren[sameTaskChildren.length - 1];
   const closed = lastChild?.isStreaming
-    ? [...children.slice(0, -1), { ...lastChild, isStreaming: false }]
+    ? [...children.filter(b => b !== lastChild), { ...lastChild, isStreaming: false }]
     : children;
   updateParentChildren(stream, parentToolUseId, [...closed, {
     type: 'tool_use',
@@ -254,6 +258,8 @@ export function insertPendingChildToolUseBlock(
     isStreaming: true,
     isPending: true,
     parentToolUseId,
+    taskIndex,
+    taskDescription,
   }]);
 }
 
@@ -316,33 +322,51 @@ export function updateOrAppendChildTextBlock(
   parentToolUseId: string,
   type: 'text' | 'reasoning',
   content: string,
+  taskIndex?: number,
+  taskDescription?: string,
 ): void {
   const children = getOrCreateChildren(stream, parentToolUseId);
-  const lastChild = children[children.length - 1];
+  // 仅在同 task 内查找最后一个 streaming text/reasoning 块
+  const sameTaskChildren = children.filter(b => b.taskIndex === taskIndex);
+  const lastChild = sameTaskChildren[sameTaskChildren.length - 1];
   if (lastChild?.type === type && lastChild.isStreaming) {
+    // 找到它在 children 中的位置并替换
+    const idx = children.indexOf(lastChild);
     const updated = [...children];
-    updated[updated.length - 1] = { ...lastChild, content };
+    updated[idx] = { ...lastChild, content };
     updateParentChildren(stream, parentToolUseId, updated);
   } else {
     if (lastChild?.isStreaming) {
-      const updated = [...children];
-      updated[updated.length - 1] = { ...lastChild, isStreaming: false };
-      updateParentChildren(stream, parentToolUseId, [...updated, {
-        type,
-        id: `${type}-sub-${parentToolUseId}-${Date.now()}`,
-        content,
-        isStreaming: true,
-        _startedAt: Date.now(),
-        parentToolUseId,
-      }]);
+      // 关闭同 task 内最后一个 streaming 块
+      const idx = children.indexOf(lastChild);
+      const before = children.slice(0, idx);
+      const after = children.slice(idx + 1);
+      const closed = { ...lastChild, isStreaming: false };
+      updateParentChildren(stream, parentToolUseId, [
+        ...before,
+        closed,
+        ...after,
+        {
+          type,
+          id: `${type}-sub-${parentToolUseId}-${taskIndex ?? 'x'}-${Date.now()}`,
+          content,
+          isStreaming: true,
+          _startedAt: Date.now(),
+          parentToolUseId,
+          taskIndex,
+          taskDescription,
+        },
+      ]);
     } else {
       updateParentChildren(stream, parentToolUseId, [...children, {
         type,
-        id: `${type}-sub-${parentToolUseId}-${Date.now()}`,
+        id: `${type}-sub-${parentToolUseId}-${taskIndex ?? 'x'}-${Date.now()}`,
         content,
         isStreaming: true,
         _startedAt: Date.now(),
         parentToolUseId,
+        taskIndex,
+        taskDescription,
       }]);
     }
   }
@@ -352,10 +376,13 @@ export function insertChildToolUseBlock(
   stream: ActiveStream,
   parentToolUseId: string,
   tool: { id: string; name: string; input: unknown },
+  taskIndex?: number,
+  taskDescription?: string,
 ): void {
   const children = getOrCreateChildren(stream, parentToolUseId);
+  // pending 块去重：仅在同 task 内匹配 pending
   const pendingIdx = children.findIndex(
-    b => b.type === 'tool_use' && b.isPending && b.toolId === tool.id
+    b => b.type === 'tool_use' && b.isPending && b.toolId === tool.id && b.taskIndex === taskIndex
   );
   if (pendingIdx >= 0) {
     const updated = [...children];
@@ -368,12 +395,18 @@ export function insertChildToolUseBlock(
     updateParentChildren(stream, parentToolUseId, updated);
     return;
   }
-  if (children.some(b => b.toolId === tool.id && b.type === 'tool_use')) return;
-  const lastChild = children[children.length - 1];
-  const closed = lastChild?.isStreaming
-    ? [...children.slice(0, -1), { ...lastChild, isStreaming: false }]
-    : children;
-  updateParentChildren(stream, parentToolUseId, [...closed, {
+  // 同 toolId + 同 task 已存在则跳过
+  if (children.some(b => b.toolId === tool.id && b.type === 'tool_use' && b.taskIndex === taskIndex)) return;
+  // 关闭同 task 内最后一个 streaming 块
+  const sameTaskChildren = children.filter(b => b.taskIndex === taskIndex);
+  const lastSameTask = sameTaskChildren[sameTaskChildren.length - 1];
+  let nextChildren = children;
+  if (lastSameTask?.isStreaming) {
+    const idx = children.indexOf(lastSameTask);
+    nextChildren = [...children];
+    nextChildren[idx] = { ...lastSameTask, isStreaming: false };
+  }
+  updateParentChildren(stream, parentToolUseId, [...nextChildren, {
     type: 'tool_use',
     id: `tu-sub-${tool.id}-${Date.now()}`,
     toolName: tool.name,
@@ -381,6 +414,8 @@ export function insertChildToolUseBlock(
     content: JSON.stringify(tool.input),
     isStreaming: true,
     parentToolUseId,
+    taskIndex,
+    taskDescription,
   }]);
 }
 
@@ -388,16 +423,23 @@ export function insertChildToolResultBlock(
   stream: ActiveStream,
   parentToolUseId: string,
   result: { tool_use_id: string; content: string; is_error?: boolean; metadata?: unknown },
+  taskIndex?: number,
 ): void {
   const children = getOrCreateChildren(stream, parentToolUseId);
-  if (children.some(b => b.toolId === result.tool_use_id && b.type === 'tool_result')) return;
+  // 已有同 toolId + 同 task 的结果则跳过
+  if (children.some(b => b.toolId === result.tool_use_id && b.type === 'tool_result' && b.taskIndex === taskIndex)) return;
+  // 匹配同 task 内的 toolUse
   const toolUseIdx = children.findIndex(
-    b => b.toolId === result.tool_use_id && b.type === 'tool_use'
+    b => b.toolId === result.tool_use_id && b.type === 'tool_use' && b.taskIndex === taskIndex
   );
-  if (toolUseIdx === -1) return;
+  // 回退：如果精确匹配失败，再用 toolId 单独匹配（兼容老 Task 工具未携带 taskIndex 的场景）
+  const fallbackIdx = toolUseIdx === -1
+    ? children.findIndex(b => b.toolId === result.tool_use_id && b.type === 'tool_use')
+    : toolUseIdx;
+  if (fallbackIdx === -1) return;
   const updated = [...children];
-  updated[toolUseIdx] = { ...updated[toolUseIdx], isStreaming: false, isPending: false };
-  updated.splice(toolUseIdx + 1, 0, {
+  updated[fallbackIdx] = { ...updated[fallbackIdx], isStreaming: false, isPending: false };
+  updated.splice(fallbackIdx + 1, 0, {
     type: 'tool_result',
     id: `tr-sub-${result.tool_use_id}-${Date.now()}`,
     toolId: result.tool_use_id,
@@ -405,9 +447,50 @@ export function insertChildToolResultBlock(
     isError: result.is_error,
     isStreaming: false,
     parentToolUseId,
+    taskIndex,
     metadata: result.metadata,
   });
   updateParentChildren(stream, parentToolUseId, updated);
+}
+
+/**
+ * 标记 (parentToolUseId, taskIndex) 对应的子代理已完成。
+ *
+ * 1. 关闭该 task 下所有仍在 streaming 的 block（避免「中间空窗期」误判状态）
+ * 2. 追加一个 isDoneMarker block 作为持久完成信号
+ *
+ * 幂等：若该 task 已有 marker，直接返回。
+ */
+export function markChildTaskDone(
+  stream: ActiveStream,
+  parentToolUseId: string,
+  taskIndex: number | undefined,
+  status: 'completed' | 'failed',
+  taskDescription?: string,
+): void {
+  const children = getOrCreateChildren(stream, parentToolUseId);
+  // 幂等检查
+  if (children.some(b => b.isDoneMarker && b.taskIndex === taskIndex)) return;
+  // 关闭该 task 下所有 streaming block
+  const closed = children.map(b =>
+    (b.taskIndex === taskIndex || (b.taskIndex === undefined && taskIndex === undefined)) && b.isStreaming
+      ? { ...b, isStreaming: false }
+      : b
+  );
+  const markerId = `done-${parentToolUseId}-${taskIndex === undefined ? 'x' : taskIndex}-${Date.now()}`;
+  updateParentChildren(stream, parentToolUseId, [...closed, {
+    type: 'tool_result',
+    id: markerId,
+    toolId: markerId,
+    content: '',
+    isStreaming: false,
+    isPending: false,
+    isError: status === 'failed',
+    parentToolUseId,
+    taskIndex,
+    taskDescription,
+    isDoneMarker: true,
+  }]);
 }
 
 export function updateOrCreateCompactBlock(

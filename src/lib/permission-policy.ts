@@ -6,7 +6,7 @@ import { createPermissionRequest } from './db';
 import type { PermissionRequestEvent } from '@/types';
 
 export const TOOL_RISK_LEVELS = {
-  high: ['Bash', 'Write', 'Task', 'CronCreate', 'CronDelete', 'RemoteTrigger'],
+  high: ['Bash', 'Write', 'Task', 'MultiTask', 'CronCreate', 'CronDelete', 'RemoteTrigger'],
   medium: [
     'TeamCreate', 'TeamDelete',
     'Edit', 'NotebookEdit', 'Config', 'SendMessage',
@@ -60,8 +60,9 @@ export function extractPathFromInput(toolName: string, input: unknown): string |
   if (toolName === 'Bash' && inp.command && typeof inp.command === 'string') {
     const cmd = inp.command;
     // Match standalone path arguments: either at start/after space/after quote,
-    // followed by ~/ or ./ or /, then path chars, ending at space/quote/EOL
-    const match = cmd.match(/(?:^|[\s'"`])((?:~\/|\.\/|\/)[\w\/.\-]+)/);
+    // followed by one of: ~/ ./ / .\ C:\ C:/ — then path chars, ending at space/quote/EOL.
+    // The .\ and [A-Za-z]:[\\/] prefixes cover PowerShell-style paths.
+    const match = cmd.match(/(?:^|[\s'"`])((?:~\/|\.\/|\.\\|\/|[A-Za-z]:[\\\/])[\w\/.\\\-]+)/);
     return match ? match[1] : null;
   }
 
@@ -76,9 +77,9 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
     normalizedPath = pathStr.replace('~', os.homedir());
   }
 
-  const absolutePath = path.isAbsolute(normalizedPath)
-    ? normalizedPath
-    : path.resolve(workingDir, normalizedPath);
+  // Always resolve so Unix-style absolute paths (e.g. /home/...) are normalized
+  // to the current platform format before comparison.
+  const absolutePath = path.resolve(workingDir, normalizedPath);
 
   const openagentDir = path.join(os.homedir(), '.openagent');
   if (absolutePath.startsWith(openagentDir + path.sep) || absolutePath === openagentDir) {
