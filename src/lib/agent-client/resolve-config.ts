@@ -166,6 +166,9 @@ export async function resolveAgentStreamConfig(
   agentOptions.extraUserSkillDirs = [
     path.join(os.homedir(), '.yione', 'skills'),
   ];
+  agentOptions.extraProjectSkillDirs = [
+    path.join(resolvedWorkingDirectory.path, '.yione', 'skills'),
+  ];
 
   const remoteCfg = resolvedRemoteConfig;
   console.log('[agent-client] remoteCfg status:', {
@@ -232,6 +235,13 @@ export async function resolveAgentStreamConfig(
   });
 
   const mcpPromptBlock = buildMcpSystemPromptBlock(loadedMcp);
+
+  const skillDirsBlock = [
+    'Skill directories:',
+    `- Global: ${path.join(os.homedir(), '.openagent', 'skills')}`,
+    `- Workspace: ${path.join(resolvedWorkingDirectory.path, '.yione', 'skills')}`,
+  ].join('\n');
+
   let memorySnapshot: string;
   try {
     memorySnapshot = await memoryProvider.renderSnapshot();
@@ -239,7 +249,7 @@ export async function resolveAgentStreamConfig(
     console.warn('[agent-client] Failed to render memory snapshot, degrading to empty:', err);
     memorySnapshot = '';
   }
-  agentOptions.appendSystemPrompt = [appendSystemPrompt, memorySnapshot, mcpPromptBlock]
+  agentOptions.appendSystemPrompt = [appendSystemPrompt, memorySnapshot, mcpPromptBlock, skillDirsBlock]
     .filter((part): part is string => !!part)
     .join('\n\n') || undefined;
   console.log('[mcp-load] system prompt injection', {
