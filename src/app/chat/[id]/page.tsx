@@ -7,6 +7,7 @@ import { ChatView } from '@/components/chat/ChatView';
 import { ChatToolbar } from '@/components/chat/ChatToolbar';
 import { ChatFilePanel } from '@/components/chat/ChatFilePanel';
 import { SessionTodoPanel } from '@/components/chat/SessionTodoPanel';
+import { SessionGitPanel } from '@/components/chat/SessionGitPanel';
 import { FileTree } from '@/components/project/FileTree';
 import { PreviewPanel } from '@/components/layout/panels/PreviewPanel';
 import { SpinnerGap } from "@/components/ui/icon";
@@ -290,6 +291,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
                 />
               )}
               </div>
+              <SessionGitPanel />
               <SessionTodoPanel />
             </div>
           </div>

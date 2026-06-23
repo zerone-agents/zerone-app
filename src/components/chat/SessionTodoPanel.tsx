@@ -73,7 +73,7 @@ export function SessionTodoPanel() {
       className="border-t border-border/40"
     >
       <CollapsibleTrigger asChild>
-        <div className="flex items-center gap-1.5 px-2 py-1.5 cursor-pointer select-none hover:bg-muted/50 text-[13px] text-muted-foreground">
+        <div className="flex items-center gap-1.5 px-2 py-1.5 cursor-pointer select-none font-mono bg-muted/40 hover:bg-muted/50 text-[13px] text-muted-foreground">
           <CaretDown
             size={13}
             weight="fill"

@@ -184,7 +184,7 @@ export function UserQuestionPanel({ questions, onAnswer, onDismiss }: UserQuesti
   if (questions.length === 0) return null;
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-2">
+    <div className="mx-auto w-full max-w-[840px] space-y-2">
       {questions.map((q) => (
         <Alert key={q.questionId} className="gap-3 bg-card px-4 py-3">
           <div className="col-start-2 space-y-2">

@@ -97,7 +97,7 @@ export function MessageList({
   return (
     <Conversation initial={initialScrollBehavior}>
       <ScrollOnStream isStreaming={isStreaming} messageCount={messages.length} />
-      <ConversationContent className="mx-auto max-w-3xl w-full px-8 py-6 gap-3">
+      <ConversationContent className="mx-auto max-w-[840px] w-full px-8 py-6 gap-3">
         {hasMore && (
           <div className="flex justify-center">
             <Button
