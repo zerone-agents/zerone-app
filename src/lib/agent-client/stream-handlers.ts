@@ -117,12 +117,15 @@ export function partialMessageHandler(msg: SDKPartialMessage, ctx: StreamContext
 export function subagentHandler(msg: SDKSubagentMessage, ctx: StreamContext): void {
   const ptuid = msg.parent_tool_use_id;
   const inner = msg.event;
+  // MultiTask 子任务元数据（普通 Task 工具下为 undefined）
+  const taskIndex = msg.task_index;
+  const taskDescription = msg.task_description;
   if (inner.type === 'partial_message') {
     const p = (inner as SDKPartialMessage).partial;
     if (p.type === 'text' && p.text) {
-      ctx.enqueue({ type: 'text', data: p.text, parent_tool_use_id: ptuid });
+      ctx.enqueue({ type: 'text', data: p.text, parent_tool_use_id: ptuid, task_index: taskIndex, task_description: taskDescription });
     } else if (p.type === 'thinking' && p.text) {
-      ctx.enqueue({ type: 'reasoning', data: p.text, parent_tool_use_id: ptuid });
+      ctx.enqueue({ type: 'reasoning', data: p.text, parent_tool_use_id: ptuid, task_index: taskIndex, task_description: taskDescription });
     } else if (p.type === 'tool_use') {
       ctx.enqueue({
         type: 'tool_use_pending',
@@ -131,6 +134,8 @@ export function subagentHandler(msg: SDKSubagentMessage, ctx: StreamContext): vo
           tool_use_id: p.tool_use_id,
         }),
         parent_tool_use_id: ptuid,
+        task_index: taskIndex,
+        task_description: taskDescription,
       });
     }
   } else if (inner.type === 'assistant') {
@@ -141,6 +146,8 @@ export function subagentHandler(msg: SDKSubagentMessage, ctx: StreamContext): vo
           type: 'tool_use',
           data: JSON.stringify({ id: block.id, name: block.name, input: block.input }),
           parent_tool_use_id: ptuid,
+          task_index: taskIndex,
+          task_description: taskDescription,
         });
       }
     }
@@ -155,6 +162,30 @@ export function subagentHandler(msg: SDKSubagentMessage, ctx: StreamContext): vo
         metadata: trMsg.result.metadata,
       }),
       parent_tool_use_id: ptuid,
+      task_index: taskIndex,
+      task_description: taskDescription,
+    });
+  } else if ((inner as { type: string }).type === 'result') {
+    // 子代理结束：发出明确的完成信号，避免客户端「中间空窗期」误判状态。
+    // SDK 的 result.subtype 取值：'success' | 'error_max_turns' | 'error_during_execution' 等。
+    // 注：SDKSubagentMessage.event 联合类型未显式包含 'result'，但 multi-task.ts 实际会透传，
+    // 故这里用结构化断言而非 SDKResultMessage 类型守卫。
+    const resultMsg = inner as unknown as SDKResultMessage;
+    const subtype = resultMsg.subtype || 'success';
+    const isError = subtype.startsWith('error') && subtype !== 'error_max_turns';
+    ctx.enqueue({
+      type: 'subagent_done',
+      data: JSON.stringify({
+        parent_tool_use_id: ptuid,
+        task_index: taskIndex,
+        task_description: taskDescription,
+        subtype,
+        is_error: isError,
+        max_turns_hit: subtype === 'error_max_turns',
+      }),
+      parent_tool_use_id: ptuid,
+      task_index: taskIndex,
+      task_description: taskDescription,
     });
   }
 }

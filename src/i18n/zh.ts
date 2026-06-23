@@ -1052,6 +1052,13 @@ const zh: Record<TranslationKey, string> = {
   'tool.diff.original': '修改前',
   'tool.diff.modified': '修改后',
 
+  'multitask.summary': '{total} 个子任务 · 已完成 {completed} · 失败 {failed} · 已中止 {aborted} · 运行中 {running}',
+  'multitask.task': '任务',
+  'multitask.toolsCount': '{count} 个工具',
+  'multitask.aggregated': '聚合摘要',
+  'multitask.maxTurnsHit': '达到最大轮数限制，结果可能不完整',
+  'multitask.aborted': '子代理被父级信号中止',
+
   'notification.permissionRequest': '权限请求',
   'notification.userQuestion': '用户提问',
   'notification.completed': '会话已完成',

@@ -13,6 +13,7 @@ import { EditDiffViewer } from './EditDiffViewer';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { StreamingBlock } from '@/types';
 import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
+import { MultiTaskChildrenView } from './MultiTaskChildrenView';
 
 type ToolCategory = 'read' | 'write' | 'bash' | 'search' | 'agent' | 'other';
 type ToolStatus = 'running' | 'success' | 'error' | 'denied';
@@ -30,6 +31,7 @@ interface ToolCallBlockProps {
 function getToolCategory(name: string): ToolCategory {
   const lower = name.toLowerCase();
   if (lower === 'task') return 'agent';
+  if (lower === 'multitask') return 'agent';
   if (lower === 'read' || lower === 'readfile' || lower === 'read_file') return 'read';
   if (
     lower === 'write' || lower === 'edit' || lower === 'writefile' ||
@@ -68,6 +70,16 @@ function getToolSummary(name: string, input: unknown, category: ToolCategory): s
 
   switch (category) {
     case 'agent': {
+      // MultiTask：input 为 { tasks: [...], aggregate?: bool }
+      if (name === 'MultiTask' || name === 'multitask') {
+        const tasks = Array.isArray(inp.tasks) ? inp.tasks : [];
+        if (tasks.length > 0) {
+          const firstDesc = (tasks[0] as { description?: string })?.description;
+          if (tasks.length === 1) return firstDesc || '1 subtask';
+          return `${firstDesc ? firstDesc + ' + ' : ''}${tasks.length} subtasks`;
+        }
+        return name;
+      }
       const desc = (inp.description || inp.subagent_type || '') as string;
       return desc || name;
     }
@@ -77,10 +89,15 @@ function getToolSummary(name: string, input: unknown, category: ToolCategory): s
       return path ? extractFilename(path) : name;
     }
     case 'bash': {
+      const shellTag = inp.shell ? `[${String(inp.shell)}] ` : '';
+      const budget = 60 - shellTag.length;
       const desc = (inp.description || '') as string;
-      if (desc) return desc.length > 60 ? desc.slice(0, 57) + '...' : desc;
       const cmd = (inp.command || inp.cmd || '') as string;
-      if (cmd) return cmd.length > 60 ? cmd.slice(0, 57) + '...' : cmd;
+      const text = desc || cmd;
+      if (text) {
+        const trimmed = text.length > budget ? text.slice(0, budget - 3) + '...' : text;
+        return shellTag + trimmed;
+      }
       return name;
     }
     case 'search': {
@@ -138,6 +155,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
   const [expanded, setExpanded] = useState(defaultExpanded ?? false);
   const hasChildren = subagentChildren && subagentChildren.length > 0;
   const isRunning = status === 'running';
+  const isMultiTask = toolName === 'MultiTask';
 
   const [resultLimit, setResultLimit] = useState(1000);
   const resultHasMore = result && result.length > resultLimit;
@@ -231,7 +249,15 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
                 "ml-1.5 mt-0.5 border-l-2 pl-2 py-1",
                 status === 'error' ? "border-destructive/50" : category === 'agent' ? "border-primary/30" : "border-border/50"
               )}>
-                {category === 'agent' && isRunning && hasChildren ? (
+                {isMultiTask && category === 'agent' && hasChildren ? (
+                  <MultiTaskChildrenView
+                    subagentChildren={subagentChildren!}
+                    parentStatus={status}
+                    finalResult={result}
+                    isParentRunning={isRunning}
+                    onCollapseParent={() => setExpanded(false)}
+                  />
+                ) : category === 'agent' && isRunning && hasChildren ? (
                   <div className="space-y-0.5">
                     {subagentChildren!.filter((b: StreamingBlock) => b.type !== 'tool_result').map((block: StreamingBlock) => {
                       switch (block.type) {

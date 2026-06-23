@@ -1056,6 +1056,13 @@ const en = {
   'tool.diff.original': 'Original',
   'tool.diff.modified': 'Modified',
 
+  'multitask.summary': '{total} subtasks · {completed} done · {failed} failed · {aborted} aborted · {running} running',
+  'multitask.task': 'Task',
+  'multitask.toolsCount': '{count} tools',
+  'multitask.aggregated': 'Aggregated Summary',
+  'multitask.maxTurnsHit': 'Reached max turns limit; result may be incomplete.',
+  'multitask.aborted': 'Subagent aborted by parent signal.',
+
   'notification.permissionRequest': 'Permission Request',
   'notification.userQuestion': 'User Question',
   'notification.completed': 'Session completed',

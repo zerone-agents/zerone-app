@@ -11,6 +11,7 @@ import {
   insertChildToolUseBlock,
   insertChildToolResultBlock,
   insertToolResultBlock,
+  markChildTaskDone,
   updateOrCreateCompactBlock,
 } from './stream-blocks';
 
@@ -25,20 +26,20 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
   const { stream, params, markActive } = deps;
 
   return {
-    onText: (accumulated, parentToolUseId) => {
+    onText: (accumulated, parentToolUseId, taskIndex, taskDescription) => {
       markActive();
       if (parentToolUseId) {
-        updateOrAppendChildTextBlock(stream, parentToolUseId, 'text', accumulated);
+        updateOrAppendChildTextBlock(stream, parentToolUseId, 'text', accumulated, taskIndex, taskDescription);
       } else {
         stream.accumulatedText = accumulated;
         updateOrAppendTextBlock(stream, 'text', accumulated);
       }
       emit(stream, 'snapshot-updated');
     },
-    onReasoning: (acc, parentToolUseId) => {
+    onReasoning: (acc, parentToolUseId, taskIndex, taskDescription) => {
       markActive();
       if (parentToolUseId) {
-        updateOrAppendChildTextBlock(stream, parentToolUseId, 'reasoning', acc);
+        updateOrAppendChildTextBlock(stream, parentToolUseId, 'reasoning', acc, taskIndex, taskDescription);
       } else {
         stream.accumulatedReasoning = acc;
         updateOrAppendTextBlock(stream, 'reasoning', acc);
@@ -48,7 +49,7 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
     onToolUse: (tool) => {
       markActive();
       if (tool.parent_tool_use_id) {
-        insertChildToolUseBlock(stream, tool.parent_tool_use_id, tool);
+        insertChildToolUseBlock(stream, tool.parent_tool_use_id, tool, tool.task_index, tool.task_description);
       } else {
         stream.toolOutputAccumulated = '';
         stream.accumulatedText = '';
@@ -68,7 +69,7 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
     onToolResult: (res) => {
       markActive();
       if (res.parent_tool_use_id) {
-        insertChildToolResultBlock(stream, res.parent_tool_use_id, res);
+        insertChildToolResultBlock(stream, res.parent_tool_use_id, res, res.task_index);
       } else {
         stream.toolOutputAccumulated = '';
         const existingIdx = stream.toolResultsArray.findIndex(r => r.tool_use_id === res.tool_use_id);
@@ -81,6 +82,13 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
         }
         insertToolResultBlock(stream, res);
       }
+      emit(stream, 'snapshot-updated');
+    },
+    onSubagentDone: (info) => {
+      markActive();
+      // 子代理明确完成：关闭其 streaming block + 打 marker，避免「中间空窗期」误判状态
+      const status: 'completed' | 'failed' = info.is_error ? 'failed' : 'completed';
+      markChildTaskDone(stream, info.parent_tool_use_id, info.task_index, status, info.task_description);
       emit(stream, 'snapshot-updated');
     },
     onToolOutput: (data) => {

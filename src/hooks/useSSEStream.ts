@@ -32,10 +32,13 @@ export async function consumeSSEStream(
         if (event.type === 'reasoning') {
           if (ptuid) {
             if (!reasoningByParent) reasoningByParent = new Map();
-            const prev = reasoningByParent.get(ptuid) || '';
+            // 多个并行子代理共享同一 ptuid，按 taskIndex 区分累积
+            const taskIdx = event.task_index;
+            const subKey = taskIdx === undefined ? ptuid : `${ptuid}::${taskIdx}`;
+            const prev = reasoningByParent.get(subKey) || '';
             const next = prev + event.data;
-            reasoningByParent.set(ptuid, next);
-            callbacks.onReasoning(next, ptuid);
+            reasoningByParent.set(subKey, next);
+            callbacks.onReasoning(next, ptuid, taskIdx, event.task_description);
           } else {
             reasoning += event.data;
             callbacks.onReasoning(reasoning);
@@ -79,6 +82,7 @@ export function useSSEStream() {
         onReasoning: (a, parentToolUseId) => callbacksRef.current?.onReasoning(a, parentToolUseId),
         onToolUse: (t) => callbacksRef.current?.onToolUse(t),
         onToolResult: (r) => callbacksRef.current?.onToolResult(r),
+        onSubagentDone: (info) => callbacksRef.current?.onSubagentDone?.(info),
         onToolOutput: (d) => callbacksRef.current?.onToolOutput(d),
         onToolProgress: (n, s) => callbacksRef.current?.onToolProgress(n, s),
         onCompact: (d) => callbacksRef.current?.onCompact(d),
