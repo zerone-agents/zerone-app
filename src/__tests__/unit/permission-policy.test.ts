@@ -57,6 +57,13 @@ describe('permission-policy', () => {
       assert.equal(getRiskLevel('Bash', undefined), 'high');
       assert.equal(getRiskLevel('Bash', {}), 'high');
     });
+
+    it('ignores shell field when evaluating Bash command risk', () => {
+      assert.equal(getRiskLevel('Bash', { command: 'git status', shell: 'powershell' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: 'ls .\\', shell: 'pwsh' }), 'low');
+      assert.equal(getRiskLevel('Bash', { command: 'Remove-Item .\\foo', shell: 'powershell' }), 'high');
+      assert.equal(getRiskLevel('Bash', { command: 'curl https://example.com', shell: 'zsh' }), 'high');
+    });
   });
 
   describe('extractPathFromInput', () => {
@@ -111,6 +118,27 @@ describe('permission-policy', () => {
         command: 'ls /usr/local/bin',
       });
       assert.equal(result, '/usr/local/bin');
+    });
+
+    it('extracts PowerShell-style relative path with .\\ prefix', () => {
+      const result = extractPathFromInput('Bash', {
+        command: 'Get-Content .\\config.txt',
+      });
+      assert.equal(result, '.\\config.txt');
+    });
+
+    it('extracts Windows-style absolute path with drive letter', () => {
+      const result = extractPathFromInput('Bash', {
+        command: 'Remove-Item C:\\temp\\foo',
+      });
+      assert.equal(result, 'C:\\temp\\foo');
+    });
+
+    it('extracts path from Bash command with .\\ after quote', () => {
+      const result = extractPathFromInput('Bash', {
+        command: 'cat ".\\Documents\\file.txt"',
+      });
+      assert.equal(result, '.\\Documents\\file.txt');
     });
 
     it('returns null when no path found', () => {
