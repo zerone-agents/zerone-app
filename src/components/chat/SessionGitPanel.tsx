@@ -78,7 +78,7 @@ export function SessionGitPanel() {
       className="border-t border-border/40"
     >
       <CollapsibleTrigger asChild>
-        <div className="flex items-center gap-1.5 px-2 py-1.5 cursor-pointer select-none bg-muted/40 hover:bg-muted/50 text-[13px] text-muted-foreground">
+        <div className="flex items-center gap-1.5 px-2 py-1.5 cursor-pointer select-none font-mono bg-muted/40 hover:bg-muted/50 text-[13px] text-muted-foreground">
           <GitBranch
             size={13}
             weight="bold"
@@ -128,7 +128,7 @@ export function SessionGitPanel() {
           {status.changedFiles.length > 0 && (
             <div className="my-1.5 mx-1 border-t border-border/40" />
           )}
-          <div className="flex items-center gap-3 px-1 py-0.5 text-[12px] text-muted-foreground">
+          <div className="flex items-center gap-3 px-1 py-0.5 text-[12px] text-muted-foreground font-mono">
             {status.hasUpstream ? (
               status.ahead === 0 && status.behind === 0 ? (
                 <span>{t('git.upToDate')}</span>
@@ -160,7 +160,7 @@ export function SessionGitPanel() {
                       <span className="flex-1 truncate">{c.subject}</span>
                     </div>
                   </TooltipTrigger>
-                  <TooltipContent side="left" className="max-w-sm break-words">
+                  <TooltipContent side="left" className="max-w-sm break-words font-mono">
                     {c.subject}
                   </TooltipContent>
                 </Tooltip>

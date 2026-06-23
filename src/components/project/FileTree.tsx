@@ -43,7 +43,7 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
         title={t('fileTree.openFolder')}
       >
         <FolderOpen size={14} className="text-muted-foreground shrink-0" />
-        <span className="text-[13px] font-medium truncate">
+        <span className="text-[13px] font-medium truncate font-mono">
           {label}
         </span>
       </span>
