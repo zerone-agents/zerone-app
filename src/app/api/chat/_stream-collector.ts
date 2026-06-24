@@ -1,4 +1,4 @@
-import { addMessage, updateMessageSdkId, updateSdkSessionId, updateSessionModel, syncSdkTasks } from '@/lib/db';
+import { addMessage, updateMessageSdkId, updateSdkSessionId, updateSessionModel, syncSdkTasks, flushPendingTaskSyncs } from '@/lib/db';
 import { wasSessionInterrupted } from '@/lib/conversation-registry';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 import { notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
@@ -364,6 +364,7 @@ export async function collectStreamResponse(
 
     closeReasoningBlock(state);
     flushText(state);
+    flushPendingTaskSyncs();
     persistCollectedContent(sessionId, state);
   } catch (e) {
     state.hasError = true;
