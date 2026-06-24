@@ -64,6 +64,7 @@ export function startStream(params: StartStreamParams): void {
     toolTimeoutInfo: null,
     isIdleTimeout: false,
     sendMessageFn: params.sendMessageFn ?? null,
+    _emitRafId: null,
   };
 
   map.set(params.sessionId, stream);

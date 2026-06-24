@@ -40,6 +40,7 @@ function makeStream(): ActiveStream {
     toolTimeoutInfo: null,
     isIdleTimeout: false,
     sendMessageFn: null,
+    _emitRafId: null,
   };
 }
 

@@ -54,6 +54,7 @@ export async function triggerCompact(sessionId: string, displayMessage?: string)
     toolTimeoutInfo: null,
     isIdleTimeout: false,
     sendMessageFn: null,
+    _emitRafId: null,
   };
 
   map.set(sessionId, stream);

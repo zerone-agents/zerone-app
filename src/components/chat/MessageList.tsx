@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import Image from 'next/image';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
@@ -65,6 +65,47 @@ export function MessageList({
   const [initialScrollBehavior] = useState<"instant" | "smooth">(() => "instant");
   const [feedbackMap, setFeedbackMap] = useState<Record<string, 'positive' | 'negative' | null>>({});
 
+  const hasStreamSnapshot = streamingBlocks.length > 0;
+
+  const renderedMessages = useMemo(() =>
+    messages.filter(m => !m.hidden).map((message, index, all) => {
+      const isLast = index === all.length - 1;
+      const isLastAssistant = isLast && message.role === 'assistant' && !isStreaming;
+
+      if (message.role === 'assistant') {
+        if (isLast && (isStreaming || hasStreamSnapshot)) return null;
+
+        return (
+          <div key={message.id} id={`msg-${message.id}`} className="group">
+            <StreamingMessage
+              content={message.content}
+              isStreaming={false}
+              completedAt={message.created_at}
+              messageId={message.id}
+              rowid={message._rowid}
+              sessionId={sessionId}
+              feedback={feedbackMap[message.id] ?? message.feedback ?? null}
+              onFeedbackChange={(fb) => setFeedbackMap(prev => ({ ...prev, [message.id]: fb }))}
+              alwaysShowActions={isLastAssistant}
+            />
+          </div>
+        );
+      }
+
+      return (
+        <div key={message.id} id={`msg-${message.id}`} className="group">
+          <MessageItem
+            message={message}
+            sessionId={sessionId}
+            onRollback={onRollback}
+            canRollback={message.role === 'user' && !!message._rowid && !isStreaming}
+          />
+        </div>
+      );
+    }),
+    [messages, isStreaming, hasStreamSnapshot, feedbackMap, sessionId, onRollback],
+  );
+
   const handleLoadMore = () => {
     if (messages.length > 0) {
       anchorIdRef.current = messages[0].id;
@@ -111,42 +152,7 @@ export function MessageList({
             </Button>
           </div>
         )}
-{messages.filter(m => !m.hidden).map((message, index, all) => {
-          const isLast = index === all.length - 1;
-          const isLastAssistant = isLast && message.role === 'assistant' && !isStreaming;
-          
-          if (message.role === 'assistant') {
-            const hasStreamSnapshot = (streamSnapshot?.streamingBlocks?.length ?? 0) > 0;
-            if (isLast && (isStreaming || hasStreamSnapshot)) return null;
-            
-            return (
-              <div key={message.id} id={`msg-${message.id}`} className="group">
-                <StreamingMessage
-                  content={message.content}
-                  isStreaming={false}
-                  completedAt={message.created_at}
-                  messageId={message.id}
-                  rowid={message._rowid}
-                  sessionId={sessionId}
-                  feedback={feedbackMap[message.id] ?? message.feedback ?? null}
-                  onFeedbackChange={(fb) => setFeedbackMap(prev => ({ ...prev, [message.id]: fb }))}
-                  alwaysShowActions={isLastAssistant}
-                />
-              </div>
-            );
-          }
-          
-          return (
-            <div key={message.id} id={`msg-${message.id}`} className="group">
-              <MessageItem
-                message={message}
-                sessionId={sessionId}
-                onRollback={onRollback}
-                canRollback={message.role === 'user' && !!message._rowid && !isStreaming}
-              />
-            </div>
-          );
-        })}
+        {renderedMessages}
 
         {(isStreaming || streamingBlocks.length > 0) && (
           <StreamingMessage

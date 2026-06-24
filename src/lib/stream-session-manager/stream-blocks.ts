@@ -25,6 +25,7 @@ export interface ActiveStream {
   toolTimeoutInfo: { toolName: string; elapsedSeconds: number } | null;
   isIdleTimeout: boolean;
   sendMessageFn: ((content: string, files?: FileAttachment[]) => void) | null;
+  _emitRafId: number | null;
 }
 
 export interface StartStreamParams {
@@ -72,9 +73,9 @@ export function buildSnapshot(stream: ActiveStream): SessionStreamSnapshot {
     phase: stream.snapshot.phase,
     streamingContent: stream.accumulatedText,
     streamingReasoning: stream.accumulatedReasoning,
-    streamingBlocks: [...stream.streamingBlocksArray],
-    toolUses: [...stream.toolUsesArray],
-    toolResults: [...stream.toolResultsArray],
+    streamingBlocks: stream.streamingBlocksArray,
+    toolUses: stream.toolUsesArray,
+    toolResults: stream.toolResultsArray,
     streamingToolOutput: stream.toolOutputAccumulated,
     statusText: stream.snapshot.statusText,
     pendingPermission: stream.snapshot.pendingPermission,
@@ -96,6 +97,22 @@ export function applyUsage(stream: ActiveStream, usage: TokenUsage | null): void
 }
 
 export function emit(stream: ActiveStream, type: StreamEvent['type']) {
+  if (type === 'snapshot-updated' && typeof requestAnimationFrame !== 'undefined') {
+    if (stream._emitRafId !== null) return;
+    stream._emitRafId = requestAnimationFrame(() => {
+      stream._emitRafId = null;
+      flushEmit(stream, 'snapshot-updated');
+    });
+    return;
+  }
+  if (stream._emitRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+    cancelAnimationFrame(stream._emitRafId);
+  }
+  stream._emitRafId = null;
+  flushEmit(stream, type);
+}
+
+function flushEmit(stream: ActiveStream, type: StreamEvent['type']) {
   const snapshot = buildSnapshot(stream);
   stream.snapshot = snapshot;
   const event: StreamEvent = { type, sessionId: stream.sessionId, snapshot };
@@ -130,6 +147,10 @@ export function cleanupTimers(stream: ActiveStream) {
     clearTimeout(stream.gcTimer);
     stream.gcTimer = null;
   }
+  if (stream._emitRafId !== null && typeof cancelAnimationFrame !== 'undefined') {
+    cancelAnimationFrame(stream._emitRafId);
+  }
+  stream._emitRafId = null;
 }
 
 export function closeLastStreamingBlock(stream: ActiveStream): void {
