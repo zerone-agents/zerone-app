@@ -95,7 +95,9 @@ export function SessionTodoPanel() {
               key={task.id}
               className="flex items-start gap-2 px-1 py-0.5 text-[13px] font-mono leading-[20px]"
             >
-              <StatusIcon status={task.status} />
+              <span className="mt-[3px]">
+                <StatusIcon status={task.status} />
+              </span>
               <span
                 className={cn(
                   'flex-1 break-words',
@@ -119,7 +121,7 @@ function StatusIcon({ status }: { status: TaskItem['status'] }) {
     case 'in_progress':
       return (
         <SpinnerGap
-          size={14}
+          size={13}
           weight="bold"
           className="shrink-0 animate-spin text-muted-foreground"
         />
@@ -127,7 +129,7 @@ function StatusIcon({ status }: { status: TaskItem['status'] }) {
     case 'completed':
       return (
         <CheckCircle
-          size={14}
+          size={13}
           weight="fill"
           className="shrink-0 text-muted-foreground"
         />
@@ -135,7 +137,7 @@ function StatusIcon({ status }: { status: TaskItem['status'] }) {
     case 'cancelled':
       return (
         <XCircle
-          size={14}
+          size={13}
           weight="fill"
           className="shrink-0 text-muted-foreground"
         />
@@ -143,7 +145,7 @@ function StatusIcon({ status }: { status: TaskItem['status'] }) {
     default:
       return (
         <Circle
-          size={14}
+          size={13}
           weight="regular"
           className="shrink-0 text-muted-foreground"
         />
