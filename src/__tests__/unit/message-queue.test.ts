@@ -1,0 +1,103 @@
+/**
+ * Tests the message queue singleton store.
+ *
+ * Run with: npx tsx --test src/__tests__/unit/message-queue.test.ts
+ */
+
+import { describe, it, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  enqueueMessage,
+  dequeueMessage,
+  removeMessage,
+  clearQueue,
+  getQueue,
+  subscribeQueue,
+} from '../../lib/message-queue';
+
+const SESSION = 'session-1';
+
+function makePayload(content: string) {
+  return {
+    content,
+    files: [],
+    badgeAppend: undefined,
+    blocksJson: undefined,
+    skillName: undefined,
+  };
+}
+
+describe('message-queue', () => {
+  beforeEach(() => {
+    clearQueue(SESSION);
+    clearQueue('session-2');
+  });
+
+  it('enqueue adds message to queue', () => {
+    const id = enqueueMessage(SESSION, makePayload('hello'));
+    assert.equal(getQueue(SESSION).length, 1);
+    assert.equal(getQueue(SESSION)[0].content, 'hello');
+    assert.equal(getQueue(SESSION)[0].id, id);
+    assert.equal(getQueue(SESSION)[0].sessionId, SESSION);
+  });
+
+  it('dequeue returns FIFO order', () => {
+    const id1 = enqueueMessage(SESSION, makePayload('first'));
+    const id2 = enqueueMessage(SESSION, makePayload('second'));
+    const next = dequeueMessage(SESSION);
+    assert.equal(next?.id, id1);
+    assert.equal(getQueue(SESSION).length, 1);
+    assert.equal(getQueue(SESSION)[0].id, id2);
+  });
+
+  it('dequeue empty returns null', () => {
+    assert.equal(dequeueMessage(SESSION), null);
+  });
+
+  it('remove cancels single message', () => {
+    const id1 = enqueueMessage(SESSION, makePayload('first'));
+    const id2 = enqueueMessage(SESSION, makePayload('second'));
+    removeMessage(SESSION, id1);
+    assert.equal(getQueue(SESSION).length, 1);
+    assert.equal(getQueue(SESSION)[0].id, id2);
+  });
+
+  it('clearQueue empties session', () => {
+    enqueueMessage(SESSION, makePayload('a'));
+    clearQueue(SESSION);
+    assert.equal(getQueue(SESSION).length, 0);
+  });
+
+  it('subscribe notifies on change', () => {
+    let calls = 0;
+    const unsub = subscribeQueue(SESSION, () => {
+      calls++;
+    });
+    enqueueMessage(SESSION, makePayload('x'));
+    assert.equal(calls, 1);
+    dequeueMessage(SESSION);
+    assert.equal(calls, 2);
+    unsub();
+    enqueueMessage(SESSION, makePayload('y'));
+    assert.equal(calls, 2);
+  });
+
+  it('sessions are isolated', () => {
+    enqueueMessage(SESSION, makePayload('a'));
+    enqueueMessage('session-2', makePayload('b'));
+    assert.equal(getQueue(SESSION).length, 1);
+    assert.equal(getQueue('session-2').length, 1);
+    clearQueue(SESSION);
+    assert.equal(getQueue(SESSION).length, 0);
+    assert.equal(getQueue('session-2').length, 1);
+  });
+
+  it('getQueue returns a shallow copy', () => {
+    enqueueMessage(SESSION, makePayload('a'));
+    const copy = getQueue(SESSION);
+    assert.notEqual(copy, getQueue(SESSION));
+    copy.push({ id: 'x', sessionId: SESSION, createdAt: 0, content: 'mutated', files: [] });
+    assert.equal(getQueue(SESSION).length, 1);
+  });
+});
