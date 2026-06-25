@@ -92,7 +92,7 @@ export function useSSEStream() {
         onUserQuestion: (d) => callbacksRef.current?.onUserQuestion?.(d),
         onToolTimeout: (n, s) => callbacksRef.current?.onToolTimeout(n, s),
         onModeChanged: (m) => callbacksRef.current?.onModeChanged(m),
-        onTaskUpdate: (s) => callbacksRef.current?.onTaskUpdate(s),
+        onTaskUpdate: (s, t) => callbacksRef.current?.onTaskUpdate(s, t),
         onKeepAlive: () => callbacksRef.current?.onKeepAlive(),
         onError: (a) => callbacksRef.current?.onError(a),
         onInitMeta: (m) => callbacksRef.current?.onInitMeta?.(m),

@@ -8,6 +8,12 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import type { TaskItem } from '@/types';
 
+interface OptimisticTodo {
+  id: string;
+  content: string;
+  status: string;
+}
+
 const COLLAPSED_KEY = 'yione:todo-panel-collapsed';
 const COLLAPSED_EVENT = 'todo-panel-collapse-change';
 
@@ -49,14 +55,48 @@ export function SessionTodoPanel() {
     }
   }, [sessionId]);
 
+  const mapStatus = (s: string): TaskItem['status'] => {
+    switch (s) {
+      case 'completed': return 'completed';
+      case 'in_progress': return 'in_progress';
+      case 'cancelled': return 'cancelled';
+      default: return 'pending';
+    }
+  };
+
+  const applyOptimisticTodos = useCallback((todos: OptimisticTodo[]) => {
+    if (!sessionId) return;
+    const now = new Date().toISOString();
+    const optimisticTasks: TaskItem[] = todos.map((todo, index) => ({
+      id: `sdk-${sessionId}-${todo.id}`,
+      session_id: sessionId,
+      title: todo.content,
+      status: mapStatus(todo.status),
+      description: null,
+      source: 'sdk',
+      sort_order: index,
+      created_at: now,
+      updated_at: now,
+    }));
+    setTasks(optimisticTasks);
+  }, [sessionId]);
+
   useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent).detail as { sessionId?: string; todos?: OptimisticTodo[] } | undefined;
+      if (detail?.sessionId !== sessionId) return;
+      if (detail?.todos?.length) {
+        applyOptimisticTodos(detail.todos);
+      }
+      fetchTasks();
+    };
     const raf = requestAnimationFrame(() => fetchTasks());
-    window.addEventListener('tasks-updated', fetchTasks);
+    window.addEventListener('tasks-updated', handler);
     return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener('tasks-updated', fetchTasks);
+      window.removeEventListener('tasks-updated', handler);
     };
-  }, [fetchTasks]);
+  }, [fetchTasks, applyOptimisticTodos, sessionId]);
 
   const handleOpenChange = (open: boolean) => {
     setCollapsed(!open);

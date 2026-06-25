@@ -177,9 +177,9 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
         params.onModeChanged(sdkMode);
       }
     },
-    onTaskUpdate: () => {
+    onTaskUpdate: (sessionId, todos) => {
       markActive();
-      window.dispatchEvent(new CustomEvent('tasks-updated'));
+      window.dispatchEvent(new CustomEvent('tasks-updated', { detail: { sessionId, todos } }));
     },
     onKeepAlive: () => {
       markActive();

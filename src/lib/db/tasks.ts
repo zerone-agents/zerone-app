@@ -63,10 +63,14 @@ export function syncSdkTasks(
   const existing = pendingTaskSyncs.get(sessionId);
   if (existing?.timer) {
     clearTimeout(existing.timer);
+  } else {
+    // leading-edge: first call in a burst writes immediately so the UI can refresh
+    syncSdkTasksNow(sessionId, todos);
   }
 
   const entry: PendingSync = { todos, timer: null };
   entry.timer = setTimeout(() => {
+    if (!pendingTaskSyncs.has(sessionId)) return;
     pendingTaskSyncs.delete(sessionId);
     syncSdkTasksNow(sessionId, entry.todos);
   }, SYNC_DEBOUNCE_MS);
