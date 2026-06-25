@@ -111,9 +111,9 @@ interface ElectronAPI {
     }) => Promise<{ canceled: boolean; filePaths: string[] }>;
   };
   preview: {
-    open: (filePath: string, baseDir?: string) => Promise<void>;
+    open: (filePath: string, baseDir?: string, mode?: 'file' | 'diff') => Promise<void>;
     isOpen: () => boolean;
-    onNavigate: (callback: (data: { filePath: string; baseDir?: string }) => void) => () => void;
+    onNavigate: (callback: (data: { filePath: string; baseDir?: string; mode?: 'file' | 'diff' }) => void) => () => void;
   };
   install: ElectronInstallAPI;
   updater?: ElectronUpdaterAPI;
