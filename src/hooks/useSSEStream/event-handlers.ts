@@ -74,7 +74,7 @@ export interface SSECallbacks {
   onUserQuestion?: (data: { questionId: string; question: string; options?: string[]; multiSelect?: boolean }) => void;
   onToolTimeout: (toolName: string, elapsedSeconds: number) => void;
   onModeChanged: (mode: string) => void;
-  onTaskUpdate: (sessionId: string) => void;
+  onTaskUpdate: (sessionId: string, todos?: Array<{ id: string; content: string; status: string }>) => void;
   onKeepAlive: () => void;
   onError: (accumulated: string) => void;
   onInitMeta?: (meta: {
@@ -344,7 +344,7 @@ export function handleSSEEvent(
     case 'task_update': {
       try {
         const taskData = JSON.parse(event.data);
-        callbacks.onTaskUpdate(taskData.session_id);
+        callbacks.onTaskUpdate(taskData.session_id, taskData.todos);
       } catch {
         // skip malformed task_update data
       }
