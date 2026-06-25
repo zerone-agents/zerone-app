@@ -27,20 +27,8 @@ export function assistantHandler(
   msg: SDKAssistantMessage,
   ctx: StreamContext,
 ): void {
-  console.log('[agent-client] Received assistant message, blocks:', msg.message.content.map(b => ({
-    type: b.type,
-    text: (b as { text?: string }).text?.slice(0, 100),
-    thinking: (b as { thinking?: string }).thinking?.slice(0, 100),
-    name: (b as { name?: string }).name,
-  })));
-
   for (const block of msg.message.content) {
     if (block.type === 'tool_use') {
-      console.log('[agent-client] Tool use:', {
-        id: block.id,
-        name: block.name,
-        input: block.input,
-      });
       ctx.enqueue({
         type: 'tool_use',
         data: JSON.stringify({
@@ -65,11 +53,6 @@ export function toolResultHandler(
   ctx: StreamContext,
 ): void {
   const { tool_use_id, tool_name, output, metadata } = msg.result;
-  console.log('[agent-client] Tool result:', {
-    tool_use_id,
-    tool_name,
-    output: output?.slice(0, 200),
-  });
   ctx.enqueue({
     type: 'tool_result',
     data: JSON.stringify({

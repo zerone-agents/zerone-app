@@ -65,10 +65,11 @@ export function addMessage(
         'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
       ).run(id, cleanText, sessionId, role, now);
     }
+
+    db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(now, sessionId);
   });
 
   writeMessage();
-  updateSessionTimestamp(sessionId);
 
   return db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Message;
 }

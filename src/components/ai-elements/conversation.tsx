@@ -15,7 +15,7 @@ export const Conversation = ({ className, ...props }: ConversationProps) => (
     <StickToBottom
       className="h-full"
       initial="smooth"
-      resize="instant"
+      resize="smooth"
       role="log"
       {...props}
     />

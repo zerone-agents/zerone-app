@@ -47,7 +47,41 @@ export function deleteTask(id: string): boolean {
   return result.changes > 0;
 }
 
+const SYNC_DEBOUNCE_MS = 500;
+
+interface PendingSync {
+  todos: Array<{ id: string; content: string; status: string }>;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+const pendingTaskSyncs = new Map<string, PendingSync>();
+
 export function syncSdkTasks(
+  sessionId: string,
+  todos: Array<{ id: string; content: string; status: string }>
+): void {
+  const existing = pendingTaskSyncs.get(sessionId);
+  if (existing?.timer) {
+    clearTimeout(existing.timer);
+  }
+
+  const entry: PendingSync = { todos, timer: null };
+  entry.timer = setTimeout(() => {
+    pendingTaskSyncs.delete(sessionId);
+    syncSdkTasksNow(sessionId, entry.todos);
+  }, SYNC_DEBOUNCE_MS);
+  pendingTaskSyncs.set(sessionId, entry);
+}
+
+export function flushPendingTaskSyncs(): void {
+  for (const [sessionId, entry] of pendingTaskSyncs) {
+    if (entry.timer) clearTimeout(entry.timer);
+    syncSdkTasksNow(sessionId, entry.todos);
+  }
+  pendingTaskSyncs.clear();
+}
+
+function syncSdkTasksNow(
   sessionId: string,
   todos: Array<{ id: string; content: string; status: string }>
 ): void {
@@ -63,8 +97,6 @@ export function syncSdkTasks(
       default: return 'pending';
     }
   };
-
-  console.log('[db] syncSdkTasks:', sessionId, 'todos count:', todos.length);
 
   const txn = db.transaction(() => {
     db.prepare("DELETE FROM tasks WHERE session_id = ? AND source = 'sdk'").run(sessionId);
