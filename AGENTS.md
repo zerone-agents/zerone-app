@@ -37,7 +37,6 @@ npm run electron:pack           # build → esbuild electron → electron-builde
 - **Electron code is compiled separately**: `electron/*.ts` has its own tsconfig (`ES2020 / commonjs`), built by `scripts/build-electron.mjs` via esbuild → `dist-electron/`. The main tsconfig excludes `electron/`.
 - **Electron build pipeline** (`scripts/build-electron.mjs`) also: resolves Next.js standalone symlinks to real copies (electron-builder can't follow symlinks), copies `.next/static` + `public/` into standalone, and ensures sharp native bindings are complete.
 - **`workspaces: ["packages/*"]`** exists in package.json but no packages are present. `apps/site/` is dormant. Safe to ignore.
-- **`package-lock.json` is gitignored** — intentional for this repo.
 - **No CI config** (no `.gitlab-ci.yml` / `.github/workflows`). Release builds run locally via scripts in `scripts/`.
 - **Data directory**: `~/.yione/` (SQLite DB, WAL mode). Not in repo.
 - **Themes** in `themes/*.json` are bundled via electron-builder `extraResources`.

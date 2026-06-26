@@ -30,6 +30,16 @@ function CodeCell({
 }
 
 function InlineRow({ row }: { row: AlignedDiffRow }) {
+  if (row.type === 'context') {
+    return (
+      <div className="min-h-[1.25rem] flex">
+        <LineGutter line={row.oldLine} />
+        <div className="select-none w-6 shrink-0 pr-1 pl-1 text-center text-muted-foreground/40 font-mono"> </div>
+        <CodeCell content={row.oldContent} />
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-[1.25rem]">
       {row.oldContent !== undefined && (
