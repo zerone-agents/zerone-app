@@ -1,9 +1,9 @@
 'use client';
 
 import { Fragment } from 'react';
-import { parseUnifiedDiff, alignHunkRows } from '@/lib/diff-parser';
-import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
+import { cn } from '@/lib/utils';
+import { parseUnifiedDiff, alignHunkRows } from '@/lib/diff-parser';
 import type { GitFileDiffResponse } from '@/types';
 
 interface DiffViewProps {
@@ -26,6 +26,11 @@ export function DiffView({ diffResponse }: DiffViewProps) {
   if (!diff || parsed.hunks.length === 0) {
     return (
       <div className="flex h-full flex-col items-center justify-center p-8 text-center text-sm text-muted-foreground">
+        {oldPath && (
+          <div className="mb-2 border-b border-border/40 px-4 py-2 text-xs font-mono text-muted-foreground">
+            {oldPath} → {path}
+          </div>
+        )}
         {t('git.noChanges')}
       </div>
     );
