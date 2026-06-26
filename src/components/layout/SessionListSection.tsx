@@ -8,6 +8,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { ArrowsInSimple, CaretDown } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { clearQueue } from "@/lib/message-queue";
 import { SessionListItem } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
@@ -240,6 +241,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
           }
         }
         window.dispatchEvent(new CustomEvent('session-deleted', { detail: { sessionId } }));
+        clearQueue(sessionId);
       }
     } catch {
     } finally {
