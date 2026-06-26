@@ -24,7 +24,7 @@ export function MessageQueue({ queue, onCancel }: MessageQueueProps) {
         'translate-y-0 opacity-100',
       )}
     >
-      <div className="mx-auto max-w-[840px] flex flex-col gap-2">
+      <div className="mx-auto max-w-[840px] w-full flex flex-col gap-2">
         {queue.map((msg) => (
           <div
             key={msg.id}
@@ -46,9 +46,9 @@ export function MessageQueue({ queue, onCancel }: MessageQueueProps) {
             <Button
               type="button"
               variant="ghost"
-              size="icon"
+              size="icon-sm"
               onClick={() => onCancel(msg.id)}
-              className="h-auto w-auto shrink-0 p-1 text-status-info-foreground hover:bg-status-info-border"
+              className="shrink-0 text-status-info-foreground hover:bg-status-info-border"
               aria-label={t('chat.queue.cancel')}
             >
               <X size={ICON_SIZE.sm} />

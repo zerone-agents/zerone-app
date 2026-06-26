@@ -121,6 +121,10 @@ const zh: Record<TranslationKey, string> = {
   'messageList.loadEarlier': '加载更早的消息',
   'messageList.loading': '加载中...',
 
+  // ── Message Queue ───────────────────────────────────────────
+  'chat.queue.waiting': '排队中',
+  'chat.queue.cancel': '取消',
+
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': '附加文件',
   'messageInput.aiDisclaimer': '内容由 AI 生成，请仔细甄别',
@@ -1039,8 +1043,6 @@ const zh: Record<TranslationKey, string> = {
   'userQuestion.submit': '提交',
   'userQuestion.placeholder': '输入你的回答...',
   'chat.inputPlaceholder': '输入问题（/ 使用技能）',
-  'chat.queue.waiting': '排队中',
-  'chat.queue.cancel': '取消',
   'tool.pending.bash': '正在执行命令...',
   'tool.pending.read': '正在读取文件...',
   'tool.pending.write': '正在写入文件...',
