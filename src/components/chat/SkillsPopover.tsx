@@ -99,7 +99,7 @@ export function SkillsPopover({
       )}
       <span className="font-mono text-xs truncate">{item.label}</span>
       {(item.descriptionKey ? t(item.descriptionKey) : item.description) && (
-        <span className="text-xs text-muted-foreground truncate max-w-[200px]">
+        <span className="text-xs text-muted-foreground truncate flex-1 text-left min-w-0">
           {item.descriptionKey ? t(item.descriptionKey) : item.description}
         </span>
       )}
@@ -115,7 +115,7 @@ export function SkillsPopover({
 
   return (
     <div ref={popoverRef}>
-      <CommandList className="w-full max-w-2xl">
+      <CommandList className="w-full max-w-xl">
         {popoverMode === 'skill' ? (
           <CommandListSearch
             inputRef={searchInputRef}
