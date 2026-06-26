@@ -49,7 +49,7 @@ export function DiffView({ diffResponse }: DiffViewProps) {
         </div>
       )}
       <div className="min-w-full">
-        <table className="w-full border-collapse text-[13px] font-mono leading-[20px]">
+        <table className="w-max border-collapse text-[12px] font-mono leading-[20px]">
           <tbody>
             {parsed.hunks.map((hunk, hunkIndex) => (
               <Fragment key={`hunk-${hunkIndex}`}>
@@ -68,8 +68,8 @@ export function DiffView({ diffResponse }: DiffViewProps) {
                           </td>
                           <td className="w-12 select-none border-r border-border/40 px-2 py-0 text-right tabular-nums text-muted-foreground" />
                           <td className="min-w-0 px-2 py-0">
-                            <span className="select-none text-status-error-foreground">-</span>
-                            <span className="whitespace-pre">{row.oldContent}</span>
+                            <span className="inline-block w-3 shrink-0 select-none text-status-error-foreground">-</span>
+                            <span className="whitespace-pre ms-2">{row.oldContent}</span>
                           </td>
                         </tr>
                         <tr className="bg-status-success/10">
@@ -78,8 +78,8 @@ export function DiffView({ diffResponse }: DiffViewProps) {
                             {row.newLine ?? ''}
                           </td>
                           <td className="min-w-0 px-2 py-0">
-                            <span className="select-none text-status-success-foreground">+</span>
-                            <span className="whitespace-pre">{row.newContent}</span>
+                            <span className="inline-block w-3 shrink-0 select-none text-status-success-foreground">+</span>
+                            <span className="whitespace-pre ms-2">{row.newContent}</span>
                           </td>
                         </tr>
                       </Fragment>
@@ -117,14 +117,14 @@ export function DiffView({ diffResponse }: DiffViewProps) {
                       <td className="min-w-0 px-2 py-0">
                         <span
                           className={cn(
-                            'select-none',
+                            'inline-block w-3 shrink-0 select-none',
                             isAdd && 'text-status-success-foreground',
                             isRemove && 'text-status-error-foreground'
                           )}
                         >
                           {isAdd ? '+' : isRemove ? '-' : ' '}
                         </span>
-                        <span className="whitespace-pre">{content}</span>
+                        <span className="whitespace-pre ms-2">{content}</span>
                       </td>
                     </tr>
                   );

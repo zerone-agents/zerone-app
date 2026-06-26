@@ -1,16 +1,18 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import path from "path";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { X, SpinnerGap, FloppyDisk, Code, Eye, DotsThree, ArrowSquareOut, Copy, Check, File, FolderOpen, Brain } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from "@/components/ui/popover";
+import { DiffView } from "@/components/preview/DiffView";
 import { usePanel } from "@/hooks/usePanel";
 import { useFileEdit } from "@/hooks/useFileEdit";
 import { useFileWatcher } from "@/hooks/useFileWatcher";
 import { useTranslation } from "@/hooks/useTranslation";
 import { ResizeHandle } from "@/components/layout/ResizeHandle";
-import type { FilePreview as FilePreviewType } from "@/types";
+import type { FilePreview as FilePreviewType, GitFileDiffResponse } from "@/types";
 import { EditView } from "./EditView";
 import {
   RenderedView,
@@ -27,10 +29,12 @@ const PREVIEW_DEFAULT_WIDTH = 480;
 
 export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
   const { resolvedTheme } = useTheme();
-  const { workingDirectory, resolveBaseDir, previewFile, setPreviewFile, setPreviewOpen } = usePanel();
+  const { workingDirectory, resolveBaseDir, previewFile, previewMode, setPreviewFile, setPreviewOpen } = usePanel();
   const { t } = useTranslation();
   const isDark = resolvedTheme === "dark";
+  const isDiff = previewMode === "diff";
   const [preview, setPreview] = useState<FilePreviewType | null>(null);
+  const [diffResponse, setDiffResponse] = useState<GitFileDiffResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -116,22 +120,35 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     setLoading(true);
     setError(null);
     setPreview(null);
+    setDiffResponse(null);
     try {
-      const res = await fetch(
-        `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${baseDir ? `&baseDir=${encodeURIComponent(baseDir)}` : ''}`
-      );
-      if (!res.ok) {
+      if (isDiff) {
+        const base = baseDir || "";
+        const resolvedPath = path.resolve(base, filePath);
+        const relPath = path.relative(base, resolvedPath);
+        const res = await fetch(`/api/git/diff?dir=${encodeURIComponent(base)}&path=${encodeURIComponent(relPath)}`);
+        if (!res.ok) {
+          const data = await res.json();
+          throw new Error(data.error || "Failed to load diff");
+        }
+        setDiffResponse(await res.json());
+      } else {
+        const res = await fetch(
+          `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${baseDir ? `&baseDir=${encodeURIComponent(baseDir)}` : ''}`
+        );
+        if (!res.ok) {
+          const data = await res.json();
+          throw new Error(data.error || "Failed to load file");
+        }
         const data = await res.json();
-        throw new Error(data.error || "Failed to load file");
+        setPreview(data.preview);
       }
-      const data = await res.json();
-      setPreview(data.preview);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load file");
     } finally {
       setLoading(false);
     }
-  }, [filePath, baseDir]);
+  }, [filePath, baseDir, isDiff]);
 
   const handleExternalChange = useCallback(() => {
     if (editMode) {
@@ -145,18 +162,18 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     filePath,
     baseDir,
     onChange: handleExternalChange,
-    enabled: !!filePath,
+    enabled: !!filePath && !isDiff,
   });
 
   useEffect(() => {
-    if (!preview || editMode || loading) return;
+    if (isDiff || !preview || editMode || loading) return;
     if (preview.path !== filePath) return;
     if (preview.type === 'text' && !isRenderable(filePath)) {
       handleEnterEdit().catch((err) => {
         setError(err instanceof Error ? err.message : 'Failed to load file');
       });
     }
-  }, [preview, editMode, loading, filePath, handleEnterEdit]);
+  }, [preview, editMode, loading, filePath, isDiff, handleEnterEdit]);
 
   useEffect(() => {
     if (!filePath) return;
@@ -164,10 +181,12 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     resetEditState();
     loadPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filePath, baseDir]);
+  }, [filePath, baseDir, previewMode]);
 
   const handleCopyContent = async () => {
-    const text = editMode ? editContent : (preview?.content || filePath);
+    const text = isDiff
+      ? (diffResponse?.diff || '')
+      : (editMode ? editContent : (preview?.content || filePath));
     await navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -225,7 +244,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
   const handleOpenInNewWindow = () => {
     if (window.electronAPI?.preview?.open) {
-      window.electronAPI.preview.open(filePath, baseDir);
+      window.electronAPI.preview.open(filePath, baseDir, previewMode);
       handleClose();
     }
   };
@@ -273,6 +292,13 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             </p>
           </div>
 
+          {isDiff && diffResponse && (
+            <span className="flex items-center gap-2 text-xs tabular-nums">
+              {diffResponse.additions > 0 && <span className="text-status-success-foreground">+{diffResponse.additions}</span>}
+              {diffResponse.deletions > 0 && <span className="text-status-error-foreground">-{diffResponse.deletions}</span>}
+            </span>
+          )}
+
           {isMarkdown && (
             <div className="flex items-center rounded-lg bg-muted/50 p-0.5">
               <Button
@@ -293,10 +319,12 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               </Button>
             </div>
           )}
-          <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={handleSaveWrapper} disabled={!dirty || editSaving}>
-            <FloppyDisk size={14} />
-            <span className="sr-only">{t('preview.save')}</span>
-          </Button>
+          {!isDiff && (
+            <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={handleSaveWrapper} disabled={!dirty || editSaving}>
+              <FloppyDisk size={14} />
+              <span className="sr-only">{t('preview.save')}</span>
+            </Button>
+          )}
           <Popover>
             <PopoverTrigger asChild>
               <Button variant="ghost" size="icon-sm" className="h-7 w-7">
@@ -412,6 +440,8 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                 <p className="text-sm text-destructive">{error}</p>
               </div>
             )
+          ) : isDiff ? (
+            diffResponse ? <DiffView diffResponse={diffResponse} /> : null
           ) : preview ? (
             preview.type === 'unsupported' ? (
               <UnsupportedView preview={preview} />
