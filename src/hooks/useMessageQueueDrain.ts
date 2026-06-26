@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import { subscribe } from '@/lib/stream-session-manager';
-import { dequeueMessage } from '@/lib/message-queue';
+import { dequeueMessage, peekMessage } from '@/lib/message-queue';
 import type { FileAttachment } from '@/types';
 
 type SendMessageFn = (
@@ -11,7 +11,7 @@ type SendMessageFn = (
   userPromptAppend?: string,
   displayOverride?: string,
   skillName?: string,
-) => void | Promise<void>;
+) => boolean | Promise<boolean>;
 
 export function useMessageQueueDrain(
   sessionId: string | null,
@@ -30,7 +30,7 @@ export function useMessageQueueDrain(
       if (event.type !== 'completed') return;
       if (event.snapshot.phase !== 'completed') return;
 
-      const next = dequeueMessage(sessionId);
+      const next = peekMessage(sessionId);
       if (!next) return;
 
       const result = sendMessageRef.current(
@@ -41,7 +41,13 @@ export function useMessageQueueDrain(
         next.skillName ?? undefined,
       );
       if (result instanceof Promise) {
-        result.catch((err) => console.error('Failed to drain queued message', err));
+        result
+          .then((started) => {
+            if (started) dequeueMessage(sessionId);
+          })
+          .catch((err) => console.error('Failed to drain queued message', err));
+      } else if (result) {
+        dequeueMessage(sessionId);
       }
     });
   }, [sessionId]);

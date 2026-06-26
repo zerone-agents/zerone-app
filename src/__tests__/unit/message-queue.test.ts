@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import {
   enqueueMessage,
   dequeueMessage,
+  peekMessage,
   removeMessage,
   clearQueue,
   getQueue,
@@ -53,6 +54,20 @@ describe('message-queue', () => {
 
   it('dequeue empty returns null', () => {
     assert.equal(dequeueMessage(SESSION), null);
+  });
+
+  it('peek returns head without removing it', () => {
+    const id1 = enqueueMessage(SESSION, makePayload('first'));
+    const id2 = enqueueMessage(SESSION, makePayload('second'));
+    const head = peekMessage(SESSION);
+    assert.equal(head?.id, id1);
+    assert.equal(getQueue(SESSION).length, 2);
+    assert.equal(getQueue(SESSION)[0].id, id1);
+    assert.equal(getQueue(SESSION)[1].id, id2);
+  });
+
+  it('peek empty returns null', () => {
+    assert.equal(peekMessage(SESSION), null);
   });
 
   it('remove cancels single message', () => {

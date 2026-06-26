@@ -33,6 +33,12 @@ export function dequeueMessage(sessionId: string): QueuedMessage | null {
   return next;
 }
 
+export function peekMessage(sessionId: string): QueuedMessage | null {
+  const queue = queues.get(sessionId);
+  if (!queue || queue.length === 0) return null;
+  return queue[0];
+}
+
 export function removeMessage(sessionId: string, id: string): void {
   const queue = queues.get(sessionId);
   if (!queue) return;
