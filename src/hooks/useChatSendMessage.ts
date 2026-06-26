@@ -13,7 +13,6 @@ interface UseChatSendMessageOptions {
   currentProviderId: string;
   selectedEffort: string | undefined;
   handleModeChange: (mode: string) => void;
-  isStreaming: boolean;
   pendingImageNoticesRef: React.MutableRefObject<string[]>;
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
 }
@@ -24,18 +23,15 @@ export function useChatSendMessage({
   currentModel,
   currentProviderId,
   selectedEffort,
-  handleModeChange,
-  isStreaming,
-  pendingImageNoticesRef,
-  setMessages,
+    handleModeChange,
+    pendingImageNoticesRef,
+    setMessages,
 }: UseChatSendMessageOptions) {
   const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => Promise<void>>(undefined);
   const initMetaRef = useRef<{ tools?: unknown; skills?: unknown } | null>(null);
 
   const sendMessage = useCallback(
     async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => {
-      if (isStreaming) return;
-
       clearSnapshot(sessionId);
 
       let blocksJson: string;
@@ -118,7 +114,7 @@ export function useChatSendMessage({
         },
       });
     },
-    [sessionId, isStreaming, mode, currentModel, currentProviderId, selectedEffort, handleModeChange, setMessages, pendingImageNoticesRef]
+    [sessionId, mode, currentModel, currentProviderId, selectedEffort, handleModeChange, setMessages, pendingImageNoticesRef]
   );
 
   useEffect(() => {

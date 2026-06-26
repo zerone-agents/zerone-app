@@ -199,7 +199,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     currentProviderId,
     selectedEffort,
     handleModeChange,
-    isStreaming,
     pendingImageNoticesRef,
     setMessages,
   });

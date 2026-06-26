@@ -28,6 +28,7 @@ export function useMessageQueueDrain(
 
     return subscribe(sessionId, (event) => {
       if (event.type !== 'completed') return;
+      if (event.snapshot.phase !== 'completed') return;
 
       const next = dequeueMessage(sessionId);
       if (!next) return;
