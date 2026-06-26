@@ -68,11 +68,16 @@ export function SessionGitPanel() {
 
   const handleFileClick = (filePath: string) => {
     if (!workingDirectory) return;
-    const absPath = path.join(workingDirectory, filePath);
+    const absPath = path.join(workingDirectory, filePath).replace(/\\/g, '/');
     if (window.electronAPI?.preview?.open) {
-      window.electronAPI.preview.open(absPath, workingDirectory, 'diff');
+      window.electronAPI.preview.open(absPath, workingDirectory, 'diff').catch(() => {});
     } else {
-      window.open(`/preview?path=${encodeURIComponent(absPath)}&baseDir=${encodeURIComponent(workingDirectory)}&mode=diff`, '_blank');
+      const params = new URLSearchParams({
+        path: absPath,
+        baseDir: workingDirectory,
+        mode: 'diff',
+      });
+      window.open(`/preview?${params.toString()}`, '_blank');
     }
   };
 
@@ -115,7 +120,15 @@ export function SessionGitPanel() {
                 <Tooltip key={`${f.path}-${i}`} delayDuration={500}>
                   <TooltipTrigger asChild>
                     <div
+                      role="button"
+                      tabIndex={0}
                       onClick={() => handleFileClick(f.path)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleFileClick(f.path);
+                        }
+                      }}
                       className="flex items-start gap-1.5 px-0.5 py-0.5 text-[12px] font-mono leading-[18px] cursor-pointer hover:bg-muted/50"
                     >
                       <span className={cn('shrink-0 w-3 text-center', markerColor(f.status))}>
