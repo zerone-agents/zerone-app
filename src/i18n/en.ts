@@ -749,6 +749,10 @@ const en = {
   'messageList.rollbackCancel': 'Cancel',
   'messageList.rollbackDone': 'Rollback completed',
 
+  'undo.trigger': 'Undo last turn',
+  'undo.triggerDescription': 'Revert to the previous conversation turn',
+  'undo.noHistory': 'Nothing to undo',
+
   // ── SDK Capabilities: Fork ────────────────────────────────
   'messageList.forkFromHere': 'Fork from here',
   'messageList.forkDone': 'Forked to new chat',

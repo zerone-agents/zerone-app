@@ -745,6 +745,10 @@ const zh: Record<TranslationKey, string> = {
   'messageList.rollbackCancel': '取消',
   'messageList.rollbackDone': '回退完成',
 
+  'undo.trigger': '撤销上一次对话',
+  'undo.triggerDescription': '回退到上一次对话',
+  'undo.noHistory': '没有可撤销的内容',
+
   // ── SDK Capabilities: Fork ────────────────────────────────
   'messageList.forkFromHere': '从此处分叉',
   'messageList.forkDone': '已分叉到新对话',

@@ -213,7 +213,7 @@ export interface PopoverItem {
   descriptionKey?: TranslationKey;
   source?: 'global' | 'project' | 'installed' | 'sdk';
   icon?: IconComponent;
-  action?: 'compact';
+  action?: 'compact' | 'undo';
 }
 
 /** Which popover is currently active in the command input. */
