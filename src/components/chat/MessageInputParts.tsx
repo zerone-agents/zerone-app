@@ -37,6 +37,7 @@ export function FileAwareSubmitButton({
   const attachments = usePromptInputAttachments();
   const hasFiles = attachments.files.length > 0;
   const isStreaming = status === 'streaming' || status === 'submitted';
+  const hasContent = !!(inputValue.trim() || hasBadge || hasFiles);
   const enabled = isSubmitEnabled({
     inputValue,
     hasBadge,
@@ -45,18 +46,18 @@ export function FileAwareSubmitButton({
     disabled: !!disabled,
   });
 
+  // During active streaming with content, the button submits the form to enqueue.
+  const isQueueMode = status === 'streaming' && hasContent;
+  const buttonOnStop = isQueueMode ? undefined : onStop;
+
   return (
     <PromptInputSubmit
       status={status}
-      onStop={onStop}
+      onStop={buttonOnStop}
       disabled={!enabled}
       className="rounded-full"
     >
-      {isStreaming ? (
-        <Stop size={16} />
-      ) : (
-        <ArrowUp size={16} />
-      )}
+      {buttonOnStop ? <Stop size={16} /> : <ArrowUp size={16} />}
     </PromptInputSubmit>
   );
 }

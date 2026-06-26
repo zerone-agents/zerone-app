@@ -121,6 +121,10 @@ const zh: Record<TranslationKey, string> = {
   'messageList.loadEarlier': '加载更早的消息',
   'messageList.loading': '加载中...',
 
+  // ── Message Queue ───────────────────────────────────────────
+  'chat.queue.waiting': '排队中',
+  'chat.queue.cancel': '取消',
+
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': '附加文件',
   'messageInput.aiDisclaimer': '内容由 AI 生成，请仔细甄别',

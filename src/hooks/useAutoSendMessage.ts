@@ -5,7 +5,7 @@ import type { FileAttachment } from '@/types';
 interface UseAutoSendMessageOptions {
   sessionId: string;
   initialMessagesLength: number;
-  sendMessageRef: React.MutableRefObject<((content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => Promise<void>) | undefined>;
+  sendMessageRef: React.MutableRefObject<((content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string) => Promise<boolean>) | undefined>;
 }
 
 export function useAutoSendMessage({ sessionId, initialMessagesLength, sendMessageRef }: UseAutoSendMessageOptions) {

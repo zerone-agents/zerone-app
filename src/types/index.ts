@@ -1005,6 +1005,18 @@ export interface SessionStreamSnapshot {
   lastUsage?: TokenUsage | null;
 }
 
+export interface QueuedMessage {
+  id: string;
+  sessionId: string;
+  content: string;
+  files?: FileAttachment[];
+  badgeAppend?: string;
+  /** JSON string of MessageContentBlock[] for structured content */
+  blocksJson?: string;
+  skillName?: string;
+  createdAt: number;
+}
+
 export interface StreamEvent {
   type: 'snapshot-updated' | 'phase-changed' | 'permission-request' | 'user-question' | 'completed';
   sessionId: string;

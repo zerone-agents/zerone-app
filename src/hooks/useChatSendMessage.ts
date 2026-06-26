@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { FileAttachment, Message, MessageContentBlock } from '@/types';
 import {
   startStream,
   clearSnapshot,
+  isStreamActive,
 } from '@/lib/stream-session-manager';
 import { appendCachedMessages } from '@/lib/session-cache';
+import type { FileAttachment, Message, MessageContentBlock } from '@/types';
 
 interface UseChatSendMessageOptions {
   sessionId: string;
@@ -13,7 +14,6 @@ interface UseChatSendMessageOptions {
   currentProviderId: string;
   selectedEffort: string | undefined;
   handleModeChange: (mode: string) => void;
-  isStreaming: boolean;
   pendingImageNoticesRef: React.MutableRefObject<string[]>;
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>;
 }
@@ -25,16 +25,15 @@ export function useChatSendMessage({
   currentProviderId,
   selectedEffort,
   handleModeChange,
-  isStreaming,
   pendingImageNoticesRef,
   setMessages,
 }: UseChatSendMessageOptions) {
-  const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => Promise<void>>(undefined);
+  const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => Promise<boolean>>(undefined);
   const initMetaRef = useRef<{ tools?: unknown; skills?: unknown } | null>(null);
 
   const sendMessage = useCallback(
-    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => {
-      if (isStreaming) return;
+    async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string): Promise<boolean> => {
+      if (isStreamActive(sessionId)) return false;
 
       clearSnapshot(sessionId);
 
@@ -117,8 +116,9 @@ export function useChatSendMessage({
           }
         },
       });
+      return true;
     },
-    [sessionId, isStreaming, mode, currentModel, currentProviderId, selectedEffort, handleModeChange, setMessages, pendingImageNoticesRef]
+    [sessionId, mode, currentModel, currentProviderId, selectedEffort, handleModeChange, setMessages, pendingImageNoticesRef]
   );
 
   useEffect(() => {

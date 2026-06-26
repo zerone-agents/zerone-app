@@ -12,6 +12,7 @@ import { useCommandBadge, type UseCommandBadgeReturn } from '@/hooks/useCommandB
 import { useSkillsPopover, type UseSkillsPopoverReturn } from '@/hooks/useSkillsPopover';
 import { dataUrlToFileAttachment } from '@/lib/file-utils';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
+import { enqueueMessage } from '@/lib/message-queue';
 import { triggerCompact } from '@/lib/compact-trigger';
 import { isStreamActive } from '@/lib/stream-session-manager';
 
@@ -279,7 +280,8 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     const files = await convertFiles();
     const hasFiles = files.length > 0;
 
-    if ((!content && !hasFiles && !cliBadge) || disabled || isStreaming) return;
+    if ((!content && !hasFiles && !cliBadge) || disabled) return;
+    if (isStreaming && !sessionId) return;
 
     const badgeAppend = buildBadgeAppend(cliBadge);
     const skillName = cliBadge?.type === 'skill' ? cliBadge.name : undefined;
@@ -290,7 +292,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
       blocks.push({ type: 'skill', name: skillName });
     }
     if (hasFiles && files.length > 0) {
-      const fileMeta = files.map(f => ({
+      const fileMeta = files.map((f) => ({
         id: f.id,
         name: f.name,
         type: f.type,
@@ -301,10 +303,26 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     } else {
       blocks.push({ type: 'text', text: content || 'Please review the attached file(s).' });
     }
-    onSend(content || 'Please review the attached file(s).', hasFiles ? files : undefined, badgeAppend, JSON.stringify(blocks), skillName);
+
+    const sendContent = content || 'Please review the attached file(s).';
+    const sendFiles = hasFiles ? files : undefined;
+    const blocksJson = JSON.stringify(blocks);
+
+    if (isStreaming) {
+      enqueueMessage(sessionId!, {
+        content: sendContent,
+        files: sendFiles,
+        badgeAppend,
+        blocksJson,
+        skillName,
+      });
+    } else {
+      onSend(sendContent, sendFiles, badgeAppend, blocksJson, skillName);
+    }
+
     setInputValue('');
     onDraftClear?.();
-  }, [onSend, disabled, isStreaming, popover, cliBadge, setCliBadge, onDraftClear]);
+  }, [onSend, disabled, isStreaming, sessionId, popover, cliBadge, setCliBadge, onDraftClear]);
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent<HTMLTextAreaElement>) => {

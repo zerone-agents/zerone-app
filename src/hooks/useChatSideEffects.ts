@@ -4,7 +4,7 @@ import { setLastGeneratedImages } from '@/lib/image-ref-store';
 
 interface UseChatSideEffectsOptions {
   sessionId: string;
-  sendMessageRef: React.MutableRefObject<((content: string, files?: FileAttachment[]) => Promise<void>) | undefined>;
+  sendMessageRef: React.MutableRefObject<((content: string, files?: FileAttachment[]) => Promise<boolean>) | undefined>;
   pendingImageNoticesRef: React.MutableRefObject<string[]>;
 }
 
