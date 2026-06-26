@@ -998,7 +998,7 @@ export interface QueuedMessage {
   id: string;
   sessionId: string;
   content: string;
-  files: FileAttachment[];
+  files?: FileAttachment[];
   badgeAppend?: string;
   /** JSON string of MessageContentBlock[] for structured content */
   blocksJson?: string;
