@@ -391,6 +391,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         messages={messages}
         streamSnapshot={streamSnapshot}
         onLocalUserMessage={(msg) => setMessages((prev) => [...prev, msg])}
+        onRollback={handleRollback}
       />
 
       <p className="text-center text-xs text-muted-foreground pt-0 pb-2 shrink-0">

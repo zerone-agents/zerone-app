@@ -466,6 +466,8 @@ export default function NewChatPage() {
         permissionProfile={permissionProfile}
         onPermissionChange={setPermissionProfile}
         prefill={prefillContent}
+        messages={messages}
+        onRollback={() => {}}
       />
       
       {/* Quick tasks section - reserve space to avoid layout shift */}
