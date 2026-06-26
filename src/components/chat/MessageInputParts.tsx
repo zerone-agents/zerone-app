@@ -57,7 +57,7 @@ export function FileAwareSubmitButton({
       disabled={!enabled}
       className="rounded-full"
     >
-      {buttonOnStop ? <Stop size={16} /> : <ArrowUp size={16} />}
+      {isStreaming && buttonOnStop ? <Stop size={16} /> : <ArrowUp size={16} />}
     </PromptInputSubmit>
   );
 }

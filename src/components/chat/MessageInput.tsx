@@ -15,6 +15,7 @@ import {
 } from '@/components/ai-elements/prompt-input';
 
 import { SkillsPopover } from './SkillsPopover';
+import { MessageQueue } from './MessageQueue';
 import { ModelSelectorDropdown } from './ModelSelectorDropdown';
 import { AgentSelectorDropdown } from './AgentSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
@@ -99,6 +100,13 @@ export function MessageInput(props: MessageInputProps) {
   return (
     <div className="bg-background/80 backdrop-blur-lg px-8 pt-3 pb-3">
       <div className="mx-auto">
+        {props.queuedMessages && props.queuedMessages.length > 0 && (
+          <MessageQueue
+            queue={props.queuedMessages}
+            onCancel={props.onCancelQueued ?? (() => {})}
+            inline
+          />
+        )}
         <div className="relative">
           {/* Skills / File Popover */}
           <SkillsPopover
@@ -123,6 +131,7 @@ export function MessageInput(props: MessageInputProps) {
             onSubmit={handleSubmit}
             accept=""
             multiple
+            inputGroupClassName={props.queuedMessages?.length ? 'rounded-t-none' : undefined}
           >
             {/* Bridge: listens for file tree "+" button events */}
             <FileTreeAttachmentBridge />

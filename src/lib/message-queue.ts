@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-
 import type { QueuedMessage } from '@/types';
 
 const queues = new Map<string, QueuedMessage[]>();
@@ -19,7 +17,7 @@ export function enqueueMessage(
   sessionId: string,
   payload: Omit<QueuedMessage, 'id' | 'sessionId' | 'createdAt'>,
 ): string {
-  const id = `${sessionId}-${Date.now()}-${randomUUID()}`;
+  const id = `${sessionId}-${Date.now()}-${crypto.randomUUID()}`;
   const queue = queues.get(sessionId) ?? [];
   queue.push({ ...payload, id, sessionId, createdAt: Date.now() });
   queues.set(sessionId, queue);

@@ -9,52 +9,54 @@ import type { QueuedMessage } from '@/types';
 interface MessageQueueProps {
   queue: QueuedMessage[];
   onCancel: (id: string) => void;
+  inline?: boolean;
 }
 
-export function MessageQueue({ queue, onCancel }: MessageQueueProps) {
+export function MessageQueue({ queue, onCancel, inline }: MessageQueueProps) {
   const { t } = useTranslation();
 
   if (queue.length === 0) return null;
 
   return (
-    <div
-      aria-live="polite"
-      className={cn(
-        'px-8 pt-2 transition-all duration-200 ease-out',
-        'translate-y-0 opacity-100',
-      )}
-    >
-      <div className="mx-auto max-w-[840px] w-full flex flex-col gap-2">
-        {queue.map((msg) => (
-          <div
-            key={msg.id}
-            className="flex items-center gap-3 rounded-lg border border-status-info-border bg-status-info-muted px-3 py-2 text-sm"
-          >
-            <Hourglass
-              size={ICON_SIZE.md}
-              className="shrink-0 text-status-info-foreground"
-            />
-            <span className="shrink-0 text-xs font-medium text-status-info-foreground">
-              {t('chat.queue.waiting')}
-            </span>
-            <span
-              title={msg.content}
-              className="flex-1 truncate text-status-info-foreground"
+    <div aria-live="polite" className={cn(!inline && 'px-8')}>
+      <div
+        className={cn(
+          'mx-auto w-full overflow-hidden rounded-t-lg border border-b-0 border-border bg-muted/40',
+          !inline && 'max-w-[840px]',
+        )}
+      >
+        <ul className="divide-y divide-border">
+          {queue.map((msg) => (
+            <li
+              key={msg.id}
+              className="flex items-center gap-3 px-2 py-0.5 text-sm"
             >
-              {msg.content}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => onCancel(msg.id)}
-              className="shrink-0 text-status-info-foreground hover:bg-status-info-border"
-              aria-label={t('chat.queue.cancel')}
-            >
-              <X size={ICON_SIZE.sm} />
-            </Button>
-          </div>
-        ))}
+              <Hourglass
+                size={ICON_SIZE.md}
+                className="shrink-0 text-muted-foreground"
+              />
+              <span className="shrink-0 text-xs font-medium text-muted-foreground">
+                {t('chat.queue.waiting')}
+              </span>
+              <span
+                title={msg.content}
+                className="flex-1 truncate text-foreground/80"
+              >
+                {msg.content}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => onCancel(msg.id)}
+                className="shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label={t('chat.queue.cancel')}
+              >
+                <X size={ICON_SIZE.sm} />
+              </Button>
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );
