@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
+import path from 'path';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible';
 import { GitBranch } from '@/components/ui/icon';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
@@ -65,6 +66,16 @@ export function SessionGitPanel() {
     setCollapsed(!open);
   };
 
+  const handleFileClick = (filePath: string) => {
+    if (!workingDirectory) return;
+    const absPath = path.join(workingDirectory, filePath);
+    if (window.electronAPI?.preview?.open) {
+      window.electronAPI.preview.open(absPath, workingDirectory, 'diff');
+    } else {
+      window.open(`/preview?path=${encodeURIComponent(absPath)}&baseDir=${encodeURIComponent(workingDirectory)}&mode=diff`, '_blank');
+    }
+  };
+
   if (!status || !status.isRepo) return null;
 
   const branchLabel = status.detached
@@ -103,7 +114,10 @@ export function SessionGitPanel() {
               {status.changedFiles.map((f, i) => (
                 <Tooltip key={`${f.path}-${i}`} delayDuration={500}>
                   <TooltipTrigger asChild>
-                    <div className="flex items-start gap-1.5 px-0.5 py-0.5 text-[12px] font-mono leading-[18px] cursor-default">
+                    <div
+                      onClick={() => handleFileClick(f.path)}
+                      className="flex items-start gap-1.5 px-0.5 py-0.5 text-[12px] font-mono leading-[18px] cursor-pointer hover:bg-muted/50"
+                    >
                       <span className={cn('shrink-0 w-3 text-center', markerColor(f.status))}>
                         {markerFor(f.status)}
                       </span>
