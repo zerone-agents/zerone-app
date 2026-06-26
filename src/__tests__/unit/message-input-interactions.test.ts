@@ -345,8 +345,13 @@ describe('resolveActionCommand', () => {
     assert.equal(resolveActionCommand(item), null);
   });
 
-  it('returns null for a file mention item', () => {
-    const item: PopoverItem = { label: 'README.md', value: 'README.md' };
+  it('returns "undo" for an item with action="undo"', () => {
+    const item: PopoverItem = { label: 'undo', value: '/undo', action: 'undo' };
+    assert.equal(resolveActionCommand(item), 'undo');
+  });
+
+  it('returns null for an item with an unknown action', () => {
+    const item: PopoverItem = { label: 'unknown', value: '/unknown', action: 'unknown' as 'compact' };
     assert.equal(resolveActionCommand(item), null);
   });
 });

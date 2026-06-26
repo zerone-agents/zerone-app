@@ -29,6 +29,7 @@ export function useSkillsPopover(opts: {
   closePopover: () => void;
   setCliBadge: (badge: { id: string; name: string; type: 'skill' } | null) => void;
   onCompactTrigger: () => void;
+  onUndoTrigger: () => void;
 }): UseSkillsPopoverReturn {
   const {
     sessionId,
@@ -49,6 +50,7 @@ export function useSkillsPopover(opts: {
     closePopover,
     setCliBadge,
     onCompactTrigger,
+    onUndoTrigger,
   } = opts;
 
   const fetchFiles = useCallback(async (filter: string) => {
@@ -133,7 +135,16 @@ export function useSkillsPopover(opts: {
       source: 'installed',
       action: 'compact',
     };
-    apiSkills = [compactItem, ...apiSkills];
+
+    const undoItem: PopoverItem = {
+      label: 'undo',
+      value: '/undo',
+      descriptionKey: 'undo.triggerDescription',
+      source: 'installed',
+      action: 'undo',
+    };
+
+    apiSkills = [compactItem, undoItem, ...apiSkills];
 
     return apiSkills;
   }, [sessionId, workingDirectory, sdkInitMeta, agentId]);
@@ -144,6 +155,14 @@ export function useSkillsPopover(opts: {
       closePopover();
       setInputValue('');
       onCompactTrigger();
+      setTimeout(() => textareaRef.current?.focus(), 0);
+      return;
+    }
+
+    if (actionCommand === 'undo') {
+      closePopover();
+      setInputValue('');
+      onUndoTrigger();
       setTimeout(() => textareaRef.current?.focus(), 0);
       return;
     }
@@ -168,7 +187,7 @@ export function useSkillsPopover(opts: {
       setTimeout(() => textareaRef.current?.focus(), 0);
       return;
     }
-  }, [triggerPos, popoverMode, closePopover, inputValue, popoverFilter, textareaRef, setInputValue, setCliBadge, onCompactTrigger]);
+  }, [triggerPos, popoverMode, closePopover, inputValue, popoverFilter, textareaRef, setInputValue, setCliBadge, onCompactTrigger, onUndoTrigger]);
 
   const handleInputChange = useCallback(async (val: string) => {
     setInputValue(val);

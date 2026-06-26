@@ -133,8 +133,8 @@ function StreamingMessageImpl({
           "flex items-center gap-1.5 transition-opacity duration-200",
           alwaysShowActions ? "opacity-100" : "opacity-0 group-hover:opacity-100"
         )}>
-          {textForCopy && <CopyButton text={textForCopy} />}
-          {textForCopy && sessionId && rowid && (
+          {messageId && <CopyButton text={textForCopy} />}
+          {sessionId && rowid && (
             <ForkButton sessionId={sessionId} rowid={rowid} />
           )}
           {messageId && onFeedbackChange && (

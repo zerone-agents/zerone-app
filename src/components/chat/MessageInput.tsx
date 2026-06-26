@@ -262,11 +262,11 @@ export function MessageInput(props: MessageInputProps) {
               {t('compact.confirmDescription' as Parameters<typeof t>[0])}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+          <AlertDialogFooter className="flex-row-reverse">
             <AlertDialogAction onClick={executeCompact}>
               {t('common.confirm')}
             </AlertDialogAction>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

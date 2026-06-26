@@ -14,6 +14,7 @@ import { dataUrlToFileAttachment } from '@/lib/file-utils';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
 import { enqueueMessage } from '@/lib/message-queue';
 import { triggerCompact } from '@/lib/compact-trigger';
+import { triggerUndo } from '@/lib/undo-trigger';
 import { isStreamActive } from '@/lib/stream-session-manager';
 
 export interface UseMessageInputProps {
@@ -41,6 +42,7 @@ export interface UseMessageInputProps {
   messages?: Message[];
   streamSnapshot?: SessionStreamSnapshot | null;
   onLocalUserMessage?: (message: Message) => void;
+  onRollback?: (keepUpToRowid: number, promptToRestore?: string | null) => void;
 }
 
 export interface UseMessageInputReturn {
@@ -96,6 +98,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     messages,
     streamSnapshot,
     onLocalUserMessage,
+    onRollback,
   } = props;
 
   const { t } = useTranslation();
@@ -190,6 +193,16 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     triggerCompact(sessionId, displayMessage);
   }, [sessionId, t, onLocalUserMessage]);
 
+  const handleUndoTrigger = useCallback(() => {
+    if (!sessionId) return;
+    const lastUser = messages
+      ?.slice()
+      .reverse()
+      .find((m) => m.role === 'user' && m._rowid);
+    if (!lastUser?._rowid || !onRollback) return;
+    void triggerUndo(sessionId, () => lastUser._rowid ?? null, onRollback);
+  }, [sessionId, messages, onRollback]);
+
   const skillsPopover = useSkillsPopover({
     sessionId,
     workingDirectory,
@@ -209,6 +222,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     closePopover: popover.closePopover,
     setCliBadge,
     onCompactTrigger: handleCompactTrigger,
+    onUndoTrigger: handleUndoTrigger,
   });
 
   useEffect(() => {
