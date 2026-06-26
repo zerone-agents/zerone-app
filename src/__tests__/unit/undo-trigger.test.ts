@@ -11,8 +11,8 @@ import assert from 'node:assert/strict';
 const originalFetch = globalThis.fetch;
 
 describe('triggerUndo', () => {
-  let fetchCalls: Array<{ url: string; init: RequestInit }> = [];
-  let onRollbackCalls: Array<{ rowid: number; promptToRestore: string | null | undefined }> = [];
+  const fetchCalls: Array<{ url: string; init: RequestInit }> = [];
+  const onRollbackCalls: Array<{ rowid: number; promptToRestore: string | null | undefined }> = [];
 
   before(() => {
     globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
