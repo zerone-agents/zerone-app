@@ -43,7 +43,12 @@ export async function GET(request: NextRequest) {
 
   const git = simpleGit({ baseDir: resolvedDir });
   let isRepo = false;
-  try { isRepo = await git.checkIsRepo(); } catch { /* ignore */ }
+  try {
+    isRepo = await git.checkIsRepo();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return NextResponse.json<ErrorResponse>({ error: `Failed to verify git repository: ${message}` }, { status: 500 });
+  }
   if (!isRepo) {
     return NextResponse.json<ErrorResponse>({ error: 'Not a git repository' }, { status: 400 });
   }
@@ -57,8 +62,9 @@ export async function GET(request: NextRequest) {
       statusChar = resolveStatus(file);
       oldPath = (file as { from?: string }).from;
     }
-  } catch {
-    // ignore
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return NextResponse.json<ErrorResponse>({ error: `Failed to get git status: ${message}` }, { status: 500 });
   }
 
   let diffText = '';
@@ -97,10 +103,30 @@ export async function GET(request: NextRequest) {
       await handle?.close();
     }
   } else {
-    const parts: string[] = [];
-    try { parts.push(await git.diff(['--', filePath])); } catch {}
-    try { parts.push(await git.diff(['--cached', '--', filePath])); } catch {}
-    diffText = parts.filter(Boolean).join('\n');
+    let unstagedDiff = '';
+    let stagedDiff = '';
+    let unstagedError: string | undefined;
+    let stagedError: string | undefined;
+
+    try {
+      unstagedDiff = await git.diff(['--', filePath]);
+    } catch (error) {
+      unstagedError = error instanceof Error ? error.message : String(error);
+    }
+    try {
+      stagedDiff = await git.diff(['--cached', '--', filePath]);
+    } catch (error) {
+      stagedError = error instanceof Error ? error.message : String(error);
+    }
+
+    if (unstagedError && stagedError) {
+      return NextResponse.json<ErrorResponse>(
+        { error: `Failed to get diff: ${unstagedError}; ${stagedError}` },
+        { status: 500 }
+      );
+    }
+
+    diffText = [unstagedDiff, stagedDiff].filter(Boolean).join('\n');
     if (diffText.length > MAX_DIFF_BYTES) {
       diffText = diffText.slice(0, MAX_DIFF_BYTES);
       truncated = true;
