@@ -9,10 +9,21 @@ import type { GitFileDiffResponse, ErrorResponse } from '@/types';
 
 const MAX_DIFF_BYTES = 1024 * 1024;
 const MAX_UNTRACKED_BYTES = 512 * 1024;
+const BINARY_SCAN_BYTES = 8192;
 
 function resolveStatus(f: { index: string; working_dir: string }): string {
   if (f.index === '?' && f.working_dir === '?') return '?';
   return f.working_dir !== ' ' && f.working_dir !== '?' ? f.working_dir : f.index;
+}
+
+function isBinaryBuffer(buffer: Buffer): boolean {
+  const scanWindow = buffer.subarray(0, Math.min(buffer.length, BINARY_SCAN_BYTES));
+  return scanWindow.includes(0);
+}
+
+function decodeUtf8(buffer: Buffer): string {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  return decoder.decode(buffer);
 }
 
 export async function GET(request: NextRequest) {
@@ -54,32 +65,47 @@ export async function GET(request: NextRequest) {
   let binary = false;
   let truncated = false;
 
-  try {
-    if (statusChar === '?') {
-      const stat = await fs.stat(absolutePath);
-      const needsTruncation = stat.size > MAX_UNTRACKED_BYTES;
-      const content = await fs.readFile(
-        absolutePath,
-        { encoding: 'utf-8', flag: 'r' }
-      );
-      diffText = buildUntrackedDiff(
-        filePath,
-        needsTruncation ? content.slice(0, MAX_UNTRACKED_BYTES) : content
-      );
-      truncated = needsTruncation;
-    } else {
-      const parts: string[] = [];
-      try { parts.push(await git.diff(['--', filePath])); } catch {}
-      try { parts.push(await git.diff(['--cached', '--', filePath])); } catch {}
-      diffText = parts.filter(Boolean).join('\n');
-      if (diffText.length > MAX_DIFF_BYTES) {
-        diffText = diffText.slice(0, MAX_DIFF_BYTES);
-        truncated = true;
+  if (statusChar === '?') {
+    let handle: fs.FileHandle | undefined;
+    try {
+      handle = await fs.open(absolutePath, 'r');
+      const stat = await handle.stat();
+      const bytesToRead = Math.min(stat.size, MAX_UNTRACKED_BYTES);
+      const buffer = Buffer.alloc(bytesToRead);
+      const { bytesRead } = await handle.read(buffer, 0, bytesToRead, 0);
+      const contentBuffer = bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead);
+      truncated = stat.size > MAX_UNTRACKED_BYTES;
+
+      if (isBinaryBuffer(contentBuffer)) {
+        binary = true;
+        diffText = '';
+      } else {
+        const content = decodeUtf8(contentBuffer);
+        diffText = buildUntrackedDiff(filePath, content);
       }
-      binary = diffText.includes('Binary files');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (error instanceof TypeError && /encoded data was not valid/i.test(message)) {
+        return NextResponse.json<ErrorResponse>({ error: `Invalid UTF-8 file contents: ${message}` }, { status: 400 });
+      }
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (typeof code === 'string') {
+        return NextResponse.json<ErrorResponse>({ error: `Failed to read file: ${message}` }, { status: 500 });
+      }
+      return NextResponse.json<ErrorResponse>({ error: `Failed to process file: ${message}` }, { status: 500 });
+    } finally {
+      await handle?.close();
     }
-  } catch {
-    // ignore, return empty diff
+  } else {
+    const parts: string[] = [];
+    try { parts.push(await git.diff(['--', filePath])); } catch {}
+    try { parts.push(await git.diff(['--cached', '--', filePath])); } catch {}
+    diffText = parts.filter(Boolean).join('\n');
+    if (diffText.length > MAX_DIFF_BYTES) {
+      diffText = diffText.slice(0, MAX_DIFF_BYTES);
+      truncated = true;
+    }
+    binary = diffText.includes('Binary files');
   }
 
   let additions = 0;
