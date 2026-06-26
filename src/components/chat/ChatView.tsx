@@ -6,10 +6,12 @@ import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
 import { FolderPicker } from './FolderPicker';
+import { PermissionPrompt } from './PermissionPrompt';
+import { UserQuestionPanel } from './UserQuestionPanel';
+import { MessageQueue } from '@/components/chat/MessageQueue';
 import { usePanel } from '@/hooks/usePanel';
 import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
 import { useTranslation } from '@/hooks/useTranslation';
-import { PermissionPrompt } from './PermissionPrompt';
 import { loadLastGenerated } from '@/lib/image-ref-store';
 import { useStreamSubscription } from '@/hooks/useStreamSubscription';
 import { useAutoSendMessage } from '@/hooks/useAutoSendMessage';
@@ -17,6 +19,8 @@ import { useChatSideEffects } from '@/hooks/useChatSideEffects';
 import { useDraft } from '@/hooks/useDraft';
 import { useChatQuestions } from '@/hooks/useChatQuestions';
 import { useChatSendMessage } from '@/hooks/useChatSendMessage';
+import { useMessageQueue } from '@/hooks/useMessageQueue';
+import { useMessageQueueDrain } from '@/hooks/useMessageQueueDrain';
 import {
   stopStream,
   getSnapshot,
@@ -24,7 +28,6 @@ import {
   respondToPermission,
 } from '@/lib/stream-session-manager';
 import { invalidateSessionCache } from '@/lib/session-cache';
-import { UserQuestionPanel } from './UserQuestionPanel';
 
 interface ChatViewProps {
   sessionId: string;
@@ -203,6 +206,9 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     setMessages,
   });
 
+  const { queue, cancelMessage } = useMessageQueue(sessionId);
+  useMessageQueueDrain(sessionId, sendMessage);
+
   useStreamSubscription({
     sessionId,
     setStreamSnapshot,
@@ -351,6 +357,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onAnswer={handleAnswerQuestion}
         onDismiss={handleDismissQuestion}
       />
+
+      <MessageQueue queue={queue} onCancel={cancelMessage} />
 
       <MessageInput
         key={sessionId}
