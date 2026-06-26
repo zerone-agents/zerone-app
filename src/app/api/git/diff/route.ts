@@ -86,21 +86,27 @@ export async function GET(request: NextRequest) {
         binary = true;
         diffText = '';
       } else {
-        const content = decodeUtf8(contentBuffer);
-        diffText = buildUntrackedDiff(filePath, content);
+        try {
+          const content = decodeUtf8(contentBuffer);
+          diffText = buildUntrackedDiff(filePath, content);
+        } catch {
+          binary = true;
+          diffText = '';
+        }
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (error instanceof TypeError && /encoded data was not valid/i.test(message)) {
-        return NextResponse.json<ErrorResponse>({ error: `Invalid UTF-8 file contents: ${message}` }, { status: 400 });
-      }
       const code = (error as NodeJS.ErrnoException)?.code;
       if (typeof code === 'string') {
         return NextResponse.json<ErrorResponse>({ error: `Failed to read file: ${message}` }, { status: 500 });
       }
       return NextResponse.json<ErrorResponse>({ error: `Failed to process file: ${message}` }, { status: 500 });
     } finally {
-      await handle?.close();
+      try {
+        await handle?.close();
+      } catch {
+        // ignore close errors
+      }
     }
   } else {
     let unstagedDiff = '';
