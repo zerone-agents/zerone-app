@@ -402,6 +402,9 @@ const zh: Record<TranslationKey, string> = {
   'git.noUpstream': '无上游',
   'git.notRepo': '非 Git 仓库',
   'git.loading': '读取中…',
+  'git.binaryFile': '二进制文件',
+  'git.noChanges': '无变更',
+  'git.diffTruncated': '差异已截断',
 
   // ── Tool call block ─────────────────────────────────────────
 

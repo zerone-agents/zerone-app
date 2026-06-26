@@ -719,16 +719,17 @@ function createWindow(url?: string) {
 
 let previewWindow: BrowserWindow | null = null;
 
-function createPreviewWindow(filePath: string, baseDir?: string) {
+function createPreviewWindow(filePath: string, baseDir?: string, mode: 'file' | 'diff' = 'file') {
   const port = serverPort || (isDev ? 3000 : 3000);
   const params = new URLSearchParams({ path: filePath });
   if (baseDir) params.set('baseDir', baseDir);
+  if (mode !== 'file') params.set('mode', mode);
   const url = `http://127.0.0.1:${port}/preview?${params.toString()}`;
 
   const fileName = filePath.split(/[\\/]/).pop() || filePath;
 
   if (previewWindow && !previewWindow.isDestroyed()) {
-    previewWindow.webContents.send('preview:navigate', { filePath, baseDir: baseDir || null });
+    previewWindow.webContents.send('preview:navigate', { filePath, baseDir: baseDir || null, mode });
     previewWindow.setTitle(fileName);
     if (previewWindow.isMinimized()) previewWindow.restore();
     return;
@@ -903,8 +904,9 @@ app.whenReady().then(async () => {
     return { ok: true, vars: Object.keys(userShellEnv).length };
   });
 
-  ipcMain.handle('preview:open', (_event: Electron.IpcMainInvokeEvent, filePath: string, baseDir?: string) => {
-    createPreviewWindow(filePath, baseDir);
+  ipcMain.handle('preview:open', (_event: Electron.IpcMainInvokeEvent, filePath: string, baseDir?: string, mode?: 'file' | 'diff') => {
+    const safeMode = mode === 'diff' ? 'diff' : 'file';
+    createPreviewWindow(filePath, baseDir, safeMode);
   });
 
   ipcMain.on('preview:is-open', (event) => {
