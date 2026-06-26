@@ -905,7 +905,7 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('preview:open', (_event: Electron.IpcMainInvokeEvent, filePath: string, baseDir?: string, mode?: 'file' | 'diff') => {
-    const safeMode = (mode === 'diff' ? mode : undefined) ?? 'file';
+    const safeMode = mode === 'diff' ? 'diff' : 'file';
     createPreviewWindow(filePath, baseDir, safeMode);
   });
 
