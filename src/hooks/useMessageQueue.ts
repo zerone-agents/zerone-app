@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useSyncExternalStore, useCallback } from 'react';
 import {
   enqueueMessage,
   removeMessage,
@@ -11,18 +11,16 @@ import {
 import type { QueuedMessage } from '@/types';
 
 export function useMessageQueue(sessionId: string | null) {
-  const [queue, setQueue] = useState<QueuedMessage[]>(() =>
-    sessionId ? getQueue(sessionId) : [],
+  const queue = useSyncExternalStore(
+    useCallback(
+      (onChange) => {
+        if (!sessionId) return () => {};
+        return subscribeQueue(sessionId, onChange);
+      },
+      [sessionId],
+    ),
+    useCallback(() => (sessionId ? getQueue(sessionId) : []), [sessionId]),
   );
-
-  useEffect(() => {
-    if (!sessionId) {
-      setQueue([]);
-      return;
-    }
-    setQueue(getQueue(sessionId));
-    return subscribeQueue(sessionId, () => setQueue(getQueue(sessionId)));
-  }, [sessionId]);
 
   const enqueue = useCallback(
     (payload: Omit<QueuedMessage, 'id' | 'sessionId' | 'createdAt'>) => {
