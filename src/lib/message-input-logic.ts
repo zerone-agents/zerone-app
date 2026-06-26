@@ -165,7 +165,8 @@ export function buildBadgeAppend(badge: CliBadge | null): string | undefined {
  * Returns the action name if it is, or null for regular skills/files.
  * Used by insertItem in useSkillsPopover to intercept action commands.
  */
-export function resolveActionCommand(item: PopoverItem): 'compact' | null {
+export function resolveActionCommand(item: PopoverItem): 'compact' | 'undo' | null {
   if (item.action === 'compact') return 'compact';
+  if (item.action === 'undo') return 'undo';
   return null;
 }
