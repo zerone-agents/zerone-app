@@ -36,6 +36,7 @@ export function PreviewStandalone({
   const [filePath, setFilePath] = useState(initialFilePath);
   const [baseDir, setBaseDir] = useState(initialBaseDir);
   const [mode, setMode] = useState<'file' | 'diff'>(initialMode);
+  const isDiff = mode === 'diff';
   const [preview, setPreview] = useState<FilePreview | null>(null);
   const [diffResponse, setDiffResponse] = useState<GitFileDiffResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -64,7 +65,7 @@ export function PreviewStandalone({
     handleContentChange,
     resetEditState,
   } = useFileEdit({
-    filePath,
+    filePath: isDiff ? '' : filePath,
     workingDirectory: baseDir || '',
   });
 
@@ -78,7 +79,8 @@ export function PreviewStandalone({
     try {
       if (mode === 'diff') {
         const base = baseDir || '';
-        const relPath = path.relative(base, filePath);
+        const resolvedPath = path.resolve(base, filePath);
+        const relPath = path.relative(base, resolvedPath);
         const res = await fetch(`/api/git/diff?dir=${encodeURIComponent(base)}&path=${encodeURIComponent(relPath)}`);
         if (!res.ok) {
           const data = await res.json();
@@ -172,7 +174,6 @@ export function PreviewStandalone({
     }
   };
 
-  const isDiff = mode === 'diff';
   const isMarkdown = preview?.type === 'text' && isRenderable(filePath);
   const fileName = filePath.split(/[\\/]/).pop() || filePath;
 
@@ -200,7 +201,7 @@ export function PreviewStandalone({
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium flex items-center gap-1.5">
             {fileName}
-            {dirty && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded bg-status-warning" />}
+            {!isDiff && dirty && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded bg-status-warning" />}
           </p>
         </div>
 
