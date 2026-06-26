@@ -9,6 +9,7 @@ function PreviewContent() {
   const searchParams = useSearchParams();
   const filePath = searchParams.get('path');
   const baseDir = searchParams.get('baseDir') || undefined;
+  const mode = searchParams.get('mode') === 'diff' ? 'diff' : 'file';
 
   if (!filePath) {
     return (
@@ -18,7 +19,7 @@ function PreviewContent() {
     );
   }
 
-  return <PreviewStandalone filePath={filePath} baseDir={baseDir} />;
+  return <PreviewStandalone filePath={filePath} baseDir={baseDir} mode={mode} />;
 }
 
 export default function PreviewPage() {
