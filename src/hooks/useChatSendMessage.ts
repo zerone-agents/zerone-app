@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
-import type { FileAttachment, Message, MessageContentBlock } from '@/types';
 import {
   startStream,
   clearSnapshot,
   isStreamActive,
 } from '@/lib/stream-session-manager';
 import { appendCachedMessages } from '@/lib/session-cache';
+import type { FileAttachment, Message, MessageContentBlock } from '@/types';
 
 interface UseChatSendMessageOptions {
   sessionId: string;

@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import type { FileAttachment } from '@/types';
 import { subscribe } from '@/lib/stream-session-manager';
 import { dequeueMessage } from '@/lib/message-queue';
+import type { FileAttachment } from '@/types';
 
 type SendMessageFn = (
   content: string,
