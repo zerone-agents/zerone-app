@@ -108,11 +108,23 @@ describe('message-queue', () => {
     assert.equal(getQueue('session-2').length, 1);
   });
 
-  it('getQueue returns a shallow copy', () => {
+  it('getQueue returns an immutable snapshot', () => {
     enqueueMessage(SESSION, makePayload('a'));
     const copy = getQueue(SESSION);
-    assert.notEqual(copy, getQueue(SESSION));
+    assert.equal(copy.length, 1);
     copy.push({ id: 'x', sessionId: SESSION, createdAt: 0, content: 'mutated', files: [] });
     assert.equal(getQueue(SESSION).length, 1);
+  });
+
+  it('getQueue returns a cached snapshot when queue is unchanged', () => {
+    enqueueMessage(SESSION, makePayload('a'));
+    const first = getQueue(SESSION);
+    const second = getQueue(SESSION);
+    assert.equal(first, second);
+
+    enqueueMessage(SESSION, makePayload('b'));
+    const third = getQueue(SESSION);
+    assert.notEqual(first, third);
+    assert.equal(third.length, 2);
   });
 });
