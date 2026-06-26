@@ -1043,6 +1043,8 @@ const en = {
   'userQuestion.submit': 'Submit',
   'userQuestion.placeholder': 'Type your answer...',
   'chat.inputPlaceholder': 'Ask a question (/ for skills)',
+  'chat.queue.waiting': 'Queued',
+  'chat.queue.cancel': 'Cancel',
   'tool.pending.bash': 'Executing command...',
   'tool.pending.read': 'Reading file...',
   'tool.pending.write': 'Writing file...',

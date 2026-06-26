@@ -53,6 +53,7 @@ export {
   GlobeSimple,
   HardDrives,
   Heart,
+  Hourglass,
   Image,
   Info,
   Lightning,
