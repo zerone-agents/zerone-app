@@ -3,6 +3,7 @@ import type { FileAttachment, Message, MessageContentBlock } from '@/types';
 import {
   startStream,
   clearSnapshot,
+  isStreamActive,
 } from '@/lib/stream-session-manager';
 import { appendCachedMessages } from '@/lib/session-cache';
 
@@ -23,15 +24,17 @@ export function useChatSendMessage({
   currentModel,
   currentProviderId,
   selectedEffort,
-    handleModeChange,
-    pendingImageNoticesRef,
-    setMessages,
+  handleModeChange,
+  pendingImageNoticesRef,
+  setMessages,
 }: UseChatSendMessageOptions) {
   const sendMessageRef = useRef<(content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => Promise<void>>(undefined);
   const initMetaRef = useRef<{ tools?: unknown; skills?: unknown } | null>(null);
 
   const sendMessage = useCallback(
     async (content: string, files?: FileAttachment[], userPromptAppend?: string, displayOverride?: string, skillName?: string) => {
+      if (isStreamActive(sessionId)) return;
+
       clearSnapshot(sessionId);
 
       let blocksJson: string;

@@ -11,7 +11,7 @@ type SendMessageFn = (
   userPromptAppend?: string,
   displayOverride?: string,
   skillName?: string,
-) => void;
+) => void | Promise<void>;
 
 export function useMessageQueueDrain(
   sessionId: string | null,
@@ -33,13 +33,16 @@ export function useMessageQueueDrain(
       const next = dequeueMessage(sessionId);
       if (!next) return;
 
-      sendMessageRef.current(
+      const result = sendMessageRef.current(
         next.content,
         next.files,
         next.badgeAppend,
         next.blocksJson,
         next.skillName ?? undefined,
       );
+      if (result instanceof Promise) {
+        result.catch((err) => console.error('Failed to drain queued message', err));
+      }
     });
   }, [sessionId]);
 }
