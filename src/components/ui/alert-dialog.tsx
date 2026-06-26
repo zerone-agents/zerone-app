@@ -145,15 +145,16 @@ function AlertDialogMedia({
   )
 }
 
-function AlertDialogAction({
-  className,
-  variant = "default",
-  size = "default",
-  ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Action> &
-  Pick<React.ComponentProps<typeof Button>, "variant" | "size">) {
+const AlertDialogAction = React.forwardRef<
+  HTMLButtonElement,
+  React.ComponentProps<typeof AlertDialogPrimitive.Action> &
+    Pick<React.ComponentProps<typeof Button>, "variant" | "size">
+>(function AlertDialogAction(
+  { className, variant = "default", size = "default", ...props },
+  ref
+) {
   return (
-    <Button variant={variant} size={size} asChild>
+    <Button variant={variant} size={size} asChild ref={ref}>
       <AlertDialogPrimitive.Action
         data-slot="alert-dialog-action"
         className={cn(className)}
@@ -161,7 +162,8 @@ function AlertDialogAction({
       />
     </Button>
   )
-}
+})
+AlertDialogAction.displayName = "AlertDialogAction"
 
 function AlertDialogCancel({
   className,

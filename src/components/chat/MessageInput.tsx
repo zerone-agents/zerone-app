@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef } from 'react';
 import { Lightning } from "@/components/ui/icon";
 import type { TranslationKey } from '@/i18n';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -92,6 +93,8 @@ export function MessageInput(props: MessageInputProps) {
     setSelectedEffort,
     supportedEffortLevels,
   } = useMessageInput(props);
+
+  const compactConfirmRef = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="bg-background/80 backdrop-blur-lg px-8 pt-3 pb-3">
@@ -255,18 +258,23 @@ export function MessageInput(props: MessageInputProps) {
       </div>
 
       <AlertDialog open={showCompactConfirm} onOpenChange={setShowCompactConfirm}>
-        <AlertDialogContent>
+        <AlertDialogContent
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            requestAnimationFrame(() => compactConfirmRef.current?.focus());
+          }}
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>{t('compact.confirmTitle' as Parameters<typeof t>[0])}</AlertDialogTitle>
             <AlertDialogDescription>
               {t('compact.confirmDescription' as Parameters<typeof t>[0])}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter className="flex-row-reverse">
-            <AlertDialogAction onClick={executeCompact}>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction ref={compactConfirmRef} onClick={executeCompact}>
               {t('common.confirm')}
             </AlertDialogAction>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
