@@ -129,7 +129,7 @@ export function SessionTodoPanel() {
         </div>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="max-h-[240px] overflow-y-auto px-2 pb-2">
+        <div className="max-h-[240px] overflow-y-auto px-1 pb-1">
           {tasks.map(task => (
             <div
               key={task.id}
