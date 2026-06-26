@@ -610,6 +610,17 @@ export interface GitStatusResponse {
   recentCommits: GitCommit[];
 }
 
+export interface GitFileDiffResponse {
+  path: string;
+  oldPath?: string;
+  status: string;
+  diff: string;
+  additions: number;
+  deletions: number;
+  binary: boolean;
+  truncated: boolean;
+}
+
 // ==========================================
 // SSE Event Types (streaming chat response)
 // ==========================================
