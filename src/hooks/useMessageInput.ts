@@ -11,8 +11,8 @@ import { useProviderModels, type UseProviderModelsReturn } from '@/hooks/useProv
 import { useCommandBadge, type UseCommandBadgeReturn } from '@/hooks/useCommandBadge';
 import { useSkillsPopover, type UseSkillsPopoverReturn } from '@/hooks/useSkillsPopover';
 import { dataUrlToFileAttachment } from '@/lib/file-utils';
-import { enqueueMessage } from '@/lib/message-queue';
 import { resolveKeyAction, cycleIndex, buildBadgeAppend } from '@/lib/message-input-logic';
+import { enqueueMessage } from '@/lib/message-queue';
 import { triggerCompact } from '@/lib/compact-trigger';
 import { isStreamActive } from '@/lib/stream-session-manager';
 
@@ -281,6 +281,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     const hasFiles = files.length > 0;
 
     if ((!content && !hasFiles && !cliBadge) || disabled) return;
+    if (isStreaming && !sessionId) return;
 
     const badgeAppend = buildBadgeAppend(cliBadge);
     const skillName = cliBadge?.type === 'skill' ? cliBadge.name : undefined;
@@ -308,15 +309,13 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     const blocksJson = JSON.stringify(blocks);
 
     if (isStreaming) {
-      if (sessionId) {
-        enqueueMessage(sessionId, {
-          content: sendContent,
-          files: sendFiles,
-          badgeAppend,
-          blocksJson,
-          skillName,
-        });
-      }
+      enqueueMessage(sessionId!, {
+        content: sendContent,
+        files: sendFiles,
+        badgeAppend,
+        blocksJson,
+        skillName,
+      });
     } else {
       onSend(sendContent, sendFiles, badgeAppend, blocksJson, skillName);
     }
