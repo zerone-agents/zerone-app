@@ -67,10 +67,15 @@ export function MessageList({
 
   const hasStreamSnapshot = streamingBlocks.length > 0;
 
-  const renderedMessages = useMemo(() =>
-    messages.filter(m => !m.hidden).map((message, index, all) => {
-      const isLast = index === all.length - 1;
-      const isLastAssistant = isLast && message.role === 'assistant' && !isStreaming;
+  const renderedMessages = useMemo(() => {
+    const visible = messages.filter(m => !m.hidden);
+    let lastAssistantIndex = -1;
+    for (let i = visible.length - 1; i >= 0; i--) {
+      if (visible[i].role === 'assistant') { lastAssistantIndex = i; break; }
+    }
+    return visible.map((message, index) => {
+      const isLast = index === visible.length - 1;
+      const isLastAssistant = index === lastAssistantIndex && message.role === 'assistant' && !isStreaming;
 
       if (message.role === 'assistant') {
         if (isLast && (isStreaming || hasStreamSnapshot)) return null;
@@ -102,7 +107,8 @@ export function MessageList({
           />
         </div>
       );
-    }),
+    });
+  },
     [messages, isStreaming, hasStreamSnapshot, feedbackMap, sessionId, onRollback],
   );
 
