@@ -4,6 +4,7 @@ import {
   subscribe,
   getSnapshot,
   clearSnapshot,
+  isStreamActive,
 } from '@/lib/stream-session-manager';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getSessionCache, setSessionCache } from '@/lib/session-cache';
@@ -92,6 +93,13 @@ function handleStreamError(
 const FETCH_RETRY_DELAY_MS = 120;
 const FETCH_MAX_ATTEMPTS = 4;
 
+function mergeFreshMessages(prev: Message[], fresh: Message[], sessionId: string): Message[] {
+  if (!isStreamActive(sessionId)) return fresh;
+  const freshIds = new Set(fresh.map((m) => m.id));
+  const localExtras = prev.filter((m) => !freshIds.has(m.id) && m.role === 'user');
+  return [...fresh, ...localExtras];
+}
+
 function fetchMessagesWithRetry(
   sessionId: string,
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>,
@@ -126,7 +134,7 @@ function fetchMessagesWithRetry(
             messages = [...messages, makeLocalError(sessionId, errorMsg)];
           }
         }
-        setMessages(messages);
+        setMessages((prev) => mergeFreshMessages(prev, messages, sessionId));
         const existing = getSessionCache(sessionId);
         if (existing) {
           setSessionCache(sessionId, { ...existing, messages });
