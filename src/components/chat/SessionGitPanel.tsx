@@ -33,7 +33,7 @@ function setCollapsed(value: boolean) {
 }
 
 export function SessionGitPanel() {
-  const { workingDirectory } = usePanel();
+  const { workingDirectory, previewFile, previewMode, setPreviewFile } = usePanel();
   const { t } = useTranslation();
   const [status, setStatus] = useState<GitStatusResponse | null>(null);
   const collapsed = useSyncExternalStore(subscribeCollapse, getCollapsedSnapshot, getCollapsedServerSnapshot);
@@ -69,15 +69,10 @@ export function SessionGitPanel() {
   const handleFileClick = (filePath: string) => {
     if (!workingDirectory) return;
     const absPath = path.join(workingDirectory, filePath).replace(/\\/g, '/');
-    if (window.electronAPI?.preview?.open) {
-      window.electronAPI.preview.open(absPath, workingDirectory, 'diff').catch(() => {});
+    if (previewFile === absPath && previewMode === 'diff') {
+      setPreviewFile(null);
     } else {
-      const params = new URLSearchParams({
-        path: absPath,
-        baseDir: workingDirectory,
-        mode: 'diff',
-      });
-      window.open(`/preview?${params.toString()}`, '_blank');
+      setPreviewFile(absPath, 'diff');
     }
   };
 
@@ -113,7 +108,7 @@ export function SessionGitPanel() {
         </div>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="max-h-[240px] overflow-y-auto px-2 pb-2">
+        <div className="max-h-[240px] overflow-y-auto px-1 pb-1">
           {status.changedFiles.length > 0 && (
             <div className="mt-0.5">
               {status.changedFiles.map((f, i) => (
@@ -129,7 +124,7 @@ export function SessionGitPanel() {
                           handleFileClick(f.path);
                         }
                       }}
-                      className="flex items-start gap-1.5 px-0.5 py-0.5 text-[12px] font-mono leading-[18px] cursor-pointer hover:bg-muted/50"
+                      className="flex items-start gap-1.5 rounded px-0.5 py-0.5 text-[12px] font-mono leading-[18px] cursor-pointer transition-colors hover:bg-muted/50"
                     >
                       <span className={cn('shrink-0 w-3 text-center', markerColor(f.status))}>
                         {markerFor(f.status)}

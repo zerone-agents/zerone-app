@@ -2,7 +2,7 @@
 
 import { useRef, useState, useEffect, useCallback, type KeyboardEvent, type FormEvent } from 'react';
 import type { ChatStatus } from 'ai';
-import type { FileAttachment, Message, SessionStreamSnapshot } from '@/types';
+import type { FileAttachment, Message, QueuedMessage, SessionStreamSnapshot } from '@/types';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useContextUsage, type ContextUsageData } from '@/hooks/useContextUsage';
 import { usePopoverState, type UsePopoverStateReturn } from '@/hooks/usePopoverState';
@@ -23,6 +23,8 @@ export interface UseMessageInputProps {
   disabled?: boolean;
   isStreaming?: boolean;
   sessionId?: string;
+  queuedMessages?: QueuedMessage[];
+  onCancelQueued?: (id: string) => void;
   modelName?: string;
   onModelChange?: (model: string) => void;
   providerId?: string;

@@ -1,11 +1,12 @@
-import { randomUUID } from 'node:crypto';
-
 import type { QueuedMessage } from '@/types';
 
 const queues = new Map<string, QueuedMessage[]>();
 const listeners = new Map<string, Set<() => void>>();
+const snapshotCache = new Map<string, QueuedMessage[]>();
+const EMPTY_QUEUE: QueuedMessage[] = [];
 
 function notify(sessionId: string): void {
+  snapshotCache.delete(sessionId);
   const set = listeners.get(sessionId);
   if (set) {
     set.forEach((fn) => fn());
@@ -16,7 +17,7 @@ export function enqueueMessage(
   sessionId: string,
   payload: Omit<QueuedMessage, 'id' | 'sessionId' | 'createdAt'>,
 ): string {
-  const id = `${sessionId}-${Date.now()}-${randomUUID()}`;
+  const id = `${sessionId}-${Date.now()}-${crypto.randomUUID()}`;
   const queue = queues.get(sessionId) ?? [];
   queue.push({ ...payload, id, sessionId, createdAt: Date.now() });
   queues.set(sessionId, queue);
@@ -57,7 +58,21 @@ export function clearQueue(sessionId: string): void {
 }
 
 export function getQueue(sessionId: string): QueuedMessage[] {
-  return queues.get(sessionId)?.slice() ?? [];
+  const queue = queues.get(sessionId);
+  if (!queue || queue.length === 0) return EMPTY_QUEUE;
+
+  const cached = snapshotCache.get(sessionId);
+  if (
+    cached &&
+    cached.length === queue.length &&
+    cached.every((message, index) => message === queue[index])
+  ) {
+    return cached;
+  }
+
+  const snapshot = queue.slice();
+  snapshotCache.set(sessionId, snapshot);
+  return snapshot;
 }
 
 export function subscribeQueue(

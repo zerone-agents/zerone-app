@@ -8,7 +8,6 @@ import { MessageInput } from './MessageInput';
 import { FolderPicker } from './FolderPicker';
 import { PermissionPrompt } from './PermissionPrompt';
 import { UserQuestionPanel } from './UserQuestionPanel';
-import { MessageQueue } from '@/components/chat/MessageQueue';
 import { usePanel } from '@/hooks/usePanel';
 import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -358,8 +357,6 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         onDismiss={handleDismissQuestion}
       />
 
-      <MessageQueue queue={queue} onCancel={cancelMessage} />
-
       <MessageInput
         key={sessionId}
         onSend={sendMessage}
@@ -367,6 +364,8 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
         disabled={false}
         isStreaming={isStreaming}
         sessionId={sessionId}
+        queuedMessages={queue}
+        onCancelQueued={cancelMessage}
         modelName={currentModel}
         onModelChange={setCurrentModel}
         providerId={currentProviderId}
