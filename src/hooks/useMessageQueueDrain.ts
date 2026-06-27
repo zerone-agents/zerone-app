@@ -33,22 +33,31 @@ export function useMessageQueueDrain(
       const next = peekMessage(sessionId);
       if (!next) return;
 
-      const result = sendMessageRef.current(
-        next.content,
-        next.files,
-        next.badgeAppend,
-        next.blocksJson,
-        next.skillName ?? undefined,
-      );
-      if (result instanceof Promise) {
-        result
-          .then((started) => {
-            if (started) dequeueMessage(sessionId);
-          })
-          .catch((err) => console.error('Failed to drain queued message', err));
-      } else if (result) {
-        dequeueMessage(sessionId);
-      }
+      // Defer to the next macrotask so the completion handler (subscribed after
+      // this drain listener) has synchronously finalized the previous assistant
+      // first. Without this, the next stream starts before the previous round's
+      // 'completed' event is handled, and the trailing localAssistant ends up
+      // hidden by isStreaming.
+      setTimeout(() => {
+        const stillQueued = peekMessage(sessionId);
+        if (!stillQueued) return;
+        const result = sendMessageRef.current(
+          stillQueued.content,
+          stillQueued.files,
+          stillQueued.badgeAppend,
+          stillQueued.blocksJson,
+          stillQueued.skillName ?? undefined,
+        );
+        if (result instanceof Promise) {
+          result
+            .then((started) => {
+              if (started) dequeueMessage(sessionId);
+            })
+            .catch((err) => console.error('Failed to drain queued message', err));
+        } else if (result) {
+          dequeueMessage(sessionId);
+        }
+      }, 0);
     });
   }, [sessionId]);
 }

@@ -96,7 +96,10 @@ const FETCH_MAX_ATTEMPTS = 4;
 function mergeFreshMessages(prev: Message[], fresh: Message[], sessionId: string): Message[] {
   if (!isStreamActive(sessionId)) return fresh;
   const freshIds = new Set(fresh.map((m) => m.id));
-  const localExtras = prev.filter((m) => !freshIds.has(m.id) && m.role === 'user');
+  const freshHasLatestUser = fresh[fresh.length - 1]?.role === 'user';
+  const localExtras = freshHasLatestUser
+    ? []
+    : prev.filter((m) => !freshIds.has(m.id) && m.role === 'user');
   return [...fresh, ...localExtras];
 }
 
@@ -116,11 +119,6 @@ function fetchMessagesWithRetry(
       .then((data: MessagesResponse | null) => {
         if (signal.aborted) return;
         if (!data?.messages) {
-          if (attempt < FETCH_MAX_ATTEMPTS) setTimeout(run, FETCH_RETRY_DELAY_MS);
-          return;
-        }
-        const last = data.messages[data.messages.length - 1];
-        if (last?.role !== 'assistant') {
           if (attempt < FETCH_MAX_ATTEMPTS) setTimeout(run, FETCH_RETRY_DELAY_MS);
           return;
         }
