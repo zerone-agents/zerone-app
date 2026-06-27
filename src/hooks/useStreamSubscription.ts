@@ -93,16 +93,6 @@ function handleStreamError(
 const FETCH_RETRY_DELAY_MS = 120;
 const FETCH_MAX_ATTEMPTS = 4;
 
-function mergeFreshMessages(prev: Message[], fresh: Message[], sessionId: string): Message[] {
-  if (!isStreamActive(sessionId)) return fresh;
-  const freshIds = new Set(fresh.map((m) => m.id));
-  const freshHasLatestUser = fresh[fresh.length - 1]?.role === 'user';
-  const localExtras = freshHasLatestUser
-    ? []
-    : prev.filter((m) => !freshIds.has(m.id) && m.role === 'user');
-  return [...fresh, ...localExtras];
-}
-
 function fetchMessagesWithRetry(
   sessionId: string,
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>,
@@ -122,6 +112,18 @@ function fetchMessagesWithRetry(
           if (attempt < FETCH_MAX_ATTEMPTS) setTimeout(run, FETCH_RETRY_DELAY_MS);
           return;
         }
+        // A newer stream has taken over (queue drained the next round). It will
+        // finalize the latest DB state on its own completion, so skip entirely:
+        // not overwrite (would drop the just-sent temp user) nor merge (would
+        // duplicate it). The new round owns the state from here.
+        if (isStreamActive(sessionId)) return;
+        // This round owns finalization — wait until its assistant is persisted
+        // (written last) before replacing local state.
+        const last = data.messages[data.messages.length - 1];
+        if (last?.role !== 'assistant') {
+          if (attempt < FETCH_MAX_ATTEMPTS) setTimeout(run, FETCH_RETRY_DELAY_MS);
+          return;
+        }
         let messages = data.messages;
         if (errorMsg) {
           const hasStoppedError = messages.some(
@@ -132,13 +134,15 @@ function fetchMessagesWithRetry(
             messages = [...messages, makeLocalError(sessionId, errorMsg)];
           }
         }
-        setMessages((prev) => mergeFreshMessages(prev, messages, sessionId));
+        setMessages(messages);
         const existing = getSessionCache(sessionId);
         if (existing) {
           setSessionCache(sessionId, { ...existing, messages });
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!signal.aborted && attempt < FETCH_MAX_ATTEMPTS) setTimeout(run, FETCH_RETRY_DELAY_MS);
+      });
   };
 
   run();
