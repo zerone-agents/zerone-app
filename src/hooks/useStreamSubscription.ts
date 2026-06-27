@@ -112,8 +112,8 @@ function fetchMessagesWithRetry(
           return;
         }
         const last = data.messages[data.messages.length - 1];
-        if (last?.role !== 'assistant' && attempt < FETCH_MAX_ATTEMPTS) {
-          setTimeout(run, FETCH_RETRY_DELAY_MS);
+        if (last?.role !== 'assistant') {
+          if (attempt < FETCH_MAX_ATTEMPTS) setTimeout(run, FETCH_RETRY_DELAY_MS);
           return;
         }
         let messages = data.messages;
@@ -225,12 +225,7 @@ export function useStreamSubscription({
             content: snapshot.finalMessageContent,
             created_at: new Date().toISOString(),
           };
-          if (stoppedErrorMsg) {
-            setMessages((prev) => [...prev, localAssistant, makeLocalError(sessionId, stoppedErrorMsg)]);
-            persistErrorToDb(sessionId, stoppedErrorMsg).catch(() => {});
-          } else {
-            setMessages((prev) => [...prev, localAssistant]);
-          }
+          setMessages((prev) => [...prev, localAssistant]);
         }
 
         clearSnapshot(sessionId);
