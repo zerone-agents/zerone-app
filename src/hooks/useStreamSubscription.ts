@@ -122,6 +122,14 @@ function fetchMessagesWithRetry(
           if (attempt < FETCH_MAX_ATTEMPTS) setTimeout(run, FETCH_RETRY_DELAY_MS);
           return;
         }
+        // Normal completion: wait until this round's assistant is persisted (it is
+        // written last). The drain path (a new stream already active) is exempt,
+        // because the next user message may legitimately be the last row.
+        const last = data.messages[data.messages.length - 1];
+        if (!isStreamActive(sessionId) && last?.role !== 'assistant') {
+          if (attempt < FETCH_MAX_ATTEMPTS) setTimeout(run, FETCH_RETRY_DELAY_MS);
+          return;
+        }
         let messages = data.messages;
         if (errorMsg) {
           const hasStoppedError = messages.some(
@@ -138,7 +146,9 @@ function fetchMessagesWithRetry(
           setSessionCache(sessionId, { ...existing, messages });
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!signal.aborted && attempt < FETCH_MAX_ATTEMPTS) setTimeout(run, FETCH_RETRY_DELAY_MS);
+      });
   };
 
   run();
