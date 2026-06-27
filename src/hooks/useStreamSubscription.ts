@@ -1,5 +1,5 @@
 import { useEffect, startTransition } from 'react';
-import type { Message, SessionStreamSnapshot } from '@/types';
+import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import {
   subscribe,
   getSnapshot,
@@ -89,6 +89,55 @@ function handleStreamError(
   });
 }
 
+const FETCH_RETRY_DELAY_MS = 120;
+const FETCH_MAX_ATTEMPTS = 4;
+
+function fetchMessagesWithRetry(
+  sessionId: string,
+  setMessages: React.Dispatch<React.SetStateAction<Message[]>>,
+  signal: AbortSignal,
+  opts: { errorMsg: string | null },
+): void {
+  const { errorMsg } = opts;
+  let attempt = 0;
+
+  const run = () => {
+    attempt += 1;
+    fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: MessagesResponse | null) => {
+        if (signal.aborted) return;
+        if (!data?.messages) {
+          if (attempt < FETCH_MAX_ATTEMPTS) setTimeout(run, FETCH_RETRY_DELAY_MS);
+          return;
+        }
+        const last = data.messages[data.messages.length - 1];
+        if (last?.role !== 'assistant' && attempt < FETCH_MAX_ATTEMPTS) {
+          setTimeout(run, FETCH_RETRY_DELAY_MS);
+          return;
+        }
+        let messages = data.messages;
+        if (errorMsg) {
+          const hasStoppedError = messages.some(
+            (m: Message) => m.role === 'error' && m.content === errorMsg,
+          );
+          if (!hasStoppedError) {
+            persistErrorToDb(sessionId, errorMsg).catch(() => {});
+            messages = [...messages, makeLocalError(sessionId, errorMsg)];
+          }
+        }
+        setMessages(messages);
+        const existing = getSessionCache(sessionId);
+        if (existing) {
+          setSessionCache(sessionId, { ...existing, messages });
+        }
+      })
+      .catch(() => {});
+  };
+
+  run();
+}
+
 export function useStreamSubscription({
   sessionId,
   setStreamSnapshot,
@@ -164,8 +213,11 @@ export function useStreamSubscription({
         }
 
         const isStopped = snapshot.phase === 'stopped';
+        const stoppedErrorMsg = isStopped
+          ? t('streamError.generationStopped' as Parameters<typeof t>[0])
+          : null;
 
-        if (isStopped && snapshot.finalMessageContent) {
+        if (snapshot.finalMessageContent) {
           const localAssistant: Message = {
             id: 'assistant-local-' + Date.now(),
             session_id: sessionId,
@@ -173,58 +225,21 @@ export function useStreamSubscription({
             content: snapshot.finalMessageContent,
             created_at: new Date().toISOString(),
           };
-          const errorMsg = t('streamError.generationStopped' as Parameters<typeof t>[0]);
-          const localError = makeLocalError(sessionId, errorMsg);
-          setMessages((prev) => [...prev, localAssistant, localError]);
-          clearSnapshot(sessionId);
-          startTransition(() => {
-            setStreamSnapshot(null);
-          });
-          persistErrorToDb(sessionId, errorMsg).catch(() => {});
-          setTimeout(() => {
-            fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
-              .then(res => res.ok ? res.json() : null)
-              .then(data => {
-                if (data?.messages) {
-                  setMessages(data.messages);
-                  const existing = getSessionCache(sessionId);
-                  if (existing) {
-                    setSessionCache(sessionId, { ...existing, messages: data.messages });
-                  }
-                }
-              })
-              .catch(() => {});
-          }, 5000);
-          return;
+          if (stoppedErrorMsg) {
+            setMessages((prev) => [...prev, localAssistant, makeLocalError(sessionId, stoppedErrorMsg)]);
+            persistErrorToDb(sessionId, stoppedErrorMsg).catch(() => {});
+          } else {
+            setMessages((prev) => [...prev, localAssistant]);
+          }
         }
 
-        setTimeout(() => {
-          fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal: abortController.signal })
-            .then(res => res.ok ? res.json() : null)
-            .then(data => {
-              if (!data?.messages) return;
-              if (isStopped) {
-                const errorMsg = t('streamError.generationStopped' as Parameters<typeof t>[0]);
-                const hasStoppedError = data.messages.some(
-                  (m: Message) => m.role === 'error' && m.content === errorMsg,
-                );
-                if (!hasStoppedError) {
-                  persistErrorToDb(sessionId, errorMsg);
-                  data.messages.push(makeLocalError(sessionId, errorMsg));
-                }
-              }
-              setMessages(data.messages);
-              const existing = getSessionCache(sessionId);
-              if (existing) {
-                setSessionCache(sessionId, { ...existing, messages: data.messages });
-              }
-              clearSnapshot(sessionId);
-              startTransition(() => {
-                setStreamSnapshot(null);
-              });
-            })
-            .catch(() => {});
-        }, isStopped ? 1500 : 200);
+        clearSnapshot(sessionId);
+        startTransition(() => {
+          setStreamSnapshot(null);
+        });
+
+        fetchMessagesWithRetry(sessionId, setMessages, abortController.signal, { errorMsg: stoppedErrorMsg });
+        return;
       }
     });
 
