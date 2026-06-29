@@ -97,9 +97,9 @@ function fetchMessagesWithRetry(
   sessionId: string,
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>,
   signal: AbortSignal,
-  opts: { errorMsg: string | null },
+  opts: { errorMsg: string | null; expectAssistant: boolean },
 ): void {
-  const { errorMsg } = opts;
+  const { errorMsg, expectAssistant } = opts;
   let attempt = 0;
 
   const run = () => {
@@ -117,10 +117,12 @@ function fetchMessagesWithRetry(
         // not overwrite (would drop the just-sent temp user) nor merge (would
         // duplicate it). The new round owns the state from here.
         if (isStreamActive(sessionId)) return;
-        // This round owns finalization — wait until its assistant is persisted
-        // (written last) before replacing local state.
+        // This round owns finalization. Only wait for the assistant row when this
+        // round actually produced one — a stopped/empty round has no assistant to
+        // wait for, so accept the snapshot as-is; otherwise we'd retry forever
+        // and never finalize the user message's rowid.
         const last = data.messages[data.messages.length - 1];
-        if (last?.role !== 'assistant') {
+        if (expectAssistant && last?.role !== 'assistant') {
           if (attempt < FETCH_MAX_ATTEMPTS) setTimeout(run, FETCH_RETRY_DELAY_MS);
           return;
         }
@@ -243,7 +245,7 @@ export function useStreamSubscription({
           setStreamSnapshot(null);
         });
 
-        fetchMessagesWithRetry(sessionId, setMessages, abortController.signal, { errorMsg: stoppedErrorMsg });
+        fetchMessagesWithRetry(sessionId, setMessages, abortController.signal, { errorMsg: stoppedErrorMsg, expectAssistant: !!snapshot.finalMessageContent });
         return;
       }
     });
