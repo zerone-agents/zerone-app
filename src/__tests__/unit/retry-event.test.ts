@@ -6,6 +6,11 @@ import type { StreamContext } from '../../lib/agent-client/stream-handlers';
 import { handleSSEEvent } from '../../hooks/useSSEStream/event-handlers';
 import type { SSECallbacks } from '../../hooks/useSSEStream/event-handlers';
 import type { SSEEvent } from '../../types';
+import {
+  handleRetry,
+  clearRetryBannerIfAny,
+} from '../../lib/stream-session-manager/stream-blocks';
+import type { ActiveStream } from '../../lib/stream-session-manager/stream-blocks';
 
 function makeCtx(): { ctx: StreamContext; events: SSEEvent[] } {
   const events: SSEEvent[] = [];
@@ -62,5 +67,106 @@ describe('handleSSEEvent retry status', () => {
     };
     handleSSEEvent(event, 'acc', new Map(), callbacks);
     assert.equal(called, false);
+  });
+});
+
+function makeStream(): ActiveStream {
+  return {
+    sessionId: 'test-session',
+    abortController: new AbortController(),
+    snapshot: {
+      sessionId: 'test-session',
+      phase: 'active' as const,
+      streamingContent: '',
+      streamingReasoning: '',
+      streamingBlocks: [],
+      toolUses: [],
+      toolResults: [],
+      streamingToolOutput: '',
+      statusText: undefined,
+      pendingPermission: null,
+      permissionResolved: null,
+      startedAt: Date.now(),
+      completedAt: null,
+      error: null,
+      errorCode: null,
+      errorParams: null,
+      finalMessageContent: null,
+      pendingQuestions: [],
+    },
+    idleCheckTimer: null,
+    lastEventTime: Date.now(),
+    gcTimer: null,
+    accumulatedText: '',
+    accumulatedReasoning: '',
+    streamingBlocksArray: [],
+    toolUsesArray: [],
+    toolResultsArray: [],
+    toolOutputAccumulated: '',
+    toolTimeoutInfo: null,
+    isIdleTimeout: false,
+    sendMessageFn: null,
+    _emitRafId: null,
+    isRetrying: false,
+  };
+}
+
+describe('handleRetry', () => {
+  it('clears accumulated text and text blocks, upserts retry banner', () => {
+    const stream = makeStream();
+    stream.accumulatedText = '旧文本';
+    stream.streamingBlocksArray = [
+      { type: 'text', id: 't1', content: '旧文本' },
+      { type: 'tool_use', id: 'tu1', toolName: 'bash', toolId: 'tu1', content: '{}' },
+    ];
+
+    handleRetry(stream, 'LLM 连接中断，正在重试 (1)');
+
+    assert.equal(stream.accumulatedText, '');
+    assert.equal(stream.isRetrying, true);
+    const textBlocks = stream.streamingBlocksArray.filter((b) => b.type === 'text');
+    assert.equal(textBlocks.length, 0, 'text blocks must be removed');
+    const retryBlocks = stream.streamingBlocksArray.filter((b) => b.id === 'retry-test-session');
+    assert.equal(retryBlocks.length, 1, 'exactly one retry banner');
+    assert.equal(retryBlocks[0].type, 'warning');
+    assert.equal(retryBlocks[0].content, 'LLM 连接中断，正在重试 (1)');
+    const toolBlocks = stream.streamingBlocksArray.filter((b) => b.type === 'tool_use');
+    assert.equal(toolBlocks.length, 1, 'tool_use blocks must be preserved');
+  });
+
+  it('updates existing retry banner in-place (no stacking)', () => {
+    const stream = makeStream();
+    handleRetry(stream, '重试 (1)');
+    handleRetry(stream, '重试 (2)');
+
+    const retryBlocks = stream.streamingBlocksArray.filter((b) => b.id === 'retry-test-session');
+    assert.equal(retryBlocks.length, 1, 'must not stack multiple banners');
+    assert.equal(retryBlocks[0].content, '重试 (2)');
+  });
+});
+
+describe('clearRetryBannerIfAny', () => {
+  it('removes retry banner and resets flag when retrying', () => {
+    const stream = makeStream();
+    handleRetry(stream, '重试 (1)');
+    assert.equal(stream.isRetrying, true);
+
+    clearRetryBannerIfAny(stream);
+
+    assert.equal(stream.isRetrying, false);
+    const retryBlocks = stream.streamingBlocksArray.filter((b) => b.id === 'retry-test-session');
+    assert.equal(retryBlocks.length, 0);
+  });
+
+  it('is a no-op when not retrying', () => {
+    const stream = makeStream();
+    stream.streamingBlocksArray = [
+      { type: 'text', id: 't1', content: 'hello' },
+    ];
+
+    clearRetryBannerIfAny(stream);
+
+    assert.equal(stream.isRetrying, false);
+    assert.equal(stream.streamingBlocksArray.length, 1, 'must not touch other blocks');
   });
 });

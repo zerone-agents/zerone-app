@@ -26,6 +26,7 @@ export interface ActiveStream {
   isIdleTimeout: boolean;
   sendMessageFn: ((content: string, files?: FileAttachment[]) => void) | null;
   _emitRafId: number | null;
+  isRetrying?: boolean;
 }
 
 export interface StartStreamParams {
@@ -94,6 +95,27 @@ export function buildSnapshot(stream: ActiveStream): SessionStreamSnapshot {
 export function applyUsage(stream: ActiveStream, usage: TokenUsage | null): void {
   stream.snapshot = { ...stream.snapshot, lastUsage: usage };
   emit(stream, 'snapshot-updated');
+}
+
+export function handleRetry(stream: ActiveStream, message: string): void {
+  const retryId = `retry-${stream.sessionId}`;
+  stream.streamingBlocksArray = [
+    ...stream.streamingBlocksArray.filter(
+      (b) => b.id !== retryId && b.type !== 'text',
+    ),
+    { type: 'warning', id: retryId, content: message },
+  ];
+  stream.accumulatedText = '';
+  stream.isRetrying = true;
+}
+
+export function clearRetryBannerIfAny(stream: ActiveStream): void {
+  if (!stream.isRetrying) return;
+  const retryId = `retry-${stream.sessionId}`;
+  stream.streamingBlocksArray = stream.streamingBlocksArray.filter(
+    (b) => b.id !== retryId,
+  );
+  stream.isRetrying = false;
 }
 
 export function emit(stream: ActiveStream, type: StreamEvent['type']) {
