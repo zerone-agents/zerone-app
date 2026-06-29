@@ -20,12 +20,14 @@ const KNOWN_HTML = new Set([
   'strong', 'sub', 'summary', 'sup', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'u', 'ul',
 ]);
 
-function escapeUnknownHtmlTags(md: string): string {
+function escapeHtmlTags(md: string, escapeAll: boolean): string {
   const segments = md.split(/(```[\s\S]*?```|`[^`]+`)/g);
   return segments.map((seg, i) => {
     if (i % 2 === 1) return seg;
     return seg.replace(HTML_TAG_RE, (match, tag) =>
-      KNOWN_HTML.has(tag.toLowerCase()) ? match : match.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      escapeAll || !KNOWN_HTML.has(tag.toLowerCase())
+        ? match.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        : match
     );
   }).join('');
 }
@@ -52,11 +54,12 @@ export function MarkdownContent({
   componentProps,
 }: MarkdownContentProps) {
   const { resolvedTheme } = useTheme();
+  const isSimple = variant === 'simple';
   const raw = typeof children === 'string' ? children : '';
   const content = normalizeListBlankLines(raw);
   const frontmatter = extractFrontmatter(content);
   const body = frontmatter ? frontmatter.body : content;
-  const safeBody = escapeUnknownHtmlTags(body);
+  const safeBody = escapeHtmlTags(body, isSimple);
 
   return (
     <>
@@ -64,7 +67,7 @@ export function MarkdownContent({
       <Markdown
         className={cn(BASE_CLASS, className)}
         variant="chat"
-        enableStream
+        enableStream={!isSimple}
         animated={animated}
         streamSmoothingPreset={streamSmoothingPreset}
         enableLatex={variant === 'full'}
@@ -74,7 +77,7 @@ export function MarkdownContent({
           ...componentProps,
         }}
         fullFeaturedCodeBlock
-        allowHtml
+        allowHtml={!isSimple}
         components={components}
       >
         {safeBody}
