@@ -70,6 +70,7 @@ export interface SSECallbacks {
   onCompact: (data: { phase: string; text?: string; summary?: string }) => void;
   onStatus: (text: string | undefined) => void;
   onWarning?: (message: string) => void;
+  onRetry?: (message: string) => void;
   onPermissionRequest: (data: PermissionRequestEvent) => void;
   onUserQuestion?: (data: { questionId: string; question: string; options?: string[]; multiSelect?: boolean }) => void;
   onToolTimeout: (toolName: string, elapsedSeconds: number) => void;
@@ -254,6 +255,10 @@ export function handleSSEEvent(
           } else {
             if (statusData.title === 'Warning' && statusData.message) {
               callbacks.onWarning?.(statusData.message);
+            }
+            if (statusData.title === 'Retrying' && statusData.message) {
+              callbacks.onRetry?.(statusData.message);
+              return '';
             }
             callbacks.onStatus(statusData.message || statusData.title || undefined);
           }
