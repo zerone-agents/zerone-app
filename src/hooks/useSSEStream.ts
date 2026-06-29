@@ -88,6 +88,7 @@ export function useSSEStream() {
         onCompact: (d) => callbacksRef.current?.onCompact(d),
         onStatus: (t) => callbacksRef.current?.onStatus(t),
         onWarning: (m) => callbacksRef.current?.onWarning?.(m),
+        onRetry: (m) => callbacksRef.current?.onRetry?.(m),
         onPermissionRequest: (d) => callbacksRef.current?.onPermissionRequest(d),
         onUserQuestion: (d) => callbacksRef.current?.onUserQuestion?.(d),
         onToolTimeout: (n, s) => callbacksRef.current?.onToolTimeout(n, s),

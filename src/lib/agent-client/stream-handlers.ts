@@ -290,6 +290,15 @@ export function systemHandler(
         message: (sysMsg as unknown as { message: string }).message,
       }),
     });
+  } else if (sysMsg.subtype === 'retry') {
+    ctx.enqueue({
+      type: 'status',
+      data: JSON.stringify({
+        notification: true,
+        title: 'Retrying',
+        message: (sysMsg as unknown as { message: string }).message,
+      }),
+    });
   }
 }
 

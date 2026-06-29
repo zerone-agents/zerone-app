@@ -1,4 +1,4 @@
-import { useEffect, startTransition } from 'react';
+import { useEffect, useRef, startTransition } from 'react';
 import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import {
   subscribe,
@@ -158,12 +158,14 @@ export function useStreamSubscription({
   setMessages,
 }: UseStreamSubscriptionOpts): void {
   const { t } = useTranslation();
+  const activeStreamStartedAtRef = useRef<number>(0);
 
   useEffect(() => {
     const abortController = new AbortController();
 
     const existing = getSnapshot(sessionId);
     if (existing) {
+      activeStreamStartedAtRef.current = existing.startedAt || 0;
       startTransition(() => {
         setStreamSnapshot(existing);
       });
@@ -178,22 +180,28 @@ export function useStreamSubscription({
         if (errorContent) {
           const isSessionBusy = existing.errorCode === 'streamError.sessionBusy';
           handleStreamError(sessionId, errorContent, setMessages, abortController.signal, isSessionBusy);
+        } else {
+          setMessages((prev) => [...prev, makeLocalError(sessionId, existing.error ?? 'Unknown error')]);
         }
         clearSnapshot(sessionId);
-        startTransition(() => {
-          setStreamSnapshot(null);
-        });
+        setStreamSnapshot(null);
       }
     } else {
-      startTransition(() => {
-        setStreamSnapshot(null);
-      });
+      setStreamSnapshot(null);
     }
 
+    const isSnapshotCurrent = (snapshot: SessionStreamSnapshot) =>
+      !snapshot.startedAt || snapshot.startedAt >= activeStreamStartedAtRef.current;
+
     const unsubscribe = subscribe(sessionId, (event) => {
-      startTransition(() => {
-        setStreamSnapshot(event.snapshot);
-      });
+      if (event.type === 'phase-changed' && event.snapshot.phase === 'active') {
+        activeStreamStartedAtRef.current = event.snapshot.startedAt || Date.now();
+      }
+      if (event.type !== 'completed' && isSnapshotCurrent(event.snapshot)) {
+        startTransition(() => {
+          setStreamSnapshot(event.snapshot);
+        });
+      }
 
       if (event.type === 'phase-changed') {
         if (event.snapshot.phase === 'active') {
@@ -241,9 +249,7 @@ export function useStreamSubscription({
         }
 
         clearSnapshot(sessionId);
-        startTransition(() => {
-          setStreamSnapshot(null);
-        });
+        setStreamSnapshot(null);
 
         fetchMessagesWithRetry(sessionId, setMessages, abortController.signal, { errorMsg: stoppedErrorMsg, expectAssistant: !!snapshot.finalMessageContent });
         return;

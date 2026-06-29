@@ -46,9 +46,6 @@ export function assembleFinalContent(stream: ActiveStream, accumulated: string):
         contentBlocks.push({ type: 'warning', content: block.content });
       }
     }
-    if (accumulated.trim()) {
-      contentBlocks.push({ type: 'text', text: accumulated.trim() });
-    }
     if (contentBlocks.length > 0) {
       messageContent = JSON.stringify(contentBlocks);
     }

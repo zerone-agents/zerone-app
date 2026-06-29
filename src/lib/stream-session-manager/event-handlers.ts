@@ -13,6 +13,8 @@ import {
   insertToolResultBlock,
   markChildTaskDone,
   updateOrCreateCompactBlock,
+  handleRetry,
+  clearRetryBannerIfAny,
 } from './stream-blocks';
 
 export interface EventHandlerParams {
@@ -31,6 +33,7 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
       if (parentToolUseId) {
         updateOrAppendChildTextBlock(stream, parentToolUseId, 'text', accumulated, taskIndex, taskDescription);
       } else {
+        clearRetryBannerIfAny(stream);
         stream.accumulatedText = accumulated;
         updateOrAppendTextBlock(stream, 'text', accumulated);
       }
@@ -144,6 +147,11 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
       ];
       emit(stream, 'snapshot-updated');
     },
+    onRetry: (message) => {
+      markActive();
+      handleRetry(stream, message);
+      emit(stream, 'snapshot-updated');
+    },
     onPermissionRequest: (permData) => {
       markActive();
       stream.snapshot = {
@@ -186,6 +194,7 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
     },
     onError: (acc) => {
       markActive();
+      clearRetryBannerIfAny(stream);
       stream.accumulatedText = acc;
       updateOrAppendTextBlock(stream, 'text', acc);
       emit(stream, 'snapshot-updated');
@@ -204,6 +213,7 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
     },
     onResult: (usage) => {
       markActive();
+      clearRetryBannerIfAny(stream);
       applyUsage(stream, usage ?? null);
     },
     onUsage: (usage) => {
@@ -212,6 +222,10 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
     },
     onStopped: () => {
       markActive();
+      if (stream.isRetrying) {
+        clearRetryBannerIfAny(stream);
+        emit(stream, 'snapshot-updated');
+      }
       deps.onStop?.();
     },
   };
