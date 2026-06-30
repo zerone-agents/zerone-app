@@ -7,6 +7,7 @@ import {
   MAX_DOWNLOAD_RETRIES,
   RETRY_DELAY_MS,
 } from '../src/lib/update-retry';
+import { UPDATE_HOP, decideNextFeed } from '../src/lib/update-hop';
 
 autoUpdater.autoDownload = true;
 autoUpdater.autoRunAppAfterInstall = true;
@@ -29,7 +30,7 @@ function sendStatus(event: UpdateStatusEvent) {
   win?.webContents.send('updater:status', event);
 }
 
-export function initAutoUpdater(mainWindow: BrowserWindow) {
+export function initAutoUpdater(mainWindow: BrowserWindow, opts: { dbReady?: boolean } = {}) {
   win = mainWindow;
 
   console.log('[updater] Initializing...');
@@ -121,6 +122,12 @@ export function initAutoUpdater(mainWindow: BrowserWindow) {
 
     sendStatus({ status: 'error', error: err.message, lastCheckTime });
   });
+
+  const nextFeed = decideNextFeed(app.getVersion(), opts.dbReady === true, UPDATE_HOP);
+  if (nextFeed) {
+    autoUpdater.setFeedURL({ provider: 'generic', url: nextFeed });
+    console.log(`[updater] Hop floor reached — switched to next feed: ${nextFeed}`);
+  }
 
   autoUpdater.checkForUpdates().catch((err) => {
     console.error('[updater] initial check failed:', err.message);
