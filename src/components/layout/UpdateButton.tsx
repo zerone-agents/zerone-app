@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -14,24 +14,12 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useUpdater } from '@/hooks/useUpdater';
 import { useTranslation } from '@/hooks/useTranslation';
-import { showToast } from '@/hooks/useToast';
 
 export function UpdateButton() {
-  const { status, info, error, quitAndInstall } = useUpdater();
+  const { status, info, quitAndInstall } = useUpdater();
   const { t } = useTranslation();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [restarting, setRestarting] = useState(false);
-  const lastErrorRef = useRef<string | undefined>(undefined);
-
-  useEffect(() => {
-    if (status === 'error' && error && error !== lastErrorRef.current) {
-      lastErrorRef.current = error;
-      showToast({ type: 'error', message: t('update.downloadFailed') });
-    }
-    if (status !== 'error') {
-      lastErrorRef.current = undefined;
-    }
-  }, [status, error, t]);
 
   const handleConfirm = async () => {
     setRestarting(true);

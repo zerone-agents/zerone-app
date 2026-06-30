@@ -439,7 +439,6 @@ const zh: Record<TranslationKey, string> = {
   'update.apply': '更新',
   'update.confirmTitle': '应用更新',
   'update.confirmDesc': '将重启应用以完成 Yi-One v{version} 的安装，确定吗？',
-  'update.downloadFailed': '更新下载失败，请稍后重试',
   'update.downloadingStatus': '后台下载中…',
   'update.readyStatus': 'v{version} 已就绪',
   'update.failedStatus': '更新失败，请稍后重试',
