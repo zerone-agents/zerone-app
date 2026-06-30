@@ -1374,9 +1374,9 @@ app.whenReady().then(async () => {
       autoStartReq.write(autoStartData);
       autoStartReq.end();
 
-      // Initialize auto-updater after server is ready
+      // Initialize auto-updater after server is ready (health now guarantees DB init done)
       if (mainWindow) {
-        initAutoUpdater(mainWindow);
+        initAutoUpdater(mainWindow, { dbReady: true });
       }
     }
 
