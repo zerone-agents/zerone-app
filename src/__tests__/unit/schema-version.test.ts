@@ -13,6 +13,7 @@ import {
   getSchemaVersion,
   setSchemaVersion,
 } from '../../lib/db/schema-version';
+import { initDb } from '../../lib/db/migrations';
 
 describe('schema-version', () => {
   it('reads the default user_version of 0 on a fresh database', () => {
@@ -33,6 +34,15 @@ describe('schema-version', () => {
     setSchemaVersion(db, 800);
     setSchemaVersion(db, 800);
     assert.equal(getSchemaVersion(db), 800);
+    db.close();
+  });
+});
+
+describe('initDb schema stamp', () => {
+  it('stamps the canonical schema version after a successful init', () => {
+    const db = new Database(':memory:');
+    initDb(db);
+    assert.equal(getSchemaVersion(db), CANONICAL_SCHEMA_VERSION);
     db.close();
   });
 });

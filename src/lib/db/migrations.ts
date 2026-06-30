@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import { extractCleanText } from './utils';
 import { steps } from './migrations/steps';
 import { MigrationError } from './migrations/types';
+import { setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './schema-version';
 
 function initDb(db: Database.Database): void {
   db.exec(`
@@ -20,6 +21,7 @@ function initDb(db: Database.Database): void {
   try {
     runMigrations(db);
     ensureFtsIntegrity(db);
+    setSchemaVersion(db, CANONICAL_SCHEMA_VERSION);
   } finally {
     db.prepare("UPDATE _migration_lock SET locked = 0 WHERE id = 1").run();
   }
