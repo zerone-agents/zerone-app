@@ -11,7 +11,8 @@ import { decideNextFeed, UPDATE_HOP } from '../../lib/update-hop';
 
 describe('decideNextFeed', () => {
   it('returns the next feed URL at the floor version when DB is ready', () => {
-    assert.equal(decideNextFeed('0.8.0', true, UPDATE_HOP), UPDATE_HOP!.nextFeedUrl);
+    assert.ok(UPDATE_HOP);
+    assert.equal(decideNextFeed('0.8.0', true, UPDATE_HOP), UPDATE_HOP.nextFeedUrl);
   });
 
   it('returns null when DB is not ready (do not switch feed yet)', () => {
