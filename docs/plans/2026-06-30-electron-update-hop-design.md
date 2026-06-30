@@ -148,3 +148,13 @@
 ## 待办（发布前）
 
 - 从 0.8.0 全量初始化后的 DB 生成 1.0.0 固化 DDL（`sqlite3 .schema` dump）。
+
+## 已知限制（代码评审遗留）
+
+1. **`dbReady`↔health 耦合隐式**：`main.ts` 在 `waitForServer` 后硬编码 `{ dbReady: true }`，其正确性完全依赖 `/api/health` 持续调用 `getDb()`。该依赖仅在 `main.ts` 注释与本文档中说明，health 端无显式标记。若将来有人改回 health 不碰 DB，gate 会静默失效、可能向未固化 DB 推 1.0.0。
+   - **未采用强修复的原因**：让 `waitForServer` 解析 health body 的 `dbReady` 字段可运行时强制该契约（health 不带 dbReady 则启动超时失败，变静默为显式），但 `waitForServer` 是启动关键路径、无法单测，改动 blast radius 大；而本失效模式概率低且设计文档已记录此命门。保守起见不改启动链路。
+   - **缓解**：任何改动 `/api/health` 的 PR 必须同步检查本跳板 gate（见 `electron/updater.ts` 的 `decideNextFeed` 与 `main.ts` 的 `dbReady`）。
+
+2. **陈旧迁移锁会静默跳过盖戳**（pre-existing，现因跳板变得更重要）：若 `_migration_lock` 残留 `locked=1`（如迁移中进程被杀），`initDb` 在 `acquired.changes === 0` 处提前返回，**既不迁移也不盖戳**，但 `getDb()` 正常返回 → health 200 → `dbReady:true` → 可能向未迁移 DB 推 1.0.0。单进程架构下该分支正常不可达（`finally` 总会释放锁），概率低。
+   - **缓解方向**（后续 tech-debt）：本架构下 fresh launch 持有的锁必为陈旧锁，应视为可恢复而非跳过。
+
