@@ -133,7 +133,7 @@ export function SessionTodoPanel() {
           {tasks.map(task => (
             <div
               key={task.id}
-              className="flex items-start gap-2 px-1 py-0.5 text-[13px] font-mono leading-[20px]"
+              className="flex items-start gap-2 px-1 py-0.5 text-[12px] font-mono leading-[20px]"
             >
               <span className="mt-[3px]">
                 <StatusIcon status={task.status} />
