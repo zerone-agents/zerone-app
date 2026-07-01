@@ -64,6 +64,10 @@ function extractFilename(path: string): string {
   return parts[parts.length - 1] || path;
 }
 
+function safeString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
 function getToolSummary(name: string, input: unknown, category: ToolCategory): string {
   const inp = input as Record<string, unknown> | undefined;
   if (!inp) return name;
@@ -74,25 +78,29 @@ function getToolSummary(name: string, input: unknown, category: ToolCategory): s
       if (name === 'MultiTask' || name === 'multitask') {
         const tasks = Array.isArray(inp.tasks) ? inp.tasks : [];
         if (tasks.length > 0) {
-          const firstDesc = (tasks[0] as { description?: string })?.description;
+          const firstDesc = safeString(
+            (tasks[0] as Record<string, unknown> | undefined)?.description,
+          );
           if (tasks.length === 1) return firstDesc || '1 subtask';
           return `${firstDesc ? firstDesc + ' + ' : ''}${tasks.length} subtasks`;
         }
         return name;
       }
-      const desc = (inp.description || inp.subagent_type || '') as string;
-      return desc || name;
+      const desc = safeString(inp.description);
+      const subagentType = safeString(inp.subagent_type);
+      return desc || subagentType || name;
     }
     case 'read':
     case 'write': {
-      const path = (inp.file_path || inp.path || inp.filePath || '') as string;
+      const path =
+        safeString(inp.file_path) || safeString(inp.path) || safeString(inp.filePath);
       return path ? extractFilename(path) : name;
     }
     case 'bash': {
-      const shellTag = inp.shell ? `[${String(inp.shell)}] ` : '';
+      const shellTag = safeString(inp.shell).length > 0 ? `[${safeString(inp.shell)}] ` : '';
       const budget = 60 - shellTag.length;
-      const desc = (inp.description || '') as string;
-      const cmd = (inp.command || inp.cmd || '') as string;
+      const desc = safeString(inp.description);
+      const cmd = safeString(inp.command) || safeString(inp.cmd);
       const text = desc || cmd;
       if (text) {
         const trimmed = text.length > budget ? text.slice(0, budget - 3) + '...' : text;
@@ -101,7 +109,8 @@ function getToolSummary(name: string, input: unknown, category: ToolCategory): s
       return name;
     }
     case 'search': {
-      const pattern = (inp.pattern || inp.query || inp.glob || '') as string;
+      const pattern =
+        safeString(inp.pattern) || safeString(inp.query) || safeString(inp.glob);
       return pattern ? `"${pattern.length > 50 ? pattern.slice(0, 47) + '...' : pattern}"` : name;
     }
     default:
