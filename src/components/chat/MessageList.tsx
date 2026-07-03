@@ -16,7 +16,7 @@ import { StreamingMessage } from './StreamingMessage';
 
 function ScrollOnStream({ isStreaming, messageCount }: { isStreaming: boolean; messageCount: number }) {
   const { scrollToBottom } = useStickToBottomContext();
-  const wasStreaming = useRef(false);
+  const wasStreaming = useRef(isStreaming);
   const prevCount = useRef(messageCount);
 
   useEffect(() => {
