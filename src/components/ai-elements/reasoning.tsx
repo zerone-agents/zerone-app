@@ -30,7 +30,6 @@ interface ReasoningContextValue {
   isStreaming: boolean;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
-  hasBeenOpened: boolean;
 }
 
 const ReasoningContext = createContext<ReasoningContextValue | null>(null);
@@ -72,7 +71,6 @@ export const Reasoning = memo(
 
     const hasEverStreamedRef = useRef(isStreaming);
     const [hasAutoClosed, setHasAutoClosed] = useState(false);
-    const [hasBeenOpened, setHasBeenOpened] = useState(false);
 
     // Auto-close when streaming ends (once only, and only if it ever streamed)
     useEffect(() => {
@@ -94,14 +92,13 @@ export const Reasoning = memo(
     const handleOpenChange = useCallback(
       (newOpen: boolean) => {
         setIsOpen(newOpen);
-        if (newOpen) setHasBeenOpened(true);
       },
       [setIsOpen]
     );
 
     const contextValue = useMemo(
-      () => ({ isOpen, isStreaming, setIsOpen, hasBeenOpened }),
-      [isOpen, isStreaming, setIsOpen, hasBeenOpened]
+      () => ({ isOpen, isStreaming, setIsOpen }),
+      [isOpen, isStreaming, setIsOpen]
     );
 
     return (
@@ -176,7 +173,7 @@ export type ReasoningContentProps = {
 
 export const ReasoningContent = memo(
   ({ className, children }: ReasoningContentProps) => {
-    const { isStreaming, setIsOpen, hasBeenOpened } = useReasoning();
+    const { setIsOpen } = useReasoning();
     return (
       <CollapsibleContent
         className={cn(
@@ -185,7 +182,7 @@ export const ReasoningContent = memo(
           className
         )}
       >
-        <MarkdownContent variant="full" animated={isStreaming && !hasBeenOpened}>
+        <MarkdownContent variant="full" animated={false}>
           {children}
         </MarkdownContent>
         <CollapseFooter onCollapse={() => setIsOpen(false)} />
