@@ -2,7 +2,7 @@
 
 import { useState, createElement, Fragment } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { type Icon, File as FileIcon, NotePencil, Terminal, MagnifyingGlass, Wrench, SpinnerGap, CheckCircle, XCircle, CaretRight, Brain } from '@/components/ui/icon';
+import { type Icon, File as FileIcon, NotePencil, Terminal, MagnifyingGlass, Wrench, Plug, SpinnerGap, CheckCircle, XCircle, CaretRight, Brain } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { MarkdownContent } from '@/components/ui/markdown-content';
@@ -15,7 +15,7 @@ import type { StreamingBlock } from '@/types';
 import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
 import { MultiTaskChildrenView } from './MultiTaskChildrenView';
 
-type ToolCategory = 'read' | 'write' | 'bash' | 'search' | 'agent' | 'other';
+type ToolCategory = 'read' | 'write' | 'bash' | 'search' | 'agent' | 'mcp' | 'other';
 type ToolStatus = 'running' | 'success' | 'error' | 'denied';
 
 interface ToolCallBlockProps {
@@ -30,6 +30,7 @@ interface ToolCallBlockProps {
 
 function getToolCategory(name: string): ToolCategory {
   const lower = name.toLowerCase();
+  if (lower.startsWith('mcp__')) return 'mcp';
   if (lower === 'task') return 'agent';
   if (lower === 'multitask') return 'agent';
   if (lower === 'read' || lower === 'readfile' || lower === 'read_file') return 'read';
@@ -55,6 +56,7 @@ function getToolIcon(category: ToolCategory): Icon {
     case 'bash': return Terminal;
     case 'search': return MagnifyingGlass;
     case 'agent': return Brain;
+    case 'mcp': return Plug;
     case 'other': return Wrench;
   }
 }
@@ -113,6 +115,11 @@ function getToolSummary(name: string, input: unknown, category: ToolCategory): s
         safeString(inp.pattern) || safeString(inp.query) || safeString(inp.glob);
       return pattern ? `"${pattern.length > 50 ? pattern.slice(0, 47) + '...' : pattern}"` : name;
     }
+    case 'mcp': {
+      // mcp__{server}__{tool} → {tool}（server 名可能含 '-'，但不含 '__'）
+      const parts = name.split('__');
+      return parts.length >= 3 ? parts.slice(2).join('__') : name;
+    }
     default:
       return name;
   }
@@ -120,6 +127,7 @@ function getToolSummary(name: string, input: unknown, category: ToolCategory): s
 
 function getToolPendingKey(name: string): string {
   const lower = name.toLowerCase();
+  if (lower.startsWith('mcp__')) return 'tool.pending.mcp';
   if (lower === 'bash' || lower === 'execute' || lower === 'run' || lower === 'shell') return 'tool.pending.bash';
   if (lower === 'read' || lower === 'readfile') return 'tool.pending.read';
   if (lower === 'write' || lower === 'writefile') return 'tool.pending.write';
@@ -172,7 +180,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
     ? result.slice(0, resultLimit) + (resultHasMore ? '\n...(truncated)' : '')
     : undefined;
 
-  const label = toolName;
+  const label = category === 'mcp' ? 'MCP' : toolName;
 
   const getChildToolStatus = (childToolId: string): ToolStatus => {
     if (!subagentChildren) return status === 'error' ? 'error' : 'running';

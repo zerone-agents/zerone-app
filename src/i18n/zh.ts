@@ -1056,6 +1056,7 @@ const zh: Record<TranslationKey, string> = {
   'tool.pending.glob': '正在搜索文件...',
   'tool.pending.grep': '正在搜索内容...',
   'tool.pending.agent': '正在启动子代理...',
+  'tool.pending.mcp': '正在调用 MCP 工具...',
   'tool.pending.default': '正在调用 {tool}...',
   'tool.result': '结果',
   'tool.showMore': '更多',
