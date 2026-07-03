@@ -3,10 +3,12 @@ export interface UpdateHopConfig {
   nextFeedUrl: string;
 }
 
-export const UPDATE_HOP: UpdateHopConfig | null = {
-  floorVersion: '0.8.0',
-  nextFeedUrl: 'https://cos.yioneai.cn/updates/next/',
-};
+/**
+ * Disabled in 1.0.0+. Only the 0.8.0 build carried the gate so it could
+ * switch to the "next" feed once its DB migration had solidified the
+ * schema. Past 0.8.0 the default feed points where we want it.
+ */
+export const UPDATE_HOP: UpdateHopConfig | null = null;
 
 export function decideNextFeed(
   appVersion: string,
