@@ -162,7 +162,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       try {
         const [sessionRes, msgRes] = await Promise.all([
           fetch(`/api/chat/sessions/${id}`).then(r => r.ok ? r.json() as Promise<{ session: ChatSession }> : null),
-          fetch(`/api/chat/sessions/${id}/messages?limit=50`).then(r => r.ok ? r.json() as Promise<MessagesResponse> : null),
+          fetch(`/api/chat/sessions/${id}/messages?limit=30`).then(r => r.ok ? r.json() as Promise<MessagesResponse> : null),
         ]);
         if (cancelled) return;
 
