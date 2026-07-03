@@ -14,17 +14,20 @@ import {
 import { MessageItem } from './MessageItem';
 import { StreamingMessage } from './StreamingMessage';
 
-function ScrollOnStream({ isStreaming, messageCount }: { isStreaming: boolean; messageCount: number }) {
+function ScrollOnStream({ isStreaming, messageCount, skipNextAutoScrollRef }: { isStreaming: boolean; messageCount: number; skipNextAutoScrollRef: React.MutableRefObject<boolean> }) {
   const { scrollToBottom } = useStickToBottomContext();
   const wasStreaming = useRef(false);
   const prevCount = useRef(messageCount);
 
   useEffect(() => {
     if (messageCount > prevCount.current) {
-      scrollToBottom();
+      if (!skipNextAutoScrollRef.current) {
+        scrollToBottom();
+      }
+      skipNextAutoScrollRef.current = false;
     }
     prevCount.current = messageCount;
-  }, [messageCount, scrollToBottom]);
+  }, [messageCount, skipNextAutoScrollRef, scrollToBottom]);
 
   useEffect(() => {
     if (isStreaming && !wasStreaming.current) {
@@ -61,6 +64,7 @@ export function MessageList({
 }: MessageListProps) {
   const { t } = useTranslation();
   const anchorIdRef = useRef<string | null>(null);
+  const skipNextAutoScrollRef = useRef(false);
   const prevMessageCountRef = useRef(messages.length);
   const [initialScrollBehavior] = useState<"instant" | "smooth">(() => "instant");
   const [feedbackMap, setFeedbackMap] = useState<Record<string, 'positive' | 'negative' | null>>({});
@@ -116,6 +120,7 @@ export function MessageList({
     if (messages.length > 0) {
       anchorIdRef.current = messages[0].id;
     }
+    skipNextAutoScrollRef.current = true;
     onLoadMore?.();
   };
 
@@ -143,7 +148,7 @@ export function MessageList({
 
   return (
     <Conversation initial={initialScrollBehavior}>
-      <ScrollOnStream isStreaming={isStreaming} messageCount={messages.length} />
+      <ScrollOnStream isStreaming={isStreaming} messageCount={messages.length} skipNextAutoScrollRef={skipNextAutoScrollRef} />
       <ConversationContent className="mx-auto max-w-[840px] w-full px-8 py-6 gap-3">
         {hasMore && (
           <div className="flex justify-center">
