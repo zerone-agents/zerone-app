@@ -131,7 +131,7 @@ describe('cron execution API routes', () => {
       makeRequest(`http://localhost/api/cron/executions/${id}`, {
         method: 'PATCH',
         body: JSON.stringify({
-          status: 'completed',
+          status: 'succeeded',
           output: 'done',
           error: null,
         }),
@@ -142,7 +142,7 @@ describe('cron execution API routes', () => {
 
     const patchedBody = await readJson(patched);
     const execution = patchedBody.execution as { status: string; output: string; error: string | null };
-    assert.equal(execution.status, 'completed');
+    assert.equal(execution.status, 'succeeded');
     assert.equal(execution.output, 'done');
     assert.equal(execution.error, null);
   });

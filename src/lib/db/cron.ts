@@ -1,6 +1,5 @@
 import crypto from 'crypto';
 import { getDb } from './connection';
-import { ensureCronExecutionsMigration } from './migrations';
 import type { CronExecution } from '@/types';
 
 export function createCronExecution(cronTaskId: string, sessionId: string | null, prompt: string): string {
@@ -71,7 +70,6 @@ export function updateCronExecution(id: string, updates: {
 
 export function recoverStaleExecutions(): number {
   const db = getDb();
-  ensureCronExecutionsMigration(db);
   const result = db.prepare(
     `UPDATE cron_executions
      SET status = 'orphaned', completed_at = datetime('now')
@@ -87,7 +85,6 @@ export function recoverStaleExecutions(): number {
 
 export function getActiveCronExecutionTaskIds(): string[] {
   const db = getDb();
-  ensureCronExecutionsMigration(db);
   const rows = db.prepare(
     `SELECT DISTINCT cron_task_id FROM cron_executions
      WHERE status IN ('pending', 'running')`
@@ -97,7 +94,6 @@ export function getActiveCronExecutionTaskIds(): string[] {
 
 export function getStaleCronExecutions(timeoutMs: number): CronExecution[] {
   const db = getDb();
-  ensureCronExecutionsMigration(db);
   return db.prepare(
     `SELECT * FROM cron_executions
      WHERE status IN ('pending', 'running')

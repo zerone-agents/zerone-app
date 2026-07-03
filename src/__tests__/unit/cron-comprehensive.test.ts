@@ -432,9 +432,9 @@ describe('CronExecution DB operations', () => {
     process.env.YIONE_DATA_DIR = tmpDir;
     const { createCronExecution, updateCronExecution, getCronExecution } = require('../../lib/db');
     const id = createCronExecution('t1', null, 'p');
-    updateCronExecution(id, { status: 'completed', output: 'done' });
+    updateCronExecution(id, { status: 'succeeded', output: 'done' });
     const e = getCronExecution(id);
-    assert.equal(e.status, 'completed');
+    assert.equal(e.status, 'succeeded');
     assert.equal(e.output, 'done');
   });
 
