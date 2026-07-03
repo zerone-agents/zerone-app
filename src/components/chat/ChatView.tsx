@@ -31,6 +31,7 @@ import { invalidateSessionCache } from '@/lib/session-cache';
 interface ChatViewProps {
   sessionId: string;
   initialMessages?: Message[];
+  messagesVersion?: number;
   initialHasMore?: boolean;
   modelName?: string;
   providerId?: string;
@@ -40,7 +41,7 @@ interface ChatViewProps {
   showFolderPicker?: boolean;
 }
 
-export function ChatView({ sessionId, initialMessages = [], initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
+export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
   const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
@@ -228,13 +229,17 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
     pendingImageNoticesRef,
   });
 
-  const initializedRef = useRef(false);
+  // 按 page.tsx 的 messagesVersion 同步 internal messages state：父组件每次权威刷新
+  // （cache 加载 / revalidate 完成）都会 bump version，检测到版本变化即重新同步。
+  // streaming 期间父组件不会 bump（子组件的 setMessages 不回传 page），因此不会覆盖
+  // streaming 产生的临时态。解决了原 initializedRef 永久锁阻止权威更新传入的问题。
+  const syncedVersionRef = useRef(-1);
   useEffect(() => {
-    if (initialMessages.length > 0 && !initializedRef.current) {
-      initializedRef.current = true;
+    if (messagesVersion !== syncedVersionRef.current) {
+      syncedVersionRef.current = messagesVersion;
       setMessages(initialMessages);
     }
-  }, [initialMessages]);
+  }, [messagesVersion, initialMessages]);
 
   useEffect(() => { setHasMore(initialHasMore); }, [initialHasMore]);
 
