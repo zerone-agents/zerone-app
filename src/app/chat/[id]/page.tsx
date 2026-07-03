@@ -27,6 +27,7 @@ const PREVIEW_MIN_WIDTH = 280;
 export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const { id } = use(params);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [messagesVersion, setMessagesVersion] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -121,13 +122,20 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     window.dispatchEvent(new CustomEvent('attach-file-to-chat', { detail: { path, baseDir: resolveBaseDir(path) } }));
   }, [resolveBaseDir]);
 
+  // 权威 messages 更新：bump version 让 ChatView 子组件按版本同步，避免其内部
+  // streaming 期间的临时态被覆盖，同时保证 revalidate/cache 刷新能传入内部 state。
+  const applyMessages = useCallback((msgs: Message[]) => {
+    setMessages(msgs);
+    setMessagesVersion((v) => v + 1);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
 
     const cached = getSessionCache(id);
 
     if (cached) {
-      setMessages(cached.messages);
+      applyMessages(cached.messages);
       setHasMore(cached.hasMore);
       setSessionModel(cached.sessionInfo.model);
       setSessionProviderId(cached.sessionInfo.providerId);
@@ -154,7 +162,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       setIsUserBound(false);
       setPanelIsUserBound(false);
       setLoading(true);
-      setMessages([]);
+      applyMessages([]);
       setHasMore(false);
     }
 
@@ -208,7 +216,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         }
 
         if (msgRes?.messages) {
-          setMessages(msgRes.messages);
+          applyMessages(msgRes.messages);
           setHasMore(msgRes.hasMore ?? false);
         }
 
@@ -233,7 +241,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     revalidate();
 
     return () => { cancelled = true; };
-  }, [id, setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setPanelSessionTitle, setPanelIsUserBound, t]);
+  }, [id, setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setPanelSessionTitle, setPanelIsUserBound, applyMessages, t]);
 
   if (error) {
     return (
@@ -259,7 +267,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
                 <SpinnerGap size={32} className="animate-spin text-muted-foreground" />
               </div>
             ) : (
-              <ChatView key={id} sessionId={id} initialMessages={messages} initialHasMore={hasMore} modelName={sessionModel} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} isUserBound={isUserBound} />
+              <ChatView key={id} sessionId={id} initialMessages={messages} messagesVersion={messagesVersion} initialHasMore={hasMore} modelName={sessionModel} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} isUserBound={isUserBound} />
             )}
           </Suspense>
         </div>
