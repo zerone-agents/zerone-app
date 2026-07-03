@@ -246,7 +246,7 @@ export function ChatView({ sessionId, initialMessages = [], initialHasMore = fal
       const earliest = messages[0];
       const earliestRowId = (earliest as Message & { _rowid?: number })._rowid;
       if (!earliestRowId) return;
-      const res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=100&before=${earliestRowId}`);
+      const res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=30&before=${earliestRowId}`);
       if (!res.ok) return;
       const data: MessagesResponse = await res.json();
       setHasMore(data.hasMore ?? false);

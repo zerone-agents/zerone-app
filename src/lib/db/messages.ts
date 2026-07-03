@@ -9,7 +9,7 @@ export function getMessages(
   options?: { limit?: number; beforeRowId?: number },
 ): { messages: Message[]; hasMore: boolean } {
   const db = getDb();
-  const limit = options?.limit ?? 100;
+  const limit = options?.limit ?? 30;
   const beforeRowId = options?.beforeRowId;
 
   let rows: Message[];
