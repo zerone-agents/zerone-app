@@ -1060,6 +1060,7 @@ const en = {
   'tool.pending.glob': 'Searching files...',
   'tool.pending.grep': 'Searching content...',
   'tool.pending.agent': 'Starting sub-agent...',
+  'tool.pending.mcp': 'Calling MCP tool...',
   'tool.pending.default': 'Calling {tool}...',
   'tool.result': 'Result',
   'tool.showMore': 'Show more',
