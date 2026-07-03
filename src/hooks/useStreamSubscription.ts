@@ -166,22 +166,38 @@ export function useStreamSubscription({
     const existing = getSnapshot(sessionId);
     if (existing) {
       activeStreamStartedAtRef.current = existing.startedAt || 0;
-      startTransition(() => {
-        setStreamSnapshot(existing);
-      });
       if (existing.phase === 'active') {
+        // 仍在 streaming：恢复实时 streaming UI
+        startTransition(() => {
+          setStreamSnapshot(existing);
+        });
         setStreamingSessionId(sessionId);
-      }
-      if (existing.pendingPermission && !existing.permissionResolved) {
-        setPendingApprovalSessionId(sessionId);
-      }
-      if (existing.phase !== 'active' && existing.errorCode) {
-        const errorContent = buildErrorContent(existing, t);
-        if (errorContent) {
-          const isSessionBusy = existing.errorCode === 'streamError.sessionBusy';
-          handleStreamError(sessionId, errorContent, setMessages, abortController.signal, isSessionBusy);
+        if (existing.pendingPermission && !existing.permissionResolved) {
+          setPendingApprovalSessionId(sessionId);
+        }
+      } else {
+        // 已完成（completed/stopped/error）：snapshot 已过期，streamingBlocks 不应残留。
+        // 切回时 ChatView 的 initializedRef 已用 cache 初始化 messages，但 cache 可能
+        // 不含最终 assistant（切走时 fetch 被 abort 导致 cache 未更新），而 initializedRef
+        // 永久锁会阻止 page revalidate 的权威更新传入。这里直接用 ChatView 的 setMessages
+        // 从 DB 同步，绕过该限制，避免「streamingBlocks 顶替显示 → 发新消息后输出消失」的 bug。
+        if (existing.errorCode) {
+          const errorContent = buildErrorContent(existing, t);
+          if (errorContent) {
+            const isSessionBusy = existing.errorCode === 'streamError.sessionBusy';
+            handleStreamError(sessionId, errorContent, setMessages, abortController.signal, isSessionBusy);
+          } else {
+            setMessages((prev) => [...prev, makeLocalError(sessionId, existing.error ?? 'Unknown error')]);
+          }
         } else {
-          setMessages((prev) => [...prev, makeLocalError(sessionId, existing.error ?? 'Unknown error')]);
+          const isStopped = existing.phase === 'stopped';
+          const stoppedErrorMsg = isStopped
+            ? t('streamError.generationStopped' as Parameters<typeof t>[0])
+            : null;
+          fetchMessagesWithRetry(sessionId, setMessages, abortController.signal, {
+            errorMsg: stoppedErrorMsg,
+            expectAssistant: !!existing.finalMessageContent,
+          });
         }
         clearSnapshot(sessionId);
         setStreamSnapshot(null);
