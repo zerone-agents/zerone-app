@@ -11,11 +11,6 @@ function ensureTable(): void {
       updated_at TEXT
     );
   `);
-
-  const cols = db.prepare("PRAGMA table_info(cloud_skills)").all() as { name: string }[];
-  if (!cols.some((c) => c.name === 'type')) {
-    db.exec('ALTER TABLE cloud_skills ADD COLUMN type TEXT');
-  }
 }
 
 export interface CloudSkillRecord {

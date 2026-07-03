@@ -1,7 +1,5 @@
 import Database from 'better-sqlite3';
 import { extractCleanText } from './utils';
-import { steps } from './migrations/steps';
-import { MigrationError } from './migrations/types';
 import { setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './schema-version';
 
 function initDb(db: Database.Database): void {
@@ -29,6 +27,12 @@ function initDb(db: Database.Database): void {
 
 export { initDb };
 
+/**
+ * Canonical schema for 1.0.0. Dumped from a 0.8.0-initialised database
+ * (`PRAGMA user_version = 800`) and consolidated into idempotent
+ * `CREATE TABLE IF NOT EXISTS` statements. All incremental migration steps
+ * have been removed; the schema is installed in one shot.
+ */
 function runMigrations(db: Database.Database): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS chat_sessions (
@@ -39,7 +43,23 @@ function runMigrations(db: Database.Database): void {
       model TEXT NOT NULL DEFAULT '',
       system_prompt TEXT NOT NULL DEFAULT '',
       working_directory TEXT NOT NULL DEFAULT '',
-      sdk_session_id TEXT NOT NULL DEFAULT ''
+      sdk_session_id TEXT NOT NULL DEFAULT '',
+      project_name TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'active',
+      mode TEXT NOT NULL DEFAULT 'code',
+      provider_name TEXT NOT NULL DEFAULT '',
+      provider_id TEXT NOT NULL DEFAULT '',
+      sdk_cwd TEXT NOT NULL DEFAULT '',
+      runtime_status TEXT NOT NULL DEFAULT 'idle',
+      runtime_updated_at TEXT NOT NULL DEFAULT '',
+      runtime_error TEXT NOT NULL DEFAULT '',
+      permission_profile TEXT NOT NULL DEFAULT 'default',
+      agent_id TEXT NOT NULL DEFAULT '',
+      hidden INTEGER NOT NULL DEFAULT 0,
+      extra_directories TEXT NOT NULL DEFAULT '[]',
+      workspace_directory TEXT NOT NULL DEFAULT '',
+      is_user_bound INTEGER NOT NULL DEFAULT 0,
+      pinned INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS messages (
@@ -48,6 +68,12 @@ function runMigrations(db: Database.Database): void {
       role TEXT NOT NULL CHECK(role IN ('user', 'assistant', 'error')),
       content TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      sdk_checkpoint_uuid TEXT,
+      sdk_session_id TEXT,
+      hidden INTEGER NOT NULL DEFAULT 0,
+      token_usage TEXT,
+      feedback TEXT,
+      sdk_message_id TEXT,
       FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
     );
 
@@ -65,6 +91,8 @@ function runMigrations(db: Database.Database): void {
       description TEXT,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      source TEXT NOT NULL DEFAULT 'user',
+      sort_order INTEGER NOT NULL DEFAULT 0,
       FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
     );
 
@@ -81,7 +109,51 @@ function runMigrations(db: Database.Database): void {
       is_builtin INTEGER NOT NULL DEFAULT 0,
       notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      preset_key TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS provider_models (
+      id TEXT PRIMARY KEY,
+      provider_id TEXT NOT NULL,
+      model_id TEXT NOT NULL,
+      display_name TEXT NOT NULL DEFAULT '',
+      capabilities_json TEXT NOT NULL DEFAULT '{}',
+      variants_json TEXT NOT NULL DEFAULT '{}',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (provider_id) REFERENCES api_providers(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS provider_presets (
+      key TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      description_en TEXT NOT NULL DEFAULT '',
+      protocol TEXT NOT NULL,
+      auth_style TEXT NOT NULL,
+      base_url TEXT NOT NULL DEFAULT '',
+      default_models_json TEXT NOT NULL DEFAULT '[]',
+      fields_json TEXT NOT NULL DEFAULT '[]',
+      icon_key TEXT NOT NULL DEFAULT 'default',
+      builtin INTEGER NOT NULL DEFAULT 0,
+      locked_api_key TEXT NOT NULL DEFAULT '',
+      created_at TEXT,
+      updated_at TEXT,
+      synced_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS scenes (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL DEFAULT '',
+      title_en TEXT NOT NULL DEFAULT '',
+      prompt TEXT NOT NULL DEFAULT '',
+      prompt_en TEXT NOT NULL DEFAULT '',
+      agent TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      synced_at TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS media_generations (
@@ -163,19 +235,6 @@ function runMigrations(db: Database.Database): void {
       FOREIGN KEY (job_id) REFERENCES media_jobs(id) ON DELETE CASCADE
     );
 
-    CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id);
-    CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages(created_at);
-    CREATE INDEX IF NOT EXISTS idx_sessions_updated_at ON chat_sessions(updated_at);
-    CREATE INDEX IF NOT EXISTS idx_tasks_session_id ON tasks(session_id);
-    CREATE INDEX IF NOT EXISTS idx_media_created_at ON media_generations(created_at);
-    CREATE INDEX IF NOT EXISTS idx_media_session_id ON media_generations(session_id);
-    CREATE INDEX IF NOT EXISTS idx_media_status ON media_generations(status);
-    CREATE INDEX IF NOT EXISTS idx_media_jobs_session_id ON media_jobs(session_id);
-    CREATE INDEX IF NOT EXISTS idx_media_jobs_status ON media_jobs(status);
-    CREATE INDEX IF NOT EXISTS idx_media_job_items_job_id ON media_job_items(job_id);
-    CREATE INDEX IF NOT EXISTS idx_media_job_items_status ON media_job_items(status);
-    CREATE INDEX IF NOT EXISTS idx_media_context_events_job_id ON media_context_events(job_id);
-
     CREATE TABLE IF NOT EXISTS channel_bindings (
       id TEXT PRIMARY KEY,
       channel_type TEXT NOT NULL,
@@ -191,8 +250,6 @@ function runMigrations(db: Database.Database): void {
       FOREIGN KEY (yione_session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE,
       UNIQUE(channel_type, chat_id)
     );
-    CREATE INDEX IF NOT EXISTS idx_channel_bindings_session ON channel_bindings(yione_session_id);
-    CREATE INDEX IF NOT EXISTS idx_channel_bindings_lookup ON channel_bindings(channel_type, chat_id);
 
     CREATE TABLE IF NOT EXISTS channel_offsets (
       channel_type TEXT PRIMARY KEY,
@@ -205,7 +262,6 @@ function runMigrations(db: Database.Database): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       expires_at TEXT NOT NULL
     );
-    CREATE INDEX IF NOT EXISTS idx_channel_dedupe_expires ON channel_dedupe(expires_at);
 
     CREATE TABLE IF NOT EXISTS channel_outbound_refs (
       id TEXT PRIMARY KEY,
@@ -216,7 +272,6 @@ function runMigrations(db: Database.Database): void {
       purpose TEXT NOT NULL DEFAULT 'response',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
-    CREATE INDEX IF NOT EXISTS idx_outbound_refs_session ON channel_outbound_refs(yione_session_id);
 
     CREATE TABLE IF NOT EXISTS channel_audit_logs (
       id TEXT PRIMARY KEY,
@@ -227,8 +282,6 @@ function runMigrations(db: Database.Database): void {
       summary TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
-    CREATE INDEX IF NOT EXISTS idx_audit_logs_chat ON channel_audit_logs(channel_type, chat_id);
-    CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON channel_audit_logs(created_at);
 
     CREATE TABLE IF NOT EXISTS channel_permission_links (
       id TEXT PRIMARY KEY,
@@ -241,24 +294,37 @@ function runMigrations(db: Database.Database): void {
       resolved INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
-    CREATE INDEX IF NOT EXISTS idx_perm_links_request ON channel_permission_links(permission_request_id);
 
-    CREATE TABLE IF NOT EXISTS cron_executions (
+    CREATE TABLE IF NOT EXISTS channel_configs (
       id TEXT PRIMARY KEY,
-      cron_task_id TEXT NOT NULL,
-      session_id TEXT,
-      prompt TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'running'
-        CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned','completed','stopped')),
-      output TEXT,
-      error TEXT,
-      started_at TEXT NOT NULL DEFAULT (datetime('now')),
-      completed_at TEXT,
-      scheduled_fire_time INTEGER
+      channel_type TEXT NOT NULL,
+      account_id TEXT NOT NULL DEFAULT 'default',
+      config_json TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(channel_type, account_id)
     );
-    CREATE INDEX IF NOT EXISTS idx_cron_exec_task ON cron_executions(cron_task_id);
-    CREATE INDEX IF NOT EXISTS idx_cron_exec_started ON cron_executions(started_at DESC);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_cron_exec_dedup ON cron_executions(cron_task_id, scheduled_fire_time);
+
+    CREATE TABLE IF NOT EXISTS weixin_accounts (
+      account_id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL DEFAULT '',
+      base_url TEXT NOT NULL DEFAULT '',
+      cdn_base_url TEXT NOT NULL DEFAULT '',
+      token TEXT NOT NULL DEFAULT '',
+      name TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      last_login_at TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS weixin_context_tokens (
+      account_id TEXT NOT NULL,
+      peer_user_id TEXT NOT NULL,
+      context_token TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY(account_id, peer_user_id)
+    );
 
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -283,8 +349,8 @@ function runMigrations(db: Database.Database): void {
     CREATE TABLE IF NOT EXISTS agent_skills (
       agent_id TEXT NOT NULL,
       skill_name TEXT NOT NULL,
-      enabled INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      enabled INTEGER NOT NULL DEFAULT 1,
       PRIMARY KEY (agent_id, skill_name)
     );
 
@@ -300,6 +366,90 @@ function runMigrations(db: Database.Database): void {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS session_runtime_locks (
+      session_id TEXT PRIMARY KEY,
+      lock_id TEXT NOT NULL,
+      owner TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS permission_requests (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      sdk_session_id TEXT NOT NULL DEFAULT '',
+      tool_name TEXT NOT NULL,
+      tool_input TEXT NOT NULL,
+      decision_reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL CHECK(status IN ('pending','allow','deny','timeout','aborted')),
+      updated_permissions TEXT NOT NULL DEFAULT '[]',
+      updated_input TEXT,
+      message TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      expires_at TEXT NOT NULL,
+      resolved_at TEXT,
+      FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS cron_tasks (
+      id TEXT PRIMARY KEY,
+      cron TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      last_fired_at INTEGER,
+      recurring INTEGER NOT NULL DEFAULT 1,
+      permanent INTEGER NOT NULL DEFAULT 0,
+      agent_id TEXT,
+      name TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      model_id TEXT,
+      provider_id TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS cron_executions (
+      id TEXT PRIMARY KEY,
+      cron_task_id TEXT NOT NULL,
+      session_id TEXT,
+      prompt TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'running'
+        CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned')),
+      output TEXT,
+      error TEXT,
+      started_at TEXT NOT NULL DEFAULT (datetime('now')),
+      completed_at TEXT,
+      scheduled_fire_time INTEGER
+    );
+
+    CREATE TABLE IF NOT EXISTS cloud_skills (
+      skill_name TEXT PRIMARY KEY,
+      file_hash TEXT,
+      type TEXT,
+      installed_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS skill_enablement_cache (
+      skill_name TEXT NOT NULL,
+      agent_id TEXT NOT NULL,
+      enabled INTEGER NOT NULL,
+      deleted_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (skill_name, agent_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS memory_footprints (
+      id TEXT PRIMARY KEY,
+      session_id TEXT,
+      target TEXT NOT NULL CHECK(target IN ('memory', 'user', 'workspace')),
+      action TEXT NOT NULL CHECK(action IN ('add', 'replace', 'remove')),
+      content TEXT NOT NULL,
+      old_content TEXT,
+      workspace_path TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      source TEXT
+    );
+
     CREATE VIRTUAL TABLE IF NOT EXISTS message_texts USING fts5(
       message_id UNINDEXED,
       clean_text,
@@ -308,11 +458,39 @@ function runMigrations(db: Database.Database): void {
       created_at UNINDEXED,
       tokenize='unicode61'
     );
+
+    CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id);
+    CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages(created_at);
+    CREATE INDEX IF NOT EXISTS idx_sessions_updated_at ON chat_sessions(updated_at);
+    CREATE INDEX IF NOT EXISTS idx_sessions_runtime_status ON chat_sessions(runtime_status);
+    CREATE INDEX IF NOT EXISTS idx_tasks_session_id ON tasks(session_id);
+    CREATE INDEX IF NOT EXISTS idx_provider_models_provider_id ON provider_models(provider_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_provider_models_provider_model ON provider_models(provider_id, model_id);
+    CREATE INDEX IF NOT EXISTS idx_runtime_locks_expires_at ON session_runtime_locks(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_permission_session_status ON permission_requests(session_id, status);
+    CREATE INDEX IF NOT EXISTS idx_permission_expires_at ON permission_requests(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_media_created_at ON media_generations(created_at);
+    CREATE INDEX IF NOT EXISTS idx_media_session_id ON media_generations(session_id);
+    CREATE INDEX IF NOT EXISTS idx_media_status ON media_generations(status);
+    CREATE INDEX IF NOT EXISTS idx_media_jobs_session_id ON media_jobs(session_id);
+    CREATE INDEX IF NOT EXISTS idx_media_jobs_status ON media_jobs(status);
+    CREATE INDEX IF NOT EXISTS idx_media_job_items_job_id ON media_job_items(job_id);
+    CREATE INDEX IF NOT EXISTS idx_media_job_items_status ON media_job_items(status);
+    CREATE INDEX IF NOT EXISTS idx_media_context_events_job_id ON media_context_events(job_id);
+    CREATE INDEX IF NOT EXISTS idx_channel_bindings_session ON channel_bindings(yione_session_id);
+    CREATE INDEX IF NOT EXISTS idx_channel_bindings_lookup ON channel_bindings(channel_type, chat_id);
+    CREATE INDEX IF NOT EXISTS idx_channel_dedupe_expires ON channel_dedupe(expires_at);
+    CREATE INDEX IF NOT EXISTS idx_outbound_refs_session ON channel_outbound_refs(yione_session_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_chat ON channel_audit_logs(channel_type, chat_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON channel_audit_logs(created_at);
+    CREATE INDEX IF NOT EXISTS idx_perm_links_request ON channel_permission_links(permission_request_id);
+    CREATE INDEX IF NOT EXISTS idx_cron_exec_task ON cron_executions(cron_task_id);
+    CREATE INDEX IF NOT EXISTS idx_cron_exec_started ON cron_executions(started_at DESC);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_cron_exec_dedup ON cron_executions(cron_task_id, scheduled_fire_time);
+    CREATE INDEX IF NOT EXISTS idx_memory_footprints_session ON memory_footprints(session_id);
+    CREATE INDEX IF NOT EXISTS idx_memory_footprints_target ON memory_footprints(target);
+    CREATE INDEX IF NOT EXISTS idx_memory_footprints_created ON memory_footprints(created_at DESC);
   `);
-
-  ensureCronExecutionsMigration(db);
-
-  migrateDb(db);
 }
 
 function ensureFtsIntegrity(db: Database.Database): void {
@@ -347,86 +525,4 @@ function ensureFtsIntegrity(db: Database.Database): void {
   });
   backfill();
   console.log(`[db] FTS backfill complete: ${rows.length} rows processed`);
-}
-
-function migrateDb(db: Database.Database): void {
-  for (const step of steps) {
-    try {
-      step.migrate(db);
-    } catch (err) {
-      throw new MigrationError(step.name, err);
-    }
-  }
-}
-
-export function ensureCronExecutionsMigration(db: Database.Database): void {
-  const row = db.prepare(
-    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cron_executions'"
-  ).get() as { sql: string } | undefined;
-
-  if (!row?.sql) {
-    return;
-  }
-  if (row.sql.includes("'pending'")) {
-    return;
-  }
-
-  try {
-    db.exec('ALTER TABLE cron_executions ADD COLUMN scheduled_fire_time INTEGER');
-  } catch { }
-
-  db.exec(`
-    ALTER TABLE cron_executions RENAME TO cron_executions_legacy;
-
-    CREATE TABLE cron_executions (
-      id TEXT PRIMARY KEY,
-      cron_task_id TEXT NOT NULL,
-      session_id TEXT,
-      prompt TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'running'
-        CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned','completed','stopped')),
-      output TEXT,
-      error TEXT,
-      started_at TEXT NOT NULL DEFAULT (datetime('now')),
-      completed_at TEXT,
-      scheduled_fire_time INTEGER
-    );
-
-    INSERT INTO cron_executions (
-      id, cron_task_id, session_id, prompt, status, output, error, started_at, completed_at, scheduled_fire_time
-    )
-    SELECT
-      id, cron_task_id, session_id, prompt,
-      CASE
-        WHEN status = 'completed' THEN 'succeeded'
-        WHEN status = 'stopped' THEN 'cancelled'
-        ELSE status
-      END,
-      NULLIF(output, ''),
-      error,
-      started_at,
-      completed_at,
-      COALESCE(scheduled_fire_time, CAST(strftime('%s', started_at) || '000' AS INTEGER))
-    FROM cron_executions_legacy;
-
-    DROP TABLE cron_executions_legacy;
-
-    CREATE INDEX IF NOT EXISTS idx_cron_exec_task ON cron_executions(cron_task_id);
-    CREATE INDEX IF NOT EXISTS idx_cron_exec_started ON cron_executions(started_at DESC);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_cron_exec_dedup
-      ON cron_executions(cron_task_id, scheduled_fire_time);
-  `);
-
-  console.log('[db] cron_executions migration complete');
-
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS cloud_skills (
-      skill_name TEXT PRIMARY KEY,
-      file_hash TEXT,
-      installed_at TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at TEXT
-    );
-  `);
-
-  console.log('[db] cloud_skills table ensured');
 }
