@@ -16,6 +16,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { showToast } from '@/hooks/useToast';
 import { cn } from '@/lib/utils';
 import { getSessionCache, setSessionCache, type CachedSessionInfo } from '@/lib/session-cache';
+import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
 interface ChatSessionPageProps {
   params: Promise<{ id: string }>;
@@ -170,7 +171,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       try {
         const [sessionRes, msgRes] = await Promise.all([
           fetch(`/api/chat/sessions/${id}`).then(r => r.ok ? r.json() as Promise<{ session: ChatSession }> : null),
-          fetch(`/api/chat/sessions/${id}/messages?limit=30`).then(r => r.ok ? r.json() as Promise<MessagesResponse> : null),
+          fetch(`/api/chat/sessions/${id}/messages?limit=${MESSAGE_PAGE_SIZE}`).then(r => r.ok ? r.json() as Promise<MessagesResponse> : null),
         ]);
         if (cancelled) return;
 

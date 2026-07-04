@@ -8,6 +8,7 @@ import {
 } from '@/lib/stream-session-manager';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getSessionCache, setSessionCache } from '@/lib/session-cache';
+import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 import type { TranslationKey } from '@/i18n';
 
 interface UseStreamSubscriptionOpts {
@@ -68,7 +69,7 @@ function handleStreamError(
     return;
   }
   persistErrorToDb(sessionId, errorContent).then((saved) => {
-    fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal })
+    fetch(`/api/chat/sessions/${sessionId}/messages?limit=${MESSAGE_PAGE_SIZE}`, { signal })
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (data?.messages) {
@@ -104,7 +105,7 @@ function fetchMessagesWithRetry(
 
   const run = () => {
     attempt += 1;
-    fetch(`/api/chat/sessions/${sessionId}/messages?limit=50`, { signal })
+    fetch(`/api/chat/sessions/${sessionId}/messages?limit=${MESSAGE_PAGE_SIZE}`, { signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: MessagesResponse | null) => {
         if (signal.aborted) return;

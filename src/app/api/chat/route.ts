@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { streamChat } from '@/lib/agent-client';
-import { getMessages, getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
+import { getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
 import { setPendingCollect, deletePendingCollect } from '@/lib/pending-collects';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { notifySessionStart } from '@/lib/telegram-bot';
@@ -89,12 +89,6 @@ export async function POST(request: NextRequest) {
       finalPrompt = userPromptAppend + '\n\n' + content;
     }
 
-    const { messages: recentMsgs } = getMessages(sessionId, { limit: 50 });
-    const historyMsgs = recentMsgs.slice(0, -1).map(m => ({
-      role: m.role as 'user' | 'assistant',
-      content: m.content,
-    }));
-
     const stream = streamChat({
       prompt: finalPrompt,
       sessionId,
@@ -109,7 +103,6 @@ export async function POST(request: NextRequest) {
       provider: resolvedProvider,
       providerId: effectiveProviderId || undefined,
       sessionProviderId: session.provider_id || undefined,
-      conversationHistory: historyMsgs,
       bypassPermissions: session.permission_profile === 'full_access',
       getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
       thinking: effectiveThinking as AgentStreamOptions['thinking'],
