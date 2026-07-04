@@ -3,13 +3,14 @@ import { getDb } from './connection';
 import { extractCleanText } from './utils';
 import { updateSessionTimestamp } from './sessions';
 import type { Message, TokenUsage } from '@/types';
+import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
 export function getMessages(
   sessionId: string,
   options?: { limit?: number; beforeRowId?: number },
 ): { messages: Message[]; hasMore: boolean } {
   const db = getDb();
-  const limit = options?.limit ?? 30;
+  const limit = options?.limit ?? MESSAGE_PAGE_SIZE;
   const beforeRowId = options?.beforeRowId;
 
   let rows: Message[];

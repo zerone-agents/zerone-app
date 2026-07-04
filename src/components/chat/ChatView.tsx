@@ -27,6 +27,7 @@ import {
   respondToPermission,
 } from '@/lib/stream-session-manager';
 import { invalidateSessionCache } from '@/lib/session-cache';
+import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
 interface ChatViewProps {
   sessionId: string;
@@ -251,7 +252,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
       const earliest = messages[0];
       const earliestRowId = (earliest as Message & { _rowid?: number })._rowid;
       if (!earliestRowId) return;
-      const res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=30&before=${earliestRowId}`);
+      const res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=${MESSAGE_PAGE_SIZE}&before=${earliestRowId}`);
       if (!res.ok) return;
       const data: MessagesResponse = await res.json();
       setHasMore(data.hasMore ?? false);
@@ -274,7 +275,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     invalidateSessionCache(sessionId);
     setStreamSnapshot(null);
     try {
-      const res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=50&_t=${Date.now()}`);
+      const res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=${MESSAGE_PAGE_SIZE}&_t=${Date.now()}`);
       const data = res.ok ? await res.json() : null;
       if (data?.messages) {
         setMessages(data.messages);

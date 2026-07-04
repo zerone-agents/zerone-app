@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { getMessages, getSession, addMessage } from '@/lib/db';
 import type { MessagesResponse } from '@/types';
+import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
 /** Strip base64 `data` fields from <!--files:...--> HTML comments in message content */
 function stripFileData(content: string): string {
@@ -33,7 +34,7 @@ export async function GET(
     const limitParam = searchParams.get('limit');
     const beforeParam = searchParams.get('before');
 
-    const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || 30, 1), 500) : 30;
+    const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || MESSAGE_PAGE_SIZE, 1), 500) : MESSAGE_PAGE_SIZE;
     const beforeRowId = beforeParam ? parseInt(beforeParam, 10) || undefined : undefined;
 
     const { messages, hasMore } = getMessages(id, { limit, beforeRowId });
