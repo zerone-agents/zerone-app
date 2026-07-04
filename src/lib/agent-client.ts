@@ -12,7 +12,7 @@ import { isImageFile } from '@/types';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
 import { setCachedMcpStatus } from './agent-sdk-capabilities';
-import { updateSdkSessionId, getAllSessions, getLatestMessage, getMessagesAfterTime, updateMessageSdkId } from './db';
+import { updateSdkSessionId, getAllSessions, getLatestMessage, getMessages, getMessagesAfterTime, updateMessageSdkId } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { registerPendingQuestion, rejectPendingQuestion, rejectPendingQuestionsForSession } from './question-registry';
 import { resolveForClaudeCode } from './provider-resolver';
@@ -367,12 +367,22 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
 
         // ── Step 3: Build prompt ──
+        // 只在非 resume（首次对话 / revert fallback / 工作目录丢失）时才查 DB 取对话
+        // 历史。resume 场景 SDK 自行管理历史，无需客户端传入，避免每次发消息都白查 50 条。
+        let conversationHistory: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+        if (!shouldResume && options.sessionId) {
+          const { messages: recentMsgs } = getMessages(options.sessionId, { limit: 50 });
+          conversationHistory = recentMsgs.slice(0, -1).map(m => ({
+            role: m.role as 'user' | 'assistant',
+            content: m.content,
+          }));
+        }
         const finalPrompt = await buildFinalPrompt({
           prompt,
           files,
           imageAgentMode: options.imageAgentMode,
           useHistory: !shouldResume,
-          conversationHistory: options.conversationHistory,
+          conversationHistory,
           workingDirectory: resolvedWorkingDirectory.path,
         });
         console.log('[agent-client] Final prompt type:', typeof finalPrompt);

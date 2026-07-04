@@ -1043,8 +1043,6 @@ export interface AgentStreamOptions {
   providerId?: string;
   /** Session's stored provider ID — passed to resolveForClaudeCode */
   sessionProviderId?: string;
-  /** Recent conversation history from DB — used as fallback context when SDK resume is unavailable or fails */
-  conversationHistory?: Array<{ role: 'user' | 'assistant'; content: string }>;
   onRuntimeStatusChange?: (status: string) => void;
   /** Per-session bypass: when true, skip all permission checks for this session */
   bypassPermissions?: boolean;

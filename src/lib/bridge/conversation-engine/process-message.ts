@@ -5,7 +5,6 @@ import crypto from 'crypto';
 import { streamChat } from '../../agent-client';
 import {
   addMessage,
-  getMessages,
   acquireSessionLock,
   renewSessionLock,
   releaseSessionLock,
@@ -106,12 +105,6 @@ export async function processMessage(options: ProcessMessageOptions): Promise<Co
 
     const bypassPermissions = session?.permission_profile === 'full_access';
 
-    const { messages: recentMsgs } = getMessages(sessionId, { limit: 50 });
-    const historyMsgs = recentMsgs.slice(0, -1).map(m => ({
-      role: m.role as 'user' | 'assistant',
-      content: m.content,
-    }));
-
     const abortController = new AbortController();
     if (abortSignal) {
       if (abortSignal.aborted) {
@@ -154,7 +147,6 @@ export async function processMessage(options: ProcessMessageOptions): Promise<Co
       permissionMode,
       provider: resolvedProvider,
       sessionProviderId: session?.provider_id || undefined,
-      conversationHistory: historyMsgs,
       files,
       bypassPermissions,
       getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
