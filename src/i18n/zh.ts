@@ -307,6 +307,8 @@ const zh: Record<TranslationKey, string> = {
   'preview.discardChanges': '你有未保存的更改，要放弃吗？',
   'preview.keepEditing': '继续编辑',
   'preview.discard': '放弃',
+  'preview.markdownLargeAutoSource': 'Markdown 文件较大（{lines} 行，超过 {limit} 行的渲染上限），已自动切换到源码视图以避免卡顿。你仍可手动切回渲染视图。',
+  'preview.editForceConfirm': '文件较大，加载到编辑器可能导致应用卡顿。是否继续？',
 
   // ── Doc preview ─────────────────────────────────────────────
   'docPreview.htmlPreview': 'HTML 预览',

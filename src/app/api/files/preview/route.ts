@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
 import os from 'os';
-import { readFilePreview, isPathSafe, isRootPath, isImageFile, readImageFile, isPdfFile, readPdfFile, isDocxFile, readDocxFile, isTextFile, getUnsupportedPreview } from '@/lib/files';
+import { readFilePreview, isPathSafe, isRootPath, isImageFile, readImageFile, isPdfFile, readPdfFile, isDocxFile, readDocxFile, isTextFile, getUnsupportedPreview, FileTooLargeError } from '@/lib/files';
 import type { FilePreviewResponse, ErrorResponse } from '@/types';
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const filePath = searchParams.get('path');
-  const maxLines = parseInt(searchParams.get('maxLines') || '200', 10);
+  // 0 = no truncation; negative values clamped to 0 inside readFilePreview.
+  // Previous cap of 1000 lines removed — users want to see the whole file.
+  const maxLines = Math.max(0, parseInt(searchParams.get('maxLines') || '0', 10));
 
   if (!filePath) {
     return NextResponse.json<ErrorResponse>(
@@ -89,7 +91,7 @@ export async function GET(request: NextRequest) {
 
     // Handle supported text files
     if (isTextFile(resolvedPath)) {
-      const preview = await readFilePreview(resolvedPath, Math.min(maxLines, 1000));
+      const preview = await readFilePreview(resolvedPath, maxLines);
       return NextResponse.json<FilePreviewResponse>({ preview });
     }
 
@@ -97,6 +99,12 @@ export async function GET(request: NextRequest) {
       preview: getUnsupportedPreview(resolvedPath),
     });
   } catch (error) {
+    if (error instanceof FileTooLargeError) {
+      return NextResponse.json<ErrorResponse>(
+        { error: error.message, code: 'FILE_TOO_LARGE' },
+        { status: 413 },
+      );
+    }
     return NextResponse.json<ErrorResponse>(
       { error: error instanceof Error ? error.message : 'Failed to read file' },
       { status: 500 }

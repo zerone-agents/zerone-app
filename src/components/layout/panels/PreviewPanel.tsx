@@ -26,6 +26,9 @@ import {
 const PREVIEW_MIN_WIDTH = 280;
 const PREVIEW_WIDTH_KEY = "yione:preview-width";
 const PREVIEW_DEFAULT_WIDTH = 480;
+/** Markdown files above this many lines render the full React element tree
+ *  (one node per block), which freezes the page. Auto-fallback to source. */
+const MD_RENDER_LINE_LIMIT = 2000;
 
 export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
   const { resolvedTheme } = useTheme();
@@ -48,6 +51,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   });
   const [resizing, setResizing] = useState(false);
   const [mdViewMode, setMdViewMode] = useState<'preview' | 'source'>('preview');
+  const [mdAutoSource, setMdAutoSource] = useState(false); // banner visible?
   const filePath = previewFile || "";
   const baseDir = resolveBaseDir(filePath);
   const {
@@ -134,7 +138,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
         setDiffResponse(await res.json());
       } else {
         const res = await fetch(
-          `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${baseDir ? `&baseDir=${encodeURIComponent(baseDir)}` : ''}`
+          `/api/files/preview?path=${encodeURIComponent(filePath)}${baseDir ? `&baseDir=${encodeURIComponent(baseDir)}` : ''}`
         );
         if (!res.ok) {
           const data = await res.json();
@@ -178,10 +182,23 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   useEffect(() => {
     if (!filePath) return;
     setMdViewMode('preview');
+    setMdAutoSource(false);
     resetEditState();
     loadPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath, baseDir, previewMode]);
+
+  // Auto-switch large markdown to source view to avoid freezing the renderer.
+  // User can still manually flip back to preview — banner stays as a hint.
+  useEffect(() => {
+    if (!preview || preview.type !== 'text') return;
+    if (!isRenderable(filePath)) return;
+    const lineCount = preview.line_count ?? 0;
+    if (lineCount > MD_RENDER_LINE_LIMIT) {
+      setMdViewMode('source');
+      setMdAutoSource(true);
+    }
+  }, [preview, filePath]);
 
   const handleCopyContent = async () => {
     const text = isDiff
@@ -254,6 +271,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const handleMdViewModeChange = useCallback(async (mode: 'source' | 'preview') => {
     if (mode === mdViewMode) return;
     setMdViewMode(mode);
+    setMdAutoSource(false); // user override — dismiss the auto-switch banner
     if (mode === 'source') {
       try {
         await handleEnterEdit();
@@ -407,6 +425,15 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
         </div>
 
         <div className="shrink-0 border-b border-border/40" />
+
+        {mdAutoSource && isMarkdown && (
+          <div className="shrink-0 border-b border-status-warning/30 bg-status-warning/10 px-3 py-1.5 text-xs text-status-warning-foreground">
+            {t('preview.markdownLargeAutoSource', {
+              lines: preview?.line_count ?? 0,
+              limit: MD_RENDER_LINE_LIMIT,
+            })}
+          </div>
+        )}
 
         {/* Content */}
         <div className="flex-1 min-h-0 overflow-auto">

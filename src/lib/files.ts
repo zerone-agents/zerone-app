@@ -19,6 +19,26 @@ const IGNORED_NAMES = new Set([
   '.pytest_cache',
 ]);
 
+/** Hard size cap for preview/edit. Files above this cannot be loaded into
+ *  the renderer — they would OOM the JSON parse + CodeMirror/Markdown tree. */
+export const FILE_PREVIEW_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+
+/** Thrown by readFilePreview when the file exceeds FILE_PREVIEW_MAX_BYTES.
+ *  API routes translate this into a 413 response so the client can decide
+ *  whether to offer a "force load" path (edit) or just give up (preview). */
+export class FileTooLargeError extends Error {
+  readonly sizeBytes: number;
+  readonly limitBytes: number;
+  constructor(sizeBytes: number, limitBytes: number = FILE_PREVIEW_MAX_BYTES) {
+    const sizeMB = (sizeBytes / (1024 * 1024)).toFixed(1);
+    const limitMB = (limitBytes / (1024 * 1024)).toFixed(0);
+    super(`File too large (${sizeMB}MB). Preview limit is ${limitMB}MB.`);
+    this.name = 'FileTooLargeError';
+    this.sizeBytes = sizeBytes;
+    this.limitBytes = limitBytes;
+  }
+}
+
 const LANGUAGE_MAP: Record<string, string> = {
   ts: 'typescript',
   tsx: 'typescript',
@@ -300,7 +320,20 @@ export function getUnsupportedPreview(filePath: string): FilePreview {
   };
 }
 
-export async function readFilePreview(filePath: string, maxLines: number = 200): Promise<FilePreview> {
+/**
+ * Read a text file for preview/edit.
+ *
+ * @param maxLines  Truncate to the first N lines. 0 means no truncation.
+ *                  Negative values are treated as 0.
+ * @param maxSizeBytes  Hard byte cap. Files larger than this throw
+ *                      FileTooLargeError before any read/split work happens.
+ *                      Set to Infinity (or 0) to disable.
+ */
+export async function readFilePreview(
+  filePath: string,
+  maxLines: number = 0,
+  maxSizeBytes: number = FILE_PREVIEW_MAX_BYTES,
+): Promise<FilePreview> {
   const resolvedPath = path.resolve(filePath);
 
   try {
@@ -314,10 +347,14 @@ export async function readFilePreview(filePath: string, maxLines: number = 200):
     throw new Error(`Not a file: ${filePath}`);
   }
 
-  // Read the file content, limiting to maxLines
+  if (maxSizeBytes > 0 && stat.size > maxSizeBytes) {
+    throw new FileTooLargeError(stat.size, maxSizeBytes);
+  }
+
+  // Read the file content, limiting to maxLines (0 = no limit).
   const content = await fs.readFile(resolvedPath, 'utf-8');
-  const lines = content.split('\n');
-  const truncated = maxLines > 0 ? lines.slice(0, maxLines).join('\n') : content;
+  const limit = Math.max(0, maxLines);
+  const truncated = limit > 0 ? content.split('\n').slice(0, limit).join('\n') : content;
 
   const ext = path.extname(resolvedPath).replace(/^\./, '');
   const language = getFileLanguage(ext);
@@ -327,7 +364,7 @@ export async function readFilePreview(filePath: string, maxLines: number = 200):
     type: 'text',
     content: truncated,
     language,
-    line_count: lines.length,
+    line_count: content.split('\n').length,
   };
 }
 

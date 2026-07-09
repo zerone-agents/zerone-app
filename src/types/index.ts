@@ -533,6 +533,9 @@ export interface SuccessResponse {
 
 export interface ErrorResponse {
   error: string;
+  /** Machine-readable error code for client-side branching (e.g. offering a
+   *  "force load" path on FILE_TOO_LARGE). Optional — most errors don't set it. */
+  code?: string;
 }
 
 export interface SettingsResponse {

@@ -311,6 +311,8 @@ const en = {
   'preview.discardChanges': 'You have unsaved changes. Discard them?',
   'preview.keepEditing': 'Keep Editing',
   'preview.discard': 'Discard',
+  'preview.markdownLargeAutoSource': 'Large Markdown ({lines} lines, above the {limit}-line render limit) — switched to source view to prevent freezing. You can still flip back to preview.',
+  'preview.editForceConfirm': 'This file is large. Loading it into the editor may freeze the app. Continue?',
 
   // ── Doc preview ─────────────────────────────────────────────
   'docPreview.htmlPreview': 'HTML Preview',
