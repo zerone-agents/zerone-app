@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
 import os from 'os';
-import { readFilePreview, isPathSafe, isRootPath, isImageFile, readImageFile, isPdfFile, readPdfFile, isDocxFile, readDocxFile, isTextFile, getUnsupportedPreview, FileTooLargeError } from '@/lib/files';
+import { readFilePreview, isPathSafe, isRootPath, isImageFile, readImageFile, isPdfFile, readPdfFile, isDocxFile, readDocxFile, isTextFile, getUnsupportedPreview, isHtmlFile, readHtmlPreview, FileTooLargeError } from '@/lib/files';
 import type { FilePreviewResponse, ErrorResponse } from '@/types';
 
 export async function GET(request: NextRequest) {
@@ -91,6 +91,10 @@ export async function GET(request: NextRequest) {
 
     // Handle supported text files
     if (isTextFile(resolvedPath)) {
+      if (isHtmlFile(resolvedPath)) {
+        const preview = await readHtmlPreview(resolvedPath, baseDir || undefined);
+        return NextResponse.json<FilePreviewResponse>({ preview });
+      }
       const preview = await readFilePreview(resolvedPath, maxLines);
       return NextResponse.json<FilePreviewResponse>({ preview });
     }
