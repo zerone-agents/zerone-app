@@ -10,7 +10,7 @@ import type { FilePreview as FilePreviewType } from '@/types';
 
 
 /** Extensions that support a rendered preview */
-const RENDERABLE_EXTENSIONS = new Set(['.md', '.mdx']);
+const RENDERABLE_EXTENSIONS = new Set(['.md', '.mdx', '.html', '.htm']);
 
 function getExtension(filePath: string): string {
   const dot = filePath.lastIndexOf('.');
