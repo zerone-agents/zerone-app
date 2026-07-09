@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useCallback, useRef } from 'react';
+import { useTranslation } from '@/hooks/useTranslation';
 
 interface UseFileEditOptions {
   filePath: string;
@@ -20,6 +21,7 @@ interface UseFileEditReturn {
 }
 
 export function useFileEdit({ filePath, workingDirectory }: UseFileEditOptions): UseFileEditReturn {
+  const { t } = useTranslation();
   const [editMode, setEditMode] = useState(false);
   const [editContent, setEditContent] = useState('');
   const [editOriginal, setEditOriginal] = useState('');
@@ -30,22 +32,35 @@ export function useFileEdit({ filePath, workingDirectory }: UseFileEditOptions):
   const filePathRef = useRef(filePath);
   filePathRef.current = filePath;
 
+  const fetchContent = useCallback(async (force: boolean): Promise<string> => {
+    const res = await fetch(
+      `/api/files/content?path=${encodeURIComponent(filePath)}${force ? '&force=true' : ''}${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
+    );
+    if (res.status === 413 && !force) {
+      // Large file — ask the user before pulling the full content into the editor.
+      if (typeof window !== 'undefined' && window.confirm(t('preview.editForceConfirm'))) {
+        return fetchContent(true);
+      }
+      const data = await res.json().catch(() => ({ error: 'File too large' }));
+      throw new Error(data.error || 'File too large');
+    }
+    if (!res.ok) {
+      const data = await res.json();
+      throw new Error(data.error || 'Failed to load file');
+    }
+    const data = await res.json();
+    return data.content as string;
+  }, [filePath, workingDirectory, t]);
+
   const handleEnterEdit = useCallback(async () => {
     setEditLoading(true);
     const targetPath = filePath;
     try {
-      const res = await fetch(
-        `/api/files/content?path=${encodeURIComponent(targetPath)}${workingDirectory ? `&baseDir=${encodeURIComponent(workingDirectory)}` : ''}`
-      );
-      if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || 'Failed to load file');
-      }
-      const data = await res.json();
+      const content = await fetchContent(false);
       // Race-condition guard: ignore stale response if filePath has changed
       if (targetPath !== filePathRef.current) return;
-      setEditContent(data.content);
-      setEditOriginal(data.content);
+      setEditContent(content);
+      setEditOriginal(content);
       setDirty(false);
       setEditMode(true);
     } catch (err) {
@@ -53,7 +68,7 @@ export function useFileEdit({ filePath, workingDirectory }: UseFileEditOptions):
     } finally {
       setEditLoading(false);
     }
-  }, [filePath, workingDirectory]);
+  }, [fetchContent, filePath]);
 
   const handleSave = useCallback(async () => {
     setEditSaving(true);
