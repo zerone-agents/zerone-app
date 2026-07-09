@@ -23,6 +23,16 @@ describe('readHtmlPreview', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it('does not corrupt other attributes that contain the same filename string', async () => {
+    const htmlPath = path.join(projectDir, 'same-filename.html');
+    fs.writeFileSync(htmlPath, '<img alt="assets/logo.png" src="assets/logo.png">');
+    const preview = await readHtmlPreview(htmlPath, projectDir);
+    assert.equal(preview.type, 'text');
+    assert.ok(preview.content?.includes('data:image/png;base64,'));
+    assert.ok(preview.content?.includes('alt="assets/logo.png"'));
+    assert.ok(!preview.content?.includes('src="assets/logo.png"'));
+  });
+
   it('inlines a relative image src as base64 data URL', async () => {
     const htmlPath = path.join(projectDir, 'relative.html');
     fs.writeFileSync(htmlPath, '<img src="assets/logo.png" alt="logo">');

@@ -424,7 +424,10 @@ export async function readHtmlPreview(
       const buffer = await fs.readFile(imagePath);
       const mimeType = getImageMimeType(imagePath);
       const dataUrl = `data:${mimeType};base64,${buffer.toString('base64')}`;
-      html = html.replace(fullTag, () => fullTag.replace(src, dataUrl));
+      const escapedSrc = src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const srcAttrPattern = new RegExp(`src=(["'])${escapedSrc}\\1`);
+      const newTag = fullTag.replace(srcAttrPattern, `src=$1${dataUrl}`);
+      html = html.replace(fullTag, newTag);
     } catch {
       // Preserve original src on any read failure.
     }
