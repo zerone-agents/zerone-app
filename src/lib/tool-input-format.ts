@@ -36,14 +36,9 @@ export function buildToolInputMarkdown(input: Record<string, unknown>): string {
     const table = metaTable(meta);
     if (table) parts.push(table);
     const filePath = meta.find(([k]) => k === 'file_path')?.[1];
-    let lang = typeof filePath === 'string'
+    const lang = typeof filePath === 'string'
       ? (filePath.split('.').pop() || 'text')
       : 'text';
-    // Markdown 文件内容本身包含 markdown 语法（如内层代码块），若用 `md` 高亮会导致
-    // 外层 ` ```md ` 被内容中的 ` ```bash ` 等提前结束，因此降级为纯文本显示。
-    if (lang === 'md' || lang === 'markdown' || lang === 'mdx') {
-      lang = 'text';
-    }
     parts.push(`\`\`\`${lang}\n${escapeMarkdownFences(input.content as string)}\n\`\`\``);
   } else if (hasPrompt) {
     const promptKeys = new Set(['prompt']);
