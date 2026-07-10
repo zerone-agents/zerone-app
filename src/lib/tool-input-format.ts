@@ -18,6 +18,7 @@ export function buildToolInputMarkdown(input: Record<string, unknown>): string {
   const hasOldString = 'old_string' in input && typeof input.old_string === 'string';
   const hasNewString = 'new_string' in input && typeof input.new_string === 'string';
   const hasContent = 'content' in input && typeof input.content === 'string';
+  const hasPrompt = 'prompt' in input && typeof input.prompt === 'string';
 
   const parts: string[] = [];
 
@@ -34,6 +35,12 @@ export function buildToolInputMarkdown(input: Record<string, unknown>): string {
       ? (filePath.split('.').pop() || 'text')
       : 'text';
     parts.push(`\`\`\`${lang}\n${input.content}\n\`\`\``);
+  } else if (hasPrompt) {
+    const promptKeys = new Set(['prompt']);
+    const meta = entries.filter(([k]) => !promptKeys.has(k));
+    const table = metaTable(meta);
+    if (table) parts.push(table);
+    parts.push(`\`\`\`text\n${input.prompt}\n\`\`\``);
   } else if (entries.some(([k]) => k === 'command')) {
     const table = metaTable(entries);
     if (table) parts.push(table);
