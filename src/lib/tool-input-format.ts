@@ -1,5 +1,9 @@
 const SKIP_KEYS = new Set(['description']);
 
+function escapeMarkdownFences(text: string): string {
+  return text.replace(/```/g, '\\`\\`\\`');
+}
+
 function metaTable(meta: [string, unknown][]): string {
   if (meta.length === 0) return '';
   const fmt = (v: unknown) => {
@@ -18,6 +22,8 @@ export function buildToolInputMarkdown(input: Record<string, unknown>): string {
   const hasOldString = 'old_string' in input && typeof input.old_string === 'string';
   const hasNewString = 'new_string' in input && typeof input.new_string === 'string';
   const hasContent = 'content' in input && typeof input.content === 'string';
+  const hasPrompt = 'prompt' in input && typeof input.prompt === 'string';
+  const hasCommand = 'command' in input && typeof input.command === 'string';
 
   const parts: string[] = [];
 
@@ -33,10 +39,19 @@ export function buildToolInputMarkdown(input: Record<string, unknown>): string {
     const lang = typeof filePath === 'string'
       ? (filePath.split('.').pop() || 'text')
       : 'text';
-    parts.push(`\`\`\`${lang}\n${input.content}\n\`\`\``);
-  } else if (entries.some(([k]) => k === 'command')) {
-    const table = metaTable(entries);
+    parts.push(`\`\`\`${lang}\n${escapeMarkdownFences(input.content as string)}\n\`\`\``);
+  } else if (hasPrompt) {
+    const promptKeys = new Set(['prompt']);
+    const meta = entries.filter(([k]) => !promptKeys.has(k));
+    const table = metaTable(meta);
     if (table) parts.push(table);
+    parts.push(`\`\`\`text\n${escapeMarkdownFences(input.prompt as string)}\n\`\`\``);
+  } else if (hasCommand) {
+    const commandKeys = new Set(['command']);
+    const meta = entries.filter(([k]) => !commandKeys.has(k));
+    const table = metaTable(meta);
+    if (table) parts.push(table);
+    parts.push(`\`\`\`bash\n${escapeMarkdownFences(input.command as string)}\n\`\`\``);
   } else {
     const table = metaTable(entries);
     if (table) parts.push(table);
