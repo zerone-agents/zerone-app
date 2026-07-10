@@ -50,7 +50,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     return PREVIEW_DEFAULT_WIDTH;
   });
   const [resizing, setResizing] = useState(false);
-  const [mdViewMode, setMdViewMode] = useState<'preview' | 'source'>('preview');
+  const [renderedViewMode, setRenderedViewMode] = useState<'preview' | 'source'>('preview');
   const [mdAutoSource, setMdAutoSource] = useState(false); // banner visible?
   const filePath = previewFile || "";
   const baseDir = resolveBaseDir(filePath);
@@ -181,7 +181,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
   useEffect(() => {
     if (!filePath) return;
-    setMdViewMode('preview');
+    setRenderedViewMode('preview');
     setMdAutoSource(false);
     resetEditState();
     loadPreview();
@@ -193,9 +193,10 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   useEffect(() => {
     if (!preview || preview.type !== 'text') return;
     if (!isRenderable(filePath)) return;
+    if (!(filePath.endsWith('.md') || filePath.endsWith('.mdx'))) return;
     const lineCount = preview.line_count ?? 0;
     if (lineCount > MD_RENDER_LINE_LIMIT) {
-      setMdViewMode('source');
+      setRenderedViewMode('source');
       setMdAutoSource(true);
     }
   }, [preview, filePath]);
@@ -266,11 +267,12 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     }
   };
 
-  const isMarkdown = preview?.type === 'text' && isRenderable(filePath);
+  const isRenderableFile = preview?.type === 'text' && isRenderable(filePath);
+  const isMarkdown = isRenderableFile && (filePath.endsWith('.md') || filePath.endsWith('.mdx'));
 
-  const handleMdViewModeChange = useCallback(async (mode: 'source' | 'preview') => {
-    if (mode === mdViewMode) return;
-    setMdViewMode(mode);
+  const handleRenderedViewModeChange = useCallback(async (mode: 'source' | 'preview') => {
+    if (mode === renderedViewMode) return;
+    setRenderedViewMode(mode);
     setMdAutoSource(false); // user override — dismiss the auto-switch banner
     if (mode === 'source') {
       try {
@@ -282,7 +284,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
       resetEditState();
       loadPreview();
     }
-  }, [mdViewMode, handleEnterEdit, resetEditState, loadPreview]);
+  }, [renderedViewMode, handleEnterEdit, resetEditState, loadPreview]);
 
   const isWorkspaceMemory = /[\\/]\.yione[\\/]memories[\\/]\.workspaces[\\/]/.test(filePath) && filePath.endsWith('.md');
   const fileName = isWorkspaceMemory
@@ -317,21 +319,21 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             </span>
           )}
 
-          {isMarkdown && (
+          {isRenderableFile && (
             <div className="flex items-center rounded-lg bg-muted/50 p-0.5">
               <Button
                 variant="ghost"
                 size="sm"
-                className={`h-auto px-2 py-1 ${editMode || mdViewMode === 'source' ? 'bg-primary/10 text-primary' : ''}`}
-                onClick={() => handleMdViewModeChange('source')}
+                className={`h-auto px-2 py-1 ${editMode || renderedViewMode === 'source' ? 'bg-primary/10 text-primary' : ''}`}
+                onClick={() => handleRenderedViewModeChange('source')}
               >
                 <Code size={14} />
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                className={`h-auto px-2 py-1 ${!editMode && mdViewMode === 'preview' ? 'bg-primary/10 text-primary' : ''}`}
-                onClick={() => handleMdViewModeChange('preview')}
+                className={`h-auto px-2 py-1 ${!editMode && renderedViewMode === 'preview' ? 'bg-primary/10 text-primary' : ''}`}
+                onClick={() => handleRenderedViewModeChange('preview')}
               >
                 <Eye size={14} />
               </Button>
@@ -478,11 +480,11 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               <PdfView preview={preview} />
             ) : preview.type === 'docx' ? (
               <DocxView preview={preview} />
-            ) : preview.type === 'text' ? (
-              isRenderable(filePath) && mdViewMode === 'preview' ? (
-                <RenderedView content={preview.content!} filePath={filePath} baseDir={baseDir} />
-              ) : null
+          ) : preview.type === 'text' ? (
+            isRenderable(filePath) && renderedViewMode === 'preview' ? (
+              <RenderedView content={preview.content!} filePath={filePath} baseDir={baseDir} />
             ) : null
+          ) : null
           ) : null}
         </div>
       </div>

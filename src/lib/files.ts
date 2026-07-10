@@ -1,4 +1,5 @@
 import fs from 'fs/promises';
+import os from 'os';
 import path from 'path';
 import mammoth from 'mammoth';
 import type { FileTreeNode, FilePreview } from '@/types';
@@ -126,6 +127,18 @@ const IMAGE_MIME_TYPES: Record<string, string> = {
   bmp: 'image/bmp',
   ico: 'image/x-icon',
 };
+
+const HTML_IMG_SRC_RE = /<img[^\u003e]+src=["']([^"']+)["'][^\u003e]*>/gi;
+const PROTOCOL_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+function isExternalUrl(href: string): boolean {
+  return PROTOCOL_RE.test(href);
+}
+
+export function isHtmlFile(filePath: string): boolean {
+  const ext = path.extname(filePath).replace(/^\./, '').toLowerCase();
+  return ext === 'html' || ext === 'htm';
+}
 
 export function getFileLanguage(ext: string): string {
   const normalized = ext.replace(/^\./, '').toLowerCase();
@@ -364,6 +377,67 @@ export async function readFilePreview(
     type: 'text',
     content: truncated,
     language,
+    line_count: content.split('\n').length,
+  };
+}
+
+export async function readHtmlPreview(
+  filePath: string,
+  baseDir?: string,
+  maxImageBytes: number = FILE_PREVIEW_MAX_BYTES,
+): Promise<FilePreview> {
+  const resolvedPath = path.resolve(filePath);
+
+  try {
+    await fs.access(resolvedPath);
+  } catch {
+    throw new Error(`File not found: ${filePath}`);
+  }
+
+  const stat = await fs.stat(resolvedPath);
+  if (!stat.isFile()) {
+    throw new Error(`Not a file: ${filePath}`);
+  }
+
+  const content = await fs.readFile(resolvedPath, 'utf-8');
+  const dir = path.dirname(resolvedPath);
+  let html = content;
+
+  const matches = [...html.matchAll(HTML_IMG_SRC_RE)];
+  for (const match of matches) {
+    const fullTag = match[0];
+    const src = match[1];
+    if (!src || isExternalUrl(src) || src.startsWith('data:')) continue;
+
+    const ext = path.extname(src).replace(/^\./, '').toLowerCase();
+    if (!IMAGE_EXTENSIONS.has(ext)) continue;
+
+    const imagePath = path.resolve(dir, src);
+    const safeBase = baseDir ? path.resolve(baseDir) : os.homedir();
+    if (!isPathSafe(safeBase, imagePath)) continue;
+
+    try {
+      const imageStat = await fs.stat(imagePath);
+      if (!imageStat.isFile()) continue;
+      if (maxImageBytes > 0 && imageStat.size > maxImageBytes) continue;
+
+      const buffer = await fs.readFile(imagePath);
+      const mimeType = getImageMimeType(imagePath);
+      const dataUrl = `data:${mimeType};base64,${buffer.toString('base64')}`;
+      const escapedSrc = src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const srcAttrPattern = new RegExp(`src=(["'])${escapedSrc}\\1`);
+      const newTag = fullTag.replace(srcAttrPattern, `src=$1${dataUrl}`);
+      html = html.replace(fullTag, newTag);
+    } catch {
+      // Preserve original src on any read failure.
+    }
+  }
+
+  return {
+    path: resolvedPath,
+    type: 'text',
+    content: html,
+    language: 'html',
     line_count: content.split('\n').length,
   };
 }
