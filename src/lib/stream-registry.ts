@@ -1,5 +1,6 @@
 import type { ServerStreamState, Subscriber } from './stream-registry/types';
 import type { SessionStreamSnapshot } from '@/types';
+import { applySSEEvent } from './stream-registry/apply-event';
 import { buildServerSnapshot } from './stream-registry/snapshot';
 import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS } from './stream-registry/types';
 
@@ -118,6 +119,10 @@ export class StreamRegistry {
     const state = this.states.get(sessionId);
     if (!state) return;
     const reader = stream.getReader();
+    const decoder = new TextDecoder();
+    // SSE events can span multiple chunks; buffer carries the trailing
+    // partial line across reads.
+    let buffer = '';
     try {
       while (true) {
         const { done, value } = await reader.read();
@@ -137,6 +142,43 @@ export class StreamRegistry {
             // subscriber disconnected; ignore
           }
         }
+
+        // Parse SSE events from this chunk and update the snapshot.
+        // The chunk may complete one or more `data: ...\n` lines or leave a
+        // trailing partial line — the buffer handles the latter.
+        buffer += decoder.decode(chunk, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.startsWith('data: ')) continue;
+          const payload = line.slice(6);
+          // Skip the subscriber-facing snapshot events we emit ourselves —
+          // they're not agent SSE events.
+          // Parse and apply; malformed payloads are silently ignored.
+          try {
+            const event = JSON.parse(payload) as { type?: string };
+            // Only apply agent-originated events. Skip our own `snapshot`
+            // fan-out events (which would otherwise be interpreted as
+            // agent data and cause recursive snapshot updates).
+            if (event.type === 'snapshot') continue;
+            applySSEEvent(state, event as Parameters<typeof applySSEEvent>[1]);
+          } catch {
+            // not JSON or parse error — skip
+          }
+        }
+      }
+      // Flush any trailing buffered line (defensive: well-formed SSE always
+      // ends with \n, but real-world streams occasionally omit it).
+      if (buffer.startsWith('data: ')) {
+        try {
+          const event = JSON.parse(buffer.slice(6)) as { type?: string };
+          if (event.type !== 'snapshot') {
+            applySSEEvent(state, event as Parameters<typeof applySSEEvent>[1]);
+          }
+        } catch {
+          // trailing partial — ignore
+        }
+        buffer = '';
       }
       this.complete(state, { phase: 'completed' });
     } catch (err) {
