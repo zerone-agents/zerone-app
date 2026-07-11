@@ -32,12 +32,20 @@ export class StreamRegistry {
    *
    * `createStream` receives the AbortController the registry created, so the
    * registry retains full lifecycle control regardless of renderer state.
+   *
+   * The upstream agent stream is tee'd: one branch is consumed by the registry
+   * (for fan-out to subscribers), the other is returned as `collectorStream`
+   * so the caller can persist the stream to the DB independently. The
+   * collector branch keeps flowing even if all subscribers disconnect.
+   *
+   * Returns `{ collectorStream }` — a live `ReadableStream<string>` the caller
+   * must consume (e.g. via `collectStreamResponse`).
    */
   register(
     sessionId: string,
     createStream: (abortController: AbortController) => ReadableStream<string>,
     opts: { sdkSessionId: string },
-  ): void {
+  ): { collectorStream: ReadableStream<string> } {
     if (this.states.has(sessionId)) this.interrupt(sessionId);
 
     const abortController = new AbortController();
@@ -61,9 +69,17 @@ export class StreamRegistry {
     this.states.set(sessionId, state);
     this.startIdleCheck();
 
-    this.consumeStream(sessionId, createStream(abortController)).catch((err) => {
+    // Tee the agent stream: registry consumes one branch for fan-out, the
+    // other branch is handed back to the caller for DB persistence. Both
+    // branches receive every chunk independently — a subscriber (renderer)
+    // disconnecting only drops a subscriber, not the collector.
+    const [forRegistry, forCollector] = createStream(abortController).tee();
+
+    this.consumeStream(sessionId, forRegistry).catch((err) => {
       console.error(`[StreamRegistry] consume error for ${sessionId}:`, err);
     });
+
+    return { collectorStream: forCollector };
   }
 
   private freshSnapshot(sessionId: string): SessionStreamSnapshot {
