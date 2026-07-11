@@ -649,7 +649,12 @@ export type SSEEventType =
   | 'keep_alive'         // SDK keep-alive heartbeat (resets idle timer)
   | 'stopped'            // backend force-stopped after interrupt timeout
   | 'assistant_uuid'     // SDK assistant message UUID (for fork support)
-  | 'done';              // stream complete
+  | 'done'               // stream complete
+  // ── Resume protocol (server → renderer meta-events) ──
+  // Emitted by the StreamRegistry's resume endpoint as the FIRST event on
+  // every subscribe, so a reconnecting renderer can restore its full state.
+  // Never produced by the agent itself.
+  | 'snapshot';
 
 export interface SSEEvent {
   type: SSEEventType;

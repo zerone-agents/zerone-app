@@ -112,7 +112,10 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     handleDismissQuestion,
   } = useChatQuestions(sessionId, pendingQuestions);
 
-  const isStreaming = streamSnapshot?.phase === 'active' || streamSnapshot?.phase === 'stopped';
+  const isStreaming =
+    streamSnapshot?.phase === 'active' ||
+    streamSnapshot?.phase === 'stopped' ||
+    streamSnapshot?.phase === 'reconnecting';
   const streamingBlocks = streamSnapshot?.streamingBlocks ?? [];
   const pendingPermission = streamSnapshot?.pendingPermission ?? null;
   const permissionResolved = streamSnapshot?.permissionResolved ?? null;
