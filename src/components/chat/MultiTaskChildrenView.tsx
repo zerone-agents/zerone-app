@@ -92,7 +92,7 @@ function getGroupRuntimeStatus(group: TaskGroup): 'running' | 'completed' {
   return group.blocks.some(b => b.isStreaming) ? 'running' : 'completed';
 }
 
-function getGroupFinalStatus(group: TaskGroup, payload: MultiTaskPayload | null): TaskGroupStatus {
+function getGroupFinalStatus(group: TaskGroup, payload: MultiTaskPayload | null, isParentRunning: boolean): TaskGroupStatus {
   // 优先级 1：marker block（SDK 子代理 result 事件触发的明确完成信号）
   // 这是最权威的来源，避免被流式过程中的「中间空窗期」误判
   // 注：SDK 不为 aborted 子代理发 result 事件，所以 marker 只会是 completed/failed
@@ -100,8 +100,9 @@ function getGroupFinalStatus(group: TaskGroup, payload: MultiTaskPayload | null)
   if (marker) {
     return marker.isError ? 'failed' : 'completed';
   }
-  // 优先级 2：仍在 streaming
-  if (getGroupRuntimeStatus(group) === 'running') return 'running';
+  // 优先级 2：父 MultiTask 仍在运行时，无 doneMarker 的子 task 必然还在跑
+  // （即使当前没有 streaming block，也只是工具调用之间的空窗期，不应判完成）
+  if (isParentRunning || getGroupRuntimeStatus(group) === 'running') return 'running';
   // 优先级 3：父 MultiTask 工具完成后的聚合 payload（含 aborted）
   if (payload) {
     const matched = payload.results.find(r => r.index === group.taskIndex);
@@ -188,7 +189,7 @@ export function MultiTaskChildrenView({
   // 汇总统计
   const stats = groups.reduce(
     (acc, g) => {
-      const status = getGroupFinalStatus(g, payload);
+      const status = getGroupFinalStatus(g, payload, isParentRunning);
       if (status === 'running') acc.running++;
       else if (status === 'failed') acc.failed++;
       else if (status === 'aborted') acc.aborted++;
@@ -215,7 +216,7 @@ export function MultiTaskChildrenView({
 
       {/* 每个 task 一组 */}
       {groups.map((group) => {
-        const status = getGroupFinalStatus(group, payload);
+        const status = getGroupFinalStatus(group, payload, isParentRunning);
         const title = group.description
           || (group.taskIndex === undefined ? t('multitask.task') : `${t('multitask.task')} #${group.taskIndex}`);
         const matched = payload?.results.find(r => r.index === group.taskIndex);
