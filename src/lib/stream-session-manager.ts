@@ -17,6 +17,18 @@ import { assembleFinalContent } from './stream-session-manager/final-content';
 export type { ActiveStream } from './stream-session-manager/stream-blocks';
 export type { StartStreamParams } from './stream-session-manager/stream-blocks';
 
+function startPowerBlocker(sessionId: string): void {
+  if (typeof window !== 'undefined' && window.electronAPI?.stream?.powerBlockerStart) {
+    window.electronAPI.stream.powerBlockerStart(sessionId).catch(() => {});
+  }
+}
+
+function stopPowerBlocker(sessionId: string): void {
+  if (typeof window !== 'undefined' && window.electronAPI?.stream?.powerBlockerStop) {
+    window.electronAPI.stream.powerBlockerStop(sessionId).catch(() => {});
+  }
+}
+
 export function startStream(params: StartStreamParams): void {
   console.log('startStream')
   const map = getStreamsMap();
@@ -69,6 +81,7 @@ export function startStream(params: StartStreamParams): void {
 
   map.set(params.sessionId, stream);
   emit(stream, 'phase-changed');
+  startPowerBlocker(params.sessionId);
 
   runStream(stream, params).catch((err) => { console.error('[stream] runStream failed:', err); });
 }
@@ -151,6 +164,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
 
     cleanupTimers(stream);
     emit(stream, 'completed');
+    stopPowerBlocker(stream.sessionId);
     scheduleGC(stream);
 
     window.dispatchEvent(new CustomEvent('refresh-file-tree'));
@@ -186,6 +200,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ sdk_session_id: '' }),
         }).catch(err => console.warn('[stream] PATCH session:', err));
+        stopPowerBlocker(stream.sessionId);
         scheduleGC(stream);
       } else if (stream.toolTimeoutInfo) {
         const timeoutInfo = stream.toolTimeoutInfo;
@@ -210,6 +225,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         stream.toolOutputAccumulated = '';
         stream.toolTimeoutInfo = null;
         emit(stream, 'completed');
+        stopPowerBlocker(stream.sessionId);
         scheduleGC(stream);
 
         if (stream.sendMessageFn) {
@@ -255,6 +271,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         };
 
         emit(stream, 'completed');
+        stopPowerBlocker(stream.sessionId);
         scheduleGC(stream);
       }
     } else {
@@ -305,6 +322,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       stream.toolResultsArray = [];
       stream.toolOutputAccumulated = '';
       emit(stream, 'completed');
+      stopPowerBlocker(stream.sessionId);
       scheduleGC(stream);
     }
   }
@@ -366,6 +384,7 @@ async function attemptReconnect(stream: ActiveStream, params: StartStreamParams)
         };
         cleanupTimers(stream);
         emit(stream, 'completed');
+        stopPowerBlocker(stream.sessionId);
         scheduleGC(stream);
         return false;
       }
@@ -389,6 +408,7 @@ async function attemptReconnect(stream: ActiveStream, params: StartStreamParams)
         statusText: undefined,
       };
       emit(stream, 'phase-changed');
+      startPowerBlocker(sessionId);
 
       const callbacks = createEventHandlers({
         stream,
@@ -421,6 +441,7 @@ async function attemptReconnect(stream: ActiveStream, params: StartStreamParams)
 
       cleanupTimers(stream);
       emit(stream, 'completed');
+      stopPowerBlocker(stream.sessionId);
       scheduleGC(stream);
 
       window.dispatchEvent(new CustomEvent('refresh-file-tree'));
@@ -448,6 +469,7 @@ async function attemptReconnect(stream: ActiveStream, params: StartStreamParams)
     permissionResolved: null,
   };
   emit(stream, 'completed');
+  stopPowerBlocker(stream.sessionId);
   scheduleGC(stream);
   return false;
 }
