@@ -89,14 +89,10 @@ export function startStream(params: StartStreamParams): void {
 async function runStream(stream: ActiveStream, params: StartStreamParams): Promise<void> {
   const markActive = () => { stream.lastEventTime = Date.now(); };
 
-  stream.idleCheckTimer = setInterval(() => {
-    const elapsed = Date.now() - stream.lastEventTime;
-    if (elapsed >= STREAM_IDLE_TIMEOUT_MS) {
-      cleanupTimers(stream);
-      stream.isIdleTimeout = true;
-      stream.abortController.abort();
-    }
-  }, Math.min(STREAM_IDLE_TIMEOUT_MS / 2, 5_000));
+  // Idle timeout is now owned by the server-side StreamRegistry (src/lib/stream-registry.ts),
+  // which aborts the SSE response when no events arrive within STREAM_IDLE_TIMEOUT_MS.
+  // The renderer keeps the isIdleTimeout flag + STREAM_IDLE_TIMEOUT_MS import for the
+  // catch-block error message that fires when the server-initiated abort reaches us.
 
   let effectiveContent = params.content;
   if (params.pendingImageNotices && params.pendingImageNotices.length > 0) {
