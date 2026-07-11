@@ -982,7 +982,7 @@ export interface StreamingBlock {
   metadata?: unknown;
 }
 
-export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped';
+export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped' | 'reconnecting';
 
 export interface SessionStreamSnapshot {
   sessionId: string;
