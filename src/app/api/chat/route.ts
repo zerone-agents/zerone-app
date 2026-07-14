@@ -123,46 +123,38 @@ export async function POST(request: NextRequest) {
       { sdkSessionId: session.sdk_session_id || '' },
     );
 
+    // Get the first subscriber SSE stream for this renderer. The returned
+    // ReadableStream has a cancel() handler that only removes this subscriber
+    // from the registry's fan-out — the agent keeps running.
+    const sseStream = registry.subscribe(sessionId);
+    if (!sseStream) {
+      throw new Error('Failed to subscribe to stream');
+    }
+
     // DB collector consumes independently — agent keeps running even if the
-    // renderer disconnects mid-stream. The lock is released either when the
-    // collector finishes or when the renderer disconnects (whichever comes
-    // first), so a subsequent user message is not blocked by a stale lock.
+    // renderer disconnects mid-stream. The lock is only released when the
+    // collector finishes (agent done / error). Renderer disconnect does NOT
+    // release the lock so users cannot send a new message while the old agent
+    // is still running; they must wait for resume or finalization.
     const lockRenewalInterval = setInterval(() => {
       try { renewSessionLock(sessionId, lockId, 600); } catch { /* best effort */ }
     }, 60_000);
 
-    let cleanedUp = false;
-    const cleanup = () => {
-      if (cleanedUp) return;
-      cleanedUp = true;
+    const onCollectorComplete = () => {
       deletePendingCollect(sessionId);
       clearInterval(lockRenewalInterval);
       releaseSessionLock(sessionId, lockId);
       setSessionRuntimeStatus(sessionId, 'idle');
     };
 
-    // Get the first subscriber SSE stream for this renderer. The returned
-    // ReadableStream has a cancel() handler that only removes this subscriber
-    // from the registry's fan-out — the agent keeps running.
-    const sseStream = registry.subscribe(sessionId, { onCancel: cleanup });
-    if (!sseStream) {
-      throw new Error('Failed to subscribe to stream');
-    }
-
-    const collectPromise = collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, cleanup);
+    const collectPromise = collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, onCollectorComplete);
     setPendingCollect(sessionId, collectPromise);
 
-    if (request.signal.aborted) {
-      cleanup();
-    } else {
-      request.signal.addEventListener('abort', cleanup, { once: true });
-    }
-
     // NOTE: request.signal (renderer disconnect) is intentionally NOT
-    // forwarded to the agent. The ReadableStream returned by subscribe()
-    // has a cancel() handler that only removes this subscriber from the
-    // registry's fan-out list — the agent survives and the collector
-    // continues persisting to the DB.
+    // forwarded to the agent, and it does NOT release the session lock. The
+    // ReadableStream returned by subscribe() has a cancel() handler that only
+    // removes this subscriber from the registry's fan-out list — the agent
+    // survives and the collector continues persisting to the DB.
     return new Response(sseStream, {
       headers: {
         'Content-Type': 'text/event-stream',
