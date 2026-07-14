@@ -5,7 +5,9 @@ import {
   getSnapshot,
   clearSnapshot,
   isStreamActive,
+  resumeStream,
 } from '@/lib/stream-session-manager';
+import type { StartStreamParams } from '@/lib/stream-session-manager/stream-blocks';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getSessionCache, setSessionCache } from '@/lib/session-cache';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
@@ -221,6 +223,14 @@ export function useStreamSubscription({
       }
     } else {
       setStreamSnapshot(null);
+      // 刷新/切回后本地没有缓存：查询后端是否有仍在运行的 stream，有则自动 resume。
+      resumeStream(sessionId, {
+        sessionId,
+        content: '',
+        mode: '',
+        model: '',
+        providerId: '',
+      } as StartStreamParams, abortController.signal).catch(() => {});
     }
 
     const isSnapshotCurrent = (snapshot: SessionStreamSnapshot) =>

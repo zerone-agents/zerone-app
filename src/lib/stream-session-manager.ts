@@ -470,6 +470,153 @@ async function attemptReconnect(stream: ActiveStream, params: StartStreamParams)
   return false;
 }
 
+export async function resumeStream(
+  sessionId: string,
+  params: StartStreamParams,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (signal?.aborted) return false;
+
+  const map = getStreamsMap();
+  if (map.has(sessionId)) return false;
+
+  let statusRes;
+  try {
+    statusRes = await fetch(`/api/chat/sessions/${encodeURIComponent(sessionId)}/stream-status`);
+  } catch {
+    return false;
+  }
+  if (signal?.aborted) return false;
+  if (!statusRes.ok) return false;
+
+  let status: { active?: boolean; startedAt?: number };
+  try {
+    status = await statusRes.json();
+  } catch {
+    return false;
+  }
+  if (!status.active) return false;
+
+  const abortController = new AbortController();
+  const onExternalAbort = () => { abortController.abort(); };
+  signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  const stream: ActiveStream = {
+    sessionId,
+    abortController,
+    snapshot: {
+      sessionId,
+      phase: 'reconnecting',
+      streamingContent: '',
+      streamingReasoning: '',
+      streamingBlocks: [],
+      toolUses: [],
+      toolResults: [],
+      streamingToolOutput: '',
+      statusText: 'reconnecting',
+      pendingPermission: null,
+      permissionResolved: null,
+      startedAt: status.startedAt || Date.now(),
+      completedAt: null,
+      error: null,
+      errorCode: null,
+      errorParams: null,
+      finalMessageContent: null,
+      pendingQuestions: [],
+    },
+    idleCheckTimer: null,
+    lastEventTime: Date.now(),
+    gcTimer: null,
+    accumulatedText: '',
+    accumulatedReasoning: '',
+    streamingBlocksArray: [],
+    toolUsesArray: [],
+    toolResultsArray: [],
+    toolOutputAccumulated: '',
+    toolTimeoutInfo: null,
+    isIdleTimeout: false,
+    sendMessageFn: params.sendMessageFn ?? null,
+    _emitRafId: null,
+  };
+
+  map.set(sessionId, stream);
+  emit(stream, 'phase-changed');
+  startPowerBlocker(sessionId);
+
+  try {
+    const res = await fetch(`/api/chat/sessions/${encodeURIComponent(sessionId)}/stream`, {
+      signal: abortController.signal,
+    });
+    if (!res.ok) {
+      map.delete(sessionId);
+      stopPowerBlocker(sessionId);
+      return false;
+    }
+
+    const reader = res.body?.getReader();
+    if (!reader) {
+      map.delete(sessionId);
+      stopPowerBlocker(sessionId);
+      return false;
+    }
+
+    stream.snapshot = {
+      ...buildSnapshot(stream),
+      phase: 'active',
+      statusText: undefined,
+    };
+    emit(stream, 'phase-changed');
+
+    const callbacks = createEventHandlers({
+      stream,
+      params,
+      markActive: () => { stream.lastEventTime = Date.now(); },
+    });
+
+    const result = await consumeSSEStream(reader, callbacks);
+    const messageContent = assembleFinalContent(stream, result.accumulated);
+
+    markBlocksComplete(stream);
+    stream.snapshot = {
+      ...buildSnapshot(stream),
+      phase: 'completed',
+      completedAt: Date.now(),
+      errorCode: null,
+      errorParams: null,
+      finalMessageContent: messageContent || null,
+      pendingQuestions: [],
+      statusText: undefined,
+      pendingPermission: null,
+      permissionResolved: null,
+    };
+    stream.accumulatedText = '';
+    stream.accumulatedReasoning = '';
+    stream.toolUsesArray = [];
+    stream.toolResultsArray = [];
+    stream.toolOutputAccumulated = '';
+
+    cleanupTimers(stream);
+    emit(stream, 'completed');
+    stopPowerBlocker(sessionId);
+    scheduleGC(stream);
+
+    window.dispatchEvent(new CustomEvent('refresh-file-tree'));
+    return true;
+  } catch (error) {
+    if (abortController.signal.aborted) {
+      map.delete(sessionId);
+      stopPowerBlocker(sessionId);
+      return false;
+    }
+    console.error('[stream] resumeStream failed:', error);
+    map.delete(sessionId);
+    stopPowerBlocker(sessionId);
+    return false;
+  } finally {
+    signal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
 export async function stopStream(sessionId: string): Promise<void> {
   const stream = getStreamsMap().get(sessionId);
   if (!stream) return;
