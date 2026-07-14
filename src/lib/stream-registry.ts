@@ -267,6 +267,7 @@ export class StreamRegistry {
     const snapshot = buildServerSnapshot(state);
     const subId = `sub-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const subscribers = state.subscribers;
+    console.log('[StreamRegistry] subscribe sessionId:', sessionId, 'phase:', snapshot.phase, 'existingSubscribers:', subscribers.size);
     return new ReadableStream<Uint8Array>({
       start(controller) {
         const sub: Subscriber = { id: subId, controller };

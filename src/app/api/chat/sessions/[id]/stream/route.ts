@@ -11,6 +11,7 @@ export async function GET(
   const { id: sessionId } = await params;
   const registry = getStreamRegistry();
   const sseStream = registry.subscribe(sessionId);
+  console.log('[stream resume] sessionId:', sessionId, 'sseStream:', sseStream ? 'yes' : 'no');
   if (!sseStream) {
     return new Response(null, { status: 404 });
   }

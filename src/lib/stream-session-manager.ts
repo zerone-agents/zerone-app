@@ -347,7 +347,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
   }
 }
 
-const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000, 30000];
+const RECONNECT_DELAYS = [100, 500, 1000, 2000, 4000, 8000, 16000, 30000];
 
 /**
  * Attempt to resume a stream after an unexpected disconnect.
@@ -360,6 +360,7 @@ const RECONNECT_DELAYS = [1000, 2000, 4000, 8000, 16000, 30000];
  */
 async function attemptReconnect(stream: ActiveStream, params: StartStreamParams): Promise<boolean> {
   const sessionId = stream.sessionId;
+  console.log('[stream] attemptReconnect start sessionId:', sessionId);
 
   for (let attempt = 0; attempt < RECONNECT_DELAYS.length; attempt++) {
     if (stream.abortController.signal.aborted) return false;
@@ -386,6 +387,7 @@ async function attemptReconnect(stream: ActiveStream, params: StartStreamParams)
         continue;
       }
       const status = await statusRes.json() as { active?: boolean };
+      console.log('[stream] attemptReconnect attempt', attempt, 'status:', status.active);
 
       if (!status.active) {
         // Stream ended while we were disconnected — finalize from current
@@ -417,6 +419,8 @@ async function attemptReconnect(stream: ActiveStream, params: StartStreamParams)
 
       const reader = res.body?.getReader();
       if (!reader) continue;
+
+      console.log('[stream] attemptReconnect resuming via /stream sessionId:', sessionId);
 
       // Resume live streaming. The first event from the resume endpoint is a
       // snapshot sync (handled by Task 7) — mark us active again before
@@ -499,6 +503,7 @@ export async function resumeStream(
   signal?: AbortSignal,
 ): Promise<boolean> {
   if (signal?.aborted) return false;
+  console.log('[stream] resumeStream start sessionId:', sessionId);
 
   const map = getStreamsMap();
   if (map.has(sessionId)) return false;
@@ -518,7 +523,11 @@ export async function resumeStream(
   } catch {
     return false;
   }
-  if (!status.active) return false;
+  if (!status.active) {
+    console.log('[stream] resumeStream not active, skipping sessionId:', sessionId);
+    return false;
+  }
+  console.log('[stream] resumeStream active, resuming sessionId:', sessionId);
 
   const abortController = new AbortController();
   const onExternalAbort = () => { abortController.abort(); };
