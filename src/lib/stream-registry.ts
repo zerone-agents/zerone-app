@@ -208,6 +208,15 @@ export class StreamRegistry {
       completedAt: Date.now(),
     };
     this.notifySubscribersSnapshot(state);
+    // Terminal snapshot delivered: close the live SSE channel so the renderer
+    // observes completion immediately instead of waiting for the GC timer.
+    for (const sub of state.subscribers.values()) {
+      try {
+        sub.controller.close();
+      } catch {
+        // already closed; ignore
+      }
+    }
     this.scheduleGC(state.sessionId);
   }
 
