@@ -135,6 +135,29 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
     const callbacks = createEventHandlers({ stream, params, markActive, onStop: () => { backendStopped = true; } });
     const result = await consumeSSEStream(reader, callbacks);
 
+    // If the SSE channel closed but the backend agent is still active, we
+    // hit a network/dev-server timeout rather than a normal completion. Enter
+    // the reconnect path instead of treating the stream as finished.
+    if (stream.snapshot.phase === 'active') {
+      stream.snapshot = {
+        ...buildSnapshot(stream),
+        phase: 'reconnecting',
+        statusText: 'reconnecting',
+        pendingPermission: null,
+        permissionResolved: null,
+      };
+      cleanupTimers(stream);
+      emit(stream, 'phase-changed');
+      attemptReconnect(stream, params).then((reconnected) => {
+        if (!reconnected) {
+          console.warn('[stream] reconnect did not resume stream — terminal state applied');
+        }
+      }).catch((err) => {
+        console.error('[stream] reconnect failed unexpectedly:', err);
+      });
+      return;
+    }
+
     const messageContent = assembleFinalContent(stream, result.accumulated);
 
     const completionPhase = backendStopped ? 'stopped' : 'completed';
