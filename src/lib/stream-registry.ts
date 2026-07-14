@@ -133,6 +133,12 @@ export class StreamRegistry {
     // through proxies and the Next.js dev server, which may idle-timeout long
     // requests even when data is flowing.
     heartbeatTimer = setInterval(() => {
+      const now = Date.now();
+      const subscribersCount = state.subscribers.size;
+      const secondsSinceLastEvent = Math.round((now - state.lastEventTime) / 1000);
+      console.log(
+        `[StreamRegistry] heartbeat sessionId=${sessionId} subscribers=${subscribersCount} lastEvent=${secondsSinceLastEvent}s ago phase=${state.snapshot.phase}`,
+      );
       for (const sub of state.subscribers.values()) {
         try {
           sub.controller.enqueue(heartbeatPayload);
@@ -179,6 +185,7 @@ export class StreamRegistry {
           // fan-out events (which would otherwise be interpreted as
           // agent data and cause recursive snapshot updates).
           if (event.type === 'snapshot') continue;
+          console.log(`[StreamRegistry] upstream event sessionId=${sessionId} type=${event.type}`);
           applySSEEvent(state, event as Parameters<typeof applySSEEvent>[1]);
         } catch {
           // not JSON or parse error — skip
@@ -199,15 +206,18 @@ export class StreamRegistry {
       buffer = '';
     }
     this.complete(state, { phase: 'completed' });
+    console.log(`[StreamRegistry] consumeStream completed sessionId=${sessionId}`);
   } catch (err) {
     if (heartbeatTimer) {
       clearInterval(heartbeatTimer);
       heartbeatTimer = null;
     }
     if (state.abortController.signal.aborted) {
+      console.log(`[StreamRegistry] consumeStream aborted/stopped sessionId=${sessionId}`);
       this.complete(state, { phase: 'stopped' });
     } else {
       const msg = err instanceof Error ? err.message : 'Unknown error';
+      console.log(`[StreamRegistry] consumeStream error sessionId=${sessionId} error=${msg}`);
       this.complete(state, {
         phase: 'error',
         error: msg,
