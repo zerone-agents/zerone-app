@@ -132,18 +132,31 @@ export async function POST(request: NextRequest) {
     }
 
     // DB collector consumes independently — agent keeps running even if the
-    // renderer disconnects mid-stream.
+    // renderer disconnects mid-stream. The lock is released either when the
+    // collector finishes or when the renderer disconnects (whichever comes
+    // first), so a subsequent user message is not blocked by a stale lock.
     const lockRenewalInterval = setInterval(() => {
       try { renewSessionLock(sessionId, lockId, 600); } catch { /* best effort */ }
     }, 60_000);
 
-    const collectPromise = collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, () => {
+    let cleanedUp = false;
+    const cleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
       deletePendingCollect(sessionId);
       clearInterval(lockRenewalInterval);
       releaseSessionLock(sessionId, lockId);
       setSessionRuntimeStatus(sessionId, 'idle');
-    });
+    };
+
+    const collectPromise = collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, cleanup);
     setPendingCollect(sessionId, collectPromise);
+
+    if (request.signal.aborted) {
+      cleanup();
+    } else {
+      request.signal.addEventListener('abort', cleanup, { once: true });
+    }
 
     // NOTE: request.signal (renderer disconnect) is intentionally NOT
     // forwarded to the agent. The ReadableStream returned by subscribe()
