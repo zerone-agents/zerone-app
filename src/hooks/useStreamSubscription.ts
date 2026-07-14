@@ -231,13 +231,21 @@ export function useStreamSubscription({
       // streaming / 停止按钮，然后再尝试 resume 接回 SSE。
       const checkAndResume = async () => {
         console.log('[useStreamSubscription] checking stream-status sessionId:', sessionId);
-        let status: { active?: boolean; startedAt?: number } = { active: false };
+        let status: {
+          active?: boolean;
+          startedAt?: number;
+          registryActive?: boolean;
+        } = { active: false };
         try {
           const res = await fetch(`/api/chat/sessions/${encodeURIComponent(sessionId)}/stream-status`, {
             signal: abortController.signal,
           });
           if (res.ok) {
-            status = await res.json() as { active?: boolean; startedAt?: number };
+            status = await res.json() as {
+              active?: boolean;
+              startedAt?: number;
+              registryActive?: boolean;
+            };
           }
         } catch {
           // best effort
@@ -245,7 +253,7 @@ export function useStreamSubscription({
         console.log('[useStreamSubscription] stream-status result sessionId:', sessionId, 'status:', status);
         if (abortController.signal.aborted) return;
 
-        if (status.active) {
+        if (status.active && status.registryActive) {
           activeStreamStartedAtRef.current = status.startedAt || Date.now();
           const reconnectingSnapshot: SessionStreamSnapshot = {
             sessionId,
@@ -270,16 +278,16 @@ export function useStreamSubscription({
           scheduleSnapshot(reconnectingSnapshot);
           setStreamingSessionId(sessionId);
           console.log('[useStreamSubscription] set reconnecting UI sessionId:', sessionId);
-        }
 
-        console.log('[useStreamSubscription] calling resumeStream sessionId:', sessionId);
-        resumeStream(sessionId, {
-          sessionId,
-          content: '',
-          mode: '',
-          model: '',
-          providerId: '',
-        } as StartStreamParams, abortController.signal).catch(() => {});
+          console.log('[useStreamSubscription] calling resumeStream sessionId:', sessionId);
+          resumeStream(sessionId, {
+            sessionId,
+            content: '',
+            mode: '',
+            model: '',
+            providerId: '',
+          } as StartStreamParams, abortController.signal).catch(() => {});
+        }
       };
 
       checkAndResume();

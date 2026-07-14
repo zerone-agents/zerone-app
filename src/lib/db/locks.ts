@@ -60,3 +60,26 @@ export function setSessionRuntimeStatus(
     'UPDATE chat_sessions SET runtime_status = ?, runtime_updated_at = ?, runtime_error = ? WHERE id = ?'
   ).run(status, now, error || '', sessionId);
 }
+
+/**
+ * Reset all non-idle runtime statuses to idle and clear runtime locks.
+ *
+ * This must run once per server process startup (not per connection). It
+ * reconciles the DB with the fact that a previous server process may have been
+ * killed (Electron utilityProcess restart, crash, etc.) before it could mark
+ * sessions idle, leaving `runtime_status` inconsistent with the empty in-memory
+ * StreamRegistry of the new process.
+ */
+export function resetStaleRuntimeState(): void {
+  const db = getDb();
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  const statusResult = db.prepare(
+    "UPDATE chat_sessions SET runtime_status = 'idle', runtime_updated_at = ?, runtime_error = ? WHERE runtime_status != 'idle'"
+  ).run(now, 'Server process restarted');
+  const locksResult = db.prepare('DELETE FROM session_runtime_locks').run();
+  if (statusResult.changes > 0 || locksResult.changes > 0) {
+    console.log(
+      `[db] reset stale runtime state: sessions=${statusResult.changes}, locks=${locksResult.changes}`
+    );
+  }
+}

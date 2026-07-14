@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import { initDb } from './migrations';
+import { resetStaleRuntimeState } from './locks';
 
 function getDbPath(): string {
   const dataDir = process.env.YIONE_DATA_DIR || path.join(os.homedir(), '.yione');
@@ -11,6 +12,7 @@ function getDbPath(): string {
 
 let db: Database.Database | null = null;
 let dbPath: string | null = null;
+let hasResetStaleRuntimeState = false;
 
 export function getDb(): Database.Database {
   const currentPath = getDbPath();
@@ -56,6 +58,18 @@ export function getDb(): Database.Database {
     db.pragma('busy_timeout = 5000');
     console.log(`[db] Opening database at ${dbPath}`);
     initDb(db);
+
+    // Server process startup: any non-idle runtime state from a previous
+    // (killed/crashed) server process is now stale, because the in-memory
+    // StreamRegistry has been reset. Reconcile DB state accordingly.
+    if (process.env.YIONE === '1' && !hasResetStaleRuntimeState) {
+      hasResetStaleRuntimeState = true;
+      try {
+        resetStaleRuntimeState();
+      } catch (err) {
+        console.warn('[db] Failed to reset stale runtime state:', err instanceof Error ? err.message : err);
+      }
+    }
   }
   return db;
 }
