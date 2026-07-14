@@ -1008,6 +1008,8 @@ export interface SessionStreamSnapshot {
   errorParams: Record<string, string | number> | null;
   /** Final message content built at stream completion for ChatView to consume */
   finalMessageContent: string | null;
+  /** Whether the stream was terminated by the user (e.g. clicking Stop) rather than an error */
+  isUserStopped?: boolean;
   /** Pending AskUserQuestion questions awaiting user response */
   pendingQuestions: Array<{ questionId: string; question: string; options?: string[]; multiSelect?: boolean }>;
   lastUsage?: TokenUsage | null;

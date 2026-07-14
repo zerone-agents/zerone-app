@@ -214,7 +214,7 @@ export function useStreamSubscription({
           }
         } else {
           const isStopped = existing.phase === 'stopped';
-          const stoppedErrorMsg = isStopped
+          const stoppedErrorMsg = isStopped && !existing.isUserStopped
             ? t('streamError.generationStopped' as Parameters<typeof t>[0])
             : null;
           fetchMessagesWithRetry(sessionId, setMessages, abortController.signal, {
@@ -336,7 +336,7 @@ export function useStreamSubscription({
         }
 
         const isStopped = snapshot.phase === 'stopped';
-        const stoppedErrorMsg = isStopped
+        const stoppedErrorMsg = isStopped && !snapshot.isUserStopped
           ? t('streamError.generationStopped' as Parameters<typeof t>[0])
           : null;
 
