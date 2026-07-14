@@ -53,6 +53,7 @@ export async function triggerCompact(sessionId: string, displayMessage?: string)
     toolOutputAccumulated: '',
     toolTimeoutInfo: null,
     isIdleTimeout: false,
+    isUserStopped: false,
     sendMessageFn: null,
     _emitRafId: null,
   };

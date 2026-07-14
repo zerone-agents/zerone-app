@@ -39,6 +39,7 @@ function makeStream(): ActiveStream {
     toolOutputAccumulated: '',
     toolTimeoutInfo: null,
     isIdleTimeout: false,
+    isUserStopped: false,
     sendMessageFn: null,
     _emitRafId: null,
   };

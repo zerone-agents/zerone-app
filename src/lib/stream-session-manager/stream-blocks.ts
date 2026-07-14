@@ -24,6 +24,7 @@ export interface ActiveStream {
   toolOutputAccumulated: string;
   toolTimeoutInfo: { toolName: string; elapsedSeconds: number } | null;
   isIdleTimeout: boolean;
+  isUserStopped: boolean;
   sendMessageFn: ((content: string, files?: FileAttachment[]) => void) | null;
   _emitRafId: number | null;
   isRetrying?: boolean;

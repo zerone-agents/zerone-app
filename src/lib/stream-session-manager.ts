@@ -35,6 +35,7 @@ export function startStream(params: StartStreamParams): void {
   const existing = map.get(params.sessionId);
 
   if (existing && existing.snapshot.phase === 'active') {
+    existing.isUserStopped = true;
     existing.abortController.abort();
     cleanupTimers(existing);
   }
@@ -75,6 +76,7 @@ export function startStream(params: StartStreamParams): void {
     toolOutputAccumulated: '',
     toolTimeoutInfo: null,
     isIdleTimeout: false,
+    isUserStopped: false,
     sendMessageFn: params.sendMessageFn ?? null,
     _emitRafId: null,
   };
@@ -191,6 +193,16 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
   } catch (error) {
     cleanupTimers(stream);
 
+    const isAbort = error instanceof DOMException && error.name === 'AbortError';
+    const isNetworkError = error instanceof TypeError;
+    console.log('[stream] runStream disconnect cause sessionId:', stream.sessionId, {
+      isAbort,
+      isNetworkError,
+      isUserStopped: stream.isUserStopped,
+      phase: stream.snapshot.phase,
+      error: error instanceof Error ? error.message : String(error),
+    });
+
     if (error instanceof DOMException && error.name === 'AbortError') {
       if (stream.isIdleTimeout) {
         const idleSecs = Math.round(STREAM_IDLE_TIMEOUT_MS / 1000);
@@ -276,22 +288,47 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         }
         const partialContent = partialBlocks.length > 0 ? JSON.stringify(partialBlocks) : (stream.accumulatedText.trim() || null);
 
+        // User explicitly stopped the stream (click stop button) — treat as
+        // terminal. Otherwise this is a passive disconnect (browser/OS/dev
+        // server closed the connection) and we should try to resume.
+        if (stream.isUserStopped) {
+          stream.snapshot = {
+            ...buildSnapshot(stream),
+            phase: 'stopped',
+            completedAt: Date.now(),
+            errorCode: null,
+            errorParams: null,
+            finalMessageContent: partialContent,
+            pendingQuestions: [],
+            statusText: undefined,
+            pendingPermission: null,
+            permissionResolved: null,
+          };
+
+          emit(stream, 'completed');
+          stopPowerBlocker(stream.sessionId);
+          scheduleGC(stream);
+          return;
+        }
+
+        console.log('[stream] passive disconnect detected, attempting reconnect sessionId:', stream.sessionId);
         stream.snapshot = {
           ...buildSnapshot(stream),
-          phase: 'stopped',
-          completedAt: Date.now(),
-          errorCode: null,
-          errorParams: null,
-          finalMessageContent: partialContent,
-          pendingQuestions: [],
-          statusText: undefined,
+          phase: 'reconnecting',
+          statusText: 'reconnecting',
           pendingPermission: null,
           permissionResolved: null,
         };
+        emit(stream, 'phase-changed');
 
-        emit(stream, 'completed');
-        stopPowerBlocker(stream.sessionId);
-        scheduleGC(stream);
+        attemptReconnect(stream, params).then((reconnected) => {
+          if (!reconnected) {
+            console.warn('[stream] reconnect did not resume stream — terminal state applied');
+          }
+        }).catch((err) => {
+          console.error('[stream] reconnect failed unexpectedly:', err);
+        });
+        return;
       }
     } else {
       const errMsg = error instanceof Error ? error.message : 'Unknown error';
@@ -567,6 +604,7 @@ export async function resumeStream(
     toolOutputAccumulated: '',
     toolTimeoutInfo: null,
     isIdleTimeout: false,
+    isUserStopped: false,
     sendMessageFn: params.sendMessageFn ?? null,
     _emitRafId: null,
   };
@@ -635,6 +673,16 @@ export async function resumeStream(
     window.dispatchEvent(new CustomEvent('refresh-file-tree'));
     return true;
   } catch (error) {
+    const isAbort = error instanceof DOMException && error.name === 'AbortError';
+    const isNetworkError = error instanceof TypeError;
+    console.log('[stream] resumeStream disconnect cause sessionId:', sessionId, {
+      isAbort,
+      isNetworkError,
+      isUserStopped: stream?.isUserStopped,
+      phase: stream?.snapshot.phase,
+      error: error instanceof Error ? error.message : String(error),
+    });
+
     if (abortController.signal.aborted) {
       map.delete(sessionId);
       stopPowerBlocker(sessionId);
@@ -653,6 +701,9 @@ export async function stopStream(sessionId: string): Promise<void> {
   const stream = getStreamsMap().get(sessionId);
   if (!stream) return;
   if (stream.snapshot.phase !== 'active' && stream.snapshot.phase !== 'reconnecting') return;
+
+  stream.isUserStopped = true;
+  console.log('[stream] stopStream user stopped sessionId:', sessionId, 'phase:', stream.snapshot.phase);
 
   // Abort any in-flight reconnect attempts immediately so background work stops.
   if (stream.snapshot.phase === 'reconnecting') {

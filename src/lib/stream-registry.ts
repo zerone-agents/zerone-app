@@ -4,7 +4,7 @@ import { applySSEEvent } from './stream-registry/apply-event';
 import { buildServerSnapshot } from './stream-registry/snapshot';
 import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS } from './stream-registry/types';
 
-const HEARTBEAT_INTERVAL_MS = 30_000;
+const HEARTBEAT_INTERVAL_MS = 5_000;
 
 const GLOBAL_KEY = '__streamRegistry__' as const;
 
