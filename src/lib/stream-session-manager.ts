@@ -30,7 +30,6 @@ function stopPowerBlocker(sessionId: string): void {
 }
 
 export function startStream(params: StartStreamParams): void {
-  console.log('startStream')
   const map = getStreamsMap();
   const existing = map.get(params.sessionId);
 
@@ -150,10 +149,9 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       };
       cleanupTimers(stream);
       emit(stream, 'phase-changed');
-      attemptReconnect(stream, params).then((reconnected) => {
-        if (!reconnected) {
-          console.warn('[stream] reconnect did not resume stream — terminal state applied');
-        }
+      attemptReconnect(stream, params).then(() => {
+        // attemptReconnect is responsible for terminal snapshot transitions
+        // (completed/stopped/error) on every path.
       }).catch((err) => {
         console.error('[stream] reconnect failed unexpectedly:', err);
       });
@@ -192,16 +190,6 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
 
   } catch (error) {
     cleanupTimers(stream);
-
-    const isAbort = error instanceof DOMException && error.name === 'AbortError';
-    const isNetworkError = error instanceof TypeError;
-    console.log('[stream] runStream disconnect cause sessionId:', stream.sessionId, {
-      isAbort,
-      isNetworkError,
-      isUserStopped: stream.isUserStopped,
-      phase: stream.snapshot.phase,
-      error: error instanceof Error ? error.message : String(error),
-    });
 
     if (error instanceof DOMException && error.name === 'AbortError') {
       if (stream.isIdleTimeout) {
@@ -311,7 +299,6 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
           return;
         }
 
-        console.log('[stream] passive disconnect detected, attempting reconnect sessionId:', stream.sessionId);
         stream.snapshot = {
           ...buildSnapshot(stream),
           phase: 'reconnecting',
@@ -321,10 +308,9 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         };
         emit(stream, 'phase-changed');
 
-        attemptReconnect(stream, params).then((reconnected) => {
-          if (!reconnected) {
-            console.warn('[stream] reconnect did not resume stream — terminal state applied');
-          }
+        attemptReconnect(stream, params).then(() => {
+          // attemptReconnect is responsible for terminal snapshot transitions
+          // (completed/stopped/error) on every path.
         }).catch((err) => {
           console.error('[stream] reconnect failed unexpectedly:', err);
         });
@@ -347,12 +333,9 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         };
         emit(stream, 'phase-changed');
 
-        attemptReconnect(stream, params).then((reconnected) => {
+        attemptReconnect(stream, params).then(() => {
           // attemptReconnect is responsible for terminal snapshot transitions
-          // (completed/stopped/error) on every path. This callback only logs.
-          if (!reconnected) {
-            console.warn('[stream] reconnect did not resume stream — terminal state applied');
-          }
+          // (completed/stopped/error) on every path.
         }).catch((err) => {
           console.error('[stream] reconnect failed unexpectedly:', err);
         });
@@ -397,7 +380,6 @@ const RECONNECT_DELAYS = [100, 500, 1000, 2000, 4000, 8000, 16000, 30000];
  */
 async function attemptReconnect(stream: ActiveStream, params: StartStreamParams): Promise<boolean> {
   const sessionId = stream.sessionId;
-  console.log('[stream] attemptReconnect start sessionId:', sessionId);
 
   for (let attempt = 0; attempt < RECONNECT_DELAYS.length; attempt++) {
     if (stream.abortController.signal.aborted) return false;
@@ -424,7 +406,6 @@ async function attemptReconnect(stream: ActiveStream, params: StartStreamParams)
         continue;
       }
       const status = await statusRes.json() as { active?: boolean };
-      console.log('[stream] attemptReconnect attempt', attempt, 'status:', status.active);
 
       if (!status.active) {
         // Stream ended while we were disconnected — finalize from current
@@ -456,8 +437,6 @@ async function attemptReconnect(stream: ActiveStream, params: StartStreamParams)
 
       const reader = res.body?.getReader();
       if (!reader) continue;
-
-      console.log('[stream] attemptReconnect resuming via /stream sessionId:', sessionId);
 
       // Resume live streaming. The first event from the resume endpoint is a
       // snapshot sync (handled by Task 7) — mark us active again before
@@ -506,10 +485,9 @@ async function attemptReconnect(stream: ActiveStream, params: StartStreamParams)
 
       window.dispatchEvent(new CustomEvent('refresh-file-tree'));
       return true;
-    } catch (err) {
+    } catch {
       if (stream.abortController.signal.aborted) return false;
       // Network error again — loop to next backoff.
-      console.warn(`[stream] reconnect attempt ${attempt + 1} failed:`, err);
     }
   }
 
@@ -540,7 +518,6 @@ export async function resumeStream(
   signal?: AbortSignal,
 ): Promise<boolean> {
   if (signal?.aborted) return false;
-  console.log('[stream] resumeStream start sessionId:', sessionId);
 
   const map = getStreamsMap();
   if (map.has(sessionId)) return false;
@@ -561,10 +538,8 @@ export async function resumeStream(
     return false;
   }
   if (!status.active) {
-    console.log('[stream] resumeStream not active, skipping sessionId:', sessionId);
     return false;
   }
-  console.log('[stream] resumeStream active, resuming sessionId:', sessionId);
 
   const abortController = new AbortController();
   const onExternalAbort = () => { abortController.abort(); };
@@ -673,16 +648,6 @@ export async function resumeStream(
     window.dispatchEvent(new CustomEvent('refresh-file-tree'));
     return true;
   } catch (error) {
-    const isAbort = error instanceof DOMException && error.name === 'AbortError';
-    const isNetworkError = error instanceof TypeError;
-    console.log('[stream] resumeStream disconnect cause sessionId:', sessionId, {
-      isAbort,
-      isNetworkError,
-      isUserStopped: stream?.isUserStopped,
-      phase: stream?.snapshot.phase,
-      error: error instanceof Error ? error.message : String(error),
-    });
-
     if (abortController.signal.aborted) {
       map.delete(sessionId);
       stopPowerBlocker(sessionId);
@@ -703,7 +668,6 @@ export async function stopStream(sessionId: string): Promise<void> {
   if (stream.snapshot.phase !== 'active' && stream.snapshot.phase !== 'reconnecting') return;
 
   stream.isUserStopped = true;
-  console.log('[stream] stopStream user stopped sessionId:', sessionId, 'phase:', stream.snapshot.phase);
 
   // Abort any in-flight reconnect attempts immediately so background work stops.
   if (stream.snapshot.phase === 'reconnecting') {

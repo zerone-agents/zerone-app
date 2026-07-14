@@ -176,7 +176,6 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
       emit(stream, 'user-question');
     },
     onToolTimeout: (toolName, elapsedSeconds) => {
-      console.log('[stream-session-manager] tool_timeout event:', toolName, elapsedSeconds);
       markActive();
       stream.toolTimeoutInfo = { toolName, elapsedSeconds };
     },
