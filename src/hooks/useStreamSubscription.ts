@@ -169,6 +169,11 @@ export function useStreamSubscription({
     let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingSnapshot: SessionStreamSnapshot | null = null;
 
+    console.log('[useStreamSubscription] init sessionId:', sessionId);
+
+    const existing = getSnapshot(sessionId);
+    console.log('[useStreamSubscription] local snapshot sessionId:', sessionId, 'existing:', existing ? { phase: existing.phase, startedAt: existing.startedAt } : null);
+
     const flushSnapshot = () => {
       snapshotTimer = null;
       const snapshot = pendingSnapshot;
@@ -184,7 +189,6 @@ export function useStreamSubscription({
       snapshotTimer = setTimeout(flushSnapshot, SNAPSHOT_THROTTLE_MS);
     };
 
-    const existing = getSnapshot(sessionId);
     if (existing) {
       activeStreamStartedAtRef.current = existing.startedAt || 0;
       if (existing.phase === 'active' || existing.phase === 'reconnecting') {
@@ -226,6 +230,7 @@ export function useStreamSubscription({
       // 刷新/切回后本地没有缓存：查询后端是否有仍在运行的 stream，有则立刻显示
       // streaming / 停止按钮，然后再尝试 resume 接回 SSE。
       const checkAndResume = async () => {
+        console.log('[useStreamSubscription] checking stream-status sessionId:', sessionId);
         let status: { active?: boolean; startedAt?: number } = { active: false };
         try {
           const res = await fetch(`/api/chat/sessions/${encodeURIComponent(sessionId)}/stream-status`, {
@@ -237,6 +242,7 @@ export function useStreamSubscription({
         } catch {
           // best effort
         }
+        console.log('[useStreamSubscription] stream-status result sessionId:', sessionId, 'status:', status);
         if (abortController.signal.aborted) return;
 
         if (status.active) {
@@ -263,8 +269,10 @@ export function useStreamSubscription({
           };
           scheduleSnapshot(reconnectingSnapshot);
           setStreamingSessionId(sessionId);
+          console.log('[useStreamSubscription] set reconnecting UI sessionId:', sessionId);
         }
 
+        console.log('[useStreamSubscription] calling resumeStream sessionId:', sessionId);
         resumeStream(sessionId, {
           sessionId,
           content: '',
