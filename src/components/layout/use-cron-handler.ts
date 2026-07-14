@@ -69,6 +69,9 @@ export function useCronHandler(activeSessionId?: string) {
 
     const handler = (e: Event) => {
       const detail = (e as CustomEvent).detail;
+      // snapshot-updated 事件频率可能高达 60fps，只影响当前聊天 UI，
+      // 不应该驱动全局 AppShell 重新渲染；activeSessions 由 getActiveSessionIds() 实时获取。
+      if (detail?.type === 'snapshot-updated') return;
       if (detail?.type === 'completed' || detail?.type === 'permission-request' || detail?.type === 'user-question') {
         pendingEventRef.current = e;
         flush();

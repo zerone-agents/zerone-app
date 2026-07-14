@@ -1,4 +1,4 @@
-import { useEffect, useRef, startTransition } from 'react';
+import { useEffect, useRef } from 'react';
 import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import {
   subscribe,
@@ -163,15 +163,31 @@ export function useStreamSubscription({
 
   useEffect(() => {
     const abortController = new AbortController();
+    const SNAPSHOT_THROTTLE_MS = 100;
+    let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingSnapshot: SessionStreamSnapshot | null = null;
+
+    const flushSnapshot = () => {
+      snapshotTimer = null;
+      const snapshot = pendingSnapshot;
+      pendingSnapshot = null;
+      if (snapshot) {
+        setStreamSnapshot(snapshot);
+      }
+    };
+
+    const scheduleSnapshot = (snapshot: SessionStreamSnapshot) => {
+      pendingSnapshot = snapshot;
+      if (snapshotTimer) return;
+      snapshotTimer = setTimeout(flushSnapshot, SNAPSHOT_THROTTLE_MS);
+    };
 
     const existing = getSnapshot(sessionId);
     if (existing) {
       activeStreamStartedAtRef.current = existing.startedAt || 0;
-      if (existing.phase === 'active') {
-        // 仍在 streaming：恢复实时 streaming UI
-        startTransition(() => {
-          setStreamSnapshot(existing);
-        });
+      if (existing.phase === 'active' || existing.phase === 'reconnecting') {
+        // 仍在 streaming（或正在重连）：恢复实时 streaming UI
+        scheduleSnapshot(existing);
         setStreamingSessionId(sessionId);
         if (existing.pendingPermission && !existing.permissionResolved) {
           setPendingApprovalSessionId(sessionId);
@@ -215,13 +231,13 @@ export function useStreamSubscription({
         activeStreamStartedAtRef.current = event.snapshot.startedAt || Date.now();
       }
       if (event.type !== 'completed' && isSnapshotCurrent(event.snapshot)) {
-        startTransition(() => {
-          setStreamSnapshot(event.snapshot);
-        });
+        scheduleSnapshot(event.snapshot);
       }
 
       if (event.type === 'phase-changed') {
-        if (event.snapshot.phase === 'active') {
+        if (event.snapshot.phase === 'active' || event.snapshot.phase === 'reconnecting') {
+          // Keep streamingSessionId set during reconnect so the UI shows a
+          // "reconnecting" indicator rather than dropping to idle/error state.
           setStreamingSessionId(sessionId);
         } else {
           setStreamingSessionId('');
@@ -276,6 +292,11 @@ export function useStreamSubscription({
     return () => {
       unsubscribe();
       abortController.abort();
+      if (snapshotTimer) {
+        clearTimeout(snapshotTimer);
+        snapshotTimer = null;
+      }
+      pendingSnapshot = null;
     };
   }, [sessionId, setStreamingSessionId, setPendingApprovalSessionId, setStreamSnapshot, setMessages, t]);
 }

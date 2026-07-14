@@ -871,6 +871,8 @@ const en = {
   'streamError.general': 'An error occurred: {message}',
   'streamError.generationStopped': 'Generation stopped.',
   'streamError.sessionBusy': 'Session is busy processing another request. Please try again in a moment.',
+  'streamError.reconnecting': 'Connection interrupted, reconnecting...',
+  'streamError.reconnectFailed': 'Reconnect failed, please retry.',
 
   // ── Auth ────────────────────────────────────────────────────
   'auth.logout': 'Logout',
