@@ -369,11 +369,11 @@ export class StreamRegistry {
     const snap = buildServerSnapshot(state);
     const event = `data: ${JSON.stringify({ type: 'snapshot', snapshot: snap })}\n\n`;
     const encoded = new TextEncoder().encode(event);
-    for (const sub of state.subscribers.values()) {
+    for (const [subId, sub] of state.subscribers) {
       try {
         sub.controller.enqueue(encoded);
       } catch {
-        // subscriber disconnected; ignore
+        state.subscribers.delete(subId);
       }
     }
   }
