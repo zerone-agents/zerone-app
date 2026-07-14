@@ -185,8 +185,8 @@ export function useStreamSubscription({
     const existing = getSnapshot(sessionId);
     if (existing) {
       activeStreamStartedAtRef.current = existing.startedAt || 0;
-      if (existing.phase === 'active') {
-        // 仍在 streaming：恢复实时 streaming UI
+      if (existing.phase === 'active' || existing.phase === 'reconnecting') {
+        // 仍在 streaming（或正在重连）：恢复实时 streaming UI
         scheduleSnapshot(existing);
         setStreamingSessionId(sessionId);
         if (existing.pendingPermission && !existing.permissionResolved) {
@@ -235,7 +235,9 @@ export function useStreamSubscription({
       }
 
       if (event.type === 'phase-changed') {
-        if (event.snapshot.phase === 'active') {
+        if (event.snapshot.phase === 'active' || event.snapshot.phase === 'reconnecting') {
+          // Keep streamingSessionId set during reconnect so the UI shows a
+          // "reconnecting" indicator rather than dropping to idle/error state.
           setStreamingSessionId(sessionId);
         } else {
           setStreamingSessionId('');

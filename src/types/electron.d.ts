@@ -88,6 +88,11 @@ interface ElectronAutoStartAPI {
   set: (enabled: boolean) => Promise<{ success: boolean; errorCode?: string }>;
 }
 
+interface ElectronStreamAPI {
+  powerBlockerStart: (sessionId: string) => Promise<void>;
+  powerBlockerStop: (sessionId: string) => Promise<void>;
+}
+
 interface ElectronNotificationAPI {
   show: (data: { title: string; body: string; sessionId: string }) => Promise<void>;
   onClick: (callback: (data: { sessionId: string }) => void) => () => void;
@@ -145,6 +150,7 @@ interface ElectronAPI {
   shortcut?: ElectronShortcutAPI;
   cron?: ElectronCronAPI;
   autoStart?: ElectronAutoStartAPI;
+  stream?: ElectronStreamAPI;
 }
 
 declare global {

@@ -1,6 +1,7 @@
 import { showToast } from '@/hooks/useToast';
 import type { SSECallbacks } from '@/hooks/useSSEStream';
 import type { ActiveStream, StartStreamParams } from './stream-blocks';
+import type { SessionStreamSnapshot } from '@/types';
 import {
   applyUsage,
   emit,
@@ -227,6 +228,22 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
         emit(stream, 'snapshot-updated');
       }
       deps.onStop?.();
+    },
+    onSnapshot: (snapshot: SessionStreamSnapshot) => {
+      markActive();
+      // Full state restore from the server. This fires on every (re)subscribe
+      // — for the initial subscribe the snapshot is essentially empty (no
+      // content yet), and for reconnect it carries the entire accumulated
+      // state. We rebuild the stream fields from the snapshot so subsequent
+      // live events append to the correct baseline.
+      stream.accumulatedText = snapshot.streamingContent || '';
+      stream.accumulatedReasoning = snapshot.streamingReasoning || '';
+      stream.streamingBlocksArray = [...(snapshot.streamingBlocks || [])];
+      stream.toolUsesArray = [...(snapshot.toolUses || [])];
+      stream.toolResultsArray = [...(snapshot.toolResults || [])];
+      stream.toolOutputAccumulated = snapshot.streamingToolOutput || '';
+      stream.snapshot = { ...snapshot };
+      emit(stream, 'snapshot-updated');
     },
   };
 }

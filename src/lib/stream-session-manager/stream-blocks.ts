@@ -29,6 +29,25 @@ export interface ActiveStream {
   isRetrying?: boolean;
 }
 
+/**
+ * Platform-agnostic core of an active stream — the subset of fields that
+ * block-manipulation functions need. `ActiveStream` satisfies this structurally,
+ * and the server-side `ServerStreamState` does too, so both can be passed to
+ * block-manipulation functions without coupling to renderer-specific timers or
+ * emit machinery.
+ */
+export type StreamCore = {
+  streamingBlocksArray: StreamingBlock[];
+  toolUsesArray: ToolUseInfo[];
+  toolResultsArray: ToolResultInfo[];
+  accumulatedText: string;
+  accumulatedReasoning: string;
+  toolOutputAccumulated: string;
+  toolTimeoutInfo: { toolName: string; elapsedSeconds: number } | null;
+  isIdleTimeout: boolean;
+  sessionId: string;
+};
+
 export interface StartStreamParams {
   sessionId: string;
   content: string;
@@ -175,7 +194,7 @@ export function cleanupTimers(stream: ActiveStream) {
   stream._emitRafId = null;
 }
 
-export function closeLastStreamingBlock(stream: ActiveStream): void {
+export function closeLastStreamingBlock(stream: StreamCore): void {
   const arr = stream.streamingBlocksArray;
   const lastIdx = arr.length - 1;
   if (lastIdx >= 0 && arr[lastIdx].isStreaming) {
@@ -192,7 +211,7 @@ export function closeLastStreamingBlock(stream: ActiveStream): void {
 }
 
 export function updateOrAppendTextBlock(
-  stream: ActiveStream,
+  stream: StreamCore,
   type: 'text' | 'reasoning',
   content: string
 ): void {
@@ -217,7 +236,7 @@ export function updateOrAppendTextBlock(
   }
 }
 
-export function insertToolUseBlock(stream: ActiveStream, tool: ToolUseInfo): void {
+export function insertToolUseBlock(stream: StreamCore, tool: ToolUseInfo): void {
   const pendingIdx = stream.streamingBlocksArray.findIndex(
     b => b.type === 'tool_use' && b.isPending && b.toolId === tool.id
   );
@@ -251,7 +270,7 @@ export function insertToolUseBlock(stream: ActiveStream, tool: ToolUseInfo): voi
 }
 
 export function insertPendingToolUseBlock(
-  stream: ActiveStream,
+  stream: StreamCore,
   pending: { tool_name: string; tool_use_id: string; parent_tool_use_id?: string; task_index?: number; task_description?: string },
 ): void {
   if (pending.parent_tool_use_id) {
@@ -278,7 +297,7 @@ export function insertPendingToolUseBlock(
 }
 
 export function insertPendingChildToolUseBlock(
-  stream: ActiveStream,
+  stream: StreamCore,
   parentToolUseId: string,
   pending: { tool_name: string; tool_use_id: string; task_index?: number; task_description?: string },
 ): void {
@@ -306,7 +325,7 @@ export function insertPendingChildToolUseBlock(
   }]);
 }
 
-export function insertToolResultBlock(stream: ActiveStream, result: ToolResultInfo): void {
+export function insertToolResultBlock(stream: StreamCore, result: ToolResultInfo): void {
   const exists = stream.streamingBlocksArray.some(
     b => b.toolId === result.tool_use_id && b.type === 'tool_result'
   );
@@ -332,25 +351,25 @@ export function insertToolResultBlock(stream: ActiveStream, result: ToolResultIn
   }
 }
 
-export function markBlocksComplete(stream: ActiveStream): void {
+export function markBlocksComplete(stream: StreamCore): void {
   stream.streamingBlocksArray = stream.streamingBlocksArray.map(b => ({
     ...b,
     isStreaming: false,
   }));
 }
 
-export function findParentBlock(stream: ActiveStream, parentToolUseId: string): StreamingBlock | undefined {
+export function findParentBlock(stream: StreamCore, parentToolUseId: string): StreamingBlock | undefined {
   return stream.streamingBlocksArray.find(
     b => b.type === 'tool_use' && b.toolId === parentToolUseId
   );
 }
 
-export function getOrCreateChildren(stream: ActiveStream, parentToolUseId: string): StreamingBlock[] {
+export function getOrCreateChildren(stream: StreamCore, parentToolUseId: string): StreamingBlock[] {
   const parent = findParentBlock(stream, parentToolUseId);
   return parent?.children || [];
 }
 
-export function updateParentChildren(stream: ActiveStream, parentToolUseId: string, children: StreamingBlock[]): void {
+export function updateParentChildren(stream: StreamCore, parentToolUseId: string, children: StreamingBlock[]): void {
   const idx = stream.streamingBlocksArray.findIndex(
     b => b.type === 'tool_use' && b.toolId === parentToolUseId
   );
@@ -361,7 +380,7 @@ export function updateParentChildren(stream: ActiveStream, parentToolUseId: stri
 }
 
 export function updateOrAppendChildTextBlock(
-  stream: ActiveStream,
+  stream: StreamCore,
   parentToolUseId: string,
   type: 'text' | 'reasoning',
   content: string,
@@ -416,7 +435,7 @@ export function updateOrAppendChildTextBlock(
 }
 
 export function insertChildToolUseBlock(
-  stream: ActiveStream,
+  stream: StreamCore,
   parentToolUseId: string,
   tool: { id: string; name: string; input: unknown },
   taskIndex?: number,
@@ -463,7 +482,7 @@ export function insertChildToolUseBlock(
 }
 
 export function insertChildToolResultBlock(
-  stream: ActiveStream,
+  stream: StreamCore,
   parentToolUseId: string,
   result: { tool_use_id: string; content: string; is_error?: boolean; metadata?: unknown },
   taskIndex?: number,
@@ -505,7 +524,7 @@ export function insertChildToolResultBlock(
  * 幂等：若该 task 已有 marker，直接返回。
  */
 export function markChildTaskDone(
-  stream: ActiveStream,
+  stream: StreamCore,
   parentToolUseId: string,
   taskIndex: number | undefined,
   status: 'completed' | 'failed',
@@ -537,7 +556,7 @@ export function markChildTaskDone(
 }
 
 export function updateOrCreateCompactBlock(
-  stream: ActiveStream,
+  stream: StreamCore,
   phase: string,
   text?: string,
   summary?: string,

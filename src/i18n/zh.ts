@@ -867,6 +867,8 @@ const zh: Record<TranslationKey, string> = {
   'streamError.general': '发生错误：{message}',
   'streamError.generationStopped': '生成已停止。',
   'streamError.sessionBusy': '会话正在处理其他请求，请稍后重试。',
+  'streamError.reconnecting': '连接中断，正在重新连接...',
+  'streamError.reconnectFailed': '重新连接失败，请重试。',
 
   // ── Auth ────────────────────────────────────────────────────
   'auth.logout': '退出登录',

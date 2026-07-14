@@ -1,4 +1,4 @@
-import type { SSEEvent, PermissionRequestEvent, TokenUsage } from '@/types';
+import type { SSEEvent, PermissionRequestEvent, SessionStreamSnapshot, TokenUsage } from '@/types';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 
 interface RawSdkUsage {
@@ -98,6 +98,13 @@ export interface SSECallbacks {
   onResult?: (usage?: TokenUsage) => void;
   onUsage?: (usage: TokenUsage) => void;
   onStopped?: () => void;
+  /**
+   * Fired when the server emits a `snapshot` meta-event — the first event on
+   * every (re)subscribe. The renderer uses it to fully restore stream state
+   * (accumulated text, blocks, tool uses, etc.) before live events resume.
+   * Never produced by the agent itself.
+   */
+  onSnapshot?: (snapshot: SessionStreamSnapshot) => void;
 }
 
 export function handleSSEEvent(
@@ -369,6 +376,12 @@ export function handleSSEEvent(
     }
 
     case 'done': {
+      return accumulated;
+    }
+
+    case 'snapshot': {
+      // Meta-event handled in consumeSSEStream before reaching here.
+      // If a snapshot slips through, treat it as a no-op.
       return accumulated;
     }
 

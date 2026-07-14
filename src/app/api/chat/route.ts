@@ -3,6 +3,7 @@ import { streamChat } from '@/lib/agent-client';
 import { getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
 import { setPendingCollect, deletePendingCollect } from '@/lib/pending-collects';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
+import { getStreamRegistry } from '@/lib/stream-registry';
 import { notifySessionStart } from '@/lib/telegram-bot';
 import type { AgentStreamOptions } from '@/types';
 import { validateChatRequestAsync, releaseResources } from './_request-validator';
@@ -64,11 +65,6 @@ export async function POST(request: NextRequest) {
       updateSessionProviderId(sessionId, actualProviderId);
     }
 
-    const abortController = new AbortController();
-    request.signal.addEventListener('abort', () => {
-      abortController.abort();
-    });
-
     const fileAttachments = resolveStreamFiles(files, fileMeta);
 
     let finalSystemPrompt = '';
@@ -89,41 +85,59 @@ export async function POST(request: NextRequest) {
       finalPrompt = userPromptAppend + '\n\n' + content;
     }
 
-    const stream = streamChat({
-      prompt: finalPrompt,
+    const registry = getStreamRegistry();
+
+    // Register the agent stream with the registry. The registry creates and
+    // owns the AbortController — renderer disconnect does NOT abort the agent.
+    // The registry tees the agent stream internally and returns a collector
+    // branch that route.ts uses for DB persistence.
+    const { collectorStream } = registry.register(
       sessionId,
-      sdkSessionId: session.sdk_session_id || undefined,
-      model: resolved.model || effectiveModel,
-      appendSystemPrompt: finalSystemPrompt,
-      workingDirectory: session.sdk_cwd || session.working_directory || session.workspace_directory || undefined,
-      abortController,
-      permissionMode: 'acceptEdits',
-      files: fileAttachments,
-      toolTimeoutSeconds: toolTimeout || 300,
-      provider: resolvedProvider,
-      providerId: effectiveProviderId || undefined,
-      sessionProviderId: session.provider_id || undefined,
-      bypassPermissions: session.permission_profile === 'full_access',
-      getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
-      thinking: effectiveThinking as AgentStreamOptions['thinking'],
-      effort: effort as AgentStreamOptions['effort'],
-      enableFileCheckpointing: enableFileCheckpointing ?? true,
-      autoTrigger: !!autoTrigger,
-      currentUserMessageId: userMessageId,
-      agent: session.agent_id || undefined,
-      agentId: session.agent_id || undefined,
-      onRuntimeStatusChange: (status: string) => {
-        try { setSessionRuntimeStatus(sessionId, status); } catch { /* best effort */ }
-      },
-    });
+      (abortController) => streamChat({
+        prompt: finalPrompt,
+        sessionId,
+        sdkSessionId: session.sdk_session_id || undefined,
+        model: resolved.model || effectiveModel,
+        appendSystemPrompt: finalSystemPrompt,
+        workingDirectory: session.sdk_cwd || session.working_directory || session.workspace_directory || undefined,
+        abortController,
+        permissionMode: 'acceptEdits',
+        files: fileAttachments,
+        toolTimeoutSeconds: toolTimeout || 300,
+        provider: resolvedProvider,
+        providerId: effectiveProviderId || undefined,
+        sessionProviderId: session.provider_id || undefined,
+        bypassPermissions: session.permission_profile === 'full_access',
+        getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
+        thinking: effectiveThinking as AgentStreamOptions['thinking'],
+        effort: effort as AgentStreamOptions['effort'],
+        enableFileCheckpointing: enableFileCheckpointing ?? true,
+        autoTrigger: !!autoTrigger,
+        currentUserMessageId: userMessageId,
+        agent: session.agent_id || undefined,
+        agentId: session.agent_id || undefined,
+        onRuntimeStatusChange: (status: string) => {
+          try { setSessionRuntimeStatus(sessionId, status); } catch { /* best effort */ }
+        },
+      }),
+      { sdkSessionId: session.sdk_session_id || '' },
+    );
 
-    const [streamForClient, streamForCollect] = stream.tee();
+    // Get the first subscriber SSE stream for this renderer. The returned
+    // ReadableStream has a cancel() handler that only removes this subscriber
+    // from the registry's fan-out — the agent keeps running.
+    const sseStream = registry.subscribe(sessionId);
+    if (!sseStream) {
+      throw new Error('Failed to subscribe to stream');
+    }
 
+    // DB collector consumes independently — agent keeps running even if the
+    // renderer disconnects mid-stream.
     const lockRenewalInterval = setInterval(() => {
       try { renewSessionLock(sessionId, lockId, 600); } catch { /* best effort */ }
     }, 60_000);
 
-    const collectPromise = collectStreamResponse(streamForCollect, sessionId, telegramNotifyOpts, () => {
+    const collectPromise = collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, () => {
       deletePendingCollect(sessionId);
       clearInterval(lockRenewalInterval);
       releaseSessionLock(sessionId, lockId);
@@ -131,7 +145,12 @@ export async function POST(request: NextRequest) {
     });
     setPendingCollect(sessionId, collectPromise);
 
-    return new Response(streamForClient, {
+    // NOTE: request.signal (renderer disconnect) is intentionally NOT
+    // forwarded to the agent. The ReadableStream returned by subscribe()
+    // has a cancel() handler that only removes this subscriber from the
+    // registry's fan-out list — the agent survives and the collector
+    // continues persisting to the DB.
+    return new Response(sseStream, {
       headers: {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',

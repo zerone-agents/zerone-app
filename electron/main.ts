@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu, nativeTheme, globalShortcut, screen, Notification } from 'electron';
+import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu, nativeTheme, globalShortcut, screen, Notification, powerSaveBlocker } from 'electron';
 import path from 'path';
 import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
@@ -49,6 +49,10 @@ let isQuitting = false;
 let tray: Tray | null = null;
 let closeBehavior: 'quit' | 'minimize-to-tray' = 'quit';
 let forceQuit = false;
+
+// ── Power save blocker state (reference-counted for concurrent streams) ──
+let powerBlockerId: number | null = null;
+const activeStreamSessions = new Set<string>();
 const DEFAULT_SHORTCUT = process.platform === 'darwin' ? 'Control+`' : 'Alt+`';
 let currentShortcut: string | null = null;
 
@@ -601,6 +605,7 @@ function createWindow(url?: string) {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: false,
     },
   };
 
@@ -757,6 +762,7 @@ function createPreviewWindow(filePath: string, baseDir?: string, mode: 'file' | 
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      backgroundThrottling: false,
     },
   };
 
@@ -1290,6 +1296,24 @@ app.whenReady().then(async () => {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       return { success: false, errorCode: message };
+    }
+  });
+
+  // ── Power save blocker IPC handlers (reference-counted) ──
+  ipcMain.handle('stream:power-blocker-start', (_event, sessionId: string) => {
+    activeStreamSessions.add(sessionId);
+    if (powerBlockerId === null) {
+      powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+      console.log('[power] prevent-app-suspension started for', sessionId);
+    }
+  });
+
+  ipcMain.handle('stream:power-blocker-stop', (_event, sessionId: string) => {
+    activeStreamSessions.delete(sessionId);
+    if (activeStreamSessions.size === 0 && powerBlockerId !== null) {
+      powerSaveBlocker.stop(powerBlockerId);
+      powerBlockerId = null;
+      console.log('[power] prevent-app-suspension stopped');
     }
   });
 

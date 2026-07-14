@@ -136,4 +136,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     get: () => ipcRenderer.invoke('autostart:get'),
     set: (enabled: boolean) => ipcRenderer.invoke('autostart:set', enabled),
   },
+  stream: {
+    powerBlockerStart: (sessionId: string) => ipcRenderer.invoke('stream:power-blocker-start', sessionId),
+    powerBlockerStop: (sessionId: string) => ipcRenderer.invoke('stream:power-blocker-stop', sessionId),
+  },
 });

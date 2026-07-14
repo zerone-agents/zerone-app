@@ -28,6 +28,20 @@ export async function consumeSSEStream(
 
       try {
         const event: import('@/types').SSEEvent = JSON.parse(line.slice(6));
+        // Snapshot meta-event: the FIRST event on every (re)subscribe, emitted
+        // by the StreamRegistry's resume endpoint. It carries the full
+        // accumulated state so a reconnecting renderer can restore before live
+        // events resume. Never produced by the agent itself; must be
+        // intercepted here so it isn't dispatched as a normal content event.
+        //
+        // Wire shape: `{ type: 'snapshot', snapshot: SessionStreamSnapshot }`
+        // — note the payload rides in a `snapshot` sibling field, NOT in the
+        // standard `data` field used by agent SSE events.
+        if (event.type === 'snapshot') {
+          const payload = (event as { snapshot?: import('@/types').SessionStreamSnapshot }).snapshot;
+          if (payload) callbacks.onSnapshot?.(payload);
+          continue;
+        }
         const ptuid = event.parent_tool_use_id;
         if (event.type === 'reasoning') {
           if (ptuid) {
@@ -101,6 +115,7 @@ export function useSSEStream() {
         onMemoryChanged: (d) => callbacksRef.current?.onMemoryChanged?.(d),
         onResult: (u) => callbacksRef.current?.onResult?.(u),
         onStopped: () => callbacksRef.current?.onStopped?.(),
+        onSnapshot: (s) => callbacksRef.current?.onSnapshot?.(s),
       };
 
       return consumeSSEStream(reader, proxied);
