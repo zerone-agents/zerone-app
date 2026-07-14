@@ -223,14 +223,58 @@ export function useStreamSubscription({
       }
     } else {
       setStreamSnapshot(null);
-      // 刷新/切回后本地没有缓存：查询后端是否有仍在运行的 stream，有则自动 resume。
-      resumeStream(sessionId, {
-        sessionId,
-        content: '',
-        mode: '',
-        model: '',
-        providerId: '',
-      } as StartStreamParams, abortController.signal).catch(() => {});
+      // 刷新/切回后本地没有缓存：查询后端是否有仍在运行的 stream，有则立刻显示
+      // streaming / 停止按钮，然后再尝试 resume 接回 SSE。
+      const checkAndResume = async () => {
+        let status: { active?: boolean; startedAt?: number } = { active: false };
+        try {
+          const res = await fetch(`/api/chat/sessions/${encodeURIComponent(sessionId)}/stream-status`, {
+            signal: abortController.signal,
+          });
+          if (res.ok) {
+            status = await res.json() as { active?: boolean; startedAt?: number };
+          }
+        } catch {
+          // best effort
+        }
+        if (abortController.signal.aborted) return;
+
+        if (status.active) {
+          activeStreamStartedAtRef.current = status.startedAt || Date.now();
+          const reconnectingSnapshot: SessionStreamSnapshot = {
+            sessionId,
+            phase: 'reconnecting',
+            streamingContent: '',
+            streamingReasoning: '',
+            streamingBlocks: [],
+            toolUses: [],
+            toolResults: [],
+            streamingToolOutput: '',
+            statusText: 'reconnecting',
+            pendingPermission: null,
+            permissionResolved: null,
+            startedAt: status.startedAt || Date.now(),
+            completedAt: null,
+            error: null,
+            errorCode: null,
+            errorParams: null,
+            finalMessageContent: null,
+            pendingQuestions: [],
+          };
+          scheduleSnapshot(reconnectingSnapshot);
+          setStreamingSessionId(sessionId);
+        }
+
+        resumeStream(sessionId, {
+          sessionId,
+          content: '',
+          mode: '',
+          model: '',
+          providerId: '',
+        } as StartStreamParams, abortController.signal).catch(() => {});
+      };
+
+      checkAndResume();
     }
 
     const isSnapshotCurrent = (snapshot: SessionStreamSnapshot) =>
