@@ -226,8 +226,15 @@ export class StreamRegistry {
    *
    * The first emitted event is always a full `snapshot` so a reconnecting UI
    * can restore its state before receiving live chunks.
+   *
+   * `onCancel` is invoked when this subscriber disconnects (e.g. renderer closes
+   * the SSE connection). This is more reliable than `request.signal` for
+   * detecting renderer drops behind proxies or during dev-server restarts.
    */
-  subscribe(sessionId: string): ReadableStream<Uint8Array> | null {
+  subscribe(
+    sessionId: string,
+    opts?: { onCancel?: () => void },
+  ): ReadableStream<Uint8Array> | null {
     const state = this.states.get(sessionId);
     if (!state) return null;
     const snapshot = buildServerSnapshot(state);
@@ -242,6 +249,7 @@ export class StreamRegistry {
       },
       cancel() {
         subscribers.delete(subId);
+        opts?.onCancel?.();
       },
     });
   }
