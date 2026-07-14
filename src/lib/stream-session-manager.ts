@@ -664,15 +664,12 @@ export async function resumeStream(
 
 export async function stopStream(sessionId: string): Promise<void> {
   const stream = getStreamsMap().get(sessionId);
-  if (!stream) return;
-  if (stream.snapshot.phase !== 'active' && stream.snapshot.phase !== 'reconnecting') return;
+  const hasLocalStream = stream?.snapshot.phase === 'active' || stream?.snapshot.phase === 'reconnecting';
 
-  stream.isUserStopped = true;
-
-  // Abort any in-flight reconnect attempts immediately so background work stops.
-  if (stream.snapshot.phase === 'reconnecting') {
+  if (stream) {
+    stream.isUserStopped = true;
+    // Abort any in-flight reconnect attempts immediately so background work stops.
     stream.abortController.abort();
-    return;
   }
 
   try {
@@ -685,11 +682,12 @@ export async function stopStream(sessionId: string): Promise<void> {
     console.warn('[stream] interrupt request failed:', err);
   }
 
-  setTimeout(() => {
-    if (stream.snapshot.phase === 'active') {
-      stream.abortController.abort();
-    }
-  }, 10_000);
+  // Fallback: if no local stream exists the renderer never started a reconnect,
+  // so the above interrupt API is the only mechanism. The backend interrupt
+  // handler will also clear DB runtime_status and release the session lock.
+  if (!hasLocalStream) {
+    console.log('[stream] stopStream no local stream, relying on backend interrupt sessionId:', sessionId);
+  }
 }
 
 export function subscribe(sessionId: string, listener: StreamEventListener): () => void {
