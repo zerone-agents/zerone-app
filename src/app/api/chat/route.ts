@@ -132,29 +132,35 @@ export async function POST(request: NextRequest) {
     }
 
     // DB collector consumes independently — agent keeps running even if the
-    // renderer disconnects mid-stream.
+    // renderer disconnects mid-stream. The lock is only released when the
+    // collector finishes (agent done / error). Renderer disconnect does NOT
+    // release the lock so users cannot send a new message while the old agent
+    // is still running; they must wait for resume or finalization.
     const lockRenewalInterval = setInterval(() => {
       try { renewSessionLock(sessionId, lockId, 600); } catch { /* best effort */ }
     }, 60_000);
 
-    const collectPromise = collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, () => {
+    const onCollectorComplete = () => {
       deletePendingCollect(sessionId);
       clearInterval(lockRenewalInterval);
       releaseSessionLock(sessionId, lockId);
       setSessionRuntimeStatus(sessionId, 'idle');
-    });
+    };
+
+    const collectPromise = collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, onCollectorComplete);
     setPendingCollect(sessionId, collectPromise);
 
     // NOTE: request.signal (renderer disconnect) is intentionally NOT
-    // forwarded to the agent. The ReadableStream returned by subscribe()
-    // has a cancel() handler that only removes this subscriber from the
-    // registry's fan-out list — the agent survives and the collector
-    // continues persisting to the DB.
+    // forwarded to the agent, and it does NOT release the session lock. The
+    // ReadableStream returned by subscribe() has a cancel() handler that only
+    // removes this subscriber from the registry's fan-out list — the agent
+    // survives and the collector continues persisting to the DB.
     return new Response(sseStream, {
       headers: {
         'Content-Type': 'text/event-stream',
         'Cache-Control': 'no-cache',
         'Connection': 'keep-alive',
+        'Keep-Alive': 'timeout=5',
       },
     });
   } catch (error) {

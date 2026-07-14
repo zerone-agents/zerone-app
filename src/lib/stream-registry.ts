@@ -4,6 +4,8 @@ import { applySSEEvent } from './stream-registry/apply-event';
 import { buildServerSnapshot } from './stream-registry/snapshot';
 import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS } from './stream-registry/types';
 
+const HEARTBEAT_INTERVAL_MS = 5_000;
+
 const GLOBAL_KEY = '__streamRegistry__' as const;
 
 /**
@@ -113,87 +115,118 @@ export class StreamRegistry {
    * phase transitions and the session is scheduled for GC.
    */
   private async consumeStream(
-    sessionId: string,
-    stream: ReadableStream<string>,
-  ): Promise<void> {
-    const state = this.states.get(sessionId);
-    if (!state) return;
-    const reader = stream.getReader();
-    const decoder = new TextDecoder();
-    // SSE events can span multiple chunks; buffer carries the trailing
-    // partial line across reads.
-    let buffer = '';
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        state.lastEventTime = Date.now();
-        // Upstream is typed as string, but SSE transports carry bytes; forward
-        // whichever we received as a binary chunk to subscribers.
-        const raw = value as unknown;
-        const chunk =
-          raw instanceof Uint8Array
-            ? raw
-            : new TextEncoder().encode(String(value));
-        for (const sub of state.subscribers.values()) {
-          try {
-            sub.controller.enqueue(chunk);
-          } catch {
-            // subscriber disconnected; ignore
-          }
-        }
+  sessionId: string,
+  stream: ReadableStream<string>,
+): Promise<void> {
+  const state = this.states.get(sessionId);
+  if (!state) return;
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  // SSE events can span multiple chunks; buffer carries the trailing
+  // partial line across reads.
+  let buffer = '';
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  const heartbeatPayload = new TextEncoder().encode(':heartbeat\n\n');
 
-        // Parse SSE events from this chunk and update the snapshot.
-        // The chunk may complete one or more `data: ...\n` lines or leave a
-        // trailing partial line — the buffer handles the latter.
-        buffer += decoder.decode(chunk, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-        for (const line of lines) {
-          if (!line.startsWith('data: ')) continue;
-          const payload = line.slice(6);
-          // Skip the subscriber-facing snapshot events we emit ourselves —
-          // they're not agent SSE events.
-          // Parse and apply; malformed payloads are silently ignored.
-          try {
-            const event = JSON.parse(payload) as { type?: string };
-            // Only apply agent-originated events. Skip our own `snapshot`
-            // fan-out events (which would otherwise be interpreted as
-            // agent data and cause recursive snapshot updates).
-            if (event.type === 'snapshot') continue;
-            applySSEEvent(state, event as Parameters<typeof applySSEEvent>[1]);
-          } catch {
-            // not JSON or parse error — skip
-          }
-        }
-      }
-      // Flush any trailing buffered line (defensive: well-formed SSE always
-      // ends with \n, but real-world streams occasionally omit it).
-      if (buffer.startsWith('data: ')) {
+  try {
+    // Send periodic SSE comment lines to keep the subscriber connection alive
+    // through proxies and the Next.js dev server, which may idle-timeout long
+    // requests even when data is flowing.
+    heartbeatTimer = setInterval(() => {
+      const now = Date.now();
+      const subscribersCount = state.subscribers.size;
+      const secondsSinceLastEvent = Math.round((now - state.lastEventTime) / 1000);
+      console.log(
+        `[StreamRegistry] heartbeat sessionId=${sessionId} subscribers=${subscribersCount} lastEvent=${secondsSinceLastEvent}s ago phase=${state.snapshot.phase}`,
+      );
+      for (const sub of state.subscribers.values()) {
         try {
-          const event = JSON.parse(buffer.slice(6)) as { type?: string };
-          if (event.type !== 'snapshot') {
-            applySSEEvent(state, event as Parameters<typeof applySSEEvent>[1]);
-          }
+          sub.controller.enqueue(heartbeatPayload);
         } catch {
-          // trailing partial — ignore
+          // subscriber disconnected; ignore
         }
-        buffer = '';
       }
-      this.complete(state, { phase: 'completed' });
-    } catch (err) {
-      if (state.abortController.signal.aborted) {
-        this.complete(state, { phase: 'stopped' });
-      } else {
-        const msg = err instanceof Error ? err.message : 'Unknown error';
-        this.complete(state, {
-          phase: 'error',
-          error: msg,
-          errorCode: 'streamError.general',
-        });
+    }, HEARTBEAT_INTERVAL_MS);
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      state.lastEventTime = Date.now();
+      // Upstream is typed as string, but SSE transports carry bytes; forward
+      // whichever we received as a binary chunk to subscribers.
+      const raw = value as unknown;
+      const chunk =
+        raw instanceof Uint8Array
+          ? raw
+          : new TextEncoder().encode(String(value));
+      for (const sub of state.subscribers.values()) {
+        try {
+          sub.controller.enqueue(chunk);
+        } catch {
+          // subscriber disconnected; ignore
+        }
+      }
+
+      // Parse SSE events from this chunk and update the snapshot.
+      // The chunk may complete one or more `data: ...\n` lines or leave a
+      // trailing partial line — the buffer handles the latter.
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const payload = line.slice(6);
+        // Skip the subscriber-facing snapshot events we emit ourselves —
+        // they're not agent SSE events.
+        // Parse and apply; malformed payloads are silently ignored.
+        try {
+          const event = JSON.parse(payload) as { type?: string };
+          // Only apply agent-originated events. Skip our own `snapshot`
+          // fan-out events (which would otherwise be interpreted as
+          // agent data and cause recursive snapshot updates).
+          if (event.type === 'snapshot') continue;
+          applySSEEvent(state, event as Parameters<typeof applySSEEvent>[1]);
+        } catch {
+          // not JSON or parse error — skip
+        }
       }
     }
+    // Flush any trailing buffered line (defensive: well-formed SSE always
+    // ends with \n, but real-world streams occasionally omit it).
+    if (buffer.startsWith('data: ')) {
+      try {
+        const event = JSON.parse(buffer.slice(6)) as { type?: string };
+        if (event.type !== 'snapshot') {
+          applySSEEvent(state, event as Parameters<typeof applySSEEvent>[1]);
+        }
+      } catch {
+        // trailing partial — ignore
+      }
+      buffer = '';
+    }
+    this.complete(state, { phase: 'completed' });
+  } catch (err) {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    if (state.abortController.signal.aborted) {
+      this.complete(state, { phase: 'stopped' });
+    } else {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      this.complete(state, {
+        phase: 'error',
+        error: msg,
+        errorCode: 'streamError.general',
+      });
+    }
+  } finally {
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
   }
+}
 
   /** Apply a terminal phase to the state's snapshot and notify subscribers. */
   private complete(
@@ -208,6 +241,15 @@ export class StreamRegistry {
       completedAt: Date.now(),
     };
     this.notifySubscribersSnapshot(state);
+    // Terminal snapshot delivered: close the live SSE channel so the renderer
+    // observes completion immediately instead of waiting for the GC timer.
+    for (const sub of state.subscribers.values()) {
+      try {
+        sub.controller.close();
+      } catch {
+        // already closed; ignore
+      }
+    }
     this.scheduleGC(state.sessionId);
   }
 
@@ -217,8 +259,15 @@ export class StreamRegistry {
    *
    * The first emitted event is always a full `snapshot` so a reconnecting UI
    * can restore its state before receiving live chunks.
+   *
+   * `onCancel` is invoked when this subscriber disconnects (e.g. renderer closes
+   * the SSE connection). This is more reliable than `request.signal` for
+   * detecting renderer drops behind proxies or during dev-server restarts.
    */
-  subscribe(sessionId: string): ReadableStream<Uint8Array> | null {
+  subscribe(
+    sessionId: string,
+    opts?: { onCancel?: () => void },
+  ): ReadableStream<Uint8Array> | null {
     const state = this.states.get(sessionId);
     if (!state) return null;
     const snapshot = buildServerSnapshot(state);
@@ -233,6 +282,7 @@ export class StreamRegistry {
       },
       cancel() {
         subscribers.delete(subId);
+        opts?.onCancel?.();
       },
     });
   }

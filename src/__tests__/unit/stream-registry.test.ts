@@ -177,6 +177,46 @@ describe('StreamRegistry', () => {
     reg.interrupt(sessionId);
   });
 
+  it('live subscriber stream closes immediately after the agent stream completes', async () => {
+    const sessionId = 'sr-live-close-1';
+    reg.register(
+      sessionId,
+      () => makeFakeSSEStream(['data: ping\n\n']),
+      { sdkSessionId: 'sdk-live-close-1' },
+    );
+
+    const sub = reg.subscribe(sessionId);
+    assert.ok(sub, 'subscribe should return a stream');
+    const reader = sub!.getReader();
+    const decoder = new TextDecoder();
+
+    // Drain all chunks until the stream closes or we time out.
+    const deadline = Date.now() + 1000;
+    let receivedTerminalSnapshot = false;
+    let closed = false;
+    while (Date.now() < deadline) {
+      const result = await Promise.race([
+        reader.read(),
+        new Promise<{ done: true; value: undefined }>((resolve) =>
+          setTimeout(() => resolve({ done: true, value: undefined }), Math.max(0, deadline - Date.now())),
+        ),
+      ]);
+      if (result.done) {
+        closed = true;
+        break;
+      }
+      const text = decoder.decode(result.value, { stream: true });
+      if (text.includes('"type":"snapshot"') && text.includes('"phase":"completed"')) {
+        receivedTerminalSnapshot = true;
+      }
+    }
+
+    await reader.cancel().catch(() => {});
+
+    assert.equal(receivedTerminalSnapshot, true, 'terminal snapshot should be delivered');
+    assert.equal(closed, true, 'live subscriber should be closed after completion');
+  });
+
   it('interrupt stops the stream', async () => {
     const sessionId = 'sr-interrupt-1';
     reg.register(
