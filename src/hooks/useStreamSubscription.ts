@@ -261,6 +261,14 @@ export function useStreamSubscription({
         setStreamingSessionId('');
         setPendingApprovalSessionId('');
 
+        // Discard any pending throttled snapshot so a stale active/reconnecting
+        // snapshot doesn't overwrite the just-cleared completed state.
+        if (snapshotTimer) {
+          clearTimeout(snapshotTimer);
+          snapshotTimer = null;
+        }
+        pendingSnapshot = null;
+
         const { snapshot } = event;
 
         if (snapshot.errorCode) {
