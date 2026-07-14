@@ -917,6 +917,8 @@ app.whenReady().then(async () => {
     return { ok: true, vars: Object.keys(userShellEnv).length };
   });
 
+  ipcMain.handle('get-web-socket-port', () => wsServerPort);
+
   ipcMain.handle('preview:open', (_event: Electron.IpcMainInvokeEvent, filePath: string, baseDir?: string, mode?: 'file' | 'diff') => {
     const safeMode = mode === 'diff' ? 'diff' : 'file';
     createPreviewWindow(filePath, baseDir, safeMode);

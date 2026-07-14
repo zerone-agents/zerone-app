@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   env: {
     reload: () => ipcRenderer.invoke('env:reload'),
+    getWebSocketPort: () => ipcRenderer.invoke('get-web-socket-port'),
   },
   bridge: {
     isActive: () => ipcRenderer.invoke('bridge:is-active'),
