@@ -13,7 +13,7 @@ import { AutoStartManager } from './auto-start';
 import { runMemoryMigration } from '@/lib/memory/migration';
 
 if (process.platform === 'win32') {
-  app.setAppUserModelId('com.yione.app');
+  app.setAppUserModelId('com.zerone.app');
 }
 
 // Disable GPU hardware acceleration to prevent GPU-related crashes
@@ -391,7 +391,7 @@ function getExpandedShellPath(): string {
     const appData = process.env.APPDATA || path.join(home, 'AppData', 'Roaming');
     const localAppData = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
     const winExtra = [
-      path.join(home, '.yione', 'bin'),
+      path.join(home, '.zerone', 'bin'),
       path.join(appData, 'npm'),
       path.join(localAppData, 'npm'),
       path.join(home, '.npm-global', 'bin'),
@@ -401,7 +401,7 @@ function getExpandedShellPath(): string {
     return [...new Set(allParts)].join(sep);
   } else {
     const basePath = `/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin`;
-    const raw = `${basePath}:${home}/.yione/bin:${home}/.npm-global/bin:${home}/.local/bin:${shellPath}`;
+    const raw = `${basePath}:${home}/.zerone/bin:${home}/.npm-global/bin:${home}/.local/bin:${shellPath}`;
     const allParts = raw.split(':').filter(Boolean);
     return [...new Set(allParts)].join(':');
   }
@@ -494,9 +494,9 @@ function startServer(port: number, wsPort: number): Electron.UtilityProcess {
     ...userShellEnv,
     PORT: String(port),
     HOSTNAME: '127.0.0.1',
-    YIONE: '1',
-    YIONE_WS_PORT: String(wsPort),
-    YIONE_DATA_DIR: path.join(home, '.yione'),
+    ZERONE: '1',
+    ZERONE_WS_PORT: String(wsPort),
+    ZERONE_DATA_DIR: path.join(home, '.zerone'),
     HOME: home,
     USERPROFILE: home,
     PATH: constructedPath,
@@ -509,7 +509,7 @@ function startServer(port: number, wsPort: number): Electron.UtilityProcess {
     env,
     cwd: standaloneDir,
     stdio: 'pipe',
-    serviceName: 'yione-server',
+    serviceName: 'zerone-server',
   });
 
   child.stdout?.on('data', (data: Buffer) => {
@@ -594,7 +594,7 @@ function getLoadingHtml(): string {
 <body>
 <div class="container">
   <div class="spinner"></div>
-  <p>Starting Yi-One...</p>
+  <p>Starting Zerone...</p>
 </div>
 </body>
 </html>`)}`;
@@ -640,7 +640,7 @@ function createWindow(url?: string) {
   // Set up application menu with DevTools toggle
   const template: Electron.MenuItemConstructorOptions[] = [
     {
-      label: 'Yi-One',
+      label: 'Zerone',
       submenu: [
         { role: 'about' as const },
         { type: 'separator' },
@@ -819,7 +819,7 @@ if (!gotTheLock) {
     } else {
       showOrRestoreWindow();
     }
-    const url = commandLine.find((arg: string) => arg.startsWith('yi-one://'));
+    const url = commandLine.find((arg: string) => arg.startsWith('zerone://'));
     if (url) {
       handleProtocolUrl(url);
     }
@@ -828,7 +828,7 @@ if (!gotTheLock) {
 
 function handleProtocolUrl(url: string): void {
   console.log('[main] Received protocol URL:', url);
-  if (!url.startsWith('yi-one://auth/callback')) return;
+  if (!url.startsWith('zerone://auth/callback')) return;
   try {
     const parsed = new URL(url);
     const code = parsed.searchParams.get('code');
@@ -844,9 +844,9 @@ function handleProtocolUrl(url: string): void {
 // ── Protocol registration ──
 
 if (process.platform === 'win32') {
-  app.setAsDefaultProtocolClient('yi-one');
+  app.setAsDefaultProtocolClient('zerone');
 } else if (process.platform === 'darwin') {
-  app.setAsDefaultProtocolClient('yi-one');
+  app.setAsDefaultProtocolClient('zerone');
 }
 
 app.on('open-url', (event, url) => {
@@ -1418,7 +1418,7 @@ app.whenReady().then(async () => {
   } catch (err) {
     console.error('Failed to start:', err);
     dialog.showErrorBox(
-      'Yi-One - Failed to Start',
+      'Zerone - Failed to Start',
       `The internal server could not start.\n\n${err instanceof Error ? err.message : String(err)}\n\nPlease try restarting the application.`
     );
     app.quit();

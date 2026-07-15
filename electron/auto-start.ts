@@ -8,7 +8,7 @@ export class AutoStartManager {
   private readonly HIDDEN_FLAG = '--hidden';
   private readonly isPackaged: boolean;
   private readonly isDev: boolean;
-  private readonly desktopFileName = 'yione.desktop';
+  private readonly desktopFileName = 'zerone.desktop';
   private readonly desktopFilePath: string;
 
   constructor() {
@@ -20,7 +20,7 @@ export class AutoStartManager {
   /** Was the app launched via OS auto-start? */
   isAutoStartLaunch(): boolean {
     return process.argv.includes(this.HIDDEN_FLAG)
-      || (this.isDev && process.env.YIONE_AUTO_START === '1'); // dev testing
+      || (this.isDev && process.env.ZERONE_AUTO_START === '1'); // dev testing
   }
 
   /** Enable auto-start at OS level */
@@ -113,11 +113,11 @@ export class AutoStartManager {
       const desktopContent = `[Desktop Entry]
 Version=1.0
 Type=Application
-Name=Yi-One
-Comment=Yi-One AI Assistant
+Name=Zerone
+Comment=Zerone AI Assistant
 Exec=${escapedExecPath} --hidden
 Terminal=false
-Icon=yione
+Icon=zerone
 Categories=Utility;AI;
 StartupNotify=false
 X-GNOME-Autostart-enabled=true

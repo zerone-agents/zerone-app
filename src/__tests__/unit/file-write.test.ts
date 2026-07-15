@@ -7,7 +7,7 @@ import fs from 'fs';
 import { writeFileContent } from '../../lib/files';
 
 describe('writeFileContent', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
   const testFile = path.join(tmpDir, 'test.txt');
 
   it('should write content to a file', async () => {

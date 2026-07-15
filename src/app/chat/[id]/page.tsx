@@ -42,12 +42,12 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const { t } = useTranslation();
 
   const [fileTreeCurrentWidth, setFileTreeCurrentWidth] = useState(() => {
-    try { return parseInt(localStorage.getItem("yione:file-tree-width") || "240", 10); } catch { return 240; }
+    try { return parseInt(localStorage.getItem("zerone:file-tree-width") || "240", 10); } catch { return 240; }
   });
 
   useEffect(() => {
     const handler = () => {
-      try { setFileTreeCurrentWidth(parseInt(localStorage.getItem("yione:file-tree-width") || "240", 10)); } catch {}
+      try { setFileTreeCurrentWidth(parseInt(localStorage.getItem("zerone:file-tree-width") || "240", 10)); } catch {}
     };
     window.addEventListener("file-tree-resized", handler);
     return () => window.removeEventListener("file-tree-resized", handler);
@@ -188,7 +188,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
           if (s.workspace_directory) setWorkspaceDirectory(s.workspace_directory);
           if (s.working_directory) {
             setWorkingDirectory(s.working_directory);
-            localStorage.setItem("yione:last-working-directory", s.working_directory);
+            localStorage.setItem("zerone:last-working-directory", s.working_directory);
           }
           const userBound = s.is_user_bound || false;
           setIsUserBound(userBound);

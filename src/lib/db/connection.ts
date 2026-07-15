@@ -6,8 +6,8 @@ import { initDb } from './migrations';
 import { resetStaleRuntimeState } from './locks';
 
 function getDbPath(): string {
-  const dataDir = process.env.YIONE_DATA_DIR || path.join(os.homedir(), '.yione');
-  return path.join(dataDir, 'yione.db');
+  const dataDir = process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone');
+  return path.join(dataDir, 'zerone.db');
 }
 
 let db: Database.Database | null = null;
@@ -26,31 +26,6 @@ export function getDb(): Database.Database {
       fs.mkdirSync(dir, { recursive: true });
     }
 
-    if (!fs.existsSync(dbPath)) {
-      const home = os.homedir();
-      const oldPaths = [
-        path.join(home, 'Library', 'Application Support', 'Yi-One', 'yione.db'),
-        path.join(home, 'Library', 'Application Support', 'yione', 'yione.db'),
-        path.join(home, 'Library', 'Application Support', 'Claude GUI', 'yione.db'),
-        path.join(process.cwd(), 'data', 'yione.db'),
-        path.join(home, 'Library', 'Application Support', 'Yi-One', 'claude-gui.db'),
-        path.join(home, 'Library', 'Application Support', 'yione', 'claude-gui.db'),
-      ];
-      for (const oldPath of oldPaths) {
-        if (fs.existsSync(oldPath)) {
-          try {
-            fs.copyFileSync(oldPath, dbPath);
-            if (fs.existsSync(oldPath + '-wal')) fs.copyFileSync(oldPath + '-wal', dbPath + '-wal');
-            if (fs.existsSync(oldPath + '-shm')) fs.copyFileSync(oldPath + '-shm', dbPath + '-shm');
-            console.log(`[db] Migrated database from ${oldPath}`);
-            break;
-          } catch (err) {
-            console.warn(`[db] Failed to migrate from ${oldPath}:`, err);
-          }
-        }
-      }
-    }
-
     db = new Database(dbPath);
     db.pragma('journal_mode = WAL');
     db.pragma('synchronous = NORMAL');
@@ -62,7 +37,7 @@ export function getDb(): Database.Database {
     // Server process startup: any non-idle runtime state from a previous
     // (killed/crashed) server process is now stale, because the in-memory
     // StreamRegistry has been reset. Reconcile DB state accordingly.
-    if (process.env.YIONE === '1' && !hasResetStaleRuntimeState) {
+    if (process.env.ZERONE === '1' && !hasResetStaleRuntimeState) {
       hasResetStaleRuntimeState = true;
       try {
         resetStaleRuntimeState();

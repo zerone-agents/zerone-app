@@ -27,7 +27,7 @@ function resolveWorkingDirectory(...candidates: (string | undefined | null)[]): 
 
 export async function processMessage(options: ProcessMessageOptions): Promise<ConversationResult> {
   const { binding, text, callbacks, abortSignal, files } = options;
-  const sessionId = binding.yioneSessionId;
+  const sessionId = binding.zeroneSessionId;
 
   const lockId = crypto.randomBytes(8).toString('hex');
   const lockAcquired = acquireSessionLock(sessionId, lockId, `bridge-${binding.channelType}`, 600);
@@ -55,7 +55,7 @@ export async function processMessage(options: ProcessMessageOptions): Promise<Co
       const workDir = binding.workingDirectory || session?.working_directory || session?.workspace_directory || '';
       if (workDir) {
         try {
-          const uploadDir = path.join(workDir, '.yione-uploads');
+          const uploadDir = path.join(workDir, '.zerone-uploads');
           if (!fs.existsSync(uploadDir)) {
             fs.mkdirSync(uploadDir, { recursive: true });
           }

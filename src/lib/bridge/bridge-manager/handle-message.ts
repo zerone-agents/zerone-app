@@ -87,7 +87,7 @@ export async function handleMessage(
 
   const taskAbort = new AbortController();
   const state = getState();
-  state.activeTasks.set(binding.yioneSessionId, taskAbort);
+  state.activeTasks.set(binding.zeroneSessionId, taskAbort);
 
   let previewState: StreamingPreviewState | null = null;
   const caps = adapter.getPreviewCapabilities?.(msg.address.chatId) ?? null;
@@ -230,7 +230,7 @@ export async function handleMessage(
             permissionRequestId: perm.permissionRequestId,
             toolName: perm.toolName,
             toolInput: perm.toolInput,
-            sessionId: binding.yioneSessionId,
+            sessionId: binding.zeroneSessionId,
             suggestions: perm.suggestions,
             replyToMessageId: msg.messageId,
           });
@@ -252,7 +252,7 @@ export async function handleMessage(
         await cardController.finalize(cardMessageId, result.responseText, finalStatus);
         cardFinalized = true;
       } else {
-        await deliverResponse(adapter, msg.address, result.responseText, binding.yioneSessionId, msg.messageId);
+        await deliverResponse(adapter, msg.address, result.responseText, binding.zeroneSessionId, msg.messageId);
       }
     } else if (result.hasError) {
       if (cardController && cardMessageId) {
@@ -295,7 +295,7 @@ export async function handleMessage(
       }
     }
 
-    state.activeTasks.delete(binding.yioneSessionId);
+    state.activeTasks.delete(binding.zeroneSessionId);
     adapter.onMessageEnd?.(msg.address.chatId);
     ack();
   }

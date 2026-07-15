@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSetting, setSetting } from '@/lib/db';
 
 /**
- * Yi-One app-level settings (stored in SQLite, separate from legacy settings).
+ * Zerone app-level settings (stored in SQLite, separate from legacy settings).
  */
 
 const ALLOWED_KEYS = [

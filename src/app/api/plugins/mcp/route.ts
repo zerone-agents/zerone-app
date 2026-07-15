@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { getYioneProjectMcpPath } from '@/lib/mcp-config';
+import { getZeroneProjectMcpPath } from '@/lib/mcp-config';
 import type {
   MCPServerConfig,
   MCPConfigResponse,
@@ -11,7 +11,7 @@ import type {
 } from '@/types';
 
 function getSettingsPath(): string {
-  return path.join(os.homedir(), '.yione', 'settings.json');
+  return path.join(os.homedir(), '.zerone', 'settings.json');
 }
 
 function readJsonFile(filePath: string): Record<string, unknown> {
@@ -41,7 +41,7 @@ export async function GET(): Promise<NextResponse<MCPConfigResponse | ErrorRespo
     const settings = readSettings();
     const settingsServers = (settings.mcpServers || {}) as Record<string, MCPServerConfig>;
 
-    const projectMcp = readJsonFile(getYioneProjectMcpPath(process.cwd()));
+    const projectMcp = readJsonFile(getZeroneProjectMcpPath(process.cwd()));
     const projectServers = (projectMcp.mcpServers || {}) as Record<string, MCPServerConfig>;
 
     const mcpServers: Record<string, MCPServerConfig & { _source?: string }> = {};

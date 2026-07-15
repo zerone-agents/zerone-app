@@ -15,8 +15,8 @@ process.on('exit', () => {
   }
 });
 
-tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-catalog-sync-test-'));
-process.env.YIONE_DATA_DIR = tmpDir;
+tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-catalog-sync-test-'));
+process.env.ZERONE_DATA_DIR = tmpDir;
 cleanupDirs.push(tmpDir);
 
 import { closeDb, getProviderPreset } from '../../lib/db';
@@ -50,8 +50,8 @@ const glmPreset = (overrides: Partial<RemoteProviderPreset> = {}): RemoteProvide
 describe('ProviderCatalogSync', () => {
   beforeEach(() => {
     closeDb();
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-catalog-sync-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-catalog-sync-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     cleanupDirs.push(tmpDir);
     clearProviderCatalogCache();
   });

@@ -51,8 +51,8 @@ export class TerminalManager {
       COLUMNS: String(opts.cols),
       LINES: String(opts.rows),
     };
-    // Allow launching Yi-One inside the terminal
-    delete env.YIONE;
+    // Allow launching Zerone inside the terminal
+    delete env.ZERONE;
 
     const child = spawn(shell, shellArgs, {
       cwd: opts.cwd,

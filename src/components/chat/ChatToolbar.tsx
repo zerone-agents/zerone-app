@@ -50,7 +50,7 @@ export function ChatToolbar() {
   const [editTitle, setEditTitle] = useState('');
   const titleInputRef = useRef<HTMLInputElement>(null);
 
-  const isAutoWorkspace = /[\\/]\.yione[\\/]workspace[\\/][a-f0-9]{32}$/i.test(workingDirectory || '');
+  const isAutoWorkspace = /[\\/]\.zerone[\\/]workspace[\\/][a-f0-9]{32}$/i.test(workingDirectory || '');
   const canShowMemory = useMemo(() => {
     if (!workingDirectory) {
       return sessionId ? (sessionHasMemory.get(sessionId) ?? false) : false;
@@ -190,7 +190,7 @@ export function ChatToolbar() {
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
         {canShowMemory && (() => {
-          const isMemoryPreviewOpen = previewOpen && !!previewFile && /[\\/]\.yione[\\/]memories[\\/]\.workspaces[\\/]/.test(previewFile);
+          const isMemoryPreviewOpen = previewOpen && !!previewFile && /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(previewFile);
           return (
             <Button
               variant={isMemoryPreviewOpen ? 'secondary' : 'ghost'}

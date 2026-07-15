@@ -1,15 +1,15 @@
 import type { RemoteAgent } from '@/types';
 
 type AgentCacheGlobal = typeof globalThis & {
-  __yione_agent_cache__?: RemoteAgent[];
+  __zerone_agent_cache__?: RemoteAgent[];
 };
 
 function getCache(): RemoteAgent[] | undefined {
-  return (globalThis as AgentCacheGlobal).__yione_agent_cache__;
+  return (globalThis as AgentCacheGlobal).__zerone_agent_cache__;
 }
 
 export function setAgentCache(agents: RemoteAgent[]): void {
-  (globalThis as AgentCacheGlobal).__yione_agent_cache__ = agents;
+  (globalThis as AgentCacheGlobal).__zerone_agent_cache__ = agents;
   console.log('[agent-config-cache] Cache updated:', agents.length, 'agents:', agents.map(a => a.id));
 }
 

@@ -31,12 +31,12 @@ export interface LoadMcpConfigOptions {
   resolveSetting?: (key: string) => string | undefined;
 }
 
-export function getYioneSettingsPath(homeDir = os.homedir()): string {
-  return path.join(homeDir, '.yione', 'settings.json');
+export function getZeroneSettingsPath(homeDir = os.homedir()): string {
+  return path.join(homeDir, '.zerone', 'settings.json');
 }
 
-export function getYioneProjectMcpPath(projectDir: string): string {
-  return path.join(projectDir, '.yione', 'mcp.json');
+export function getZeroneProjectMcpPath(projectDir: string): string {
+  return path.join(projectDir, '.zerone', 'mcp.json');
 }
 
 function readJsonFile(filePath: string, label: 'settings' | 'project'): RawConfigRead {
@@ -121,8 +121,8 @@ function resolveEnvPlaceholders(
 }
 
 export function loadMcpConfig(options: LoadMcpConfigOptions): LoadedMcpConfig {
-  const settingsPath = getYioneSettingsPath(options.homeDir);
-  const projectPath = getYioneProjectMcpPath(options.projectDir);
+  const settingsPath = getZeroneSettingsPath(options.homeDir);
+  const projectPath = getZeroneProjectMcpPath(options.projectDir);
   const settings = readJsonFile(settingsPath, 'settings');
   const project = readJsonFile(projectPath, 'project');
 
@@ -276,7 +276,7 @@ export function buildMcpSystemPromptBlock(config: LoadedMcpConfig): string | und
 
   return [
     '<mcp_servers>',
-    'Yi-One has loaded these MCP servers for this run.',
+    'Zerone has loaded these MCP servers for this run.',
     `User settings path: ${config.settingsPath}`,
     `Project supplement path: ${config.projectPath}`,
     'Only call MCP tools that are present in the available tool schema for this turn. Do not invent MCP tool names from this server list.',

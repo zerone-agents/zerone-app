@@ -51,7 +51,7 @@ safe_codesign() {
 
 echo "Using signing identity: $IDENTITY"
 
-APP="${1:-release/mac/Yi-One.app}"
+APP="${1:-release/mac/Zerone.app}"
 
 if [ ! -d "$APP" ]; then
   echo "Error: App not found at $APP"

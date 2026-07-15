@@ -96,8 +96,8 @@ export function ModelSelectorDropdown({
   const doSwitch = useCallback((providerId: string, modelValue: string) => {
     onModelChange?.(modelValue);
     onProviderModelChange?.(providerId, modelValue);
-    localStorage.setItem('yione:last-model', modelValue);
-    localStorage.setItem('yione:last-provider-id', providerId);
+    localStorage.setItem('zerone:last-model', modelValue);
+    localStorage.setItem('zerone:last-provider-id', providerId);
     setModelMenuOpen(false);
     setModelSearch('');
   }, [onModelChange, onProviderModelChange]);

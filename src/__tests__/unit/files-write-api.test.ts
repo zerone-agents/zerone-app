@@ -6,7 +6,7 @@ import fs from 'fs';
 import type { NextRequest } from 'next/server';
 
 describe('File write API security', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
   const projectDir = path.join(tmpDir, 'myproject');
   const secretFile = path.join(tmpDir, 'secret.txt');
 

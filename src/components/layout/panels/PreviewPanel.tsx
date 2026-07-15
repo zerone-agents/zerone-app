@@ -24,7 +24,7 @@ import {
 } from "./PreviewViews";
 
 const PREVIEW_MIN_WIDTH = 280;
-const PREVIEW_WIDTH_KEY = "yione:preview-width";
+const PREVIEW_WIDTH_KEY = "zerone:preview-width";
 const PREVIEW_DEFAULT_WIDTH = 480;
 /** Markdown files above this many lines render the full React element tree
  *  (one node per block), which freezes the page. Auto-fallback to source. */
@@ -286,7 +286,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     }
   }, [renderedViewMode, handleEnterEdit, resetEditState, loadPreview]);
 
-  const isWorkspaceMemory = /[\\/]\.yione[\\/]memories[\\/]\.workspaces[\\/]/.test(filePath) && filePath.endsWith('.md');
+  const isWorkspaceMemory = /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(filePath) && filePath.endsWith('.md');
   const fileName = isWorkspaceMemory
     ? t('fileTree.workspaceMemory')
     : (filePath.split(/[\\/]/).pop() || filePath);

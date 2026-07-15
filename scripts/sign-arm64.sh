@@ -52,7 +52,7 @@ safe_codesign() {
 echo "Using signing identity: $IDENTITY"
 
 # ARM64 应用的默认路径
-APP="${1:-release/mac-arm64/Yi-One.app}"
+APP="${1:-release/mac-arm64/Zerone.app}"
 
 if [ ! -d "$APP" ]; then
   echo "Error: App not found at $APP"

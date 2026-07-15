@@ -10,11 +10,11 @@ const GLOBAL_MEMORY_FILE = 'MEMORY.md';
 const GLOBAL_USER_FILE = 'USER.md';
 
 export function getMigrationMarkerPath(): string {
-  return path.join(os.homedir(), '.yione', 'memories', MIGRATION_MARKER);
+  return path.join(os.homedir(), '.zerone', 'memories', MIGRATION_MARKER);
 }
 
 export function getBackupRoot(timestamp: string): string {
-  return path.join(os.homedir(), '.yione', 'memories', `.backup-${timestamp}`);
+  return path.join(os.homedir(), '.zerone', 'memories', `.backup-${timestamp}`);
 }
 
 function isMigrationDone(): boolean {
@@ -285,7 +285,7 @@ export function runMemoryMigration(): MigrationResult {
     };
   }
 
-  const baseDir = path.join(os.homedir(), '.yione', 'memories');
+  const baseDir = path.join(os.homedir(), '.zerone', 'memories');
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupDir = getBackupRoot(timestamp);
   const errors: string[] = [];

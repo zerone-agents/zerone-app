@@ -5,7 +5,7 @@ import { DreamEngine } from './dream-engine';
 import type { DreamSchedulerConfig } from './dream-types';
 
 const TAG = '[dream-scheduler]';
-const LAST_RUN_FILE = path.join(os.homedir(), '.yione', 'dream-last-run.json');
+const LAST_RUN_FILE = path.join(os.homedir(), '.zerone', 'dream-last-run.json');
 const CATCHUP_THRESHOLD_MS = 25 * 60 * 60 * 1000;
 
 export class DreamScheduler {

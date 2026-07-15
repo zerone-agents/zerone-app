@@ -22,8 +22,8 @@ import {
   copyMessagesToSession,
 } from '../../lib/db';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-fork-db-'));
-process.env.YIONE_DATA_DIR = tmpDir;
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-fork-db-'));
+process.env.ZERONE_DATA_DIR = tmpDir;
 
 before(() => {
   closeDb();

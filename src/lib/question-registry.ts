@@ -22,7 +22,7 @@ interface PendingQuestion {
 const QUESTION_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 
 // Use globalThis to ensure the Map is shared across module instances
-const GLOBAL_KEY = '__yione_pending_questions__';
+const GLOBAL_KEY = '__zerone_pending_questions__';
 
 function getQuestionsMap(): Map<string, PendingQuestion> {
   const globalObj = globalThis as Record<string, unknown>;

@@ -81,7 +81,7 @@ describe('CronScheduler migration', () => {
 
 describe('SqliteCronStorage migration', () => {
   it('saves and loads tasks through getDb()', async () => {
-    process.env.YIONE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-cron-storage-'));
+    process.env.ZERONE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-cron-storage-'));
     const storage = new SqliteCronStorage();
 
     await storage.save([
@@ -122,7 +122,7 @@ describe('SqliteCronStorage migration', () => {
 
 describe('updateCronExecution migration', () => {
   it('updates session_id on an existing execution', () => {
-    process.env.YIONE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-cron-exec-'));
+    process.env.ZERONE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-cron-exec-'));
 
     const executionId = createCronExecution('cron-task-1', null, 'run task');
     updateCronExecution(executionId, {

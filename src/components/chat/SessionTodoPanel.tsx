@@ -14,7 +14,7 @@ interface OptimisticTodo {
   status: string;
 }
 
-const COLLAPSED_KEY = 'yione:todo-panel-collapsed';
+const COLLAPSED_KEY = 'zerone:todo-panel-collapsed';
 const COLLAPSED_EVENT = 'todo-panel-collapse-change';
 
 function subscribeCollapse(cb: () => void) {

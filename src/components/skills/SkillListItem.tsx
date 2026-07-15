@@ -15,7 +15,7 @@ export interface SkillItem {
   name: string;
   description: string;
   content: string;
-  source: "global" | "yione" | "project";
+  source: "global" | "zerone" | "project";
   filePath: string;
 }
 

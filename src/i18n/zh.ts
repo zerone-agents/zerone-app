@@ -146,7 +146,7 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Settings: General ───────────────────────────────────────
   'settings.title': '设置',
-  'settings.description': '管理 Yi-One 设置',
+  'settings.description': '管理 Zerone 设置',
   'settings.general': '通用',
   'settings.providers': '服务商',
   'settings.about': '关于我们',
@@ -184,7 +184,7 @@ const zh: Record<TranslationKey, string> = {
   'settings.closeQuit': '关闭程序',
   'settings.closeMinimizeToTray': '最小化到系统托盘',
   'settings.autoStart': '开机自启',
-  'settings.autoStartDesc': '登录系统时自动启动 Yi-One',
+  'settings.autoStartDesc': '登录系统时自动启动 Zerone',
   'settings.autoStartEnabled': '已开启开机自启',
   'settings.autoStartDisabled': '已关闭开机自启',
   'settings.autoStartError': '修改开机自启设置失败',
@@ -198,12 +198,12 @@ const zh: Record<TranslationKey, string> = {
 
   // ── System Tray ──────────────────────────────────────────────
   'tray.showWindow': '显示主窗口',
-  'tray.tooltip': 'Yi-One',
+  'tray.tooltip': 'Zerone',
   'tray.quit': '退出',
 
   // ── Settings: Appearance ──────────────────────────────────────
   'settings.appearance': '外观',
-  'settings.appearanceDesc': '自定义 Yi-One 的外观和风格',
+  'settings.appearanceDesc': '自定义 Zerone 的外观和风格',
   'settings.themeMode': '主题模式',
   'settings.themeModeDesc': '选择浅色、深色或跟随系统',
   'settings.themeFamily': '颜色主题',
@@ -224,7 +224,7 @@ const zh: Record<TranslationKey, string> = {
   'cli.reset': '重置',
   'cli.settingsSaved': '设置已保存',
   'cli.confirmSaveTitle': '确认保存',
-  'cli.confirmSaveDesc': '这将覆盖您当前的 ~/.yione/settings.json 文件。确定要继续吗？',
+  'cli.confirmSaveDesc': '这将覆盖您当前的 ~/.zerone/settings.json 文件。确定要继续吗？',
 
   // ── Settings: Providers ─────────────────────────────────────
   'provider.addProvider': '添加服务商',
@@ -258,10 +258,10 @@ const zh: Record<TranslationKey, string> = {
   'provider.customModelPlaceholder': '模型 ID',
   'provider.contextWindow': '上下文',
 
-  'provider.preset.yione-working-plan.description': 'Yi-One Working Plan — 内置（限免）',
+  'provider.preset.zerone-working-plan.description': 'Zerone Working Plan — 内置（限免）',
   'provider.preset.anthropic-thirdparty.description': 'Anthropic 兼容 API — 填写地址和密钥',
   'provider.preset.openai-thirdparty.description': 'OpenAI 兼容 API — 填写地址和密钥',
-  'provider.preset.yione-vllm.description': 'Yi-One vLLM - 内置（限免）',
+  'provider.preset.zerone-vllm.description': 'Zerone vLLM - 内置（限免）',
   'provider.preset.tokendance.description': '观猹 TokenDance - 内置（限免）',
   'provider.preset.yijiayun.description': '易嘉云模型 API: yijiayun.com',
   'provider.preset.glm-cn.description': '智谱 GLM 编程套餐',
@@ -440,7 +440,7 @@ const zh: Record<TranslationKey, string> = {
   // ── Update ─────────────────────────────────────────────────
   'update.apply': '更新',
   'update.confirmTitle': '应用更新',
-  'update.confirmDesc': '将重启应用以完成 Yi-One v{version} 的安装，确定吗？',
+  'update.confirmDesc': '将重启应用以完成 Zerone v{version} 的安装，确定吗？',
   'update.downloadingStatus': '后台下载中…',
   'update.readyStatus': 'v{version} 已就绪',
   'update.failedStatus': '更新失败，请稍后重试',
@@ -534,7 +534,7 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Settings: Channels ────────────────────────────────
   'bridge.title': '消息渠道',
-  'bridge.description': '通过 Telegram、飞书等外部渠道控制 Yi-One',
+  'bridge.description': '通过 Telegram、飞书等外部渠道控制 Zerone',
   'bridge.activeHint': '消息渠道已激活。外部渠道可以向 Claude 发送任务。',
   'bridge.status': '渠道状态',
   'bridge.statusConnected': '已连接',
@@ -719,7 +719,7 @@ const zh: Record<TranslationKey, string> = {
   'context.contextWindow': '上下文窗口',
   'context.usageRatio': '已使用 {used}%（剩余 {left}%）',
   'context.tokenCount': '已使用 {used} / {total} tokens',
-  'context.autoCompact': 'Yi-One 会自动压缩上下文',
+  'context.autoCompact': 'Zerone 会自动压缩上下文',
   'context.noData': '暂无上下文统计',
   'context.unknown': '未知上下文窗口',
 
@@ -775,7 +775,7 @@ const zh: Record<TranslationKey, string> = {
   'mcp.noRuntimeStatus': '暂无运行状态信息',
   'mcp.reconnect': '重连',
   'mcp.enable': '启用',
-  'mcp.managerDesc': '开关控制 Yi-One 注入的 MCP 服务。Claude Code 自身配置中的服务仍可能被 SDK 通过 settingSources 自动加载。',
+  'mcp.managerDesc': '开关控制 Zerone 注入的 MCP 服务。Claude Code 自身配置中的服务仍可能被 SDK 通过 settingSources 自动加载。',
 
   // ── SDK Capabilities ──────────────────────────────────────
   'settings.defaultModel': '默认模型',
@@ -812,9 +812,9 @@ const zh: Record<TranslationKey, string> = {
   'cliTools.brewNotInstalled': '未检测到 Homebrew',
   'cliTools.brewInstallGuide': '大部分推荐工具依赖 Homebrew 安装，请先在终端中运行以下命令安装：',
   'cliTools.gitNotInstalled': '未检测到 Git',
-  'cliTools.gitInstallGuide': 'Git 是版本控制和许多 AI 辅助工作流的必备工具。请下载安装 Git，完成后重启 Yi-One。',
+  'cliTools.gitInstallGuide': 'Git 是版本控制和许多 AI 辅助工作流的必备工具。请下载安装 Git，完成后重启 Zerone。',
   'cliTools.downloadGit': '下载 Windows 版 Git',
-  'cliTools.viewDocs': '查看 Yi-One 官方文档',
+  'cliTools.viewDocs': '查看 Zerone 官方文档',
   'cliTools.searchPlaceholder': '搜索 CLI 工具...',
   'cliTools.noToolsDetected': '还没有检测到已安装的 CLI 工具',
   'cliTools.goInstall': '去安装 CLI 工具',
@@ -848,7 +848,7 @@ const zh: Record<TranslationKey, string> = {
   'chat.empty.openSetup': '打开设置',
   'chat.empty.selectFolder': '选择文件夹',
   'chat.empty.welcome': '你好，准备就绪',
-  'chat.empty.subtitle': '开始与 Yi-One 对话。提问、获取代码帮助或探索想法。',
+  'chat.empty.subtitle': '开始与 Zerone 对话。提问、获取代码帮助或探索想法。',
   'chat.empty.recentProjects': '最近的项目',
 
   // Platform
@@ -886,7 +886,7 @@ const zh: Record<TranslationKey, string> = {
   'userPopover.username': '用户名',
   'userPopover.userId': '用户ID',
   'userPopover.email': '邮箱',
-  'userPopover.workingTagline': '即刻与Yi-One一起Working',
+  'userPopover.workingTagline': '即刻与Zerone一起Working',
   'userPopover.planTitle': 'Working plan',
   'userPopover.planSubtitle': '套餐选择',
   'userPopover.currentPlan': '当前套餐',
@@ -895,10 +895,10 @@ const zh: Record<TranslationKey, string> = {
   'userPopover.liteBadge': '限时免费',
   'userPopover.validUntil': '有效期至：-',
   'userPopover.liteFeature1': '适合个人轻量办公场景',
-  'userPopover.liteFeature2': '逐步开放Yi-One专属办公智能体',
+  'userPopover.liteFeature2': '逐步开放Zerone专属办公智能体',
   'userPopover.proName': 'Pro 企业版',
   'userPopover.proFeature1': '适合3-5人团队办公场景',
-  'userPopover.proFeature2': '优先体验最新Yi-One专属办公智能体',
+  'userPopover.proFeature2': '优先体验最新Zerone专属办公智能体',
   'userPopover.proFeature3': '覆盖多款精选企业级办公MCP工具',
   'userPopover.upgradeConsult': '升级咨询',
 

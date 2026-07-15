@@ -239,7 +239,7 @@ function runMigrations(db: Database.Database): void {
       id TEXT PRIMARY KEY,
       channel_type TEXT NOT NULL,
       chat_id TEXT NOT NULL,
-      yione_session_id TEXT NOT NULL,
+      zerone_session_id TEXT NOT NULL,
       sdk_session_id TEXT NOT NULL DEFAULT '',
       working_directory TEXT NOT NULL DEFAULT '',
       model TEXT NOT NULL DEFAULT '',
@@ -247,7 +247,7 @@ function runMigrations(db: Database.Database): void {
       active INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-      FOREIGN KEY (yione_session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      FOREIGN KEY (zerone_session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE,
       UNIQUE(channel_type, chat_id)
     );
 
@@ -267,7 +267,7 @@ function runMigrations(db: Database.Database): void {
       id TEXT PRIMARY KEY,
       channel_type TEXT NOT NULL,
       chat_id TEXT NOT NULL,
-      yione_session_id TEXT NOT NULL,
+      zerone_session_id TEXT NOT NULL,
       platform_message_id TEXT NOT NULL,
       purpose TEXT NOT NULL DEFAULT 'response',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -477,10 +477,10 @@ function runMigrations(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_media_job_items_job_id ON media_job_items(job_id);
     CREATE INDEX IF NOT EXISTS idx_media_job_items_status ON media_job_items(status);
     CREATE INDEX IF NOT EXISTS idx_media_context_events_job_id ON media_context_events(job_id);
-    CREATE INDEX IF NOT EXISTS idx_channel_bindings_session ON channel_bindings(yione_session_id);
+    CREATE INDEX IF NOT EXISTS idx_channel_bindings_session ON channel_bindings(zerone_session_id);
     CREATE INDEX IF NOT EXISTS idx_channel_bindings_lookup ON channel_bindings(channel_type, chat_id);
     CREATE INDEX IF NOT EXISTS idx_channel_dedupe_expires ON channel_dedupe(expires_at);
-    CREATE INDEX IF NOT EXISTS idx_outbound_refs_session ON channel_outbound_refs(yione_session_id);
+    CREATE INDEX IF NOT EXISTS idx_outbound_refs_session ON channel_outbound_refs(zerone_session_id);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_chat ON channel_audit_logs(channel_type, chat_id);
     CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON channel_audit_logs(created_at);
     CREATE INDEX IF NOT EXISTS idx_perm_links_request ON channel_permission_links(permission_request_id);

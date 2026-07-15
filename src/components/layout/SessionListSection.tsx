@@ -55,7 +55,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const [sectionCollapsed, setSectionCollapsed] = useState<Record<string, boolean>>(() => {
     if (typeof window === 'undefined') return {};
     try {
-      const saved = localStorage.getItem('yione:section-collapsed');
+      const saved = localStorage.getItem('zerone:section-collapsed');
       return saved ? JSON.parse(saved) : {};
     } catch { return {}; }
   });
@@ -63,7 +63,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const toggleSection = useCallback((key: string) => {
     setSectionCollapsed(prev => {
       const next = { ...prev, [key]: !prev[key] };
-      localStorage.setItem('yione:section-collapsed', JSON.stringify(next));
+      localStorage.setItem('zerone:section-collapsed', JSON.stringify(next));
       return next;
     });
   }, []);

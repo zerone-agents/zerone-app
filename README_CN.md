@@ -1,15 +1,15 @@
-<img src="docs/icon-readme.png" width="32" height="32" alt="Yi-One" style="vertical-align: middle; margin-right: 8px;" /> Yi-One
+<img src="docs/icon-readme.png" width="32" height="32" alt="Zerone" style="vertical-align: middle; margin-right: 8px;" /> Zerone
 ===
 
 **Claude Code 的统一桌面客户端** -- 多 Provider 支持、MCP 扩展、自定义技能、跨平台 Bridge，以及理解你项目的助手工作区。
 
-[![GitHub release](https://img.shields.io/github/v/release/yione/Yi-One)](https://github.com/yione/Yi-One/releases)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/yione/Yi-One/releases)
+[![GitHub release](https://img.shields.io/github/v/release/zerone-agent/zerone-app)](https://github.com/zerone-agent/zerone-app/releases)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/zerone-agent/zerone-app/releases)
 [![License](https://img.shields.io/badge/license-BSL--1.1-orange)](LICENSE)
 
 [English](./README.md) | [日本語](./README_JA.md)
 
-![Yi-One](docs/screenshot.png)
+![Zerone](docs/screenshot.png)
 
 ---
 
@@ -17,13 +17,13 @@
 
 ---
 
-## 为什么选择 Yi-One
+## 为什么选择 Zerone
 
 **多 Provider，统一界面。** 连接 Anthropic、Bedrock、Vertex 或任何自定义端点。对话中随时切换 Provider 和模型，不丢失上下文。
 
 **MCP + Skills 扩展体系。** 添加 MCP 服务器（stdio / sse / http），支持运行时状态监控。定义可复用的提示词技能 -- 全局或项目级 -- 作为斜杠命令调用。从 skills.sh 浏览和安装社区技能。
 
-**随时随地控制。** Bridge 连接 Yi-One 到 Telegram、飞书、Discord 和 QQ。在手机上发消息，在桌面上收回复。
+**随时随地控制。** Bridge 连接 Zerone 到 Telegram、飞书、Discord 和 QQ。在手机上发消息，在桌面上收回复。
 
 **了解你项目的助手。** 设置一个工作区目录，放入人设文件（soul.md、user.md）、规则（claude.md）和持久记忆（memory.md）。Claude 利用这些文件随时间适应你的项目惯例，支持 Onboarding 流程和每日签到。
 
@@ -37,8 +37,8 @@
 
 1. 安装 Claude Code CLI：`npm install -g @anthropic-ai/claude-code`
 2. 认证：`claude login`
-3. 从 [Releases](https://github.com/yione/Yi-One/releases) 页面下载对应平台的安装包
-4. 启动 Yi-One
+3. 从 [Releases](https://github.com/zerone-agent/zerone-app/releases) 页面下载对应平台的安装包
+4. 启动 Zerone
 
 ### 路径 B：源码构建（开发者）
 
@@ -49,8 +49,8 @@
 | npm | 9+（Node 18 自带） |
 
 ```bash
-git clone https://github.com/yione/Yi-One.git
-cd Yi-One
+git clone https://github.com/zerone-agent/zerone-app.git
+cd Zerone
 npm install
 npm run dev              # 浏览器模式，访问 http://localhost:3000
 # -- 或者 --
@@ -64,7 +64,7 @@ npm run electron:dev     # 完整桌面应用
 1. **认证 Claude** -- 如果还没有，先在终端运行 `claude login`。
 2. **配置 Provider** -- 前往 **设置 > Providers** 添加 API 凭证，支持 Anthropic、Bedrock、Vertex 或自定义端点。
 3. **创建对话** -- 选择工作目录、交互模式（Code / Plan / Ask）和模型。
-4. **设置 Assistant Workspace**（可选）-- 前往 **设置 > Assistant**，选择工作区目录并开启 Onboarding。Yi-One 会在工作区根目录创建 `soul.md`、`user.md`、`claude.md` 和 `memory.md`（状态跟踪保存在 `.assistant/` 子目录中）。
+4. **设置 Assistant Workspace**（可选）-- 前往 **设置 > Assistant**，选择工作区目录并开启 Onboarding。Zerone 会在工作区根目录创建 `soul.md`、`user.md`、`claude.md` 和 `memory.md`（状态跟踪保存在 `.assistant/` 子目录中）。
 5. **添加 MCP 服务器**（可选）-- 在侧边栏的 **MCP** 页面添加和管理 MCP 服务器。自定义技能在单独的 **Skills** 页面管理。
 
 ---
@@ -116,20 +116,20 @@ npm run electron:dev     # 完整桌面应用
 | Windows | .exe (NSIS) | x64 + arm64 |
 | Linux | .AppImage / .deb / .rpm | x64 + arm64 |
 
-从 [Releases](https://github.com/yione/Yi-One/releases) 页面下载。
+从 [Releases](https://github.com/zerone-agent/zerone-app/releases) 页面下载。
 
 macOS 构建已使用 Developer ID 证书签名，但未进行公证（notarize），因此 Gatekeeper 在首次启动时仍可能弹出提示。Windows 和 Linux 构建未签名。
 
 <details>
 <summary>macOS：Gatekeeper 首次启动提示</summary>
 
-**方案一** -- 在访达中右键 `Yi-One.app` > 打开 > 确认。
+**方案一** -- 在访达中右键 `Zerone.app` > 打开 > 确认。
 
 **方案二** -- 系统设置 > 隐私与安全性 > 滚动到安全性 > 点击「仍要打开」。
 
 **方案三** -- 在终端运行：
 ```bash
-xattr -cr /Applications/Yi-One.app
+xattr -cr /Applications/Zerone.app
 ```
 </details>
 
@@ -145,20 +145,20 @@ xattr -cr /Applications/Yi-One.app
 
 ## 文档
 
-📖 **完整文档：** [中文](https://www.yione.sh/zh/docs) | [English](https://www.yione.sh/docs)
+📖 **完整文档：** [中文](https://agent-use.zerone.life/zh/docs) | [English](https://agent-use.zerone.life/docs)
 
 **入门指南：**
 - [快速开始](#快速开始) -- 下载或源码构建
 - [首次使用](#首次使用) -- 认证、Provider 配置、工作区设置
-- [安装指南](https://www.yione.sh/zh/docs/installation) -- 详细安装说明
+- [安装指南](https://agent-use.zerone.life/zh/docs/installation) -- 详细安装说明
 
 **用户指南：**
-- [服务商配置](https://www.yione.sh/zh/docs/providers) -- 配置 Anthropic、Bedrock、Vertex 和自定义端点
-- [MCP 服务器](https://www.yione.sh/zh/docs/mcp) -- 添加和管理 Model Context Protocol 服务器
-- [Skills 技能](https://www.yione.sh/zh/docs/skills) -- 自定义技能、项目技能和 skills.sh 市场
-- [Bridge 桥接](https://www.yione.sh/zh/docs/bridge) -- 通过 Telegram、飞书、Discord、QQ 远程控制
-- [Assistant Workspace](https://www.yione.sh/zh/docs/assistant-workspace) -- 人设文件、Onboarding、记忆、每日签到
-- [常见问题](https://www.yione.sh/zh/docs/faq) -- 常见问题和解决方案
+- [服务商配置](https://agent-use.zerone.life/zh/docs/providers) -- 配置 Anthropic、Bedrock、Vertex 和自定义端点
+- [MCP 服务器](https://agent-use.zerone.life/zh/docs/mcp) -- 添加和管理 Model Context Protocol 服务器
+- [Skills 技能](https://agent-use.zerone.life/zh/docs/skills) -- 自定义技能、项目技能和 skills.sh 市场
+- [Bridge 桥接](https://agent-use.zerone.life/zh/docs/bridge) -- 通过 Telegram、飞书、Discord、QQ 远程控制
+- [Assistant Workspace](https://agent-use.zerone.life/zh/docs/assistant-workspace) -- 人设文件、Onboarding、记忆、每日签到
+- [常见问题](https://agent-use.zerone.life/zh/docs/faq) -- 常见问题和解决方案
 
 **开发文档：**
 - [ARCHITECTURE.md](./ARCHITECTURE.md) -- 架构、技术栈、目录结构、数据流
@@ -176,7 +176,7 @@ xattr -cr /Applications/Yi-One.app
 ```bash
 npm install -g @anthropic-ai/claude-code
 ```
-然后运行 `claude login` 完成认证。确保 `claude --version` 能正常运行后再启动 Yi-One。
+然后运行 `claude login` 完成认证。确保 `claude --version` 能正常运行后再启动 Zerone。
 </details>
 
 <details>
@@ -188,19 +188,19 @@ npm install -g @anthropic-ai/claude-code
 <details>
 <summary><code>npm run dev</code> 和 <code>npm run electron:dev</code> 的区别</summary>
 
-`npm run dev` 只启动 Next.js 开发服务器，在浏览器中访问 `http://localhost:3000` 使用 Yi-One。`npm run electron:dev` 同时启动 Next.js 和 Electron 外壳，提供完整的桌面应用体验，包含原生窗口控件。
+`npm run dev` 只启动 Next.js 开发服务器，在浏览器中访问 `http://localhost:3000` 使用 Zerone。`npm run electron:dev` 同时启动 Next.js 和 Electron 外壳，提供完整的桌面应用体验，包含原生窗口控件。
 </details>
 
 <details>
 <summary>Workspace 文件到底在哪</summary>
 
-设置工作区后，Yi-One 在**工作区根目录**创建四个 Markdown 文件：`soul.md`（人设）、`user.md`（用户档案）、`claude.md`（规则）、`memory.md`（长期笔记）。状态跟踪（Onboarding 进度、签到日期）保存在 `.assistant/` 子目录中。每日记忆保存在 `memory/daily/` 中。
+设置工作区后，Zerone 在**工作区根目录**创建四个 Markdown 文件：`soul.md`（人设）、`user.md`（用户档案）、`claude.md`（规则）、`memory.md`（长期笔记）。状态跟踪（Onboarding 进度、签到日期）保存在 `.assistant/` 子目录中。每日记忆保存在 `memory/daily/` 中。
 </details>
 
 <details>
 <summary>Bridge 需要额外的平台配置</summary>
 
-每个 Bridge 通道（Telegram、飞书、Discord、QQ）都需要各自的 Bot Token 或应用凭证。在侧边栏的 **Bridge** 页面配置通道。你需要先在目标平台创建 Bot 并获取 Token，然后提供给 Yi-One。
+每个 Bridge 通道（Telegram、飞书、Discord、QQ）都需要各自的 Bot Token 或应用凭证。在侧边栏的 **Bridge** 页面配置通道。你需要先在目标平台创建 Bot 并获取 Token，然后提供给 Zerone。
 </details>
 
 ---
@@ -211,8 +211,8 @@ npm install -g @anthropic-ai/claude-code
 
 扫描二维码加入微信用户群，交流使用心得、反馈问题和获取最新动态。
 
-- [GitHub Issues](https://github.com/yione/Yi-One/issues) -- Bug 反馈和功能建议
-- [GitHub Discussions](https://github.com/yione/Yi-One/discussions) -- 提问和讨论
+- [GitHub Issues](https://github.com/zerone-agent/zerone-app/issues) -- Bug 反馈和功能建议
+- [GitHub Discussions](https://github.com/zerone-agent/zerone-app/discussions) -- 提问和讨论
 
 ---
 
@@ -242,7 +242,7 @@ npm run electron:pack:linux    # Linux AppImage、deb、rpm
 
 **说明：**
 - Electron 在 `127.0.0.1` 上 fork Next.js standalone 服务器，使用随机可用端口
-- 聊天数据存储在 `~/.yione/yione.db`（开发模式：`./data/`）
+- 聊天数据存储在 `~/.zerone/zerone.db`（开发模式：`./data/`）
 - SQLite 使用 WAL 模式，并发读取性能优秀
 </details>
 

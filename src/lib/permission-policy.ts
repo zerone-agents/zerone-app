@@ -86,8 +86,8 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
     return true;
   }
 
-  const yioneDir = path.join(os.homedir(), '.yione');
-  if (absolutePath.startsWith(yioneDir + path.sep) || absolutePath === yioneDir) {
+  const zeroneDir = path.join(os.homedir(), '.zerone');
+  if (absolutePath.startsWith(zeroneDir + path.sep) || absolutePath === zeroneDir) {
     return true;
   }
 
@@ -96,7 +96,7 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
   return absolutePath.startsWith(absoluteWorkingDir + path.sep) || absolutePath === absoluteWorkingDir;
 }
 
-const GLOBAL_KEY_PREFIX = '__yione_session_approved__';
+const GLOBAL_KEY_PREFIX = '__zerone_session_approved__';
 
 class SessionApprovedRegistryImpl {
   private getKey(sessionId: string): string {

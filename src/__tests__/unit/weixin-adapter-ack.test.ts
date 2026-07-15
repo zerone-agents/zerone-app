@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 
 let tmpDir: string;
-const originalDataDir = process.env.YIONE_DATA_DIR;
+const originalDataDir = process.env.ZERONE_DATA_DIR;
 const cleanupDirs: string[] = [];
 
 process.on('exit', () => {
@@ -38,8 +38,8 @@ interface TestWeixinAdapter {
 }
 
 before(async () => {
-  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-weixin-ack-test-'));
-  process.env.YIONE_DATA_DIR = tmpDir;
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-weixin-ack-test-'));
+  process.env.ZERONE_DATA_DIR = tmpDir;
   cleanupDirs.push(tmpDir);
   ({ WeixinAdapter } = await import('../../lib/bridge/adapters/weixin-adapter'));
   ({ getChannelOffset, closeDb } = await import('../../lib/db'));
@@ -48,9 +48,9 @@ before(async () => {
 after(() => {
   closeDb();
   if (originalDataDir === undefined) {
-    delete process.env.YIONE_DATA_DIR;
+    delete process.env.ZERONE_DATA_DIR;
   } else {
-    process.env.YIONE_DATA_DIR = originalDataDir;
+    process.env.ZERONE_DATA_DIR = originalDataDir;
   }
 });
 

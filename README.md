@@ -1,16 +1,16 @@
-<img src="docs/icon-readme.png" width="32" height="32" alt="Yi-One" style="vertical-align: middle; margin-right: 8px;" /> Yi-One
+<img src="docs/icon-readme.png" width="32" height="32" alt="Zerone" style="vertical-align: middle; margin-right: 8px;" /> Zerone
 ===
 
 A native desktop AI agent client. Multi-provider support, MCP extensions, custom skills, cross-platform bridge, and an assistant workspace that adapts to your projects.
 
 Built on [open-agent-sdk](https://www.npmjs.com/package/@zerone-agent/open-agent-sdk) — Electron 40 + Next.js 16 (App Router) + React 19 + better-sqlite3.
 
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/yione/Yi-One/releases)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/zerone-agent/zerone-app/releases)
 [![License](https://img.shields.io/badge/license-BSL--1.1-orange)](LICENSE)
 
 [中文文档](./README_CN.md) | [日本語](./README_JA.md)
 
-![Yi-One](docs/screenshot.png)
+![Zerone](docs/screenshot.png)
 
 ---
 
@@ -20,7 +20,7 @@ Built on [open-agent-sdk](https://www.npmjs.com/package/@zerone-agent/open-agent
 
 **MCP + Skills.** Add MCP servers (stdio / sse / http) with runtime status monitoring. Define reusable prompt-based skills — global or per-project. Browse and install community skills.
 
-**Bridge.** Connect Yi-One to Telegram, Feishu, Discord, and QQ. Send a message from your phone, get the AI response wherever you are.
+**Bridge.** Connect Zerone to Telegram, Feishu, Discord, and QQ. Send a message from your phone, get the AI response wherever you are.
 
 **Assistant Workspace.** Set a workspace directory with persona files (soul.md, user.md), rules (claude.md), and persistent memory (memory.md). Onboarding flows and daily check-ins keep the assistant aligned with your project.
 
@@ -34,8 +34,8 @@ Built on [open-agent-sdk](https://www.npmjs.com/package/@zerone-agent/open-agent
 
 1. Install the Claude Code CLI: `npm install -g @anthropic-ai/claude-code`
 2. Authenticate: `claude login`
-3. Download the installer from [Releases](https://github.com/yione/Yi-One/releases)
-4. Launch Yi-One
+3. Download the installer from [Releases](https://github.com/zerone-agent/zerone-app/releases)
+4. Launch Zerone
 
 ### Build from source
 
@@ -45,8 +45,8 @@ Built on [open-agent-sdk](https://www.npmjs.com/package/@zerone-agent/open-agent
 | Claude Code CLI | Installed and authenticated |
 
 ```bash
-git clone https://github.com/yione/Yi-One.git
-cd Yi-One
+git clone https://github.com/zerone-agent/zerone-app.git
+cd Zerone
 npm install
 npm run dev              # browser at http://localhost:3000
 npm run electron:dev     # full desktop app
@@ -130,14 +130,14 @@ Full architecture details: [ARCHITECTURE.md](./ARCHITECTURE.md)
 | Windows | .exe (NSIS) | x64 + arm64 |
 | Linux | .AppImage / .deb / .rpm | x64 + arm64 |
 
-Download from [Releases](https://github.com/yione/Yi-One/releases).
+Download from [Releases](https://github.com/zerone-agent/zerone-app/releases).
 
 <details>
 <summary>macOS: Gatekeeper warning</summary>
 
-Right-click `Yi-One.app` > Open > confirm. Or run:
+Right-click `Zerone.app` > Open > confirm. Or run:
 ```bash
-xattr -cr /Applications/Yi-One.app
+xattr -cr /Applications/Zerone.app
 ```
 </details>
 
@@ -151,15 +151,15 @@ Click "More info" > "Run anyway".
 
 ## Documentation
 
-📖 [English](https://www.yione.sh/docs) | [中文](https://www.yione.sh/zh/docs)
+📖 [English](https://agent-use.zerone.life/docs) | [中文](https://agent-use.zerone.life/zh/docs)
 
 **User guides:**
-- [Providers](https://www.yione.sh/docs/providers) — Anthropic, Bedrock, Vertex, custom endpoints
-- [MCP Servers](https://www.yione.sh/docs/mcp) — Adding and managing MCP servers
-- [Skills](https://www.yione.sh/docs/skills) — Custom skills and marketplace
-- [Bridge](https://www.yione.sh/docs/bridge) — Remote control via Telegram, Feishu, Discord, QQ
-- [Assistant Workspace](https://www.yione.sh/docs/assistant-workspace) — Persona, memory, check-ins
-- [FAQ](https://www.yione.sh/docs/faq)
+- [Providers](https://agent-use.zerone.life/docs/providers) — Anthropic, Bedrock, Vertex, custom endpoints
+- [MCP Servers](https://agent-use.zerone.life/docs/mcp) — Adding and managing MCP servers
+- [Skills](https://agent-use.zerone.life/docs/skills) — Custom skills and marketplace
+- [Bridge](https://agent-use.zerone.life/docs/bridge) — Remote control via Telegram, Feishu, Discord, QQ
+- [Assistant Workspace](https://agent-use.zerone.life/docs/assistant-workspace) — Persona, memory, check-ins
+- [FAQ](https://agent-use.zerone.life/docs/faq)
 
 **Developer docs:**
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — Architecture, tech stack, data flow
@@ -186,7 +186,7 @@ npm run electron:pack:win      # Windows NSIS
 npm run electron:pack:linux    # Linux AppImage/deb/rpm
 ```
 
-Data stored in `~/.yione/` (SQLite, WAL mode). All data stays on your machine.
+Data stored in `~/.zerone/` (SQLite, WAL mode). All data stays on your machine.
 
 ---
 

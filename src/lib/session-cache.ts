@@ -20,7 +20,7 @@ export interface CachedSession {
 }
 
 const MAX_SIZE = 10;
-const GLOBAL_KEY = '__yione_session_cache__' as const;
+const GLOBAL_KEY = '__zerone_session_cache__' as const;
 
 const cache: Map<string, CachedSession> =
   ((globalThis as Record<string, unknown>)[GLOBAL_KEY] as Map<string, CachedSession> | undefined) ??

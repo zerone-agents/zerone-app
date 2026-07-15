@@ -5,7 +5,7 @@ import os from 'os';
 import type { MCPServerConfig, ErrorResponse, SuccessResponse } from '@/types';
 
 function getSettingsPath(): string {
-  return path.join(os.homedir(), '.yione', 'settings.json');
+  return path.join(os.homedir(), '.zerone', 'settings.json');
 }
 
 function readJsonFile(filePath: string): Record<string, unknown> {

@@ -36,15 +36,15 @@ export function AboutSection() {
       <div className="flex flex-col items-center justify-center py-8">
         {/* lint-allow-raw-color: static brand logo */}
         <Image
-          src="/yi-one.png"
-          alt="Yi-One"
+          src="/zerone.png"
+          alt="Zerone"
           width={114}
           height={114}
           className="w-[114px] h-[114px] rounded-lg mb-4"
           style={{ boxShadow: '6px 10px 30px -3px rgb(0 0 0 / 0.1)' }}
           priority
         />
-        <h2 className="text-[28px] font-semibold">Yi-One</h2>
+        <h2 className="text-[28px] font-semibold">Zerone</h2>
       </div>
       {/* Version & Update */}
       <div className="rounded-lg border border-border/50 p-4">

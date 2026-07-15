@@ -2,14 +2,14 @@
 
 ## 需求描述
 
-Yi-One 产品定位是日常工作中的通用 Agent 助手，由于日常工作的多样性和复杂性，我们很难通过一个单一的 Agent 定义来覆盖所有的工作场景；基于这个原因，我们需要为不同的工作场景配备不同的专家，并且为其配备相应的工具，能力和团队，以此来达到客户的业务目的；
+Zerone 产品定位是日常工作中的通用 Agent 助手，由于日常工作的多样性和复杂性，我们很难通过一个单一的 Agent 定义来覆盖所有的工作场景；基于这个原因，我们需要为不同的工作场景配备不同的专家，并且为其配备相应的工具，能力和团队，以此来达到客户的业务目的；
 
 
 ## Agent 的管理
 
 * Agent 通过中台服务定义；每一个 Agent 具有特定的系统提示词、工具集、技能集和子代理集合；
 * Agent 的生命周期独立于客户端的生命周期之外；Agent 的新增、更新、删除不依赖于客户端更新；这使得Agent的生命周期管理具有极大的灵活性；
-* Yi-One 客户端在程序启动时从中台获取最新的 Agent定义，并且基于缓存过期策略来保证客户端运行过程中始终保持相对较新的Agent定义，以此来达到良好的使用体验；当Agent的内容发生变化时，需要点击更新按钮，使变更同步到本地；
+* Zerone 客户端在程序启动时从中台获取最新的 Agent定义，并且基于缓存过期策略来保证客户端运行过程中始终保持相对较新的Agent定义，以此来达到良好的使用体验；当Agent的内容发生变化时，需要点击更新按钮，使变更同步到本地；
 
 ## Agent 相关概念及行为预期
 
@@ -33,7 +33,7 @@ Yi-One 产品定位是日常工作中的通用 Agent 助手，由于日常工作
 
 ```mermaid
 sequenceDiagram
-    participant C as Yi-One Client
+    participant C as Zerone Client
     participant Cache as Local Cache
     participant B as 中台服务
     participant Agent as Agent Runtime

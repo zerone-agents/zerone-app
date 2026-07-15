@@ -15,7 +15,7 @@ export function getUploadedFilePaths(files: FileAttachment[], workDir: string): 
       paths.push(file.filePath);
     } else {
       if (!uploadDir) {
-        uploadDir = path.join(workDir, '.yione-uploads');
+        uploadDir = path.join(workDir, '.zerone-uploads');
         if (!fs.existsSync(uploadDir)) {
           try {
             fs.mkdirSync(uploadDir, { recursive: true });
@@ -97,7 +97,7 @@ export async function buildFinalPrompt(opts: BuildFinalPromptOptions): Promise<s
     const savedPaths = getUploadedFilePaths(nonImageFiles, workingDirectory);
     const fileReferences = savedPaths
       .map((p, i) => {
-        const uploadDir = path.join(workingDirectory, '.yione-uploads');
+        const uploadDir = path.join(workingDirectory, '.zerone-uploads');
         const isWorkDir = (p.startsWith(workingDirectory + path.sep) || p === workingDirectory) && !p.startsWith(uploadDir + path.sep);
         return isWorkDir
           ? `[File from working directory: ${p} (${nonImageFiles[i].name})]`
@@ -114,7 +114,7 @@ export async function buildFinalPrompt(opts: BuildFinalPromptOptions): Promise<s
         const imagePaths = getUploadedFilePaths(imageFiles, workingDirectory);
         const imageReferences = imagePaths
           .map((p, i) => {
-            const uploadDir = path.join(workingDirectory, '.yione-uploads');
+            const uploadDir = path.join(workingDirectory, '.zerone-uploads');
             const isWorkDir = (p.startsWith(workingDirectory + path.sep) || p === workingDirectory) && !p.startsWith(uploadDir + path.sep);
             return isWorkDir
               ? `[Image from working directory: ${p} (${imageFiles[i].name})]`

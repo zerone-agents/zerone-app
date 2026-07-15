@@ -10,7 +10,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import type { GitStatusResponse } from '@/types';
 
-const COLLAPSED_KEY = 'yione:git-panel-collapsed';
+const COLLAPSED_KEY = 'zerone:git-panel-collapsed';
 const COLLAPSED_EVENT = 'git-panel-collapse-change';
 const POLL_INTERVAL = 10_000;
 

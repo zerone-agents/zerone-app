@@ -6,7 +6,7 @@ import { resolveForClaudeCode } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
 import { resolveSkills } from '../skill-resolver';
-import { buildMcpSystemPromptBlock, getYioneProjectMcpPath, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
+import { buildMcpSystemPromptBlock, getZeroneProjectMcpPath, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
 import type { FileMemoryProvider } from '../memory/file-provider';
@@ -128,7 +128,7 @@ export async function resolveAgentStreamConfig(
     );
   }
 
-  const isAutoWorkspace = /[\\/]\.yione[\\/]workspace[\\/][a-f0-9]{32}$/i.test(resolvedWorkingDirectory.path);
+  const isAutoWorkspace = /[\\/]\.zerone[\\/]workspace[\\/][a-f0-9]{32}$/i.test(resolvedWorkingDirectory.path);
   if (!isAutoWorkspace) {
     memoryProvider.setWorkspaceDir(resolvedWorkingDirectory.path);
   } else {
@@ -164,10 +164,10 @@ export async function resolveAgentStreamConfig(
   };
 
   agentOptions.extraUserSkillDirs = [
-    path.join(os.homedir(), '.yione', 'skills'),
+    path.join(os.homedir(), '.zerone', 'skills'),
   ];
   agentOptions.extraProjectSkillDirs = [
-    path.join(resolvedWorkingDirectory.path, '.yione', 'skills'),
+    path.join(resolvedWorkingDirectory.path, '.zerone', 'skills'),
   ];
 
   const remoteCfg = resolvedRemoteConfig;
@@ -219,8 +219,8 @@ export async function resolveAgentStreamConfig(
 
   console.log('[mcp-load] context', {
     cwd: resolvedWorkingDirectory.path,
-    settingsPath: path.join(os.homedir(), '.yione', 'settings.json'),
-    projectPath: getYioneProjectMcpPath(resolvedWorkingDirectory.path),
+    settingsPath: path.join(os.homedir(), '.zerone', 'settings.json'),
+    projectPath: getZeroneProjectMcpPath(resolvedWorkingDirectory.path),
   });
   const loadedMcp = loadMcpConfig({
     projectDir: resolvedWorkingDirectory.path,
@@ -239,7 +239,7 @@ export async function resolveAgentStreamConfig(
   const skillDirsBlock = [
     'Skill directories:',
     `- Global: ${path.join(os.homedir(), '.openagent', 'skills')}`,
-    `- Workspace: ${path.join(resolvedWorkingDirectory.path, '.yione', 'skills')}`,
+    `- Workspace: ${path.join(resolvedWorkingDirectory.path, '.zerone', 'skills')}`,
   ].join('\n');
 
   let memorySnapshot: string;

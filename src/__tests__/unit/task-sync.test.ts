@@ -22,8 +22,8 @@ import {
   flushPendingTaskSyncs,
 } from '../../lib/db';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-task-sync-'));
-process.env.YIONE_DATA_DIR = tmpDir;
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-task-sync-'));
+process.env.ZERONE_DATA_DIR = tmpDir;
 
 before(() => {
   closeDb();

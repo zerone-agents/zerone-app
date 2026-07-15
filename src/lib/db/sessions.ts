@@ -50,7 +50,7 @@ export function createSession(
   const projectName = wd ? path.basename(wd) : '';
   const isUserBound = wd ? 1 : 0;
 
-  const workspaceDir = path.join(os.homedir(), '.yione', 'workspace', id);
+  const workspaceDir = path.join(os.homedir(), '.zerone', 'workspace', id);
   try {
     fs.mkdirSync(workspaceDir, { recursive: true });
   } catch {

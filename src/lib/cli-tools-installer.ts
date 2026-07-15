@@ -11,7 +11,7 @@ import type { CliToolDefinition } from '@/types';
 
 const execFileAsync = promisify(execFile);
 
-const BIN_DIR = path.join(os.homedir(), '.yione', 'bin');
+const BIN_DIR = path.join(os.homedir(), '.zerone', 'bin');
 
 export interface InstallProgress {
   status: 'checking' | 'downloading' | 'installing' | 'verifying' | 'done' | 'skipped' | 'error';

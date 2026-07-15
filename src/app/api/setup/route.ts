@@ -25,7 +25,7 @@ export async function GET() {
     const projectSkipped = getSetting('setup_project_skipped');
     let defaultProject = getSetting('setup_default_project');
     if (!defaultProject) {
-      const defaultWorkspace = path.join(os.homedir(), '.yione', 'workspace');
+      const defaultWorkspace = path.join(os.homedir(), '.zerone', 'workspace');
       if (!fs.existsSync(defaultWorkspace)) {
         fs.mkdirSync(defaultWorkspace, { recursive: true });
       }

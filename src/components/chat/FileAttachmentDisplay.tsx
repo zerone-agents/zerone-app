@@ -11,7 +11,7 @@ interface FileAttachmentDisplayProps {
 
 function fileUrl(f: FileAttachment): string {
   if (f.filePath) {
-    const allowedDirs = ['.yione-uploads', '.yione-media', '.yione-images'];
+    const allowedDirs = ['.zerone-uploads', '.zerone-media', '.zerone-images'];
     if (allowedDirs.some(dir => f.filePath!.includes(dir))) {
       return `/api/uploads?path=${encodeURIComponent(f.filePath)}`;
     }

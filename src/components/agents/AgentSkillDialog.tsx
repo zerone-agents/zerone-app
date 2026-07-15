@@ -19,7 +19,7 @@ interface SkillItem {
   name: string;
   description: string;
   enabled: boolean;
-  source: 'cloud' | 'yione' | 'global';
+  source: 'cloud' | 'zerone' | 'global';
   hasDbRecord: boolean;
 }
 
@@ -36,7 +36,7 @@ type SkillCategory = 'expert' | 'community' | 'custom';
 function getSkillCategory(type: string | undefined, source?: string): SkillCategory {
   if (type === 'expert') return 'expert';
   if (type === 'community') return 'community';
-  if (source === 'yione') return 'community';
+  if (source === 'zerone') return 'community';
   return 'custom';
 }
 

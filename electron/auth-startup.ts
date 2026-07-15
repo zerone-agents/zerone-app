@@ -83,7 +83,7 @@ export async function handleLogout(): Promise<void> {
 
 function showNotification(key: string): void {
   try {
-    new Notification({ title: 'Yi-One', body: t(key as never) }).show();
+    new Notification({ title: 'Zerone', body: t(key as never) }).show();
   } catch {
     console.error('[auth] Failed to show notification');
   }

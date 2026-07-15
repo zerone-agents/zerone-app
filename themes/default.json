@@ -2,7 +2,7 @@
   "id": "default",
   "label": "Default",
   "order": 0,
-  "description": "The default Yi-One color scheme",
+  "description": "The default Zerone color scheme",
   "codeTheme": {
     "light": "oneLight",
     "dark": "oneDark"

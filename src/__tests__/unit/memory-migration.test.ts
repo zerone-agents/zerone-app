@@ -28,7 +28,7 @@ describe('Memory migration', () => {
   });
 
   function freshMemoriesDir(): string {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-mem-mig-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-mem-mig-'));
     cleanupDirs.push(dir);
     return dir;
   }
@@ -43,7 +43,7 @@ describe('Memory migration', () => {
   it('skips when migration marker exists', () => {
     tmpRoot = freshMemoriesDir();
     setHome(tmpRoot);
-    const memoriesDir = path.join(tmpRoot, '.yione', 'memories');
+    const memoriesDir = path.join(tmpRoot, '.zerone', 'memories');
     fs.mkdirSync(memoriesDir, { recursive: true });
     fs.writeFileSync(getMigrationMarkerPath(), new Date().toISOString(), 'utf-8');
 
@@ -54,7 +54,7 @@ describe('Memory migration', () => {
   it('merges per-agent MEMORY.md and USER.md into global files', () => {
     tmpRoot = freshMemoriesDir();
     setHome(tmpRoot);
-    const memoriesDir = path.join(tmpRoot, '.yione', 'memories');
+    const memoriesDir = path.join(tmpRoot, '.zerone', 'memories');
     fs.mkdirSync(memoriesDir, { recursive: true });
 
     const agent1Dir = path.join(memoriesDir, 'translator');
@@ -92,7 +92,7 @@ describe('Memory migration', () => {
   it('converts workspace JSONL files to markdown', () => {
     tmpRoot = freshMemoriesDir();
     setHome(tmpRoot);
-    const memoriesDir = path.join(tmpRoot, '.yione', 'memories');
+    const memoriesDir = path.join(tmpRoot, '.zerone', 'memories');
     const wsDir = path.join(memoriesDir, '.workspaces');
     fs.mkdirSync(wsDir, { recursive: true });
 
@@ -123,7 +123,7 @@ describe('Memory migration', () => {
   it('writes a backup directory', () => {
     tmpRoot = freshMemoriesDir();
     setHome(tmpRoot);
-    const memoriesDir = path.join(tmpRoot, '.yione', 'memories');
+    const memoriesDir = path.join(tmpRoot, '.zerone', 'memories');
     fs.mkdirSync(memoriesDir, { recursive: true });
 
     const agentDir = path.join(memoriesDir, 'main');

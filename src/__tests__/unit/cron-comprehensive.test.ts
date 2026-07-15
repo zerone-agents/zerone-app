@@ -338,8 +338,8 @@ describe('SqliteCronStorage CRUD', () => {
   });
 
   it('adds and loads a task', async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
     await s.add({ cron: '*/5 * * * *', prompt: 'test', recurring: true, permanent: false });
@@ -349,8 +349,8 @@ describe('SqliteCronStorage CRUD', () => {
   });
 
   it('saves and loads preserving order', async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
     await s.save([
@@ -362,8 +362,8 @@ describe('SqliteCronStorage CRUD', () => {
   });
 
   it('removes task by id', async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
     const id1 = await s.add({ cron: '* * * * *', prompt: '1', recurring: true });
@@ -375,8 +375,8 @@ describe('SqliteCronStorage CRUD', () => {
   });
 
   it('marks task fired', async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
     const id = await s.add({ cron: '* * * * *', prompt: 'p', recurring: true });
@@ -386,8 +386,8 @@ describe('SqliteCronStorage CRUD', () => {
   });
 
   it('persists agent_id', async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
     await s.add({ cron: '0 9 * * *', prompt: 'p', recurring: true, agentId: 'finance' });
@@ -396,8 +396,8 @@ describe('SqliteCronStorage CRUD', () => {
   });
 
   it('save() replaces all atomically', async () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
     await s.add({ cron: '* * * * *', prompt: 'old', recurring: true });
@@ -417,8 +417,8 @@ describe('CronExecution DB operations', () => {
   });
 
   it('creates and retrieves execution', () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     const { createCronExecution, getCronExecution } = require('../../lib/db');
     const id = createCronExecution('t1', null, 'prompt');
     const e = getCronExecution(id);
@@ -428,8 +428,8 @@ describe('CronExecution DB operations', () => {
   });
 
   it('updates status and output', () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     const { createCronExecution, updateCronExecution, getCronExecution } = require('../../lib/db');
     const id = createCronExecution('t1', null, 'p');
     updateCronExecution(id, { status: 'succeeded', output: 'done' });
@@ -439,8 +439,8 @@ describe('CronExecution DB operations', () => {
   });
 
   it('updates session_id', () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     const { createCronExecution, updateCronExecution, getCronExecution } = require('../../lib/db');
     const id = createCronExecution('t1', null, 'p');
     updateCronExecution(id, { session_id: 'sess-1', status: 'running' });
@@ -448,8 +448,8 @@ describe('CronExecution DB operations', () => {
   });
 
   it('deletes execution', () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     const { createCronExecution, deleteCronExecution, getCronExecution } = require('../../lib/db');
     const id = createCronExecution('t1', null, 'p');
     deleteCronExecution(id);
@@ -457,8 +457,8 @@ describe('CronExecution DB operations', () => {
   });
 
   it('lists executions per task', () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     const { createCronExecution, getCronExecutions } = require('../../lib/db');
     createCronExecution('a', null, 'p1');
     createCronExecution('a', null, 'p2');
@@ -468,8 +468,8 @@ describe('CronExecution DB operations', () => {
   });
 
   it('deduplicates by scheduled_fire_time', () => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     const { createExecutionIfNotExists, getCronExecutions } = require('../../lib/db');
     const ft = Date.UTC(2026, 0, 1, 12, 0, 0);
     const id1 = createExecutionIfNotExists('t1', 'p', ft);

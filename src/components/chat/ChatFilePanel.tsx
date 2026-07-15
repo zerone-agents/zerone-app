@@ -12,7 +12,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 const MIN_PANEL_WIDTH = 240;
 const CONVERSATION_MIN = 320;
 const PREVIEW_MIN = 280;
-const STORAGE_KEY = 'yione:file-tree-width';
+const STORAGE_KEY = 'zerone:file-tree-width';
 
 
 export function ChatFilePanel({ open }: { open: boolean }) {

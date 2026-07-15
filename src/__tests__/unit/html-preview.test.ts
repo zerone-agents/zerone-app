@@ -6,7 +6,7 @@ import os from 'os';
 import { readHtmlPreview } from '../../lib/files';
 
 describe('readHtmlPreview', () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-html-preview-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-html-preview-'));
   const projectDir = path.join(tmpDir, 'project');
   const siblingDir = path.join(tmpDir, 'sibling');
   const imageData = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);

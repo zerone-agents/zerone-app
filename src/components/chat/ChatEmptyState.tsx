@@ -26,8 +26,8 @@ export function ChatEmptyState({
         {/* Logo */}
         <div className="relative w-24 h-24 mb-4">
           <Image
-            src="/yi-one.png"
-            alt="Yi-One"
+            src="/zerone.png"
+            alt="Zerone"
             fill
             sizes="96px"
             className="object-contain"
@@ -71,8 +71,8 @@ export function ChatEmptyState({
     <div className="flex flex-1 flex-col items-center justify-end pb-2 px-4">
       <div className="relative w-24 h-24 mb-4">
         <Image
-          src="/yi-one.png"
-          alt="Yi-One"
+          src="/zerone.png"
+          alt="Zerone"
           fill
           sizes="96px"
           className="object-contain"

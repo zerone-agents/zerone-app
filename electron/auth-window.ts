@@ -1,7 +1,7 @@
 /**
  * Authentication module for browser-based OAuth 2.0 login.
  * Opens the system browser for login, receives the callback via
- * the yi-one:// custom protocol scheme.
+ * the zerone:// custom protocol scheme.
  */
 
 import { shell } from 'electron';
@@ -121,7 +121,7 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
     const loginUrl = getLoginWindowUrl();
 
     console.log('[auth-window] Login URL:', loginUrl);
-      console.log('[auth-window] Callback will be received via yi-one:// protocol');
+      console.log('[auth-window] Callback will be received via zerone:// protocol');
 
     return await new Promise<AuthResponse | null>((resolve) => {
       oauthResolve = resolve;

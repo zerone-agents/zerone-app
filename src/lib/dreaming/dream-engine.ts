@@ -222,7 +222,7 @@ function extractToolCallResults(result: QueryResult): ToolCallRecord[] {
 
 function createAuditLogger() {
   const AUDIT_RETENTION_DAYS = 30;
-  const logDir = path.join(os.homedir(), '.yione', 'memories', 'dreaming');
+  const logDir = path.join(os.homedir(), '.zerone', 'memories', 'dreaming');
   if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
 
   return {

@@ -1,10 +1,10 @@
 import { cn } from '@/lib/utils';
 
-interface YiOneLogoProps {
+interface ZeroneLogoProps {
   className?: string;
 }
 
-export function YiOneLogo({ className }: YiOneLogoProps) {
+export function ZeroneLogo({ className }: ZeroneLogoProps) {
   return (
     <svg
       viewBox="-150 -150 300 300"
@@ -18,7 +18,7 @@ export function YiOneLogo({ className }: YiOneLogoProps) {
       />
 
       <defs>
-        <g id="yione-cube">
+        <g id="zerone-cube">
           {/* Top Face */}
           <path
             d="M0,0 L0,-30 L25.98,-15 L25.98,15 Z"
@@ -47,29 +47,29 @@ export function YiOneLogo({ className }: YiOneLogoProps) {
       </defs>
 
       {/* Layer Z = -1 (Bottom) */}
-      <use href="#yione-cube" x="-25.98" y="15" />
-      <use href="#yione-cube" x="25.98"  y="15" />
-      <use href="#yione-cube" x="0"      y="30" />
-      <use href="#yione-cube" x="-25.98" y="45" />
-      <use href="#yione-cube" x="25.98"  y="45" />
+      <use href="#zerone-cube" x="-25.98" y="15" />
+      <use href="#zerone-cube" x="25.98"  y="15" />
+      <use href="#zerone-cube" x="0"      y="30" />
+      <use href="#zerone-cube" x="-25.98" y="45" />
+      <use href="#zerone-cube" x="25.98"  y="45" />
 
       {/* Layer Z = 0 (Middle) */}
-      <use href="#yione-cube" x="0"      y="-30" />
-      <use href="#yione-cube" x="-25.98" y="-15" />
-      <use href="#yione-cube" x="25.98"  y="-15" />
-      <use href="#yione-cube" x="0"      y="0" />
-      <use href="#yione-cube" x="-51.96" y="0" />
-      <use href="#yione-cube" x="51.96"  y="0" />
-      <use href="#yione-cube" x="-25.98" y="15" />
-      <use href="#yione-cube" x="25.98"  y="15" />
-      <use href="#yione-cube" x="0"      y="30" />
+      <use href="#zerone-cube" x="0"      y="-30" />
+      <use href="#zerone-cube" x="-25.98" y="-15" />
+      <use href="#zerone-cube" x="25.98"  y="-15" />
+      <use href="#zerone-cube" x="0"      y="0" />
+      <use href="#zerone-cube" x="-51.96" y="0" />
+      <use href="#zerone-cube" x="51.96"  y="0" />
+      <use href="#zerone-cube" x="-25.98" y="15" />
+      <use href="#zerone-cube" x="25.98"  y="15" />
+      <use href="#zerone-cube" x="0"      y="30" />
 
       {/* Layer Z = 1 (Top) */}
-      <use href="#yione-cube" x="-25.98" y="-45" />
-      <use href="#yione-cube" x="25.98"  y="-45" />
-      <use href="#yione-cube" x="0"      y="-30" />
-      <use href="#yione-cube" x="-25.98" y="-15" />
-      <use href="#yione-cube" x="25.98"  y="-15" />
+      <use href="#zerone-cube" x="-25.98" y="-45" />
+      <use href="#zerone-cube" x="25.98"  y="-45" />
+      <use href="#zerone-cube" x="0"      y="-30" />
+      <use href="#zerone-cube" x="-25.98" y="-15" />
+      <use href="#zerone-cube" x="25.98"  y="-15" />
     </svg>
   );
 }
