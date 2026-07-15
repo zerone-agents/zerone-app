@@ -73,7 +73,7 @@ export function AboutSection() {
       {/* Links Section */}
       <div className="rounded-lg border border-border/50 p-4 space-y-1">
         {([
-          { href: 'https://www.yioneai.cn/', icon: <Globe size={16} />, label: t('settings.officialWebsite') },
+          { href: 'https://agent-use.zerone.life/', icon: <Globe size={16} />, label: t('settings.officialWebsite') },
           { href: 'https://zcnndghl2ytk.feishu.cn/wiki/VSIBwOPCAiE3RzkE0edcfhoMnJ8', icon: <Book size={16} />, label: t('settings.documentation') },
           { href: 'https://zcnndghl2ytk.feishu.cn/wiki/XlakwaPaSillwnk4FrHcq3i7nP1?fromScene=spaceOverview', icon: <File size={16} />, label: t('settings.serviceAgreement') },
           { href: 'https://zcnndghl2ytk.feishu.cn/wiki/ERbqwnGzQinBRfkO5Ooc5AhQnIc?fromScene=spaceOverview', icon: <Lock size={16} />, label: t('settings.privacyPolicy') },
