@@ -76,6 +76,7 @@ export function maskProviderForClient(provider: ApiProvider): ApiProvider {
 // ── Query ──────────────────────────────────────────────────────────
 
 export function getProviders(): ApiProvider[] {
+  ensureProviderExists();
   return getAllProviders().map(mergeBuiltinProvider);
 }
 
@@ -270,6 +271,7 @@ export function setOptions(providerId: string | null, options: Partial<ProviderO
 // ── Model Assembly ──────────────────────────────────────────────────
 
 export function getAllModelGroups(): ProviderModelGroup[] {
+  ensureProviderExists();
   let providers = getAllProviders();
 
   const currentDefaultId = getDefaultProviderId();
@@ -398,7 +400,8 @@ export function ensureProviderExists(): void {
   if (providers.length === 0) {
     const builtinPreset = getVendorPresets().find(p => p.builtin);
     if (builtinPreset) {
-      createFromPreset(builtinPreset.key);
+      const provider = createFromPreset(builtinPreset.key);
+      setDefaultProviderId(provider.id);
       console.log('[provider-service] Auto-created builtin provider:', builtinPreset.key);
     }
   }
