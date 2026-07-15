@@ -6,6 +6,7 @@ const PING_TIMEOUT_MS = 15_000;
 const RECONNECT_DELAYS = [0, 100, 500, 1000, 2000, 4000, 8000, 16000, 30000];
 
 const handlers = new Map<string, Set<MessageHandler>>();
+const latestSequences = new Map<string, number>();
 const connectionListeners = new Set<() => void>();
 let socket: WebSocket | null = null;
 let connecting = false;
@@ -59,7 +60,11 @@ async function connect(): Promise<void> {
       setConnected(true);
       resetPingTimeout();
       for (const sessionId of handlers.keys()) {
-        ws.send(JSON.stringify({ type: 'subscribe', sessionId }));
+        ws.send(JSON.stringify({
+          type: 'subscribe',
+          sessionId,
+          sinceSeq: latestSequences.get(sessionId) ?? 0,
+        }));
       }
     };
 
@@ -76,6 +81,11 @@ async function connect(): Promise<void> {
           return;
         }
         if (!message.sessionId) return;
+        if (typeof message.seq === 'number') {
+          const currentSeq = latestSequences.get(message.sessionId) ?? 0;
+          if (message.seq < currentSeq) return;
+          latestSequences.set(message.sessionId, message.seq);
+        }
         for (const handler of handlers.get(message.sessionId) ?? []) handler(message);
       } catch {
         // Ignore malformed server messages.
@@ -110,7 +120,11 @@ export function subscribeChatWebSocket(sessionId: string, handler: MessageHandle
   sessionHandlers.add(handler);
 
   if (isFirst && socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type: 'subscribe', sessionId }));
+    socket.send(JSON.stringify({
+      type: 'subscribe',
+      sessionId,
+      sinceSeq: latestSequences.get(sessionId) ?? 0,
+    }));
   } else {
     void connect();
   }
@@ -128,10 +142,18 @@ export function subscribeChatWebSocket(sessionId: string, handler: MessageHandle
 
 export function refreshChatWebSocketSubscription(sessionId: string): void {
   if (socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ type: 'subscribe', sessionId }));
+    socket.send(JSON.stringify({
+      type: 'subscribe',
+      sessionId,
+      sinceSeq: latestSequences.get(sessionId) ?? 0,
+    }));
   } else {
     void connect();
   }
+}
+
+export function resetChatWebSocketSequence(sessionId: string): void {
+  latestSequences.delete(sessionId);
 }
 
 export function getChatWebSocketConnected(): boolean {

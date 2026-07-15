@@ -1,17 +1,23 @@
-import type { StreamEventListener, SessionStreamSnapshot } from '@/types';
+import type { SessionStreamSnapshot } from '@/types';
 import type { ActiveStream, StartStreamParams } from './stream-session-manager/stream-blocks';
 import {
   buildSnapshot,
   cleanupTimers,
-  emit,
-  getListenersMap,
   getStreamsMap,
   scheduleGC,
 } from './stream-session-manager/stream-blocks';
 import {
   refreshChatWebSocketSubscription,
+  resetChatWebSocketSequence,
   subscribeChatWebSocket,
 } from './chat-websocket-client';
+import {
+  getSessionSnapshot,
+  getSessionSequence,
+  getSessionStreamSummaries,
+  removeSessionSnapshot,
+  setSessionSnapshot,
+} from './session-stream-store';
 
 export type { ActiveStream, StartStreamParams } from './stream-session-manager/stream-blocks';
 
@@ -73,7 +79,6 @@ function createLocalStream(
 
 function finishLocalStream(stream: ActiveStream): void {
   cleanupTimers(stream);
-  emit(stream, 'completed');
   stopPowerBlocker(stream.sessionId);
   websocketSubscriptions.get(stream.sessionId)?.();
   websocketSubscriptions.delete(stream.sessionId);
@@ -81,10 +86,14 @@ function finishLocalStream(stream: ActiveStream): void {
   window.dispatchEvent(new CustomEvent('refresh-file-tree'));
 }
 
-function applyWebSocketSnapshot(stream: ActiveStream, snapshot: SessionStreamSnapshot): void {
+function applyWebSocketSnapshot(
+  stream: ActiveStream,
+  snapshot: SessionStreamSnapshot,
+  sequence: number,
+): void {
   if (snapshot.startedAt && stream.snapshot.startedAt && snapshot.startedAt < stream.snapshot.startedAt) return;
+  if (!setSessionSnapshot(stream.sessionId, sequence, snapshot)) return;
 
-  const previousPhase = stream.snapshot.phase;
   stream.snapshot = snapshot;
   stream.accumulatedText = snapshot.streamingContent;
   stream.accumulatedReasoning = snapshot.streamingReasoning;
@@ -98,7 +107,6 @@ function applyWebSocketSnapshot(stream: ActiveStream, snapshot: SessionStreamSna
     finishLocalStream(stream);
     return;
   }
-  emit(stream, previousPhase === snapshot.phase ? 'snapshot-updated' : 'phase-changed');
 }
 
 function handleWebSocketUiEvent(params: StartStreamParams, event: Record<string, unknown>): void {
@@ -145,7 +153,7 @@ function attachWebSocketStream(stream: ActiveStream, params?: StartStreamParams)
   websocketSubscriptions.get(stream.sessionId)?.();
   const unsubscribe = subscribeChatWebSocket(stream.sessionId, (message) => {
     if (message.type === 'snapshot' && message.snapshot) {
-      applyWebSocketSnapshot(stream, message.snapshot);
+      applyWebSocketSnapshot(stream, message.snapshot, message.seq ?? 0);
     } else if (params && message.type === 'event' && message.event) {
       handleWebSocketUiEvent(params, message.event);
     }
@@ -166,6 +174,7 @@ function failToStart(stream: ActiveStream, error: unknown): void {
     finalMessageContent: null,
     statusText: undefined,
   };
+  setSessionSnapshot(stream.sessionId, 0, stream.snapshot);
   finishLocalStream(stream);
 }
 
@@ -200,6 +209,7 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
       if (body.code === 'SESSION_BUSY') Object.assign(error, { code: 'SESSION_BUSY' });
       throw error;
     }
+    resetChatWebSocketSequence(stream.sessionId);
     refreshChatWebSocketSubscription(stream.sessionId);
   } catch (error) {
     if (stream.abortController.signal.aborted && stream.isUserStopped) return;
@@ -218,7 +228,7 @@ export function startStream(params: StartStreamParams): void {
 
   const stream = createLocalStream(params.sessionId, 'active', Date.now(), params.sendMessageFn);
   getStreamsMap().set(params.sessionId, stream);
-  emit(stream, 'phase-changed');
+  setSessionSnapshot(params.sessionId, 0, stream.snapshot);
   startPowerBlocker(params.sessionId);
   attachWebSocketStream(stream, params);
   void startBackendStream(stream, params);
@@ -228,7 +238,7 @@ export function resumeWebSocketStream(sessionId: string, startedAt?: number): bo
   if (getStreamsMap().has(sessionId)) return false;
   const stream = createLocalStream(sessionId, 'reconnecting', startedAt || Date.now());
   getStreamsMap().set(sessionId, stream);
-  emit(stream, 'phase-changed');
+  setSessionSnapshot(sessionId, 0, stream.snapshot);
   attachWebSocketStream(stream);
   refreshChatWebSocketSubscription(sessionId);
   startPowerBlocker(sessionId);
@@ -252,34 +262,18 @@ export async function stopStream(sessionId: string): Promise<void> {
   }
 }
 
-export function subscribe(sessionId: string, listener: StreamEventListener): () => void {
-  const listenersMap = getListenersMap();
-  let listeners = listenersMap.get(sessionId);
-  if (!listeners) {
-    listeners = new Set();
-    listenersMap.set(sessionId, listeners);
-  }
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) listenersMap.delete(sessionId);
-  };
-}
-
 export function getSnapshot(sessionId: string): SessionStreamSnapshot | null {
-  const stream = getStreamsMap().get(sessionId);
-  if (!stream || stream.snapshot.startedAt === 0) return null;
-  return stream.snapshot;
+  return getSessionSnapshot(sessionId);
 }
 
 export function isStreamActive(sessionId: string): boolean {
-  return getStreamsMap().get(sessionId)?.snapshot.phase === 'active';
+  return getSessionStreamSummaries().get(sessionId)?.active ?? false;
 }
 
 export function getActiveSessionIds(): string[] {
-  return [...getStreamsMap()]
-    .filter(([, stream]) => stream.snapshot.phase === 'active')
-    .map(([sessionId]) => sessionId);
+  return [...getSessionStreamSummaries().values()]
+    .filter((summary) => summary.active)
+    .map((summary) => summary.sessionId);
 }
 
 export async function respondToPermission(
@@ -308,7 +302,7 @@ export async function respondToPermission(
     ...stream.snapshot,
     permissionResolved: decision === 'deny' ? 'deny' : 'allow',
   };
-  emit(stream, 'snapshot-updated');
+  setSessionSnapshot(sessionId, getSessionSequence(sessionId), stream.snapshot);
   try {
     await fetch('/api/chat/permission', {
       method: 'POST',
@@ -323,7 +317,7 @@ export async function respondToPermission(
   setTimeout(() => {
     if (stream.snapshot.pendingPermission?.permissionRequestId !== answeredId) return;
     stream.snapshot = { ...stream.snapshot, pendingPermission: null, permissionResolved: null };
-    emit(stream, 'snapshot-updated');
+    setSessionSnapshot(sessionId, getSessionSequence(sessionId), stream.snapshot);
   }, 1000);
 }
 
@@ -337,4 +331,5 @@ export function clearSnapshot(sessionId: string): void {
     finalMessageContent: null,
     pendingQuestions: [],
   };
+  removeSessionSnapshot(sessionId);
 }

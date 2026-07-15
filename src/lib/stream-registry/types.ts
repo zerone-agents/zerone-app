@@ -1,4 +1,9 @@
-import type { StreamingBlock, SessionStreamSnapshot, ToolUseInfo, ToolResultInfo } from '@/types';
+import type { SSEEvent, StreamingBlock, SessionStreamSnapshot, ToolUseInfo, ToolResultInfo } from '@/types';
+
+export interface RuntimeStreamEvent {
+  seq: number;
+  event: SSEEvent;
+}
 
 /** server 侧 stream 状态核心字段（与 ActiveStream 的共享部分同构） */
 export interface ServerStreamState {
@@ -17,6 +22,9 @@ export interface ServerStreamState {
   toolOutputAccumulated: string;
   toolTimeoutInfo: { toolName: string; elapsedSeconds: number } | null;
   isIdleTimeout: boolean;
+  sequence: number;
+  eventLog: RuntimeStreamEvent[];
+  runtimeListeners: Set<(event: RuntimeStreamEvent) => void>;
 }
 
 export interface Subscriber {
@@ -26,3 +34,4 @@ export interface Subscriber {
 
 export const STREAM_IDLE_TIMEOUT_MS = 3_600_000;
 export const GC_DELAY_MS = 5 * 60 * 1000;
+export const EVENT_LOG_LIMIT = 256;

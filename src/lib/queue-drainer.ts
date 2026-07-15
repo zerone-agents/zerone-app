@@ -1,5 +1,6 @@
 import { isStreamActive } from '@/lib/stream-session-manager';
 import { peekMessage, dequeueMessage } from '@/lib/message-queue';
+import { subscribeSessionLifecycle } from '@/lib/session-stream-store';
 import type { FileAttachment } from '@/types';
 
 type SendMessageFn = (
@@ -19,12 +20,6 @@ export function registerSendFn(sessionId: string, fn: SendMessageFn): void {
 
 export function unregisterSendFn(sessionId: string): void {
   sendFns.delete(sessionId);
-}
-
-interface StreamSessionEventDetail {
-  type: string;
-  sessionId: string;
-  snapshot: { phase: string };
 }
 
 function drainSession(sessionId: string): void {
@@ -56,12 +51,11 @@ export function initQueueDrainer(): void {
   if (initialized || typeof window === 'undefined') return;
   initialized = true;
 
-  window.addEventListener('stream-session-event', ((event: Event) => {
-    const detail = (event as CustomEvent).detail as StreamSessionEventDetail;
-    if (!detail || detail.type !== 'completed') return;
+  subscribeSessionLifecycle((event) => {
+    if (event.type !== 'completed') return;
 
-    setTimeout(() => drainSession(detail.sessionId), 0);
-  }) as EventListener);
+    setTimeout(() => drainSession(event.sessionId), 0);
+  });
 }
 
 export function tryDrainNow(sessionId: string): void {

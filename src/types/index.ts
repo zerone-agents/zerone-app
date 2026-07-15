@@ -1018,6 +1018,7 @@ export interface SessionStreamSnapshot {
 export interface ChatWebSocketMessage {
   type: 'ping' | 'pong' | 'event' | 'snapshot' | 'unsubscribed';
   sessionId?: string;
+  seq?: number;
   event?: Record<string, unknown>;
   snapshot?: SessionStreamSnapshot;
 }
