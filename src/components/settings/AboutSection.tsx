@@ -74,21 +74,38 @@ export function AboutSection() {
       <div className="rounded-lg border border-border/50 p-4 space-y-1">
         {([
           { href: 'https://agent-use.zerone.life/', icon: <Globe size={16} />, label: t('settings.officialWebsite') },
-          { href: 'https://zcnndghl2ytk.feishu.cn/wiki/VSIBwOPCAiE3RzkE0edcfhoMnJ8', icon: <Book size={16} />, label: t('settings.documentation') },
-          { href: 'https://zcnndghl2ytk.feishu.cn/wiki/XlakwaPaSillwnk4FrHcq3i7nP1?fromScene=spaceOverview', icon: <File size={16} />, label: t('settings.serviceAgreement') },
-          { href: 'https://zcnndghl2ytk.feishu.cn/wiki/ERbqwnGzQinBRfkO5Ooc5AhQnIc?fromScene=spaceOverview', icon: <Lock size={16} />, label: t('settings.privacyPolicy') },
-        ] as const).map(({ href, icon, label }) => (
-          <a
-            key={href}
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-60 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0"
-          >
-            {icon}
-            {label}
-          </a>
-        ))}
+          { icon: <Book size={16} />, label: t('settings.documentation') },
+          { icon: <File size={16} />, label: t('settings.serviceAgreement') },
+          { icon: <Lock size={16} />, label: t('settings.privacyPolicy') },
+        ] as const).map((item) => {
+          const content = (
+            <>
+              {item.icon}
+              {item.label}
+            </>
+          );
+          const className = 'flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-60 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0';
+
+          if ('href' in item) {
+            return (
+              <a
+                key={item.href}
+                href={item.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={className}
+              >
+                {content}
+              </a>
+            );
+          }
+
+          return (
+            <div key={item.label} className={className}>
+              {content}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
