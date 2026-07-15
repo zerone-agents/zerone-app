@@ -644,6 +644,7 @@ export type SSEEventType =
   | 'permission_request' // permission approval needed
   | 'permission_resolved' // permission response accepted; clear runtime prompt
   | 'user_question'      // AskUserQuestion tool waiting for user input
+  | 'question_resolved'  // AskUserQuestion response accepted; clear runtime prompt
   | 'mode_changed'       // SDK permission mode changed (e.g. plan → code)
   | 'task_update'        // SDK TodoWrite task sync
   | 'subagent_done'     // subagent (Task/MultiTask child) finished — carries task_index

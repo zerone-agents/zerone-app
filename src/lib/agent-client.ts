@@ -274,7 +274,19 @@ function ensureAskUserQuestionHandler(): void {
 
     console.log(`  📤 SSE event sent: user_question (id: ${questionId}, session: ${sessionId})`);
     console.log(`  ⏳ Waiting for user answer...`);
-    const answer = await promise;
+    let answer: string;
+    try {
+      answer = await promise;
+    } finally {
+      try {
+        controller.enqueue(formatSSE({
+          type: 'question_resolved',
+          data: JSON.stringify({ questionId }),
+        }));
+      } catch (err) {
+        console.warn(`[agent-client] Failed to send question_resolved SSE (id: ${questionId}):`, err);
+      }
+    }
 
     console.log('\n');
     console.log('╔══════════════════════════════════════════════════════════════╗');

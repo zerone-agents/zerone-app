@@ -259,6 +259,20 @@ describe('applySSEEvent', () => {
     ]);
   });
 
+  it('question_resolved event removes only the answered question', () => {
+    const state = makeState();
+    state.snapshot.pendingQuestions = [
+      { questionId: 'q1', question: 'First?' },
+      { questionId: 'q2', question: 'Second?' },
+    ];
+
+    applySSEEvent(state, sseEvent('question_resolved', { questionId: 'q1' }));
+
+    assert.deepEqual(state.snapshot.pendingQuestions, [
+      { questionId: 'q2', question: 'Second?' },
+    ]);
+  });
+
   it('tool_timeout event sets toolTimeoutInfo', () => {
     const state = makeState();
     applySSEEvent(state, sseEvent('tool_timeout', { tool_name: 'bash', elapsed_seconds: 30 }));

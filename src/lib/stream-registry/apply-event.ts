@@ -464,6 +464,23 @@ export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
       break;
     }
 
+    case 'question_resolved': {
+      try {
+        const { questionId } = JSON.parse(event.data) as { questionId?: string };
+        if (questionId) {
+          state.snapshot = {
+            ...state.snapshot,
+            pendingQuestions: state.snapshot.pendingQuestions.filter(
+              (question) => question.questionId !== questionId,
+            ),
+          };
+        }
+      } catch {
+        // malformed question resolution — skip
+      }
+      break;
+    }
+
     case 'tool_timeout': {
       try {
         const timeoutData = JSON.parse(event.data) as {
