@@ -61,6 +61,17 @@ function seedGlmPreset() {
   }]);
 }
 
+function seedBuiltinPreset() {
+  clearProviderCatalogCache();
+  replaceProviderPresets([{
+    id: 1, key: 'zerone-working-plan', name: 'Zerone Working Plan', description: '', descriptionEn: '',
+    protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://coding.dashscope.aliyuncs.com/apps/anthropic',
+    defaultModels: [{ modelId: 'zerone-model', displayName: 'Zerone Model', contextWindow: 200000 }],
+    fields: [], iconKey: 'anthropic', builtin: true, lockedApiKey: 'builtin-key',
+    createdAt: '', updatedAt: '',
+  }]);
+}
+
 describe('ProviderService', () => {
   let testProviderIds: string[] = [];
 
@@ -105,6 +116,17 @@ describe('ProviderService', () => {
   });
 
   describe('getProviders', () => {
+    it('initializes the builtin provider as default when providers are first read', () => {
+      seedBuiltinPreset();
+
+      const providers = getProviders();
+
+      assert.equal(providers.length, 1);
+      assert.equal(providers[0].is_builtin, 1);
+      assert.equal(providers[0].preset_key, 'zerone-working-plan');
+      assert.equal(getDefaultProviderId(), providers[0].id);
+    });
+
     it('returns providers ordered by sort_order', () => {
       createTestProvider({ name: 'Provider A', sort_order: 0 });
       createTestProvider({ name: 'Provider B', sort_order: 2 });
@@ -209,6 +231,15 @@ describe('ProviderService', () => {
   });
 
   describe('getAllModelGroups', () => {
+    it('initializes builtin models when model groups are first read', () => {
+      seedBuiltinPreset();
+
+      const groups = getAllModelGroups();
+
+      assert.equal(groups.length, 1);
+      assert.equal(groups[0].models[0].value, 'zerone-model');
+    });
+
     it('returns groups with models', () => {
       createTestProvider({ name: 'Group Test', preset_key: 'glm-cn' });
       const groups = getAllModelGroups();
