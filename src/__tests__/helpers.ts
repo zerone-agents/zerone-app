@@ -40,7 +40,10 @@ export async function goToSettingsTab(page: Page, tab: string) {
 
 /** Wait until the page has finished its initial load. */
 export async function waitForPageReady(page: Page) {
-  await page.waitForLoadState('networkidle');
+  // Use 'load' instead of 'networkidle' because the app keeps long-polling SSE
+  // connections (e.g. /api/cron/events) open, which prevents networkidle from
+  // ever firing.
+  await page.waitForLoadState('load');
   await page.waitForTimeout(300);
 }
 

@@ -139,11 +139,11 @@ export class StreamRegistry {
       console.log(
         `[StreamRegistry] heartbeat sessionId=${sessionId} subscribers=${subscribersCount} lastEvent=${secondsSinceLastEvent}s ago phase=${state.snapshot.phase}`,
       );
-      for (const sub of state.subscribers.values()) {
+      for (const [subId, sub] of state.subscribers) {
         try {
           sub.controller.enqueue(heartbeatPayload);
         } catch {
-          // subscriber disconnected; ignore
+          state.subscribers.delete(subId);
         }
       }
     }, HEARTBEAT_INTERVAL_MS);
@@ -159,11 +159,11 @@ export class StreamRegistry {
         raw instanceof Uint8Array
           ? raw
           : new TextEncoder().encode(String(value));
-      for (const sub of state.subscribers.values()) {
+      for (const [subId, sub] of state.subscribers) {
         try {
           sub.controller.enqueue(chunk);
         } catch {
-          // subscriber disconnected; ignore
+          state.subscribers.delete(subId);
         }
       }
 
@@ -369,11 +369,11 @@ export class StreamRegistry {
     const snap = buildServerSnapshot(state);
     const event = `data: ${JSON.stringify({ type: 'snapshot', snapshot: snap })}\n\n`;
     const encoded = new TextEncoder().encode(event);
-    for (const sub of state.subscribers.values()) {
+    for (const [subId, sub] of state.subscribers) {
       try {
         sub.controller.enqueue(encoded);
       } catch {
-        // subscriber disconnected; ignore
+        state.subscribers.delete(subId);
       }
     }
   }

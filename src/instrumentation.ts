@@ -1,22 +1,23 @@
+import { getWebSocketServer } from '@/lib/ws-server';
+
 /**
- * Next.js instrumentation hook — runs once when the server starts.
- * Used to initialize runtime log capture for the Doctor export feature.
+ * Next.js instrumentation hook.
+ *
+ * Runs once per server process startup. We use it to start the WebSocket
+ * server that the renderer uses for chat stream events. The HTTP server
+ * still serves Next.js pages and API routes as usual.
  */
-export async function register() {
-  if (process.env.NEXT_RUNTIME === 'nodejs') {
-    const path = await import('node:path');
-    const os = await import('node:os');
-    const binDir = path.join(os.homedir(), '.yione', 'bin');
-    const currentPath = process.env.PATH || '';
-    if (!currentPath.includes(binDir)) {
-      process.env.PATH = `${binDir}${path.delimiter}${currentPath}`;
-    }
+export function register(): void {
+  const port = parseInt(process.env.YIONE_WS_PORT || '0', 10);
+  if (!port) {
+    console.log('[instrumentation] YIONE_WS_PORT not set; skipping WebSocket server');
+    return;
+  }
 
-    const { initRuntimeLog } = await import('@/lib/runtime-log');
-    initRuntimeLog();
-
-    const { initDreamScheduler, initMemorySummaryScheduler } = await import('@/lib/agent-client');
-    initDreamScheduler();
-    initMemorySummaryScheduler();
+  try {
+    getWebSocketServer(port);
+    console.log(`[instrumentation] WebSocket server listening on ws://127.0.0.1:${port}`);
+  } catch (err) {
+    console.error('[instrumentation] Failed to start WebSocket server:', err instanceof Error ? err.message : err);
   }
 }

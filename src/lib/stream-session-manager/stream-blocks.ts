@@ -107,6 +107,7 @@ export function buildSnapshot(stream: ActiveStream): SessionStreamSnapshot {
     errorCode: stream.snapshot.errorCode ?? null,
     errorParams: stream.snapshot.errorParams ?? null,
     finalMessageContent: stream.snapshot.finalMessageContent,
+    isUserStopped: stream.snapshot.isUserStopped,
     pendingQuestions: stream.snapshot.pendingQuestions,
     lastUsage: stream.snapshot.lastUsage,
   };

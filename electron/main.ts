@@ -41,6 +41,7 @@ function sanitizedProcessEnv(): Record<string, string> {
 let mainWindow: BrowserWindow | null = null;
 let serverProcess: Electron.UtilityProcess | null = null;
 let serverPort: number | null = null;
+let wsServerPort: number | null = null;
 let serverErrors: string[] = [];
 let serverExited = false;
 let serverExitCode: number | null = null;
@@ -423,6 +424,10 @@ function getPort(): Promise<number> {
   });
 }
 
+function getWebSocketPort(): Promise<number> {
+  return getPort();
+}
+
 async function waitForServer(port: number, timeout = 45000): Promise<void> {
   const start = Date.now();
 
@@ -468,7 +473,7 @@ async function waitForServer(port: number, timeout = 45000): Promise<void> {
   );
 }
 
-function startServer(port: number): Electron.UtilityProcess {
+function startServer(port: number, wsPort: number): Electron.UtilityProcess {
   const standaloneDir = path.join(process.resourcesPath, 'standalone');
   const serverPath = path.join(standaloneDir, 'server.js');
 
@@ -490,6 +495,7 @@ function startServer(port: number): Electron.UtilityProcess {
     PORT: String(port),
     HOSTNAME: '127.0.0.1',
     YIONE: '1',
+    YIONE_WS_PORT: String(wsPort),
     YIONE_DATA_DIR: path.join(home, '.yione'),
     HOME: home,
     USERPROFILE: home,
@@ -523,6 +529,7 @@ function startServer(port: number): Electron.UtilityProcess {
     serverExited = true;
     serverExitCode = code;
     serverProcess = null;
+    wsServerPort = null;
   });
 
   return child;
@@ -909,6 +916,8 @@ app.whenReady().then(async () => {
     userShellEnv = loadUserShellEnv();
     return { ok: true, vars: Object.keys(userShellEnv).length };
   });
+
+  ipcMain.handle('get-web-socket-port', () => wsServerPort);
 
   ipcMain.handle('preview:open', (_event: Electron.IpcMainInvokeEvent, filePath: string, baseDir?: string, mode?: 'file' | 'diff') => {
     const safeMode = mode === 'diff' ? 'diff' : 'file';
@@ -1360,9 +1369,11 @@ app.whenReady().then(async () => {
       }
     } else {
       port = await getPort();
+      const wsPort = await getWebSocketPort();
       console.log(`Starting server on port ${port}...`);
-      serverProcess = startServer(port);
+      serverProcess = startServer(port, wsPort);
       serverPort = port;
+      wsServerPort = wsPort;
 
       // Show window immediately with loading screen (skip in auto-start mode)
       if (!isAutoStartMode) {
@@ -1450,11 +1461,13 @@ app.on('activate', async () => {
     try {
       if (!isDev && !serverProcess) {
         const port = await getPort();
-        serverProcess = startServer(port);
+        const wsPort = await getWebSocketPort();
+        serverProcess = startServer(port, wsPort);
         // Show loading window immediately
         createWindow();
         await waitForServer(port);
         serverPort = port;
+        wsServerPort = wsPort;
         const win = BrowserWindow.getAllWindows()[0];
         if (win) {
           win.loadURL(`http://127.0.0.1:${port}`);

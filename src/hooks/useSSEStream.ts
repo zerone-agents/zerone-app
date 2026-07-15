@@ -2,6 +2,37 @@ import { useRef, useCallback } from 'react';
 import { handleSSEEvent } from './useSSEStream/event-handlers';
 export type { SSECallbacks } from './useSSEStream/event-handlers';
 
+const SSE_READ_TIMEOUT_MS = 15_000;
+
+function readWithTimeout<T>(
+  reader: ReadableStreamDefaultReader<T>,
+  ms: number,
+): Promise<ReadableStreamReadResult<T>> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reader.cancel().catch(() => {});
+      reject(new DOMException('SSE read timeout', 'TimeoutError'));
+    }, ms);
+    reader.read().then(
+      (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 export async function consumeSSEStream(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   callbacks: import('./useSSEStream/event-handlers').SSECallbacks,
@@ -16,7 +47,7 @@ export async function consumeSSEStream(
   let stopped = false;
 
   while (true) {
-    const { done, value } = await reader.read();
+    const { done, value } = await readWithTimeout(reader, SSE_READ_TIMEOUT_MS);
     if (done) break;
 
     buffer += decoder.decode(value, { stream: true });
@@ -28,15 +59,6 @@ export async function consumeSSEStream(
 
       try {
         const event: import('@/types').SSEEvent = JSON.parse(line.slice(6));
-        // Snapshot meta-event: the FIRST event on every (re)subscribe, emitted
-        // by the StreamRegistry's resume endpoint. It carries the full
-        // accumulated state so a reconnecting renderer can restore before live
-        // events resume. Never produced by the agent itself; must be
-        // intercepted here so it isn't dispatched as a normal content event.
-        //
-        // Wire shape: `{ type: 'snapshot', snapshot: SessionStreamSnapshot }`
-        // — note the payload rides in a `snapshot` sibling field, NOT in the
-        // standard `data` field used by agent SSE events.
         if (event.type === 'snapshot') {
           const payload = (event as { snapshot?: import('@/types').SessionStreamSnapshot }).snapshot;
           if (payload) callbacks.onSnapshot?.(payload);
@@ -46,7 +68,6 @@ export async function consumeSSEStream(
         if (event.type === 'reasoning') {
           if (ptuid) {
             if (!reasoningByParent) reasoningByParent = new Map();
-            // 多个并行子代理共享同一 ptuid，按 taskIndex 区分累积
             const taskIdx = event.task_index;
             const subKey = taskIdx === undefined ? ptuid : `${ptuid}::${taskIdx}`;
             const prev = reasoningByParent.get(subKey) || '';
