@@ -18,11 +18,13 @@ let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 function startHeartbeat(): void {
   if (heartbeatTimer) return;
   heartbeatTimer = setInterval(() => {
+    let activeClients = 0;
     for (const [ws, state] of clients) {
       if (ws.readyState !== 1) {
         clients.delete(ws);
         continue;
       }
+      activeClients += 1;
       if (!state.pongReceived) {
         ws.terminate();
         clients.delete(ws);
@@ -31,10 +33,14 @@ function startHeartbeat(): void {
       state.pongReceived = false;
       ws.send(JSON.stringify({ type: 'ping' }));
     }
+    if (activeClients === 0 && heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
   }, HEARTBEAT_INTERVAL_MS);
 }
 
-function registerClient(ws: WebSocket): void {
+export function registerClient(ws: WebSocket): void {
   const state: ClientState = {
     ws,
     subscribedSessionId: null,
@@ -52,7 +58,7 @@ function registerClient(ws: WebSocket): void {
   ws.on('error', () => cleanupClient(ws));
 }
 
-function cleanupClient(ws: WebSocket): void {
+export function cleanupClient(ws: WebSocket): void {
   const state = clients.get(ws);
   if (state?.pumpAbortController) {
     state.pumpAbortController.abort();
