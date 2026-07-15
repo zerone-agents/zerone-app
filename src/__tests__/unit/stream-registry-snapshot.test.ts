@@ -139,7 +139,11 @@ describe('buildServerSnapshot', () => {
     const inner = makeBaseSnapshot();
     inner.finalMessageContent = 'final answer';
     inner.pendingQuestions = [
-      { questionId: 'q1', question: 'Continue?', options: ['yes', 'no'] },
+      {
+        questionId: 'q1',
+        question: 'Continue?',
+        options: [{ label: 'yes' }, { label: 'no' }],
+      },
     ];
 
     const state = makeState({ snapshot: inner });

@@ -153,6 +153,53 @@ describe('StreamRegistry', () => {
     await new Promise((r) => setTimeout(r, 50));
   });
 
+  it('clears an answered permission from the authoritative snapshot', async () => {
+    const sessionId = 'sr-permission-1';
+    const permissionRequestId = 'permission-1';
+    let streamController: ReadableStreamDefaultController<string> | undefined;
+    reg.register(
+      sessionId,
+      (abortController) => new ReadableStream<string>({
+        start(controller) {
+          streamController = controller;
+          controller.enqueue(`data: ${JSON.stringify({
+            type: 'permission_request',
+            data: JSON.stringify({
+              permissionRequestId,
+              toolUseId: 'tool-1',
+              toolName: 'Task',
+              toolInput: {},
+            }),
+          })}\n\n`);
+          abortController.signal.addEventListener(
+            'abort',
+            () => controller.error(new Error('aborted')),
+            { once: true },
+          );
+        },
+      }),
+      { sdkSessionId: 'sdk-permission-1' },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(
+      reg.getSnapshot(sessionId)?.pendingPermission?.permissionRequestId,
+      permissionRequestId,
+    );
+
+    let published = false;
+    const unsubscribe = reg.subscribeRuntime(sessionId, () => { published = true; });
+    streamController?.enqueue(`data: ${JSON.stringify({
+      type: 'permission_resolved',
+      data: JSON.stringify({ permissionRequestId }),
+    })}\n\n`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    assert.equal(reg.getSnapshot(sessionId)?.pendingPermission, null);
+    assert.equal(published, true);
+    unsubscribe?.();
+    reg.interrupt(sessionId);
+  });
+
   it('subscribe after stream completed delivers a completed snapshot', async () => {
     const sessionId = 'sr-completed-1';
     reg.register(

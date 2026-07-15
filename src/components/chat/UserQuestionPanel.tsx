@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { translate, type Locale, type TranslationKey } from '@/i18n';
+import type { PendingUserQuestion } from '@/types';
 
 const CJK_RANGE = /[\u4e00-\u9fff\u3400-\u4dbf\u3000-\u303f\uff00-\uffef]/;
 
@@ -14,21 +15,14 @@ function detectLocale(text: string): Locale {
   return cjk > 0 ? 'zh' : 'en';
 }
 
-interface PendingQuestion {
-  questionId: string;
-  question: string;
-  options?: string[];
-  multiSelect?: boolean;
-}
-
 interface UserQuestionPanelProps {
-  questions: PendingQuestion[];
+  questions: PendingUserQuestion[];
   onAnswer: (questionId: string, answer: string) => void;
   onDismiss: (questionId: string) => void;
 }
 
 function FreeTextQuestion({ q, onAnswer, onDismiss }: {
-  q: PendingQuestion;
+  q: PendingUserQuestion;
   onAnswer: (questionId: string, answer: string) => void;
   onDismiss: (questionId: string) => void;
 }) {
@@ -72,7 +66,7 @@ function FreeTextQuestion({ q, onAnswer, onDismiss }: {
 }
 
 function OptionsQuestion({ q, onAnswer, onDismiss }: {
-  q: PendingQuestion;
+  q: PendingUserQuestion;
   onAnswer: (questionId: string, answer: string) => void;
   onDismiss: (questionId: string) => void;
 }) {
@@ -112,13 +106,13 @@ function OptionsQuestion({ q, onAnswer, onDismiss }: {
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         {q.options!.map((opt) => {
-          const isSelected = selected.has(opt);
+          const isSelected = selected.has(opt.label);
           return (
             <Button
-              key={opt}
+              key={opt.label}
               variant="outline"
               size="sm"
-              onClick={() => toggleOption(opt)}
+              onClick={() => toggleOption(opt.label)}
               className={cn(
                 isSelected
                   ? 'border-primary bg-primary/10 text-primary'
@@ -129,7 +123,14 @@ function OptionsQuestion({ q, onAnswer, onDismiss }: {
               {multi && (
                 <span className="mr-1.5">{isSelected ? '☑' : '☐'}</span>
               )}
-              {opt}
+              <span className="flex flex-col">
+                <span>{opt.label}</span>
+                {opt.description && (
+                  <span className="text-xs font-normal text-muted-foreground">
+                    {opt.description}
+                  </span>
+                )}
+              </span>
             </Button>
           );
         })}

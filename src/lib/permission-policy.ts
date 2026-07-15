@@ -136,7 +136,7 @@ interface CanUseToolHandlerOptions {
   sendSSE: (event: PermissionRequestEvent) => void;
   abortSignal?: AbortSignal;
   onWaitingPermission?: () => void;
-  onPermissionResolved?: () => void;
+  onPermissionResolved?: (permissionRequestId: string) => void;
   notifyPermissionRequest?: (toolName: string, input: Record<string, unknown>) => void;
   /** When true, auto-approve all tool calls without creating permission requests */
   bypassPermissions?: boolean;
@@ -210,7 +210,7 @@ export function createCanUseToolHandler(
       options.abortSignal,
     );
 
-    options.onPermissionResolved?.();
+    options.onPermissionResolved?.(permissionRequestId);
 
     if (result.behavior === 'allow_session') {
       SessionApprovedRegistry.approve(options.sessionId, riskLevel);

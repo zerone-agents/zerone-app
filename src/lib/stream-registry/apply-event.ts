@@ -10,6 +10,7 @@ import {
   getSdkResultErrorMessage,
   isSdkResultError,
 } from '@/lib/error-classifier';
+import { normalizeUserQuestionOptions } from '@/lib/user-question-options';
 import {
   insertChildToolResultBlock,
   insertChildToolUseBlock,
@@ -418,12 +419,30 @@ export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
       break;
     }
 
+    case 'permission_resolved': {
+      try {
+        const { permissionRequestId } = JSON.parse(event.data) as {
+          permissionRequestId?: string;
+        };
+        if (state.snapshot.pendingPermission?.permissionRequestId === permissionRequestId) {
+          state.snapshot = {
+            ...state.snapshot,
+            pendingPermission: null,
+            permissionResolved: null,
+          };
+        }
+      } catch {
+        // malformed permission resolution — skip
+      }
+      break;
+    }
+
     case 'user_question': {
       try {
         const questionData = JSON.parse(event.data) as {
           questionId: string;
           question: string;
-          options?: string[];
+          options?: unknown;
           allow_multiselect?: boolean;
           multiSelect?: boolean;
         };
@@ -434,13 +453,30 @@ export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
             {
               questionId: questionData.questionId,
               question: questionData.question,
-              options: questionData.options,
+              options: normalizeUserQuestionOptions(questionData.options),
               multiSelect: questionData.allow_multiselect ?? questionData.multiSelect,
             },
           ],
         };
       } catch {
         // malformed user_question — skip
+      }
+      break;
+    }
+
+    case 'question_resolved': {
+      try {
+        const { questionId } = JSON.parse(event.data) as { questionId?: string };
+        if (questionId) {
+          state.snapshot = {
+            ...state.snapshot,
+            pendingQuestions: state.snapshot.pendingQuestions.filter(
+              (question) => question.questionId !== questionId,
+            ),
+          };
+        }
+      } catch {
+        // malformed question resolution — skip
       }
       break;
     }
