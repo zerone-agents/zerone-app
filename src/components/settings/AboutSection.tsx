@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Globe, Book, File, Lock, SpinnerGap } from "@/components/ui/icon";
@@ -32,18 +31,8 @@ export function AboutSection() {
 
   return (
     <div className="space-y-6">
-      {/* Logo & Brand */}
-      <div className="flex flex-col items-center justify-center py-8">
-        {/* lint-allow-raw-color: static brand logo */}
-        <Image
-          src="/zerone.png"
-          alt="Zerone"
-          width={114}
-          height={114}
-          className="w-[114px] h-[114px] rounded-lg mb-4"
-          style={{ boxShadow: '6px 10px 30px -3px rgb(0 0 0 / 0.1)' }}
-          priority
-        />
+      {/* Brand */}
+      <div className="flex flex-col items-center justify-center py-4">
         <h2 className="text-[28px] font-semibold">Zerone</h2>
       </div>
       {/* Version & Update */}
