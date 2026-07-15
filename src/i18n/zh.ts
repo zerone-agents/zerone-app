@@ -133,6 +133,7 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Streaming message ───────────────────────────────────────
   'streaming.waiting': '请稍候...',
+  'streaming.reconnecting': '正在重新连接...',
   'streaming.allowForSession': '本次会话允许',
   'streaming.allowed': '已允许',
   'streaming.denied': '已拒绝',
