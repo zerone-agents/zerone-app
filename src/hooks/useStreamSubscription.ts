@@ -158,11 +158,13 @@ export function useStreamSubscription({
   const { t } = useTranslation();
   const activeStreamStartedAtRef = useRef<number>(0);
   const finalizedStartedAtRef = useRef<number | null>(null);
+  const pumpedStartedAtRef = useRef<number | null>(null);
 
   useEffect(() => {
     const abortController = new AbortController();
     const UI_PUMP_INTERVAL_MS = 100;
     finalizedStartedAtRef.current = null;
+    pumpedStartedAtRef.current = null;
 
     console.log('[useStreamSubscription] init sessionId:', sessionId);
 
@@ -176,6 +178,11 @@ export function useStreamSubscription({
     const finalizeSnapshot = (snapshot: SessionStreamSnapshot) => {
       if (isFinalizedStreamGeneration(snapshot.startedAt, finalizedStartedAtRef.current)) return;
       finalizedStartedAtRef.current = snapshot.startedAt;
+      console.log('[stream-trace] ui finalize generation', {
+        sessionId,
+        phase: snapshot.phase,
+        startedAt: snapshot.startedAt,
+      });
 
       setStreamingSessionId('');
       setPendingApprovalSessionId('');
@@ -313,6 +320,15 @@ export function useStreamSubscription({
       )) return;
       if (snapshot.startedAt && snapshot.startedAt < activeStreamStartedAtRef.current) return;
       if (snapshot.phase === 'active' || snapshot.phase === 'reconnecting') {
+        if (pumpedStartedAtRef.current !== snapshot.startedAt) {
+          console.log('[stream-trace] ui pump generation', {
+            sessionId,
+            phase: snapshot.phase,
+            startedAt: snapshot.startedAt,
+            previousStartedAt: pumpedStartedAtRef.current,
+          });
+          pumpedStartedAtRef.current = snapshot.startedAt;
+        }
         activeStreamStartedAtRef.current = Math.max(
           activeStreamStartedAtRef.current,
           snapshot.startedAt,

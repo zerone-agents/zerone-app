@@ -91,8 +91,24 @@ function applyWebSocketSnapshot(
   snapshot: SessionStreamSnapshot,
   sequence: number,
 ): void {
-  if (snapshot.startedAt && stream.snapshot.startedAt && snapshot.startedAt < stream.snapshot.startedAt) return;
-  if (!setSessionSnapshot(stream.sessionId, sequence, snapshot)) return;
+  if (snapshot.startedAt && stream.snapshot.startedAt && snapshot.startedAt < stream.snapshot.startedAt) {
+    console.warn('[stream-trace] manager drop older generation', {
+      sessionId: stream.sessionId,
+      seq: sequence,
+      incomingStartedAt: snapshot.startedAt,
+      currentStartedAt: stream.snapshot.startedAt,
+    });
+    return;
+  }
+  if (!setSessionSnapshot(stream.sessionId, sequence, snapshot)) {
+    console.warn('[stream-trace] manager store rejected snapshot', {
+      sessionId: stream.sessionId,
+      seq: sequence,
+      phase: snapshot.phase,
+      startedAt: snapshot.startedAt,
+    });
+    return;
+  }
 
   stream.snapshot = snapshot;
   stream.accumulatedText = snapshot.streamingContent;
@@ -104,6 +120,12 @@ function applyWebSocketSnapshot(
   stream.lastEventTime = Date.now();
 
   if (snapshot.phase === 'completed' || snapshot.phase === 'stopped' || snapshot.phase === 'error') {
+    console.log('[stream-trace] manager terminal snapshot', {
+      sessionId: stream.sessionId,
+      seq: sequence,
+      phase: snapshot.phase,
+      startedAt: snapshot.startedAt,
+    });
     finishLocalStream(stream);
     return;
   }
@@ -209,6 +231,10 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
       if (body.code === 'SESSION_BUSY') Object.assign(error, { code: 'SESSION_BUSY' });
       throw error;
     }
+    console.log('[stream-trace] backend start accepted', {
+      sessionId: stream.sessionId,
+      localStartedAt: stream.snapshot.startedAt,
+    });
     resetChatWebSocketSequence(stream.sessionId);
     refreshChatWebSocketSubscription(stream.sessionId);
     return true;
@@ -229,6 +255,10 @@ export function startStream(params: StartStreamParams): Promise<boolean> {
   }
 
   const stream = createLocalStream(params.sessionId, 'active', Date.now(), params.sendMessageFn);
+  console.log('[stream-trace] manager local stream start', {
+    sessionId: params.sessionId,
+    startedAt: stream.snapshot.startedAt,
+  });
   getStreamsMap().set(params.sessionId, stream);
   setSessionSnapshot(params.sessionId, 0, stream.snapshot);
   startPowerBlocker(params.sessionId);
