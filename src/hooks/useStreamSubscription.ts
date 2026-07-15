@@ -1,12 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { startTransition, useEffect, useRef } from 'react';
 import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import {
-  subscribe,
   getSnapshot,
   clearSnapshot,
   isStreamActive,
   resumeWebSocketStream,
 } from '@/lib/stream-session-manager';
+import {
+  getSessionSnapshot,
+  subscribeSessionLifecycle,
+} from '@/lib/session-stream-store';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getSessionCache, setSessionCache } from '@/lib/session-cache';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
@@ -157,9 +160,7 @@ export function useStreamSubscription({
 
   useEffect(() => {
     const abortController = new AbortController();
-    const SNAPSHOT_THROTTLE_MS = 100;
-    let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
-    let pendingSnapshot: SessionStreamSnapshot | null = null;
+    const UI_PUMP_INTERVAL_MS = 100;
     finalizedRef.current = false;
 
     console.log('[useStreamSubscription] init sessionId:', sessionId);
@@ -167,19 +168,8 @@ export function useStreamSubscription({
     const existing = getSnapshot(sessionId);
     console.log('[useStreamSubscription] local snapshot sessionId:', sessionId, 'existing:', existing ? { phase: existing.phase, startedAt: existing.startedAt } : null);
 
-    const flushSnapshot = () => {
-      snapshotTimer = null;
-      const snapshot = pendingSnapshot;
-      pendingSnapshot = null;
-      if (snapshot) {
-        setStreamSnapshot(snapshot);
-      }
-    };
-
-    const scheduleSnapshot = (snapshot: SessionStreamSnapshot) => {
-      pendingSnapshot = snapshot;
-      if (snapshotTimer) return;
-      snapshotTimer = setTimeout(flushSnapshot, SNAPSHOT_THROTTLE_MS);
+    const publishSnapshot = (snapshot: SessionStreamSnapshot) => {
+      startTransition(() => setStreamSnapshot(snapshot));
     };
 
     const finalizeSnapshot = (snapshot: SessionStreamSnapshot) => {
@@ -188,12 +178,6 @@ export function useStreamSubscription({
 
       setStreamingSessionId('');
       setPendingApprovalSessionId('');
-
-      if (snapshotTimer) {
-        clearTimeout(snapshotTimer);
-        snapshotTimer = null;
-      }
-      pendingSnapshot = null;
 
       if (snapshot.errorCode) {
         const errorContent = buildErrorContent(snapshot, t);
@@ -232,7 +216,7 @@ export function useStreamSubscription({
     if (existing) {
       activeStreamStartedAtRef.current = existing.startedAt || 0;
       if (existing.phase === 'active' || existing.phase === 'reconnecting') {
-        scheduleSnapshot(existing);
+        publishSnapshot(existing);
         setStreamingSessionId(sessionId);
         if (existing.pendingPermission && !existing.permissionResolved) {
           setPendingApprovalSessionId(sessionId);
@@ -307,7 +291,7 @@ export function useStreamSubscription({
             finalMessageContent: null,
             pendingQuestions: [],
           };
-          scheduleSnapshot(reconnectingSnapshot);
+          publishSnapshot(reconnectingSnapshot);
           setStreamingSessionId(sessionId);
           console.log('[useStreamSubscription] set reconnecting UI sessionId:', sessionId);
 
@@ -319,42 +303,33 @@ export function useStreamSubscription({
       checkAndResume();
     }
 
-    const isSnapshotCurrent = (snapshot: SessionStreamSnapshot) =>
-      !snapshot.startedAt || snapshot.startedAt >= activeStreamStartedAtRef.current;
+    const pumpSnapshot = () => {
+      if (document.visibilityState === 'hidden') return;
+      const snapshot = getSessionSnapshot(sessionId);
+      if (!snapshot || finalizedRef.current) return;
+      if (snapshot.startedAt && snapshot.startedAt < activeStreamStartedAtRef.current) return;
+      if (snapshot.phase === 'active' || snapshot.phase === 'reconnecting') {
+        publishSnapshot(snapshot);
+        setStreamingSessionId(sessionId);
+      }
+    };
+    const pumpTimer = setInterval(pumpSnapshot, UI_PUMP_INTERVAL_MS);
 
-    const unsubscribe = subscribe(sessionId, (event) => {
-      if (event.type === 'phase-changed' && event.snapshot.phase === 'active') {
-        activeStreamStartedAtRef.current = event.snapshot.startedAt || Date.now();
-      }
-      if (event.type !== 'completed' && isSnapshotCurrent(event.snapshot)) {
-        scheduleSnapshot(event.snapshot);
-      }
-
-      if (event.type === 'phase-changed') {
-        if (event.snapshot.phase === 'active' || event.snapshot.phase === 'reconnecting') {
-          setStreamingSessionId(sessionId);
-        } else {
-          setStreamingSessionId('');
-          setPendingApprovalSessionId('');
-        }
-      }
+    const unsubscribeLifecycle = subscribeSessionLifecycle((event) => {
+      if (event.sessionId !== sessionId) return;
       if (event.type === 'permission-request') {
+        publishSnapshot(event.snapshot);
         setPendingApprovalSessionId(sessionId);
       }
       if (event.type === 'completed') {
         finalizeSnapshot(event.snapshot);
-        return;
       }
     });
 
     return () => {
-      unsubscribe();
+      unsubscribeLifecycle();
       abortController.abort();
-      if (snapshotTimer) {
-        clearTimeout(snapshotTimer);
-        snapshotTimer = null;
-      }
-      pendingSnapshot = null;
+      clearInterval(pumpTimer);
     };
   }, [sessionId, setStreamingSessionId, setPendingApprovalSessionId, setStreamSnapshot, setMessages, t]);
 }

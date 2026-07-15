@@ -47,6 +47,9 @@ function makeState(overrides: Partial<ServerStreamState> = {}): ServerStreamStat
     toolOutputAccumulated: '',
     toolTimeoutInfo: null,
     isIdleTimeout: false,
+    sequence: 0,
+    eventLog: [],
+    runtimeListeners: new Set(),
     ...overrides,
   };
 }

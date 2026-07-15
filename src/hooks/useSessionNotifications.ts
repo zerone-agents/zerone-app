@@ -11,7 +11,7 @@ import {
   updateCurrent,
   type NotificationItem,
 } from '@/lib/notification-queue';
-import { getSnapshot } from '@/lib/stream-session-manager';
+import { subscribeSessionLifecycle } from '@/lib/session-stream-store';
 
 export type { NotificationItem };
 
@@ -66,14 +66,11 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
   useEffect(() => {
     const api = window.electronAPI;
 
-    const handleStreamEvent = (e: Event) => {
-      const detail = (e as CustomEvent).detail;
-      if (!detail?.sessionId) return;
-      const sessionId: string = detail.sessionId;
-      const snap = detail.snapshot ?? getSnapshot(sessionId);
-      if (!snap) return;
+    const unsubscribeLifecycle = subscribeSessionLifecycle((event) => {
+      const sessionId = event.sessionId;
+      const snap = event.snapshot;
 
-      if (detail.type === 'permission-request') {
+      if (event.type === 'permission-request') {
         const perm = snap.pendingPermission;
         if (!perm) return;
 
@@ -139,7 +136,7 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
         }
       }
 
-      if (detail.type === 'user-question') {
+      if (event.type === 'user-question') {
         const questions = snap.pendingQuestions;
         if (!questions || questions.length === 0) return;
 
@@ -181,7 +178,7 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
         });
       }
 
-      if (detail.type === 'completed') {
+      if (event.type === 'completed') {
         const isActiveSession = sessionId === activeSessionIdRef.current;
         if (isActiveSession) return;
 
@@ -218,9 +215,7 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
           }
         });
       }
-    };
-
-    window.addEventListener('stream-session-event', handleStreamEvent);
+    });
 
     let unsubscribeClick: (() => void) | undefined;
     if (api?.notification?.onClick) {
@@ -230,7 +225,7 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
     }
 
     return () => {
-      window.removeEventListener('stream-session-event', handleStreamEvent);
+      unsubscribeLifecycle();
       clearQueue();
       unsubscribeClick?.();
     };

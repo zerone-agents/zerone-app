@@ -1,8 +1,8 @@
-import type { ServerStreamState, Subscriber } from './stream-registry/types';
-import type { SessionStreamSnapshot } from '@/types';
+import type { RuntimeStreamEvent, ServerStreamState, Subscriber } from './stream-registry/types';
+import type { SSEEvent, SessionStreamSnapshot } from '@/types';
 import { applySSEEvent } from './stream-registry/apply-event';
 import { buildServerSnapshot } from './stream-registry/snapshot';
-import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS } from './stream-registry/types';
+import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS, EVENT_LOG_LIMIT } from './stream-registry/types';
 import { markBlocksComplete } from './stream-session-manager/stream-blocks';
 import { assembleFinalContent } from './stream-session-manager/final-content';
 
@@ -70,6 +70,9 @@ export class StreamRegistry {
       toolOutputAccumulated: '',
       toolTimeoutInfo: null,
       isIdleTimeout: false,
+      sequence: 0,
+      eventLog: [],
+      runtimeListeners: new Set(),
     };
     this.states.set(sessionId, state);
     this.startIdleCheck();
@@ -85,6 +88,14 @@ export class StreamRegistry {
     });
 
     return { collectorStream: forCollector };
+  }
+
+  private recordEvent(state: ServerStreamState, event: SSEEvent): void {
+    state.sequence += 1;
+    const runtimeEvent = { seq: state.sequence, event };
+    state.eventLog.push(runtimeEvent);
+    if (state.eventLog.length > EVENT_LOG_LIMIT) state.eventLog.shift();
+    for (const listener of state.runtimeListeners) listener(runtimeEvent);
   }
 
   private freshSnapshot(sessionId: string): SessionStreamSnapshot {
@@ -154,21 +165,12 @@ export class StreamRegistry {
       const { done, value } = await reader.read();
       if (done) break;
       state.lastEventTime = Date.now();
-      // Upstream is typed as string, but SSE transports carry bytes; forward
-      // whichever we received as a binary chunk to subscribers.
+      // Upstream is typed as string, but SSE transports carry bytes.
       const raw = value as unknown;
       const chunk =
         raw instanceof Uint8Array
           ? raw
           : new TextEncoder().encode(String(value));
-      for (const [subId, sub] of state.subscribers) {
-        try {
-          sub.controller.enqueue(chunk);
-        } catch {
-          state.subscribers.delete(subId);
-        }
-      }
-
       // Parse SSE events from this chunk and update the snapshot.
       // The chunk may complete one or more `data: ...\n` lines or leave a
       // trailing partial line — the buffer handles the latter.
@@ -187,9 +189,21 @@ export class StreamRegistry {
           // fan-out events (which would otherwise be interpreted as
           // agent data and cause recursive snapshot updates).
           if (event.type === 'snapshot') continue;
-          applySSEEvent(state, event as Parameters<typeof applySSEEvent>[1]);
+          const typedEvent = event as SSEEvent;
+          applySSEEvent(state, typedEvent);
+          this.recordEvent(state, typedEvent);
         } catch {
           // not JSON or parse error — skip
+        }
+      }
+
+      // Legacy internal subscribers receive the raw chunk only after the
+      // authoritative runtime state and sequence have advanced.
+      for (const [subId, sub] of state.subscribers) {
+        try {
+          sub.controller.enqueue(chunk);
+        } catch {
+          state.subscribers.delete(subId);
         }
       }
     }
@@ -199,7 +213,9 @@ export class StreamRegistry {
       try {
         const event = JSON.parse(buffer.slice(6)) as { type?: string };
         if (event.type !== 'snapshot') {
-          applySSEEvent(state, event as Parameters<typeof applySSEEvent>[1]);
+          const typedEvent = event as SSEEvent;
+          applySSEEvent(state, typedEvent);
+          this.recordEvent(state, typedEvent);
         }
       } catch {
         // trailing partial — ignore
@@ -246,6 +262,10 @@ export class StreamRegistry {
       finalMessageContent,
       isUserStopped: overrides.phase === 'stopped',
     };
+    this.recordEvent(state, {
+      type: overrides.phase === 'stopped' ? 'stopped' : overrides.phase === 'error' ? 'error' : 'done',
+      data: overrides.error ?? '',
+    });
     this.notifySubscribersSnapshot(state);
     // Terminal snapshot delivered: close the live SSE channel so the renderer
     // observes completion immediately instead of waiting for the GC timer.
@@ -347,6 +367,24 @@ export class StreamRegistry {
   getSnapshot(sessionId: string): SessionStreamSnapshot | null {
     const state = this.states.get(sessionId);
     return state ? buildServerSnapshot(state) : null;
+  }
+
+  getSequence(sessionId: string): number {
+    return this.states.get(sessionId)?.sequence ?? 0;
+  }
+
+  getEventsSince(sessionId: string, sinceSeq: number): RuntimeStreamEvent[] {
+    return this.states.get(sessionId)?.eventLog.filter((item) => item.seq > sinceSeq) ?? [];
+  }
+
+  subscribeRuntime(
+    sessionId: string,
+    listener: (event: RuntimeStreamEvent) => void,
+  ): (() => void) | null {
+    const state = this.states.get(sessionId);
+    if (!state) return null;
+    state.runtimeListeners.add(listener);
+    return () => state.runtimeListeners.delete(listener);
   }
 
   /**

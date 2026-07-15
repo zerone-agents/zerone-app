@@ -25,6 +25,7 @@ src/
 │   ├── db.ts               # SQLite 数据库（schema 定义 + CRUD）
 │   ├── claude-client.ts    # Claude Agent SDK 封装、消息流
 │   ├── stream-session-manager.ts  # Renderer WebSocket snapshot 镜像
+│   ├── session-stream-store.ts    # 前端多 session 外部状态仓库
 │   ├── stream-registry.ts         # 后端 Agent 流生命周期与快照
 │   ├── ws-server.ts               # Chat WebSocket 推送
 │   ├── conversation-registry.ts   # 活跃 SDK 会话全局注册
@@ -55,12 +56,16 @@ electron/
 用户输入 → MessageInput 组件
          → POST /api/chat/messages
          → claude-client.ts（创建 SDK conversation）
-         → 后端 StreamRegistry 消费 Claude Agent SDK 流并持久化
-         → WebSocket 推送 session snapshot
-         → stream-session-manager.ts 镜像当前/后台 session 状态
+         → 后端 StreamRegistry 消费 Claude Agent SDK 流
+         → 有界 Event Log + snapshot，并由 conversation collector 持久化 SQLite
+         → 单条 WebSocket 复用推送多个 session 的带序号 snapshot
+         → session-stream-store.ts 保存当前/后台 session 状态
+         → Sidebar 只订阅低频状态摘要
+         → 可见 ChatView 以低优先级 UI pump 读取当前 session
          → MessageList 渲染
-         → db.ts 持久化到 SQLite
 ```
+
+Chat 运行时由后端拥有，与页面路由生命周期解耦。切换 session 或进入 Skills、设置等页面只会卸载可见会话的 UI pump，不会中止后端 Agent 流或 WebSocket 中的其他 session 订阅。WebSocket 重连通过 `sinceSeq` 重放有限事件日志，再用权威 snapshot 收敛状态；正文 token 更新不会通知 Sidebar 或全局 AppShell。
 
 **Bridge 数据流（远程 IM 控制）：**
 ```
