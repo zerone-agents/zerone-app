@@ -10,6 +10,7 @@ import {
   getSessionSnapshot,
   subscribeSessionLifecycle,
 } from '@/lib/session-stream-store';
+import { isFinalizedStreamGeneration } from '@/lib/stream-generation';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getSessionCache, setSessionCache } from '@/lib/session-cache';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
@@ -156,12 +157,12 @@ export function useStreamSubscription({
 }: UseStreamSubscriptionOpts): void {
   const { t } = useTranslation();
   const activeStreamStartedAtRef = useRef<number>(0);
-  const finalizedRef = useRef(false);
+  const finalizedStartedAtRef = useRef<number | null>(null);
 
   useEffect(() => {
     const abortController = new AbortController();
     const UI_PUMP_INTERVAL_MS = 100;
-    finalizedRef.current = false;
+    finalizedStartedAtRef.current = null;
 
     console.log('[useStreamSubscription] init sessionId:', sessionId);
 
@@ -173,8 +174,8 @@ export function useStreamSubscription({
     };
 
     const finalizeSnapshot = (snapshot: SessionStreamSnapshot) => {
-      if (finalizedRef.current) return;
-      finalizedRef.current = true;
+      if (isFinalizedStreamGeneration(snapshot.startedAt, finalizedStartedAtRef.current)) return;
+      finalizedStartedAtRef.current = snapshot.startedAt;
 
       setStreamingSessionId('');
       setPendingApprovalSessionId('');
@@ -306,9 +307,16 @@ export function useStreamSubscription({
     const pumpSnapshot = () => {
       if (document.visibilityState === 'hidden') return;
       const snapshot = getSessionSnapshot(sessionId);
-      if (!snapshot || finalizedRef.current) return;
+      if (!snapshot || isFinalizedStreamGeneration(
+        snapshot.startedAt,
+        finalizedStartedAtRef.current,
+      )) return;
       if (snapshot.startedAt && snapshot.startedAt < activeStreamStartedAtRef.current) return;
       if (snapshot.phase === 'active' || snapshot.phase === 'reconnecting') {
+        activeStreamStartedAtRef.current = Math.max(
+          activeStreamStartedAtRef.current,
+          snapshot.startedAt,
+        );
         publishSnapshot(snapshot);
         setStreamingSessionId(sessionId);
       }

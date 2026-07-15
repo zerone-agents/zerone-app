@@ -1,7 +1,12 @@
 'use client';
 
 import { useEffect } from 'react';
-import { registerSendFn, initQueueDrainer, tryDrainNow } from '@/lib/queue-drainer';
+import {
+  initQueueDrainer,
+  registerSendFn,
+  tryDrainNow,
+  unregisterSendFn,
+} from '@/lib/queue-drainer';
 import type { FileAttachment } from '@/types';
 
 type SendMessageFn = (
@@ -19,6 +24,7 @@ export function useMessageQueueDrain(
   useEffect(() => {
     if (!sessionId) return;
     registerSendFn(sessionId, sendMessage);
+    return () => unregisterSendFn(sessionId);
   }, [sessionId, sendMessage]);
 
   useEffect(() => {

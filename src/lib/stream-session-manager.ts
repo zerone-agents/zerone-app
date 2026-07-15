@@ -178,7 +178,7 @@ function failToStart(stream: ActiveStream, error: unknown): void {
   finishLocalStream(stream);
 }
 
-async function startBackendStream(stream: ActiveStream, params: StartStreamParams): Promise<void> {
+async function startBackendStream(stream: ActiveStream, params: StartStreamParams): Promise<boolean> {
   let effectiveContent = params.content;
   if (params.pendingImageNotices?.length) {
     effectiveContent = `${params.pendingImageNotices.join('\n\n')}\n\n---\n\n${params.content}`;
@@ -211,13 +211,15 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
     }
     resetChatWebSocketSequence(stream.sessionId);
     refreshChatWebSocketSubscription(stream.sessionId);
+    return true;
   } catch (error) {
-    if (stream.abortController.signal.aborted && stream.isUserStopped) return;
+    if (stream.abortController.signal.aborted && stream.isUserStopped) return false;
     failToStart(stream, error);
+    return false;
   }
 }
 
-export function startStream(params: StartStreamParams): void {
+export function startStream(params: StartStreamParams): Promise<boolean> {
   const existing = getStreamsMap().get(params.sessionId);
   if (existing?.snapshot.phase === 'active') {
     existing.isUserStopped = true;
@@ -231,7 +233,7 @@ export function startStream(params: StartStreamParams): void {
   setSessionSnapshot(params.sessionId, 0, stream.snapshot);
   startPowerBlocker(params.sessionId);
   attachWebSocketStream(stream, params);
-  void startBackendStream(stream, params);
+  return startBackendStream(stream, params);
 }
 
 export function resumeWebSocketStream(sessionId: string, startedAt?: number): boolean {
