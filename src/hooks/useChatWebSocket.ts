@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface ChatWebSocketMessage {
   type: 'ping' | 'pong' | 'event' | 'snapshot' | 'unsubscribed';
@@ -20,7 +20,6 @@ async function getWebSocketPort(): Promise<number> {
   if (typeof window !== 'undefined' && window.electronAPI?.env?.getWebSocketPort) {
     return window.electronAPI.env.getWebSocketPort();
   }
-  // Development fallback: HTTP port + 1
   const port = parseInt(window.location.port || '3000', 10);
   return port + 1;
 }
@@ -33,29 +32,30 @@ export function useChatWebSocket(): ChatWebSocketState {
   const pingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handlersRef = useRef<Map<string, (message: ChatWebSocketMessage) => void>>(new Map());
   const connectingRef = useRef(false);
+  const connectRef = useRef<() => Promise<void>>(async () => {});
 
-  const setConnected = useCallback((value: boolean) => {
+  const setConnected = (value: boolean) => {
     if (connectedRef.current !== value) {
       connectedRef.current = value;
       forceUpdate({});
     }
-  }, []);
+  };
 
-  const schedulePing = useCallback(() => {
+  const schedulePing = () => {
     if (pingTimerRef.current) clearTimeout(pingTimerRef.current);
     pingTimerRef.current = setTimeout(() => {
       wsRef.current?.close();
     }, PING_TIMEOUT_MS);
-  }, []);
+  };
 
-  const clearPing = useCallback(() => {
+  const clearPing = () => {
     if (pingTimerRef.current) {
       clearTimeout(pingTimerRef.current);
       pingTimerRef.current = null;
     }
-  }, []);
+  };
 
-  const connect = useCallback(async () => {
+  const connect = async () => {
     if (wsRef.current || connectingRef.current) return;
     connectingRef.current = true;
 
@@ -70,7 +70,6 @@ export function useChatWebSocket(): ChatWebSocketState {
         clearPing();
         schedulePing();
 
-        // Resubscribe all active handlers
         for (const sessionId of handlersRef.current.keys()) {
           ws.send(JSON.stringify({ type: 'subscribe', sessionId }));
         }
@@ -106,7 +105,9 @@ export function useChatWebSocket(): ChatWebSocketState {
         wsRef.current = null;
         setConnected(false);
         clearPing();
-        scheduleReconnect();
+        const delay = RECONNECT_DELAYS[Math.min(reconnectAttemptRef.current, RECONNECT_DELAYS.length - 1)];
+        reconnectAttemptRef.current += 1;
+        setTimeout(() => { connectRef.current(); }, delay);
       };
 
       ws.onerror = () => {
@@ -114,42 +115,40 @@ export function useChatWebSocket(): ChatWebSocketState {
       };
     } catch {
       wsRef.current = null;
-      scheduleReconnect();
+      const delay = RECONNECT_DELAYS[Math.min(reconnectAttemptRef.current, RECONNECT_DELAYS.length - 1)];
+      reconnectAttemptRef.current += 1;
+      setTimeout(() => { connectRef.current(); }, delay);
     } finally {
       connectingRef.current = false;
     }
-  }, [clearPing, schedulePing, setConnected]);
+  };
 
-  const scheduleReconnect = useCallback(() => {
-    const delay = RECONNECT_DELAYS[Math.min(reconnectAttemptRef.current, RECONNECT_DELAYS.length - 1)];
-    reconnectAttemptRef.current += 1;
-    setTimeout(() => { connect(); }, delay);
-  }, [connect]);
+  connectRef.current = connect;
 
-  const subscribe = useCallback((sessionId: string, handler: (message: ChatWebSocketMessage) => void) => {
+  const subscribe = (sessionId: string, handler: (message: ChatWebSocketMessage) => void) => {
     handlersRef.current.set(sessionId, handler);
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'subscribe', sessionId }));
     } else if (!wsRef.current && !connectingRef.current) {
       connect();
     }
-  }, [connect]);
+  };
 
-  const unsubscribe = useCallback((sessionId: string) => {
+  const unsubscribe = (sessionId: string) => {
     handlersRef.current.delete(sessionId);
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ type: 'unsubscribe', sessionId }));
     }
-  }, []);
+  };
 
   useEffect(() => {
-    connect();
+    connectRef.current();
     return () => {
       clearPing();
       wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [connect, clearPing]);
+  }, []);
 
   return {
     connected: connectedRef.current,

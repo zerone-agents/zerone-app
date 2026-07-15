@@ -1,5 +1,6 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import { getStreamRegistry } from './stream-registry';
+import type { SessionStreamSnapshot } from '@/types';
 
 interface ClientState {
   ws: WebSocket;
@@ -66,6 +67,11 @@ export function cleanupClient(ws: WebSocket): void {
   clients.delete(ws);
 }
 
+function sendSnapshot(ws: WebSocket, sessionId: string, snapshot: SessionStreamSnapshot): void {
+  if (ws.readyState !== 1) return;
+  ws.send(JSON.stringify({ type: 'snapshot', sessionId, snapshot }));
+}
+
 function handleSubscribe(ws: WebSocket, sessionId: string): void {
   const state = clients.get(ws);
   if (!state) return;
@@ -82,12 +88,19 @@ function handleSubscribe(ws: WebSocket, sessionId: string): void {
 
   if (!sseStream) return;
 
+  const initialSnapshot = registry.getSnapshot(sessionId);
+  if (initialSnapshot) {
+    sendSnapshot(ws, sessionId, initialSnapshot);
+  }
+
   const abortController = new AbortController();
   state.pumpAbortController = abortController;
 
   const reader = sseStream.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let lastSnapshotTime = 0;
+  const SNAPSHOT_THROTTLE_MS = 100;
 
   const pump = async () => {
     try {
@@ -96,6 +109,9 @@ function handleSubscribe(ws: WebSocket, sessionId: string): void {
         if (done) break;
         if (ws.readyState !== 1) break;
 
+        // The SSE stream carries raw agent events. We parse them only so
+        // the registry updates its internal snapshot; we then forward the
+        // latest snapshot to the WebSocket client on a throttled basis.
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
@@ -105,11 +121,18 @@ function handleSubscribe(ws: WebSocket, sessionId: string): void {
           const payload = line.slice(6);
           try {
             const event = JSON.parse(payload);
-            if (ws.readyState === 1) {
-              ws.send(JSON.stringify({ type: 'event', sessionId, event }));
-            }
+            if (event.type === 'snapshot') continue;
           } catch {
             // malformed JSON — ignore
+          }
+        }
+
+        const now = Date.now();
+        if (now - lastSnapshotTime >= SNAPSHOT_THROTTLE_MS) {
+          lastSnapshotTime = now;
+          const latestSnapshot = registry.getSnapshot(sessionId);
+          if (latestSnapshot) {
+            sendSnapshot(ws, sessionId, latestSnapshot);
           }
         }
       }
@@ -121,6 +144,12 @@ function handleSubscribe(ws: WebSocket, sessionId: string): void {
         reader.cancel().catch(() => {});
       } catch {
         // ignore
+      }
+
+      // Send final snapshot once the stream ends (completed/stopped/error).
+      const finalSnapshot = registry.getSnapshot(sessionId);
+      if (finalSnapshot && ws.readyState === 1) {
+        sendSnapshot(ws, sessionId, finalSnapshot);
       }
     }
   };

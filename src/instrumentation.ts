@@ -15,7 +15,7 @@ export function register(): void {
   }
 
   try {
-    const wss = getWebSocketServer(port);
+    getWebSocketServer(port);
     console.log(`[instrumentation] WebSocket server listening on ws://127.0.0.1:${port}`);
   } catch (err) {
     console.error('[instrumentation] Failed to start WebSocket server:', err instanceof Error ? err.message : err);
