@@ -76,15 +76,11 @@ export function useChatSendMessage({
         content: blocksJson,
         created_at: new Date().toISOString(),
       };
-      setMessages((prev) => [...prev, userMessage]);
-      appendCachedMessages(sessionId, [userMessage]);
-
       const notices = pendingImageNoticesRef.current.length > 0
         ? [...pendingImageNoticesRef.current]
         : undefined;
-      if (notices) pendingImageNoticesRef.current = [];
 
-      startStream({
+      const started = await startStream({
         sessionId,
         content,
         mode,
@@ -116,6 +112,11 @@ export function useChatSendMessage({
           }
         },
       });
+      if (!started) return false;
+
+      if (notices) pendingImageNoticesRef.current = [];
+      setMessages((prev) => [...prev, userMessage]);
+      appendCachedMessages(sessionId, [userMessage]);
       return true;
     },
     [sessionId, mode, currentModel, currentProviderId, selectedEffort, handleModeChange, setMessages, pendingImageNoticesRef]

@@ -91,8 +91,24 @@ function applyWebSocketSnapshot(
   snapshot: SessionStreamSnapshot,
   sequence: number,
 ): void {
-  if (snapshot.startedAt && stream.snapshot.startedAt && snapshot.startedAt < stream.snapshot.startedAt) return;
-  if (!setSessionSnapshot(stream.sessionId, sequence, snapshot)) return;
+  if (snapshot.startedAt && stream.snapshot.startedAt && snapshot.startedAt < stream.snapshot.startedAt) {
+    console.warn('[stream-trace] manager drop older generation', {
+      sessionId: stream.sessionId,
+      seq: sequence,
+      incomingStartedAt: snapshot.startedAt,
+      currentStartedAt: stream.snapshot.startedAt,
+    });
+    return;
+  }
+  if (!setSessionSnapshot(stream.sessionId, sequence, snapshot)) {
+    console.warn('[stream-trace] manager store rejected snapshot', {
+      sessionId: stream.sessionId,
+      seq: sequence,
+      phase: snapshot.phase,
+      startedAt: snapshot.startedAt,
+    });
+    return;
+  }
 
   stream.snapshot = snapshot;
   stream.accumulatedText = snapshot.streamingContent;
@@ -104,6 +120,12 @@ function applyWebSocketSnapshot(
   stream.lastEventTime = Date.now();
 
   if (snapshot.phase === 'completed' || snapshot.phase === 'stopped' || snapshot.phase === 'error') {
+    console.log('[stream-trace] manager terminal snapshot', {
+      sessionId: stream.sessionId,
+      seq: sequence,
+      phase: snapshot.phase,
+      startedAt: snapshot.startedAt,
+    });
     finishLocalStream(stream);
     return;
   }
@@ -178,7 +200,7 @@ function failToStart(stream: ActiveStream, error: unknown): void {
   finishLocalStream(stream);
 }
 
-async function startBackendStream(stream: ActiveStream, params: StartStreamParams): Promise<void> {
+async function startBackendStream(stream: ActiveStream, params: StartStreamParams): Promise<boolean> {
   let effectiveContent = params.content;
   if (params.pendingImageNotices?.length) {
     effectiveContent = `${params.pendingImageNotices.join('\n\n')}\n\n---\n\n${params.content}`;
@@ -209,15 +231,21 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
       if (body.code === 'SESSION_BUSY') Object.assign(error, { code: 'SESSION_BUSY' });
       throw error;
     }
+    console.log('[stream-trace] backend start accepted', {
+      sessionId: stream.sessionId,
+      localStartedAt: stream.snapshot.startedAt,
+    });
     resetChatWebSocketSequence(stream.sessionId);
     refreshChatWebSocketSubscription(stream.sessionId);
+    return true;
   } catch (error) {
-    if (stream.abortController.signal.aborted && stream.isUserStopped) return;
+    if (stream.abortController.signal.aborted && stream.isUserStopped) return false;
     failToStart(stream, error);
+    return false;
   }
 }
 
-export function startStream(params: StartStreamParams): void {
+export function startStream(params: StartStreamParams): Promise<boolean> {
   const existing = getStreamsMap().get(params.sessionId);
   if (existing?.snapshot.phase === 'active') {
     existing.isUserStopped = true;
@@ -227,11 +255,15 @@ export function startStream(params: StartStreamParams): void {
   }
 
   const stream = createLocalStream(params.sessionId, 'active', Date.now(), params.sendMessageFn);
+  console.log('[stream-trace] manager local stream start', {
+    sessionId: params.sessionId,
+    startedAt: stream.snapshot.startedAt,
+  });
   getStreamsMap().set(params.sessionId, stream);
   setSessionSnapshot(params.sessionId, 0, stream.snapshot);
   startPowerBlocker(params.sessionId);
   attachWebSocketStream(stream, params);
-  void startBackendStream(stream, params);
+  return startBackendStream(stream, params);
 }
 
 export function resumeWebSocketStream(sessionId: string, startedAt?: number): boolean {
