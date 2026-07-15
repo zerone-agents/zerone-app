@@ -99,6 +99,10 @@ interface ElectronNotificationAPI {
 }
 
 interface ElectronAPI {
+  env?: {
+    reload: () => Promise<{ ok: boolean; vars: number }>;
+    getWebSocketPort: () => Promise<number>;
+  };
   versions: {
     electron: string;
     node: string;
