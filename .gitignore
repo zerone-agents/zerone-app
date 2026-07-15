@@ -55,15 +55,15 @@ next-env.d.ts
 /test-results/
 
 # user uploads (runtime data)
-.yione-uploads/
+.zerone-uploads/
 
 # monorepo: site app build artifacts
 apps/site/.next/
 apps/site/.source/
 apps/site/node_modules/
 
-# yi-one session data
-.yione/
+# zerone session data
+.zerone/
 .opencode/
 .cursor/
 .codegraph/

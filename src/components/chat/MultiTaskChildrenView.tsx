@@ -116,9 +116,9 @@ function getGroupFinalStatus(group: TaskGroup, payload: MultiTaskPayload | null,
 
 function GroupStatusIcon({ status }: { status: TaskGroupStatus }) {
   if (status === 'running') return <SpinnerGap size={12} className="shrink-0 animate-spin text-muted-foreground" />;
-  if (status === 'failed') return <XCircle size={12} className="shrink-0 text-red-500" />;
-  if (status === 'aborted') return <Stop size={11} className="shrink-0 text-amber-500" />;
-  return <CheckCircle size={12} className="shrink-0 text-green-500" />;
+  if (status === 'failed') return <XCircle size={12} className="shrink-0 text-status-error-foreground" />;
+  if (status === 'aborted') return <Stop size={11} className="shrink-0 text-status-warning-foreground" />;
+  return <CheckCircle size={12} className="shrink-0 text-status-success-foreground" />;
 }
 
 function renderGroupBlocks(
@@ -266,7 +266,7 @@ function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGrou
   return (
     <div className={cn(
       "border rounded-sm bg-background/40",
-      isFailed ? "border-red-500/30" : isAborted ? "border-amber-500/30" : "border-border/40",
+      isFailed ? "border-status-error/30" : isAborted ? "border-status-warning/30" : "border-border/40",
     )}>
       <Button
         variant="ghost"
@@ -304,17 +304,17 @@ function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGrou
             <div className="px-2 pb-1.5 pt-0.5 border-t border-border/30">
               {/* 失败错误信息（红色） */}
               {isFailed && matched?.error && (
-                <div className="text-xs text-red-500 mb-1">{matched.error}</div>
+                <div className="text-xs text-status-error-foreground mb-1">{matched.error}</div>
               )}
               {/* 中止信息（琥珀色） */}
               {isAborted && (
-                <div className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 mb-1">
+                <div className="flex items-center gap-1 text-[11px] text-status-warning-foreground mb-1">
                   <Stop size={11} />
                   <span>{matched?.error || t('multitask.aborted')}</span>
                 </div>
               )}
               {showMaxTurnsWarning && (
-                <div className="flex items-center gap-1 text-[11px] text-amber-600 dark:text-amber-400 mb-1">
+                <div className="flex items-center gap-1 text-[11px] text-status-warning-foreground mb-1">
                   <Warning size={11} />
                   <span>{t('multitask.maxTurnsHit')}</span>
                 </div>

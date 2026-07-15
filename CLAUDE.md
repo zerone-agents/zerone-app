@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Yi-One — Codex 的桌面 GUI 客户端，基于 Electron + Next.js。
+Zerone — Codex 的桌面 GUI 客户端，基于 Electron + Next.js。
 
 > 极速架构概览见 [ARCHITECTURE.md](./ARCHITECTURE.md)，本文件只包含规则和流程。
 

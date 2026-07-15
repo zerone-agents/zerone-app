@@ -7,7 +7,7 @@ export function getChannelBinding(channelType: ChannelType, chatId: string): Cha
   const row = db.prepare(
     'SELECT * FROM channel_bindings WHERE channel_type = ? AND chat_id = ?'
   ).get(channelType, chatId) as {
-    id: string; channel_type: string; chat_id: string; yione_session_id: string;
+    id: string; channel_type: string; chat_id: string; zerone_session_id: string;
     sdk_session_id: string; working_directory: string; model: string; mode: string;
     active: number; created_at: string; updated_at: string;
   } | undefined;
@@ -16,7 +16,7 @@ export function getChannelBinding(channelType: ChannelType, chatId: string): Cha
     id: row.id,
     channelType: row.channel_type as ChannelType,
     chatId: row.chat_id,
-    yioneSessionId: row.yione_session_id,
+    zeroneSessionId: row.zerone_session_id,
     sdkSessionId: row.sdk_session_id,
     workingDirectory: row.working_directory,
     model: row.model,
@@ -30,7 +30,7 @@ export function getChannelBinding(channelType: ChannelType, chatId: string): Cha
 export function upsertChannelBinding(params: {
   channelType: ChannelType;
   chatId: string;
-  yioneSessionId: string;
+  zeroneSessionId: string;
   sdkSessionId?: string;
   workingDirectory?: string;
   model?: string;
@@ -42,10 +42,10 @@ export function upsertChannelBinding(params: {
 
   if (existing) {
     db.prepare(
-      `UPDATE channel_bindings SET yione_session_id = ?, sdk_session_id = ?, working_directory = ?, model = ?, mode = ?, updated_at = ?
+      `UPDATE channel_bindings SET zerone_session_id = ?, sdk_session_id = ?, working_directory = ?, model = ?, mode = ?, updated_at = ?
        WHERE channel_type = ? AND chat_id = ?`
     ).run(
-      params.yioneSessionId,
+      params.zeroneSessionId,
       params.sdkSessionId ?? existing.sdkSessionId,
       params.workingDirectory ?? existing.workingDirectory,
       params.model ?? existing.model,
@@ -57,13 +57,13 @@ export function upsertChannelBinding(params: {
   } else {
     const id = crypto.randomBytes(16).toString('hex');
     db.prepare(
-      `INSERT INTO channel_bindings (id, channel_type, chat_id, yione_session_id, sdk_session_id, working_directory, model, mode, active, created_at, updated_at)
+      `INSERT INTO channel_bindings (id, channel_type, chat_id, zerone_session_id, sdk_session_id, working_directory, model, mode, active, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
     ).run(
       id,
       params.channelType,
       params.chatId,
-      params.yioneSessionId,
+      params.zeroneSessionId,
       params.sdkSessionId || '',
       params.workingDirectory || '',
       params.model || '',
@@ -79,7 +79,7 @@ export function upsertChannelBinding(params: {
 export function listChannelBindings(channelType?: ChannelType): ChannelBinding[] {
   const db = getDb();
   let rows: Array<{
-    id: string; channel_type: string; chat_id: string; yione_session_id: string;
+    id: string; channel_type: string; chat_id: string; zerone_session_id: string;
     sdk_session_id: string; working_directory: string; model: string; mode: string;
     active: number; created_at: string; updated_at: string;
   }>;
@@ -94,7 +94,7 @@ export function listChannelBindings(channelType?: ChannelType): ChannelBinding[]
     id: row.id,
     channelType: row.channel_type as ChannelType,
     chatId: row.chat_id,
-    yioneSessionId: row.yione_session_id,
+    zeroneSessionId: row.zerone_session_id,
     sdkSessionId: row.sdk_session_id,
     workingDirectory: row.working_directory,
     model: row.model,
@@ -165,7 +165,7 @@ export function cleanupExpiredDedup(): number {
 export function insertOutboundRef(params: {
   channelType: ChannelType;
   chatId: string;
-  yioneSessionId: string;
+  zeroneSessionId: string;
   platformMessageId: string;
   purpose?: string;
 }): void {
@@ -173,12 +173,12 @@ export function insertOutboundRef(params: {
   const id = crypto.randomBytes(16).toString('hex');
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
   db.prepare(
-    `INSERT INTO channel_outbound_refs (id, channel_type, chat_id, yione_session_id, platform_message_id, purpose, created_at)
+    `INSERT INTO channel_outbound_refs (id, channel_type, chat_id, zerone_session_id, platform_message_id, purpose, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(id, params.channelType, params.chatId, params.yioneSessionId, params.platformMessageId, params.purpose || 'response', now);
+  ).run(id, params.channelType, params.chatId, params.zeroneSessionId, params.platformMessageId, params.purpose || 'response', now);
 }
 
-export function getOutboundRefs(yioneSessionId: string): Array<{
+export function getOutboundRefs(zeroneSessionId: string): Array<{
   id: string;
   channelType: ChannelType;
   chatId: string;
@@ -188,9 +188,9 @@ export function getOutboundRefs(yioneSessionId: string): Array<{
 }> {
   const db = getDb();
   const rows = db.prepare(
-    'SELECT * FROM channel_outbound_refs WHERE yione_session_id = ? ORDER BY created_at DESC'
-  ).all(yioneSessionId) as Array<{
-    id: string; channel_type: string; chat_id: string; yione_session_id: string;
+    'SELECT * FROM channel_outbound_refs WHERE zerone_session_id = ? ORDER BY created_at DESC'
+  ).all(zeroneSessionId) as Array<{
+    id: string; channel_type: string; chat_id: string; zerone_session_id: string;
     platform_message_id: string; purpose: string; created_at: string;
   }>;
   return rows.map(r => ({

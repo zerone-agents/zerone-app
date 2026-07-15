@@ -4,9 +4,9 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 
-process.env.YIONE_DISABLE_MEMORY_FOOTPRINTS = 'true';
+process.env.ZERONE_DISABLE_MEMORY_FOOTPRINTS = 'true';
 
-const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-memory-test-'));
+const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-memory-test-'));
 
 let memoryProvider: import('../../lib/memory/file-provider').FileMemoryProvider;
 

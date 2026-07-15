@@ -21,8 +21,8 @@ import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
 async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
   const fallback = {
-    model: localStorage.getItem('yione:last-model') || '',
-    provider_id: localStorage.getItem('yione:last-provider-id') || '',
+    model: localStorage.getItem('zerone:last-model') || '',
+    provider_id: localStorage.getItem('zerone:last-provider-id') || '',
   };
 
   try {
@@ -54,8 +54,8 @@ async function resolveDefaultModel(): Promise<{ model: string; provider_id: stri
       }
     }
 
-    const savedProvider = localStorage.getItem('yione:last-provider-id') || '';
-    const savedModel = localStorage.getItem('yione:last-model') || '';
+    const savedProvider = localStorage.getItem('zerone:last-provider-id') || '';
+    const savedModel = localStorage.getItem('zerone:last-model') || '';
     const validProvider = groups.find(g => g.provider_id === savedProvider);
     const resolvedGroup = validProvider || groups[0];
     const resolvedPid = resolvedGroup?.provider_id || '';
@@ -107,16 +107,16 @@ export default function NewChatPage() {
   const [currentModel, setCurrentModel] = useState(() => {
     if (typeof window === 'undefined') return '';
     // One-time migration: clear stale model/provider from pre-0.38 installs
-    if (!localStorage.getItem('yione:migration-038')) {
-      localStorage.removeItem('yione:last-model');
-      localStorage.removeItem('yione:last-provider-id');
-      localStorage.setItem('yione:migration-038', '1');
+    if (!localStorage.getItem('zerone:migration-038')) {
+      localStorage.removeItem('zerone:last-model');
+      localStorage.removeItem('zerone:last-provider-id');
+      localStorage.setItem('zerone:migration-038', '1');
     }
     return '';
   });
   const [currentProviderId, setCurrentProviderId] = useState(() => {
     if (typeof window === 'undefined') return '';
-    if (!localStorage.getItem('yione:migration-038')) {
+    if (!localStorage.getItem('zerone:migration-038')) {
       return '';
     }
     return '';
@@ -155,8 +155,8 @@ export default function NewChatPage() {
       setModelReady(true);
     }).catch(() => {
       if (cancelled) return;
-      const savedModel = localStorage.getItem('yione:last-model') || 'sonnet';
-      const savedProvider = localStorage.getItem('yione:last-provider-id') || '';
+      const savedModel = localStorage.getItem('zerone:last-model') || 'sonnet';
+      const savedProvider = localStorage.getItem('zerone:last-provider-id') || '';
       setCurrentModel(savedModel);
       setCurrentProviderId(savedProvider);
       setModelReady(true);
@@ -203,9 +203,9 @@ export default function NewChatPage() {
       setCurrentProviderId(provider_id);
       setModelReady(true);
     }).catch(() => {
-      const savedProviderId = localStorage.getItem('yione:last-provider-id');
+      const savedProviderId = localStorage.getItem('zerone:last-provider-id');
       if (savedProviderId !== null) setCurrentProviderId(savedProviderId);
-      const savedModel = localStorage.getItem('yione:last-model');
+      const savedModel = localStorage.getItem('zerone:last-model');
       if (savedModel) setCurrentModel(savedModel);
       setModelReady(true);
     });
@@ -217,7 +217,7 @@ export default function NewChatPage() {
       if (path) {
         setWorkingDir(path);
         setFolderHighlight(false);
-        localStorage.setItem('yione:last-working-directory', path);
+        localStorage.setItem('zerone:last-working-directory', path);
       }
     } else {
       setFolderPickerOpen(true);
@@ -227,19 +227,19 @@ export default function NewChatPage() {
   const handleFolderPickerSelect = useCallback((path: string) => {
     setWorkingDir(path);
     setFolderHighlight(false);
-    localStorage.setItem('yione:last-working-directory', path);
+    localStorage.setItem('zerone:last-working-directory', path);
     setFolderPickerOpen(false);
   }, []);
 
   const handleSelectProject = useCallback((path: string) => {
     setWorkingDir(path);
     setFolderHighlight(false);
-    localStorage.setItem('yione:last-working-directory', path);
+    localStorage.setItem('zerone:last-working-directory', path);
   }, []);
 
   // Handle quick task selection - switch agent and prefill input
   const handleSelectQuickTask = useCallback((task: QuickTask) => {
-    // Switch to the task's agent (null means default Yi-One assistant)
+    // Switch to the task's agent (null means default Zerone assistant)
     setSelectedAgentId(task.agentId);
     // Set the prefill content for the input
     setPrefillContent(task.prompt);
@@ -371,7 +371,7 @@ export default function NewChatPage() {
           }
         }
 
-        const pendingKey = `yione:pending-msg:${sessionId}`;
+        const pendingKey = `zerone:pending-msg:${sessionId}`;
         sessionStorage.setItem(pendingKey, JSON.stringify({
           content,
           files: pendingFiles,
@@ -453,8 +453,8 @@ export default function NewChatPage() {
         onProviderModelChange={(pid, model) => {
           setCurrentProviderId(pid);
           setCurrentModel(model);
-          localStorage.setItem('yione:last-provider-id', pid);
-          localStorage.setItem('yione:last-model', model);
+          localStorage.setItem('zerone:last-provider-id', pid);
+          localStorage.setItem('zerone:last-model', model);
         }}
         agentId={selectedAgentId || 'general'}
         onAgentChange={setSelectedAgentId}

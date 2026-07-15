@@ -6,7 +6,7 @@
 
 ## 1. 系统总览
 
-Cron 定时任务系统是一个嵌入在 Yi-One 桌面客户端中的任务调度引擎，允许 AI Agent 创建、管理和执行定时任务。系统采用 **Next.js 服务端调度 + SQLite 持久化 + SSE 实时通知** 的架构。
+Cron 定时任务系统是一个嵌入在 Zerone 桌面客户端中的任务调度引擎，允许 AI Agent 创建、管理和执行定时任务。系统采用 **Next.js 服务端调度 + SQLite 持久化 + SSE 实时通知** 的架构。
 
 ### 核心能力
 
@@ -284,7 +284,7 @@ INSERT OR IGNORE INTO cron_executions (...) VALUES (...)
 
 ### 5.3 全局单例模式
 
-`CronService` 通过 `globalThis.__yione_cron_service__` 实现全局单例，避免 Next.js 热重载时创建多个实例。
+`CronService` 通过 `globalThis.__zerone_cron_service__` 实现全局单例，避免 Next.js 热重载时创建多个实例。
 
 ### 5.4 构造时即启动
 

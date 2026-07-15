@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const skillsDir = path.join(os.homedir(), ".yione", "skills");
+    const skillsDir = path.join(os.homedir(), ".zerone", "skills");
     const skillDir = path.join(skillsDir, name);
 
     // Download zip from CDN URL
@@ -52,7 +52,7 @@ export async function POST(request: NextRequest) {
 
     const tmpDir = path.join(
       os.tmpdir(),
-      `yione-cloud-skill-${name}-${Date.now()}`
+      `zerone-cloud-skill-${name}-${Date.now()}`
     );
     const tmpZipPath = path.join(tmpDir, path.basename(url));
     const tmpExtractDir = path.join(tmpDir, "extracted");

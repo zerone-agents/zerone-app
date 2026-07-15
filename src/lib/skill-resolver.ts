@@ -2,7 +2,7 @@ import { getAgentSkills, getAllCloudSkills } from '@/lib/db';
 import {
   getGlobalSkillsDir,
   getProjectSkillsDir,
-  getYioneSkillsDir,
+  getZeroneSkillsDir,
   scanSkillsDir,
   type SkillFile,
 } from '@/lib/skill-scanner';
@@ -10,7 +10,7 @@ import {
 export interface ResolvedSkill {
   name: string;
   description: string;
-  source: 'cloud' | 'yione' | 'global' | 'project';
+  source: 'cloud' | 'zerone' | 'global' | 'project';
   enabled: boolean;
   hasDbRecord: boolean;
   content?: string;
@@ -27,7 +27,7 @@ export interface ResolveSkillsOptions {
 export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill[] {
   const { agentId, cwd, enabledOnly = false, includeContent = false } = options;
 
-  const yioneDisk = scanSkillsDir(getYioneSkillsDir(), 'yione');
+  const zeroneDisk = scanSkillsDir(getZeroneSkillsDir(), 'zerone');
   const globalDisk = scanSkillsDir(getGlobalSkillsDir(), 'global');
   const cloudRecords = getAllCloudSkills();
   const cloudSkillNames = new Set(cloudRecords.map((r) => r.skillName));
@@ -39,9 +39,9 @@ export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill
 
   const skillMap = new Map<string, { name: string; description: string; source: ResolvedSkill['source']; diskSkill?: SkillFile }>();
 
-  for (const skill of yioneDisk) {
+  for (const skill of zeroneDisk) {
     if (cloudSkillNames.has(skill.name)) {
-      skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'yione', diskSkill: skill });
+      skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'zerone', diskSkill: skill });
     }
   }
 

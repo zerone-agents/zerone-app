@@ -6,7 +6,7 @@ import fs from 'fs';
 import type { ApiProvider } from '../../types';
 
 let tmpDir: string;
-const originalDataDir = process.env.YIONE_DATA_DIR;
+const originalDataDir = process.env.ZERONE_DATA_DIR;
 const cleanupDirs: string[] = [];
 
 process.on('exit', () => {
@@ -20,8 +20,8 @@ process.on('exit', () => {
 });
 
 // Set a temp data dir before importing db module
-tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-test-'));
-process.env.YIONE_DATA_DIR = tmpDir;
+tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-provider-test-'));
+process.env.ZERONE_DATA_DIR = tmpDir;
 cleanupDirs.push(tmpDir);
 
 import {
@@ -82,8 +82,8 @@ describe('ProviderService', () => {
   beforeEach(() => {
     testProviderIds = [];
     closeDb();
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-provider-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     cleanupDirs.push(tmpDir);
     seedGlmPreset();
   });
@@ -98,9 +98,9 @@ describe('ProviderService', () => {
     closeDb();
     (globalThis as Record<string, unknown>).__MOCK_IPC_FETCH = null;
     if (originalDataDir === undefined) {
-      delete process.env.YIONE_DATA_DIR;
+      delete process.env.ZERONE_DATA_DIR;
     } else {
-      process.env.YIONE_DATA_DIR = originalDataDir;
+      process.env.ZERONE_DATA_DIR = originalDataDir;
     }
   });
 

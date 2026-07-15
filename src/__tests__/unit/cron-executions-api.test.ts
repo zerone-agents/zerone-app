@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 
 let tmpDir: string;
-const originalDataDir = process.env.YIONE_DATA_DIR;
+const originalDataDir = process.env.ZERONE_DATA_DIR;
 const cleanupDirs: string[] = [];
 
 process.on('exit', () => {
@@ -59,8 +59,8 @@ function seedCronTask(id: string, prompt: string) {
 
 describe('cron execution API routes', () => {
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-cron-api-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-cron-api-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     cleanupDirs.push(tmpDir);
     closeDb();
   });
@@ -68,9 +68,9 @@ describe('cron execution API routes', () => {
   afterEach(() => {
     closeDb();
     if (originalDataDir === undefined) {
-      delete process.env.YIONE_DATA_DIR;
+      delete process.env.ZERONE_DATA_DIR;
     } else {
-      process.env.YIONE_DATA_DIR = originalDataDir;
+      process.env.ZERONE_DATA_DIR = originalDataDir;
     }
   });
 

@@ -22,8 +22,8 @@ import { AntdProvider } from './AntdProvider';
 
 import type { CronTask } from '@zerone-agent/open-agent-sdk';
 
-const getPreviewOpenKey = (sid: string) => `yione:preview-open:${sid}`;
-const getPreviewFileKey = (sid: string) => `yione:preview-file:${sid}`;
+const getPreviewOpenKey = (sid: string) => `zerone:preview-open:${sid}`;
+const getPreviewFileKey = (sid: string) => `zerone:preview-file:${sid}`;
 
 const XL_BREAKPOINT = 1320;
 
@@ -41,7 +41,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [chatListOpenRaw, setChatListOpenRaw] = useState(() => {
     if (typeof window === "undefined") return false;
-    const saved = localStorage.getItem("yione:chatlist-open");
+    const saved = localStorage.getItem("zerone:chatlist-open");
     return saved !== null ? saved === "true" : true;
   });
 
@@ -62,7 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const setChatListOpen = useCallback((open: boolean) => {
     setChatListOpenRaw(open);
-    localStorage.setItem("yione:chatlist-open", String(open));
+    localStorage.setItem("zerone:chatlist-open", String(open));
     fetch("/api/settings/app", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -72,12 +72,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [fileTreeOpen, setFileTreeOpenRaw] = useState(() => {
     if (typeof window === 'undefined') return false;
-    const saved = localStorage.getItem('yione:file-tree-open');
+    const saved = localStorage.getItem('zerone:file-tree-open');
     return saved !== null ? saved === 'true' : false;
   });
   const setFileTreeOpen = useCallback((open: boolean) => {
     setFileTreeOpenRaw(open);
-    localStorage.setItem('yione:file-tree-open', String(open));
+    localStorage.setItem('zerone:file-tree-open', String(open));
   }, []);
   const [previewOpen, setPreviewOpenRaw] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
@@ -135,7 +135,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      localStorage.removeItem('yione:preview-file');
+      localStorage.removeItem('zerone:preview-file');
     }
   }, []);
 
@@ -250,7 +250,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     const xlHandler = (e: MediaQueryListEvent) => {
       if (!e.matches) {
         setChatListOpenRaw(false);
-        localStorage.setItem("yione:chatlist-open", "false");
+        localStorage.setItem("zerone:chatlist-open", "false");
         fetch("/api/settings/app", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },

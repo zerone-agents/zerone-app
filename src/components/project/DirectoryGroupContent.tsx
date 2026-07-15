@@ -71,15 +71,15 @@ export function DirectoryGroupContent({ directory, searchQuery, onFileSelect, on
   const [tree, setTree] = useState<FileTreeNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const storageKey = `yione:expanded-dirs:${directory}`;
+  const storageKey = `zerone:expanded-dirs:${directory}`;
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => {
     if (typeof window === 'undefined') return new Set<string>();
     try {
       const saved = localStorage.getItem(storageKey);
       if (saved) return new Set(JSON.parse(saved));
-      const legacy = localStorage.getItem('yione:expanded-dirs');
+      const legacy = localStorage.getItem('zerone:expanded-dirs');
       if (legacy) {
-        localStorage.removeItem('yione:expanded-dirs');
+        localStorage.removeItem('zerone:expanded-dirs');
         return new Set(JSON.parse(legacy));
       }
     } catch {

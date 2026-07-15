@@ -14,7 +14,7 @@ interface SyncSchedulerState {
 }
 
 function getSchedulerState(): SyncSchedulerState {
-  const globalKey = '__yione_sync_scheduler__';
+  const globalKey = '__zerone_sync_scheduler__';
   if (!(globalThis as unknown as Record<string, SyncSchedulerState>)[globalKey]) {
     (globalThis as unknown as Record<string, SyncSchedulerState>)[globalKey] = {
       intervalId: null,

@@ -4,16 +4,16 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 
-const testMemoriesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-ws-memories-test-'));
-process.env.YIONE_MEMORIES_DIR = testMemoriesDir;
-process.env.YIONE_DISABLE_MEMORY_FOOTPRINTS = 'true';
+const testMemoriesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-ws-memories-test-'));
+process.env.ZERONE_MEMORIES_DIR = testMemoriesDir;
+process.env.ZERONE_DISABLE_MEMORY_FOOTPRINTS = 'true';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { WorkspaceMemoryProvider } = require('../../lib/memory/workspace-provider') as typeof import('../../lib/memory/workspace-provider');
 const { WORKSPACE_MEMORY_LIMIT } = require('../../lib/memory/format') as typeof import('../../lib/memory/format');
 
 describe('WorkspaceMemoryProvider (markdown, agent-agnostic)', () => {
-  const workspaceDir = path.join(os.tmpdir(), 'yione-ws-test');
+  const workspaceDir = path.join(os.tmpdir(), 'zerone-ws-test');
   let provider: import('../../lib/memory/workspace-provider').WorkspaceMemoryProvider;
 
   before(() => {
@@ -58,7 +58,7 @@ describe('WorkspaceMemoryProvider (markdown, agent-agnostic)', () => {
     });
 
     it('auto-evicts oldest entries when over WORKSPACE_MEMORY_LIMIT', async () => {
-      const bigDir = path.join(os.tmpdir(), 'yione-ws-test-big');
+      const bigDir = path.join(os.tmpdir(), 'zerone-ws-test-big');
       const bigProvider = new WorkspaceMemoryProvider();
       await bigProvider.add(bigDir, 'global', 'a'.repeat(6000));
       const result = await bigProvider.add(bigDir, 'global', 'b'.repeat(6000));
@@ -107,7 +107,7 @@ describe('WorkspaceMemoryProvider (markdown, agent-agnostic)', () => {
 
   describe('removeByContents', () => {
     it('removes entries by exact content match', async () => {
-      const dir = path.join(os.tmpdir(), 'yione-ws-test-rbc');
+      const dir = path.join(os.tmpdir(), 'zerone-ws-test-rbc');
       const p = new WorkspaceMemoryProvider();
       await p.add(dir, 'global', '条目一');
       await p.add(dir, 'global', '条目二');
@@ -152,7 +152,7 @@ describe('WorkspaceMemoryProvider (markdown, agent-agnostic)', () => {
 
   describe('promoteEntries', () => {
     it('removes promoted entries from workspace', async () => {
-      const dir = path.join(os.tmpdir(), 'yione-ws-test-promote');
+      const dir = path.join(os.tmpdir(), 'zerone-ws-test-promote');
       const p = new WorkspaceMemoryProvider();
       await p.add(dir, 'global', '晋升条目');
       const removed = await p.promoteEntries(dir, ['晋升条目']);

@@ -40,7 +40,7 @@ export class FileMemoryProvider {
   private readonly footprintSource?: MemoryFootprintSource;
 
   constructor(baseDir?: string, options?: FileMemoryProviderOptions) {
-    this.baseDir = baseDir || path.join(os.homedir(), '.yione', 'memories');
+    this.baseDir = baseDir || path.join(os.homedir(), '.zerone', 'memories');
     this.footprintSource = options?.footprintSource;
     this.events = options?.events ?? new EventEmitter();
     this.workspaceProvider = new WorkspaceMemoryProvider({ footprintSource: this.footprintSource });

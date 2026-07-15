@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
 
-const TEST_ROOT = path.join(os.tmpdir(), `yione-working-dir-${Date.now()}`);
+const TEST_ROOT = path.join(os.tmpdir(), `zerone-working-dir-${Date.now()}`);
 const VALID_DIR = path.join(TEST_ROOT, 'valid-project');
 const HOME_DIR = path.join(TEST_ROOT, 'fake-home');
 

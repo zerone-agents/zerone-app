@@ -1,7 +1,7 @@
 export async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
   const fallback = {
-    model: localStorage.getItem('yione:last-model') || '',
-    provider_id: localStorage.getItem('yione:last-provider-id') || '',
+    model: localStorage.getItem('zerone:last-model') || '',
+    provider_id: localStorage.getItem('zerone:last-provider-id') || '',
   };
 
   try {
@@ -33,8 +33,8 @@ export async function resolveDefaultModel(): Promise<{ model: string; provider_i
       }
     }
 
-    const savedProvider = localStorage.getItem('yione:last-provider-id') || '';
-    const savedModel = localStorage.getItem('yione:last-model') || '';
+    const savedProvider = localStorage.getItem('zerone:last-provider-id') || '';
+    const savedModel = localStorage.getItem('zerone:last-model') || '';
     const validProvider = groups.find(g => g.provider_id === savedProvider);
     const resolvedGroup = validProvider || groups[0];
     const resolvedPid = resolvedGroup?.provider_id || '';

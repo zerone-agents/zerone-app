@@ -4,22 +4,22 @@ import path from 'path';
 
 export function installTestDataDir(env: NodeJS.ProcessEnv = process.env): () => void {
   const ownerPid = String(process.pid);
-  const inheritedOwnerPid = env.YIONE_TEST_DATA_DIR_OWNER_PID;
+  const inheritedOwnerPid = env.ZERONE_TEST_DATA_DIR_OWNER_PID;
 
-  if (env.YIONE_DATA_DIR && (!inheritedOwnerPid || inheritedOwnerPid === ownerPid)) {
+  if (env.ZERONE_DATA_DIR && (!inheritedOwnerPid || inheritedOwnerPid === ownerPid)) {
     return () => {};
   }
 
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-unit-'));
-  env.YIONE_DATA_DIR = dataDir;
-  env.YIONE_TEST_DATA_DIR_OWNER_PID = ownerPid;
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-unit-'));
+  env.ZERONE_DATA_DIR = dataDir;
+  env.ZERONE_TEST_DATA_DIR_OWNER_PID = ownerPid;
 
   return () => {
-    if (env.YIONE_DATA_DIR === dataDir) {
-      delete env.YIONE_DATA_DIR;
+    if (env.ZERONE_DATA_DIR === dataDir) {
+      delete env.ZERONE_DATA_DIR;
     }
-    if (env.YIONE_TEST_DATA_DIR_OWNER_PID === ownerPid) {
-      delete env.YIONE_TEST_DATA_DIR_OWNER_PID;
+    if (env.ZERONE_TEST_DATA_DIR_OWNER_PID === ownerPid) {
+      delete env.ZERONE_TEST_DATA_DIR_OWNER_PID;
     }
     try {
       fs.rmSync(dataDir, { recursive: true, force: true });

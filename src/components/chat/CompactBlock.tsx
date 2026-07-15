@@ -49,7 +49,7 @@ export function CompactBlock({ block }: CompactBlockProps) {
         {isStreaming ? (
           <SpinnerGap size={14} className="shrink-0 animate-spin text-primary/60" />
         ) : (
-          <CheckCircle size={14} className="shrink-0 text-green-500" />
+          <CheckCircle size={14} className="shrink-0 text-status-success-foreground" />
         )}
       </Button>
 

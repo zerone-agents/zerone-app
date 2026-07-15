@@ -36,7 +36,7 @@ export function useAutoSendMessage({ sessionId, initialMessagesLength, sendMessa
     let usedStorage = false;
 
     if (pendingMsgFlag) {
-      const stored = sessionStorage.getItem(`yione:pending-msg:${sessionId}`);
+      const stored = sessionStorage.getItem(`zerone:pending-msg:${sessionId}`);
       if (stored) {
         try {
           const parsed = JSON.parse(stored);
@@ -46,7 +46,7 @@ export function useAutoSendMessage({ sessionId, initialMessagesLength, sendMessa
           displayOverride = parsed.displayOverride;
           usedStorage = true;
         } catch { /* ignore */ }
-        sessionStorage.removeItem(`yione:pending-msg:${sessionId}`);
+        sessionStorage.removeItem(`zerone:pending-msg:${sessionId}`);
       }
     }
 

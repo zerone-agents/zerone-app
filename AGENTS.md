@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Yi-One — unified desktop client for Claude Code. Electron 40 + Next.js 16 (App Router) + React 19 + better-sqlite3.
+Zerone — unified desktop client for Claude Code. Electron 40 + Next.js 16 (App Router) + React 19 + better-sqlite3.
 
 > Architecture: [ARCHITECTURE.md](./ARCHITECTURE.md). This file = rules + workflows only.
 
@@ -38,7 +38,7 @@ npm run electron:pack           # build → esbuild electron → electron-builde
 - **Electron build pipeline** (`scripts/build-electron.mjs`) also: resolves Next.js standalone symlinks to real copies (electron-builder can't follow symlinks), copies `.next/static` + `public/` into standalone, and ensures sharp native bindings are complete.
 - **`workspaces: ["packages/*"]`** exists in package.json but no packages are present. `apps/site/` is dormant. Safe to ignore.
 - **No CI config** (no `.gitlab-ci.yml` / `.github/workflows`). Release builds run locally via scripts in `scripts/`.
-- **Data directory**: `~/.yione/` (SQLite DB, WAL mode). Not in repo.
+- **Data directory**: `~/.zerone/` (SQLite DB, WAL mode). Not in repo.
 - **Themes** in `themes/*.json` are bundled via electron-builder `extraResources`.
 - **SDK**: `@zerone-agent/open-agent-sdk` (npm package, no GitHub dep).
 

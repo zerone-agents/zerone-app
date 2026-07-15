@@ -1,6 +1,5 @@
 'use client';
 
-import Image from 'next/image';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useRouter } from 'next/navigation';
@@ -23,18 +22,6 @@ export function ChatEmptyState({
   if (hasDirectory && hasProvider) {
     return (
       <div className="flex flex-1 flex-col items-center justify-end pb-2 px-4">
-        {/* Logo */}
-        <div className="relative w-24 h-24 mb-4">
-          <Image
-            src="/yi-one.png"
-            alt="Yi-One"
-            fill
-            sizes="96px"
-            className="object-contain"
-            priority
-          />
-        </div>
-
         {/* Title */}
         <h1 className="text-2xl font-semibold text-foreground mb-2">
           {t('chat.empty.welcome')}
@@ -69,16 +56,6 @@ export function ChatEmptyState({
 
   return (
     <div className="flex flex-1 flex-col items-center justify-end pb-2 px-4">
-      <div className="relative w-24 h-24 mb-4">
-        <Image
-          src="/yi-one.png"
-          alt="Yi-One"
-          fill
-          sizes="96px"
-          className="object-contain"
-          priority
-        />
-      </div>
       <h1 className="text-2xl font-semibold text-foreground mb-2">
         {t('chat.empty.welcome')}
       </h1>

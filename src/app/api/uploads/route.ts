@@ -20,8 +20,8 @@ const MIME_TYPES: Record<string, string> = {
 };
 
 /**
- * Serve files from .yione-uploads/ directories.
- * Only allows reading from paths that contain '.yione-uploads/' to prevent directory traversal.
+ * Serve files from .zerone-uploads/ directories.
+ * Only allows reading from paths that contain '.zerone-uploads/' to prevent directory traversal.
  */
 export async function GET(request: NextRequest) {
   const filePath = request.nextUrl.searchParams.get('path');
@@ -33,9 +33,9 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  // Security: only allow files within known .yione-* directories
+  // Security: only allow files within known .zerone-* directories
   const resolved = path.resolve(filePath);
-  const allowedDirs = ['.yione-uploads', '.yione-media', '.yione-images'];
+  const allowedDirs = ['.zerone-uploads', '.zerone-media', '.zerone-images'];
   if (!allowedDirs.some(dir => resolved.includes(dir))) {
     return new Response(JSON.stringify({ error: 'Access denied' }), {
       status: 403,

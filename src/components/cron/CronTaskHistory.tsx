@@ -50,16 +50,16 @@ function getStatusColor(status: CronExecution['status']) {
   switch (status) {
     case 'succeeded':
     case 'completed':
-      return 'bg-emerald-500';
+      return 'bg-status-success';
     case 'running':
     case 'pending':
-      return 'bg-blue-500';
+      return 'bg-status-info';
     case 'failed':
     case 'timeout':
     case 'cancelled':
-      return 'bg-red-500';
+      return 'bg-status-error';
     case 'orphaned':
-      return 'bg-amber-500';
+      return 'bg-status-warning';
     default:
       return 'bg-gray-500';
   }
@@ -69,16 +69,16 @@ function getStatusBadgeStyle(status: CronExecution['status']) {
   switch (status) {
     case 'running':
     case 'pending':
-      return 'bg-blue-50 text-blue-700 border-blue-200';
+      return 'bg-status-info-muted text-status-info-foreground border-status-info-border';
     case 'succeeded':
     case 'completed':
-      return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      return 'bg-status-success-muted text-status-success-foreground border-status-success-border';
     case 'failed':
     case 'timeout':
     case 'cancelled':
-      return 'bg-red-50 text-red-700 border-red-200';
+      return 'bg-status-error-muted text-status-error-foreground border-status-error-border';
     case 'orphaned':
-      return 'bg-amber-50 text-amber-700 border-amber-200';
+      return 'bg-status-warning-muted text-status-warning-foreground border-status-warning-border';
     default:
       return 'bg-gray-50 text-gray-700 border-gray-200';
   }

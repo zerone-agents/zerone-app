@@ -53,7 +53,7 @@ export async function handleCommand(
   switch (command) {
     case '/start':
       response = [
-        '<b>Yi-One Bridge</b>',
+        '<b>Zerone Bridge</b>',
         '',
         'Send any message to interact with Claude.',
         'Type /help for available commands.',
@@ -76,7 +76,7 @@ export async function handleCommand(
         }
       }
       const binding = router.createBinding(msg.address, workDir);
-      response = `New session created.\nSession: <code>${binding.yioneSessionId.slice(0, 8)}...</code>\nCWD: <code>${escapeHtml(binding.workingDirectory || '~')}</code>`;
+      response = `New session created.\nSession: <code>${binding.zeroneSessionId.slice(0, 8)}...</code>\nCWD: <code>${escapeHtml(binding.workingDirectory || '~')}</code>`;
       break;
     }
 
@@ -162,7 +162,7 @@ export async function handleCommand(
       response = [
         '<b>Bridge Status</b>',
         '',
-        `Session: <code>${binding.yioneSessionId.slice(0, 8)}...</code>`,
+        `Session: <code>${binding.zeroneSessionId.slice(0, 8)}...</code>`,
         `CWD: <code>${escapeHtml(binding.workingDirectory || '~')}</code>`,
         `Mode: <b>${binding.mode}</b>`,
         `Model: <code>${binding.model || 'default'}</code>`,
@@ -178,7 +178,7 @@ export async function handleCommand(
         const lines = ['<b>Sessions:</b>', ''];
         for (const b of bindings.slice(0, 10)) {
           const active = b.active ? 'active' : 'inactive';
-          lines.push(`<code>${b.yioneSessionId.slice(0, 8)}...</code> [${active}] ${escapeHtml(b.workingDirectory || '~')}`);
+          lines.push(`<code>${b.zeroneSessionId.slice(0, 8)}...</code> [${active}] ${escapeHtml(b.workingDirectory || '~')}`);
         }
         response = lines.join('\n');
       }
@@ -188,10 +188,10 @@ export async function handleCommand(
     case '/stop': {
       const binding = router.resolve(msg.address);
       const st = getState();
-      const taskAbort = st.activeTasks.get(binding.yioneSessionId);
+      const taskAbort = st.activeTasks.get(binding.zeroneSessionId);
       if (taskAbort) {
         taskAbort.abort();
-        st.activeTasks.delete(binding.yioneSessionId);
+        st.activeTasks.delete(binding.zeroneSessionId);
         response = 'Stopping current task...';
       } else {
         response = 'No task is currently running.';
@@ -326,7 +326,7 @@ export async function handleCommand(
           const plugin = adapter.getPlugin();
           const config = (plugin as unknown as { getConfig?(): Record<string, unknown> | null }).getConfig?.() as Record<string, unknown> | null;
           if (!config) {
-            response = '❌ Feishu plugin not configured.\n\nPlease set App ID and App secret in Yi-One settings, or use /feishu auth.';
+            response = '❌ Feishu plugin not configured.\n\nPlease set App ID and App secret in Zerone settings, or use /feishu auth.';
             break;
           }
           const validationError = plugin.validateConfig();
@@ -355,7 +355,7 @@ export async function handleCommand(
           const plugin = adapter.getPlugin();
           const config = (plugin as unknown as { getConfig?(): Record<string, unknown> | null }).getConfig?.() as Record<string, unknown> | null;
           if (!config) {
-            response = '❌ App credentials not configured.\n\nPlease configure App ID and App Secret in Yi-One Settings → Bridge → Feishu.';
+            response = '❌ App credentials not configured.\n\nPlease configure App ID and App Secret in Zerone Settings → Bridge → Feishu.';
             break;
           }
           response = [
@@ -365,7 +365,7 @@ export async function handleCommand(
             `DM Policy: ${config.dmPolicy as string}`,
             `Allow From: ${((config.allowFrom as string[] | undefined) || []).join(', ') || '(all)'}`,
             '',
-            'ℹ️ Yi-One uses app-level bot tokens.',
+            'ℹ️ Zerone uses app-level bot tokens.',
             'User-level OAuth (user_access_token) is not yet supported.',
             'Some features requiring user identity (cross-chat search, sending as user) are unavailable.',
           ].join('\n');
@@ -406,7 +406,7 @@ export async function handleCommand(
           lines.push(`   Message History: ${caps.history ? '✅' : '❌'}`);
 
           lines.push('');
-          lines.push('Known Limitations (Yi-One vs OpenClaw):');
+          lines.push('Known Limitations (Zerone vs OpenClaw):');
           lines.push('   • No user_access_token / OAuth Device Flow');
           lines.push('   • No cross-chat search (search.message.create requires UAT)');
           lines.push('   • No "send as user" capability');
@@ -433,7 +433,7 @@ export async function handleCommand(
 
     case '/help':
       response = [
-        '<b>Yi-One Bridge Commands</b>',
+        '<b>Zerone Bridge Commands</b>',
         '',
         '<b>Session:</b>',
         '/new [path] - Create new session (optional: specify CWD)',

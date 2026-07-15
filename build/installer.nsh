@@ -1,7 +1,7 @@
 ; ============================================================
-;  Yi-One NSIS Installer — Custom Finish Page
+;  Zerone NSIS Installer — Custom Finish Page
 ;  Adds two checkboxes on the final install step:
-;    [x] 现在运行 Yi-One
+;    [x] 现在运行 Zerone
 ;    [x] 创建桌面快捷方式
 ;  Desktop shortcut survives silent auto-updates.
 ; ============================================================
@@ -32,7 +32,7 @@
 
   !define MUI_FINISHPAGE_RUN
   !define MUI_FINISHPAGE_RUN_FUNCTION "StartApp"
-  !define MUI_FINISHPAGE_RUN_TEXT "现在运行 Yi-One"
+  !define MUI_FINISHPAGE_RUN_TEXT "现在运行 Zerone"
 
   Function CreateDesktopShortcut
     CreateShortCut "$DESKTOP\${APP_FILENAME}.lnk" "$appExe" "" "$appExe" 0 "" "" "${APP_DESCRIPTION}"

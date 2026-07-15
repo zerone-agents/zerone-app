@@ -56,10 +56,6 @@ function ensureTable(): void {
 }
 
 export class SqliteCronStorage implements CronStorage {
-  constructor() {
-    ensureTable();
-  }
-
   async load(): Promise<CronTask[]> {
     const db = getDb();
     ensureTable();

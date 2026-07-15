@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Globe, Book, File, Lock, SpinnerGap } from "@/components/ui/icon";
@@ -32,19 +31,9 @@ export function AboutSection() {
 
   return (
     <div className="space-y-6">
-      {/* Logo & Brand */}
-      <div className="flex flex-col items-center justify-center py-8">
-        {/* lint-allow-raw-color: static brand logo */}
-        <Image
-          src="/yi-one.png"
-          alt="Yi-One"
-          width={114}
-          height={114}
-          className="w-[114px] h-[114px] rounded-lg mb-4"
-          style={{ boxShadow: '6px 10px 30px -3px rgb(0 0 0 / 0.1)' }}
-          priority
-        />
-        <h2 className="text-[28px] font-semibold">Yi-One</h2>
+      {/* Brand */}
+      <div className="flex flex-col items-center justify-center py-4">
+        <h2 className="text-[28px] font-semibold">Zerone</h2>
       </div>
       {/* Version & Update */}
       <div className="rounded-lg border border-border/50 p-4">
@@ -73,22 +62,39 @@ export function AboutSection() {
       {/* Links Section */}
       <div className="rounded-lg border border-border/50 p-4 space-y-1">
         {([
-          { href: 'https://www.yioneai.cn/', icon: <Globe size={16} />, label: t('settings.officialWebsite') },
-          { href: 'https://zcnndghl2ytk.feishu.cn/wiki/VSIBwOPCAiE3RzkE0edcfhoMnJ8', icon: <Book size={16} />, label: t('settings.documentation') },
-          { href: 'https://zcnndghl2ytk.feishu.cn/wiki/XlakwaPaSillwnk4FrHcq3i7nP1?fromScene=spaceOverview', icon: <File size={16} />, label: t('settings.serviceAgreement') },
-          { href: 'https://zcnndghl2ytk.feishu.cn/wiki/ERbqwnGzQinBRfkO5Ooc5AhQnIc?fromScene=spaceOverview', icon: <Lock size={16} />, label: t('settings.privacyPolicy') },
-        ] as const).map(({ href, icon, label }) => (
-          <a
-            key={href}
-            href={href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-60 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0"
-          >
-            {icon}
-            {label}
-          </a>
-        ))}
+          { href: 'https://agent-use.zerone.life/', icon: <Globe size={16} />, label: t('settings.officialWebsite') },
+          { icon: <Book size={16} />, label: t('settings.documentation') },
+          { icon: <File size={16} />, label: t('settings.serviceAgreement') },
+          { icon: <Lock size={16} />, label: t('settings.privacyPolicy') },
+        ] as const).map((item) => {
+          const content = (
+            <>
+              {item.icon}
+              {item.label}
+            </>
+          );
+          const className = 'flex items-center gap-3 py-2.5 px-1 text-sm text-foreground opacity-60 hover:opacity-100 transition-opacity border-b border-border/30 last:border-b-0';
+
+          if ('href' in item) {
+            return (
+              <a
+                key={item.href}
+                href={item.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={className}
+              >
+                {content}
+              </a>
+            );
+          }
+
+          return (
+            <div key={item.label} className={className}>
+              {content}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -1,15 +1,15 @@
-<img src="docs/icon-readme.png" width="32" height="32" alt="Yi-One" style="vertical-align: middle; margin-right: 8px;" /> Yi-One
+<img src="docs/icon-readme.png" width="32" height="32" alt="Zerone" style="vertical-align: middle; margin-right: 8px;" /> Zerone
 ===
 
 **Claude Code の統合デスクトップクライアント** -- マルチプロバイダー対応、MCP 拡張、カスタムスキル、クロスプラットフォーム Bridge、プロジェクトを理解するアシスタントワークスペース。
 
-[![GitHub release](https://img.shields.io/github/v/release/yione/Yi-One)](https://github.com/yione/Yi-One/releases)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/yione/Yi-One/releases)
+[![GitHub release](https://img.shields.io/github/v/release/zerone-agent/zerone-app)](https://github.com/zerone-agent/zerone-app/releases)
+[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/zerone-agent/zerone-app/releases)
 [![License](https://img.shields.io/badge/license-BSL--1.1-orange)](LICENSE)
 
 [English](./README.md) | [中文文档](./README_CN.md)
 
-![Yi-One](docs/screenshot.png)
+![Zerone](docs/screenshot.png)
 
 ---
 
@@ -17,13 +17,13 @@
 
 ---
 
-## Yi-One を選ぶ理由
+## Zerone を選ぶ理由
 
 **マルチプロバイダー、ひとつのインターフェース。** Anthropic、Bedrock、Vertex、または任意のカスタムエンドポイントに接続。会話の途中でプロバイダーやモデルを切り替えても、コンテキストは維持されます。
 
 **MCP + Skills で拡張。** MCP サーバー（stdio / sse / http）を追加し、ランタイム状態を監視。再利用可能なプロンプトベースのスキルを定義し、スラッシュコマンドとして呼び出せます。skills.sh からコミュニティスキルを閲覧・インストール可能。
 
-**どこからでも制御。** Bridge で Yi-One を Telegram、Feishu、Discord、QQ に接続。スマートフォンからメッセージを送り、デスクトップで返答を受け取れます。
+**どこからでも制御。** Bridge で Zerone を Telegram、Feishu、Discord、QQ に接続。スマートフォンからメッセージを送り、デスクトップで返答を受け取れます。
 
 **プロジェクトを理解するアシスタント。** ワークスペースディレクトリにペルソナファイル（soul.md、user.md）、ルール（claude.md）、永続メモリ（memory.md）を配置。Claude はこれらを使い、プロジェクトの慣例に適応します。Onboarding フローやデイリーチェックインにも対応。
 
@@ -37,8 +37,8 @@
 
 1. Claude Code CLI をインストール: `npm install -g @anthropic-ai/claude-code`
 2. 認証: `claude login`
-3. [Releases](https://github.com/yione/Yi-One/releases) ページからプラットフォームに合ったインストーラーをダウンロード
-4. Yi-One を起動
+3. [Releases](https://github.com/zerone-agent/zerone-app/releases) ページからプラットフォームに合ったインストーラーをダウンロード
+4. Zerone を起動
 
 ### パス B: ソースからビルド（開発者向け）
 
@@ -49,8 +49,8 @@
 | npm | 9+ (Node 18 に付属) |
 
 ```bash
-git clone https://github.com/yione/Yi-One.git
-cd Yi-One
+git clone https://github.com/zerone-agent/zerone-app.git
+cd Zerone
 npm install
 npm run dev              # ブラウザモード http://localhost:3000
 # -- または --
@@ -64,7 +64,7 @@ npm run electron:dev     # フルデスクトップアプリ
 1. **Claude を認証** -- ターミナルで `claude login` を実行。
 2. **プロバイダーを設定** -- **設定 > Providers** で API 認証情報を追加。Anthropic、Bedrock、Vertex、カスタムエンドポイントをサポート。
 3. **会話を作成** -- 作業ディレクトリ、モード（Code / Plan / Ask）、モデルを選択。
-4. **Assistant Workspace を設定**（任意）-- **設定 > Assistant** でワークスペースディレクトリを選択し、Onboarding を有効化。Yi-One がワークスペースルートに `soul.md`、`user.md`、`claude.md`、`memory.md` を作成（状態は `.assistant/` サブディレクトリに保存）。
+4. **Assistant Workspace を設定**（任意）-- **設定 > Assistant** でワークスペースディレクトリを選択し、Onboarding を有効化。Zerone がワークスペースルートに `soul.md`、`user.md`、`claude.md`、`memory.md` を作成（状態は `.assistant/` サブディレクトリに保存）。
 5. **MCP サーバーを追加**（任意）-- サイドバーの **MCP** ページで MCP サーバーを追加・管理。カスタムスキルは **Skills** ページで管理。
 
 ---
@@ -116,20 +116,20 @@ npm run electron:dev     # フルデスクトップアプリ
 | Windows | .exe (NSIS) | x64 + arm64 |
 | Linux | .AppImage / .deb / .rpm | x64 + arm64 |
 
-[Releases](https://github.com/yione/Yi-One/releases) ページからダウンロードしてください。
+[Releases](https://github.com/zerone-agent/zerone-app/releases) ページからダウンロードしてください。
 
 macOS ビルドは Developer ID 証明書で署名済みですが、公証（notarize）は行われていないため、Gatekeeper が初回起動時に警告を表示する場合があります。Windows と Linux ビルドは未署名です。
 
 <details>
 <summary>macOS: Gatekeeper の初回起動時警告</summary>
 
-**オプション 1** -- Finder で `Yi-One.app` を右クリック > 開く > 確認。
+**オプション 1** -- Finder で `Zerone.app` を右クリック > 開く > 確認。
 
 **オプション 2** -- システム設定 > プライバシーとセキュリティ > セキュリティまでスクロール >「このまま開く」をクリック。
 
 **オプション 3** -- ターミナルで実行:
 ```bash
-xattr -cr /Applications/Yi-One.app
+xattr -cr /Applications/Zerone.app
 ```
 </details>
 
@@ -145,20 +145,20 @@ xattr -cr /Applications/Yi-One.app
 
 ## ドキュメント
 
-📖 **完全ドキュメント:** [English](https://www.yione.sh/docs) | [中文](https://www.yione.sh/zh/docs)
+📖 **完全ドキュメント:** [English](https://agent-use.zerone.life/docs) | [中文](https://agent-use.zerone.life/zh/docs)
 
 **はじめに:**
 - [クイックスタート](#クイックスタート) -- ダウンロードまたはソースからビルド
 - [初回起動](#初回起動) -- 認証、プロバイダー設定、ワークスペースセットアップ
-- [インストールガイド](https://www.yione.sh/docs/installation) -- 詳細なセットアップ手順
+- [インストールガイド](https://agent-use.zerone.life/docs/installation) -- 詳細なセットアップ手順
 
 **ユーザーガイド:**
-- [Providers](https://www.yione.sh/docs/providers) -- Anthropic、Bedrock、Vertex、カスタムエンドポイントの設定
-- [MCP サーバー](https://www.yione.sh/docs/mcp) -- Model Context Protocol サーバーの追加と管理
-- [Skills](https://www.yione.sh/docs/skills) -- カスタムスキル、プロジェクトスキル、skills.sh マーケットプレイス
-- [Bridge](https://www.yione.sh/docs/bridge) -- Telegram、Feishu、Discord、QQ によるリモート制御
-- [Assistant Workspace](https://www.yione.sh/docs/assistant-workspace) -- ペルソナファイル、Onboarding、メモリ、デイリーチェックイン
-- [FAQ](https://www.yione.sh/docs/faq) -- よくある質問と解決方法
+- [Providers](https://agent-use.zerone.life/docs/providers) -- Anthropic、Bedrock、Vertex、カスタムエンドポイントの設定
+- [MCP サーバー](https://agent-use.zerone.life/docs/mcp) -- Model Context Protocol サーバーの追加と管理
+- [Skills](https://agent-use.zerone.life/docs/skills) -- カスタムスキル、プロジェクトスキル、skills.sh マーケットプレイス
+- [Bridge](https://agent-use.zerone.life/docs/bridge) -- Telegram、Feishu、Discord、QQ によるリモート制御
+- [Assistant Workspace](https://agent-use.zerone.life/docs/assistant-workspace) -- ペルソナファイル、Onboarding、メモリ、デイリーチェックイン
+- [FAQ](https://agent-use.zerone.life/docs/faq) -- よくある質問と解決方法
 
 **開発者ドキュメント:**
 - [ARCHITECTURE.md](./ARCHITECTURE.md) -- アーキテクチャ、テックスタック、ディレクトリ構成、データフロー
@@ -176,7 +176,7 @@ Claude Code CLI をグローバルにインストール:
 ```bash
 npm install -g @anthropic-ai/claude-code
 ```
-`claude login` で認証を完了し、`claude --version` が動作することを確認してから Yi-One を起動してください。
+`claude login` で認証を完了し、`claude --version` が動作することを確認してから Zerone を起動してください。
 </details>
 
 <details>
@@ -194,7 +194,7 @@ API キーが有効でエンドポイントに到達可能であることを確�
 <details>
 <summary>ワークスペースファイルの場所</summary>
 
-ワークスペース設定後、Yi-One は**ワークスペースルートディレクトリ**に 4 つの Markdown ファイルを作成: `soul.md`（パーソナリティ）、`user.md`（ユーザープロファイル）、`claude.md`（ルール）、`memory.md`（長期メモ）。状態管理（Onboarding 進捗、チェックイン日付）は `.assistant/` サブディレクトリに保存。デイリーメモリは `memory/daily/` に保存。
+ワークスペース設定後、Zerone は**ワークスペースルートディレクトリ**に 4 つの Markdown ファイルを作成: `soul.md`（パーソナリティ）、`user.md`（ユーザープロファイル）、`claude.md`（ルール）、`memory.md`（長期メモ）。状態管理（Onboarding 進捗、チェックイン日付）は `.assistant/` サブディレクトリに保存。デイリーメモリは `memory/daily/` に保存。
 </details>
 
 <details>
@@ -207,8 +207,8 @@ API キーが有効でエンドポイントに到達可能であることを確�
 
 ## コミュニティ
 
-- [GitHub Issues](https://github.com/yione/Yi-One/issues) -- バグ報告と機能リクエスト
-- [GitHub Discussions](https://github.com/yione/Yi-One/discussions) -- 質問と一般的なディスカッション
+- [GitHub Issues](https://github.com/zerone-agent/zerone-app/issues) -- バグ報告と機能リクエスト
+- [GitHub Discussions](https://github.com/zerone-agent/zerone-app/discussions) -- 質問と一般的なディスカッション
 
 ---
 
@@ -238,7 +238,7 @@ npm run electron:pack:linux    # Linux AppImage, deb, rpm
 
 **メモ:**
 - Electron は `127.0.0.1` 上で Next.js スタンドアロンサーバーをフォークし、ランダムなフリーポートで接続
-- チャットデータは `~/.yione/yione.db`（開発モード: `./data/`）に保存
+- チャットデータは `~/.zerone/zerone.db`（開発モード: `./data/`）に保存
 - SQLite は WAL モードを使用し、同時読み込みが高速
 </details>
 

@@ -1,6 +1,6 @@
 {
-  "name": "yione",
-  "productName": "Yi-One",
+  "name": "zerone",
+  "productName": "Zerone",
   "version": "1.0.1",
   "private": true,
   "license": "BUSL-1.1",
@@ -24,6 +24,7 @@
     "test:e2e": "npx playwright test",
     "test:visual": "npx playwright test --grep @visual",
     "test": "npm run typecheck && npm run test:unit",
+    "lint:brand": "node scripts/check-brand.mjs",
     "lint:colors": "! grep -rn --include='*.tsx' --include='*.ts' -E '(bg|text|border)-(green|emerald|red|orange|yellow|amber|blue)-(400|500|600|700)' src/components/ src/app/ --exclude-dir=ui --exclude-dir=ai-elements | grep -v 'lint-allow-raw-color'",
     "prepare": "node -e \"try{require('husky')()}catch(e){}\"",
     "postinstall": "node scripts/postinstall.mjs",

@@ -15,8 +15,8 @@ process.on('exit', () => {
   }
 });
 
-tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-scenes-sync-test-'));
-process.env.YIONE_DATA_DIR = tmpDir;
+tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-scenes-sync-test-'));
+process.env.ZERONE_DATA_DIR = tmpDir;
 cleanupDirs.push(tmpDir);
 
 import { closeDb, getAllScenes } from '../../lib/db';
@@ -37,8 +37,8 @@ const scene = (overrides: Partial<RemoteScene> = {}): RemoteScene => ({
 describe('ScenesCatalogSync', () => {
   beforeEach(() => {
     closeDb();
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-scenes-sync-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-scenes-sync-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
     cleanupDirs.push(tmpDir);
     clearScenesCache();
   });

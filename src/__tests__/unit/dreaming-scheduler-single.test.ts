@@ -34,7 +34,7 @@ function emptyQueryResult(): QueryResult {
 }
 
 describe('DreamScheduler (single-instance global)', () => {
-  const memoriesDir = path.join(os.tmpdir(), `yione-test-memories-${Date.now()}`);
+  const memoriesDir = path.join(os.tmpdir(), `zerone-test-memories-${Date.now()}`);
 
   before(() => {
     fs.mkdirSync(memoriesDir, { recursive: true });

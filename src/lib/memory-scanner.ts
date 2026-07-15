@@ -6,7 +6,7 @@ const DEFAULT_MEMORY_MD = `# Global Memory\n\n<!-- Notes and observations shared
 const DEFAULT_USER_MD = `# User Profile\n\n<!-- User preferences shared by all agents -->\n`;
 
 export function getMemoriesDir(): string {
-  return process.env.YIONE_MEMORIES_DIR || path.join(os.homedir(), ".yione", "memories");
+  return process.env.ZERONE_MEMORIES_DIR || path.join(os.homedir(), ".zerone", "memories");
 }
 
 export function getGlobalMemoryDir(): string {

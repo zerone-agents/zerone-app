@@ -2,7 +2,7 @@
  * Bridge system types — shared across all bridge modules.
  *
  * The bridge connects external IM channels (Telegram, Discord, Slack)
- * to Yi-One chat sessions, allowing users to interact with Claude
+ * to Zerone chat sessions, allowing users to interact with Claude
  * from their preferred messaging platform.
  */
 
@@ -83,13 +83,13 @@ export interface SendResult {
 
 // ── Bindings ───────────────────────────────────────────────────
 
-/** Links an IM chat to a Yi-One session */
+/** Links an IM chat to a Zerone session */
 export interface ChannelBinding {
   id: string;
   channelType: ChannelType;
   chatId: string;
-  /** Yi-One session ID this chat is bound to */
-  yioneSessionId: string;
+  /** Zerone session ID this chat is bound to */
+  zeroneSessionId: string;
   /** SDK session ID for resume (cached from last conversation) */
   sdkSessionId: string;
   /** Working directory for this binding */

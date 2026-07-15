@@ -5,11 +5,11 @@
 set -e
 
 # Configuration - override with environment variables or edit here
-COS_BUCKET="${COS_BUCKET:-yione-1347074397}"
+COS_BUCKET="${COS_BUCKET:-zerone-1347074397}"
 COS_REGION="${COS_REGION:-ap-shanghai}"
 RELEASE_DIR="${RELEASE_DIR:-release}"
 COS_PATH="${COS_PATH:-updates}"
-CDN_DOMAIN="${CDN_DOMAIN:-cos.yioneai.cn}"
+CDN_DOMAIN="${CDN_DOMAIN:-zerone-agent.oss-accelerate.aliyuncs.com}"
 
 # Colors for output
 RED='\033[0;31m'
@@ -96,12 +96,12 @@ check_mac_signing() {
   local has_unsigned=0
 
   for arch_dir in mac-arm64 mac mac-x64; do
-    local app_path="$release_dir/$arch_dir/Yi-One.app"
+    local app_path="$release_dir/$arch_dir/Zerone.app"
     if [ ! -d "$app_path" ]; then
       continue
     fi
 
-    log_info "Checking signature on $arch_dir/Yi-One.app ..."
+    log_info "Checking signature on $arch_dir/Zerone.app ..."
 
     local flags
     flags=$(codesign -d --verbose=2 "$app_path" 2>&1 | grep -o 'flags=.*' | head -1) || true
@@ -166,7 +166,7 @@ upload_files() {
       fi
 
       if [ -n "$arch" ]; then
-        local latest_name="Yi-One-latest-${arch}.dmg"
+        local latest_name="Zerone-latest-${arch}.dmg"
         log_info "Creating latest copy: $latest_name"
         coscli cp "cos://$bucket/$cos_path/$filename" "cos://$bucket/apps/$latest_name"
       fi
@@ -221,7 +221,7 @@ upload_files() {
       fi
 
       if [ -n "$arch" ]; then
-        local latestName="Yi-One-latest-${arch}.exe"
+        local latestName="Zerone-latest-${arch}.exe"
         log_info "Creating latest copy: $latestName"
         coscli cp "cos://$bucket/$cos_path/$filename" "cos://$bucket/apps/$latestName"
       fi
@@ -266,9 +266,9 @@ upload_files() {
     echo "  Windows: https://$bucket.cos.$region.myqcloud.com/$cos_path/latest.yml"
     echo ""
     echo "Latest Version Downloads (fixed name):"
-    echo "  macOS arm64: https://$bucket.cos.$region.myqcloud.com/apps/Yi-One-latest-arm64.dmg"
-    echo "  macOS x64:   https://$bucket.cos.$region.myqcloud.com/apps/Yi-One-latest-x64.dmg"
-    echo "  Windows:    https://$bucket.cos.$region.myqcloud.com/apps/Yi-One-latest-x64.exe"
+    echo "  macOS arm64: https://$bucket.cos.$region.myqcloud.com/apps/Zerone-latest-arm64.dmg"
+    echo "  macOS x64:   https://$bucket.cos.$region.myqcloud.com/apps/Zerone-latest-x64.dmg"
+    echo "  Windows:    https://$bucket.cos.$region.myqcloud.com/apps/Zerone-latest-x64.exe"
     if [ -n "$CDN_DOMAIN" ]; then
       echo ""
       echo "CDN URLs:"
@@ -276,9 +276,9 @@ upload_files() {
       echo "  Windows: https://$CDN_DOMAIN/$cos_path/latest.yml"
       echo ""
       echo "Latest Version Downloads (CDN):"
-      echo "  macOS arm64: https://$CDN_DOMAIN/apps/Yi-One-latest-arm64.dmg"
-      echo "  macOS x64:   https://$CDN_DOMAIN/apps/Yi-One-latest-x64.dmg"
-      echo "  Windows:    https://$CDN_DOMAIN/apps/Yi-One-latest-x64.exe"
+      echo "  macOS arm64: https://$CDN_DOMAIN/apps/Zerone-latest-arm64.dmg"
+      echo "  macOS x64:   https://$CDN_DOMAIN/apps/Zerone-latest-x64.dmg"
+      echo "  Windows:    https://$CDN_DOMAIN/apps/Zerone-latest-x64.exe"
     fi
   else
     log_error "Some files failed to upload"
@@ -289,7 +289,7 @@ upload_files() {
 # Main
 main() {
   echo "========================================"
-  echo "Yi-One Release Upload to COS"
+  echo "Zerone Release Upload to COS"
   echo "========================================"
   echo ""
   echo "Configuration:"

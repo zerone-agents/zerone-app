@@ -88,8 +88,8 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const [loadingMore, setLoadingMore] = useState(false);
   const loadingMoreRef = useRef(false);
   const [mode, setMode] = useState('code');
-  const [currentModel, setCurrentModel] = useState(() => modelName || (typeof window !== 'undefined' ? localStorage.getItem('yione:last-model') : null) || 'sonnet');
-  const [currentProviderId, setCurrentProviderId] = useState(() => providerId || (typeof window !== 'undefined' ? localStorage.getItem('yione:last-provider-id') : null) || '');
+  const [currentModel, setCurrentModel] = useState(() => modelName || (typeof window !== 'undefined' ? localStorage.getItem('zerone:last-model') : null) || 'sonnet');
+  const [currentProviderId, setCurrentProviderId] = useState(() => providerId || (typeof window !== 'undefined' ? localStorage.getItem('zerone:last-provider-id') : null) || '');
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
   const [currentAgentId, setCurrentAgentId] = useState<string | undefined>(agentId);
 
@@ -135,7 +135,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
       if (picked) {
         if (!localIsUserBound) {
           setWorkingDirectory(picked);
-          localStorage.setItem("yione:last-working-directory", picked);
+          localStorage.setItem("zerone:last-working-directory", picked);
           fetch(`/api/chat/sessions/${sessionId}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
@@ -158,7 +158,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const handleFolderPickerSelect = useCallback((picked: string) => {
     if (!localIsUserBound) {
       setWorkingDirectory(picked);
-      localStorage.setItem("yione:last-working-directory", picked);
+      localStorage.setItem("zerone:last-working-directory", picked);
       fetch(`/api/chat/sessions/${sessionId}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },

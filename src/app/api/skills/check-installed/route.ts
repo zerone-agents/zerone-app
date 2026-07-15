@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'name is required' }, { status: 400 });
   }
 
-  const skillDir = path.join(os.homedir(), '.yione', 'skills', name);
+  const skillDir = path.join(os.homedir(), '.zerone', 'skills', name);
   const skillMd = path.join(skillDir, 'SKILL.md');
   const installed = fs.existsSync(skillMd);
 

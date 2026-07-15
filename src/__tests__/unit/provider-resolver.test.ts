@@ -44,7 +44,7 @@ function seedPresetCache() {
 }
 
 let tmpDir: string;
-const originalDataDir = process.env.YIONE_DATA_DIR;
+const originalDataDir = process.env.ZERONE_DATA_DIR;
 const cleanupDirs: string[] = [];
 
 process.on('exit', () => {
@@ -117,8 +117,8 @@ import { resolveProvider } from '../../lib/provider-resolver';
 import { getSetting, setSetting, createProvider, getAllProviders, deleteProvider, closeDb } from '../../lib/db';
 
 before(() => {
-  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-provider-resolver-test-'));
-  process.env.YIONE_DATA_DIR = tmpDir;
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-provider-resolver-test-'));
+  process.env.ZERONE_DATA_DIR = tmpDir;
   cleanupDirs.push(tmpDir);
   seedPresetCache();
 });
@@ -126,9 +126,9 @@ before(() => {
 after(() => {
   closeDb();
   if (originalDataDir === undefined) {
-    delete process.env.YIONE_DATA_DIR;
+    delete process.env.ZERONE_DATA_DIR;
   } else {
-    process.env.YIONE_DATA_DIR = originalDataDir;
+    process.env.ZERONE_DATA_DIR = originalDataDir;
   }
 });
 

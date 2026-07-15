@@ -6,15 +6,15 @@ import path from 'path';
 
 import {
   buildMcpSystemPromptBlock,
-  getYioneProjectMcpPath,
-  getYioneSettingsPath,
+  getZeroneProjectMcpPath,
+  getZeroneSettingsPath,
   loadMcpConfig,
   toSdkMcpConfig,
 } from '../../lib/mcp-config';
 import type { MCPServerConfig } from '../../types';
 
 function makeTempDir(): string {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'yione-mcp-test-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-mcp-test-'));
 }
 
 function writeJson(filePath: string, value: unknown): void {
@@ -23,30 +23,30 @@ function writeJson(filePath: string, value: unknown): void {
 }
 
 describe('mcp config loading', () => {
-  it('uses homedir + .yione/settings.json as the fixed settings path', () => {
+  it('uses homedir + .zerone/settings.json as the fixed settings path', () => {
     assert.equal(
-      getYioneSettingsPath('/tmp/example-home'),
-      path.join('/tmp/example-home', '.yione', 'settings.json'),
+      getZeroneSettingsPath('/tmp/example-home'),
+      path.join('/tmp/example-home', '.zerone', 'settings.json'),
     );
   });
 
-  it('uses project .yione/mcp.json as the project MCP path', () => {
+  it('uses project .zerone/mcp.json as the project MCP path', () => {
     assert.equal(
-      getYioneProjectMcpPath('/tmp/example-project'),
-      path.join('/tmp/example-project', '.yione', 'mcp.json'),
+      getZeroneProjectMcpPath('/tmp/example-project'),
+      path.join('/tmp/example-project', '.zerone', 'mcp.json'),
     );
   });
 
   it('loads settings servers as supplement and lets project override same-name servers', () => {
     const homeDir = makeTempDir();
     const projectDir = makeTempDir();
-    writeJson(getYioneProjectMcpPath(projectDir), {
+    writeJson(getZeroneProjectMcpPath(projectDir), {
       mcpServers: {
         shared: { command: 'project-shared' },
         projectOnly: { command: 'project-only' },
       },
     });
-    writeJson(getYioneSettingsPath(homeDir), {
+    writeJson(getZeroneSettingsPath(homeDir), {
       mcpServers: {
         shared: { command: 'settings-shared' },
         settingsOnly: { command: 'settings-only' },
@@ -65,14 +65,14 @@ describe('mcp config loading', () => {
   it('applies project overrides, filters disabled servers, and skips invalid configs', () => {
     const homeDir = makeTempDir();
     const projectDir = makeTempDir();
-    writeJson(getYioneProjectMcpPath(projectDir), {
+    writeJson(getZeroneProjectMcpPath(projectDir), {
       mcpServers: {
         disabledProject: { command: 'node' },
         invalidProject: { type: 'http' },
         enabledProject: { type: 'http', url: 'https://example.com/mcp' },
       },
     });
-    writeJson(getYioneSettingsPath(homeDir), {
+    writeJson(getZeroneSettingsPath(homeDir), {
       mcpServers: {
         disabledSettings: { command: 'node', enabled: false },
         invalidSettings: { type: 'stdio' },
@@ -91,7 +91,7 @@ describe('mcp config loading', () => {
   it('resolves env placeholders without changing unrelated env values', () => {
     const homeDir = makeTempDir();
     const projectDir = makeTempDir();
-    writeJson(getYioneSettingsPath(homeDir), {
+    writeJson(getZeroneSettingsPath(homeDir), {
       mcpServers: {
         withEnv: {
           command: 'node',
@@ -168,8 +168,8 @@ describe('toSdkMcpConfig', () => {
 describe('buildMcpSystemPromptBlock', () => {
   it('describes loaded MCP servers and tool namespace', () => {
     const block = buildMcpSystemPromptBlock({
-      settingsPath: '/Users/example/.yione/settings.json',
-      projectPath: '/repo/.yione/mcp.json',
+      settingsPath: '/Users/example/.zerone/settings.json',
+      projectPath: '/repo/.zerone/mcp.json',
       servers: {
         filesystem: { command: 'node' },
       },
@@ -179,8 +179,8 @@ describe('buildMcpSystemPromptBlock', () => {
     });
 
     assert.ok(block);
-    assert.match(block, /\/Users\/example\/\.yione\/settings\.json/);
-    assert.match(block, /\/repo\/\.yione\/mcp\.json/);
+    assert.match(block, /\/Users\/example\/\.zerone\/settings\.json/);
+    assert.match(block, /\/repo\/\.zerone\/mcp\.json/);
     assert.match(block, /filesystem/);
     assert.match(block, /Do not invent MCP tool names/);
     assert.match(block, /mcp__SERVER__TOOL/);
@@ -188,8 +188,8 @@ describe('buildMcpSystemPromptBlock', () => {
 
   it('returns undefined when there are no enabled servers', () => {
     const block = buildMcpSystemPromptBlock({
-      settingsPath: '/Users/example/.yione/settings.json',
-      projectPath: '/repo/.yione/mcp.json',
+      settingsPath: '/Users/example/.zerone/settings.json',
+      projectPath: '/repo/.zerone/mcp.json',
       servers: {},
       sources: {},
     });

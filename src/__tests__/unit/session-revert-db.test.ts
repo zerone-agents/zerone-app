@@ -29,8 +29,8 @@ import {
   truncateMessagesAfterPreservingSdkSession,
 } from '../../lib/db';
 
-const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-revert-db-'));
-process.env.YIONE_DATA_DIR = tmpDir;
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-revert-db-'));
+process.env.ZERONE_DATA_DIR = tmpDir;
 
 before(() => {
   closeDb();

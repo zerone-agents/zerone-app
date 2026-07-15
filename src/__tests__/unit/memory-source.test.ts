@@ -5,8 +5,8 @@ import fs from 'fs';
 import os from 'os';
 
 let tmpDir: string;
-const originalDataDir = process.env.YIONE_DATA_DIR;
-const originalMemoriesDir = process.env.YIONE_MEMORIES_DIR;
+const originalDataDir = process.env.ZERONE_DATA_DIR;
+const originalMemoriesDir = process.env.ZERONE_MEMORIES_DIR;
 const cleanupDirs: string[] = [];
 
 process.on('exit', () => {
@@ -26,9 +26,9 @@ const { closeDb } = require('../../lib/db') as typeof import('../../lib/db');
 
 describe('Memory footprint source tracking', () => {
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-memory-source-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
-    process.env.YIONE_MEMORIES_DIR = path.join(tmpDir, 'memories');
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-memory-source-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
+    process.env.ZERONE_MEMORIES_DIR = path.join(tmpDir, 'memories');
     cleanupDirs.push(tmpDir);
     fs.mkdirSync(path.join(tmpDir, 'memories'), { recursive: true });
   });
@@ -36,14 +36,14 @@ describe('Memory footprint source tracking', () => {
   afterEach(() => {
     closeDb();
     if (originalDataDir === undefined) {
-      delete process.env.YIONE_DATA_DIR;
+      delete process.env.ZERONE_DATA_DIR;
     } else {
-      process.env.YIONE_DATA_DIR = originalDataDir;
+      process.env.ZERONE_DATA_DIR = originalDataDir;
     }
     if (originalMemoriesDir === undefined) {
-      delete process.env.YIONE_MEMORIES_DIR;
+      delete process.env.ZERONE_MEMORIES_DIR;
     } else {
-      process.env.YIONE_MEMORIES_DIR = originalMemoriesDir;
+      process.env.ZERONE_MEMORIES_DIR = originalMemoriesDir;
     }
   });
 

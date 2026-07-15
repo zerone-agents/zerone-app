@@ -20,7 +20,7 @@ export async function GET(
     const { name: skillName } = await params;
 
     let currentVersion: string | null = null;
-    const versionFile = path.join(os.homedir(), ".yione", "skills", skillName, ".version");
+    const versionFile = path.join(os.homedir(), ".zerone", "skills", skillName, ".version");
     if (fs.existsSync(versionFile)) {
       currentVersion = fs.readFileSync(versionFile, "utf-8").trim() || null;
     }
@@ -82,11 +82,11 @@ export async function POST(
     }
     const zipBuffer = Buffer.from(await zipRes.arrayBuffer());
 
-    const skillsDir = path.join(os.homedir(), ".yione", "skills");
+    const skillsDir = path.join(os.homedir(), ".zerone", "skills");
     if (!fs.existsSync(skillsDir)) fs.mkdirSync(skillsDir, { recursive: true });
 
     const skillDir = path.join(skillsDir, skillName);
-    const tmpDir = path.join(os.tmpdir(), `yione-skill-install-${skillName}-${Date.now()}`);
+    const tmpDir = path.join(os.tmpdir(), `zerone-skill-install-${skillName}-${Date.now()}`);
     const tmpZipPath = path.join(tmpDir, target.file_name);
     const tmpExtractDir = path.join(tmpDir, "extracted");
 

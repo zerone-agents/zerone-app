@@ -1,4 +1,4 @@
-const CDN_BASE = process.env.CDN_BASE || 'https://cos.yioneai.cn';
+const CDN_BASE = process.env.CDN_BASE || 'https://zerone-agent.oss-accelerate.aliyuncs.com';
 
 export const CDN = {
   BASE: CDN_BASE,

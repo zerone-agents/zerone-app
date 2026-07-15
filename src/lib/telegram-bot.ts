@@ -1,5 +1,5 @@
 /**
- * Telegram Bot notification module for Yi-One.
+ * Telegram Bot notification module for Zerone.
  *
  * Sends task status notifications (start, complete, error, permission requests)
  * to a configured Telegram chat. Optionally listens for /status commands
@@ -235,7 +235,7 @@ export async function notifyPermissionRequest(
     `Tool: <code>${escapeHtml(toolName)}</code>`,
     `<pre>${escapeHtml(truncatedInput)}</pre>`,
     ``,
-    `⚠️ Please approve or deny in Yi-One.`,
+    `⚠️ Please approve or deny in Zerone.`,
   ].filter(Boolean).join('\n');
 
   const result = await sendMessage(msg);
@@ -292,7 +292,7 @@ export async function verifyBot(
     if (chatId) {
       const testResult = await callTelegramApi(botToken, 'sendMessage', {
         chat_id: chatId,
-        text: `✅ Yi-One connected successfully!\n\nBot: @${botName}\nNotifications will be sent to this chat.`,
+        text: `✅ Zerone connected successfully!\n\nBot: @${botName}\nNotifications will be sent to this chat.`,
         parse_mode: 'HTML',
       });
       if (!testResult.ok) {
@@ -359,7 +359,7 @@ export async function detectChatId(
 // ── Status Query ───────────────────────────────────────────────
 
 /**
- * Build a status summary of current Yi-One sessions.
+ * Build a status summary of current Zerone sessions.
  * Used by the /status command handler.
  */
 export function buildStatusMessage(): string {
@@ -368,7 +368,7 @@ export function buildStatusMessage(): string {
   const recentSessions = allSessions.slice(0, 5);
 
   const lines: string[] = [
-    `📊 <b>Yi-One Status</b>`,
+    `📊 <b>Zerone Status</b>`,
     ``,
   ];
 
@@ -458,7 +458,7 @@ function getPollerState(): PollerState {
 
 /**
  * Start the long-polling loop to listen for incoming Telegram commands.
- * Supports: /status — replies with current Yi-One session status.
+ * Supports: /status — replies with current Zerone session status.
  * Only processes messages from the configured chat_id for security.
  *
  * This is idempotent — calling it multiple times won't create duplicate pollers.
@@ -533,9 +533,9 @@ async function pollLoop(botToken: string, chatId: string, state: PollerState): P
           await callTelegramApi(botToken, 'sendMessage', {
             chat_id: chatId,
             text: [
-              `👋 <b>Yi-One Bot</b>`,
+              `👋 <b>Zerone Bot</b>`,
               ``,
-              `I'll send you notifications about your Yi-One tasks.`,
+              `I'll send you notifications about your Zerone tasks.`,
               ``,
               `<b>Commands:</b>`,
               `/status — Show current task status`,
@@ -555,7 +555,7 @@ async function pollLoop(botToken: string, chatId: string, state: PollerState): P
           await callTelegramApi(botToken, 'sendMessage', {
             chat_id: chatId,
             text: [
-              `<b>Yi-One Bot Commands</b>`,
+              `<b>Zerone Bot Commands</b>`,
               ``,
               `/status — Show current task status`,
               `/help — Show this help message`,

@@ -20,12 +20,12 @@ import { executeHeadless } from './headless-executor';
 import { SqliteCronStorage } from './cron-storage';
 import { sseEmitter } from './sse-emitter';
 
-const GLOBAL_KEY = '__yione_cron_service__' as const;
+const GLOBAL_KEY = '__zerone_cron_service__' as const;
 const WATCHDOG_INTERVAL_MS = 60_000;
 const EXECUTION_TIMEOUT_MS = 10 * 60_000;
 
 type CronGlobal = typeof globalThis & {
-  __yione_cron_service__?: CronService;
+  __zerone_cron_service__?: CronService;
 };
 
 export class CronService {

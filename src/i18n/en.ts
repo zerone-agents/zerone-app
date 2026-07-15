@@ -20,7 +20,7 @@ const en = {
   'agents.subtitle': 'Choose your intelligent business expert and start a conversation',
   'agents.online': 'Online',
   'agents.comingSoon': 'Coming Soon',
-  'chat.yiAssistant': 'Yi-One',
+  'chat.yiAssistant': 'Zerone',
   'agents.assistant.desc': 'General-purpose assistant for everyday tasks',
   'agents.general.title': 'General Agent',
   'agents.general.desc': 'General-purpose assistant with full tool access',
@@ -150,7 +150,7 @@ const en = {
 
   // ── Settings: General ───────────────────────────────────────
   'settings.title': 'Settings',
-  'settings.description': 'Manage Yi-One settings',
+  'settings.description': 'Manage Zerone settings',
   'settings.general': 'General',
   'settings.providers': 'Providers',
   'settings.about': 'About Us',
@@ -189,8 +189,8 @@ const en = {
   'settings.closeMinimizeToTray': 'Minimize to Tray',
 
   'settings.autoStart': 'Launch at Login',
-  'settings.autoStartDesc': 'Start Yi-One automatically when you log in to your computer',
-  'settings.autoStartEnabled': 'Yi-One will launch at login',
+  'settings.autoStartDesc': 'Start Zerone automatically when you log in to your computer',
+  'settings.autoStartEnabled': 'Zerone will launch at login',
   'settings.autoStartDisabled': 'Auto-start has been disabled',
   'settings.autoStartError': 'Failed to change auto-start setting',
   'settings.autoStartErrorDetail': 'Could not update auto-start setting. This may be due to system policy restrictions or insufficient permissions.',
@@ -203,12 +203,12 @@ const en = {
 
   // ── System Tray ──────────────────────────────────────────────
   'tray.showWindow': 'Show Window',
-  'tray.tooltip': 'Yi-One',
+  'tray.tooltip': 'Zerone',
   'tray.quit': 'Quit',
 
   // ── Settings: Appearance ──────────────────────────────────────
   'settings.appearance': 'Appearance',
-  'settings.appearanceDesc': 'Customize the look and feel of Yi-One',
+  'settings.appearanceDesc': 'Customize the look and feel of Zerone',
   'settings.themeMode': 'Theme Mode',
   'settings.themeModeDesc': 'Choose between light, dark, or system preference',
   'settings.themeFamily': 'Color Theme',
@@ -229,7 +229,7 @@ const en = {
   'cli.reset': 'Reset',
   'cli.settingsSaved': 'Settings saved successfully',
   'cli.confirmSaveTitle': 'Confirm Save',
-  'cli.confirmSaveDesc': 'This will overwrite your current ~/.yione/settings.json file. Are you sure you want to continue?',
+  'cli.confirmSaveDesc': 'This will overwrite your current ~/.zerone/settings.json file. Are you sure you want to continue?',
 
   // ── Settings: Providers ─────────────────────────────────────
   'provider.addProvider': 'Add Provider',
@@ -263,10 +263,10 @@ const en = {
   'provider.customModelPlaceholder': 'model-id',
   'provider.contextWindow': 'Context',
 
-  'provider.preset.yione-working-plan.description': 'Yi-One Working Plan — built-in (limited free)',
+  'provider.preset.zerone-working-plan.description': 'Zerone Working Plan — built-in (limited free)',
   'provider.preset.anthropic-thirdparty.description': 'Anthropic-compatible API — provide URL and Key',
   'provider.preset.openai-thirdparty.description': 'OpenAI-compatible API — provide URL and Key',
-  'provider.preset.yione-vllm.description': 'Yi-One vLLM - built-in (limited free)',
+  'provider.preset.zerone-vllm.description': 'Zerone vLLM - built-in (limited free)',
   'provider.preset.tokendance.description': 'Watcha TokenDance - built-in (limited free)',
   'provider.preset.yijiayun.description': 'YiJiaYun Model API: yijiayun.com',
   'provider.preset.glm-cn.description': 'Zhipu GLM Coding Plan',
@@ -445,7 +445,7 @@ const en = {
   // ── Update ─────────────────────────────────────────────────
   'update.apply': 'Update',
   'update.confirmTitle': 'Apply Update',
-  'update.confirmDesc': 'Restart the app to finish installing Yi-One v{version}?',
+  'update.confirmDesc': 'Restart the app to finish installing Zerone v{version}?',
   'update.downloadingStatus': 'Downloading in background…',
   'update.readyStatus': 'v{version} is ready',
   'update.failedStatus': 'Update failed. Please try again later.',
@@ -539,7 +539,7 @@ const en = {
 
   // ── Settings: Channels ────────────────────────────────
   'bridge.title': 'Channels',
-  'bridge.description': 'Control Yi-One from external channels like Telegram or Feishu',
+  'bridge.description': 'Control Zerone from external channels like Telegram or Feishu',
   'bridge.activeHint': 'Channels are active. External channels can send tasks to Claude.',
   'bridge.status': 'Channel Status',
   'bridge.statusConnected': 'Connected',
@@ -724,7 +724,7 @@ const en = {
   'context.contextWindow': 'Context window',
   'context.usageRatio': '{used}% used ({left}% left)',
   'context.tokenCount': '{used} / {total} tokens used',
-  'context.autoCompact': 'Yi-One automatically compacts its context',
+  'context.autoCompact': 'Zerone automatically compacts its context',
   'context.noData': 'No context usage data yet',
   'context.unknown': 'Unknown',
 
@@ -780,7 +780,7 @@ const en = {
   'mcp.noRuntimeStatus': 'No runtime status available',
   'mcp.reconnect': 'Reconnect',
   'mcp.enable': 'Enable',
-  'mcp.managerDesc': 'Toggle controls Yi-One MCP injection. Servers in your Claude Code config may still be loaded by the SDK via its own settings sources.',
+  'mcp.managerDesc': 'Toggle controls Zerone MCP injection. Servers in your Claude Code config may still be loaded by the SDK via its own settings sources.',
 
   // ── SDK Capabilities ──────────────────────────────────────
   'settings.defaultModel': 'Default Model',
@@ -817,9 +817,9 @@ const en = {
   'cliTools.brewNotInstalled': 'Homebrew not detected',
   'cliTools.brewInstallGuide': 'Most recommended tools require Homebrew. Run this command in your terminal to install it:',
   'cliTools.gitNotInstalled': 'Git is not installed',
-  'cliTools.gitInstallGuide': 'Git is required for version control and many AI-assisted workflows. Please download and install Git, then restart Yi-One.',
+  'cliTools.gitInstallGuide': 'Git is required for version control and many AI-assisted workflows. Please download and install Git, then restart Zerone.',
   'cliTools.downloadGit': 'Download Git for Windows',
-  'cliTools.viewDocs': 'View Yi-One documentation',
+  'cliTools.viewDocs': 'View Zerone documentation',
   'cliTools.searchPlaceholder': 'Search CLI tools...',
   'cliTools.noToolsDetected': 'No installed CLI tools detected',
   'cliTools.goInstall': 'Go install CLI tools',
@@ -853,7 +853,7 @@ const en = {
   'chat.empty.openSetup': 'Open Setup',
   'chat.empty.selectFolder': 'Select Folder',
   'chat.empty.welcome': 'Hi, ready to chat',
-  'chat.empty.subtitle': 'Start a conversation with Yi-One. Ask questions, get help with code, or explore ideas.',
+  'chat.empty.subtitle': 'Start a conversation with Zerone. Ask questions, get help with code, or explore ideas.',
   'chat.empty.recentProjects': 'Recent Projects',
 
   // Platform
@@ -891,7 +891,7 @@ const en = {
   'userPopover.username': 'Username',
   'userPopover.userId': 'User ID',
   'userPopover.email': 'Email',
-  'userPopover.workingTagline': 'Start Working with Yi-One Now',
+  'userPopover.workingTagline': 'Start Working with Zerone Now',
   'userPopover.planTitle': 'Working Plan',
   'userPopover.planSubtitle': 'Choose your plan',
   'userPopover.currentPlan': 'Current Plan',
@@ -900,10 +900,10 @@ const en = {
   'userPopover.liteBadge': 'Limited Time Free',
   'userPopover.validUntil': 'Valid until: -',
   'userPopover.liteFeature1': 'Suitable for personal lightweight office use',
-  'userPopover.liteFeature2': 'Gradually unlock Yi-One exclusive office agents',
+  'userPopover.liteFeature2': 'Gradually unlock Zerone exclusive office agents',
   'userPopover.proName': 'Pro',
   'userPopover.proFeature1': 'Suitable for 3-5 person teams',
-  'userPopover.proFeature2': 'Early access to latest Yi-One exclusive agents',
+  'userPopover.proFeature2': 'Early access to latest Zerone exclusive agents',
   'userPopover.proFeature3': 'Access to curated enterprise MCP tools',
   'userPopover.upgradeConsult': 'Upgrade Consultation',
 

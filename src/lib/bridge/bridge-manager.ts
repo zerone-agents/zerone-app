@@ -192,10 +192,10 @@ function runAdapterLoop(adapter: BaseChannelAdapter): void {
           await handleMessage(adapter, msg);
         } else {
           const binding = router.resolve(msg.address);
-          processWithSessionLock(binding.yioneSessionId, () =>
+          processWithSessionLock(binding.zeroneSessionId, () =>
             handleMessage(adapter, msg),
           ).catch(err => {
-            console.error(`[bridge-manager] Session ${binding.yioneSessionId.slice(0, 8)} error:`, err);
+            console.error(`[bridge-manager] Session ${binding.zeroneSessionId.slice(0, 8)} error:`, err);
           });
         }
       } catch (err) {

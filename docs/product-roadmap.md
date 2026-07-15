@@ -1,4 +1,4 @@
-# Yi-One 产品后续规划
+# Zerone 产品后续规划
 
 > 当前版本：v0.7.7 | 规划日期：2026-06-30 | 规划周期：2026 Q3 — 2027 Q1
 
@@ -243,7 +243,7 @@ release:
 
 #### 3.1 方案概述
 
-通过 MCP 协议接入第三方图片生成服务，用户在 `settings.json` 中配置 MCP Server，Yi-One 自动发现并注册工具。
+通过 MCP 协议接入第三方图片生成服务，用户在 `settings.json` 中配置 MCP Server，Zerone 自动发现并注册工具。
 
 #### 3.2 支持的 MCP 服务（按优先级）
 
@@ -257,7 +257,7 @@ release:
 
 #### 3.3 配置方式
 
-用户在 `~/.yione/settings.json` 中添加：
+用户在 `~/.zerone/settings.json` 中添加：
 
 ```json
 {
@@ -274,7 +274,7 @@ release:
 }
 ```
 
-Yi-One 启动时自动发现 `image-gen` 服务，注册其提供的工具（如 `mcp__image-gen__generate_image`）。
+Zerone 启动时自动发现 `image-gen` 服务，注册其提供的工具（如 `mcp__image-gen__generate_image`）。
 
 #### 3.4 图片结果展示
 
@@ -294,7 +294,7 @@ Agent 调用 mcp__image-gen__generate_image
 - 图片生成中显示 loading 状态 + 预估时间
 
 **本地存储：**
-- 生成的图片自动保存到 `~/.yione/generated-images/` 目录
+- 生成的图片自动保存到 `~/.zerone/generated-images/` 目录
 - 文件名格式：`{timestamp}-{prompt-hash}.png`
 - 在文件预览中可查看历史生成记录
 
@@ -350,7 +350,7 @@ Agent 调用 mcp__image-gen__generate_image
 #### 4.3 技术实现
 
 **账户系统：**
-- 基于现有 OAuth 设计（`yi-one://` protocol handler）扩展
+- 基于现有 OAuth 设计（`zerone://` protocol handler）扩展
 - 账户信息存本地 SQLite，云端做 License 校验
 - 支持邮箱 + 密码注册 / 第三方 OAuth 登录
 

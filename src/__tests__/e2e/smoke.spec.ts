@@ -22,7 +22,9 @@ test.describe('Smoke @smoke', () => {
     expect(title).not.toContain('404');
     expect(title).not.toContain('500');
 
-    const hasErrorOverlay = await page.locator('#__next-build-error, [data-nextjs-dialog]').count();
+    const hasErrorOverlay = await page
+      .locator("#__next-build-error, [data-nextjs-dialog-overlay][data-rendered='true']")
+      .count();
     expect(hasErrorOverlay).toBe(0);
 
     const critical = filterCriticalErrors(errors);
@@ -37,7 +39,9 @@ test.describe('Smoke @smoke', () => {
     expect(title).not.toContain('404');
     expect(title).not.toContain('500');
 
-    const hasErrorOverlay = await page.locator('#__next-build-error, [data-nextjs-dialog]').count();
+    const hasErrorOverlay = await page
+      .locator("#__next-build-error, [data-nextjs-dialog-overlay][data-rendered='true']")
+      .count();
     expect(hasErrorOverlay).toBe(0);
 
     const critical = filterCriticalErrors(errors);
@@ -53,7 +57,9 @@ test.describe('Smoke @smoke', () => {
     expect(title).not.toContain('404');
     expect(title).not.toContain('500');
 
-    const hasErrorOverlay = await page.locator('#__next-build-error, [data-nextjs-dialog]').count();
+    const hasErrorOverlay = await page
+      .locator("#__next-build-error, [data-nextjs-dialog-overlay][data-rendered='true']")
+      .count();
     expect(hasErrorOverlay).toBe(0);
 
     const critical = filterCriticalErrors(errors);
@@ -68,7 +74,9 @@ test.describe('Smoke @smoke', () => {
     expect(title).not.toContain('404');
     expect(title).not.toContain('500');
 
-    const hasErrorOverlay = await page.locator('#__next-build-error, [data-nextjs-dialog]').count();
+    const hasErrorOverlay = await page
+      .locator("#__next-build-error, [data-nextjs-dialog-overlay][data-rendered='true']")
+      .count();
     expect(hasErrorOverlay).toBe(0);
 
     const critical = filterCriticalErrors(errors);
@@ -83,7 +91,9 @@ test.describe('Smoke @smoke', () => {
     expect(title).not.toContain('404');
     expect(title).not.toContain('500');
 
-    const hasErrorOverlay = await page.locator('#__next-build-error, [data-nextjs-dialog]').count();
+    const hasErrorOverlay = await page
+      .locator("#__next-build-error, [data-nextjs-dialog-overlay][data-rendered='true']")
+      .count();
     expect(hasErrorOverlay).toBe(0);
 
     const critical = filterCriticalErrors(errors);

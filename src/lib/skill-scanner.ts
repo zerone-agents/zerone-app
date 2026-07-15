@@ -7,7 +7,7 @@ export interface SkillFile {
   name: string;
   description: string;
   content: string;
-  source: "global" | "yione" | "project";
+  source: "global" | "zerone" | "project";
   filePath: string;
   type?: string;
 }
@@ -16,17 +16,17 @@ export function getGlobalSkillsDir(): string {
   return path.join(os.homedir(), ".openagent", "skills");
 }
 
-export function getYioneSkillsDir(): string {
-  return path.join(os.homedir(), ".yione", "skills");
+export function getZeroneSkillsDir(): string {
+  return path.join(os.homedir(), ".zerone", "skills");
 }
 
 export function getProjectSkillsDir(cwd?: string): string {
-  return path.join(cwd || process.cwd(), ".yione", "skills");
+  return path.join(cwd || process.cwd(), ".zerone", "skills");
 }
 
 export function scanSkillsDir(
   dir: string,
-  source: "global" | "yione" | "project",
+  source: "global" | "zerone" | "project",
 ): SkillFile[] {
   const skills: SkillFile[] = [];
   if (!fs.existsSync(dir)) return skills;

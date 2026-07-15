@@ -1,5 +1,5 @@
 /**
- * Channel Router — resolves IM addresses to Yi-One sessions.
+ * Channel Router — resolves IM addresses to Zerone sessions.
  *
  * When a message arrives from an IM channel, the router finds or creates
  * the corresponding ChannelBinding (and underlying chat_session).
@@ -34,7 +34,7 @@ function shouldResetResumeForSource(source: string): boolean {
 export function resolve(address: ChannelAddress): ChannelBinding {
   const existing = getChannelBinding(address.channelType, address.chatId);
   if (existing) {
-    const session = getSession(existing.yioneSessionId);
+    const session = getSession(existing.zeroneSessionId);
     if (session) {
       const resolved = resolveWorkingDirectory([
         { path: session.sdk_cwd, source: 'session_sdk_cwd' },
@@ -49,7 +49,7 @@ export function resolve(address: ChannelAddress): ChannelBinding {
         console.warn('[channel-router] Healed invalid bridge working directory', {
           channelType: existing.channelType,
           chatId: existing.chatId,
-          sessionId: existing.yioneSessionId,
+          sessionId: existing.zeroneSessionId,
           selected: resolved.path,
           source: resolved.source,
           invalidCandidates: resolved.invalidCandidates,
@@ -87,7 +87,7 @@ export function resolve(address: ChannelAddress): ChannelBinding {
 }
 
 /**
- * Create a new binding with a fresh Yi-One session.
+ * Create a new binding with a fresh Zerone session.
  */
 export function createBinding(
   address: ChannelAddress,
@@ -120,7 +120,7 @@ export function createBinding(
   return upsertChannelBinding({
     channelType: address.channelType,
     chatId: address.chatId,
-    yioneSessionId: session.id,
+    zeroneSessionId: session.id,
     sdkSessionId: '',
     workingDirectory: defaultCwd,
     model: defaultModel,
@@ -129,13 +129,13 @@ export function createBinding(
 }
 
 /**
- * Bind an IM chat to an existing Yi-One session.
+ * Bind an IM chat to an existing Zerone session.
  */
 export function bindToSession(
   address: ChannelAddress,
-  yioneSessionId: string,
+  zeroneSessionId: string,
 ): ChannelBinding | null {
-  const session = getSession(yioneSessionId);
+  const session = getSession(zeroneSessionId);
   if (!session) return null;
 
   const resolved = resolveWorkingDirectory([
@@ -151,7 +151,7 @@ export function bindToSession(
   return upsertChannelBinding({
     channelType: address.channelType,
     chatId: address.chatId,
-    yioneSessionId,
+    zeroneSessionId,
     sdkSessionId: '',
     workingDirectory: resolved.path,
     model: session.model,

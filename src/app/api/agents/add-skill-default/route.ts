@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getAllAgentActivationStates, addAgentSkill, getAllAgentConfigs, getAgentConfig } from '@/lib/db';
-import { scanSkillsDir, getGlobalSkillsDir, getYioneSkillsDir } from '@/lib/skill-scanner';
+import { scanSkillsDir, getGlobalSkillsDir, getZeroneSkillsDir } from '@/lib/skill-scanner';
 
 export async function POST(request: NextRequest) {
   try {
@@ -10,7 +10,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 读取本地技能判断类型
-    const allSkills = [...scanSkillsDir(getGlobalSkillsDir(), 'global'), ...scanSkillsDir(getYioneSkillsDir(), 'yione')];
+    const allSkills = [...scanSkillsDir(getGlobalSkillsDir(), 'global'), ...scanSkillsDir(getZeroneSkillsDir(), 'zerone')];
     const skill = allSkills.find(s => s.name === skillName);
     const isExpert = skill?.type === 'expert';
 

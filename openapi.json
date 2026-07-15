@@ -7,11 +7,11 @@
   },
   "servers": [
     {
-      "url": "https://oauth.yioneai.cn",
+      "url": "https://oauth.zerone.life",
       "description": "后端服务"
     },
     {
-      "url": "https://casdoor.yioneai.cn",
+      "url": "https://oauth.zerone.life",
       "description": "Casdoor认证服务"
     }
   ],

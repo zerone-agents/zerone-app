@@ -7,13 +7,13 @@ import { resetStaleRuntimeState } from './locks';
 import { shouldResetStaleRuntimeState } from './runtime-startup';
 
 function getDbPath(): string {
-  const dataDir = process.env.YIONE_DATA_DIR || path.join(os.homedir(), '.yione');
-  return path.join(dataDir, 'yione.db');
+  const dataDir = process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone');
+  return path.join(dataDir, 'zerone.db');
 }
 
 let db: Database.Database | null = null;
 let dbPath: string | null = null;
-const RESET_PATHS_KEY = '__yione_reset_runtime_db_paths__' as const;
+const RESET_PATHS_KEY = '__zerone_reset_runtime_db_paths__' as const;
 
 function getResetRuntimeDbPaths(): Set<string> {
   const globalState = globalThis as Record<string, unknown>;
@@ -33,31 +33,6 @@ export function getDb(): Database.Database {
     const dir = path.dirname(dbPath);
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
-    }
-
-    if (!fs.existsSync(dbPath)) {
-      const home = os.homedir();
-      const oldPaths = [
-        path.join(home, 'Library', 'Application Support', 'Yi-One', 'yione.db'),
-        path.join(home, 'Library', 'Application Support', 'yione', 'yione.db'),
-        path.join(home, 'Library', 'Application Support', 'Claude GUI', 'yione.db'),
-        path.join(process.cwd(), 'data', 'yione.db'),
-        path.join(home, 'Library', 'Application Support', 'Yi-One', 'claude-gui.db'),
-        path.join(home, 'Library', 'Application Support', 'yione', 'claude-gui.db'),
-      ];
-      for (const oldPath of oldPaths) {
-        if (fs.existsSync(oldPath)) {
-          try {
-            fs.copyFileSync(oldPath, dbPath);
-            if (fs.existsSync(oldPath + '-wal')) fs.copyFileSync(oldPath + '-wal', dbPath + '-wal');
-            if (fs.existsSync(oldPath + '-shm')) fs.copyFileSync(oldPath + '-shm', dbPath + '-shm');
-            console.log(`[db] Migrated database from ${oldPath}`);
-            break;
-          } catch (err) {
-            console.warn(`[db] Failed to migrate from ${oldPath}:`, err);
-          }
-        }
-      }
     }
 
     db = new Database(dbPath);

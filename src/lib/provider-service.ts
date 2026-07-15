@@ -389,7 +389,7 @@ function extractContextWindow(capabilitiesJson: string | undefined | null): numb
 
 /**
  * Ensure at least one provider exists. If all providers were deleted,
- * auto-create the builtin Yi-One Working Plan provider.
+ * auto-create the builtin Zerone Working Plan provider.
  * Does NOT clean up stale references (resolver is read-only).
  */
 export function ensureProviderExists(): void {

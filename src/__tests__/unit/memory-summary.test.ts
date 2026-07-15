@@ -12,8 +12,8 @@ import type { MemoryTarget } from '../../lib/memory/types';
 import type { ChatSession } from '@/types';
 
 let tmpDir: string;
-const originalDataDir = process.env.YIONE_DATA_DIR;
-const originalMemoriesDir = process.env.YIONE_MEMORIES_DIR;
+const originalDataDir = process.env.ZERONE_DATA_DIR;
+const originalMemoriesDir = process.env.ZERONE_MEMORIES_DIR;
 const cleanupDirs: string[] = [];
 
 process.on('exit', () => {
@@ -74,9 +74,9 @@ function toDbTime(iso: string): string {
 
 describe('MemorySummary', () => {
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-summary-test-'));
-    process.env.YIONE_DATA_DIR = tmpDir;
-    process.env.YIONE_MEMORIES_DIR = path.join(tmpDir, 'memories');
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-summary-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
+    process.env.ZERONE_MEMORIES_DIR = path.join(tmpDir, 'memories');
     cleanupDirs.push(tmpDir);
     fs.mkdirSync(path.join(tmpDir, 'project'), { recursive: true });
   });
@@ -84,14 +84,14 @@ describe('MemorySummary', () => {
   afterEach(() => {
     closeDb();
     if (originalDataDir === undefined) {
-      delete process.env.YIONE_DATA_DIR;
+      delete process.env.ZERONE_DATA_DIR;
     } else {
-      process.env.YIONE_DATA_DIR = originalDataDir;
+      process.env.ZERONE_DATA_DIR = originalDataDir;
     }
     if (originalMemoriesDir === undefined) {
-      delete process.env.YIONE_MEMORIES_DIR;
+      delete process.env.ZERONE_MEMORIES_DIR;
     } else {
-      process.env.YIONE_MEMORIES_DIR = originalMemoriesDir;
+      process.env.ZERONE_MEMORIES_DIR = originalMemoriesDir;
     }
   });
 

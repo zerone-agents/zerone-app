@@ -5,9 +5,9 @@ import fs from 'fs';
 import os from 'os';
 import type { QueryResult, Message } from '@zerone-agent/open-agent-sdk';
 
-const testMemoriesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'yione-dream-memories-test-'));
-process.env.YIONE_MEMORIES_DIR = testMemoriesDir;
-process.env.YIONE_DISABLE_MEMORY_FOOTPRINTS = 'true';
+const testMemoriesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-dream-memories-test-'));
+process.env.ZERONE_MEMORIES_DIR = testMemoriesDir;
+process.env.ZERONE_DISABLE_MEMORY_FOOTPRINTS = 'true';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { DreamEngine } = require('../../lib/dreaming/dream-engine') as typeof import('../../lib/dreaming/dream-engine');
@@ -70,7 +70,7 @@ function createMockProvider() {
 }
 
 describe('DreamEngine promotion cleanup', () => {
-  const workspaceDir = path.join(os.tmpdir(), 'yione-dream-promo-test');
+  const workspaceDir = path.join(os.tmpdir(), 'zerone-dream-promo-test');
   const workspaceProvider = new WorkspaceMemoryProvider();
   const mockProvider = createMockProvider();
 

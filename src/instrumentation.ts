@@ -10,12 +10,12 @@ import { getWebSocketServer } from '@/lib/ws-server';
 export function register(): void {
   const httpPort = parseInt(process.env.PORT || '3000', 10);
   const port = parseInt(
-    process.env.YIONE_WS_PORT
+    process.env.ZERONE_WS_PORT
       || (process.env.NODE_ENV === 'development' ? String(httpPort + 1) : '0'),
     10,
   );
   if (!port) {
-    console.log('[instrumentation] YIONE_WS_PORT not set; skipping WebSocket server');
+    console.log('[instrumentation] ZERONE_WS_PORT not set; skipping WebSocket server');
     return;
   }
 

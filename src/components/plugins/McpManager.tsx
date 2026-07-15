@@ -273,7 +273,7 @@ export function McpManager() {
         <TabsContent value="json" className="mt-4">
           {Object.values(servers).some(s => s._source === 'project') && (
             <p className="text-xs text-muted-foreground mb-2">
-              Servers from .yione/mcp.json are read-only. Use the list tab to toggle them.
+              Servers from .zerone/mcp.json are read-only. Use the list tab to toggle them.
             </p>
           )}
           <div className="flex items-center gap-1.5 mb-2">

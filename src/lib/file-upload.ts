@@ -14,7 +14,7 @@ export function persistFileToUploadsDir(
   file: { id?: string; name: string; type: string; data: string },
   workDir: string,
 ): PersistedFile {
-  const uploadDir = path.join(workDir, '.yione-uploads');
+  const uploadDir = path.join(workDir, '.zerone-uploads');
   if (!fs.existsSync(uploadDir)) {
     fs.mkdirSync(uploadDir, { recursive: true });
   }

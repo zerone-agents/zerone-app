@@ -7,7 +7,7 @@ export interface SkillPreviewItem {
   name: string;
   description: string;
   content: string;
-  source: "global" | "yione" | "project";
+  source: "global" | "zerone" | "project";
   filePath: string;
 }
 
@@ -31,7 +31,7 @@ export function SkillPreview({ skill }: SkillPreviewProps) {
       <div className="flex items-center gap-3 p-4 border-b border-border">
         <h4 className="text-base font-semibold">{title || skill.name}</h4>
         <span className="px-2 py-0.5 text-[10px] font-medium rounded-full bg-muted text-muted-foreground">
-          {skill.source === "global" ? "Global" : skill.source === "yione" ? "YiOne" : "Project"}
+          {skill.source === "global" ? "Global" : skill.source === "zerone" ? "Zerone" : "Project"}
         </span>
       </div>
 

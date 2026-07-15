@@ -12,7 +12,7 @@ import { getAllThemeFamilies, getThemeFamilyMetas } from "@/lib/theme/loader";
 import { renderThemeFamilyCSS } from "@/lib/theme/render-css";
 
 export const metadata: Metadata = {
-  title: "Yi-One",
+  title: "Zerone",
   description: "A desktop GUI for Claude Code",
 };
 
