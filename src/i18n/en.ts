@@ -136,6 +136,7 @@ const en = {
 
   // ── Streaming message ───────────────────────────────────────
   'streaming.waiting': 'Waiting...',
+  'streaming.reconnecting': 'Reconnecting...',
   'streaming.allowForSession': 'Allow for Session',
   'streaming.allowed': 'Allowed',
   'streaming.denied': 'Denied',
