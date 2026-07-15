@@ -405,6 +405,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         onAgentChange={async (id) => {
           if (!await persistSessionAgent(sessionId, id)) return;
           setCurrentAgentId(id ?? undefined);
+          window.dispatchEvent(new CustomEvent('session-updated'));
         }}
         extraDirectories={extraDirectories}
         onExtraDirectoriesChange={persistAndNotifyExtraDirs}
