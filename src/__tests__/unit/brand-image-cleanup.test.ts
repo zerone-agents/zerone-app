@@ -16,10 +16,11 @@ const auditExclusions = new Set([
   'docs/superpowers/specs/2026-07-15-electron-logo-cleanup-design.md',
   'src/__tests__/unit/brand-image-cleanup.test.ts',
 ]);
-const forbiddenReferences = [
-  ['/', 'zero', 'ne.png'].join(''),
-  ['Zerone', 'Logo'].join(''),
-  ...removedAssets,
+const forbiddenBasenames = [
+  ['zero', 'ne.png'].join(''),
+  ['zero', 'ne.icns'].join(''),
+  ['zero', 'ne-dark.icns'].join(''),
+  ['zero', 'nelogo.tsx'].join(''),
 ];
 
 test('removes former product artwork files', () => {
@@ -38,16 +39,17 @@ test('removes former product artwork references from the tracked retained tree',
   for (const relativePath of trackedPaths) {
     const absolutePath = join(root, relativePath);
     if (auditExclusions.has(relativePath) || !existsSync(absolutePath)) continue;
+    const normalizedPath = relativePath.toLowerCase();
 
-    for (const reference of forbiddenReferences) {
-      if (relativePath.includes(reference)) findings.push(`${relativePath}: path contains ${reference}`);
+    for (const basename of forbiddenBasenames) {
+      if (normalizedPath.includes(basename)) findings.push(`${relativePath}: path contains ${basename}`);
     }
 
     const content = readFileSync(absolutePath);
     if (content.includes(0)) continue;
-    const source = content.toString('utf8');
-    for (const reference of forbiddenReferences) {
-      if (source.includes(reference)) findings.push(`${relativePath}: content contains ${reference}`);
+    const normalizedSource = content.toString('utf8').toLowerCase();
+    for (const basename of forbiddenBasenames) {
+      if (normalizedSource.includes(basename)) findings.push(`${relativePath}: content contains ${basename}`);
     }
   }
 

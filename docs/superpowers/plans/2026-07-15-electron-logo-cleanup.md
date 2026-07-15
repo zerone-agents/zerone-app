@@ -264,13 +264,21 @@ src/components/chat/ZeroneLogo.tsx
 Run the Step 2 command again, then:
 
 ```bash
+audit_status=0
 git grep -n -i -E "zerone\.png|Zerone-dark\.icns|Zerone\.icns|ZeroneLogo" -- . \
   ':(exclude)docs/superpowers/plans/2026-07-15-electron-logo-cleanup.md' \
   ':(exclude)docs/superpowers/specs/2026-07-15-electron-logo-cleanup-design.md' \
-  ':(exclude)src/__tests__/unit/brand-image-cleanup.test.ts'
+  ':(exclude)src/__tests__/unit/brand-image-cleanup.test.ts' || audit_status=$?
+if [ "$audit_status" -eq 0 ]; then
+  echo "Former artwork references remain" >&2
+  exit 1
+elif [ "$audit_status" -gt 1 ]; then
+  exit "$audit_status"
+fi
+echo "Former artwork reference audit passed"
 ```
 
-Expected: 2 focused tests pass and `git grep` returns no retained source/config/asset references. The current design, implementation plan, and contract test are excluded because they necessarily document or construct the deleted paths.
+Expected: 2 focused tests pass. The audit exits 0 only when there are no retained source/config/asset references, exits 1 when matches remain, and preserves real `git grep` errors. The current design, implementation plan, and contract test are excluded because they necessarily document or construct the deleted paths.
 
 - [ ] **Step 8: Run UI static checks**
 

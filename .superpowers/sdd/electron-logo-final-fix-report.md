@@ -35,3 +35,26 @@ All commands exited 0:
 ## Concerns
 
 None. On Windows and Linux, the Darwin-only source-binary test will report one intentional skip while the remaining six focused assertions continue to run.
+
+## Follow-up Review Fix
+
+### Scope
+
+- Changed the retained-tree contract to detect all four deleted asset basenames in any directory.
+- Normalized both tracked paths and text content to lowercase before comparison.
+- Kept the original exact-path absence assertions as a separate test.
+- Constructed forbidden basenames from fragments so the contract does not match its own source.
+- Reworked the documented tracked-tree audit to invert only the normal grep match/no-match statuses while preserving real grep errors.
+
+### TDD evidence
+
+- Added and staged a temporary nested fixture whose filename was a mixed-case form of the deleted dark icon basename.
+- Before the follow-up fix, the focused cleanup contract exited 0: 2 tests, 2 passed, proving the prior full-path, case-sensitive tokens missed it.
+- After the follow-up fix, the same command exited 1: 2 tests, 1 passed and 1 failed; the finding named the nested mixed-case probe path.
+- Unstaged and deleted the probe, then ran both focused contract files: exit 0, 7 tests, 7 passed, 0 failed, 0 skipped on Darwin.
+
+### Audit execution
+
+- Executed the corrected plan audit verbatim against the retained tree.
+- Output: `Former artwork reference audit passed`.
+- Exit status: 0.
