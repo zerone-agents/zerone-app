@@ -150,12 +150,6 @@ export class StreamRegistry {
     // through proxies and the Next.js dev server, which may idle-timeout long
     // requests even when data is flowing.
     heartbeatTimer = setInterval(() => {
-      const now = Date.now();
-      const subscribersCount = state.subscribers.size;
-      const secondsSinceLastEvent = Math.round((now - state.lastEventTime) / 1000);
-      console.log(
-        `[StreamRegistry] heartbeat sessionId=${sessionId} subscribers=${subscribersCount} lastEvent=${secondsSinceLastEvent}s ago phase=${state.snapshot.phase}`,
-      );
       for (const [subId, sub] of state.subscribers) {
         try {
           sub.controller.enqueue(heartbeatPayload);
