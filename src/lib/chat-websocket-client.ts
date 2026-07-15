@@ -1,4 +1,4 @@
-import type { ChatWebSocketMessage } from '@/types';
+import type { ChatWebSocketMessage, SessionStreamSnapshot } from '@/types';
 
 type MessageHandler = (message: ChatWebSocketMessage) => void;
 
@@ -34,6 +34,17 @@ function setConnectionState(value: ChatWebSocketConnectionState): void {
   if (connectionState === value) return;
   connectionState = value;
   notifyConnectionListeners();
+}
+
+function isValidSnapshot(value: unknown, sessionId: string): value is SessionStreamSnapshot {
+  if (!value || typeof value !== 'object') return false;
+  const snapshot = value as Partial<SessionStreamSnapshot>;
+  return snapshot.sessionId === sessionId
+    && typeof snapshot.phase === 'string'
+    && typeof snapshot.streamingContent === 'string'
+    && typeof snapshot.streamingReasoning === 'string'
+    && Array.isArray(snapshot.streamingBlocks)
+    && typeof snapshot.startedAt === 'number';
 }
 
 function resetPingTimeout(): void {
@@ -92,6 +103,9 @@ async function connect(): Promise<void> {
           return;
         }
         if (!message.sessionId) return;
+        if (message.type === 'snapshot'
+          && (!handlers.has(message.sessionId)
+            || !isValidSnapshot(message.snapshot, message.sessionId))) return;
         if (typeof message.seq === 'number') {
           const currentSeq = latestSequences.get(message.sessionId) ?? 0;
           if (message.seq < currentSeq) {
@@ -105,7 +119,7 @@ async function connect(): Promise<void> {
           }
           latestSequences.set(message.sessionId, message.seq);
         }
-        if (message.type === 'snapshot' && message.snapshot && handlers.has(message.sessionId)) {
+        if (message.type === 'snapshot' && message.snapshot) {
           hasConnectedSnapshot = true;
           setConnectionState('connected');
           const snapshot = message.snapshot;

@@ -121,6 +121,15 @@ async function connectThroughSnapshot(sessionId: string, seq = 1) {
   return client;
 }
 
+async function reconnectAfterSnapshot(sessionId: string) {
+  const client = await connectThroughSnapshot(sessionId);
+  FakeWebSocket.instances[0].closeFromServer();
+  await flushTimers();
+  const replacement = FakeWebSocket.instances[1];
+  replacement.open();
+  return { client, replacement };
+}
+
 afterEach(() => {
   for (const unsubscribe of subscriptions) unsubscribe();
   subscriptions = [];
@@ -175,5 +184,26 @@ describe('chat WebSocket connection state', () => {
       sessionId: 'session-a',
       sinceSeq: 7,
     });
+  });
+
+  it('remains reconnecting after a structurally malformed snapshot', async () => {
+    const { client, replacement } = await reconnectAfterSnapshot('session-a');
+
+    replacement.message(JSON.stringify({
+      type: 'snapshot',
+      sessionId: 'session-a',
+      seq: 100,
+      snapshot: {},
+    }));
+
+    assert.equal(client.getChatWebSocketConnectionState(), 'reconnecting');
+  });
+
+  it('remains reconnecting after a valid snapshot for an unrelated session', async () => {
+    const { client, replacement } = await reconnectAfterSnapshot('session-a');
+
+    replacement.message(JSON.stringify(makeSnapshotMessage('session-b', 2)));
+
+    assert.equal(client.getChatWebSocketConnectionState(), 'reconnecting');
   });
 });
