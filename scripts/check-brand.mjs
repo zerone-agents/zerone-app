@@ -13,11 +13,12 @@ const trackedPaths = execFileSync('git', ['ls-files', '-z'], {
 }).split('\0').filter(Boolean);
 
 for (const relativePath of trackedPaths) {
+  if (retiredPattern.test(relativePath)) findings.push(`${relativePath}: path`);
+
   const absolutePath = path.join(root, relativePath);
   if (!fs.existsSync(absolutePath)) continue;
   const stat = fs.lstatSync(absolutePath);
   if (!stat.isFile()) continue;
-  if (retiredPattern.test(relativePath)) findings.push(`${relativePath}: path`);
 
   const content = fs.readFileSync(absolutePath);
   if (content.includes(0)) continue;
