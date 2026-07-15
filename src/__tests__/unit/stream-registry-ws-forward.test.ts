@@ -60,6 +60,32 @@ describe('stream-registry to websocket forwarding', () => {
     await reader.cancel().catch(() => {});
   });
 
+  it('labels forwarded UI events with their runtime generation', async () => {
+    const registry = getStreamRegistry();
+    const ws = createMockWebSocket();
+    registerClient(ws);
+    let controller: ReadableStreamDefaultController<string> | undefined;
+    const { collectorStream } = registry.register('session-event-generation', () => new ReadableStream<string>({
+      start(streamController) { controller = streamController; },
+    }), { sdkSessionId: 'sdk-event-generation' });
+    const reader = collectorStream.getReader();
+
+    handleWebSocketMessage(ws, { type: 'subscribe', sessionId: 'session-event-generation' });
+    controller?.enqueue('data: {"type":"mode_changed","data":"plan"}\n\n');
+    await new Promise(r => setTimeout(r, 10));
+
+    const sent = (ws as unknown as { _sent: string[] })._sent;
+    const event = sent.map(item => JSON.parse(item) as {
+      type: string;
+      startedAt?: number;
+    }).find(item => item.type === 'event');
+    assert.equal(event?.startedAt, registry.getSnapshot('session-event-generation')?.startedAt);
+
+    cleanupClient(ws);
+    controller?.close();
+    await reader.cancel().catch(() => {});
+  });
+
   it('supports multiple session subscriptions and unsubscribe on one connection', async () => {
     const registry = getStreamRegistry();
     const ws = createMockWebSocket();

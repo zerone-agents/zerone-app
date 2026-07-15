@@ -96,7 +96,7 @@ export class StreamRegistry {
 
   private recordEvent(state: ServerStreamState, event: SSEEvent): void {
     state.sequence += 1;
-    const runtimeEvent = { seq: state.sequence, event };
+    const runtimeEvent = { seq: state.sequence, startedAt: state.startedAt, event };
     state.eventLog.push(runtimeEvent);
     if (state.eventLog.length > EVENT_LOG_LIMIT) state.eventLog.shift();
     for (const listener of state.runtimeListeners) listener(runtimeEvent);
@@ -150,12 +150,6 @@ export class StreamRegistry {
     // through proxies and the Next.js dev server, which may idle-timeout long
     // requests even when data is flowing.
     heartbeatTimer = setInterval(() => {
-      const now = Date.now();
-      const subscribersCount = state.subscribers.size;
-      const secondsSinceLastEvent = Math.round((now - state.lastEventTime) / 1000);
-      console.log(
-        `[StreamRegistry] heartbeat sessionId=${sessionId} subscribers=${subscribersCount} lastEvent=${secondsSinceLastEvent}s ago phase=${state.snapshot.phase}`,
-      );
       for (const [subId, sub] of state.subscribers) {
         try {
           sub.controller.enqueue(heartbeatPayload);

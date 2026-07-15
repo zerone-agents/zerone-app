@@ -55,6 +55,19 @@ export function appendCachedMessages(sessionId: string, msgs: Message[]): void {
   });
 }
 
+export function updateCachedSessionTitle(sessionId: string, title: string): void {
+  const existing = cache.get(sessionId);
+  if (!existing) return;
+  setSessionCache(sessionId, {
+    ...existing,
+    sessionInfo: {
+      ...existing.sessionInfo,
+      title,
+    },
+    cachedAt: Date.now(),
+  });
+}
+
 export function invalidateSessionCache(sessionId: string): void {
   cache.delete(sessionId);
 }

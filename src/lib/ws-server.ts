@@ -77,6 +77,7 @@ function sendUiEvent(ws: WebSocket, sessionId: string, runtimeEvent: RuntimeStre
     type: 'event',
     sessionId,
     seq: runtimeEvent.seq,
+    startedAt: runtimeEvent.startedAt,
     event: runtimeEvent.event,
   }));
 }

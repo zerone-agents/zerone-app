@@ -19,6 +19,7 @@ import {
   loadCollapsedProjects,
   saveCollapsedProjects,
   COLLAPSED_INITIALIZED_KEY,
+  updateSessionTitleInList,
 } from "./chat-list-utils";
 import { resolveDefaultModel } from "./resolve-default-model";
 import type { ChatSession } from "@/types";
@@ -193,7 +194,13 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
       if (wd) expandProject(wd);
       fetchSessions();
     };
-    const handleUpdated = () => debouncedFetchSessions();
+    const handleUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<{ id?: string; title?: string }>).detail;
+      if (detail?.id && typeof detail.title === 'string') {
+        setSessions((prev) => updateSessionTitleInList(prev, detail.id!, detail.title!));
+      }
+      debouncedFetchSessions();
+    };
     window.addEventListener("session-created", handleCreated);
     window.addEventListener("session-updated", handleUpdated);
     return () => {

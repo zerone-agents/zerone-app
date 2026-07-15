@@ -25,6 +25,18 @@ export interface ResolvedAgentConfig {
   telegramOpts: TelegramNotifyOptions;
 }
 
+export function resolvePermissionRuntimeConfig(
+  globalSkip: boolean,
+  bypassPermissions: boolean,
+  requestedPermissionMode: AgentOptions['permissionMode'] | undefined,
+): Pick<ResolvedAgentConfig, 'skipPermissions'> & { permissionMode: AgentOptions['permissionMode'] } {
+  const skipPermissions = globalSkip || bypassPermissions;
+  return {
+    skipPermissions,
+    permissionMode: skipPermissions ? 'bypassPermissions' : (requestedPermissionMode || 'auto'),
+  };
+}
+
 function resolveDbSubagentDefs(subagentIds: string[]): Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> | undefined {
   const defs: Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> = {};
   for (const subId of subagentIds) {
@@ -141,7 +153,12 @@ export async function resolveAgentStreamConfig(
   }
 
   const globalSkip = getSetting('dangerously_skip_permissions') === 'true';
-  const skipPermissions = globalSkip || !!options.bypassPermissions;
+  const permissionRuntime = resolvePermissionRuntimeConfig(
+    globalSkip,
+    !!options.bypassPermissions,
+    permissionMode as AgentOptions['permissionMode'] | undefined,
+  );
+  const { skipPermissions } = permissionRuntime;
 
   const currentModel = model || resolved.model;
   const catalogEntry = resolved.availableModels.find(m => m.modelId === currentModel);
@@ -149,9 +166,7 @@ export async function resolveAgentStreamConfig(
   const agentOptions: AgentOptions & { contextWindow?: number } = {
     cwd: resolvedWorkingDirectory.path,
     abortController,
-    permissionMode: skipPermissions
-      ? 'bypassPermissions'
-      : ((permissionMode as AgentOptions['permissionMode']) || 'auto'),
+    permissionMode: permissionRuntime.permissionMode,
     settingSources: resolved.settingSources as AgentOptions['settingSources'],
     apiKey: resolved.provider?.api_key ?? undefined,
     baseURL: resolved.provider?.base_url ?? undefined,

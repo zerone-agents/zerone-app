@@ -107,7 +107,6 @@ export async function POST(request: NextRequest) {
         provider: resolvedProvider,
         providerId: effectiveProviderId || undefined,
         sessionProviderId: session.provider_id || undefined,
-        bypassPermissions: session.permission_profile === 'full_access',
         getPermissionProfile: () => (getSession(sessionId)?.permission_profile as 'default' | 'relaxed' | 'full_access') || 'default',
         thinking: effectiveThinking as AgentStreamOptions['thinking'],
         effort: effort as AgentStreamOptions['effort'],

@@ -176,16 +176,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  useEffect(() => {
-    if (activeStreamingSessions.size === 0) return;
-    const handler = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [activeStreamingSessions]);
-
   const setPreviewOpen = useCallback((open: boolean) => {
     setPreviewOpenRaw(open);
     if (sessionId) {

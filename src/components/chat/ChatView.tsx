@@ -29,6 +29,7 @@ import {
 } from '@/lib/stream-session-manager';
 import { invalidateSessionCache } from '@/lib/session-cache';
 import { shouldShowWebSocketReconnecting } from '@/lib/chat-websocket-status';
+import { persistSessionAgent } from '@/lib/session-agent-client';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
 interface ChatViewProps {
@@ -116,7 +117,6 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
 
   const isStreaming =
     streamSnapshot?.phase === 'active' ||
-    streamSnapshot?.phase === 'stopped' ||
     streamSnapshot?.phase === 'reconnecting';
   const webSocketConnectionState = useChatWebSocketConnection();
   const isWebSocketReconnecting = shouldShowWebSocketReconnecting(
@@ -401,13 +401,10 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         permissionProfile={permissionProfile}
         onPermissionChange={setPermissionProfile}
         agentId={currentAgentId}
-        onAgentChange={(id) => {
+        onAgentChange={async (id) => {
+          if (!await persistSessionAgent(sessionId, id)) return;
           setCurrentAgentId(id ?? undefined);
-          fetch(`/api/chat/sessions/${sessionId}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ agent_id: id ?? '' }),
-          }).catch(() => {});
+          window.dispatchEvent(new CustomEvent('session-updated'));
         }}
         extraDirectories={extraDirectories}
         onExtraDirectoriesChange={persistAndNotifyExtraDirs}
