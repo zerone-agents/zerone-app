@@ -1033,6 +1033,7 @@ export interface ChatWebSocketMessage {
   type: 'ping' | 'pong' | 'event' | 'snapshot' | 'unsubscribed';
   sessionId?: string;
   seq?: number;
+  startedAt?: number;
   event?: Record<string, unknown>;
   snapshot?: SessionStreamSnapshot;
 }

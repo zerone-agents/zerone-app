@@ -2,6 +2,7 @@ import type { SSEEvent, StreamingBlock, SessionStreamSnapshot, ToolUseInfo, Tool
 
 export interface RuntimeStreamEvent {
   seq: number;
+  startedAt: number;
   event: SSEEvent;
 }
 

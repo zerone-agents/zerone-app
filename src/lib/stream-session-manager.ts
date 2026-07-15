@@ -235,7 +235,6 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
       sessionId: stream.sessionId,
       localStartedAt: stream.snapshot.startedAt,
     });
-    resetChatWebSocketSequence(stream.sessionId);
     refreshChatWebSocketSubscription(stream.sessionId);
     return true;
   } catch (error) {
@@ -262,6 +261,7 @@ export function startStream(params: StartStreamParams): Promise<boolean> {
   getStreamsMap().set(params.sessionId, stream);
   setSessionSnapshot(params.sessionId, 0, stream.snapshot);
   startPowerBlocker(params.sessionId);
+  resetChatWebSocketSequence(params.sessionId, stream.snapshot.startedAt);
   attachWebSocketStream(stream, params);
   return startBackendStream(stream, params);
 }
@@ -271,6 +271,7 @@ export function resumeWebSocketStream(sessionId: string, startedAt?: number): bo
   const stream = createLocalStream(sessionId, 'reconnecting', startedAt || Date.now());
   getStreamsMap().set(sessionId, stream);
   setSessionSnapshot(sessionId, 0, stream.snapshot);
+  resetChatWebSocketSequence(sessionId, stream.snapshot.startedAt);
   attachWebSocketStream(stream);
   refreshChatWebSocketSubscription(sessionId);
   startPowerBlocker(sessionId);

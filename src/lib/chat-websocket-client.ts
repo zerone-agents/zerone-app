@@ -9,6 +9,7 @@ const RECONNECT_DELAYS = [0, 100, 500, 1000, 2000, 4000, 8000, 16000, 30000];
 
 const handlers = new Map<string, Set<MessageHandler>>();
 const latestSequences = new Map<string, number>();
+const minimumStartedAts = new Map<string, number>();
 const connectionListeners = new Set<() => void>();
 const traceStates = new Map<string, { startedAt: number; phase: string; hasOutput: boolean }>();
 let socket: WebSocket | null = null;
@@ -106,6 +107,22 @@ async function connect(): Promise<void> {
         if (message.type === 'snapshot'
           && (!handlers.has(message.sessionId)
             || !isValidSnapshot(message.snapshot, message.sessionId))) return;
+        const messageStartedAt = message.type === 'snapshot'
+          ? message.snapshot?.startedAt
+          : message.startedAt;
+        const minimumStartedAt = minimumStartedAts.get(message.sessionId);
+        if (typeof messageStartedAt === 'number'
+          && typeof minimumStartedAt === 'number'
+          && messageStartedAt < minimumStartedAt) {
+          console.warn('[stream-trace] ws drop older generation', {
+            sessionId: message.sessionId,
+            type: message.type,
+            seq: message.seq ?? 0,
+            incomingStartedAt: messageStartedAt,
+            minimumStartedAt,
+          });
+          return;
+        }
         if (typeof message.seq === 'number') {
           const currentSeq = latestSequences.get(message.sessionId) ?? 0;
           if (message.seq < currentSeq) {
@@ -238,12 +255,17 @@ export function refreshChatWebSocketSubscription(sessionId: string): void {
   }
 }
 
-export function resetChatWebSocketSequence(sessionId: string): void {
+export function resetChatWebSocketSequence(sessionId: string, minimumStartedAt?: number): void {
   console.log('[stream-trace] ws reset sequence', {
     sessionId,
     previousSeq: latestSequences.get(sessionId) ?? 0,
   });
   latestSequences.delete(sessionId);
+  if (typeof minimumStartedAt === 'number') {
+    minimumStartedAts.set(sessionId, minimumStartedAt);
+  } else {
+    minimumStartedAts.delete(sessionId);
+  }
 }
 
 export function getChatWebSocketConnected(): boolean {

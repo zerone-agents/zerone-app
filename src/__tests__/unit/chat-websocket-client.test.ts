@@ -50,7 +50,7 @@ class FakeWebSocket {
   }
 }
 
-function makeSnapshot(sessionId: string): SessionStreamSnapshot {
+function makeSnapshot(sessionId: string, startedAt = 1): SessionStreamSnapshot {
   return {
     sessionId,
     phase: 'active',
@@ -63,7 +63,7 @@ function makeSnapshot(sessionId: string): SessionStreamSnapshot {
     statusText: undefined,
     pendingPermission: null,
     permissionResolved: null,
-    startedAt: 1,
+    startedAt,
     completedAt: null,
     error: null,
     errorCode: null,
@@ -74,8 +74,14 @@ function makeSnapshot(sessionId: string): SessionStreamSnapshot {
   };
 }
 
-function makeSnapshotMessage(sessionId: string, seq: number): ChatWebSocketMessage {
-  return { type: 'snapshot', sessionId, seq, snapshot: makeSnapshot(sessionId) };
+function makeSnapshotMessage(sessionId: string, seq: number, startedAt = 1): ChatWebSocketMessage {
+  return {
+    type: 'snapshot',
+    sessionId,
+    seq,
+    startedAt,
+    snapshot: makeSnapshot(sessionId, startedAt),
+  };
 }
 
 async function flushMicrotasks(): Promise<void> {
@@ -147,6 +153,27 @@ afterEach(() => {
 });
 
 describe('chat WebSocket connection state', () => {
+  it('accepts a new generation sequence one after a late old-generation snapshot', async () => {
+    const client = await loadClient();
+    const received: number[] = [];
+    subscriptions.push(client.subscribeChatWebSocket('session-a', (message: ChatWebSocketMessage) => {
+      received.push(message.seq ?? 0);
+    }));
+    sequenceResets.push(() => client.resetChatWebSocketSequence('session-a'));
+    await flushMicrotasks();
+
+    const ws = FakeWebSocket.instances[0];
+    ws.open();
+    ws.message(JSON.stringify(makeSnapshotMessage('session-a', 185, 10)));
+    client.resetChatWebSocketSequence('session-a', 20);
+    received.length = 0;
+
+    ws.message(JSON.stringify(makeSnapshotMessage('session-a', 185, 10)));
+    ws.message(JSON.stringify(makeSnapshotMessage('session-a', 1, 20)));
+
+    assert.deepEqual(received, [1]);
+  });
+
   it('stays connecting after open and becomes connected after the first snapshot', async () => {
     const client = await loadClient();
     subscriptions.push(client.subscribeChatWebSocket('session-a', () => {}));

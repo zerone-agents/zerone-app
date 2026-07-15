@@ -96,7 +96,7 @@ export class StreamRegistry {
 
   private recordEvent(state: ServerStreamState, event: SSEEvent): void {
     state.sequence += 1;
-    const runtimeEvent = { seq: state.sequence, event };
+    const runtimeEvent = { seq: state.sequence, startedAt: state.startedAt, event };
     state.eventLog.push(runtimeEvent);
     if (state.eventLog.length > EVENT_LOG_LIMIT) state.eventLog.shift();
     for (const listener of state.runtimeListeners) listener(runtimeEvent);
