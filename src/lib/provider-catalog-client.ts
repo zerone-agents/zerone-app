@@ -1,7 +1,7 @@
 'use client';
 
 import type { RemoteProviderPreset } from '@/types';
-import { ipcFetch } from '@/lib/ipc-fetch';
+import { ipcFetch, revealProviderKey } from '@/lib/ipc-fetch';
 
 /**
  * Orchestrate provider catalog sync from the client side.
@@ -26,7 +26,11 @@ export async function syncProviderCatalogRemotely(): Promise<boolean> {
       console.warn('[provider-catalog-sync] unexpected response format', json);
       return false;
     }
-    remotePresets = json.data as RemoteProviderPreset[];
+    const presets = json.data as RemoteProviderPreset[];
+    remotePresets = await Promise.all(presets.map(async (preset) => {
+      const apiKey = await revealProviderKey(preset.id);
+      return apiKey ? { ...preset, lockedApiKey: apiKey } : preset;
+    }));
   } catch (err) {
     console.warn('[provider-catalog-sync] remote fetch failed', err);
     return false;
