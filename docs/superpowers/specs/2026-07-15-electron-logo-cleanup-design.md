@@ -2,7 +2,7 @@
 
 ## Goal
 
-Replace the packaged desktop application icon with Electron's official logo and remove the retired Yi-One-derived brand artwork from the product UI. The UI will not display the Electron logo as a replacement.
+Replace the packaged desktop application icon with Electron's official logo and remove the former product artwork from the product UI. The UI will not display the Electron logo as a replacement.
 
 ## Source of Truth
 
