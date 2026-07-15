@@ -10,6 +10,7 @@ const originalSetTimeout = globalThis.setTimeout;
 const originalClearTimeout = globalThis.clearTimeout;
 let timerCallbacks: TimerCallback[] = [];
 let subscriptions: Array<() => void> = [];
+let sequenceResets: Array<() => void> = [];
 
 class FakeWebSocket {
   static readonly OPEN = 1;
@@ -114,6 +115,7 @@ async function loadClient() {
 async function connectThroughSnapshot(sessionId: string, seq = 1) {
   const client = await loadClient();
   subscriptions.push(client.subscribeChatWebSocket(sessionId, () => {}));
+  sequenceResets.push(() => client.resetChatWebSocketSequence(sessionId));
   await flushMicrotasks();
   const ws = FakeWebSocket.instances[0];
   ws.open();
@@ -133,6 +135,8 @@ async function reconnectAfterSnapshot(sessionId: string) {
 afterEach(() => {
   for (const unsubscribe of subscriptions) unsubscribe();
   subscriptions = [];
+  for (const resetSequence of sequenceResets) resetSequence();
+  sequenceResets = [];
   FakeWebSocket.instances.at(-1)?.closeFromServer();
   Object.defineProperty(globalThis, 'window', { configurable: true, value: originalWindow });
   Object.defineProperty(globalThis, 'WebSocket', { configurable: true, value: originalWebSocket });
@@ -146,6 +150,7 @@ describe('chat WebSocket connection state', () => {
   it('stays connecting after open and becomes connected after the first snapshot', async () => {
     const client = await loadClient();
     subscriptions.push(client.subscribeChatWebSocket('session-a', () => {}));
+    sequenceResets.push(() => client.resetChatWebSocketSequence('session-a'));
     await flushMicrotasks();
 
     const ws = FakeWebSocket.instances[0];
@@ -205,5 +210,28 @@ describe('chat WebSocket connection state', () => {
     replacement.message(JSON.stringify(makeSnapshotMessage('session-b', 2)));
 
     assert.equal(client.getChatWebSocketConnectionState(), 'reconnecting');
+  });
+
+  it('starts a new connection epoch as connecting after the last unsubscribe', async () => {
+    const client = await loadClient();
+    const unsubscribeA = client.subscribeChatWebSocket('session-a', () => {});
+    sequenceResets.push(() => client.resetChatWebSocketSequence('session-a'));
+    await flushMicrotasks();
+    const first = FakeWebSocket.instances[0];
+    first.open();
+    first.message(JSON.stringify(makeSnapshotMessage('session-a', 101)));
+    assert.equal(client.getChatWebSocketConnectionState(), 'connected');
+
+    unsubscribeA();
+    first.closeFromServer();
+    subscriptions.push(client.subscribeChatWebSocket('session-b', () => {}));
+    sequenceResets.push(() => client.resetChatWebSocketSequence('session-b'));
+    await flushMicrotasks();
+    const second = FakeWebSocket.instances[1];
+    second.open();
+
+    assert.equal(client.getChatWebSocketConnectionState(), 'connecting');
+    second.message(JSON.stringify(makeSnapshotMessage('session-b', 1)));
+    assert.equal(client.getChatWebSocketConnectionState(), 'connected');
   });
 });

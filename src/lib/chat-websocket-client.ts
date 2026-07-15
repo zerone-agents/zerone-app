@@ -208,6 +208,12 @@ export function subscribeChatWebSocket(sessionId: string, handler: MessageHandle
     if (current && current.size > 0) return;
     handlers.delete(sessionId);
     traceStates.delete(sessionId);
+    if (handlers.size === 0) {
+      hasConnectedSnapshot = false;
+      setConnectionState('connecting');
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
     if (socket?.readyState === WebSocket.OPEN) {
       console.log('[stream-trace] ws unsubscribe', { sessionId });
       socket.send(JSON.stringify({ type: 'unsubscribe', sessionId }));
