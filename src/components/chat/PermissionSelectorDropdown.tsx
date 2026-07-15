@@ -29,8 +29,8 @@ interface PermissionSelectorDropdownProps {
   onPermissionChange: (profile: 'default' | 'relaxed' | 'full_access') => void;
 }
 
-async function persistProfile(sessionId: string | undefined, profile: 'default' | 'relaxed' | 'full_access') {
-  if (!sessionId) return;
+async function persistProfile(sessionId: string | undefined, profile: 'default' | 'relaxed' | 'full_access'): Promise<boolean> {
+  if (!sessionId) return true;
   try {
     const res = await fetch(`/api/chat/sessions/${sessionId}`, {
       method: 'PATCH',
@@ -39,9 +39,12 @@ async function persistProfile(sessionId: string | undefined, profile: 'default' 
     });
     if (!res.ok) {
       console.warn(`[PermissionSelectorDropdown] PATCH failed: ${res.status}`);
+      return false;
     }
+    return true;
   } catch (err) {
     console.warn('[PermissionSelectorDropdown] PATCH error:', err);
+    return false;
   }
 }
 
@@ -69,19 +72,19 @@ export function PermissionSelectorDropdown({
     return () => document.removeEventListener('mousedown', handler);
   }, [menuOpen]);
 
-  const handleSelect = useCallback((profile: 'default' | 'relaxed' | 'full_access') => {
+  const handleSelect = useCallback(async (profile: 'default' | 'relaxed' | 'full_access') => {
     if (profile === 'full_access' && permissionProfile !== 'full_access') {
       setShowWarning(true);
       setMenuOpen(false);
       return;
     }
-    persistProfile(sessionId, profile);
+    if (!await persistProfile(sessionId, profile)) return;
     onPermissionChange(profile);
     setMenuOpen(false);
   }, [sessionId, permissionProfile, onPermissionChange]);
 
-  const handleConfirmFullAccess = useCallback(() => {
-    persistProfile(sessionId, 'full_access');
+  const handleConfirmFullAccess = useCallback(async () => {
+    if (!await persistProfile(sessionId, 'full_access')) return;
     onPermissionChange('full_access');
     setShowWarning(false);
   }, [sessionId, onPermissionChange]);
