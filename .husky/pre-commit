@@ -1,3 +1,3 @@
 npx lint-staged
 npx tsc --noEmit
-npx tsx --test src/__tests__/unit/*.test.ts
+npx tsx --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/*.test.ts
