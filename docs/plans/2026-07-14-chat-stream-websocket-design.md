@@ -106,5 +106,5 @@ WebSocket 传输 JSON 消息：
 2. 实现 `StreamRegistry` 的 WebSocket subscriber 支持
 3. 实现 `useChatWebSocket` 前端 hook
 4. 修改 `useStreamSubscription` 使用 WebSocket
-5. 保留 SSE 路由作为 fallback，移除/弃用前充分验证
+5. 删除 renderer chat SSE 路由与 fallback，仅保留后端对 Agent SDK 流的消费
 6. 添加测试和打包验证

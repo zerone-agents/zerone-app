@@ -1015,6 +1015,13 @@ export interface SessionStreamSnapshot {
   lastUsage?: TokenUsage | null;
 }
 
+export interface ChatWebSocketMessage {
+  type: 'ping' | 'pong' | 'event' | 'snapshot' | 'unsubscribed';
+  sessionId?: string;
+  event?: Record<string, unknown>;
+  snapshot?: SessionStreamSnapshot;
+}
+
 export interface QueuedMessage {
   id: string;
   sessionId: string;

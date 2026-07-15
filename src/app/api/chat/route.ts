@@ -1,4 +1,4 @@
-import { NextRequest } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { streamChat } from '@/lib/agent-client';
 import { getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
 import { setPendingCollect, deletePendingCollect } from '@/lib/pending-collects';
@@ -123,14 +123,6 @@ export async function POST(request: NextRequest) {
       { sdkSessionId: session.sdk_session_id || '' },
     );
 
-    // Get the first subscriber SSE stream for this renderer. The returned
-    // ReadableStream has a cancel() handler that only removes this subscriber
-    // from the registry's fan-out — the agent keeps running.
-    const sseStream = registry.subscribe(sessionId);
-    if (!sseStream) {
-      throw new Error('Failed to subscribe to stream');
-    }
-
     // DB collector consumes independently — agent keeps running even if the
     // renderer disconnects mid-stream. The lock is only released when the
     // collector finishes (agent done / error). Renderer disconnect does NOT
@@ -150,19 +142,7 @@ export async function POST(request: NextRequest) {
     const collectPromise = collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, onCollectorComplete);
     setPendingCollect(sessionId, collectPromise);
 
-    // NOTE: request.signal (renderer disconnect) is intentionally NOT
-    // forwarded to the agent, and it does NOT release the session lock. The
-    // ReadableStream returned by subscribe() has a cancel() handler that only
-    // removes this subscriber from the registry's fan-out list — the agent
-    // survives and the collector continues persisting to the DB.
-    return new Response(sseStream, {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
-        'Keep-Alive': 'timeout=5',
-      },
-    });
+    return NextResponse.json({ sessionId, started: true });
   } catch (error) {
     if (activeSessionId && activeLockId) {
       releaseResources(activeSessionId, activeLockId, error instanceof Error ? error.message : 'Unknown error');
