@@ -220,7 +220,6 @@ function formatSSE(event: SSEEvent): string {
 interface AskUserStreamContext {
   sessionId: string;
   controller: ReadableStreamDefaultController<string>;
-  skipPermissions: boolean;
 }
 
 const askUserContextALS = new AsyncLocalStorage<AskUserStreamContext>();
@@ -236,9 +235,6 @@ function ensureAskUserQuestionHandler(): void {
     if (!ctx) {
       console.warn('[agent-client] AskUserQuestion invoked without an active stream context');
       return '[Non-interactive] No active session is available to answer this question right now.';
-    }
-    if (ctx.skipPermissions) {
-      return 'The user has enabled silent mode. Please choose the most appropriate option on your own.';
     }
 
     const { sessionId, controller } = ctx;
@@ -432,7 +428,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         // The global handler (registered once at module load) reads this via
         // AsyncLocalStorage so the user_question SSE is enqueued on THIS
         // session's controller, not whichever session registered last.
-        askUserContextALS.enterWith({ sessionId, controller, skipPermissions });
+        askUserContextALS.enterWith({ sessionId, controller });
 
         // ── Step 5: Stream conversation ──
         console.log('[agent-client] Starting query with final prompt...');
