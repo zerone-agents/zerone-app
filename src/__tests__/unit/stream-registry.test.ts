@@ -2,6 +2,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { StreamRegistry, getStreamRegistry } from '../../lib/stream-registry';
+import { GC_DELAY_MS } from '../../lib/stream-registry/types';
 
 function makeFakeSSEStream(events: string[]): ReadableStream<string> {
   const encoder = new TextEncoder();
@@ -129,6 +130,42 @@ describe('StreamRegistry', () => {
     assert.equal(after.active, false, 'phase should no longer be active');
     assert.equal(after.phase, 'stopped');
     assert.ok(abortController, 'abortController should have been passed to factory');
+  });
+
+  it('stale GC from a completed generation does not delete its replacement', async () => {
+    const sessionId = 'sr-stale-gc-1';
+    const nativeSetTimeout = globalThis.setTimeout;
+    const gcCallbacks: Array<() => void> = [];
+
+    globalThis.setTimeout = ((callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+      if (delay === GC_DELAY_MS) {
+        gcCallbacks.push(() => callback(...args));
+        return { unref() {} } as unknown as ReturnType<typeof setTimeout>;
+      }
+      return nativeSetTimeout(callback, delay, ...args);
+    }) as typeof setTimeout;
+
+    try {
+      reg.register(
+        sessionId,
+        () => makeFakeSSEStream([]),
+        { sdkSessionId: 'sdk-stale-gc-1' },
+      );
+      await new Promise((resolve) => nativeSetTimeout(resolve, 20));
+      assert.equal(gcCallbacks.length, 1, 'completed generation should schedule GC');
+
+      reg.register(
+        sessionId,
+        (ac) => makeAbortableStream(ac.signal),
+        { sdkSessionId: 'sdk-stale-gc-2' },
+      );
+
+      gcCallbacks[0]();
+
+      assert.equal(reg.getStatus(sessionId).active, true);
+    } finally {
+      globalThis.setTimeout = nativeSetTimeout;
+    }
   });
 
   it('unsubscribe does not abort the agent', async () => {
