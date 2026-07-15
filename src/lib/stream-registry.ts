@@ -280,7 +280,7 @@ export class StreamRegistry {
         // already closed; ignore
       }
     }
-    this.scheduleGC(state.sessionId);
+    this.scheduleGC(state);
   }
 
   /**
@@ -443,20 +443,20 @@ export class StreamRegistry {
   }
 
   /** Close all subscribers and remove the session after the GC delay. */
-  private scheduleGC(sessionId: string): void {
+  private scheduleGC(completedState: ServerStreamState): void {
     const handle = setTimeout(
       () => {
         this.gcTimers.delete(handle);
-        const state = this.states.get(sessionId);
-        if (!state) return;
-        for (const sub of state.subscribers.values()) {
+        const currentState = this.states.get(completedState.sessionId);
+        if (currentState !== completedState) return;
+        for (const sub of completedState.subscribers.values()) {
           try {
             sub.controller.close();
           } catch {
             // already closed; ignore
           }
         }
-        this.states.delete(sessionId);
+        this.states.delete(completedState.sessionId);
       },
       GC_DELAY_MS,
     );
