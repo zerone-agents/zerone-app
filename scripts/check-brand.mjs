@@ -1,41 +1,29 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const root = process.cwd();
-const ignoredDirectories = new Set([
-  '.git',
-  '.next',
-  'dist-electron',
-  'node_modules',
-  'playwright-report',
-  'release',
-  'test-results',
-]);
 const retiredPattern = new RegExp(['yi', '-?', 'one'].join(''), 'i');
 const findings = [];
 
-function visit(relativePath) {
+const trackedPaths = execFileSync('git', ['ls-files', '-z'], {
+  cwd: root,
+  encoding: 'utf8',
+  maxBuffer: 10 * 1024 * 1024,
+}).split('\0').filter(Boolean);
+
+for (const relativePath of trackedPaths) {
   const absolutePath = path.join(root, relativePath);
+  if (!fs.existsSync(absolutePath)) continue;
   const stat = fs.lstatSync(absolutePath);
-
-  if (stat.isDirectory()) {
-    if (ignoredDirectories.has(path.basename(relativePath))) return;
-    for (const entry of fs.readdirSync(absolutePath)) {
-      visit(path.join(relativePath, entry));
-    }
-    return;
-  }
-
-  if (!stat.isFile()) return;
+  if (!stat.isFile()) continue;
   if (retiredPattern.test(relativePath)) findings.push(`${relativePath}: path`);
 
   const content = fs.readFileSync(absolutePath);
-  if (content.includes(0)) return;
+  if (content.includes(0)) continue;
   const text = content.toString('utf8');
   if (retiredPattern.test(text)) findings.push(`${relativePath}: content`);
 }
-
-for (const entry of fs.readdirSync(root)) visit(entry);
 
 if (findings.length > 0) {
   console.error(findings.join('\n'));
