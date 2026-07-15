@@ -1,62 +1,52 @@
-import { consumeSSEStream } from '@/hooks/useSSEStream';
 import type { StreamEventListener, SessionStreamSnapshot } from '@/types';
 import type { ActiveStream, StartStreamParams } from './stream-session-manager/stream-blocks';
 import {
   buildSnapshot,
-  emit,
-  scheduleGC,
   cleanupTimers,
-  markBlocksComplete,
-  getStreamsMap,
+  emit,
   getListenersMap,
-  STREAM_IDLE_TIMEOUT_MS,
+  getStreamsMap,
+  scheduleGC,
 } from './stream-session-manager/stream-blocks';
-import { createEventHandlers } from './stream-session-manager/event-handlers';
-import { assembleFinalContent } from './stream-session-manager/final-content';
+import {
+  refreshChatWebSocketSubscription,
+  subscribeChatWebSocket,
+} from './chat-websocket-client';
 
-export type { ActiveStream } from './stream-session-manager/stream-blocks';
-export type { StartStreamParams } from './stream-session-manager/stream-blocks';
+export type { ActiveStream, StartStreamParams } from './stream-session-manager/stream-blocks';
+
+const websocketSubscriptions = new Map<string, () => void>();
 
 function startPowerBlocker(sessionId: string): void {
-  if (typeof window !== 'undefined' && window.electronAPI?.stream?.powerBlockerStart) {
-    window.electronAPI.stream.powerBlockerStart(sessionId).catch(() => {});
-  }
+  window.electronAPI?.stream?.powerBlockerStart?.(sessionId).catch(() => {});
 }
 
 function stopPowerBlocker(sessionId: string): void {
-  if (typeof window !== 'undefined' && window.electronAPI?.stream?.powerBlockerStop) {
-    window.electronAPI.stream.powerBlockerStop(sessionId).catch(() => {});
-  }
+  window.electronAPI?.stream?.powerBlockerStop?.(sessionId).catch(() => {});
 }
 
-export function startStream(params: StartStreamParams): void {
-  const map = getStreamsMap();
-  const existing = map.get(params.sessionId);
-
-  if (existing && existing.snapshot.phase === 'active') {
-    existing.isUserStopped = true;
-    existing.abortController.abort();
-    cleanupTimers(existing);
-  }
-
-  const abortController = new AbortController();
-
-  const stream: ActiveStream = {
-    sessionId: params.sessionId,
-    abortController,
+function createLocalStream(
+  sessionId: string,
+  phase: 'active' | 'reconnecting',
+  startedAt: number,
+  sendMessageFn?: StartStreamParams['sendMessageFn'],
+): ActiveStream {
+  return {
+    sessionId,
+    abortController: new AbortController(),
     snapshot: {
-      sessionId: params.sessionId,
-      phase: 'active',
+      sessionId,
+      phase,
       streamingContent: '',
       streamingReasoning: '',
       streamingBlocks: [],
       toolUses: [],
       toolResults: [],
       streamingToolOutput: '',
-      statusText: undefined,
+      statusText: phase === 'reconnecting' ? 'reconnecting' : undefined,
       pendingPermission: null,
       permissionResolved: null,
-      startedAt: Date.now(),
+      startedAt,
       completedAt: null,
       error: null,
       errorCode: null,
@@ -76,29 +66,113 @@ export function startStream(params: StartStreamParams): void {
     toolTimeoutInfo: null,
     isIdleTimeout: false,
     isUserStopped: false,
-    sendMessageFn: params.sendMessageFn ?? null,
+    sendMessageFn: sendMessageFn ?? null,
     _emitRafId: null,
   };
-
-  map.set(params.sessionId, stream);
-  emit(stream, 'phase-changed');
-  startPowerBlocker(params.sessionId);
-
-  runStream(stream, params).catch((err) => { console.error('[stream] runStream failed:', err); });
 }
 
-async function runStream(stream: ActiveStream, params: StartStreamParams): Promise<void> {
-  const markActive = () => { stream.lastEventTime = Date.now(); };
+function finishLocalStream(stream: ActiveStream): void {
+  cleanupTimers(stream);
+  emit(stream, 'completed');
+  stopPowerBlocker(stream.sessionId);
+  websocketSubscriptions.get(stream.sessionId)?.();
+  websocketSubscriptions.delete(stream.sessionId);
+  scheduleGC(stream);
+  window.dispatchEvent(new CustomEvent('refresh-file-tree'));
+}
 
-  // Idle timeout is now owned by the server-side StreamRegistry (src/lib/stream-registry.ts),
-  // which aborts the SSE response when no events arrive within STREAM_IDLE_TIMEOUT_MS.
-  // The renderer keeps the isIdleTimeout flag + STREAM_IDLE_TIMEOUT_MS import for the
-  // catch-block error message that fires when the server-initiated abort reaches us.
+function applyWebSocketSnapshot(stream: ActiveStream, snapshot: SessionStreamSnapshot): void {
+  if (snapshot.startedAt && stream.snapshot.startedAt && snapshot.startedAt < stream.snapshot.startedAt) return;
 
+  const previousPhase = stream.snapshot.phase;
+  stream.snapshot = snapshot;
+  stream.accumulatedText = snapshot.streamingContent;
+  stream.accumulatedReasoning = snapshot.streamingReasoning;
+  stream.streamingBlocksArray = snapshot.streamingBlocks;
+  stream.toolUsesArray = snapshot.toolUses;
+  stream.toolResultsArray = snapshot.toolResults;
+  stream.toolOutputAccumulated = snapshot.streamingToolOutput;
+  stream.lastEventTime = Date.now();
+
+  if (snapshot.phase === 'completed' || snapshot.phase === 'stopped' || snapshot.phase === 'error') {
+    finishLocalStream(stream);
+    return;
+  }
+  emit(stream, previousPhase === snapshot.phase ? 'snapshot-updated' : 'phase-changed');
+}
+
+function handleWebSocketUiEvent(params: StartStreamParams, event: Record<string, unknown>): void {
+  const { type, data } = event;
+  if (type === 'mode_changed' && typeof data === 'string') {
+    params.onModeChanged?.(data);
+    return;
+  }
+  if (type === 'task_update' && typeof data === 'string') {
+    try {
+      const parsed = JSON.parse(data) as { session_id?: string; todos?: unknown };
+      window.dispatchEvent(new CustomEvent('tasks-updated', {
+        detail: { sessionId: parsed.session_id, todos: parsed.todos },
+      }));
+    } catch {
+      // Ignore malformed task updates.
+    }
+    return;
+  }
+  if (type === 'init_meta' && typeof data === 'string') {
+    try {
+      params.onInitMeta?.(JSON.parse(data));
+    } catch {
+      // Ignore malformed initialization metadata.
+    }
+    return;
+  }
+  if (type === 'status' && typeof data === 'string') {
+    try {
+      const parsed = JSON.parse(data) as {
+        type?: string;
+        skills?: string[];
+        added?: string[];
+        removed?: string[];
+      };
+      if (parsed.type === 'skills_updated') params.onSkillsUpdated?.(parsed);
+    } catch {
+      // Plain status text is represented by the authoritative snapshot.
+    }
+  }
+}
+
+function attachWebSocketStream(stream: ActiveStream, params?: StartStreamParams): void {
+  websocketSubscriptions.get(stream.sessionId)?.();
+  const unsubscribe = subscribeChatWebSocket(stream.sessionId, (message) => {
+    if (message.type === 'snapshot' && message.snapshot) {
+      applyWebSocketSnapshot(stream, message.snapshot);
+    } else if (params && message.type === 'event' && message.event) {
+      handleWebSocketUiEvent(params, message.event);
+    }
+  });
+  websocketSubscriptions.set(stream.sessionId, unsubscribe);
+}
+
+function failToStart(stream: ActiveStream, error: unknown): void {
+  const message = error instanceof Error ? error.message : 'Unknown error';
+  const isSessionBusy = (error as { code?: string })?.code === 'SESSION_BUSY';
+  stream.snapshot = {
+    ...buildSnapshot(stream),
+    phase: 'error',
+    completedAt: Date.now(),
+    error: message,
+    errorCode: isSessionBusy ? 'streamError.sessionBusy' : 'streamError.general',
+    errorParams: isSessionBusy ? null : { message },
+    finalMessageContent: null,
+    statusText: undefined,
+  };
+  finishLocalStream(stream);
+}
+
+async function startBackendStream(stream: ActiveStream, params: StartStreamParams): Promise<void> {
   let effectiveContent = params.content;
-  if (params.pendingImageNotices && params.pendingImageNotices.length > 0) {
-    const notices = params.pendingImageNotices.join('\n\n');
-    effectiveContent = `${notices}\n\n---\n\n${params.content}`;
+  if (params.pendingImageNotices?.length) {
+    effectiveContent = `${params.pendingImageNotices.join('\n\n')}\n\n---\n\n${params.content}`;
   }
 
   try {
@@ -111,7 +185,7 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
         mode: params.mode,
         model: params.model,
         provider_id: params.providerId,
-        ...(params.files && params.files.length > 0 ? { files: params.files } : {}),
+        ...(params.files?.length ? { files: params.files } : {}),
         ...(params.userPromptAppend ? { userPromptAppend: params.userPromptAppend } : {}),
         ...(params.autoTrigger ? { autoTrigger: true } : {}),
         ...(params.effort ? { effort: params.effort } : {}),
@@ -120,575 +194,61 @@ async function runStream(stream: ActiveStream, params: StartStreamParams): Promi
       }),
       signal: stream.abortController.signal,
     });
-
     if (!response.ok) {
-      const err = await response.json().catch(() => ({ error: response.statusText }));
-      if (err.code === 'SESSION_BUSY') {
-        throw Object.assign(new Error(err.error), { code: 'SESSION_BUSY' });
-      }
-      throw new Error(err.error || `Failed to send message (${response.status})`);
+      const body = await response.json().catch(() => ({ error: response.statusText }));
+      const error = new Error(body.error || `Failed to send message (${response.status})`);
+      if (body.code === 'SESSION_BUSY') Object.assign(error, { code: 'SESSION_BUSY' });
+      throw error;
     }
-
-    const reader = response.body?.getReader();
-    if (!reader) throw new Error('No response stream');
-
-    let backendStopped = false;
-    const callbacks = createEventHandlers({ stream, params, markActive, onStop: () => { backendStopped = true; } });
-    const result = await consumeSSEStream(reader, callbacks);
-
-    // If the SSE channel closed but the backend agent is still active, we
-    // hit a network/dev-server timeout rather than a normal completion. Enter
-    // the reconnect path instead of treating the stream as finished.
-    if (stream.snapshot.phase === 'active') {
-      stream.snapshot = {
-        ...buildSnapshot(stream),
-        phase: 'reconnecting',
-        statusText: 'reconnecting',
-        pendingPermission: null,
-        permissionResolved: null,
-      };
-      cleanupTimers(stream);
-      emit(stream, 'phase-changed');
-      attemptReconnect(stream, params).then(() => {
-        // attemptReconnect is responsible for terminal snapshot transitions
-        // (completed/stopped/error) on every path.
-      }).catch((err) => {
-        console.error('[stream] reconnect failed unexpectedly:', err);
-      });
-      return;
-    }
-
-    const messageContent = assembleFinalContent(stream, result.accumulated);
-
-    const completionPhase = backendStopped ? 'stopped' : 'completed';
-
-    markBlocksComplete(stream);
-    stream.snapshot = {
-      ...buildSnapshot(stream),
-      phase: completionPhase,
-      completedAt: Date.now(),
-      errorCode: null,
-      errorParams: null,
-      finalMessageContent: messageContent || null,
-      isUserStopped: backendStopped || stream.isUserStopped,
-      pendingQuestions: [],
-      statusText: undefined,
-      pendingPermission: null,
-      permissionResolved: null,
-    };
-    stream.accumulatedText = '';
-    stream.accumulatedReasoning = '';
-    stream.toolUsesArray = [];
-    stream.toolResultsArray = [];
-    stream.toolOutputAccumulated = '';
-
-    cleanupTimers(stream);
-    emit(stream, 'completed');
-    stopPowerBlocker(stream.sessionId);
-    scheduleGC(stream);
-
-    window.dispatchEvent(new CustomEvent('refresh-file-tree'));
-
+    refreshChatWebSocketSubscription(stream.sessionId);
   } catch (error) {
-    cleanupTimers(stream);
-
-    if (error instanceof DOMException && error.name === 'AbortError') {
-      if (stream.isIdleTimeout) {
-        const idleSecs = Math.round(STREAM_IDLE_TIMEOUT_MS / 1000);
-
-        stream.snapshot = {
-          ...buildSnapshot(stream),
-          phase: 'error',
-          completedAt: Date.now(),
-          error: `Stream idle timeout (${idleSecs}s)`,
-          errorCode: 'streamError.idleTimeout',
-          errorParams: { seconds: idleSecs },
-          finalMessageContent: null,
-          pendingQuestions: [],
-          statusText: undefined,
-          pendingPermission: null,
-          permissionResolved: null,
-        };
-        stream.accumulatedText = '';
-        stream.streamingBlocksArray = [];
-        stream.toolUsesArray = [];
-        stream.toolResultsArray = [];
-        stream.toolOutputAccumulated = '';
-        emit(stream, 'completed');
-        fetch(`/api/chat/sessions/${encodeURIComponent(stream.sessionId)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ sdk_session_id: '' }),
-        }).catch(err => console.warn('[stream] PATCH session:', err));
-        stopPowerBlocker(stream.sessionId);
-        scheduleGC(stream);
-      } else if (stream.toolTimeoutInfo) {
-        const timeoutInfo = stream.toolTimeoutInfo;
-        const partialContent = stream.accumulatedText.trim()
-          ? stream.accumulatedText.trim() + `\n\n*(tool ${timeoutInfo.toolName} timed out after ${timeoutInfo.elapsedSeconds}s)*`
-          : null;
-
-        stream.snapshot = {
-          ...buildSnapshot(stream),
-          phase: 'stopped',
-          completedAt: Date.now(),
-          finalMessageContent: partialContent,
-          pendingQuestions: [],
-          statusText: undefined,
-          pendingPermission: null,
-          permissionResolved: null,
-        };
-        stream.accumulatedText = '';
-        stream.streamingBlocksArray = [];
-        stream.toolUsesArray = [];
-        stream.toolResultsArray = [];
-        stream.toolOutputAccumulated = '';
-        stream.toolTimeoutInfo = null;
-        emit(stream, 'completed');
-        stopPowerBlocker(stream.sessionId);
-        scheduleGC(stream);
-
-        if (stream.sendMessageFn) {
-          const fn = stream.sendMessageFn;
-          setTimeout(() => {
-            fn(
-              `The previous tool "${timeoutInfo.toolName}" timed out after ${timeoutInfo.elapsedSeconds} seconds. Please try a different approach to accomplish the task. Avoid repeating the same operation that got stuck.`
-            );
-          }, 500);
-        }
-      } else {
-        const partialBlocks: Array<Record<string, unknown>> = [];
-        const finalBlocks = stream.streamingBlocksArray;
-        const finalToolUses = stream.toolUsesArray;
-        for (const block of finalBlocks) {
-          if (block.type === 'text') {
-            if (block.content.trim()) partialBlocks.push({ type: 'text', text: block.content.trim() });
-          } else if (block.type === 'reasoning') {
-            partialBlocks.push({ type: 'reasoning', reasoning: block.content, duration: Math.ceil((block.durationMs ?? 0) / 1000) || undefined });
-          } else if (block.type === 'tool_use' && !block.isPending) {
-            const toolInfo = finalToolUses.find(t => t.id === block.toolId);
-            partialBlocks.push({ type: 'tool_use', id: block.toolId!, name: block.toolName!, input: toolInfo?.input ?? {} });
-          } else if (block.type === 'tool_result') {
-            partialBlocks.push({ type: 'tool_result', tool_use_id: block.toolId!, content: block.content, ...(block.isError ? { is_error: true } : {}), ...(block.metadata !== undefined ? { metadata: block.metadata } : {}) });
-          }
-        }
-        if (stream.accumulatedText.trim()) {
-          partialBlocks.push({ type: 'text', text: stream.accumulatedText.trim() });
-        }
-        const partialContent = partialBlocks.length > 0 ? JSON.stringify(partialBlocks) : (stream.accumulatedText.trim() || null);
-
-        // User explicitly stopped the stream (click stop button) — treat as
-        // terminal. Otherwise this is a passive disconnect (browser/OS/dev
-        // server closed the connection) and we should try to resume.
-        if (stream.isUserStopped) {
-          stream.snapshot = {
-            ...buildSnapshot(stream),
-            phase: 'stopped',
-            completedAt: Date.now(),
-            errorCode: null,
-            errorParams: null,
-            finalMessageContent: partialContent,
-            isUserStopped: true,
-            pendingQuestions: [],
-            statusText: undefined,
-            pendingPermission: null,
-            permissionResolved: null,
-          };
-
-          emit(stream, 'completed');
-          stopPowerBlocker(stream.sessionId);
-          scheduleGC(stream);
-          return;
-        }
-
-        stream.snapshot = {
-          ...buildSnapshot(stream),
-          phase: 'reconnecting',
-          statusText: 'reconnecting',
-          pendingPermission: null,
-          permissionResolved: null,
-        };
-        emit(stream, 'phase-changed');
-
-        attemptReconnect(stream, params).then(() => {
-          // attemptReconnect is responsible for terminal snapshot transitions
-          // (completed/stopped/error) on every path.
-        }).catch((err) => {
-          console.error('[stream] reconnect failed unexpectedly:', err);
-        });
-        return;
-      }
-    } else {
-      const errMsg = error instanceof Error ? error.message : 'Unknown error';
-      const isSessionBusy = (error as { code?: string })?.code === 'SESSION_BUSY';
-
-      // Unexpected disconnect: not user-aborted, not a known server rejection,
-      // and the AbortController is still armed. Attempt reconnection with
-      // exponential backoff instead of surfacing an error.
-      if (!stream.abortController.signal.aborted && !isSessionBusy) {
-        stream.snapshot = {
-          ...buildSnapshot(stream),
-          phase: 'reconnecting',
-          statusText: 'reconnecting',
-          pendingPermission: null,
-          permissionResolved: null,
-        };
-        emit(stream, 'phase-changed');
-
-        attemptReconnect(stream, params).then(() => {
-          // attemptReconnect is responsible for terminal snapshot transitions
-          // (completed/stopped/error) on every path.
-        }).catch((err) => {
-          console.error('[stream] reconnect failed unexpectedly:', err);
-        });
-        return;
-      }
-
-      stream.snapshot = {
-        ...buildSnapshot(stream),
-        phase: 'error',
-        completedAt: Date.now(),
-        error: errMsg,
-        errorCode: isSessionBusy ? 'streamError.sessionBusy' : 'streamError.general',
-        errorParams: isSessionBusy ? null : { message: errMsg },
-        finalMessageContent: null,
-        pendingQuestions: [],
-        statusText: undefined,
-        pendingPermission: null,
-        permissionResolved: null,
-      };
-      stream.accumulatedText = '';
-      stream.streamingBlocksArray = [];
-      stream.toolUsesArray = [];
-      stream.toolResultsArray = [];
-      stream.toolOutputAccumulated = '';
-      emit(stream, 'completed');
-      stopPowerBlocker(stream.sessionId);
-      scheduleGC(stream);
-    }
+    if (stream.abortController.signal.aborted && stream.isUserStopped) return;
+    failToStart(stream, error);
   }
 }
 
-const RECONNECT_DELAYS = [100, 500, 1000, 2000, 4000, 8000, 16000, 30000];
-
-/**
- * Attempt to resume a stream after an unexpected disconnect.
- *
- * Polls `/stream-status` then re-attaches via the resume endpoint. Returns
- * true if the stream was reattached and consumed to completion, false if the
- * stream had already ended or all retries were exhausted. Always leaves the
- * stream in a terminal snapshot state (completed/stopped/error) before
- * returning — callers must NOT mutate the snapshot after this resolves.
- */
-async function attemptReconnect(stream: ActiveStream, params: StartStreamParams): Promise<boolean> {
-  const sessionId = stream.sessionId;
-
-  for (let attempt = 0; attempt < RECONNECT_DELAYS.length; attempt++) {
-    if (stream.abortController.signal.aborted) return false;
-
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, RECONNECT_DELAYS[attempt]);
-      // Allow abort to cancel the wait early.
-      stream.abortController.signal.addEventListener(
-        'abort',
-        () => { clearTimeout(timer); resolve(); },
-        { once: true },
-      );
-    });
-    if (stream.abortController.signal.aborted) return false;
-
-    try {
-      // Check whether the server-side agent is still running.
-      const statusRes = await fetch(
-        `/api/chat/sessions/${encodeURIComponent(sessionId)}/stream-status`,
-        { signal: stream.abortController.signal },
-      );
-      if (!statusRes.ok) {
-        // Transient HTTP error — try next backoff.
-        continue;
-      }
-      const status = await statusRes.json() as { active?: boolean };
-
-      if (!status.active) {
-        // Stream ended while we were disconnected — finalize from current
-        // accumulated state. The agent already wrote the final assistant row
-        // to the DB; the renderer will sync via the completed event +
-        // fetchMessagesWithRetry.
-        markBlocksComplete(stream);
-        stream.snapshot = {
-          ...buildSnapshot(stream),
-          phase: 'completed',
-          completedAt: Date.now(),
-          statusText: undefined,
-          pendingPermission: null,
-          permissionResolved: null,
-        };
-        cleanupTimers(stream);
-        emit(stream, 'completed');
-        stopPowerBlocker(stream.sessionId);
-        scheduleGC(stream);
-        return false;
-      }
-
-      // Stream still active — re-attach via the resume endpoint.
-      const res = await fetch(
-        `/api/chat/sessions/${encodeURIComponent(sessionId)}/stream`,
-        { signal: stream.abortController.signal },
-      );
-      if (!res.ok) continue;
-
-      const reader = res.body?.getReader();
-      if (!reader) continue;
-
-      // Resume live streaming. The first event from the resume endpoint is a
-      // snapshot sync (handled by Task 7) — mark us active again before
-      // consuming so UI exits the reconnecting phase immediately.
-      stream.snapshot = {
-        ...buildSnapshot(stream),
-        phase: 'active',
-        statusText: undefined,
-      };
-      emit(stream, 'phase-changed');
-      startPowerBlocker(sessionId);
-
-      const callbacks = createEventHandlers({
-        stream,
-        params,
-        markActive: () => { stream.lastEventTime = Date.now(); },
-      });
-
-      // Blocks until the resumed stream ends.
-      const result = await consumeSSEStream(reader, callbacks);
-      const messageContent = assembleFinalContent(stream, result.accumulated);
-
-      markBlocksComplete(stream);
-      stream.snapshot = {
-        ...buildSnapshot(stream),
-        phase: 'completed',
-        completedAt: Date.now(),
-        errorCode: null,
-        errorParams: null,
-        finalMessageContent: messageContent || null,
-        pendingQuestions: [],
-        statusText: undefined,
-        pendingPermission: null,
-        permissionResolved: null,
-      };
-      stream.accumulatedText = '';
-      stream.accumulatedReasoning = '';
-      stream.toolUsesArray = [];
-      stream.toolResultsArray = [];
-      stream.toolOutputAccumulated = '';
-
-      cleanupTimers(stream);
-      emit(stream, 'completed');
-      stopPowerBlocker(stream.sessionId);
-      scheduleGC(stream);
-
-      window.dispatchEvent(new CustomEvent('refresh-file-tree'));
-      return true;
-    } catch {
-      if (stream.abortController.signal.aborted) return false;
-      // Network error again — loop to next backoff.
-    }
+export function startStream(params: StartStreamParams): void {
+  const existing = getStreamsMap().get(params.sessionId);
+  if (existing?.snapshot.phase === 'active') {
+    existing.isUserStopped = true;
+    existing.abortController.abort();
+    cleanupTimers(existing);
+    websocketSubscriptions.get(params.sessionId)?.();
   }
 
-  // Exhausted all retries — surface as a recoverable error so the user can
-  // retry manually.
-  stream.snapshot = {
-    ...buildSnapshot(stream),
-    phase: 'error',
-    completedAt: Date.now(),
-    error: 'Reconnect failed',
-    errorCode: 'streamError.reconnectFailed',
-    errorParams: null,
-    finalMessageContent: null,
-    pendingQuestions: [],
-    statusText: undefined,
-    pendingPermission: null,
-    permissionResolved: null,
-  };
-  emit(stream, 'completed');
-  stopPowerBlocker(stream.sessionId);
-  scheduleGC(stream);
-  return false;
-}
-
-export async function resumeStream(
-  sessionId: string,
-  params: StartStreamParams,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  if (signal?.aborted) return false;
-
-  const map = getStreamsMap();
-  if (map.has(sessionId)) return false;
-
-  let statusRes;
-  try {
-    statusRes = await fetch(`/api/chat/sessions/${encodeURIComponent(sessionId)}/stream-status`);
-  } catch {
-    return false;
-  }
-  if (signal?.aborted) return false;
-  if (!statusRes.ok) return false;
-
-  let status: { active?: boolean; startedAt?: number };
-  try {
-    status = await statusRes.json();
-  } catch {
-    return false;
-  }
-  if (!status.active) {
-    return false;
-  }
-
-  const abortController = new AbortController();
-  const onExternalAbort = () => { abortController.abort(); };
-  signal?.addEventListener('abort', onExternalAbort, { once: true });
-
-  const stream: ActiveStream = {
-    sessionId,
-    abortController,
-    snapshot: {
-      sessionId,
-      phase: 'reconnecting',
-      streamingContent: '',
-      streamingReasoning: '',
-      streamingBlocks: [],
-      toolUses: [],
-      toolResults: [],
-      streamingToolOutput: '',
-      statusText: 'reconnecting',
-      pendingPermission: null,
-      permissionResolved: null,
-      startedAt: status.startedAt || Date.now(),
-      completedAt: null,
-      error: null,
-      errorCode: null,
-      errorParams: null,
-      finalMessageContent: null,
-      pendingQuestions: [],
-    },
-    idleCheckTimer: null,
-    lastEventTime: Date.now(),
-    gcTimer: null,
-    accumulatedText: '',
-    accumulatedReasoning: '',
-    streamingBlocksArray: [],
-    toolUsesArray: [],
-    toolResultsArray: [],
-    toolOutputAccumulated: '',
-    toolTimeoutInfo: null,
-    isIdleTimeout: false,
-    isUserStopped: false,
-    sendMessageFn: params.sendMessageFn ?? null,
-    _emitRafId: null,
-  };
-
-  map.set(sessionId, stream);
+  const stream = createLocalStream(params.sessionId, 'active', Date.now(), params.sendMessageFn);
+  getStreamsMap().set(params.sessionId, stream);
   emit(stream, 'phase-changed');
+  startPowerBlocker(params.sessionId);
+  attachWebSocketStream(stream, params);
+  void startBackendStream(stream, params);
+}
+
+export function resumeWebSocketStream(sessionId: string, startedAt?: number): boolean {
+  if (getStreamsMap().has(sessionId)) return false;
+  const stream = createLocalStream(sessionId, 'reconnecting', startedAt || Date.now());
+  getStreamsMap().set(sessionId, stream);
+  emit(stream, 'phase-changed');
+  attachWebSocketStream(stream);
+  refreshChatWebSocketSubscription(sessionId);
   startPowerBlocker(sessionId);
-
-  try {
-    const res = await fetch(`/api/chat/sessions/${encodeURIComponent(sessionId)}/stream`, {
-      signal: abortController.signal,
-    });
-    if (!res.ok) {
-      map.delete(sessionId);
-      stopPowerBlocker(sessionId);
-      return false;
-    }
-
-    const reader = res.body?.getReader();
-    if (!reader) {
-      map.delete(sessionId);
-      stopPowerBlocker(sessionId);
-      return false;
-    }
-
-    stream.snapshot = {
-      ...buildSnapshot(stream),
-      phase: 'active',
-      statusText: undefined,
-    };
-    emit(stream, 'phase-changed');
-
-    const callbacks = createEventHandlers({
-      stream,
-      params,
-      markActive: () => { stream.lastEventTime = Date.now(); },
-    });
-
-    const result = await consumeSSEStream(reader, callbacks);
-    const messageContent = assembleFinalContent(stream, result.accumulated);
-
-    markBlocksComplete(stream);
-    stream.snapshot = {
-      ...buildSnapshot(stream),
-      phase: 'completed',
-      completedAt: Date.now(),
-      errorCode: null,
-      errorParams: null,
-      finalMessageContent: messageContent || null,
-      pendingQuestions: [],
-      statusText: undefined,
-      pendingPermission: null,
-      permissionResolved: null,
-    };
-    stream.accumulatedText = '';
-    stream.accumulatedReasoning = '';
-    stream.toolUsesArray = [];
-    stream.toolResultsArray = [];
-    stream.toolOutputAccumulated = '';
-
-    cleanupTimers(stream);
-    emit(stream, 'completed');
-    stopPowerBlocker(sessionId);
-    scheduleGC(stream);
-
-    window.dispatchEvent(new CustomEvent('refresh-file-tree'));
-    return true;
-  } catch (error) {
-    if (abortController.signal.aborted) {
-      map.delete(sessionId);
-      stopPowerBlocker(sessionId);
-      return false;
-    }
-    console.error('[stream] resumeStream failed:', error);
-    map.delete(sessionId);
-    stopPowerBlocker(sessionId);
-    return false;
-  } finally {
-    signal?.removeEventListener('abort', onExternalAbort);
-  }
+  return true;
 }
 
 export async function stopStream(sessionId: string): Promise<void> {
   const stream = getStreamsMap().get(sessionId);
-  const hasLocalStream = stream?.snapshot.phase === 'active' || stream?.snapshot.phase === 'reconnecting';
-
   if (stream) {
     stream.isUserStopped = true;
-    // Abort any in-flight reconnect attempts immediately so background work stops.
     stream.abortController.abort();
   }
-
   try {
     await fetch('/api/chat/interrupt', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sessionId }),
     });
-  } catch (err) {
-    console.warn('[stream] interrupt request failed:', err);
-  }
-
-  // Fallback: if no local stream exists the renderer never started a reconnect,
-  // so the above interrupt API is the only mechanism. The backend interrupt
-  // handler will also clear DB runtime_status and release the session lock.
-  if (!hasLocalStream) {
-    console.log('[stream] stopStream no local stream, relying on backend interrupt sessionId:', sessionId);
+  } catch (error) {
+    console.warn('[stream] interrupt request failed:', error);
   }
 }
 
@@ -700,35 +260,26 @@ export function subscribe(sessionId: string, listener: StreamEventListener): () 
     listenersMap.set(sessionId, listeners);
   }
   listeners.add(listener);
-
   return () => {
-    listeners!.delete(listener);
-    if (listeners!.size === 0) {
-      listenersMap.delete(sessionId);
-    }
+    listeners.delete(listener);
+    if (listeners.size === 0) listenersMap.delete(sessionId);
   };
 }
 
 export function getSnapshot(sessionId: string): SessionStreamSnapshot | null {
   const stream = getStreamsMap().get(sessionId);
-  if (!stream) return null;
-  if (stream.snapshot.startedAt === 0) return null;
+  if (!stream || stream.snapshot.startedAt === 0) return null;
   return stream.snapshot;
 }
 
 export function isStreamActive(sessionId: string): boolean {
-  const stream = getStreamsMap().get(sessionId);
-  return stream?.snapshot.phase === 'active' || false;
+  return getStreamsMap().get(sessionId)?.snapshot.phase === 'active';
 }
 
 export function getActiveSessionIds(): string[] {
-  const ids: string[] = [];
-  for (const [id, stream] of getStreamsMap()) {
-    if (stream.snapshot.phase === 'active') {
-      ids.push(id);
-    }
-  }
-  return ids;
+  return [...getStreamsMap()]
+    .filter(([, stream]) => stream.snapshot.phase === 'active')
+    .map(([sessionId]) => sessionId);
 }
 
 export async function respondToPermission(
@@ -738,18 +289,16 @@ export async function respondToPermission(
   denyMessage?: string,
 ): Promise<void> {
   const stream = getStreamsMap().get(sessionId);
-  if (!stream || !stream.snapshot.pendingPermission) return;
-
-  const perm = stream.snapshot.pendingPermission;
-
+  if (!stream?.snapshot.pendingPermission) return;
+  const permission = stream.snapshot.pendingPermission;
   const body = {
-    permissionRequestId: perm.permissionRequestId,
+    permissionRequestId: permission.permissionRequestId,
     decision: decision === 'deny'
       ? { behavior: 'deny' as const, message: denyMessage }
       : {
         behavior: 'allow' as const,
-        ...(decision === 'allow_session' && perm.suggestions
-          ? { updatedPermissions: perm.suggestions }
+        ...(decision === 'allow_session' && permission.suggestions
+          ? { updatedPermissions: permission.suggestions }
           : {}),
         ...(updatedInput ? { updatedInput } : {}),
       },
@@ -760,39 +309,32 @@ export async function respondToPermission(
     permissionResolved: decision === 'deny' ? 'deny' : 'allow',
   };
   emit(stream, 'snapshot-updated');
-
   try {
     await fetch('/api/chat/permission', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-  } catch (err) {
-    console.warn('[stream] permission response failed:', err);
+  } catch (error) {
+    console.warn('[stream] permission response failed:', error);
   }
 
-  const answeredId = perm.permissionRequestId;
+  const answeredId = permission.permissionRequestId;
   setTimeout(() => {
-    if (stream.snapshot.pendingPermission?.permissionRequestId === answeredId) {
-      stream.snapshot = {
-        ...stream.snapshot,
-        pendingPermission: null,
-        permissionResolved: null,
-      };
-      emit(stream, 'snapshot-updated');
-    }
+    if (stream.snapshot.pendingPermission?.permissionRequestId !== answeredId) return;
+    stream.snapshot = { ...stream.snapshot, pendingPermission: null, permissionResolved: null };
+    emit(stream, 'snapshot-updated');
   }, 1000);
 }
 
 export function clearSnapshot(sessionId: string): void {
   const stream = getStreamsMap().get(sessionId);
-  if (stream && stream.snapshot.phase !== 'active') {
-    if (stream.gcTimer) clearTimeout(stream.gcTimer);
-    stream.snapshot = {
-      ...stream.snapshot,
-      startedAt: 0,
-      finalMessageContent: null,
-      pendingQuestions: [],
-    };
-  }
+  if (!stream || stream.snapshot.phase === 'active') return;
+  if (stream.gcTimer) clearTimeout(stream.gcTimer);
+  stream.snapshot = {
+    ...stream.snapshot,
+    startedAt: 0,
+    finalMessageContent: null,
+    pendingQuestions: [],
+  };
 }

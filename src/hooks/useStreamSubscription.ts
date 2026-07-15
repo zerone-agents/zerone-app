@@ -5,16 +5,12 @@ import {
   getSnapshot,
   clearSnapshot,
   isStreamActive,
-  resumeStream,
+  resumeWebSocketStream,
 } from '@/lib/stream-session-manager';
-import type { StartStreamParams } from '@/lib/stream-session-manager/stream-blocks';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getSessionCache, setSessionCache } from '@/lib/session-cache';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 import type { TranslationKey } from '@/i18n';
-import { useChatWebSocket } from '@/hooks/useChatWebSocket';
-
-const USE_WEBSOCKET_STREAM = true;
 
 interface UseStreamSubscriptionOpts {
   sessionId: string;
@@ -158,7 +154,6 @@ export function useStreamSubscription({
   const { t } = useTranslation();
   const activeStreamStartedAtRef = useRef<number>(0);
   const finalizedRef = useRef(false);
-  const { subscribe: wsSubscribe, unsubscribe: wsUnsubscribe } = useChatWebSocket();
 
   useEffect(() => {
     const abortController = new AbortController();
@@ -232,29 +227,6 @@ export function useStreamSubscription({
       setStreamSnapshot(null);
 
       fetchMessagesWithRetry(sessionId, setMessages, abortController.signal, { errorMsg: stoppedErrorMsg, expectAssistant: !!snapshot.finalMessageContent });
-    };
-
-    const handleSnapshot = (snapshot: SessionStreamSnapshot) => {
-      if (snapshot.phase === 'active') {
-        activeStreamStartedAtRef.current = snapshot.startedAt || Date.now();
-      }
-
-      if (snapshot.phase === 'active' || snapshot.phase === 'reconnecting') {
-        setStreamingSessionId(sessionId);
-      } else {
-        setStreamingSessionId('');
-        setPendingApprovalSessionId('');
-      }
-
-      if (snapshot.pendingPermission && !snapshot.permissionResolved) {
-        setPendingApprovalSessionId(sessionId);
-      }
-
-      if (snapshot.phase === 'completed' || snapshot.phase === 'stopped' || snapshot.phase === 'error') {
-        finalizeSnapshot(snapshot);
-      } else {
-        scheduleSnapshot(snapshot);
-      }
     };
 
     if (existing) {
@@ -339,24 +311,8 @@ export function useStreamSubscription({
           setStreamingSessionId(sessionId);
           console.log('[useStreamSubscription] set reconnecting UI sessionId:', sessionId);
 
-          if (USE_WEBSOCKET_STREAM) {
-            console.log('[useStreamSubscription] subscribing via WebSocket sessionId:', sessionId);
-            wsSubscribe(sessionId, (message) => {
-              if (abortController.signal.aborted) return;
-              if (message.type === 'snapshot' && message.snapshot) {
-                handleSnapshot(message.snapshot as unknown as SessionStreamSnapshot);
-              }
-            });
-          } else {
-            console.log('[useStreamSubscription] calling resumeStream sessionId:', sessionId);
-            resumeStream(sessionId, {
-              sessionId,
-              content: '',
-              mode: '',
-              model: '',
-              providerId: '',
-            } as StartStreamParams, abortController.signal).catch(() => {});
-          }
+          console.log('[useStreamSubscription] subscribing via WebSocket sessionId:', sessionId);
+          resumeWebSocketStream(sessionId, status.startedAt);
         }
       };
 
@@ -393,7 +349,6 @@ export function useStreamSubscription({
 
     return () => {
       unsubscribe();
-      wsUnsubscribe(sessionId);
       abortController.abort();
       if (snapshotTimer) {
         clearTimeout(snapshotTimer);
@@ -401,5 +356,5 @@ export function useStreamSubscription({
       }
       pendingSnapshot = null;
     };
-  }, [sessionId, setStreamingSessionId, setPendingApprovalSessionId, setStreamSnapshot, setMessages, t, wsSubscribe, wsUnsubscribe]);
+  }, [sessionId, setStreamingSessionId, setPendingApprovalSessionId, setStreamSnapshot, setMessages, t]);
 }

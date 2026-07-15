@@ -24,7 +24,9 @@ src/
 ├── lib/            # 核心业务逻辑
 │   ├── db.ts               # SQLite 数据库（schema 定义 + CRUD）
 │   ├── claude-client.ts    # Claude Agent SDK 封装、消息流
-│   ├── stream-session-manager.ts  # SSE 流生命周期管理
+│   ├── stream-session-manager.ts  # Renderer WebSocket snapshot 镜像
+│   ├── stream-registry.ts         # 后端 Agent 流生命周期与快照
+│   ├── ws-server.ts               # Chat WebSocket 推送
 │   ├── conversation-registry.ts   # 活跃 SDK 会话全局注册
 │   ├── image-generator.ts  # Gemini/Anthropic 图片生成
 │   ├── job-executor.ts     # 批量图片生成任务执行器
@@ -53,9 +55,9 @@ electron/
 用户输入 → MessageInput 组件
          → POST /api/chat/messages
          → claude-client.ts（创建 SDK conversation）
-         → Claude Agent SDK SSE 流
-         → stream-session-manager.ts 管理流
-         → useSSEStream hook 订阅
+         → 后端 StreamRegistry 消费 Claude Agent SDK 流并持久化
+         → WebSocket 推送 session snapshot
+         → stream-session-manager.ts 镜像当前/后台 session 状态
          → MessageList 渲染
          → db.ts 持久化到 SQLite
 ```

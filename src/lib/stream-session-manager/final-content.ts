@@ -1,6 +1,6 @@
-import type { ActiveStream } from './stream-blocks';
+import type { StreamCore } from './stream-blocks';
 
-export function assembleFinalContent(stream: ActiveStream, accumulated: string): string {
+export function assembleFinalContent(stream: StreamCore, accumulated: string): string {
   const accumulatedReasoning = stream.accumulatedReasoning;
   const finalToolUses = stream.toolUsesArray;
   const finalToolResults = stream.toolResultsArray;

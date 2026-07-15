@@ -8,7 +8,12 @@ import { getWebSocketServer } from '@/lib/ws-server';
  * still serves Next.js pages and API routes as usual.
  */
 export function register(): void {
-  const port = parseInt(process.env.YIONE_WS_PORT || '0', 10);
+  const httpPort = parseInt(process.env.PORT || '3000', 10);
+  const port = parseInt(
+    process.env.YIONE_WS_PORT
+      || (process.env.NODE_ENV === 'development' ? String(httpPort + 1) : '0'),
+    10,
+  );
   if (!port) {
     console.log('[instrumentation] YIONE_WS_PORT not set; skipping WebSocket server');
     return;

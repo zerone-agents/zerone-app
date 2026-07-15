@@ -45,12 +45,59 @@ describe('stream-registry to websocket forwarding', () => {
     await new Promise(r => setTimeout(r, 50));
 
     const sent = (ws as unknown as { _sent: string[] })._sent;
-    const snapshotEvent = sent.find(s => s.includes('"type":"snapshot"'));
+    const snapshotEvents = sent.filter(s => s.includes('"type":"snapshot"'));
+    const snapshotEvent = snapshotEvents[0];
 
     assert.ok(snapshotEvent, 'expected snapshot event');
     assert.ok(snapshotEvent.includes('"sessionId":"session-ws"'), 'expected session id in snapshot');
+    const finalEvent = JSON.parse(snapshotEvents.at(-1)!) as {
+      snapshot: { phase: string; finalMessageContent: string | null };
+    };
+    assert.equal(finalEvent.snapshot.phase, 'completed');
+    assert.match(finalEvent.snapshot.finalMessageContent ?? '', /hello/);
 
     cleanupClient(ws);
     await reader.cancel().catch(() => {});
+  });
+
+  it('supports multiple session subscriptions and unsubscribe on one connection', async () => {
+    const registry = getStreamRegistry();
+    const ws = createMockWebSocket();
+    registerClient(ws);
+
+    let firstController: ReadableStreamDefaultController<string> | undefined;
+    let secondController: ReadableStreamDefaultController<string> | undefined;
+    const first = registry.register('session-a', () => new ReadableStream<string>({
+      start(controller) { firstController = controller; },
+    }), { sdkSessionId: 'sdk-a' });
+    const second = registry.register('session-b', () => new ReadableStream<string>({
+      start(controller) { secondController = controller; },
+    }), { sdkSessionId: 'sdk-b' });
+    const firstCollector = first.collectorStream.getReader();
+    const secondCollector = second.collectorStream.getReader();
+
+    handleWebSocketMessage(ws, { type: 'subscribe', sessionId: 'session-a' });
+    handleWebSocketMessage(ws, { type: 'subscribe', sessionId: 'session-b' });
+    await new Promise(r => setTimeout(r, 10));
+
+    const sent = (ws as unknown as { _sent: string[] })._sent;
+    assert.ok(sent.some(s => s.includes('"sessionId":"session-a"')));
+    assert.ok(sent.some(s => s.includes('"sessionId":"session-b"')));
+
+    handleWebSocketMessage(ws, { type: 'unsubscribe', sessionId: 'session-a' });
+    const sentBeforeUpdate = sent.length;
+    firstController?.enqueue('data: {"type":"text","data":"ignored"}\n\n');
+    secondController?.enqueue('data: {"type":"text","data":"visible"}\n\n');
+    await new Promise(r => setTimeout(r, 120));
+
+    const newMessages = sent.slice(sentBeforeUpdate);
+    assert.ok(!newMessages.some(s => s.includes('"sessionId":"session-a"')));
+    assert.ok(newMessages.some(s => s.includes('"sessionId":"session-b"')));
+
+    cleanupClient(ws);
+    firstController?.close();
+    secondController?.close();
+    await firstCollector.cancel().catch(() => {});
+    await secondCollector.cancel().catch(() => {});
   });
 });

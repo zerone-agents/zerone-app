@@ -3,6 +3,8 @@ import type { SessionStreamSnapshot } from '@/types';
 import { applySSEEvent } from './stream-registry/apply-event';
 import { buildServerSnapshot } from './stream-registry/snapshot';
 import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS } from './stream-registry/types';
+import { markBlocksComplete } from './stream-session-manager/stream-blocks';
+import { assembleFinalContent } from './stream-session-manager/final-content';
 
 const HEARTBEAT_INTERVAL_MS = 5_000;
 
@@ -235,10 +237,14 @@ export class StreamRegistry {
       phase: SessionStreamSnapshot['phase'];
     },
   ): void {
+    markBlocksComplete(state);
+    const finalMessageContent = assembleFinalContent(state, state.accumulatedText) || null;
     state.snapshot = {
       ...buildServerSnapshot(state),
       ...overrides,
       completedAt: Date.now(),
+      finalMessageContent,
+      isUserStopped: overrides.phase === 'stopped',
     };
     this.notifySubscribersSnapshot(state);
     // Terminal snapshot delivered: close the live SSE channel so the renderer
