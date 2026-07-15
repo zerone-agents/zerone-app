@@ -218,7 +218,7 @@ function LoggedInPanel({
               <div className="text-base font-bold text-primary">
                 {t("userPopover.litePrice")}
               </div>
-              <span className="inline-flex w-fit items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700">
+              <span className="inline-flex w-fit items-center rounded-full bg-status-warning-muted px-2 py-0.5 text-[10px] font-bold text-status-warning-foreground">
                 {t("userPopover.liteBadge")}
               </span>
               <div className="text-[11px] text-muted-foreground">

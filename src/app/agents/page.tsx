@@ -110,9 +110,9 @@ function AgentCard({
               <span
                 className={`inline-block h-2 w-2 rounded-full ${
                   isActivated
-                    ? 'bg-green-500'
+                    ? 'bg-status-success'
                     : isError
-                      ? 'bg-red-500'
+                      ? 'bg-status-error'
                       : 'bg-gray-400'
                 }`}
               />

@@ -113,7 +113,7 @@ function StreamingMessageImpl({
                   return null;
                 }
                 return (
-                  <div key={block.id} className="flex items-start gap-2 rounded-md border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-sm text-yellow-600 dark:text-yellow-400">
+                  <div key={block.id} className="flex items-start gap-2 rounded-md border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-sm text-status-warning-foreground">
                     <Warning size={16} className="shrink-0 mt-0.5" weight="fill" />
                     <span>{block.content}</span>
                   </div>
