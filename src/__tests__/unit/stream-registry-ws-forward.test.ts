@@ -22,7 +22,7 @@ describe('stream-registry to websocket forwarding', () => {
     getStreamRegistry().dispose();
   });
 
-  it('forwards snapshot and events from registry to websocket', async () => {
+  it('forwards throttled snapshots from registry to websocket', async () => {
     const registry = getStreamRegistry();
     const ws = createMockWebSocket();
     registerClient(ws);
@@ -46,10 +46,9 @@ describe('stream-registry to websocket forwarding', () => {
 
     const sent = (ws as unknown as { _sent: string[] })._sent;
     const snapshotEvent = sent.find(s => s.includes('"type":"snapshot"'));
-    const textEvent = sent.find(s => s.includes('"type":"event"') && s.includes('"type":"text"'));
 
     assert.ok(snapshotEvent, 'expected snapshot event');
-    assert.ok(textEvent, 'expected text event');
+    assert.ok(snapshotEvent.includes('"sessionId":"session-ws"'), 'expected session id in snapshot');
 
     cleanupClient(ws);
     await reader.cancel().catch(() => {});

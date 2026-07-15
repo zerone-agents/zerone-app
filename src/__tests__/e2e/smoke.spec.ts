@@ -13,6 +13,7 @@ test.describe('Smoke @smoke', () => {
     const errors = collectConsoleErrors(page);
     const response = await page.goto('/');
     await waitForPageReady(page);
+    await page.waitForURL(/\/chat/, { timeout: 5000 });
 
     expect(response?.status()).toBeLessThan(400);
     expect(page.url()).toContain('/chat');
