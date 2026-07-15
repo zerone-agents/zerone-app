@@ -642,7 +642,9 @@ export type SSEEventType =
   | 'usage'              // per-turn token usage (progressive, from SDKAssistantMessage)
   | 'error'              // error occurred
   | 'permission_request' // permission approval needed
+  | 'permission_resolved' // permission response accepted; clear runtime prompt
   | 'user_question'      // AskUserQuestion tool waiting for user input
+  | 'question_resolved'  // AskUserQuestion response accepted; clear runtime prompt
   | 'mode_changed'       // SDK permission mode changed (e.g. plan → code)
   | 'task_update'        // SDK TodoWrite task sync
   | 'subagent_done'     // subagent (Task/MultiTask child) finished — carries task_index
@@ -989,6 +991,18 @@ export interface StreamingBlock {
 
 export type StreamPhase = 'active' | 'completed' | 'error' | 'stopped' | 'reconnecting';
 
+export interface UserQuestionOption {
+  label: string;
+  description?: string;
+}
+
+export interface PendingUserQuestion {
+  questionId: string;
+  question: string;
+  options?: UserQuestionOption[];
+  multiSelect?: boolean;
+}
+
 export interface SessionStreamSnapshot {
   sessionId: string;
   phase: StreamPhase;
@@ -1011,7 +1025,7 @@ export interface SessionStreamSnapshot {
   /** Whether the stream was terminated by the user (e.g. clicking Stop) rather than an error */
   isUserStopped?: boolean;
   /** Pending AskUserQuestion questions awaiting user response */
-  pendingQuestions: Array<{ questionId: string; question: string; options?: string[]; multiSelect?: boolean }>;
+  pendingQuestions: PendingUserQuestion[];
   lastUsage?: TokenUsage | null;
 }
 

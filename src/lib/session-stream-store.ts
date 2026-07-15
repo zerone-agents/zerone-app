@@ -57,7 +57,16 @@ export function setSessionSnapshot(
   const previous = snapshots.get(sessionId);
   const isNewerGeneration = !!previous
     && snapshot.startedAt > previous.snapshot.startedAt;
-  if (previous && !isNewerGeneration && sequence < previous.sequence) return false;
+  if (previous && !isNewerGeneration && sequence < previous.sequence) {
+    console.warn('[stream-trace] store drop stale snapshot', {
+      sessionId,
+      sequence,
+      currentSequence: previous.sequence,
+      startedAt: snapshot.startedAt,
+      currentStartedAt: previous.snapshot.startedAt,
+    });
+    return false;
+  }
 
   snapshots.set(sessionId, { sequence, snapshot });
   const nextSummary = makeSummary(snapshot);

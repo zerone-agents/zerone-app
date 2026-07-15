@@ -1,6 +1,8 @@
-import type { ChatWebSocketMessage } from '@/types';
+import type { ChatWebSocketMessage, SessionStreamSnapshot } from '@/types';
 
 type MessageHandler = (message: ChatWebSocketMessage) => void;
+
+export type ChatWebSocketConnectionState = 'connecting' | 'connected' | 'reconnecting';
 
 const PING_TIMEOUT_MS = 15_000;
 const RECONNECT_DELAYS = [0, 100, 500, 1000, 2000, 4000, 8000, 16000, 30000];
@@ -8,9 +10,11 @@ const RECONNECT_DELAYS = [0, 100, 500, 1000, 2000, 4000, 8000, 16000, 30000];
 const handlers = new Map<string, Set<MessageHandler>>();
 const latestSequences = new Map<string, number>();
 const connectionListeners = new Set<() => void>();
+const traceStates = new Map<string, { startedAt: number; phase: string; hasOutput: boolean }>();
 let socket: WebSocket | null = null;
 let connecting = false;
-let connected = false;
+let connectionState: ChatWebSocketConnectionState = 'connecting';
+let hasConnectedSnapshot = false;
 let reconnectAttempt = 0;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -26,10 +30,21 @@ function notifyConnectionListeners(): void {
   for (const listener of connectionListeners) listener();
 }
 
-function setConnected(value: boolean): void {
-  if (connected === value) return;
-  connected = value;
+function setConnectionState(value: ChatWebSocketConnectionState): void {
+  if (connectionState === value) return;
+  connectionState = value;
   notifyConnectionListeners();
+}
+
+function isValidSnapshot(value: unknown, sessionId: string): value is SessionStreamSnapshot {
+  if (!value || typeof value !== 'object') return false;
+  const snapshot = value as Partial<SessionStreamSnapshot>;
+  return snapshot.sessionId === sessionId
+    && typeof snapshot.phase === 'string'
+    && typeof snapshot.streamingContent === 'string'
+    && typeof snapshot.streamingReasoning === 'string'
+    && Array.isArray(snapshot.streamingBlocks)
+    && typeof snapshot.startedAt === 'number';
 }
 
 function resetPingTimeout(): void {
@@ -49,17 +64,24 @@ function scheduleReconnect(): void {
 
 async function connect(): Promise<void> {
   if (socket || connecting || handlers.size === 0) return;
+  if (hasConnectedSnapshot) setConnectionState('reconnecting');
   connecting = true;
   try {
     const port = await getWebSocketPort();
+    console.log('[stream-trace] ws connect', { port, sessions: [...handlers.keys()] });
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
     socket = ws;
 
     ws.onopen = () => {
+      console.log('[stream-trace] ws open', { sessions: [...handlers.keys()] });
       reconnectAttempt = 0;
-      setConnected(true);
       resetPingTimeout();
       for (const sessionId of handlers.keys()) {
+        console.log('[stream-trace] ws subscribe', {
+          sessionId,
+          sinceSeq: latestSequences.get(sessionId) ?? 0,
+          source: 'open',
+        });
         ws.send(JSON.stringify({
           type: 'subscribe',
           sessionId,
@@ -81,10 +103,49 @@ async function connect(): Promise<void> {
           return;
         }
         if (!message.sessionId) return;
+        if (message.type === 'snapshot'
+          && (!handlers.has(message.sessionId)
+            || !isValidSnapshot(message.snapshot, message.sessionId))) return;
         if (typeof message.seq === 'number') {
           const currentSeq = latestSequences.get(message.sessionId) ?? 0;
-          if (message.seq < currentSeq) return;
+          if (message.seq < currentSeq) {
+            console.warn('[stream-trace] ws drop stale message', {
+              sessionId: message.sessionId,
+              type: message.type,
+              seq: message.seq,
+              currentSeq,
+            });
+            return;
+          }
           latestSequences.set(message.sessionId, message.seq);
+        }
+        if (message.type === 'snapshot' && message.snapshot) {
+          hasConnectedSnapshot = true;
+          setConnectionState('connected');
+          const snapshot = message.snapshot;
+          const hasOutput = snapshot.streamingBlocks.length > 0
+            || snapshot.streamingContent.length > 0
+            || snapshot.streamingReasoning.length > 0;
+          const previous = traceStates.get(message.sessionId);
+          if (!previous
+            || previous.startedAt !== snapshot.startedAt
+            || previous.phase !== snapshot.phase
+            || (!previous.hasOutput && hasOutput)) {
+            console.log('[stream-trace] ws snapshot received', {
+              sessionId: message.sessionId,
+              seq: message.seq ?? 0,
+              phase: snapshot.phase,
+              startedAt: snapshot.startedAt,
+              blocks: snapshot.streamingBlocks.length,
+              contentLength: snapshot.streamingContent.length,
+              reasoningLength: snapshot.streamingReasoning.length,
+            });
+            traceStates.set(message.sessionId, {
+              startedAt: snapshot.startedAt,
+              phase: snapshot.phase,
+              hasOutput,
+            });
+          }
         }
         for (const handler of handlers.get(message.sessionId) ?? []) handler(message);
       } catch {
@@ -92,18 +153,25 @@ async function connect(): Promise<void> {
       }
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event) => {
       if (socket !== ws) return;
+      console.warn('[stream-trace] ws close', { code: event.code, reason: event.reason });
       socket = null;
-      setConnected(false);
+      setConnectionState(hasConnectedSnapshot ? 'reconnecting' : 'connecting');
       if (pingTimer) clearTimeout(pingTimer);
       pingTimer = null;
       scheduleReconnect();
     };
-    ws.onerror = () => ws.close();
-  } catch {
+    ws.onerror = () => {
+      console.warn('[stream-trace] ws error');
+      ws.close();
+    };
+  } catch (error) {
+    console.warn('[stream-trace] ws connect failed', {
+      error: error instanceof Error ? error.message : String(error),
+    });
     socket = null;
-    setConnected(false);
+    setConnectionState(hasConnectedSnapshot ? 'reconnecting' : 'connecting');
     scheduleReconnect();
   } finally {
     connecting = false;
@@ -120,6 +188,11 @@ export function subscribeChatWebSocket(sessionId: string, handler: MessageHandle
   sessionHandlers.add(handler);
 
   if (isFirst && socket?.readyState === WebSocket.OPEN) {
+    console.log('[stream-trace] ws subscribe', {
+      sessionId,
+      sinceSeq: latestSequences.get(sessionId) ?? 0,
+      source: 'attach',
+    });
     socket.send(JSON.stringify({
       type: 'subscribe',
       sessionId,
@@ -134,7 +207,15 @@ export function subscribeChatWebSocket(sessionId: string, handler: MessageHandle
     current?.delete(handler);
     if (current && current.size > 0) return;
     handlers.delete(sessionId);
+    traceStates.delete(sessionId);
+    if (handlers.size === 0) {
+      hasConnectedSnapshot = false;
+      setConnectionState('connecting');
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
     if (socket?.readyState === WebSocket.OPEN) {
+      console.log('[stream-trace] ws unsubscribe', { sessionId });
       socket.send(JSON.stringify({ type: 'unsubscribe', sessionId }));
     }
   };
@@ -142,6 +223,11 @@ export function subscribeChatWebSocket(sessionId: string, handler: MessageHandle
 
 export function refreshChatWebSocketSubscription(sessionId: string): void {
   if (socket?.readyState === WebSocket.OPEN) {
+    console.log('[stream-trace] ws subscribe', {
+      sessionId,
+      sinceSeq: latestSequences.get(sessionId) ?? 0,
+      source: 'refresh',
+    });
     socket.send(JSON.stringify({
       type: 'subscribe',
       sessionId,
@@ -153,11 +239,19 @@ export function refreshChatWebSocketSubscription(sessionId: string): void {
 }
 
 export function resetChatWebSocketSequence(sessionId: string): void {
+  console.log('[stream-trace] ws reset sequence', {
+    sessionId,
+    previousSeq: latestSequences.get(sessionId) ?? 0,
+  });
   latestSequences.delete(sessionId);
 }
 
 export function getChatWebSocketConnected(): boolean {
-  return connected;
+  return connectionState === 'connected';
+}
+
+export function getChatWebSocketConnectionState(): ChatWebSocketConnectionState {
+  return connectionState;
 }
 
 export function subscribeChatWebSocketConnection(listener: () => void): () => void {

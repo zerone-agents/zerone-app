@@ -2,6 +2,7 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { StreamRegistry, getStreamRegistry } from '../../lib/stream-registry';
+import { GC_DELAY_MS } from '../../lib/stream-registry/types';
 
 function makeFakeSSEStream(events: string[]): ReadableStream<string> {
   const encoder = new TextEncoder();
@@ -131,6 +132,42 @@ describe('StreamRegistry', () => {
     assert.ok(abortController, 'abortController should have been passed to factory');
   });
 
+  it('stale GC from a completed generation does not delete its replacement', async () => {
+    const sessionId = 'sr-stale-gc-1';
+    const nativeSetTimeout = globalThis.setTimeout;
+    const gcCallbacks: Array<() => void> = [];
+
+    globalThis.setTimeout = ((callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+      if (delay === GC_DELAY_MS) {
+        gcCallbacks.push(() => callback(...args));
+        return { unref() {} } as unknown as ReturnType<typeof setTimeout>;
+      }
+      return nativeSetTimeout(callback, delay, ...args);
+    }) as typeof setTimeout;
+
+    try {
+      reg.register(
+        sessionId,
+        () => makeFakeSSEStream([]),
+        { sdkSessionId: 'sdk-stale-gc-1' },
+      );
+      await new Promise((resolve) => nativeSetTimeout(resolve, 20));
+      assert.equal(gcCallbacks.length, 1, 'completed generation should schedule GC');
+
+      reg.register(
+        sessionId,
+        (ac) => makeAbortableStream(ac.signal),
+        { sdkSessionId: 'sdk-stale-gc-2' },
+      );
+
+      gcCallbacks[0]();
+
+      assert.equal(reg.getStatus(sessionId).active, true);
+    } finally {
+      globalThis.setTimeout = nativeSetTimeout;
+    }
+  });
+
   it('unsubscribe does not abort the agent', async () => {
     const sessionId = 'sr-unsub-1';
     reg.register(
@@ -151,6 +188,53 @@ describe('StreamRegistry', () => {
 
     reg.interrupt(sessionId);
     await new Promise((r) => setTimeout(r, 50));
+  });
+
+  it('clears an answered permission from the authoritative snapshot', async () => {
+    const sessionId = 'sr-permission-1';
+    const permissionRequestId = 'permission-1';
+    let streamController: ReadableStreamDefaultController<string> | undefined;
+    reg.register(
+      sessionId,
+      (abortController) => new ReadableStream<string>({
+        start(controller) {
+          streamController = controller;
+          controller.enqueue(`data: ${JSON.stringify({
+            type: 'permission_request',
+            data: JSON.stringify({
+              permissionRequestId,
+              toolUseId: 'tool-1',
+              toolName: 'Task',
+              toolInput: {},
+            }),
+          })}\n\n`);
+          abortController.signal.addEventListener(
+            'abort',
+            () => controller.error(new Error('aborted')),
+            { once: true },
+          );
+        },
+      }),
+      { sdkSessionId: 'sdk-permission-1' },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(
+      reg.getSnapshot(sessionId)?.pendingPermission?.permissionRequestId,
+      permissionRequestId,
+    );
+
+    let published = false;
+    const unsubscribe = reg.subscribeRuntime(sessionId, () => { published = true; });
+    streamController?.enqueue(`data: ${JSON.stringify({
+      type: 'permission_resolved',
+      data: JSON.stringify({ permissionRequestId }),
+    })}\n\n`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    assert.equal(reg.getSnapshot(sessionId)?.pendingPermission, null);
+    assert.equal(published, true);
+    unsubscribe?.();
+    reg.interrupt(sessionId);
   });
 
   it('subscribe after stream completed delivers a completed snapshot', async () => {

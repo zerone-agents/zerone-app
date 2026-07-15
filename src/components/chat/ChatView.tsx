@@ -18,6 +18,7 @@ import { useChatSideEffects } from '@/hooks/useChatSideEffects';
 import { useDraft } from '@/hooks/useDraft';
 import { useChatQuestions } from '@/hooks/useChatQuestions';
 import { useChatSendMessage } from '@/hooks/useChatSendMessage';
+import { useChatWebSocketConnection } from '@/hooks/useChatWebSocketConnection';
 import { useMessageQueue } from '@/hooks/useMessageQueue';
 import { useMessageQueueDrain } from '@/hooks/useMessageQueueDrain';
 import {
@@ -27,6 +28,7 @@ import {
   respondToPermission,
 } from '@/lib/stream-session-manager';
 import { invalidateSessionCache } from '@/lib/session-cache';
+import { shouldShowWebSocketReconnecting } from '@/lib/chat-websocket-status';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
 interface ChatViewProps {
@@ -116,6 +118,11 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     streamSnapshot?.phase === 'active' ||
     streamSnapshot?.phase === 'stopped' ||
     streamSnapshot?.phase === 'reconnecting';
+  const webSocketConnectionState = useChatWebSocketConnection();
+  const isWebSocketReconnecting = shouldShowWebSocketReconnecting(
+    streamSnapshot?.phase,
+    webSocketConnectionState,
+  );
   const streamingBlocks = streamSnapshot?.streamingBlocks ?? [];
   const pendingPermission = streamSnapshot?.pendingPermission ?? null;
   const permissionResolved = streamSnapshot?.permissionResolved ?? null;
@@ -341,6 +348,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         messages={messages}
         streamingBlocks={streamingBlocks}
         isStreaming={isStreaming}
+        isWebSocketReconnecting={isWebSocketReconnecting}
         hasMore={hasMore}
         loadingMore={loadingMore}
         onLoadMore={loadEarlierMessages}

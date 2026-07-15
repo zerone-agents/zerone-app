@@ -21,6 +21,7 @@ interface StreamingMessageProps {
   content?: string;
   streamingBlocks?: StreamingBlock[];
   isStreaming: boolean;
+  isWebSocketReconnecting?: boolean;
   completedAt?: string;
   messageId?: string;
   rowid?: number;
@@ -34,6 +35,7 @@ function StreamingMessageImpl({
   content,
   streamingBlocks: streamingBlocksProp,
   isStreaming,
+  isWebSocketReconnecting,
   completedAt,
   messageId,
   rowid,
@@ -122,9 +124,15 @@ function StreamingMessageImpl({
                 return null;
             }
           })}
-        {isStreaming && streamingBlocks.length === 0 && (
+        {isStreaming && (isWebSocketReconnecting || streamingBlocks.length === 0) && (
           <Reasoning isStreaming={true}>
-            <ReasoningTrigger getThinkingMessage={() => <Shimmer>{t('streaming.waiting')}</Shimmer>} />
+            <ReasoningTrigger
+              getThinkingMessage={() => (
+                <Shimmer>
+                  {t(isWebSocketReconnecting ? 'streaming.reconnecting' : 'streaming.waiting')}
+                </Shimmer>
+              )}
+            />
           </Reasoning>
         )}
       </MessageContent>

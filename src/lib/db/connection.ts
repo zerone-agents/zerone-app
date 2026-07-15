@@ -4,6 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import { initDb } from './migrations';
 import { resetStaleRuntimeState } from './locks';
+import { shouldResetStaleRuntimeState } from './runtime-startup';
 
 function getDbPath(): string {
   const dataDir = process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone');
@@ -12,7 +13,15 @@ function getDbPath(): string {
 
 let db: Database.Database | null = null;
 let dbPath: string | null = null;
-let hasResetStaleRuntimeState = false;
+const RESET_PATHS_KEY = '__zerone_reset_runtime_db_paths__' as const;
+
+function getResetRuntimeDbPaths(): Set<string> {
+  const globalState = globalThis as Record<string, unknown>;
+  if (!globalState[RESET_PATHS_KEY]) {
+    globalState[RESET_PATHS_KEY] = new Set<string>();
+  }
+  return globalState[RESET_PATHS_KEY] as Set<string>;
+}
 
 export function getDb(): Database.Database {
   const currentPath = getDbPath();
@@ -37,10 +46,11 @@ export function getDb(): Database.Database {
     // Server process startup: any non-idle runtime state from a previous
     // (killed/crashed) server process is now stale, because the in-memory
     // StreamRegistry has been reset. Reconcile DB state accordingly.
-    if (process.env.ZERONE === '1' && !hasResetStaleRuntimeState) {
-      hasResetStaleRuntimeState = true;
+    const resetPaths = getResetRuntimeDbPaths();
+    if (shouldResetStaleRuntimeState(process.env) && !resetPaths.has(currentPath)) {
       try {
         resetStaleRuntimeState();
+        resetPaths.add(currentPath);
       } catch (err) {
         console.warn('[db] Failed to reset stale runtime state:', err instanceof Error ? err.message : err);
       }
