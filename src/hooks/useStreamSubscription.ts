@@ -5,7 +5,9 @@ import {
   getSnapshot,
   clearSnapshot,
   isStreamActive,
+  resumeStream,
 } from '@/lib/stream-session-manager';
+import type { StartStreamParams } from '@/lib/stream-session-manager/stream-blocks';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getSessionCache, setSessionCache } from '@/lib/session-cache';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
@@ -345,6 +347,15 @@ export function useStreamSubscription({
                 handleSnapshot(message.snapshot as unknown as SessionStreamSnapshot);
               }
             });
+          } else {
+            console.log('[useStreamSubscription] calling resumeStream sessionId:', sessionId);
+            resumeStream(sessionId, {
+              sessionId,
+              content: '',
+              mode: '',
+              model: '',
+              providerId: '',
+            } as StartStreamParams, abortController.signal).catch(() => {});
           }
         }
       };
