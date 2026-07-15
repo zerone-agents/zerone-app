@@ -236,7 +236,27 @@ describe('applySSEEvent', () => {
     assert.equal(state.snapshot.pendingQuestions.length, 1);
     assert.equal(state.snapshot.pendingQuestions[0].questionId, 'q1');
     assert.equal(state.snapshot.pendingQuestions[0].question, 'Continue?');
-    assert.deepEqual(state.snapshot.pendingQuestions[0].options, ['yes', 'no']);
+    assert.deepEqual(state.snapshot.pendingQuestions[0].options, [
+      { label: 'yes' },
+      { label: 'no' },
+    ]);
+  });
+
+  it('user_question event preserves structured option descriptions', () => {
+    const state = makeState();
+    applySSEEvent(state, sseEvent('user_question', {
+      question_id: 'q2',
+      question: 'Choose a mode',
+      options: [
+        { label: 'Fast', description: 'Finish as soon as possible' },
+        { label: 'Careful', description: 'Perform additional checks' },
+      ],
+    }));
+
+    assert.deepEqual(state.snapshot.pendingQuestions[0].options, [
+      { label: 'Fast', description: 'Finish as soon as possible' },
+      { label: 'Careful', description: 'Perform additional checks' },
+    ]);
   });
 
   it('tool_timeout event sets toolTimeoutInfo', () => {

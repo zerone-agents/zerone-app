@@ -1,16 +1,9 @@
 import { useState, useCallback } from 'react';
 import { getSnapshot } from '@/lib/stream-session-manager';
-import type { SessionStreamSnapshot } from '@/types';
-
-interface PendingQuestion {
-  questionId: string;
-  question: string;
-  options?: string[];
-  multiSelect?: boolean;
-}
+import type { PendingUserQuestion, SessionStreamSnapshot } from '@/types';
 
 interface UseChatQuestionsReturn {
-  pendingQuestions: PendingQuestion[];
+  pendingQuestions: PendingUserQuestion[];
   answeredQuestionCount: number;
   handleAnswerQuestion: (questionId: string, answer: string) => Promise<void>;
   handleDismissQuestion: (questionId: string) => Promise<void>;
@@ -19,7 +12,7 @@ interface UseChatQuestionsReturn {
 
 export function useChatQuestions(
   sessionId: string,
-  pendingQuestions: PendingQuestion[],
+  pendingQuestions: PendingUserQuestion[],
 ): UseChatQuestionsReturn {
   const [answeredQuestionCount, setAnsweredQuestionCount] = useState(0);
 

@@ -1,4 +1,5 @@
 import { showToast } from '@/hooks/useToast';
+import { normalizeUserQuestionOptions } from '@/lib/user-question-options';
 import type { SSECallbacks } from '@/hooks/useSSEStream';
 import type { ActiveStream, StartStreamParams } from './stream-blocks';
 import type { SessionStreamSnapshot } from '@/types';
@@ -169,7 +170,7 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
         pendingQuestions: [...(stream.snapshot.pendingQuestions || []), {
           questionId: questionData.questionId,
           question: questionData.question,
-          options: questionData.options,
+          options: normalizeUserQuestionOptions(questionData.options),
           multiSelect: questionData.multiSelect,
         }],
       };

@@ -357,7 +357,11 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             onWaitingPermission: () => {
               onRuntimeStatusChange?.('waiting_permission');
             },
-            onPermissionResolved: () => {
+            onPermissionResolved: (permissionRequestId) => {
+              controller.enqueue(formatSSE({
+                type: 'permission_resolved',
+                data: JSON.stringify({ permissionRequestId }),
+              }));
               onRuntimeStatusChange?.('running');
             },
             notifyPermissionRequest: (toolName, input) => {
