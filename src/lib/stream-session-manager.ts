@@ -86,6 +86,16 @@ function finishLocalStream(stream: ActiveStream): void {
   window.dispatchEvent(new CustomEvent('refresh-file-tree'));
 }
 
+export function createUserStoppedSnapshot(snapshot: SessionStreamSnapshot): SessionStreamSnapshot {
+  return {
+    ...snapshot,
+    phase: 'stopped',
+    statusText: undefined,
+    completedAt: Date.now(),
+    isUserStopped: true,
+  };
+}
+
 function applyWebSocketSnapshot(
   stream: ActiveStream,
   snapshot: SessionStreamSnapshot,
@@ -283,6 +293,10 @@ export async function stopStream(sessionId: string): Promise<void> {
   if (stream) {
     stream.isUserStopped = true;
     stream.abortController.abort();
+    const snapshot = createUserStoppedSnapshot(buildSnapshot(stream));
+    stream.snapshot = snapshot;
+    setSessionSnapshot(sessionId, getSessionSequence(sessionId), snapshot);
+    finishLocalStream(stream);
   }
   try {
     await fetch('/api/chat/interrupt', {

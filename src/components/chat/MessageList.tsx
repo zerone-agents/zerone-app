@@ -71,8 +71,6 @@ export function MessageList({
   const [initialScrollBehavior] = useState<"instant" | "smooth">(() => "instant");
   const [feedbackMap, setFeedbackMap] = useState<Record<string, 'positive' | 'negative' | null>>({});
 
-  const hasStreamSnapshot = streamingBlocks.length > 0;
-
   const renderedMessages = useMemo(() => {
     const visible = messages.filter(m => !m.hidden);
     let lastAssistantIndex = -1;
@@ -80,12 +78,10 @@ export function MessageList({
       if (visible[i].role === 'assistant') { lastAssistantIndex = i; break; }
     }
     return visible.map((message, index) => {
-      const isLast = index === visible.length - 1;
-      const isLastAssistant = index === lastAssistantIndex && message.role === 'assistant' && !isStreaming;
+      const canShowAssistantActions = !isStreaming && !!message.id && !!sessionId && !!message._rowid;
+      const isLastAssistant = index === lastAssistantIndex && message.role === 'assistant' && canShowAssistantActions;
 
       if (message.role === 'assistant') {
-        if (isLast && (isStreaming || hasStreamSnapshot)) return null;
-
         return (
           <div key={message.id} id={`msg-${message.id}`} className="group">
             <StreamingMessage
@@ -98,6 +94,7 @@ export function MessageList({
               feedback={feedbackMap[message.id] ?? message.feedback ?? null}
               onFeedbackChange={(fb) => setFeedbackMap(prev => ({ ...prev, [message.id]: fb }))}
               alwaysShowActions={isLastAssistant}
+              showActions={canShowAssistantActions}
             />
           </div>
         );
@@ -115,7 +112,7 @@ export function MessageList({
       );
     });
   },
-    [messages, isStreaming, hasStreamSnapshot, feedbackMap, sessionId, onRollback],
+    [messages, isStreaming, feedbackMap, sessionId, onRollback],
   );
 
   const handleLoadMore = () => {

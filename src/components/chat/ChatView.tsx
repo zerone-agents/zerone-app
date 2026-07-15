@@ -117,7 +117,6 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
 
   const isStreaming =
     streamSnapshot?.phase === 'active' ||
-    streamSnapshot?.phase === 'stopped' ||
     streamSnapshot?.phase === 'reconnecting';
   const webSocketConnectionState = useChatWebSocketConnection();
   const isWebSocketReconnecting = shouldShowWebSocketReconnecting(

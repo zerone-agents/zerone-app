@@ -29,6 +29,7 @@ interface StreamingMessageProps {
   feedback?: 'positive' | 'negative' | null;
   onFeedbackChange?: (feedback: 'positive' | 'negative' | null) => void;
   alwaysShowActions?: boolean;
+  showActions?: boolean;
 }
 
 function StreamingMessageImpl({
@@ -43,6 +44,7 @@ function StreamingMessageImpl({
   feedback,
   onFeedbackChange,
   alwaysShowActions,
+  showActions = true,
 }: StreamingMessageProps) {
   const { t } = useTranslation();
   const streamingBlocks = useMemo(
@@ -136,7 +138,7 @@ function StreamingMessageImpl({
           </Reasoning>
         )}
       </MessageContent>
-      {!isStreaming && (
+      {!isStreaming && showActions && (
         <div className={cn(
           "flex items-center gap-1.5 transition-opacity duration-200",
           alwaysShowActions ? "opacity-100" : "opacity-0 group-hover:opacity-100"
