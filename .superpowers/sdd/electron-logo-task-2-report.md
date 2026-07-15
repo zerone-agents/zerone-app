@@ -23,7 +23,7 @@ Command:
 ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.mjs --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/brand-image-cleanup.test.ts
 ```
 
-The initial sandboxed invocation could not create the tsx IPC socket (`listen EPERM`). Re-running the same command with the required permission produced the valid RED result: exit 1, 0 passed, 2 failed. Failures specifically reported `public/zerone.png` still existed and `ChatEmptyState.tsx` still contained `/zerone.png`.
+The initial sandboxed invocation could not create the tsx IPC socket (`listen EPERM`). Re-running the same command with the required permission produced the valid RED result: exit 1, 0 passed, 2 failed. Failures specifically reported that the former public artwork still existed and `ChatEmptyState.tsx` still referenced it.
 
 ### GREEN
 

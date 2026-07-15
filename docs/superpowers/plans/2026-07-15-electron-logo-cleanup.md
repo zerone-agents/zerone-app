@@ -264,10 +264,13 @@ src/components/chat/ZeroneLogo.tsx
 Run the Step 2 command again, then:
 
 ```bash
-rg -n -i "zerone\.png|Zerone-dark\.icns|Zerone\.icns|ZeroneLogo" . --glob '!node_modules/**' --glob '!.git/**' --glob '!.next/**' --glob '!release/**' --glob '!docs/superpowers/**'
+git grep -n -i -E "zerone\.png|Zerone-dark\.icns|Zerone\.icns|ZeroneLogo" -- . \
+  ':(exclude)docs/superpowers/plans/2026-07-15-electron-logo-cleanup.md' \
+  ':(exclude)docs/superpowers/specs/2026-07-15-electron-logo-cleanup-design.md' \
+  ':(exclude)src/__tests__/unit/brand-image-cleanup.test.ts'
 ```
 
-Expected: 2 focused tests pass and `rg` returns no retained source/config/asset references. The current design and implementation plan are excluded because they document the deleted paths.
+Expected: 2 focused tests pass and `git grep` returns no retained source/config/asset references. The current design, implementation plan, and contract test are excluded because they necessarily document or construct the deleted paths.
 
 - [ ] **Step 8: Run UI static checks**
 
