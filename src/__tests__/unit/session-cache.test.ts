@@ -4,6 +4,7 @@ import {
   getSessionCache,
   setSessionCache,
   appendCachedMessages,
+  updateCachedSessionTitle,
   invalidateSessionCache,
   clearAllSessionCache,
   type CachedSession,
@@ -91,6 +92,16 @@ describe('session-cache', () => {
   it('append is no-op when session not cached', () => {
     appendCachedMessages('uncached', [makeMessage()]);
     assert.equal(getSessionCache('uncached'), undefined);
+  });
+
+  it('updates the title without discarding cached messages', () => {
+    const cached = makeCachedSession({ messages: [makeMessage({ id: 'preserve' })] });
+    setSessionCache('s1', cached);
+
+    updateCachedSessionTitle('s1', 'Renamed');
+
+    assert.equal(getSessionCache('s1')?.sessionInfo.title, 'Renamed');
+    assert.equal(getSessionCache('s1')?.messages[0]?.id, 'preserve');
   });
 
   it('invalidate removes only the target session', () => {

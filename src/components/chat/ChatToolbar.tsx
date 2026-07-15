@@ -18,6 +18,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { showToast } from '@/hooks/useToast';
 import { WindowControls } from '@/components/layout/WindowControls';
 import { cn } from '@/lib/utils';
+import { updateCachedSessionTitle } from '@/lib/session-cache';
 
 const sessionHasMemory = new Map<string, boolean>();
 
@@ -79,6 +80,7 @@ export function ChatToolbar() {
       });
       if (res.ok) {
         setSessionTitle(trimmed);
+        updateCachedSessionTitle(sessionId, trimmed);
         window.dispatchEvent(new CustomEvent('session-updated', { detail: { id: sessionId, title: trimmed } }));
       }
     } catch {

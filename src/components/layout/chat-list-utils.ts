@@ -27,6 +27,16 @@ export interface ProjectGroup {
   latestUpdatedAt: number;
 }
 
+export function updateSessionTitleInList(
+  sessions: ChatSession[],
+  sessionId: string,
+  title: string,
+): ChatSession[] {
+  return sessions.map((session) => (
+    session.id === sessionId ? { ...session, title } : session
+  ));
+}
+
 export function groupSessionsByProject(
   sessions: ChatSession[],
   t: (key: TranslationKey, params?: Record<string, string | number>) => string
