@@ -18,6 +18,7 @@ import { registerPendingQuestion, rejectPendingQuestion, rejectPendingQuestionsF
 import { resolveForClaudeCode } from './provider-resolver';
 import { notifyPermissionRequest } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
+import { isElectronAppRuntime } from './electron-runtime';
 import { DreamScheduler, DEFAULT_GLOBAL_DREAM_PROMPT } from './dreaming';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
@@ -190,7 +191,10 @@ export function initDreamScheduler(): void {
 }
 
 // 在模块初始化时启动 DreamScheduler（ Electron 主进程环境）
-if (typeof process !== 'undefined' && process.versions?.electron) {
+if (
+  typeof process !== 'undefined' &&
+  isElectronAppRuntime(process.versions, process.env)
+) {
   initDreamScheduler();
 }
 
