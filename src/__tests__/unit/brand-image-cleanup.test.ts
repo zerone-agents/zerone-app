@@ -20,7 +20,7 @@ const forbiddenBasenames = [
   ['zero', 'ne.png'].join(''),
   ['zero', 'ne.icns'].join(''),
   ['zero', 'ne-dark.icns'].join(''),
-  ['zero', 'nelogo.tsx'].join(''),
+  ['zero', 'nelogo'].join(''),
 ];
 
 test('removes former product artwork files', () => {

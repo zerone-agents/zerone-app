@@ -58,3 +58,13 @@ None. On Windows and Linux, the Darwin-only source-binary test will report one i
 - Executed the corrected plan audit verbatim against the retained tree.
 - Output: `Former artwork reference audit passed`.
 - Exit status: 0.
+
+## Final Token Follow-up
+
+- Added and staged a temporary tracked text fixture containing a mixed-case, extensionless JSX-style reference to the deleted logo component.
+- Before the token correction, the focused cleanup contract exited 0: 2 tests, 2 passed, demonstrating that the filename-only token missed extensionless imports, JSX, and comments.
+- Changed the component token to a lowercase extensionless stem assembled from fragments, preserving self-match avoidance while also matching the deleted component filename.
+- With the probe still staged, the focused contract exited 1: 2 tests, 1 passed and 1 failed; the failure identified the probe content.
+- Unstaged and deleted the temporary fixture before final GREEN verification.
+- Final two-file coverage command exited 0: 7 tests, 7 passed, 0 failed, 0 skipped on Darwin.
+- `npm run typecheck`, `npm run lint`, `npm run lint:brand`, and staged `git diff --check` each exited 0.
