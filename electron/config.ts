@@ -15,7 +15,7 @@ export interface AuthConfig {
 const AUTH_CONFIG: AuthConfig = {
   // backendUrl: process.env.AUTH_BACKEND_URL || 'http://192.168.151.49:8080',
   // agentsApiUrl: process.env.AGENTS_API_URL || 'http://192.168.151.49:8081',
-  backendUrl: process.env.AUTH_BACKEND_URL || 'https://oauth.yioneai.cn',
+  backendUrl: process.env.AUTH_BACKEND_URL || 'https://oauth.zerone.life',
   agentsApiUrl: process.env.AGENTS_API_URL || 'https://middle-ground.yioneai.cn',
   tenant: process.env.AUTH_TENANT || 'default-tenant',
   tokenExpiresIn: 3600,
