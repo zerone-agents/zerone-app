@@ -131,6 +131,7 @@ interface ElectronAPI {
   };
   agents?: {
     fetch: (path: string) => Promise<{ ok: boolean; status: number; data: unknown }>;
+    revealProviderKey: (providerId: number) => Promise<{ ok: boolean; status: number; data: unknown }>;
   };
   auth?: {
     logout: () => Promise<void>;

@@ -1038,6 +1038,32 @@ app.whenReady().then(async () => {
     }
   });
 
+  ipcMain.handle('agents:reveal-provider-key', async (_event, providerId: number) => {
+    if (!Number.isInteger(providerId) || providerId <= 0) {
+      return { ok: false, status: 400, data: null };
+    }
+
+    const { getAgentsApiUrl } = await import('./config');
+    const { loadTokens } = await import('./auth');
+    const tokens = await loadTokens();
+    if (!tokens) return { ok: false, status: 401, data: null };
+
+    try {
+      const res = await fetch(
+        `${getAgentsApiUrl()}/api/v1/admin/providers/${providerId}/reveal-key`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${tokens.accessToken}` },
+        },
+      );
+      const data = await res.json();
+      return { ok: res.ok, status: res.status, data };
+    } catch (err) {
+      console.error('[main] agents:reveal-provider-key failed:', err);
+      return { ok: false, status: 0, data: null };
+    }
+  });
+
   ipcMain.handle('auth:fetch-avatar', async (_event, url: string) => {
     try {
       const res = await fetch(url);

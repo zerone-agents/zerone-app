@@ -46,6 +46,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   agents: {
     fetch: (path: string) => ipcRenderer.invoke('agents:fetch', path),
+    revealProviderKey: (providerId: number) => ipcRenderer.invoke('agents:reveal-provider-key', providerId),
   },
   auth: {
     logout: () => ipcRenderer.invoke('auth:logout'),
