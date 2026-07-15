@@ -2,6 +2,8 @@ import type { ChatWebSocketMessage } from '@/types';
 
 type MessageHandler = (message: ChatWebSocketMessage) => void;
 
+export type ChatWebSocketConnectionState = 'connecting' | 'connected' | 'reconnecting';
+
 const PING_TIMEOUT_MS = 15_000;
 const RECONNECT_DELAYS = [0, 100, 500, 1000, 2000, 4000, 8000, 16000, 30000];
 
@@ -11,7 +13,8 @@ const connectionListeners = new Set<() => void>();
 const traceStates = new Map<string, { startedAt: number; phase: string; hasOutput: boolean }>();
 let socket: WebSocket | null = null;
 let connecting = false;
-let connected = false;
+let connectionState: ChatWebSocketConnectionState = 'connecting';
+let hasConnectedSnapshot = false;
 let reconnectAttempt = 0;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pingTimer: ReturnType<typeof setTimeout> | null = null;
@@ -27,9 +30,9 @@ function notifyConnectionListeners(): void {
   for (const listener of connectionListeners) listener();
 }
 
-function setConnected(value: boolean): void {
-  if (connected === value) return;
-  connected = value;
+function setConnectionState(value: ChatWebSocketConnectionState): void {
+  if (connectionState === value) return;
+  connectionState = value;
   notifyConnectionListeners();
 }
 
@@ -50,6 +53,7 @@ function scheduleReconnect(): void {
 
 async function connect(): Promise<void> {
   if (socket || connecting || handlers.size === 0) return;
+  if (hasConnectedSnapshot) setConnectionState('reconnecting');
   connecting = true;
   try {
     const port = await getWebSocketPort();
@@ -60,7 +64,6 @@ async function connect(): Promise<void> {
     ws.onopen = () => {
       console.log('[stream-trace] ws open', { sessions: [...handlers.keys()] });
       reconnectAttempt = 0;
-      setConnected(true);
       resetPingTimeout();
       for (const sessionId of handlers.keys()) {
         console.log('[stream-trace] ws subscribe', {
@@ -102,7 +105,9 @@ async function connect(): Promise<void> {
           }
           latestSequences.set(message.sessionId, message.seq);
         }
-        if (message.type === 'snapshot' && message.snapshot) {
+        if (message.type === 'snapshot' && message.snapshot && handlers.has(message.sessionId)) {
+          hasConnectedSnapshot = true;
+          setConnectionState('connected');
           const snapshot = message.snapshot;
           const hasOutput = snapshot.streamingBlocks.length > 0
             || snapshot.streamingContent.length > 0
@@ -138,7 +143,7 @@ async function connect(): Promise<void> {
       if (socket !== ws) return;
       console.warn('[stream-trace] ws close', { code: event.code, reason: event.reason });
       socket = null;
-      setConnected(false);
+      setConnectionState(hasConnectedSnapshot ? 'reconnecting' : 'connecting');
       if (pingTimer) clearTimeout(pingTimer);
       pingTimer = null;
       scheduleReconnect();
@@ -152,7 +157,7 @@ async function connect(): Promise<void> {
       error: error instanceof Error ? error.message : String(error),
     });
     socket = null;
-    setConnected(false);
+    setConnectionState(hasConnectedSnapshot ? 'reconnecting' : 'connecting');
     scheduleReconnect();
   } finally {
     connecting = false;
@@ -222,7 +227,11 @@ export function resetChatWebSocketSequence(sessionId: string): void {
 }
 
 export function getChatWebSocketConnected(): boolean {
-  return connected;
+  return connectionState === 'connected';
+}
+
+export function getChatWebSocketConnectionState(): ChatWebSocketConnectionState {
+  return connectionState;
 }
 
 export function subscribeChatWebSocketConnection(listener: () => void): () => void {
