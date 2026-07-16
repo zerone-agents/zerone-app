@@ -51,7 +51,9 @@ export class StreamRegistry {
     createStream: (abortController: AbortController) => ReadableStream<string>,
     opts: { sdkSessionId: string },
   ): { collectorStream: ReadableStream<string> } {
-    if (this.states.has(sessionId)) this.interrupt(sessionId);
+    if (this.states.get(sessionId)?.snapshot.phase === 'active') {
+      this.interrupt(sessionId);
+    }
 
     const abortController = new AbortController();
     const state: ServerStreamState = {
@@ -314,7 +316,7 @@ export class StreamRegistry {
   /** Abort the agent stream for a session. Safe to call on unknown sessions. */
   interrupt(sessionId: string): void {
     const state = this.states.get(sessionId);
-    if (!state) return;
+    if (!state || state.snapshot.phase !== 'active') return;
     state.abortController.abort();
   }
 
