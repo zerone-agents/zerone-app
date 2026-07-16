@@ -19,6 +19,7 @@ import { useQuickTasks, type QuickTask } from '@/lib/quick-tasks';
 import { QuickTasksSection } from '@/components/chat/QuickTaskCards';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
+import { resolveRemoteAgentId } from '@/lib/agent-selection';
 async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
   const fallback = {
     model: localStorage.getItem('zerone:last-model') || '',
@@ -135,6 +136,10 @@ export default function NewChatPage() {
   useEffect(() => {
     setSelectedAgentId(agentParam || null);
   }, [agentParam]);
+  const resolvedAgentId = useMemo(
+    () => resolveRemoteAgentId(agents, selectedAgentId),
+    [agents, selectedAgentId],
+  );
   const abortControllerRef = useRef<AbortController | null>(null);
   // Effort level — lifted here so the first message includes it
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
@@ -239,7 +244,7 @@ export default function NewChatPage() {
 
   // Handle quick task selection - switch agent and prefill input
   const handleSelectQuickTask = useCallback((task: QuickTask) => {
-    // Switch to the task's agent (null means default Zerone assistant)
+    // Scenes without an explicit Agent resolve to the remote catalog default.
     setSelectedAgentId(task.agentId);
     // Set the prefill content for the input
     setPrefillContent(task.prompt);
@@ -319,7 +324,7 @@ export default function NewChatPage() {
           permission_profile: permissionProfile,
           model: currentModel,
           provider_id: currentProviderId,
-          agent_id: selectedAgentId || 'general',
+          agent_id: resolvedAgentId || '',
         };
         // Only include working_directory if user has selected one
         if (workingDir.trim()) {
@@ -342,7 +347,7 @@ export default function NewChatPage() {
         setCreatedSessionId(sessionId);
 
         // Notify ChatListPanel to refresh immediately, pass agentId to sync agent-filtered panels
-        window.dispatchEvent(new CustomEvent('session-created', { detail: { workingDirectory: workingDir.trim(), agentId: selectedAgentId || 'general' } }));
+        window.dispatchEvent(new CustomEvent('session-created', { detail: { workingDirectory: workingDir.trim(), agentId: resolvedAgentId || '' } }));
 
         // Wait a short moment for ChatListPanel to refresh and render the new session
         await new Promise(resolve => setTimeout(resolve, 150));
@@ -398,7 +403,7 @@ export default function NewChatPage() {
         abortControllerRef.current = null;
       }
     },
-    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, selectedAgentId, setPendingApprovalSessionId, t, hasProvider, modelReady]
+    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, resolvedAgentId, setPendingApprovalSessionId, t, hasProvider, modelReady]
   );
 
   return (
@@ -456,7 +461,7 @@ export default function NewChatPage() {
           localStorage.setItem('zerone:last-provider-id', pid);
           localStorage.setItem('zerone:last-model', model);
         }}
-        agentId={selectedAgentId || 'general'}
+        agentId={resolvedAgentId ?? undefined}
         onAgentChange={setSelectedAgentId}
         workingDirectory={workingDir}
         onOpenFolder={handleSelectFolder}
