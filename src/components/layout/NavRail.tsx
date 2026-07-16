@@ -228,8 +228,12 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
           <div className="mx-3 border-t border-border/50" />
 
           <div className="flex flex-col gap-1 px-2 py-2">
-            <div
-              className={cn(NAV_BTN, "cursor-default text-muted-foreground")}
+            <Button
+              variant="ghost"
+              className={cn(
+                "flex w-full justify-start cursor-pointer items-center rounded-md py-3 transition-colors text-sm",
+                "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+              )}
               aria-label={userInfo?.display_name || userInfo?.username || t("auth.login")}
             >
               <div className={NAV_ICON_WRAP}>
@@ -247,7 +251,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
               <span className={NAV_LABEL}>
                 {userInfo?.display_name || userInfo?.username || t("auth.login")}
               </span>
-            </div>
+            </Button>
 
             <Button
               variant="ghost"

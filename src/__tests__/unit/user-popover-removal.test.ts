@@ -8,3 +8,14 @@ test('shows the signed-in identity without the account popover', () => {
   assert.doesNotMatch(navRailSource, /UserPopover/);
   assert.match(navRailSource, /useUserInfo/);
 });
+
+test('keeps the signed-in identity styled as a button without a click handler', () => {
+  const footerSource = navRailSource.slice(
+    navRailSource.indexOf('<div className="flex flex-col gap-1 px-2 py-2">'),
+  );
+  const identityButton = footerSource.match(/<Button[\s\S]*?<\/Button>/)?.[0];
+
+  assert.ok(identityButton);
+  assert.match(identityButton, /variant="ghost"/);
+  assert.doesNotMatch(identityButton, /onClick=/);
+});
