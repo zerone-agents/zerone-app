@@ -6,6 +6,7 @@ import {
   getStreamsMap,
   scheduleGC,
 } from './stream-session-manager/stream-blocks';
+import { assembleFinalContent } from './stream-session-manager/final-content';
 import {
   refreshChatWebSocketSubscription,
   resetChatWebSocketSequence,
@@ -87,12 +88,26 @@ function finishLocalStream(stream: ActiveStream): void {
 }
 
 export function createUserStoppedSnapshot(snapshot: SessionStreamSnapshot): SessionStreamSnapshot {
+  const finalMessageContent = snapshot.finalMessageContent
+    ?? (assembleFinalContent({
+      sessionId: snapshot.sessionId,
+      accumulatedText: snapshot.streamingContent,
+      accumulatedReasoning: snapshot.streamingReasoning,
+      streamingBlocksArray: snapshot.streamingBlocks,
+      toolUsesArray: snapshot.toolUses,
+      toolResultsArray: snapshot.toolResults,
+      toolOutputAccumulated: snapshot.streamingToolOutput,
+      toolTimeoutInfo: null,
+      isIdleTimeout: false,
+    }, snapshot.streamingContent) || null);
+
   return {
     ...snapshot,
     phase: 'stopped',
     statusText: undefined,
     completedAt: Date.now(),
     isUserStopped: true,
+    finalMessageContent,
   };
 }
 
