@@ -77,7 +77,7 @@ export function MessageList({
       if (visible[i].role === 'assistant') { lastAssistantIndex = i; break; }
     }
     return visible.map((message, index) => {
-      const canShowAssistantActions = !isStreaming && !!message.id && !!sessionId && !!message._rowid;
+      const canShowAssistantActions = !!message.id && !!sessionId && !!message._rowid;
       const isLastAssistant = index === lastAssistantIndex && message.role === 'assistant' && canShowAssistantActions;
 
       if (message.role === 'assistant') {
