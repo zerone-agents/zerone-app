@@ -49,8 +49,7 @@ export async function GET(request: NextRequest) {
     start(controller) {
       let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
-      const sendEvent = (reason: string) => {
-        console.log(`[watch-dir] sendEvent triggered: ${reason}, dir=${resolvedPath}`);
+      const sendEvent = () => {
         if (debounceTimer) {
           clearTimeout(debounceTimer);
         }
@@ -58,7 +57,6 @@ export async function GET(request: NextRequest) {
           const data = `event: dirchange\ndata: ${JSON.stringify({ type: 'change' })}\n\n`;
           try {
             controller.enqueue(encoder.encode(data));
-            console.log(`[watch-dir] SSE event sent for ${resolvedPath}`);
           } catch {
             // Stream already closed
           }
@@ -67,15 +65,13 @@ export async function GET(request: NextRequest) {
 
       // Use recursive watch on macOS/Windows; fallback to non-recursive on Linux
       const isDarwin = process.platform === 'darwin';
-      console.log(`[watch-dir] starting fs.watch on ${resolvedPath}, recursive=${isDarwin}`);
       const EXCLUDED_PREFIXES = ['.next/', 'node_modules/', '.git/', 'dist/', 'dist-electron/', '.turbo/', '.worktrees/'];
 
-      const watcher = fs.watch(resolvedPath, { recursive: isDarwin }, (eventType, filename) => {
+      const watcher = fs.watch(resolvedPath, { recursive: isDarwin }, (_eventType, filename) => {
         if (filename && EXCLUDED_PREFIXES.some(p => filename.startsWith(p))) {
           return;
         }
-        console.log(`[watch-dir] fs.watch event: type=${eventType}, file=${filename}, dir=${resolvedPath}`);
-        sendEvent(`fs.watch ${eventType} on ${filename}`);
+        sendEvent();
       });
 
       watcher.on('error', () => {

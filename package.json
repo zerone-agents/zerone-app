@@ -58,7 +58,7 @@
     "@lobehub/ui": "^5.15.6",
     "@phosphor-icons/react": "^2.1.10",
     "@radix-ui/react-use-controllable-state": "^1.2.2",
-    "@zerone-agent/open-agent-sdk": "^0.7.1",
+    "@zerone-agent/open-agent-sdk": "^0.7.2",
     "ai": "^6.0.73",
     "ansi-to-react": "^6.2.6",
     "antd": "^6.4.3",
