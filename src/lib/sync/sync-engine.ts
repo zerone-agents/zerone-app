@@ -3,6 +3,7 @@ import type { SyncPushRequest, SyncPushResponse, SyncSessionPayload, SyncMessage
 import { getSessionsUpdatedAfter } from '@/lib/db/sessions';
 import { getMessagesBySessionForSync } from '@/lib/db/messages';
 import { getSetting, setSetting } from '@/lib/db/settings';
+import { toConsoleSyncContent } from './content-transformer';
 
 const SYNC_LAST_AT_KEY = 'sync_last_at';
 const BATCH_SIZE = 50;
@@ -11,7 +12,7 @@ function toSyncMessagePayload(msg: Message): SyncMessagePayload {
   return {
     id: msg.id,
     role: msg.role,
-    content: msg.content,
+    content: toConsoleSyncContent(msg.content),
     created_at: msg.created_at,
     hidden: msg.hidden === 1 ? true : msg.hidden === 0 ? false : null,
     token_usage: msg.token_usage ? JSON.stringify(msg.token_usage) : null,
