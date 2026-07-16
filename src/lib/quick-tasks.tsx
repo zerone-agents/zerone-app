@@ -73,7 +73,7 @@ export function useQuickTasks(activeAgentIds?: Set<string>) {
         return {
           id: scene.id,
           agentId,
-          agentName: resolveLocalizedName(agent?.config.title, locale, agentId ?? t('chat.yiAssistant')),
+          agentName: resolveLocalizedName(agent?.config.title, locale, agentId ?? t('agentSelector.default')),
           title: (isEn && scene.titleEn) ? scene.titleEn : scene.title,
           description: (isEn && scene.promptEn) ? scene.promptEn : scene.prompt,
           prompt: (isEn && scene.promptEn) ? scene.promptEn : scene.prompt,

@@ -3,11 +3,7 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
 import { CaretDown } from '@/components/ui/icon';
 import { DynamicIcon } from '@/components/ui/dynamic-icon';
-import { cn } from '@/lib/utils';
-import { useTranslation } from '@/hooks/useTranslation';
-import type { TranslationKey } from '@/i18n';
 import { PromptInputButton } from '@/components/ai-elements/prompt-input';
-import { getAgentVisualBranding } from '@/lib/agent-branding';
 import {
   CommandList,
   CommandListSearch,
@@ -16,7 +12,11 @@ import {
   CommandListFooter,
   CommandListFooterAction,
 } from '@/components/patterns';
-import { getCachedAgents } from '@/lib/remote-agents';
+import { useTranslation } from '@/hooks/useTranslation';
+import { getAgentVisualBranding } from '@/lib/agent-branding';
+import { getRemoteDefaultAgent, resolveRemoteAgentId } from '@/lib/agent-selection';
+import { cn } from '@/lib/utils';
+import type { TranslationKey } from '@/i18n';
 import type { RemoteAgent, LocalizedName } from '@/types';
 
 interface AgentSelectorDropdownProps {
@@ -37,14 +37,11 @@ export function AgentSelectorDropdown({
   const menuRef = useRef<HTMLDivElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [agents, setAgents] = useState<RemoteAgent[]>(initialAgents);
   const [activationStates, setActivationStates] = useState<Record<string, boolean>>({});
 
-  const currentAgent = agents.find((a) => a.id === currentAgentId);
-
-  useEffect(() => {
-    setAgents(initialAgents);
-  }, [initialAgents]);
+  const defaultAgent = getRemoteDefaultAgent(initialAgents);
+  const resolvedCurrentAgentId = resolveRemoteAgentId(initialAgents, currentAgentId);
+  const currentAgent = initialAgents.find((agent) => agent.id === resolvedCurrentAgentId) ?? defaultAgent;
 
   useEffect(() => {
     const fetchStates = () => {
@@ -72,7 +69,7 @@ export function AgentSelectorDropdown({
     return () => document.removeEventListener('mousedown', handler);
   }, [isOpen]);
 
-  const handleSelect = useCallback((agentId: string | null) => {
+  const handleSelect = useCallback((agentId: string) => {
     onAgentChange(agentId);
     setIsOpen(false);
     setSearch('');
@@ -83,19 +80,11 @@ export function AgentSelectorDropdown({
     setSearch('');
   }, []);
 
-  const handleToggle = useCallback(() => {
-    setIsOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        setAgents(getCachedAgents());
-      }
-      return next;
-    });
-  }, []);
+  const handleToggle = useCallback(() => setIsOpen((prev) => !prev), []);
 
   const mq = search.toLowerCase();
-  const filteredAgents = agents.filter((a) => {
-    if (a.id === 'general') return false;
+  const filteredAgents = initialAgents.filter((a) => {
+    if (!a.enabled) return false;
     if (!activationStates[a.id]) return false;
     if (!mq) return true;
     return resolveName(a.config.title).toLowerCase().includes(mq);
@@ -112,7 +101,7 @@ export function AgentSelectorDropdown({
           <DefaultIcon />
         )}
         <span className="text-xs truncate max-w-[80px]">
-          {currentAgent ? resolveName(currentAgent.config.title) : t('chat.yiAssistant' as TranslationKey)}
+          {currentAgent ? resolveName(currentAgent.config.title) : t('agentSelector.default' as TranslationKey)}
         </span>
         <CaretDown size={10} className={cn("transition-transform duration-200", isOpen && "rotate-180")} />
       </PromptInputButton>
@@ -132,20 +121,8 @@ export function AgentSelectorDropdown({
             }}
           />
           <CommandListItems>
-            <CommandListItem
-              active={currentAgentId === null}
-              onClick={() => handleSelect(null)}
-              className="justify-between"
-            >
-              <span className="text-xs flex items-center gap-1.5">
-                <DefaultIcon />
-                {t('chat.yiAssistant' as TranslationKey)}
-              </span>
-              {currentAgentId === null && <span className="text-xs">&#10003;</span>}
-            </CommandListItem>
-
             {filteredAgents.map((agent) => {
-              const isActive = currentAgentId === agent.id;
+              const isActive = resolvedCurrentAgentId === agent.id;
               return (
                 <CommandListItem
                   key={agent.id}
@@ -167,7 +144,7 @@ export function AgentSelectorDropdown({
               );
             })}
 
-            {filteredAgents.length === 0 && agents.length > 0 && (
+            {filteredAgents.length === 0 && initialAgents.length > 0 && (
               <div className="px-3 py-3 text-center text-xs text-muted-foreground">
                 No agents found
               </div>

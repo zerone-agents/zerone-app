@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/hooks/useTranslation";
-import { UserPopover } from "@/components/layout/UserPopover";
+import { useUserInfo } from "@/hooks/useUserInfo";
 import {
   AgentIcon,
   ToolIcon,
@@ -64,6 +64,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
+  const { userInfo } = useUserInfo();
 
   const isActiveToolsRoute = toolHrefs.some(
     (r) => pathname === r || pathname.startsWith(r + "/"),
@@ -227,7 +228,30 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
           <div className="mx-3 border-t border-border/50" />
 
           <div className="flex flex-col gap-1 px-2 py-2">
-            <UserPopover />
+            <Button
+              variant="ghost"
+              className={cn(
+                "flex w-full justify-start cursor-pointer items-center rounded-md py-3 transition-colors text-sm",
+                "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
+              )}
+              aria-label={userInfo?.display_name || userInfo?.username || t("auth.login")}
+            >
+              <div className={NAV_ICON_WRAP}>
+                {userInfo?.avatar ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={userInfo.avatar}
+                    alt=""
+                    className="h-5 w-5 rounded-full object-cover"
+                  />
+                ) : (
+                  <UserIdentityIcon />
+                )}
+              </div>
+              <span className={NAV_LABEL}>
+                {userInfo?.display_name || userInfo?.username || t("auth.login")}
+              </span>
+            </Button>
 
             <Button
               variant="ghost"
@@ -259,3 +283,12 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
     </aside>
   );
 });
+
+function UserIdentityIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M4 21c0-4.418 3.582-8 8-8s8 3.582 8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
