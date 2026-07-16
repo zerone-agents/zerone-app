@@ -168,6 +168,41 @@ describe('StreamRegistry', () => {
     }
   });
 
+  it('does not abort a completed generation when registering a new stream', async () => {
+    const sessionId = 'sr-completed-generation-1';
+    const completedGeneration = { controller: null as AbortController | null };
+
+    reg.register(
+      sessionId,
+      (controller) => {
+        completedGeneration.controller = controller;
+        return makeFakeSSEStream([]);
+      },
+      { sdkSessionId: 'sdk-completed-generation-1' },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const completedController = completedGeneration.controller;
+    assert.ok(completedController);
+    assert.equal(completedController.signal.aborted, false);
+    assert.equal(reg.getStatus(sessionId).phase, 'completed');
+
+    reg.interrupt(sessionId);
+    assert.equal(completedController.signal.aborted, false);
+
+    reg.register(
+      sessionId,
+      (controller) => makeAbortableStream(controller.signal),
+      { sdkSessionId: 'sdk-completed-generation-2' },
+    );
+
+    assert.equal(
+      completedController.signal.aborted,
+      false,
+      'a replacement must not abort the completed generation retained for reconnection',
+    );
+  });
+
   it('unsubscribe does not abort the agent', async () => {
     const sessionId = 'sr-unsub-1';
     reg.register(
