@@ -101,7 +101,7 @@
   --user-bubble-foreground: oklch(0.147 0.004 49.25);
   /* Status semantic tokens */
   --status-success: oklch(0.527 0.154 150.069);
-  --status-success-foreground: oklch(0.393 0.124 148.697);
+  --status-success-foreground: oklch(0.48 0.09 160);
   --status-success-muted: oklch(0.527 0.154 150.069 / 10%);
   --status-success-border: oklch(0.527 0.154 150.069 / 20%);
   --status-warning: oklch(0.705 0.213 47.604);
@@ -173,7 +173,7 @@
   --user-bubble-foreground: oklch(0.147 0.004 49.25);
   /* Status semantic tokens */
   --status-success: oklch(0.527 0.154 150.069);
-  --status-success-foreground: oklch(0.448 0.133 148.697);
+  --status-success-foreground: oklch(0.66 0.09 160);
   --status-success-muted: oklch(0.527 0.154 150.069 / 10%);
   --status-success-border: oklch(0.527 0.154 150.069 / 20%);
   --status-warning: oklch(0.705 0.213 47.604);
@@ -366,4 +366,3 @@
       transparent 100%);
   background-size: 200% 100%;
 }
-
