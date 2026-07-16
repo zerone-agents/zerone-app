@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, type KeyboardEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -13,6 +13,10 @@ const CJK_RANGE = /[\u4e00-\u9fff\u3400-\u4dbf\u3000-\u303f\uff00-\uffef]/;
 function detectLocale(text: string): Locale {
   const cjk = (text.match(CJK_RANGE) || []).length;
   return cjk > 0 ? 'zh' : 'en';
+}
+
+function preventSpaceSubmit(event: KeyboardEvent<HTMLButtonElement>) {
+  if (event.key === ' ' || event.key === 'Spacebar') event.preventDefault();
 }
 
 interface UserQuestionPanelProps {
@@ -47,10 +51,12 @@ function FreeTextQuestion({ q, onAnswer, onDismiss }: {
         onChange={(e) => setValue(e.target.value)}
         autoFocus
         onKeyDown={(e) => {
-          if (e.key === 'Enter') submit();
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          submit();
         }}
       />
-      <Button size="sm" onClick={submit} disabled={!value.trim()}>
+      <Button size="sm" onClick={submit} onKeyDown={preventSpaceSubmit} disabled={!value.trim()}>
         {qt('userQuestion.submit')}
       </Button>
       <Button
@@ -123,7 +129,7 @@ function OptionsQuestion({ q, onAnswer, onDismiss }: {
               {multi && (
                 <span className="mr-1.5">{isSelected ? '☑' : '☐'}</span>
               )}
-              <span className="flex flex-col">
+              <span className="flex flex-col select-text">
                 <span>{opt.label}</span>
                 {opt.description && (
                   <span className="text-xs font-normal text-muted-foreground">
@@ -148,6 +154,7 @@ function OptionsQuestion({ q, onAnswer, onDismiss }: {
         <Button
           size="sm"
           onClick={handleSubmit}
+          onKeyDown={preventSpaceSubmit}
           disabled={!canSubmit}
           className="ml-auto"
         >
@@ -172,7 +179,9 @@ function OptionsQuestion({ q, onAnswer, onDismiss }: {
             onChange={(e) => setOtherValue(e.target.value)}
             autoFocus
             onKeyDown={(e) => {
-              if (e.key === 'Enter') handleSubmit();
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+              e.preventDefault();
+              handleSubmit();
             }}
           />
         </div>
