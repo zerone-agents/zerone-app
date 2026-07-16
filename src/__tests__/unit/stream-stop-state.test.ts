@@ -33,4 +33,5 @@ test('creates a terminal local snapshot when the user stops a reconnecting strea
   assert.equal(stopped.statusText, undefined);
   assert.notEqual(stopped.completedAt, null);
   assert.equal(stopped.streamingContent, 'partial output');
+  assert.equal(stopped.finalMessageContent, 'partial output');
 });
