@@ -145,12 +145,6 @@ function applyWebSocketSnapshot(
   stream.lastEventTime = Date.now();
 
   if (snapshot.phase === 'completed' || snapshot.phase === 'stopped' || snapshot.phase === 'error') {
-    console.log('[stream-trace] manager terminal snapshot', {
-      sessionId: stream.sessionId,
-      seq: sequence,
-      phase: snapshot.phase,
-      startedAt: snapshot.startedAt,
-    });
     finishLocalStream(stream);
     return;
   }
@@ -256,10 +250,6 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
       if (body.code === 'SESSION_BUSY') Object.assign(error, { code: 'SESSION_BUSY' });
       throw error;
     }
-    console.log('[stream-trace] backend start accepted', {
-      sessionId: stream.sessionId,
-      localStartedAt: stream.snapshot.startedAt,
-    });
     refreshChatWebSocketSubscription(stream.sessionId);
     return true;
   } catch (error) {
@@ -279,10 +269,6 @@ export function startStream(params: StartStreamParams): Promise<boolean> {
   }
 
   const stream = createLocalStream(params.sessionId, 'active', Date.now(), params.sendMessageFn);
-  console.log('[stream-trace] manager local stream start', {
-    sessionId: params.sessionId,
-    startedAt: stream.snapshot.startedAt,
-  });
   getStreamsMap().set(params.sessionId, stream);
   setSessionSnapshot(params.sessionId, 0, stream.snapshot);
   startPowerBlocker(params.sessionId);

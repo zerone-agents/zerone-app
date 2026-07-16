@@ -44,9 +44,6 @@ export function registerPendingQuestion(
   const map = getQuestionsMap();
   const questionId = `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-  console.log(`  [registry] Question registered: ${questionId} (session: ${sessionId})`)
-  console.log(`  [registry] Pending questions: ${map.size + 1}`)
-
   const promise = new Promise<string>((resolve, reject) => {
     const timeoutId = setTimeout(() => {
       if (map.has(questionId)) {
@@ -84,8 +81,6 @@ export function resolvePendingQuestion(questionId: string, answer: string): bool
   }
 
   clearTimeout(entry.timeoutId);
-  console.log(`  [registry] Question resolved: ${questionId}`)
-  console.log(`  [registry] Answer: ${answer}`)
   entry.resolve(answer);
   map.delete(questionId);
   return true;

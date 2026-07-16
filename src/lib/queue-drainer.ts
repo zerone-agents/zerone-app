@@ -25,7 +25,6 @@ export function unregisterSendFn(sessionId: string): void {
 }
 
 async function waitForBackendIdle(sessionId: string): Promise<boolean> {
-  let lastActive: boolean | undefined;
   while (peekMessage(sessionId) && sendFns.has(sessionId)) {
     try {
       const response = await fetch(
@@ -33,13 +32,6 @@ async function waitForBackendIdle(sessionId: string): Promise<boolean> {
       );
       if (response.ok) {
         const status = await response.json() as { active?: boolean };
-        if (status.active !== lastActive) {
-          console.log('[stream-trace] queue runtime status', {
-            sessionId,
-            active: !!status.active,
-          });
-          lastActive = status.active;
-        }
         if (!status.active) return true;
       }
     } catch {
@@ -62,10 +54,6 @@ async function drainSession(sessionId: string): Promise<void> {
     const fn = sendFns.get(sessionId);
     if (!current || current.id !== next.id || !fn) return;
 
-    console.log('[stream-trace] queue send start', {
-      sessionId,
-      messageId: current.id,
-    });
     const started = await fn(
       current.content,
       current.files,
@@ -73,11 +61,6 @@ async function drainSession(sessionId: string): Promise<void> {
       current.blocksJson,
       current.skillName ?? undefined,
     );
-    console.log('[stream-trace] queue send result', {
-      sessionId,
-      messageId: current.id,
-      started,
-    });
     if (started && peekMessage(sessionId)?.id === current.id) {
       dequeueMessage(sessionId);
     }

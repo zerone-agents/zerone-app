@@ -94,14 +94,6 @@ function handleSubscribe(ws: WebSocket, sessionId: string, sinceSeq = 0): void {
     console.warn('[stream-trace] ws server subscribe missing runtime', { sessionId, sinceSeq });
     return;
   }
-  console.log('[stream-trace] ws server subscribe runtime', {
-    sessionId,
-    sinceSeq,
-    currentSeq: registry.getSequence(sessionId),
-    phase: initialSnapshot.phase,
-    startedAt: initialSnapshot.startedAt,
-  });
-
   let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
   let lastSnapshotAt = 0;
   const flushSnapshot = () => {
