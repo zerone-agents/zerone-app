@@ -6,7 +6,7 @@ set -e
 
 OSS_BUCKET="${OSS_BUCKET:-zerone-agent}"
 OSS_REGION="${OSS_REGION:-cn-hangzhou}"
-OSS_ENDPOINT="${OSS_ENDPOINT:-oss-cn-hangzhou-internal.aliyuncs.com}"
+OSS_ENDPOINT="${OSS_ENDPOINT:-oss-cn-hangzhou.aliyuncs.com}"
 OSS_PATH="${OSS_PATH:-updates}"
 RELEASE_DIR="${RELEASE_DIR:-release}"
 CDN_DOMAIN="${CDN_DOMAIN:-zerone-agent.oss-accelerate.aliyuncs.com}"

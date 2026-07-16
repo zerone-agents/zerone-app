@@ -31,7 +31,7 @@ The script uses the following environment variables:
 
 - `OSS_BUCKET` (default: `zerone-agent`): target bucket name.
 - `OSS_REGION` (default: `cn-hangzhou`): bucket region used by ossutil signing.
-- `OSS_ENDPOINT` (default: `oss-cn-hangzhou-internal.aliyuncs.com`): upload endpoint.
+- `OSS_ENDPOINT` (default: `oss-cn-hangzhou.aliyuncs.com`): upload endpoint.
 - `OSS_PATH` (default: `updates`): object prefix consumed by the updater.
 - `CDN_DOMAIN` (default: `zerone-agent.oss-accelerate.aliyuncs.com`): public
   domain used for post-upload checks and printed URLs.
