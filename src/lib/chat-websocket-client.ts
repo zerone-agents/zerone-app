@@ -11,7 +11,6 @@ const handlers = new Map<string, Set<MessageHandler>>();
 const latestSequences = new Map<string, number>();
 const minimumStartedAts = new Map<string, number>();
 const connectionListeners = new Set<() => void>();
-const traceStates = new Map<string, { startedAt: number; phase: string; hasOutput: boolean }>();
 let socket: WebSocket | null = null;
 let connecting = false;
 let connectionState: ChatWebSocketConnectionState = 'connecting';
@@ -69,20 +68,13 @@ async function connect(): Promise<void> {
   connecting = true;
   try {
     const port = await getWebSocketPort();
-    console.log('[stream-trace] ws connect', { port, sessions: [...handlers.keys()] });
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
     socket = ws;
 
     ws.onopen = () => {
-      console.log('[stream-trace] ws open', { sessions: [...handlers.keys()] });
       reconnectAttempt = 0;
       resetPingTimeout();
       for (const sessionId of handlers.keys()) {
-        console.log('[stream-trace] ws subscribe', {
-          sessionId,
-          sinceSeq: latestSequences.get(sessionId) ?? 0,
-          source: 'open',
-        });
         ws.send(JSON.stringify({
           type: 'subscribe',
           sessionId,
@@ -139,30 +131,6 @@ async function connect(): Promise<void> {
         if (message.type === 'snapshot' && message.snapshot) {
           hasConnectedSnapshot = true;
           setConnectionState('connected');
-          const snapshot = message.snapshot;
-          const hasOutput = snapshot.streamingBlocks.length > 0
-            || snapshot.streamingContent.length > 0
-            || snapshot.streamingReasoning.length > 0;
-          const previous = traceStates.get(message.sessionId);
-          if (!previous
-            || previous.startedAt !== snapshot.startedAt
-            || previous.phase !== snapshot.phase
-            || (!previous.hasOutput && hasOutput)) {
-            console.log('[stream-trace] ws snapshot received', {
-              sessionId: message.sessionId,
-              seq: message.seq ?? 0,
-              phase: snapshot.phase,
-              startedAt: snapshot.startedAt,
-              blocks: snapshot.streamingBlocks.length,
-              contentLength: snapshot.streamingContent.length,
-              reasoningLength: snapshot.streamingReasoning.length,
-            });
-            traceStates.set(message.sessionId, {
-              startedAt: snapshot.startedAt,
-              phase: snapshot.phase,
-              hasOutput,
-            });
-          }
         }
         for (const handler of handlers.get(message.sessionId) ?? []) handler(message);
       } catch {
@@ -205,11 +173,6 @@ export function subscribeChatWebSocket(sessionId: string, handler: MessageHandle
   sessionHandlers.add(handler);
 
   if (isFirst && socket?.readyState === WebSocket.OPEN) {
-    console.log('[stream-trace] ws subscribe', {
-      sessionId,
-      sinceSeq: latestSequences.get(sessionId) ?? 0,
-      source: 'attach',
-    });
     socket.send(JSON.stringify({
       type: 'subscribe',
       sessionId,
@@ -224,7 +187,6 @@ export function subscribeChatWebSocket(sessionId: string, handler: MessageHandle
     current?.delete(handler);
     if (current && current.size > 0) return;
     handlers.delete(sessionId);
-    traceStates.delete(sessionId);
     if (handlers.size === 0) {
       hasConnectedSnapshot = false;
       setConnectionState('connecting');
@@ -232,7 +194,6 @@ export function subscribeChatWebSocket(sessionId: string, handler: MessageHandle
       reconnectTimer = null;
     }
     if (socket?.readyState === WebSocket.OPEN) {
-      console.log('[stream-trace] ws unsubscribe', { sessionId });
       socket.send(JSON.stringify({ type: 'unsubscribe', sessionId }));
     }
   };
@@ -240,11 +201,6 @@ export function subscribeChatWebSocket(sessionId: string, handler: MessageHandle
 
 export function refreshChatWebSocketSubscription(sessionId: string): void {
   if (socket?.readyState === WebSocket.OPEN) {
-    console.log('[stream-trace] ws subscribe', {
-      sessionId,
-      sinceSeq: latestSequences.get(sessionId) ?? 0,
-      source: 'refresh',
-    });
     socket.send(JSON.stringify({
       type: 'subscribe',
       sessionId,
@@ -256,10 +212,6 @@ export function refreshChatWebSocketSubscription(sessionId: string): void {
 }
 
 export function resetChatWebSocketSequence(sessionId: string, minimumStartedAt?: number): void {
-  console.log('[stream-trace] ws reset sequence', {
-    sessionId,
-    previousSeq: latestSequences.get(sessionId) ?? 0,
-  });
   latestSequences.delete(sessionId);
   if (typeof minimumStartedAt === 'number') {
     minimumStartedAts.set(sessionId, minimumStartedAt);

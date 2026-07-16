@@ -178,11 +178,6 @@ export function useStreamSubscription({
     const finalizeSnapshot = (snapshot: SessionStreamSnapshot) => {
       if (isFinalizedStreamGeneration(snapshot.startedAt, finalizedStartedAtRef.current)) return;
       finalizedStartedAtRef.current = snapshot.startedAt;
-      console.log('[stream-trace] ui finalize generation', {
-        sessionId,
-        phase: snapshot.phase,
-        startedAt: snapshot.startedAt,
-      });
 
       setStreamingSessionId('');
       setPendingApprovalSessionId('');
@@ -321,12 +316,6 @@ export function useStreamSubscription({
       if (snapshot.startedAt && snapshot.startedAt < activeStreamStartedAtRef.current) return;
       if (snapshot.phase === 'active' || snapshot.phase === 'reconnecting') {
         if (pumpedStartedAtRef.current !== snapshot.startedAt) {
-          console.log('[stream-trace] ui pump generation', {
-            sessionId,
-            phase: snapshot.phase,
-            startedAt: snapshot.startedAt,
-            previousStartedAt: pumpedStartedAtRef.current,
-          });
           pumpedStartedAtRef.current = snapshot.startedAt;
         }
         activeStreamStartedAtRef.current = Math.max(

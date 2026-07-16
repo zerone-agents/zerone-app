@@ -244,18 +244,6 @@ function ensureAskUserQuestionHandler(): void {
     const { sessionId, controller } = ctx;
     const { questionId, promise } = registerPendingQuestion(question, questionOptions, sessionId);
 
-    console.log('\n');
-    console.log('╔══════════════════════════════════════════════════════════════╗');
-    console.log('║  🎯 CLIENT: ASKUSERQUESTION HANDLER TRIGGERED               ║');
-    console.log('╠══════════════════════════════════════════════════════════════╣');
-    console.log(`║  Session:   ${sessionId}`);
-    console.log(`║  Question ID: ${questionId}`);
-    console.log(`║  Question: ${question}`);
-    console.log(`║  Options: ${questionOptions ? questionOptions.join(', ') : 'none'}`);
-    console.log(`║  MultiSelect: ${!!allowMultiselect}`);
-    console.log('╚══════════════════════════════════════════════════════════════╝');
-    console.log('\n');
-
     try {
       controller.enqueue(formatSSE({
         type: 'user_question',
@@ -272,8 +260,6 @@ function ensureAskUserQuestionHandler(): void {
       throw new Error('Session stream is no longer active');
     }
 
-    console.log(`  📤 SSE event sent: user_question (id: ${questionId}, session: ${sessionId})`);
-    console.log(`  ⏳ Waiting for user answer...`);
     let answer: string;
     try {
       answer = await promise;
@@ -287,16 +273,6 @@ function ensureAskUserQuestionHandler(): void {
         console.warn(`[agent-client] Failed to send question_resolved SSE (id: ${questionId}):`, err);
       }
     }
-
-    console.log('\n');
-    console.log('╔══════════════════════════════════════════════════════════════╗');
-    console.log('║  ✅ CLIENT: USER ANSWER RECEIVED                            ║');
-    console.log('╠══════════════════════════════════════════════════════════════╣');
-    console.log(`║  Question ID: ${questionId}`);
-    console.log(`║  Answer: ${answer}`);
-    console.log('╚══════════════════════════════════════════════════════════════╝');
-    console.log('\n');
-
     return answer;
   });
 }

@@ -77,10 +77,6 @@ export class StreamRegistry {
       runtimeListeners: new Set(),
     };
     this.states.set(sessionId, state);
-    console.log('[stream-trace] runtime registered', {
-      sessionId,
-      startedAt: state.startedAt,
-    });
     this.startIdleCheck();
 
     // Tee the agent stream: registry consumes one branch for fan-out, the
