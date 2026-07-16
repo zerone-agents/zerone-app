@@ -14,7 +14,7 @@
 - Keep macOS signing and notarization validation before upload.
 - Require an already-configured `ossutil` identity with OSS upload permissions.
 - Upload all updater manifests and their artifacts to `updates/` by default.
-- Use `OSS_BUCKET` and `OSS_REGION` as required configuration; default the endpoint to `oss-accelerate.aliyuncs.com`.
+- Default `OSS_BUCKET` to `zerone-agent`, `OSS_REGION` to `cn-hangzhou`, and the upload endpoint to `oss-cn-hangzhou-internal.aliyuncs.com`.
 
 ---
 

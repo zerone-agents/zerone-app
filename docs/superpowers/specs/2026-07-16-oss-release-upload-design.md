@@ -29,9 +29,9 @@ the configured `updates/` URL.
 
 The script uses the following environment variables:
 
-- `OSS_BUCKET` (required): target bucket name.
-- `OSS_REGION` (required): bucket region used by ossutil signing.
-- `OSS_ENDPOINT` (default: `oss-accelerate.aliyuncs.com`): upload endpoint.
+- `OSS_BUCKET` (default: `zerone-agent`): target bucket name.
+- `OSS_REGION` (default: `cn-hangzhou`): bucket region used by ossutil signing.
+- `OSS_ENDPOINT` (default: `oss-cn-hangzhou-internal.aliyuncs.com`): upload endpoint.
 - `OSS_PATH` (default: `updates`): object prefix consumed by the updater.
 - `CDN_DOMAIN` (default: `zerone-agent.oss-accelerate.aliyuncs.com`): public
   domain used for post-upload checks and printed URLs.
@@ -39,7 +39,6 @@ The script uses the following environment variables:
 
 ## Validation
 
-The script fails if `ossutil` is unavailable, required OSS configuration is
-missing, release artifacts are absent, signing or notarization checks fail, an
-upload fails, or an uploaded manifest cannot be fetched from the configured
-public URL.
+The script fails if `ossutil` is unavailable, release artifacts are absent,
+signing or notarization checks fail, an upload fails, or an uploaded manifest
+cannot be fetched from the configured public URL.

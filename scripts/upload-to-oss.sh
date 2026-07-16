@@ -1,15 +1,15 @@
 #!/bin/bash
 # Upload Electron release files to Alibaba Cloud OSS.
-# Usage: OSS_BUCKET=zerone-agent OSS_REGION=cn-hangzhou ./scripts/upload-to-oss.sh
+# Usage: ./scripts/upload-to-oss.sh
 
 set -e
 
-OSS_BUCKET="${OSS_BUCKET:-}"
-OSS_REGION="${OSS_REGION:-}"
-OSS_ENDPOINT="${OSS_ENDPOINT:-oss-accelerate.aliyuncs.com}"
+OSS_BUCKET="${OSS_BUCKET:-zerone-agent}"
+OSS_REGION="${OSS_REGION:-cn-hangzhou}"
+OSS_ENDPOINT="${OSS_ENDPOINT:-oss-cn-hangzhou-internal.aliyuncs.com}"
 OSS_PATH="${OSS_PATH:-updates}"
 RELEASE_DIR="${RELEASE_DIR:-release}"
-CDN_DOMAIN="${CDN_DOMAIN:-${OSS_BUCKET}.${OSS_ENDPOINT}}"
+CDN_DOMAIN="${CDN_DOMAIN:-zerone-agent.oss-accelerate.aliyuncs.com}"
 
 OSS_PATH="${OSS_PATH#/}"
 OSS_PATH="${OSS_PATH%/}"
