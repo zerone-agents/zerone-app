@@ -58,6 +58,16 @@ export async function persistActivation(agentId: string, isActive: boolean): Pro
   }
 }
 
+export async function initializeAgentSkills(agentId: string): Promise<void> {
+  try {
+    await fetch(`/api/agents/${encodeURIComponent(agentId)}/initialize-skills`, {
+      method: 'POST',
+    });
+  } catch {
+    // Non-critical: activation remains usable and initialization is retried on next activation.
+  }
+}
+
 export async function loadActivationStates(): Promise<Record<string, boolean>> {
   try {
     const res = await fetch('/api/agents/activation-states');
@@ -101,6 +111,7 @@ export async function activateAgentSkills(
 
   if (totalCount === 0) {
     await persistAgentSetup([agent]);
+    await initializeAgentSkills(agent.id);
     return { success: true, completedCount: 0, totalCount: 0 };
   }
 
@@ -143,6 +154,7 @@ export async function activateAgentSkills(
   await Promise.all(workers);
 
   await persistAgentSetup([agent]);
+  await initializeAgentSkills(agent.id);
 
   return { success: true, completedCount, totalCount };
 }

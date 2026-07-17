@@ -11,6 +11,7 @@ import {
   updateCurrent,
   type NotificationItem,
 } from '@/lib/notification-queue';
+import { shouldEnqueueInAppNotification } from '@/lib/session-notification-policy';
 import { subscribeSessionLifecycle } from '@/lib/session-stream-store';
 
 export type { NotificationItem };
@@ -114,8 +115,6 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
             syncCurrent();
           }
 
-          if (document.hasFocus()) return;
-
           if (api?.notification?.show) {
             api.notification.show({
               title: `${typeLabel} · ${projectName || tRef.current('chatList.noProject')}${title ? ` - ${title}` : ''}`,
@@ -164,8 +163,6 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
             syncCurrent();
           }
 
-          if (document.hasFocus()) return;
-
           if (api?.notification?.show) {
             api.notification.show({
               title: `${questionLabel} · ${projectName || tRef.current('chatList.noProject')}${title ? ` - ${title}` : ''}`,
@@ -178,8 +175,6 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
 
       if (event.type === 'completed') {
         const isActiveSession = sessionId === activeSessionIdRef.current;
-        if (isActiveSession) return;
-
         const completedLabel = tRef.current('notification.completed');
         const item: NotificationItem = {
           id: `completed-${sessionId}`,
@@ -191,18 +186,20 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
           timestamp: Date.now(),
         };
 
-        enqueueNotification(item);
-        syncCurrent();
+        if (shouldEnqueueInAppNotification(sessionId, activeSessionIdRef.current)) {
+          enqueueNotification(item);
+          syncCurrent();
+        }
 
         fetchSessionMeta(sessionId).then(({ title, projectName }) => {
-          updateCurrent((cur) =>
-            cur?.id === item.id
-              ? { ...cur, sessionTitle: title, projectName }
-              : cur
-          );
-          syncCurrent();
-
-          if (document.hasFocus()) return;
+          if (!isActiveSession) {
+            updateCurrent((cur) =>
+              cur?.id === item.id
+                ? { ...cur, sessionTitle: title, projectName }
+                : cur
+            );
+            syncCurrent();
+          }
 
           if (api?.notification?.show) {
             api.notification.show({

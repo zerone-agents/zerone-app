@@ -3,7 +3,7 @@
 import type { RemoteAgent, AgentConfig, AgentManifestEntry, BackendSkillMeta } from '@/types';
 import { ipcFetch } from '@/lib/ipc-fetch';
 import { setAgentCache } from '@/lib/agent-config-cache';
-import { persistAgentSetup } from '@/lib/agent-activation';
+import { initializeAgentSkills, persistAgentSetup } from '@/lib/agent-activation';
 
 let agentsCache: RemoteAgent[] | null = null;
 let manifestHash = '';
@@ -19,6 +19,10 @@ async function loadActivationStates(): Promise<Set<string>> {
     }
   } catch { /* ignore */ }
   return new Set();
+}
+
+async function initializeActivatedAgentSkills(agents: RemoteAgent[]): Promise<void> {
+  await Promise.all(agents.map((agent) => initializeAgentSkills(agent.id)));
 }
 
 async function checkSkillUpdates(agents: RemoteAgent[]): Promise<void> {
@@ -183,6 +187,7 @@ export async function refreshAgentsIfNeeded(): Promise<{
     const activatedAgents = agents.filter(a => activatedIds.has(a.id));
     setAgentCache(activatedAgents);
     await persistAgentSetup(activatedAgents);
+    await initializeActivatedAgentSkills(activatedAgents);
   }
   return { agents, updated: !!agents };
 }
@@ -196,6 +201,7 @@ async function updateActivatedAgents(): Promise<void> {
 
   setAgentCache(activatedAgents);
   await persistAgentSetup(activatedAgents);
+  await initializeActivatedAgentSkills(activatedAgents);
 
   if (activatedAgents.length > 0) {
     await checkSkillUpdates(activatedAgents);

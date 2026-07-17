@@ -11,6 +11,7 @@ import { resolveOAuthCallback } from './auth-window';
 import { t } from './i18n';
 import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
 import { AutoStartManager } from './auto-start';
+import { isWindowForeground } from './window-foreground';
 import { runMemoryMigration } from '@/lib/memory/migration';
 
 if (process.platform === 'win32') {
@@ -1308,6 +1309,8 @@ app.whenReady().then(async () => {
   }
 
   ipcMain.handle('notification:show', (_event, data: { title: string; body: string; sessionId: string }) => {
+    if (isWindowForeground(mainWindow)) return;
+
     try {
       const notification = new Notification({
         title: data.title,

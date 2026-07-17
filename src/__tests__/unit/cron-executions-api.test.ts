@@ -20,6 +20,14 @@ process.on('exit', () => {
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { closeDb, getDb } = require('../../lib/db') as typeof import('../../lib/db');
+const { CronService } = require('../../lib/cron/cron-service') as typeof import('../../lib/cron/cron-service');
+
+type CronGlobal = typeof globalThis & {
+  __zerone_cron_service__?: InstanceType<typeof CronService>;
+};
+
+const cronGlobal = globalThis as CronGlobal;
+let executorCalls: Array<{ taskId: string; executionId: string }>;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function makeRequest(url: string, init?: RequestInit): any {
@@ -63,9 +71,15 @@ describe('cron execution API routes', () => {
     process.env.ZERONE_DATA_DIR = tmpDir;
     cleanupDirs.push(tmpDir);
     closeDb();
+    executorCalls = [];
+    cronGlobal.__zerone_cron_service__ = new CronService(async (task, executionId) => {
+      executorCalls.push({ taskId: task.id, executionId });
+    });
   });
 
   afterEach(() => {
+    cronGlobal.__zerone_cron_service__?.stop();
+    delete cronGlobal.__zerone_cron_service__;
     closeDb();
     if (originalDataDir === undefined) {
       delete process.env.ZERONE_DATA_DIR;
@@ -93,6 +107,7 @@ describe('cron execution API routes', () => {
     const createdBody = await readJson(created);
     assert.equal(createdBody.success, true);
     assert.ok(createdBody.executionId);
+    assert.deepEqual(executorCalls, [{ taskId: 'cron-task-1', executionId: createdBody.executionId }]);
 
     const listed = await route.GET(
       makeRequest('http://localhost/api/cron/executions?cronTaskId=cron-task-1&limit=10&offset=0'),

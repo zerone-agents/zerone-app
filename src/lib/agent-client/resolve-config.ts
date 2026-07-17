@@ -5,7 +5,7 @@ import { getAgentConfig, getSetting, updateSdkSessionId } from '../db';
 import { resolveForClaudeCode } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
-import { resolveSkills } from '../skill-resolver';
+import { resolveSkills, toAllowedSkills } from '../skill-resolver';
 import { buildMcpSystemPromptBlock, getZeroneProjectMcpPath, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
@@ -15,6 +15,11 @@ import { createSessionSearchTool } from '../memory/session-search-tool';
 import type { TelegramNotifyOptions } from '../telegram-bot';
 
 const SUBAGENT_DISALLOWED_TOOLS = ['Memory', 'SessionSearch'];
+
+function resolveAllowedSkills(agentId: string): string[] {
+  const enabledSkillNames = resolveSkills({ agentId, enabledOnly: true }).map((skill) => skill.name);
+  return toAllowedSkills(enabledSkillNames);
+}
 
 export interface ResolvedAgentConfig {
   agentOptions: AgentOptions & { contextWindow?: number };
@@ -57,7 +62,7 @@ function resolveDbSubagentDefs(subagentIds: string[]): Record<string, { descript
       description: desc?.en || desc?.zh || sub.id,
       prompt: String(cfg.systemPrompt ?? ''),
       ...(Array.isArray(cfg.allowedTools) && (cfg.allowedTools as string[]).length > 0 ? { tools: cfg.allowedTools as string[] } : {}),
-      ...(Array.isArray(cfg.defaultSkills) && (cfg.defaultSkills as string[]).length > 0 ? { skills: cfg.defaultSkills as string[] } : {}),
+      skills: resolveAllowedSkills(sub.id),
       ...(cfg.maxTurns ? { maxTurns: Number(cfg.maxTurns) } : {}),
     };
   }
@@ -207,28 +212,12 @@ export async function resolveAgentStreamConfig(
     if (remoteCfg.subagentDefs && Object.keys(remoteCfg.subagentDefs).length > 0) {
       agentOptions.agents = addSubagentDisallowedTools(remoteCfg.subagentDefs) as AgentOptions['agents'];
     }
-    const resolvedSkillNames = resolveSkills({ agentId: agentId || undefined, enabledOnly: true });
-    const enabledSkillNames = resolvedSkillNames.map(s => s.name);
-    if (enabledSkillNames.length > 0) {
-      agentOptions.allowedSkills = enabledSkillNames;
-    } else if (remoteCfg.defaultSkills?.length > 0) {
-      agentOptions.allowedSkills = remoteCfg.defaultSkills;
-    } else if (agentId) {
-      let dbConfig: { config?: Record<string, unknown> } | undefined;
-      try {
-        dbConfig = getAgentConfig(agentId) as { config?: Record<string, unknown> } | undefined;
-      } catch {
-        // ignore
-      }
-      const fallbackSkills = dbConfig?.config?.defaultSkills as string[] | undefined;
-      if (fallbackSkills?.length) {
-        console.warn('[agent-client] Using agent_configs defaultSkills as fallback for agent:', agentId);
-        agentOptions.allowedSkills = fallbackSkills;
-      }
-    }
+  }
+
+  if (agentId) {
+    agentOptions.allowedSkills = resolveAllowedSkills(agentId);
     console.log('[agent-client] skill-resolve:', {
       allowedSkills: agentOptions.allowedSkills,
-      resolveSkillsCount: resolvedSkillNames.length,
     });
   }
 

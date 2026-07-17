@@ -28,14 +28,18 @@ type CronGlobal = typeof globalThis & {
   __zerone_cron_service__?: CronService;
 };
 
+export type CronHeadlessExecutor = (task: CronTask, executionId: string) => Promise<void>;
+
 export class CronService {
   private readonly storage: SqliteCronStorage;
   private readonly scheduler: CronScheduler;
+  private readonly headlessExecutor: CronHeadlessExecutor;
   private watchdogTimer: ReturnType<typeof setInterval> | null = null;
 
-  constructor() {
+  constructor(headlessExecutor: CronHeadlessExecutor = executeHeadless) {
     recoverStaleExecutions();
     this.storage = new SqliteCronStorage();
+    this.headlessExecutor = headlessExecutor;
     this.scheduler = new CronScheduler({
       storage: this.storage,
       onFire: async (task) => {
@@ -87,7 +91,7 @@ export class CronService {
       name: (task as { name?: string }).name || null,      prompt: task.prompt,
     });
 
-    void executeHeadless(task, executionId).catch((error) => {
+    void this.headlessExecutor(task, executionId).catch((error) => {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[cron:fireNow] Execution failed for task ${taskId}:`, error);
       updateCronExecution(executionId, {
@@ -178,7 +182,7 @@ export class CronService {
       name: (task as { name?: string }).name || null,      prompt: task.prompt,
     });
 
-    void executeHeadless(task, executionId).catch((error) => {
+    void this.headlessExecutor(task, executionId).catch((error) => {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[cron] Headless execution failed for task ${task.id}:`, error);
       updateCronExecution(executionId, {
