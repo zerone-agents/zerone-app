@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import {
-  Trash,
+  Archive,
   Bell,
   PushPin,
   PushPinSlash,
@@ -21,16 +21,16 @@ import type { TranslationKey } from "@/i18n";
 interface SessionListItemProps {
   session: ChatSession;
   isActive: boolean;
-  isDeleting: boolean;
+  isArchiving: boolean;
   isSessionStreaming: boolean;
   needsApproval: boolean;
   hasCompletedResponse: boolean;
-  showDeleteConfirm: boolean;
+  showArchiveConfirm: boolean;
   formatRelativeTime: (dateStr: string, t: (key: TranslationKey, params?: Record<string, string | number>) => string) => string;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
-  onDelete: (e: React.MouseEvent, sessionId: string) => void;
-  onConfirmDelete: (sessionId: string) => void;
-  onCancelDelete: () => void;
+  onArchive: (e: React.MouseEvent, sessionId: string) => void;
+  onConfirmArchive: (sessionId: string) => void;
+  onCancelArchive: () => void;
   onTogglePin: (sessionId: string, pinned: boolean) => void;
   onNavigate?: (sessionId: string) => void;
 }
@@ -38,16 +38,16 @@ interface SessionListItemProps {
 export function SessionListItem({
   session,
   isActive,
-  isDeleting,
+  isArchiving,
   isSessionStreaming,
   needsApproval,
   hasCompletedResponse,
-  showDeleteConfirm,
+  showArchiveConfirm,
   formatRelativeTime,
   t,
-  onDelete,
-  onConfirmDelete,
-  onCancelDelete,
+  onArchive,
+  onConfirmArchive,
+  onCancelArchive,
   onTogglePin,
   onNavigate,
 }: SessionListItemProps) {
@@ -61,7 +61,7 @@ export function SessionListItem({
       clearTimeout(confirmTimerRef.current);
       confirmTimerRef.current = null;
     }
-    if (showDeleteConfirm) {
+    if (showArchiveConfirm) {
       confirmTimerRef.current = setTimeout(() => setCanConfirm(true), 100);
     } else {
       confirmTimerRef.current = setTimeout(() => setCanConfirm(false), 0);
@@ -72,18 +72,18 @@ export function SessionListItem({
         confirmTimerRef.current = null;
       }
     };
-  }, [showDeleteConfirm]);
+  }, [showArchiveConfirm]);
 
   useEffect(() => {
-    if (!showDeleteConfirm) return;
+    if (!showArchiveConfirm) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        onCancelDelete();
+        onCancelArchive();
       }
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [showDeleteConfirm, onCancelDelete]);
+  }, [showArchiveConfirm, onCancelArchive]);
 
   return (
     <div className="group relative" ref={rootRef}>
@@ -130,7 +130,7 @@ export function SessionListItem({
 
         {/* Right: timestamp + pin + delete */}
         <div className="relative w-[56px] h-4 shrink-0">
-          {!showDeleteConfirm && (
+          {!showArchiveConfirm && (
             <>
               <span className="absolute inset-0 flex items-center justify-end text-[11px] text-muted-foreground truncate opacity-100 group-hover:opacity-0 transition-opacity">
                 {formatRelativeTime(session.updated_at, t)}
@@ -149,15 +149,16 @@ export function SessionListItem({
                   variant="ghost"
                   size="icon"
                   className="text-muted-foreground hover:text-destructive hover:bg-transparent h-4 w-4 p-0"
-                  onClick={(e) => onDelete(e, session.id)}
-                  disabled={isDeleting}
+                  onClick={(e) => onArchive(e, session.id)}
+                  disabled={isArchiving}
+                  title={t('sessions.archive')}
                 >
-                  <Trash size={14} />
+                  <Archive size={14} />
                 </Button>
               </div>
             </>
           )}
-          {showDeleteConfirm && (
+          {showArchiveConfirm && (
             <div className="absolute inset-0 flex items-center justify-end">
               <Button
                 variant="ghost"
@@ -168,8 +169,8 @@ export function SessionListItem({
                     ? "text-muted-foreground hover:text-destructive hover:bg-transparent"
                     : "text-muted-foreground/40 pointer-events-none"
                 )}
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onConfirmDelete(session.id); }}
-                disabled={!canConfirm || isDeleting}
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onConfirmArchive(session.id); }}
+                disabled={!canConfirm || isArchiving}
               >
                 <Check size={12} />
               </Button>

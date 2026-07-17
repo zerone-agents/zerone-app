@@ -19,6 +19,7 @@ import {
   loadCollapsedProjects,
   saveCollapsedProjects,
   COLLAPSED_INITIALIZED_KEY,
+  getArchiveDestination,
   updateSessionTitleInList,
 } from "./chat-list-utils";
 import { resolveDefaultModel } from "./resolve-default-model";
@@ -41,8 +42,8 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
       collapsed ? "opacity-0 group-hover:opacity-100 -rotate-90" : "opacity-0 group-hover:opacity-100",
     );
   const [sessions, setSessions] = useState<ChatSession[]>([]);
-  const [deletingSession, setDeletingSession] = useState<string | null>(null);
-  const [deleteConfirmSessionId, setDeleteConfirmSessionId] = useState<string | null>(null);
+  const [archivingSession, setArchivingSession] = useState<string | null>(null);
+  const [archiveConfirmSessionId, setArchiveConfirmSessionId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
@@ -219,40 +220,33 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     };
   }, [fetchSessions]);
 
-  const handleDeleteSession = (e: React.MouseEvent, sessionId: string) => {
+  const handleArchiveSession = (e: React.MouseEvent, sessionId: string) => {
     e.preventDefault();
     e.stopPropagation();
-    setDeleteConfirmSessionId(sessionId);
+    setArchiveConfirmSessionId(sessionId);
   };
 
-  const confirmDeleteSession = async (sessionId: string) => {
-    setDeleteConfirmSessionId(null);
-    setDeletingSession(sessionId);
+  const confirmArchiveSession = async (sessionId: string) => {
+    setArchiveConfirmSessionId(null);
+    setArchivingSession(sessionId);
     try {
       const res = await fetch(`/api/chat/sessions/${sessionId}`, {
-        method: "DELETE",
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "archived" }),
       });
       if (res.ok) {
-        const deletedSession = sessions.find(s => s.id === sessionId);
-        const wd = deletedSession?.working_directory || "__no_project";
         const remaining = sessions.filter(s => s.id !== sessionId);
-        const siblings = remaining.filter(
-          s => (s.working_directory || "__no_project") === wd
-        ).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
         setSessions(remaining);
         if (pathname === `/chat/${sessionId}`) {
-          if (siblings[0]) {
-            router.push(`/chat/${siblings[0].id}`);
-          } else {
-            router.push("/chat");
-          }
+          router.push(getArchiveDestination(sessionId, sessions));
         }
-        window.dispatchEvent(new CustomEvent('session-deleted', { detail: { sessionId } }));
+        window.dispatchEvent(new CustomEvent('session-archived', { detail: { sessionId } }));
         clearQueue(sessionId);
       }
     } catch {
     } finally {
-      setDeletingSession(null);
+      setArchivingSession(null);
     }
   };
 
@@ -271,8 +265,8 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     } catch {}
   };
 
-  const cancelDeleteSession = () => {
-    setDeleteConfirmSessionId(null);
+  const cancelArchiveSession = () => {
+    setArchiveConfirmSessionId(null);
   };
 
   const handleCreateSessionInProject = async (
@@ -366,16 +360,16 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
         key={session.id}
         session={session}
         isActive={isActive}
-        isDeleting={deletingSession === session.id}
+        isArchiving={archivingSession === session.id}
         isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
         needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
         hasCompletedResponse={completedSessions.has(session.id)}
-        showDeleteConfirm={deleteConfirmSessionId === session.id}
+        showArchiveConfirm={archiveConfirmSessionId === session.id}
         formatRelativeTime={formatRelativeTime}
         t={t}
-        onDelete={handleDeleteSession}
-        onConfirmDelete={confirmDeleteSession}
-        onCancelDelete={cancelDeleteSession}
+        onArchive={handleArchiveSession}
+        onConfirmArchive={confirmArchiveSession}
+        onCancelArchive={cancelArchiveSession}
         onTogglePin={handleTogglePin}
         onNavigate={() => {
           markSessionRead(session.id);

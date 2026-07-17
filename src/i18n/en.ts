@@ -118,6 +118,16 @@ const en = {
   'sessions.pin': 'Pin session',
   'sessions.unpin': 'Unpin session',
   'sessions.pinned': 'Pinned',
+  'sessions.archive': 'Archive session',
+  'sessions.archiveConfirmTitle': 'Archive conversation?',
+  'sessions.archiveConfirmDesc': 'The conversation will be removed from the sidebar and kept in Archive.',
+  'sessions.archiveManagement': 'Archive',
+  'sessions.archiveDescription': 'Restore archived conversations or permanently delete them.',
+  'sessions.archiveEmpty': 'No archived conversations',
+  'sessions.restore': 'Restore',
+  'sessions.permanentlyDelete': 'Permanently delete',
+  'sessions.permanentlyDeleteTitle': 'Permanently delete conversation?',
+  'sessions.permanentlyDeleteDesc': 'This action cannot be undone. The conversation and its messages will be deleted.',
 
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': 'Load earlier messages',

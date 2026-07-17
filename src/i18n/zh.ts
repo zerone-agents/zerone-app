@@ -115,6 +115,16 @@ const zh: Record<TranslationKey, string> = {
   'sessions.pin': '置顶会话',
   'sessions.unpin': '取消置顶',
   'sessions.pinned': '置顶',
+  'sessions.archive': '归档会话',
+  'sessions.archiveConfirmTitle': '归档对话？',
+  'sessions.archiveConfirmDesc': '对话会从侧边栏移除，并保留在归档中。',
+  'sessions.archiveManagement': '归档',
+  'sessions.archiveDescription': '恢复已归档的对话，或将其永久删除。',
+  'sessions.archiveEmpty': '暂无已归档的对话',
+  'sessions.restore': '恢复',
+  'sessions.permanentlyDelete': '永久删除',
+  'sessions.permanentlyDeleteTitle': '永久删除对话？',
+  'sessions.permanentlyDeleteDesc': '此操作不可撤销，对话及其消息将被删除。',
 
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': '加载更早的消息',

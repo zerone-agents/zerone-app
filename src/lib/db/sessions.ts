@@ -9,7 +9,12 @@ import { getSetting, setSetting } from './settings';
 
 export function getAllSessions(): ChatSession[] {
   const db = getDb();
-  return (db.prepare('SELECT * FROM chat_sessions WHERE hidden = 0 ORDER BY pinned DESC, updated_at DESC').all() as Record<string, unknown>[]).map(parseSession);
+  return (db.prepare("SELECT * FROM chat_sessions WHERE hidden = 0 AND status = 'active' ORDER BY pinned DESC, updated_at DESC").all() as Record<string, unknown>[]).map(parseSession);
+}
+
+export function getArchivedSessions(): ChatSession[] {
+  const db = getDb();
+  return (db.prepare("SELECT * FROM chat_sessions WHERE hidden = 0 AND status = 'archived' ORDER BY updated_at DESC").all() as Record<string, unknown>[]).map(parseSession);
 }
 
 export function getSessionsUpdatedAfter(lastSyncAt: string): ChatSession[] {
@@ -160,5 +165,5 @@ export function updateSessionAgentId(id: string, agentId: string): void {
 
 export function updateSessionStatus(id: string, status: 'active' | 'archived'): void {
   const db = getDb();
-  db.prepare('UPDATE chat_sessions SET status = ? WHERE id = ?').run(status, id);
+  db.prepare("UPDATE chat_sessions SET status = ?, pinned = CASE WHEN ? = 'archived' THEN 0 ELSE pinned END WHERE id = ?").run(status, status, id);
 }

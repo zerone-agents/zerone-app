@@ -9,6 +9,7 @@ export {
   ArrowsCounterClockwise,
   Rewind,
   ArrowSquareOut,
+  Archive,
   At,
   Bell,
   Book,

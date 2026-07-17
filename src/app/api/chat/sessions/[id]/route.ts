@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { deleteSession, getSession, updateSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories, updateSessionPinned, updateSessionAgentId } from '@/lib/db';
+import { deleteSession, getSession, updateSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories, updateSessionPinned, updateSessionAgentId, updateSessionStatus } from '@/lib/db';
 import { autoApprovePendingForSession } from '@/lib/bridge/permission-broker';
 
 export async function GET(
@@ -79,6 +79,12 @@ export async function PATCH(
     }
     if (body.agent_id !== undefined) {
       updateSessionAgentId(id, body.agent_id);
+    }
+    if (body.status !== undefined) {
+      if (body.status !== 'active' && body.status !== 'archived') {
+        return Response.json({ error: 'status must be "active" or "archived"' }, { status: 400 });
+      }
+      updateSessionStatus(id, body.status);
     }
 
     const updated = getSession(id);
