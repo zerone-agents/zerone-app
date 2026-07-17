@@ -613,6 +613,7 @@ function createWindow(url?: string) {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      devTools: isDev,
       backgroundThrottling: false,
     },
   };
@@ -627,6 +628,14 @@ function createWindow(url?: string) {
   mainWindow = new BrowserWindow(windowOptions);
   setUpdaterWindow(mainWindow);
 
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    const isReloadShortcut = input.key === 'F5'
+      || ((input.control || input.meta) && input.key.toLowerCase() === 'r');
+    if (!isDev && isReloadShortcut) {
+      event.preventDefault();
+    }
+  });
+
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     console.log('[main] render-process-gone:', JSON.stringify(details));
   });
@@ -638,7 +647,24 @@ function createWindow(url?: string) {
 
   mainWindow.loadURL(url || getLoadingHtml());
 
-  // Set up application menu with DevTools toggle
+  const developmentViewMenuItems: Electron.MenuItemConstructorOptions[] = isDev
+    ? [
+      { role: 'reload' as const },
+      { role: 'forceReload' as const },
+      {
+        label: 'Toggle DevTools',
+        click: () => {
+          if (mainWindow?.webContents.isDevToolsOpened()) {
+            mainWindow.webContents.closeDevTools();
+          } else {
+            mainWindow?.webContents.openDevTools({ mode: 'detach' });
+          }
+        },
+      },
+    ]
+    : [];
+
+  // Set up application menu.
   const template: Electron.MenuItemConstructorOptions[] = [
     {
       label: 'Zerone',
@@ -672,19 +698,8 @@ function createWindow(url?: string) {
     {
       label: 'View',
       submenu: [
-        { role: 'reload' as const },
-        { role: 'forceReload' as const },
-        {
-          label: 'Toggle DevTools',
-          click: () => {
-            if (mainWindow?.webContents.isDevToolsOpened()) {
-              mainWindow.webContents.closeDevTools();
-            } else {
-              mainWindow?.webContents.openDevTools({ mode: 'detach' });
-            }
-          }
-        },
-        { type: 'separator' },
+        ...developmentViewMenuItems,
+        ...(isDev ? [{ type: 'separator' as const }] : []),
         { role: 'resetZoom' as const },
         { role: 'zoomIn' as const },
         { role: 'zoomOut' as const },

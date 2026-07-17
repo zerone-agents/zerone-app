@@ -15,7 +15,12 @@ function metaTable(meta: [string, unknown][]): string {
   return `| Key | Value |\n| --- | ----- |\n${meta.map(([k, v]) => `| ${k} | ${fmt(v)} |`).join('\n')}`;
 }
 
-export function buildToolInputMarkdown(input: Record<string, unknown>): string {
+export function buildToolInputMarkdown(input: unknown): string {
+  if (typeof input === 'string') {
+    return input ? `\`\`\`text\n${escapeMarkdownFences(input)}\n\`\`\`` : '';
+  }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
+
   const entries = Object.entries(input).filter(([k]) => !SKIP_KEYS.has(k));
   if (entries.length === 0) return '';
 

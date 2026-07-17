@@ -24,7 +24,7 @@ export type RiskLevel = 'high' | 'medium' | 'low';
 
 const BASH_COMMAND_RISK_MAP: Record<RiskLevel, string[]> = {
   high: [],
-  medium: ['officecli', 'git', 'python', 'python3', 'node', 'bun', 'npm', 'npx'],
+  medium: ['officecli', 'git', 'gh', 'zhub', 'go', 'gofmt', 'python', 'python3', 'node', 'bun', 'npm', 'npx'],
   low: ['ls', 'll', 'pwd', 'cwd', 'which', 'where', 'whoami', 'date', 'df', 'du', 'env', 'printenv', 'file', 'find'],
 };
 

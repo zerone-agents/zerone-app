@@ -192,7 +192,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
 
   const renderResult = () => (
     <>
-      <MarkdownContent variant="simple">{buildToolInputMarkdown(input as Record<string, unknown>)}</MarkdownContent>
+      <MarkdownContent variant="simple">{buildToolInputMarkdown(input)}</MarkdownContent>
       {resultDisplay && (() => {
         const looksLikeJson = (() => { try { JSON.parse(resultDisplay); return true; } catch { return false; } })();
         const escaped = resultDisplay.replace(/```/g, '\\`\\`\\`');

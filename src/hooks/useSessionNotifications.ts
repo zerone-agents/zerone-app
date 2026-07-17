@@ -18,16 +18,14 @@ export type { NotificationItem };
 async function fetchSessionMeta(sessionId: string): Promise<{ title: string; projectName: string }> {
   try {
     const res = await fetch(`/api/chat/sessions/${sessionId}`);
-    console.log('[fetchSessionMeta] status', sessionId, res.status, res.statusText);
     if (!res.ok) return { title: '', projectName: '' };
     const data = await res.json();
-    console.log('[fetchSessionMeta] data', sessionId, data);
     return {
       title: data.session?.title || '',
       projectName: data.session?.project_name || '',
     };
   } catch (err) {
-    console.log('[fetchSessionMeta] error', sessionId, err);
+    console.warn('[fetchSessionMeta] failed', sessionId, err);
     return { title: '', projectName: '' };
   }
 }
