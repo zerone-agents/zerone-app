@@ -166,10 +166,7 @@ export function useStreamSubscription({
     finalizedStartedAtRef.current = null;
     pumpedStartedAtRef.current = null;
 
-    console.log('[useStreamSubscription] init sessionId:', sessionId);
-
     const existing = getSnapshot(sessionId);
-    console.log('[useStreamSubscription] local snapshot sessionId:', sessionId, 'existing:', existing ? { phase: existing.phase, startedAt: existing.startedAt } : null);
 
     const publishSnapshot = (snapshot: SessionStreamSnapshot) => {
       startTransition(() => setStreamSnapshot(snapshot));
@@ -249,7 +246,6 @@ export function useStreamSubscription({
     } else {
       setStreamSnapshot(null);
       const checkAndResume = async () => {
-        console.log('[useStreamSubscription] checking stream-status sessionId:', sessionId);
         let status: {
           active?: boolean;
           startedAt?: number;
@@ -269,7 +265,6 @@ export function useStreamSubscription({
         } catch {
           // best effort
         }
-        console.log('[useStreamSubscription] stream-status result sessionId:', sessionId, 'status:', status);
         if (abortController.signal.aborted) return;
 
         if (status.active && status.registryActive) {
@@ -296,9 +291,6 @@ export function useStreamSubscription({
           };
           publishSnapshot(reconnectingSnapshot);
           setStreamingSessionId(sessionId);
-          console.log('[useStreamSubscription] set reconnecting UI sessionId:', sessionId);
-
-          console.log('[useStreamSubscription] subscribing via WebSocket sessionId:', sessionId);
           resumeWebSocketStream(sessionId, status.startedAt);
         }
       };
