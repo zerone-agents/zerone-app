@@ -24,6 +24,12 @@ export interface ResolveSkillsOptions {
   includeContent?: boolean;
 }
 
+export const DISABLED_SKILL_SENTINEL = '__zerone_no_enabled_skills__';
+
+export function toAllowedSkills(enabledSkillNames: string[]): string[] {
+  return enabledSkillNames.length > 0 ? enabledSkillNames : [DISABLED_SKILL_SENTINEL];
+}
+
 export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill[] {
   const { agentId, cwd, enabledOnly = false, includeContent = false } = options;
 
@@ -68,7 +74,7 @@ export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill
 
   let results: ResolvedSkill[] = Array.from(skillMap.values()).map((skill) => {
     const dbEnabled = dbSkillMap.get(skill.name);
-    const enabled = dbEnabled !== undefined ? dbEnabled : (cloudTypeMap.get(skill.name) === 'expert' ? false : true);
+    const enabled = dbEnabled ?? false;
     const hasDbRecord = dbEnabled !== undefined;
     const base: ResolvedSkill = { name: skill.name, description: skill.description, source: skill.source, enabled, hasDbRecord };
     if (includeContent && skill.diskSkill) {

@@ -12,6 +12,7 @@ import {
   installCloudSkill,
   persistActivation,
   persistAgentSetup,
+  initializeAgentSkills,
   loadActivationStates,
   CONCURRENCY,
 } from '@/lib/agent-activation';
@@ -140,6 +141,7 @@ export function useAgentActivation(agents: RemoteAgent[]) {
         await persistAgentSetup([agent]);
       }
 
+      await initializeAgentSkills(agent.id);
       await persistActivation(agent.id, true);
       window.dispatchEvent(new CustomEvent('agent-activation-changed'));
       void fetch(`/api/memory`).catch(() => {});
@@ -174,25 +176,9 @@ export function useAgentActivation(agents: RemoteAgent[]) {
       if (activatedAgents.length === 0) return;
 
       try {
-        const ids = activatedAgents.map((a) => a.id).join(',');
-        const res = await fetch(`/api/agents/skills-count?agentIds=${encodeURIComponent(ids)}`);
-        if (!res.ok) return;
-        const data = (await res.json()) as { skills: Record<string, string[]> };
-        const skillsMap = data.skills ?? {};
-
-        const agentsToRepair: RemoteAgent[] = [];
-        for (const agent of activatedAgents) {
-          const existing = skillsMap[agent.id];
-          if ((!existing || existing.length === 0) && (agent.config.defaultSkills?.length ?? 0) > 0) {
-            console.warn(`[agent-activation] Agent "${agent.id}" activated but has no agent_skills — repairing`);
-            agentsToRepair.push(agent);
-          }
-        }
-        if (agentsToRepair.length > 0) {
-          await persistAgentSetup(agentsToRepair);
-        }
+        await Promise.all(activatedAgents.map((agent) => initializeAgentSkills(agent.id)));
       } catch (err) {
-        console.error('[agent-activation] Failed to repair agent skills:', err);
+        console.error('[agent-activation] Failed to initialize agent skills:', err);
       }
     };
 
