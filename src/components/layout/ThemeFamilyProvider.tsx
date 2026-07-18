@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef, type ReactNode } from 'react';
 import { ThemeFamilyContext } from '@/lib/theme/context';
+import { normalizeThemeFamilyId } from '@/lib/theme/normalize-family';
 import type { ThemeFamilyMeta } from '@/lib/theme/types';
 
 function getInitialFamily(): string {
@@ -34,28 +35,41 @@ export function ThemeFamilyProvider({ families, children }: ThemeFamilyProviderP
     fetch('/api/settings/app')
       .then((res) => res.json())
       .then((data) => {
-        const stored: string | undefined = data.settings?.theme_family;
+        const rawStored: string | undefined = data.settings?.theme_family;
+        const stored = normalizeThemeFamilyId(rawStored);
         if (stored && families.some((f) => f.id === stored)) {
           setFamilyState(stored);
           document.documentElement.setAttribute('data-theme-family', stored);
+          if (stored !== rawStored) {
+            fetch('/api/settings/app', {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ settings: { theme_family: stored } }),
+            }).catch(() => {});
+
+            try {
+              window.electronAPI?.theme?.set({ themeFamily: stored });
+            } catch { /* ignore */ }
+          }
         }
       })
       .catch(() => {});
   }, [families]);
 
   const setFamily = useCallback((id: string) => {
-    setFamilyState(id);
-    document.documentElement.setAttribute('data-theme-family', id);
+    const familyId = normalizeThemeFamilyId(id) ?? 'default';
+    setFamilyState(familyId);
+    document.documentElement.setAttribute('data-theme-family', familyId);
 
     fetch('/api/settings/app', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ settings: { theme_family: id } }),
+      body: JSON.stringify({ settings: { theme_family: familyId } }),
     }).catch(() => {});
 
     try {
       if (typeof window !== 'undefined' && window.electronAPI?.theme) {
-        window.electronAPI.theme.set({ themeFamily: id });
+        window.electronAPI.theme.set({ themeFamily: familyId });
       }
     } catch { /* ignore */ }
   }, []);

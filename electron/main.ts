@@ -1,4 +1,5 @@
 import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu, nativeTheme, globalShortcut, screen, Notification, powerSaveBlocker } from 'electron';
+import { normalizeThemeFamilyId } from '../src/lib/theme/normalize-family';
 import path from 'path';
 import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
@@ -382,7 +383,7 @@ function loadUserShellEnv(): Record<string, string> {
 
 /**
  * Build an expanded PATH that includes common locations for node, npm globals,
- * claude, nvm, homebrew, etc. Shared by the server launcher and install orchestrator.
+ * nvm, Homebrew, and other tool paths. Shared by the server launcher and install orchestrator.
  */
 function getExpandedShellPath(): string {
   const home = os.homedir();
@@ -1148,7 +1149,13 @@ app.whenReady().then(async () => {
     try {
       if (fs.existsSync(themeCachePath)) {
         const data = JSON.parse(fs.readFileSync(themeCachePath, 'utf-8'));
-        return { mode: data.mode || 'system', themeFamily: data.themeFamily || 'default' };
+        const rawThemeFamily = data.themeFamily || 'default';
+        const themeFamily = normalizeThemeFamilyId(rawThemeFamily) || 'default';
+        if (themeFamily !== rawThemeFamily) {
+          data.themeFamily = themeFamily;
+          fs.writeFileSync(themeCachePath, JSON.stringify(data), 'utf-8');
+        }
+        return { mode: data.mode || 'system', themeFamily };
       }
     } catch { /* ignore */ }
     return { mode: 'system', themeFamily: 'default' };
