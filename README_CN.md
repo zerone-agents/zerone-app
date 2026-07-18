@@ -1,4 +1,4 @@
-<img src="docs/icon-readme.png" width="32" height="32" alt="Zerone" style="vertical-align: middle; margin-right: 8px;" /> Zerone
+Zerone
 ===
 
 **自闭环、本地优先的桌面 Agent 平台** -- 基于 open-agent-sdk 在应用内运行 Agent Loop，提供多 Provider、MCP 扩展、自定义技能、跨平台 Bridge，以及理解你项目的助手工作区。
@@ -7,9 +7,7 @@
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/zerone-agent/zerone-app/releases)
 [![License](https://img.shields.io/badge/license-BSL--1.1-orange)](LICENSE)
 
-[English](./README.md) | [日本語](./README_JA.md)
-
-![Zerone](docs/screenshot.png)
+[English](./README.md)
 
 ---
 

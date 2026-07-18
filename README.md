@@ -1,4 +1,4 @@
-<img src="docs/icon-readme.png" width="32" height="32" alt="Zerone" style="vertical-align: middle; margin-right: 8px;" /> Zerone
+Zerone
 ===
 
 A self-contained, local-first desktop AI agent platform. Zerone runs its Agent Loop through open-agent-sdk, with multi-provider support, MCP extensions, custom skills, cross-platform bridge, and an assistant workspace that adapts to your projects.
@@ -8,9 +8,7 @@ Built on [open-agent-sdk](https://www.npmjs.com/package/@zerone-agent/open-agent
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/zerone-agent/zerone-app/releases)
 [![License](https://img.shields.io/badge/license-BSL--1.1-orange)](LICENSE)
 
-[中文文档](./README_CN.md) | [日本語](./README_JA.md)
-
-![Zerone](docs/screenshot.png)
+[中文文档](./README_CN.md)
 
 ---
 
