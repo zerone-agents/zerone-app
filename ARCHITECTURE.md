@@ -1,6 +1,6 @@
 # ARCHITECTURE.md
 
-Zerone 是 Claude Code 的桌面 GUI 客户端。Electron 40 做外壳，Next.js 16 (App Router) 做前端和 API 层，better-sqlite3 做本地持久化，通过 Claude Agent SDK 与 Claude 交互。
+Zerone 是自闭环、本地优先的桌面 Agent 平台。Electron 40 做外壳，Next.js 16 (App Router) 做前端和 API 层，better-sqlite3 做本地持久化；`@zerone-agent/open-agent-sdk` 在应用进程内负责 Agent Loop、工具调用和会话运行时，不依赖 Claude Code CLI。
 
 ## 目录结构
 
@@ -23,7 +23,7 @@ src/
 │   ├── project/    #   项目文件树
 ├── lib/            # 核心业务逻辑
 │   ├── db.ts               # SQLite 数据库（schema 定义 + CRUD）
-│   ├── claude-client.ts    # Claude Agent SDK 封装、消息流
+│   ├── agent-client.ts     # open-agent-sdk 编排、消息流与运行时集成
 │   ├── stream-session-manager.ts  # Renderer WebSocket snapshot 镜像
 │   ├── session-stream-store.ts    # 前端多 session 外部状态仓库
 │   ├── stream-registry.ts         # 后端 Agent 流生命周期与快照
@@ -55,8 +55,8 @@ electron/
 ```
 用户输入 → MessageInput 组件
          → POST /api/chat/messages
-         → claude-client.ts（创建 SDK conversation）
-         → 后端 StreamRegistry 消费 Claude Agent SDK 流
+         → agent-client.ts（创建并配置 SDK Agent）
+         → 后端 StreamRegistry 消费 open-agent-sdk 流
          → 有界 Event Log + snapshot，并由 conversation collector 持久化 SQLite
          → 单条 WebSocket 复用推送多个 session 的带序号 snapshot
          → session-stream-store.ts 保存当前/后台 session 状态

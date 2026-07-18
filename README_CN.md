@@ -1,7 +1,7 @@
 <img src="docs/icon-readme.png" width="32" height="32" alt="Zerone" style="vertical-align: middle; margin-right: 8px;" /> Zerone
 ===
 
-**Claude Code 的统一桌面客户端** -- 多 Provider 支持、MCP 扩展、自定义技能、跨平台 Bridge，以及理解你项目的助手工作区。
+**自闭环、本地优先的桌面 Agent 平台** -- 基于 open-agent-sdk 在应用内运行 Agent Loop，提供多 Provider、MCP 扩展、自定义技能、跨平台 Bridge，以及理解你项目的助手工作区。
 
 [![GitHub release](https://img.shields.io/github/v/release/zerone-agent/zerone-app)](https://github.com/zerone-agent/zerone-app/releases)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/zerone-agent/zerone-app/releases)
@@ -35,17 +35,15 @@
 
 ### 路径 A：下载发布版（大多数用户）
 
-1. 安装 Claude Code CLI：`npm install -g @anthropic-ai/claude-code`
-2. 认证：`claude login`
-3. 从 [Releases](https://github.com/zerone-agent/zerone-app/releases) 页面下载对应平台的安装包
-4. 启动 Zerone
+1. 从 [Releases](https://github.com/zerone-agent/zerone-app/releases) 页面下载对应平台的安装包
+2. 启动 Zerone
+3. 前往 **设置 > Providers** 添加 Provider 与 API 凭证
 
 ### 路径 B：源码构建（开发者）
 
 | 前置条件 | 最低版本 |
 |---|---|
 | Node.js | 18+ |
-| Claude Code CLI | 已安装并完成认证 |
 | npm | 9+（Node 18 自带） |
 
 ```bash
@@ -61,8 +59,7 @@ npm run electron:dev     # 完整桌面应用
 
 ## 首次使用
 
-1. **认证 Claude** -- 如果还没有，先在终端运行 `claude login`。
-2. **配置 Provider** -- 前往 **设置 > Providers** 添加 API 凭证，支持 Anthropic、Bedrock、Vertex 或自定义端点。
+1. **配置 Provider** -- 前往 **设置 > Providers** 添加 API 凭证，支持 Anthropic、Bedrock、Vertex 或自定义端点。
 3. **创建对话** -- 选择工作目录、交互模式（Code / Plan / Ask）和模型。
 4. **设置 Assistant Workspace**（可选）-- 前往 **设置 > Assistant**，选择工作区目录并开启 Onboarding。Zerone 会在工作区根目录创建 `soul.md`、`user.md`、`claude.md` 和 `memory.md`（状态跟踪保存在 `.assistant/` 子目录中）。
 5. **添加 MCP 服务器**（可选）-- 在侧边栏的 **MCP** 页面添加和管理 MCP 服务器。自定义技能在单独的 **Skills** 页面管理。
@@ -170,13 +167,9 @@ xattr -cr /Applications/Zerone.app
 ## 常见问题
 
 <details>
-<summary><code>claude</code> 命令找不到</summary>
+<summary>启动后无法发起模型调用</summary>
 
-全局安装 Claude Code CLI：
-```bash
-npm install -g @anthropic-ai/claude-code
-```
-然后运行 `claude login` 完成认证。确保 `claude --version` 能正常运行后再启动 Zerone。
+Zerone 不依赖 Claude Code CLI。请在 **设置 > Providers** 检查 API Key、端点、模型和网络连通性；Bedrock、Vertex 等 Provider 可能还需要对应的环境变量或 IAM 配置。
 </details>
 
 <details>
