@@ -33,6 +33,7 @@ import {
   setDefaultProviderId,
   getDefaultProviderId,
   closeDb,
+  upsertProviderModel,
 } from '../../lib/db';
 import {
   getProviders,
@@ -245,6 +246,23 @@ describe('ProviderService', () => {
       const groups = getAllModelGroups();
       assert.ok(groups.length > 0);
       assert.ok(groups[0].models.length > 0);
+    });
+
+    it('uses the remote catalog metadata instead of stale seeded preset models', () => {
+      const provider = createTestProvider({ name: 'Catalog Test', preset_key: 'glm-cn' });
+      upsertProviderModel({
+        provider_id: provider.id,
+        model_id: 'GLM-5-Turbo',
+        display_name: 'Old local display name',
+      });
+
+      const group = getAllModelGroups().find((entry) => entry.provider_id === provider.id);
+
+      assert.deepEqual(group?.models, [{
+        value: 'GLM-5-Turbo',
+        label: 'GLM-5-Turbo',
+        contextWindow: 200000,
+      }]);
     });
 
     it('auto-heals stale default provider', () => {

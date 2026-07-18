@@ -270,9 +270,9 @@ await mutations.createFromPreset(preset.key, {
                     <SelectLabel className="text-[10px] text-muted-foreground">
                       {group.provider_name}
                     </SelectLabel>
-                    {group.models.map(m => (
+                    {group.models.map((m, index) => (
                       <SelectItem
-                        key={`${group.provider_id}::${m.value}`}
+                        key={`${group.provider_id}::${m.value}::${index}`}
                         value={`${group.provider_id}::${m.value}`}
                       >
                         {m.label}
