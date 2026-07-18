@@ -5,10 +5,11 @@ import os from 'os';
 import path from 'path';
 import type { NextRequest } from 'next/server';
 
-import { closeDb, createSession, getSession } from '../../lib/db';
+import { closeDb, createSession, getSession, updateSessionStatus } from '../../lib/db';
 
 let tmpDir: string;
 const originalDataDir = process.env.ZERONE_DATA_DIR;
+const originalHome = process.env.HOME;
 
 function makeRequest(url: string, init?: ConstructorParameters<typeof NextRequest>[1]) {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -18,6 +19,8 @@ function makeRequest(url: string, init?: ConstructorParameters<typeof NextReques
 
 beforeEach(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-session-archive-api-'));
+  process.env.HOME = path.join(tmpDir, 'home');
+  fs.mkdirSync(process.env.HOME, { recursive: true });
   process.env.ZERONE_DATA_DIR = tmpDir;
   closeDb();
 });
@@ -27,6 +30,8 @@ afterEach(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
   if (originalDataDir === undefined) delete process.env.ZERONE_DATA_DIR;
   else process.env.ZERONE_DATA_DIR = originalDataDir;
+  if (originalHome === undefined) delete process.env.HOME;
+  else process.env.HOME = originalHome;
 });
 
 test('lists archived sessions with the archived status filter', async () => {
@@ -68,4 +73,31 @@ test('rejects an unknown session status', async () => {
 
   assert.equal(response.status, 400);
   assert.equal(getSession(session.id)?.status, 'active');
+});
+
+test('permanently deletes an archived session through the route', async () => {
+  const { DELETE } = await import('../../app/api/chat/sessions/[id]/route');
+  const session = createSession('Archived');
+  updateSessionStatus(session.id, 'archived');
+
+  const response = await DELETE(
+    makeRequest(`http://localhost/api/chat/sessions/${session.id}`, { method: 'DELETE' }),
+    { params: Promise.resolve({ id: session.id }) },
+  );
+
+  assert.equal(response.status, 200);
+  assert.equal(getSession(session.id), undefined);
+});
+
+test('rejects permanent deletion of an active session', async () => {
+  const { DELETE } = await import('../../app/api/chat/sessions/[id]/route');
+  const session = createSession('Active');
+
+  const response = await DELETE(
+    makeRequest(`http://localhost/api/chat/sessions/${session.id}`, { method: 'DELETE' }),
+    { params: Promise.resolve({ id: session.id }) },
+  );
+
+  assert.equal(response.status, 409);
+  assert.notEqual(getSession(session.id), undefined);
 });

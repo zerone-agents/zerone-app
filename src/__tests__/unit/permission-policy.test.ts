@@ -9,8 +9,26 @@ import {
   SessionApprovedRegistry,
   TOOL_RISK_LEVELS,
 } from '../../lib/permission-policy';
+import {
+  registerPendingPermission,
+  rejectPendingPermissionsForSession,
+} from '../../lib/permission-registry';
 
 describe('permission-policy', () => {
+  describe('pending permission registry', () => {
+    it('rejects only pending permissions belonging to the purged session', async () => {
+      assert.equal(typeof rejectPendingPermissionsForSession, 'function');
+      const first = registerPendingPermission('purge-permission-a', 'session-a', { command: 'a' });
+      const second = registerPendingPermission('purge-permission-b', 'session-b', { command: 'b' });
+
+      assert.equal(rejectPendingPermissionsForSession('session-a'), 1);
+      assert.deepEqual(await first, { behavior: 'deny', message: 'Session permanently deleted' });
+
+      assert.equal(rejectPendingPermissionsForSession('session-b'), 1);
+      assert.deepEqual(await second, { behavior: 'deny', message: 'Session permanently deleted' });
+    });
+  });
+
   describe('getRiskLevel', () => {
     it('returns "high" for high-risk tools', () => {
       for (const tool of TOOL_RISK_LEVELS.high) {

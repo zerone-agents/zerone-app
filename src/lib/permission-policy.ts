@@ -206,6 +206,7 @@ export function createCanUseToolHandler(
 
     const result = await registerPendingPermission(
       permissionRequestId,
+      options.sessionId,
       input as Record<string, unknown>,
       options.abortSignal,
     );

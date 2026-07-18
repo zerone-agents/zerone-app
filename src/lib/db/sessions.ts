@@ -83,6 +83,25 @@ export function deleteSession(id: string): boolean {
   return result.changes > 0;
 }
 
+/**
+ * Permanently remove all database state owned by a session.
+ *
+ * Most dependent rows cascade from chat_sessions. The remaining tables do not
+ * declare a foreign key, so they must be cleared explicitly in the same
+ * transaction before the owning session row is removed.
+ */
+export function purgeSessionDatabase(id: string): boolean {
+  const db = getDb();
+  const purge = db.transaction((sessionId: string) => {
+    db.prepare('DELETE FROM message_texts WHERE session_id = ?').run(sessionId);
+    db.prepare('DELETE FROM channel_outbound_refs WHERE zerone_session_id = ?').run(sessionId);
+    db.prepare('DELETE FROM cron_executions WHERE session_id = ?').run(sessionId);
+    const result = db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(sessionId);
+    return result.changes > 0;
+  });
+  return purge(id);
+}
+
 export function deleteAllSessions(): number {
   const db = getDb();
   const result = db.prepare('DELETE FROM chat_sessions').run();

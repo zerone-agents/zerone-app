@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
-import { deleteSession, getSession, updateSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories, updateSessionPinned, updateSessionAgentId, updateSessionStatus } from '@/lib/db';
+import { getSession, updateSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories, updateSessionPinned, updateSessionAgentId, updateSessionStatus } from '@/lib/db';
 import { autoApprovePendingForSession } from '@/lib/bridge/permission-broker';
+import { purgeArchivedSession } from '@/lib/session-purge';
 
 export async function GET(
   _request: NextRequest,
@@ -106,7 +107,11 @@ export async function DELETE(
       return Response.json({ error: 'Session not found' }, { status: 404 });
     }
 
-    deleteSession(id);
+    if (session.status !== 'archived') {
+      return Response.json({ error: 'Only archived sessions can be permanently deleted' }, { status: 409 });
+    }
+
+    await purgeArchivedSession(session);
     return Response.json({ success: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Failed to delete session';

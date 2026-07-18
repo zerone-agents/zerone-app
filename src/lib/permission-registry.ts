@@ -10,6 +10,7 @@ export interface InternalCanUseToolResult {
 }
 
 interface PendingPermission {
+  sessionId: string;
   resolve: (result: InternalCanUseToolResult) => void;
   createdAt: number;
   abortSignal?: AbortSignal;
@@ -55,6 +56,7 @@ function denyAndRemove(id: string, message: string, dbStatus: 'timeout' | 'abort
  */
 export function registerPendingPermission(
   id: string,
+  sessionId: string,
   toolInput: Record<string, unknown>,
   abortSignal?: AbortSignal,
 ): Promise<InternalCanUseToolResult> {
@@ -74,6 +76,7 @@ export function registerPendingPermission(
     }, TIMEOUT_MS);
 
     map.set(id, {
+      sessionId,
       resolve,
       createdAt: Date.now(),
       abortSignal,
@@ -85,6 +88,20 @@ export function registerPendingPermission(
       abortSignal.addEventListener('abort', () => denyAndRemove(id, 'Request aborted'), { once: true });
     }
   });
+}
+
+/** Reject and remove every pending permission that belongs to one session. */
+export function rejectPendingPermissionsForSession(sessionId: string): number {
+  const map = getMap();
+  let count = 0;
+  for (const [id, entry] of map.entries()) {
+    if (entry.sessionId !== sessionId) continue;
+    clearTimeout(entry.timer);
+    entry.resolve({ behavior: 'deny', message: 'Session permanently deleted' });
+    map.delete(id);
+    count++;
+  }
+  return count;
 }
 
 /**
