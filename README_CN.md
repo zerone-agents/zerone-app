@@ -1,17 +1,13 @@
 Zerone
 ===
 
-**自闭环、本地优先的桌面 Agent 平台** -- 基于 open-agent-sdk 在应用内运行 Agent Loop，提供多 Provider、MCP 扩展、自定义技能、跨平台 Bridge，以及理解你项目的助手工作区。
-
-[![GitHub release](https://img.shields.io/github/v/release/zerone-agent/zerone-app)](https://github.com/zerone-agent/zerone-app/releases)
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/zerone-agent/zerone-app/releases)
-[![License](https://img.shields.io/badge/license-BSL--1.1-orange)](LICENSE)
+**自闭环、本地优先的桌面 Agent 平台** -- 基于 open-agent-sdk 在应用内运行 Agent Loop，提供多 Provider、MCP 扩展、自定义技能、跨平台 Bridge，以及持久化记忆。
 
 [English](./README.md)
 
 ---
 
-[下载](#平台与安装) | [快速开始](#快速开始) | [文档](#文档) | [贡献](#贡献) | [社区](#社区)
+[下载](#平台与安装) | [快速开始](#快速开始) | [贡献](#贡献) | [社区](#社区)
 
 ---
 
@@ -23,7 +19,7 @@ Zerone
 
 **随时随地控制。** Bridge 连接 Zerone 到 Telegram、飞书、Discord 和 QQ。在手机上发消息，在桌面上收回复。
 
-**了解你项目的助手。** 设置一个工作区目录，放入人设文件（soul.md、user.md）、规则（claude.md）和持久记忆（memory.md）。Claude 利用这些文件随时间适应你的项目惯例，支持 Onboarding 流程和每日签到。
+**持久记忆。** Zerone 在本地保存全局记忆、用户偏好，以及按工作目录隔离的工作区记忆；每次对话时，Agent 会获得对应的记忆快照。
 
 **为日常使用而建。** 暂停、恢复和回退会话到任意检查点。分屏并排运行两个对话。追踪 Token 用量和费用。导入 CLI 会话历史。深浅主题一键切换。
 
@@ -58,9 +54,9 @@ npm run electron:dev     # 完整桌面应用
 ## 首次使用
 
 1. **配置 Provider** -- 前往 **设置 > Providers** 添加 API 凭证，支持 Anthropic、Bedrock、Vertex 或自定义端点。
-3. **创建对话** -- 选择工作目录、交互模式（Code / Plan / Ask）和模型。
-4. **设置 Assistant Workspace**（可选）-- 前往 **设置 > Assistant**，选择工作区目录并开启 Onboarding。Zerone 会在工作区根目录创建 `soul.md`、`user.md`、`claude.md` 和 `memory.md`（状态跟踪保存在 `.assistant/` 子目录中）。
-5. **添加 MCP 服务器**（可选）-- 在侧边栏的 **MCP** 页面添加和管理 MCP 服务器。自定义技能在单独的 **Skills** 页面管理。
+2. **创建对话** -- 选择工作目录、交互模式（Code / Plan / Ask）和模型。
+3. **管理记忆**（可选）-- 在 Memory 页面查看和管理全局、用户与工作区记忆。
+4. **添加 MCP 服务器**（可选）-- 在侧边栏的 **MCP** 页面添加和管理 MCP 服务器。自定义技能在单独的 **Skills** 页面管理。
 
 ---
 
@@ -94,7 +90,7 @@ npm run electron:dev     # 完整桌面应用
 
 | 能力 | 说明 |
 |---|---|
-| Assistant Workspace | 工作区根目录文件（soul.md、user.md、claude.md、memory.md），.assistant/ 状态，Onboarding，签到 |
+| 持久记忆 | 全局记忆、用户偏好与按工作目录隔离的工作区记忆 |
 | 文件浏览 | 项目文件树、语法高亮预览 |
 | 用量分析 | Token 计数、费用估算、日用量图表 |
 | 本地存储 | SQLite（WAL 模式），数据全部在本地 |
@@ -140,25 +136,8 @@ xattr -cr /Applications/Zerone.app
 
 ## 文档
 
-📖 **完整文档：** [中文](https://agent-use.zerone.life/zh/docs) | [English](https://agent-use.zerone.life/docs)
-
-**入门指南：**
-- [快速开始](#快速开始) -- 下载或源码构建
-- [首次使用](#首次使用) -- 认证、Provider 配置、工作区设置
-- [安装指南](https://agent-use.zerone.life/zh/docs/installation) -- 详细安装说明
-
-**用户指南：**
-- [服务商配置](https://agent-use.zerone.life/zh/docs/providers) -- 配置 Anthropic、Bedrock、Vertex 和自定义端点
-- [MCP 服务器](https://agent-use.zerone.life/zh/docs/mcp) -- 添加和管理 Model Context Protocol 服务器
-- [Skills 技能](https://agent-use.zerone.life/zh/docs/skills) -- 自定义技能、项目技能和 skills.sh 市场
-- [Bridge 桥接](https://agent-use.zerone.life/zh/docs/bridge) -- 通过 Telegram、飞书、Discord、QQ 远程控制
-- [Assistant Workspace](https://agent-use.zerone.life/zh/docs/assistant-workspace) -- 人设文件、Onboarding、记忆、每日签到
-- [常见问题](https://agent-use.zerone.life/zh/docs/faq) -- 常见问题和解决方案
-
-**开发文档：**
-- [ARCHITECTURE.md](./ARCHITECTURE.md) -- 架构、技术栈、目录结构、数据流
-- [docs/handover/](./docs/handover/) -- 设计决策、交接文档
-- [docs/exec-plans/](./docs/exec-plans/) -- 执行计划、技术债务
+- [架构说明](./ARCHITECTURE.md) -- 项目结构、数据流和技术栈
+- [English README](./README.md)
 
 ---
 
@@ -183,9 +162,9 @@ Zerone 不依赖 Claude Code CLI。请在 **设置 > Providers** 检查 API Key�
 </details>
 
 <details>
-<summary>Workspace 文件到底在哪</summary>
+<summary>记忆文件保存在哪里</summary>
 
-设置工作区后，Zerone 在**工作区根目录**创建四个 Markdown 文件：`soul.md`（人设）、`user.md`（用户档案）、`claude.md`（规则）、`memory.md`（长期笔记）。状态跟踪（Onboarding 进度、签到日期）保存在 `.assistant/` 子目录中。每日记忆保存在 `memory/daily/` 中。
+Zerone 将记忆保存在 `~/.zerone/memories/`：`MEMORY.md` 保存全局长期记忆，`USER.md` 保存用户偏好；各工作目录的记忆保存在 `.workspaces/` 子目录中，并以工作目录路径生成文件名。不会在项目工作区创建 `soul.md`、`user.md`、`claude.md` 或 `memory.md`。
 </details>
 
 <details>
@@ -197,10 +176,6 @@ Zerone 不依赖 Claude Code CLI。请在 **设置 > Providers** 检查 API Key�
 ---
 
 ## 社区
-
-<img src="docs/wechat-group-qr.png" width="240" alt="微信用户群二维码" />
-
-扫描二维码加入微信用户群，交流使用心得、反馈问题和获取最新动态。
 
 - [GitHub Issues](https://github.com/zerone-agent/zerone-app/issues) -- Bug 反馈和功能建议
 - [GitHub Discussions](https://github.com/zerone-agent/zerone-app/discussions) -- 提问和讨论
@@ -229,8 +204,6 @@ npm run electron:pack:win      # Windows NSIS 安装包
 npm run electron:pack:linux    # Linux AppImage、deb、rpm
 ```
 
-**CI/CD：** 推送 `v*` tag 会自动触发全平台构建并创建 GitHub Release。
-
 **说明：**
 - Electron 在 `127.0.0.1` 上 fork Next.js standalone 服务器，使用随机可用端口
 - 聊天数据存储在 `~/.zerone/zerone.db`（开发模式：`./data/`）
@@ -241,4 +214,4 @@ npm run electron:pack:linux    # Linux AppImage、deb、rpm
 
 ## 许可证
 
-MIT
+[GNU Affero General Public License v3.0 only（AGPL-3.0-only）](LICENSE)

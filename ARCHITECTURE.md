@@ -37,7 +37,7 @@ src/
   │   ├── error-classifier.ts # 错误分类（16 类结构化错误）
   │   ├── runtime-log.ts      # console 环形缓冲（200 条，自动脱敏）
 │   └── bridge/             # IM Bridge 子系统（见下方）
-├── hooks/          # React Hooks (useSSEStream, useImageGen, useTranslation …)
+├── hooks/          # React Hooks (useStreamSubscription, useImageGen, useTranslation …)
 ├── types/          # TypeScript 类型
 │   ├── index.ts            # 所有业务类型 (ChatSession, Message, MCPServerConfig …)
 │   └── electron.d.ts       # Electron contextBridge API 类型
@@ -139,8 +139,6 @@ Schema 定义在 `src/lib/db.ts`，12 张表：
 - `remote-manager.ts` — 轻量运行时骨架
 - `index.ts` — 公开导出
 
-详细文档：`docs/handover/bridge-system.md`
-
 ## 新增功能标准触及点
 
 添加新功能时通常需要修改以下位置：
@@ -156,18 +154,6 @@ Schema 定义在 `src/lib/db.ts`，12 张表：
 | 国际化 | `src/i18n/en.ts` + `zh.ts` | 双语翻译键 |
 | Bridge | `src/lib/bridge/adapters/` + `types.ts` | 如涉及 IM 集成 |
 
-## 关键文档索引
-
-| 文档 | 路径 | 内容 |
-|------|------|------|
-| Bridge 系统 | `docs/handover/bridge-system.md` | 架构、适配器、渲染管线 |
-| Agent 工具集成 | `docs/handover/agent-tooling-todo-bridge.md` | SDK 工具调用、任务桥接 |
-| SDK 集成调研 | `docs/research/chat-sdk-integration-feasibility.md` | Chat SDK 可行性分析 |
-| 上下文存储迁移（调研） | `docs/research/context-storage-migration-plan.md` | 数据库迁移详细方案 |
-| 上下文存储迁移（执行） | `docs/exec-plans/active/context-storage-migration.md` | 分阶段进度 + 决策日志 |
-| 技术债务 | `docs/exec-plans/tech-debt-tracker.md` | 已知技术债务清单 |
-| Provider/Error | 错误分类、Provider 生效、Auth 自动 |
-
 ## 技术栈
 
 | 层 | 技术 |
@@ -176,7 +162,7 @@ Schema 定义在 `src/lib/db.ts`，12 张表：
 | 前端框架 | Next.js 16 (App Router) + React 19 |
 | 样式 | Tailwind CSS 4 + Radix UI |
 | 数据库 | better-sqlite3 (WAL) |
-| AI 集成 | Claude Agent SDK, @ai-sdk/anthropic, @ai-sdk/google, @ai-sdk/openai |
+| AI 集成 | @zerone-agent/open-agent-sdk |
 | IM 集成 | Telegram Bot API, 飞书 SDK (@larksuiteoapi/node-sdk) |
 | 代码高亮 | Shiki |
 | Markdown | react-markdown, streamdown, markdown-it |
