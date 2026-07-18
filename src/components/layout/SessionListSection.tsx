@@ -9,6 +9,7 @@ import { ArrowsInSimple, CaretDown } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { clearQueue } from "@/lib/message-queue";
+import { notifySessionArchived } from "@/lib/session-list-events";
 import { SessionListItem } from "./SessionListItem";
 import { ProjectGroupHeader } from "./ProjectGroupHeader";
 import { FolderPicker } from "@/components/chat/FolderPicker";
@@ -43,7 +44,6 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     );
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [archivingSession, setArchivingSession] = useState<string | null>(null);
-  const [archiveConfirmSessionId, setArchiveConfirmSessionId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
@@ -220,14 +220,9 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     };
   }, [fetchSessions]);
 
-  const handleArchiveSession = (e: React.MouseEvent, sessionId: string) => {
+  const handleArchiveSession = async (e: React.MouseEvent, sessionId: string) => {
     e.preventDefault();
     e.stopPropagation();
-    setArchiveConfirmSessionId(sessionId);
-  };
-
-  const confirmArchiveSession = async (sessionId: string) => {
-    setArchiveConfirmSessionId(null);
     setArchivingSession(sessionId);
     try {
       const res = await fetch(`/api/chat/sessions/${sessionId}`, {
@@ -241,7 +236,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
         if (pathname === `/chat/${sessionId}`) {
           router.push(getArchiveDestination(sessionId, sessions));
         }
-        window.dispatchEvent(new CustomEvent('session-archived', { detail: { sessionId } }));
+        notifySessionArchived(sessionId);
         clearQueue(sessionId);
       }
     } catch {
@@ -263,10 +258,6 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
         );
       }
     } catch {}
-  };
-
-  const cancelArchiveSession = () => {
-    setArchiveConfirmSessionId(null);
   };
 
   const handleCreateSessionInProject = async (
@@ -364,12 +355,9 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
         isSessionStreaming={activeStreamingSessions.has(session.id) || streamingSessionId === session.id}
         needsApproval={pendingApprovalSessionIds.has(session.id) || pendingApprovalSessionId === session.id}
         hasCompletedResponse={completedSessions.has(session.id)}
-        showArchiveConfirm={archiveConfirmSessionId === session.id}
         formatRelativeTime={formatRelativeTime}
         t={t}
         onArchive={handleArchiveSession}
-        onConfirmArchive={confirmArchiveSession}
-        onCancelArchive={cancelArchiveSession}
         onTogglePin={handleTogglePin}
         onNavigate={() => {
           markSessionRead(session.id);
