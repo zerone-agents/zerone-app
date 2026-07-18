@@ -317,6 +317,27 @@ export class StreamRegistry {
   }
 
   /**
+   * Evict a retained terminal session snapshot and close any late subscribers.
+   * Active sessions are intentionally left alone so a purge cannot interrupt a
+   * generation that belongs to another lifecycle operation.
+   */
+  remove(sessionId: string): void {
+    const state = this.states.get(sessionId);
+    if (!state || state.snapshot.phase === 'active') return;
+
+    for (const sub of state.subscribers.values()) {
+      try {
+        sub.controller.close();
+      } catch {
+        // The subscriber was already closed.
+      }
+    }
+    state.subscribers.clear();
+    state.runtimeListeners.clear();
+    this.states.delete(sessionId);
+  }
+
+  /**
    * Stop the idle-check timer and clear all tracked sessions. Intended for
    * test teardown; production code uses the singleton for the process lifetime.
    */
