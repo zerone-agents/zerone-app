@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation';
 import { CaretDown, Gear } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { isContextOverflowRisk } from '@/lib/model-switch-guard';
+import {
+  getModelOptionKey,
+  getSelectedModelOptionIndex,
+} from '@/lib/model-selector-selection';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 import { PromptInputButton } from '@/components/ai-elements/prompt-input';
@@ -49,6 +53,8 @@ interface ModelSelectorDropdownProps {
   globalDefaultModel?: string;
   /** Global default model's provider ID */
   globalDefaultProvider?: string;
+  /** Keeps metadata consumers aligned with the selected catalog alias. */
+  onCatalogOptionSelect?: (providerId: string, modelValue: string, optionIndex: number) => void;
 }
 
 export function ModelSelectorDropdown({
@@ -61,6 +67,7 @@ export function ModelSelectorDropdown({
   currentUsedTokens,
   globalDefaultModel,
   globalDefaultProvider,
+  onCatalogOptionSelect,
 }: ModelSelectorDropdownProps) {
   const { t } = useTranslation();
   const router = useRouter();
@@ -68,9 +75,20 @@ export function ModelSelectorDropdown({
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState('');
-  const [pendingSwitch, setPendingSwitch] = useState<{ providerId: string; modelValue: string } | null>(null);
+  const [selectedOptionKey, setSelectedOptionKey] = useState<string | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<{
+    providerId: string;
+    modelValue: string;
+    optionIndex: number;
+  } | null>(null);
 
-  const currentModelOption = modelOptions.find((m) => m.value === currentModelValue) || modelOptions[0];
+  const currentModelOptionIndex = getSelectedModelOptionIndex(
+    modelOptions,
+    currentProviderIdValue,
+    currentModelValue,
+    selectedOptionKey,
+  );
+  const currentModelOption = modelOptions[currentModelOptionIndex] || modelOptions[0];
 
   // Is the currently displayed model the global default?
   const isCurrentDefault = !!(
@@ -93,34 +111,36 @@ export function ModelSelectorDropdown({
     return () => document.removeEventListener('mousedown', handler);
   }, [modelMenuOpen]);
 
-  const doSwitch = useCallback((providerId: string, modelValue: string) => {
+  const doSwitch = useCallback((providerId: string, modelValue: string, optionIndex: number) => {
     onModelChange?.(modelValue);
     onProviderModelChange?.(providerId, modelValue);
     localStorage.setItem('zerone:last-model', modelValue);
     localStorage.setItem('zerone:last-provider-id', providerId);
+    setSelectedOptionKey(getModelOptionKey(providerId, modelValue, optionIndex));
+    onCatalogOptionSelect?.(providerId, modelValue, optionIndex);
     setModelMenuOpen(false);
     setModelSearch('');
-  }, [onModelChange, onProviderModelChange]);
+  }, [onModelChange, onProviderModelChange, onCatalogOptionSelect]);
 
-  const handleModelSelect = useCallback((providerId: string, modelValue: string) => {
+  const handleModelSelect = useCallback((providerId: string, modelValue: string, optionIndex: number) => {
     const targetModel = providerGroups
       .find((g) => g.provider_id === providerId)
-      ?.models.find((m) => m.value === modelValue);
+      ?.models[optionIndex];
     if (isContextOverflowRisk(currentUsedTokens, targetModel?.contextWindow)) {
-      setPendingSwitch({ providerId, modelValue });
+      setPendingSwitch({ providerId, modelValue, optionIndex });
       setModelMenuOpen(false);
       setModelSearch('');
       return;
     }
-    doSwitch(providerId, modelValue);
+    doSwitch(providerId, modelValue, optionIndex);
   }, [providerGroups, currentUsedTokens, doSwitch]);
 
   const mq = modelSearch.toLowerCase();
   const filteredGroups = providerGroups.map(group => ({
     ...group,
-    models: group.models.filter(opt =>
-      !mq || opt.label.toLowerCase().includes(mq) || group.provider_name.toLowerCase().includes(mq)
-    ),
+    models: group.models
+      .map((option, catalogIndex) => ({ ...option, catalogIndex }))
+      .filter(opt => !mq || opt.label.toLowerCase().includes(mq) || group.provider_name.toLowerCase().includes(mq)),
   })).filter(group => group.models.length > 0);
 
   return (
@@ -160,18 +180,29 @@ export function ModelSelectorDropdown({
               >
                 <div className="py-0.5">
                   {group.models.map((opt) => {
-                    const isActive = opt.value === currentModelValue && group.provider_id === currentProviderIdValue;
+                    const optionKey = getModelOptionKey(group.provider_id, opt.value, opt.catalogIndex);
+                    const isActive = group.provider_id === currentProviderIdValue
+                      && getSelectedModelOptionIndex(
+                        providerGroups.find((entry) => entry.provider_id === group.provider_id)?.models ?? [],
+                        group.provider_id,
+                        currentModelValue,
+                        selectedOptionKey,
+                      ) === opt.catalogIndex;
                     const isDefault = !!(
                       globalDefaultModel &&
                       globalDefaultProvider &&
-                      opt.value === globalDefaultModel &&
-                      group.provider_id === globalDefaultProvider
+                      group.provider_id === globalDefaultProvider &&
+                      getSelectedModelOptionIndex(
+                        providerGroups.find((entry) => entry.provider_id === group.provider_id)?.models ?? [],
+                        group.provider_id,
+                        globalDefaultModel,
+                      ) === opt.catalogIndex
                     );
                     return (
                       <CommandListItem
-                        key={`${group.provider_id}-${opt.value}`}
+                        key={optionKey}
                         active={isActive}
-                        onClick={() => handleModelSelect(group.provider_id, opt.value)}
+                        onClick={() => handleModelSelect(group.provider_id, opt.value, opt.catalogIndex)}
                         className="justify-between"
                       >
                         <span className="font-mono text-xs flex items-center gap-1.5">
@@ -212,7 +243,7 @@ export function ModelSelectorDropdown({
                 model: pendingSwitch
                   ? (providerGroups
                       .find((g) => g.provider_id === pendingSwitch.providerId)
-                      ?.models.find((m) => m.value === pendingSwitch.modelValue)?.label ?? pendingSwitch.modelValue)
+                      ?.models[pendingSwitch.optionIndex]?.label ?? pendingSwitch.modelValue)
                   : '',
               })}
             </AlertDialogDescription>
@@ -222,7 +253,7 @@ export function ModelSelectorDropdown({
             <AlertDialogAction
               onClick={() => {
                 if (pendingSwitch) {
-                  doSwitch(pendingSwitch.providerId, pendingSwitch.modelValue);
+                  doSwitch(pendingSwitch.providerId, pendingSwitch.modelValue, pendingSwitch.optionIndex);
                   setPendingSwitch(null);
                 }
               }}

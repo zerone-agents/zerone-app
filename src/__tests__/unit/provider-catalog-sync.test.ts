@@ -81,6 +81,22 @@ describe('ProviderCatalogSync', () => {
     assert.equal(getDefaultModelsForProvider('glm-cn').length, 1);
   });
 
+  it('preserves repeated remote model IDs for API-compatible catalog entries', () => {
+    replaceProviderPresets([glmPreset({
+      defaultModels: [
+        { modelId: 'kimi-for-coding', displayName: 'Kimi K2.5', contextWindow: 256000 },
+        { modelId: 'kimi-for-coding', displayName: 'Duplicate Kimi', contextWindow: 128000 },
+        { modelId: 'glm-5', displayName: 'GLM-5', contextWindow: 200000 },
+      ],
+    })]);
+
+    assert.deepEqual(getDefaultModelsForProvider('glm-cn'), [
+      { modelId: 'kimi-for-coding', displayName: 'Kimi K2.5', contextWindow: 256000 },
+      { modelId: 'kimi-for-coding', displayName: 'Duplicate Kimi', contextWindow: 128000 },
+      { modelId: 'glm-5', displayName: 'GLM-5', contextWindow: 200000 },
+    ]);
+  });
+
   it('removes presets that no longer exist in remote', () => {
     replaceProviderPresets([glmPreset()]);
     assert.ok(getPreset('glm-cn'));

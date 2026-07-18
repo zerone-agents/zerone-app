@@ -338,9 +338,9 @@ export function PresetConnectDialog({
               <div className="space-y-2">
                 <Label className="text-xs text-muted-foreground">{t('provider.presetModels' as TranslationKey)}</Label>
                 <div className="flex flex-wrap gap-1.5">
-                  {preset.defaultModels.map(m => (
+                  {preset.defaultModels.map((m, index) => (
                     <span
-                      key={m.modelId}
+                      key={`${m.modelId}-${index}`}
                       className="inline-flex items-center rounded-md bg-muted px-2 py-1 text-xs font-medium"
                     >
                       {m.displayName}

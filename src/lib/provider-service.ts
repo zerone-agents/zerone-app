@@ -289,29 +289,39 @@ export function getAllModelGroups(): ProviderModelGroup[] {
   const groups: ProviderModelGroup[] = [];
 
   for (const provider of providers) {
-    let models: ProviderModelEntry[] = [];
-
     const dbModels = getModelsForProvider(provider.id);
-    if (dbModels.length > 0) {
-      models = dbModels.map(m => ({
-        value: m.model_id,
-        label: m.display_name || m.model_id,
-        contextWindow: extractContextWindow(m.capabilities_json),
-        capabilities: safeParseJson(m.capabilities_json),
-        variants: safeParseJson(m.variants_json),
-      }));
-    }
-
     const catalogModels = getDefaultModelsForProvider(provider.preset_key);
-    const dbIds = new Set(models.map(m => m.value));
-    for (const cm of catalogModels) {
-      if (!dbIds.has(cm.modelId)) {
-        models.push({
-          value: cm.modelId,
-          label: cm.displayName || cm.modelId,
-          contextWindow: cm.contextWindow ?? undefined,
-        });
-      }
+    let models: ProviderModelEntry[];
+
+    if (catalogModels.length > 0) {
+      // Preset definitions are synced from the remote catalog and are the
+      // source of truth for their labels, context windows, and ordering.
+      // Keep only database models that are genuinely custom additions.
+      const catalogModelIds = new Set(catalogModels.map((model) => model.modelId));
+      models = [
+        ...catalogModels.map((model) => ({
+          value: model.modelId,
+          label: model.displayName || model.modelId,
+          contextWindow: model.contextWindow ?? undefined,
+        })),
+        ...dbModels
+          .filter((model) => !catalogModelIds.has(model.model_id))
+          .map((model) => ({
+            value: model.model_id,
+            label: model.display_name || model.model_id,
+            contextWindow: extractContextWindow(model.capabilities_json),
+            capabilities: safeParseJson(model.capabilities_json),
+            variants: safeParseJson(model.variants_json),
+          })),
+      ];
+    } else {
+      models = dbModels.map((model) => ({
+        value: model.model_id,
+        label: model.display_name || model.model_id,
+        contextWindow: extractContextWindow(model.capabilities_json),
+        capabilities: safeParseJson(model.capabilities_json),
+        variants: safeParseJson(model.variants_json),
+      }));
     }
 
     const roleModels = safeParseJsonRoleModels(provider.role_models_json);
