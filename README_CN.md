@@ -83,7 +83,6 @@ npm run electron:dev     # 完整桌面应用
 | MCP 服务器 | stdio / sse / http，运行时状态监控 |
 | Skills | 自定义 / 项目 / 全局技能，skills.sh 市场 |
 | Bridge | Telegram / 飞书 / Discord / QQ 远程控制 |
-| CLI 导入 | 导入 Claude Code CLI .jsonl 会话历史 |
 | 图片生成 | Gemini / Anthropic 生图、批量任务、画廊 |
 
 ### 数据与工作区
@@ -146,7 +145,7 @@ xattr -cr /Applications/Zerone.app
 <details>
 <summary>启动后无法发起模型调用</summary>
 
-Zerone 不依赖 Claude Code CLI。请在 **设置 > Providers** 检查 API Key、端点、模型和网络连通性；Bedrock、Vertex 等 Provider 可能还需要对应的环境变量或 IAM 配置。
+请在 **设置 > Providers** 检查 API Key、端点、模型和网络连通性；Bedrock、Vertex 等 Provider 可能还需要对应的环境变量或 IAM 配置。
 </details>
 
 <details>
@@ -164,7 +163,7 @@ Zerone 不依赖 Claude Code CLI。请在 **设置 > Providers** 检查 API Key�
 <details>
 <summary>记忆文件保存在哪里</summary>
 
-Zerone 将记忆保存在 `~/.zerone/memories/`：`MEMORY.md` 保存全局长期记忆，`USER.md` 保存用户偏好；各工作目录的记忆保存在 `.workspaces/` 子目录中，并以工作目录路径生成文件名。不会在项目工作区创建 `soul.md`、`user.md`、`claude.md` 或 `memory.md`。
+Zerone 将记忆保存在 `~/.zerone/memories/`：`MEMORY.md` 保存全局长期记忆，`USER.md` 保存用户偏好；各工作目录的记忆保存在 `.workspaces/` 子目录中，并以工作目录路径生成文件名。
 </details>
 
 <details>

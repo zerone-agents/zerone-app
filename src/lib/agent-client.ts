@@ -15,7 +15,7 @@ import { setCachedMcpStatus } from './agent-sdk-capabilities';
 import { updateSdkSessionId, getAllSessions, getLatestMessage, getMessages, getMessagesAfterTime, updateMessageSdkId } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { registerPendingQuestion, rejectPendingQuestion, rejectPendingQuestionsForSession } from './question-registry';
-import { resolveForClaudeCode } from './provider-resolver';
+import { resolveForAgentRuntime } from './provider-resolver';
 import { notifyPermissionRequest } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
 import { isElectronAppRuntime } from './electron-runtime';
@@ -60,7 +60,7 @@ export function initMemorySummaryScheduler(): void {
     memoryProvider: summaryMemoryProvider,
     tools: [summaryMemoryTool, summarySessionSearchTool],
     callAgent: async (systemPrompt, userPrompt, context) => {
-      const resolved = resolveForClaudeCode();
+      const resolved = resolveForAgentRuntime();
       const agent = createAgent({
         apiKey: resolved.provider?.api_key ?? undefined,
         baseURL: resolved.provider?.base_url ?? undefined,
@@ -122,7 +122,7 @@ export function initDreamScheduler(): void {
     systemPrompt: DEFAULT_GLOBAL_DREAM_PROMPT,
     memoryProvider: dreamingMemoryProvider,
     callAgent: async (systemPrompt, userPrompt) => {
-      const resolved = resolveForClaudeCode();
+      const resolved = resolveForAgentRuntime();
       const agent = createAgent({
         apiKey: resolved.provider?.api_key ?? undefined,
         baseURL: resolved.provider?.base_url ?? undefined,

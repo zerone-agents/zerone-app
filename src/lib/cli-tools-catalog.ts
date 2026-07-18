@@ -14,16 +14,16 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     ],
     setupType: 'simple',
     detailIntro: {
-      zh: 'FFmpeg 是最强大的开源音视频处理工具，支持几乎所有格式的转码、剪辑、合并、滤镜处理和流媒体操作。Claude 可以帮你生成复杂的 FFmpeg 命令。',
-      en: 'FFmpeg is the most powerful open-source audio/video processing tool. It supports transcoding, trimming, merging, filtering, and streaming for virtually all formats. Claude can help generate complex FFmpeg commands.',
+      zh: 'FFmpeg 是强大的开源音视频处理工具，支持几乎所有格式的转码、剪辑、合并、滤镜处理和流媒体操作。Agent 可以帮你生成复杂的 FFmpeg 命令。',
+      en: 'FFmpeg is a powerful open-source audio/video processing tool. It supports transcoding, trimming, merging, filtering, and streaming for virtually all formats. The Agent can help generate complex FFmpeg commands.',
     },
     useCases: {
       zh: ['视频格式转换（MP4/MKV/WebM 互转）', '音频提取和转码', '视频剪辑和拼接', '添加字幕和水印', '调整分辨率和码率'],
       en: ['Video format conversion (MP4/MKV/WebM)', 'Audio extraction and transcoding', 'Video trimming and concatenation', 'Add subtitles and watermarks', 'Adjust resolution and bitrate'],
     },
     guideSteps: {
-      zh: ['安装 FFmpeg（推荐使用 Homebrew）', '安装完成后在终端输入 ffmpeg -version 验证', '在对话中描述你的音视频处理需求，Claude 会生成对应命令'],
-      en: ['Install FFmpeg (Homebrew recommended)', 'Verify by running ffmpeg -version in terminal', 'Describe your audio/video task in chat — Claude will generate the command'],
+      zh: ['安装 FFmpeg（推荐使用 Homebrew）', '安装完成后在终端输入 ffmpeg -version 验证', '在对话中描述你的音视频处理需求，Agent 会生成对应命令'],
+      en: ['Install FFmpeg (Homebrew recommended)', 'Verify by running ffmpeg -version in terminal', 'Describe your audio/video task in chat — the Agent will generate the command'],
     },
     examplePrompts: [
       { label: 'Convert to MP4', promptZh: '把 input.mov 转换成 MP4 格式，保持原始质量', promptEn: 'Convert input.mov to MP4 format, keeping original quality' },
@@ -208,8 +208,8 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
       en: ['Code version management', 'Branch creation and merging', 'View commit history and diffs', 'Remote repo sync (push/pull)', 'Resolve merge conflicts'],
     },
     guideSteps: {
-      zh: ['系统通常已预装 Git', '运行 git --version 验证', '在对话中描述版本控制需求，Claude 会生成对应命令'],
-      en: ['Usually pre-installed on system', 'Verify with git --version', 'Describe your version control needs in chat — Claude will generate the command'],
+      zh: ['系统通常已预装 Git', '运行 git --version 验证', '在对话中描述版本控制需求，Agent 会生成对应命令'],
+      en: ['Usually pre-installed on system', 'Verify with git --version', 'Describe your version control needs in chat — the Agent will generate the command'],
     },
     examplePrompts: [
       { label: 'View history', promptZh: '用 git 查看最近 10 条提交记录', promptEn: 'Use git to view the last 10 commits' },
@@ -231,16 +231,16 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
     ],
     setupType: 'simple',
     detailIntro: {
-      zh: 'Python 是一种解释型高级编程语言，以简洁的语法和丰富的标准库著称。广泛应用于数据处理、自动化脚本、Web 开发和人工智能。Claude 可以帮你编写和运行 Python 脚本。',
-      en: 'Python is an interpreted high-level programming language known for its clean syntax and rich standard library. Widely used for data processing, automation scripts, web development, and AI. Claude can help write and run Python scripts.',
+      zh: 'Python 是一种解释型高级编程语言，以简洁的语法和丰富的标准库著称。广泛应用于数据处理、自动化脚本、Web 开发和人工智能。Agent 可以帮你编写和运行 Python 脚本。',
+      en: 'Python is an interpreted high-level programming language known for its clean syntax and rich standard library. Widely used for data processing, automation scripts, web development, and AI. The Agent can help write and run Python scripts.',
     },
     useCases: {
       zh: ['编写数据处理脚本', '批量文件操作和重命名', '调用 API 和处理 JSON', '数学计算和数据转换', '快速原型和验证想法'],
       en: ['Write data processing scripts', 'Batch file operations and renaming', 'Call APIs and process JSON', 'Math calculations and data transforms', 'Quick prototyping and idea validation'],
     },
     guideSteps: {
-      zh: ['macOS 通常已预装 python3', '运行 python3 --version 验证', '在对话中描述需求，Claude 会生成 Python 脚本'],
-      en: ['Usually pre-installed on macOS', 'Verify with python3 --version', 'Describe your needs in chat — Claude will generate Python scripts'],
+      zh: ['macOS 通常已预装 python3', '运行 python3 --version 验证', '在对话中描述需求，Agent 会生成 Python 脚本'],
+      en: ['Usually pre-installed on macOS', 'Verify with python3 --version', 'Describe your needs in chat — the Agent will generate Python scripts'],
     },
     examplePrompts: [
       { label: 'Parse CSV', promptZh: '用 Python 读取 CSV 文件并统计每列的平均值', promptEn: 'Use Python to read a CSV file and calculate column averages' },
@@ -270,8 +270,8 @@ export const CLI_TOOLS_CATALOG: CliToolDefinition[] = [
       en: ['Run JavaScript scripts', 'Manage project dependencies with npm/yarn', 'Run build tools and dev servers', 'Write command-line utilities'],
     },
     guideSteps: {
-      zh: ['安装 Node.js（推荐使用 Homebrew）', '运行 node --version 验证安装', '在对话中描述需求，Claude 会生成对应的 JS 脚本或命令'],
-      en: ['Install Node.js (Homebrew recommended)', 'Verify with node --version', 'Describe your needs in chat — Claude will generate JS scripts or commands'],
+      zh: ['安装 Node.js（推荐使用 Homebrew）', '运行 node --version 验证安装', '在对话中描述需求，Agent 会生成对应的 JS 脚本或命令'],
+      en: ['Install Node.js (Homebrew recommended)', 'Verify with node --version', 'Describe your needs in chat — the Agent will generate JS scripts or commands'],
     },
     examplePrompts: [
       { label: 'Run script', promptZh: '用 Node.js 运行一段 JSON 数据处理脚本', promptEn: 'Use Node.js to run a JSON data processing script' },

@@ -113,7 +113,7 @@ describe('Provider Catalog', () => {
   });
 });
 
-import { resolveProvider } from '../../lib/provider-resolver';
+import { resolveForAgentRuntime, resolveProvider } from '../../lib/provider-resolver';
 import { getSetting, setSetting, createProvider, getAllProviders, deleteProvider, closeDb } from '../../lib/db';
 
 before(() => {
@@ -133,6 +133,16 @@ after(() => {
 });
 
 describe('Entry Point Consistency', () => {
+  it('resolves the agent runtime through the unified provider resolver', () => {
+    const opts = { skipFallback: true };
+    const runtimeResolved = resolveForAgentRuntime(undefined, opts);
+    const directResolved = resolveProvider(opts);
+
+    assert.equal(runtimeResolved.provider, directResolved.provider);
+    assert.equal(runtimeResolved.model, directResolved.model);
+    assert.equal(runtimeResolved.apiType, directResolved.apiType);
+  });
+
   it('no provider with no credentials does not silently fallback', () => {
     const saved1 = getSetting('default_provider_id');
     const saved2 = getSetting('global_default_model_provider');

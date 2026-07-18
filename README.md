@@ -77,7 +77,6 @@ npm run electron:dev     # full desktop app
 | MCP servers | stdio / sse / http with runtime status monitoring |
 | Skills | Custom, project, and global skills plus the skills.sh marketplace |
 | Bridge | Remote control through Telegram, Feishu, Discord, and QQ |
-| CLI import | Import Claude Code CLI `.jsonl` session history |
 | Image generation | Gemini / Anthropic image generation, batch jobs, and gallery |
 
 ### Data & Workspace
@@ -132,7 +131,7 @@ Click "More info" > "Run anyway".
 <details>
 <summary>I cannot start a model request</summary>
 
-Zerone does not depend on Claude Code CLI. Check the API key, endpoint, model, and network connection in **Settings > Providers**. Bedrock and Vertex may also require environment variables or IAM configuration.
+Check the API key, endpoint, model, and network connection in **Settings > Providers**. Bedrock and Vertex may also require environment variables or IAM configuration.
 </details>
 
 <details>
@@ -150,7 +149,7 @@ Confirm that the API key is valid and the endpoint is reachable. Some providers,
 <details>
 <summary>Where are memory files stored?</summary>
 
-Zerone stores memory in `~/.zerone/memories/`: `MEMORY.md` contains global long-term memory and `USER.md` contains user preferences. Memory for each working directory is stored in the `.workspaces/` subdirectory under a filename derived from that directory's path. Zerone does not create `soul.md`, `user.md`, `claude.md`, or `memory.md` in your project.
+Zerone stores memory in `~/.zerone/memories/`: `MEMORY.md` contains global long-term memory and `USER.md` contains user preferences. Memory for each working directory is stored in the `.workspaces/` subdirectory under a filename derived from that directory's path.
 </details>
 
 <details>

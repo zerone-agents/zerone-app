@@ -131,10 +131,6 @@ export class TerminalManager {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const path = require('path');
 
-    // Check env var
-    const envBash = process.env.CLAUDE_CODE_GIT_BASH_PATH;
-    if (envBash && fs.existsSync(envBash)) return envBash;
-
     // Common paths
     const commonPaths = [
       'C:\\Program Files\\Git\\bin\\bash.exe',

@@ -1,6 +1,6 @@
 # ARCHITECTURE.md
 
-Zerone 是自闭环、本地优先的桌面 Agent 平台。Electron 40 做外壳，Next.js 16 (App Router) 做前端和 API 层，better-sqlite3 做本地持久化；`@zerone-agent/open-agent-sdk` 在应用进程内负责 Agent Loop、工具调用和会话运行时，不依赖 Claude Code CLI。
+Zerone 是自闭环、本地优先的桌面 Agent 平台。Electron 40 做外壳，Next.js 16 (App Router) 做前端和 API 层，better-sqlite3 做本地持久化；`@zerone-agent/open-agent-sdk` 在应用进程内负责 Agent Loop、工具调用和会话运行时。
 
 ## 目录结构
 
@@ -32,7 +32,6 @@ src/
 │   ├── image-generator.ts  # Gemini/Anthropic 图片生成
 │   ├── job-executor.ts     # 批量图片生成任务执行器
 │   ├── files.ts            # 文件系统浏览和预览
-│   ├── claude-session-parser.ts   # 解析 Claude CLI .jsonl 会话
 │   ├── platform.ts         # 平台检测 (macOS/Windows/Linux)
   │   ├── error-classifier.ts # 错误分类（16 类结构化错误）
   │   ├── runtime-log.ts      # console 环形缓冲（200 条，自动脱敏）

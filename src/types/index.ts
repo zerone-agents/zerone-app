@@ -135,7 +135,7 @@ export interface ChatSession {
   model: string;
   system_prompt: string;
   working_directory: string;
-  sdk_session_id: string; // Claude Agent SDK session ID for resume
+  sdk_session_id: string; // Agent SDK session ID for resume
   project_name: string;
   status: 'active' | 'archived';
   hidden?: number;
@@ -630,7 +630,7 @@ export interface GitFileDiffResponse {
 
 export type SSEEventType =
   | 'text'               // text content delta
-  | 'reasoning'          // thinking/reasoning content (Claude thinking mode)
+  | 'reasoning'          // thinking/reasoning content
   | 'tool_use'           // tool invocation info
   | 'tool_use_pending'   // tool_use started streaming (before full params arrive)
   | 'tool_result'        // tool execution result
@@ -805,7 +805,7 @@ export function formatFileSize(bytes: number): string {
 export type { ErrorCategory, ClassifiedError } from '@/lib/error-classifier';
 
 // ==========================================
-// Claude Client Types
+// Agent Client Types
 // ==========================================
 
 // ==========================================
@@ -1072,9 +1072,9 @@ export interface AgentStreamOptions {
   imageAgentMode?: boolean;
   toolTimeoutSeconds?: number;
   provider?: ApiProvider;
-  /** Explicit provider ID — passed to resolveForClaudeCode */
+  /** Explicit provider ID — passed to resolveForAgentRuntime */
   providerId?: string;
-  /** Session's stored provider ID — passed to resolveForClaudeCode */
+  /** Session's stored provider ID — passed to resolveForAgentRuntime */
   sessionProviderId?: string;
   onRuntimeStatusChange?: (status: string) => void;
   /** Per-session bypass: when true, skip all permission checks for this session */

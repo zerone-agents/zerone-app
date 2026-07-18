@@ -9,7 +9,7 @@ import {
   SessionData,
 } from '@zerone-agent/open-agent-sdk';
 import { getSession, acquireSessionLock, releaseSessionLock, setSessionRuntimeStatus, addMessage } from '@/lib/db';
-import { resolveForClaudeCode } from '@/lib/provider-resolver';
+import { resolveForAgentRuntime } from '@/lib/provider-resolver';
 import { collectStreamResponse } from '../_stream-collector';
 import type { SSEEvent } from '@/types';
 
@@ -57,7 +57,7 @@ export async function POST(request: NextRequest) {
       addMessage(sessionId, 'user', displayMessage);
     }
 
-    const resolved = resolveForClaudeCode(undefined, {
+    const resolved = resolveForAgentRuntime(undefined, {
       providerId: session.provider_id || undefined,
       sessionProviderId: session.provider_id || undefined,
       model: session.model || undefined,

@@ -142,7 +142,7 @@ linux:
   desktop:
     entry:
       Name: Zerone
-      Comment: A native desktop GUI for Claude Code
+      Comment: A native desktop Agent platform
       Categories: Development;IDE;
       StartupWMClass: zerone
   # arch is NOT specified here — controlled by CI via --x64 / --arm64 CLI flags.

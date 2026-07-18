@@ -152,7 +152,7 @@ describe('Stale default_provider_id cleanup', () => {
     it('classifyError produces PROCESS_CRASH for exit code 1', async () => {
       const { classifyError } = await import('../../lib/error-classifier');
       const result = classifyError({
-        error: new Error('Claude Code process exited with code 1'),
+        error: new Error('Agent process exited with code 1'),
         providerName: 'Test Provider',
       });
       assert.equal(result.category, 'PROCESS_CRASH');

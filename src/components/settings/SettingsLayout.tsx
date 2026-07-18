@@ -6,13 +6,12 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { GeneralSection } from "./GeneralSection";
 import { ProviderManager } from "./ProviderManager";
-import { CliSettingsSection } from "./CliSettingsSection";
 import { AboutSection } from "./AboutSection";
 import { ArchiveSection } from "./ArchiveSection";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 
-type Section = "general" | "providers" | "archive" | "cli" | "about";
+type Section = "general" | "providers" | "archive" | "about";
 
 interface SidebarItem {
   id: Section;
@@ -24,7 +23,6 @@ const sidebarItems: SidebarItem[] = [
   { id: "general", label: "General", icon: Gear },
   { id: "providers", label: "Providers", icon: Plug },
   { id: "archive", label: "Archive", icon: Archive },
-  // { id: "cli", label: "Claude CLI", icon: Code },
   { id: "about", label: "About", icon: Info },
 ];
 
@@ -102,7 +100,6 @@ export function SettingsLayout() {
           {activeSection === "general" && <GeneralSection />}
           {activeSection === "providers" && <ProviderManager />}
           {activeSection === "archive" && <ArchiveSection />}
-          {activeSection === "cli" && <CliSettingsSection />}
           {activeSection === "about" && <AboutSection />}
         </div>
       </div>

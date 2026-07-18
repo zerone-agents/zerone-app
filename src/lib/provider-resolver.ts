@@ -50,8 +50,6 @@ export interface ResolvedProvider {
   hasCredentials: boolean;
   /** Available models for this provider */
   availableModels: CatalogModel[];
-  /** Settings sources for Claude Code SDK */
-  settingSources: string[];
 }
 
 // ── Public API ──────────────────────────────────────────────────
@@ -113,10 +111,10 @@ export function resolveProvider(opts: ResolveOptions = {}): ResolvedProvider {
 }
 
 /**
- * Resolve provider for the Claude Code SDK subprocess (used by claude-client.ts).
+ * Resolve provider for the Agent runtime.
  * Uses the same resolution chain as resolveProvider.
  */
-export function resolveForClaudeCode(
+export function resolveForAgentRuntime(
   explicitProvider?: ApiProvider,
   opts: ResolveOptions = {},
 ): ResolvedProvider {
@@ -144,7 +142,6 @@ function buildResolution(
       modelDisplayName: undefined,
       hasCredentials: false,
       availableModels: [],
-      settingSources: ['user', 'project', 'local'],
     };
   }
 
@@ -224,8 +221,6 @@ function buildResolution(
   // Has credentials?
   const hasCredentials = !!(provider.api_key);
 
-  const settingSources = ['user', 'project', 'local'];
-
   // Determine apiType for open-agent-sdk based on protocol
   const apiType: 'anthropic-messages' | 'openai-completions' = protocol === 'openai' ? 'openai-completions' : 'anthropic-messages';
 
@@ -239,7 +234,6 @@ function buildResolution(
     modelDisplayName,
     availableModels,
     hasCredentials,
-    settingSources,
   };
 }
 
