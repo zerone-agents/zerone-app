@@ -20,8 +20,7 @@ interface TerminalInstance {
 //  - Full-screen programs (vim, htop) won't render correctly
 //  - readline line-editing may behave differently
 //
-// TODO: Upgrade to a real PTY library for full support. See
-// docs/handover/git-terminal-layout.md for the 4-step upgrade path.
+// TODO: Upgrade to a real PTY library for full support.
 export class TerminalManager {
   private terminals = new Map<string, TerminalInstance>();
   private onData: ((id: string, data: string) => void) | null = null;
@@ -131,10 +130,6 @@ export class TerminalManager {
     const fs = require('fs');
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const path = require('path');
-
-    // Check env var
-    const envBash = process.env.CLAUDE_CODE_GIT_BASH_PATH;
-    if (envBash && fs.existsSync(envBash)) return envBash;
 
     // Common paths
     const commonPaths = [

@@ -171,9 +171,9 @@ async function testChatFlow(context: BrowserContext) {
   }
 
   // --- Empty state ---
-  const emptyStateText = page.locator('text="Claude Chat"').first();
+  const emptyStateText = page.locator('text="Zerone"').first();
   const hasEmptyState = await emptyStateText.isVisible().catch(() => false);
-  record('Chat', 'Empty state shown when no messages', hasEmptyState ? 'PASS' : 'FAIL', hasEmptyState ? 'Claude Chat welcome shown' : 'Empty state not found');
+  record('Chat', 'Empty state shown when no messages', hasEmptyState ? 'PASS' : 'FAIL', hasEmptyState ? 'Zerone welcome shown' : 'Empty state not found');
 
   // --- Try sending a message (this likely won't get a real response without API key, but we can test the UI) ---
   if (inputVisible) {

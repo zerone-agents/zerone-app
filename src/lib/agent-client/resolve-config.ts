@@ -2,7 +2,7 @@ import type { AgentDefinition, AgentOptions, ToolDefinition } from '@zerone-agen
 import { getAllBaseTools } from '@zerone-agent/open-agent-sdk';
 import type { AgentStreamOptions, SSEEvent } from '@/types';
 import { getAgentConfig, getSetting, updateSdkSessionId } from '../db';
-import { resolveForClaudeCode } from '../provider-resolver';
+import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
 import { resolveSkills, toAllowedSkills } from '../skill-resolver';
@@ -121,7 +121,7 @@ export async function resolveAgentStreamConfig(
 
   const resolvedRemoteConfig = resolveAgentConfig(agentId, options.remoteAgentConfig);
 
-  const resolved = resolveForClaudeCode(options.provider, {
+  const resolved = resolveForAgentRuntime(options.provider, {
     providerId: options.providerId,
     sessionProviderId: options.sessionProviderId,
   });
@@ -172,7 +172,7 @@ export async function resolveAgentStreamConfig(
     cwd: resolvedWorkingDirectory.path,
     abortController,
     permissionMode: permissionRuntime.permissionMode,
-    settingSources: resolved.settingSources as AgentOptions['settingSources'],
+    settingSources: ['user', 'project'] as AgentOptions['settingSources'],
     apiKey: resolved.provider?.api_key ?? undefined,
     baseURL: resolved.provider?.base_url ?? undefined,
     apiType: resolved.apiType,

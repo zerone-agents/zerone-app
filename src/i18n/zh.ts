@@ -182,7 +182,7 @@ const zh: Record<TranslationKey, string> = {
   'settings.autoApproveDesc': '跳过所有权限检查并自动批准每个工具操作。这很危险，仅应用于受信任的任务。',
   'settings.autoApproveWarning': '所有工具操作将在无确认的情况下自动批准。请谨慎使用。',
   'settings.autoApproveDialogTitle': '启用自动批准所有操作？',
-  'settings.autoApproveDialogDesc': '这将绕过所有权限检查。Claude 将能够在不征求您确认的情况下执行任何工具操作，包括：',
+  'settings.autoApproveDialogDesc': '这将绕过所有权限检查。Agent 将能够在不征求您确认的情况下执行任何工具操作，包括：',
   'settings.autoApproveShellCommands': '运行任意 Shell 命令',
   'settings.autoApproveFileOps': '读取、写入和删除文件',
   'settings.autoApproveNetwork': '发起网络请求',
@@ -227,20 +227,6 @@ const zh: Record<TranslationKey, string> = {
   'settings.modeLight': '浅色',
   'settings.modeDark': '深色',
   'settings.modeSystem': '跟随系统',
-
-  // ── Settings: CLI ───────────────────────────────────────────
-  'cli.permissions': '权限',
-  'cli.permissionsDesc': '配置 Claude CLI 的权限设置',
-  'cli.envVars': '环境变量',
-  'cli.envVarsDesc': '传递给 Claude 的环境变量',
-  'cli.form': '表单',
-  'cli.json': 'JSON',
-  'cli.save': '保存',
-  'cli.format': '格式化',
-  'cli.reset': '重置',
-  'cli.settingsSaved': '设置已保存',
-  'cli.confirmSaveTitle': '确认保存',
-  'cli.confirmSaveDesc': '这将覆盖您当前的 ~/.zerone/settings.json 文件。确定要继续吗？',
 
   // ── Settings: Providers ─────────────────────────────────────
   'provider.addProvider': '添加服务商',
@@ -376,7 +362,7 @@ const zh: Record<TranslationKey, string> = {
   'mcp.loadingServers': '加载 MCP 中...',
   'mcp.serverConfig': 'MCP 配置',
   'mcp.noServers': '未配置 MCP',
-  'mcp.noServersDesc': '添加 MCP 以扩展 Claude 的能力',
+  'mcp.noServersDesc': '添加 MCP 以扩展 Agent 的能力',
   'mcp.arguments': '参数：',
   'mcp.environment': '环境变量：',
   'mcp.listTab': '列表',
@@ -406,7 +392,6 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Node.js installer ───────────────────────────────────────
 
-  // ── Claude installer ─────────────────────────────────────────
 
   // ── Task list ───────────────────────────────────────────────
   'tasks.loading': '加载任务中...',
@@ -473,11 +458,6 @@ const zh: Record<TranslationKey, string> = {
 
 
   // ── CLI dynamic field labels ──────────────────────────────
-  'cli.loadingSettings': '加载设置中...',
-  'cli.field.skipDangerousModePermissionPrompt': '跳过危险模式权限提示',
-  'cli.field.verbose': '详细日志',
-  'cli.field.theme': '主题',
-  'cli.formatError': '无法格式化：无效的 JSON',
 
 
   // ── Telegram (Bridge) ──────────────────────────────────────
@@ -551,7 +531,7 @@ const zh: Record<TranslationKey, string> = {
   // ── Settings: Channels ────────────────────────────────
   'bridge.title': '消息渠道',
   'bridge.description': '通过 Telegram、飞书等外部渠道控制 Zerone',
-  'bridge.activeHint': '消息渠道已激活。外部渠道可以向 Claude 发送任务。',
+  'bridge.activeHint': '消息渠道已激活。外部渠道可以向 Zerone 发送任务。',
   'bridge.status': '渠道状态',
   'bridge.statusConnected': '已连接',
   'bridge.statusDisconnected': '未连接',
@@ -791,7 +771,7 @@ const zh: Record<TranslationKey, string> = {
   'mcp.noRuntimeStatus': '暂无运行状态信息',
   'mcp.reconnect': '重连',
   'mcp.enable': '启用',
-  'mcp.managerDesc': '开关控制 Zerone 注入的 MCP 服务。Claude Code 自身配置中的服务仍可能被 SDK 通过 settingSources 自动加载。',
+  'mcp.managerDesc': '开关控制 Zerone 注入的 MCP 服务。SDK 也会加载用户与项目配置来源。',
 
   // ── SDK Capabilities ──────────────────────────────────────
   'settings.defaultModel': '默认模型',

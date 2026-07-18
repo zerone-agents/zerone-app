@@ -13,7 +13,7 @@ import { renderThemeFamilyCSS } from "@/lib/theme/render-css";
 
 export const metadata: Metadata = {
   title: "Zerone",
-  description: "A desktop GUI for Claude Code",
+  description: "A local-first desktop Agent platform",
 };
 
 export default function RootLayout({
@@ -53,7 +53,7 @@ export default function RootLayout({
         <Script
           id="theme-family-init"
           strategy="beforeInteractive"
-        >{`(function(){try{var v=${validIds};var f=null;try{if(window.electronAPI&&window.electronAPI.theme){var d=window.electronAPI.theme.get();if(d&&d.themeFamily)f=d.themeFamily}}catch(e){}if(!f)f='default';if(v.indexOf(f)<0)f='default';document.documentElement.setAttribute('data-theme-family',f)}catch(e){}})();`}</Script>
+        >{`(function(){try{var v=${validIds};var f=null;try{if(window.electronAPI&&window.electronAPI.theme){var d=window.electronAPI.theme.get();if(d&&d.themeFamily)f=d.themeFamily}}catch(e){}if(!f)f='default';if(f==='anthropic')f='default';if(v.indexOf(f)<0)f='default';document.documentElement.setAttribute('data-theme-family',f)}catch(e){}})();`}</Script>
         <style id="theme-family-vars" dangerouslySetInnerHTML={{ __html: themeFamilyCSS }} />
       </head>
       <body className="antialiased font-sans">

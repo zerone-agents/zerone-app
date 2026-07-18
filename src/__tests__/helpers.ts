@@ -69,7 +69,7 @@ export async function sendMessage(page: Page, message: string) {
   await input.press('Enter');
 }
 
-/** Get all message role labels ("You" or "Claude") as an array. */
+/** Get all message role labels as an array. */
 export async function getMessageRoles(page: Page): Promise<string[]> {
   const labels = page.locator('.text-xs.font-medium.text-muted-foreground');
   return labels.allInnerTexts();

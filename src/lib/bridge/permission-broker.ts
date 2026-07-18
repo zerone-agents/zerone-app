@@ -1,8 +1,8 @@
 /**
- * Permission Broker — forwards Claude permission requests to IM channels
+ * Permission Broker — forwards Agent permission requests to IM channels
  * and handles user responses via inline buttons.
  *
- * When Claude needs tool approval, the broker:
+ * When the Agent needs tool approval, the broker:
  * 1. Formats a permission prompt with inline keyboard buttons
  * 2. Sends it via the delivery layer
  * 3. Records the link between permission ID and IM message

@@ -55,7 +55,7 @@ export async function handleCommand(
       response = [
         '<b>Zerone Bridge</b>',
         '',
-        'Send any message to interact with Claude.',
+        'Send any message to interact with Zerone.',
         'Type /help for available commands.',
       ].join('\n');
       break;

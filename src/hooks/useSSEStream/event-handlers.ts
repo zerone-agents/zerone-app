@@ -405,7 +405,7 @@ const DIAGNOSTIC_CATEGORIES = new Set([
 function buildDiagnosticHint(category: string | undefined): string | undefined {
   if (!category) return undefined;
   return DIAGNOSTIC_CATEGORIES.has(category)
-    ? '\n\n💡 [Run Provider Diagnostics](/settings#providers) to troubleshoot, or check the [Provider Setup Guide](https://agent-use.zerone.life/docs/providers).'
+    ? '\n\n💡 [Run Provider Diagnostics](/settings#providers) to troubleshoot.'
     : undefined;
 }
 

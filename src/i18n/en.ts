@@ -185,7 +185,7 @@ const en = {
   'settings.autoApproveDesc': 'Skip all permission checks and auto-approve every tool action. This is dangerous and should only be used for trusted tasks.',
   'settings.autoApproveWarning': 'All tool actions will be auto-approved without confirmation. Use with caution.',
   'settings.autoApproveDialogTitle': 'Enable Auto-approve All Actions?',
-  'settings.autoApproveDialogDesc': 'This will bypass all permission checks. Claude will be able to execute any tool action without asking for your confirmation, including:',
+  'settings.autoApproveDialogDesc': 'This will bypass all permission checks. The Agent will be able to execute any tool action without asking for your confirmation, including:',
   'settings.autoApproveShellCommands': 'Running arbitrary shell commands',
   'settings.autoApproveFileOps': 'Reading, writing, and deleting files',
   'settings.autoApproveNetwork': 'Making network requests',
@@ -231,20 +231,6 @@ const en = {
   'settings.modeLight': 'Light',
   'settings.modeDark': 'Dark',
   'settings.modeSystem': 'System',
-
-  // ── Settings: CLI ───────────────────────────────────────────
-  'cli.permissions': 'Permissions',
-  'cli.permissionsDesc': 'Configure permission settings for Claude CLI',
-  'cli.envVars': 'Environment Variables',
-  'cli.envVarsDesc': 'Environment variables passed to Claude',
-  'cli.form': 'Form',
-  'cli.json': 'JSON',
-  'cli.save': 'Save',
-  'cli.format': 'Format',
-  'cli.reset': 'Reset',
-  'cli.settingsSaved': 'Settings saved successfully',
-  'cli.confirmSaveTitle': 'Confirm Save',
-  'cli.confirmSaveDesc': 'This will overwrite your current ~/.zerone/settings.json file. Are you sure you want to continue?',
 
   // ── Settings: Providers ─────────────────────────────────────
   'provider.addProvider': 'Add Provider',
@@ -380,7 +366,7 @@ const en = {
   'mcp.loadingServers': 'Loading MCP...',
   'mcp.serverConfig': 'MCP Configuration',
   'mcp.noServers': 'No MCP configured',
-  'mcp.noServersDesc': "Add MCP to extend Claude's capabilities",
+  'mcp.noServersDesc': "Add MCP to extend the Agent's capabilities",
   'mcp.arguments': 'Arguments:',
   'mcp.environment': 'Environment:',
   'mcp.listTab': 'List',
@@ -410,7 +396,6 @@ const en = {
 
   // ── Node.js installer ───────────────────────────────────────
 
-  // ── Claude installer ─────────────────────────────────────────
 
   // ── Task list ───────────────────────────────────────────────
   'tasks.loading': 'Loading tasks...',
@@ -477,11 +462,6 @@ const en = {
 
 
   // ── CLI dynamic field labels ──────────────────────────────
-  'cli.loadingSettings': 'Loading settings...',
-  'cli.field.skipDangerousModePermissionPrompt': 'Skip Dangerous Mode Permission Prompt',
-  'cli.field.verbose': 'Verbose',
-  'cli.field.theme': 'Theme',
-  'cli.formatError': 'Cannot format: invalid JSON',
 
 
   // ── Telegram (Bridge) ──────────────────────────────────────
@@ -555,7 +535,7 @@ const en = {
   // ── Settings: Channels ────────────────────────────────
   'bridge.title': 'Channels',
   'bridge.description': 'Control Zerone from external channels like Telegram or Feishu',
-  'bridge.activeHint': 'Channels are active. External channels can send tasks to Claude.',
+  'bridge.activeHint': 'Channels are active. External channels can send tasks to Zerone.',
   'bridge.status': 'Channel Status',
   'bridge.statusConnected': 'Connected',
   'bridge.statusDisconnected': 'Disconnected',
@@ -795,7 +775,7 @@ const en = {
   'mcp.noRuntimeStatus': 'No runtime status available',
   'mcp.reconnect': 'Reconnect',
   'mcp.enable': 'Enable',
-  'mcp.managerDesc': 'Toggle controls Zerone MCP injection. Servers in your Claude Code config may still be loaded by the SDK via its own settings sources.',
+  'mcp.managerDesc': 'Toggle controls Zerone MCP injection. The SDK also loads user and project settings sources.',
 
   // ── SDK Capabilities ──────────────────────────────────────
   'settings.defaultModel': 'Default Model',

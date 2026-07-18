@@ -1,16 +1,9 @@
-<img src="docs/icon-readme.png" width="32" height="32" alt="Zerone" style="vertical-align: middle; margin-right: 8px;" /> Zerone
+Zerone
 ===
 
-A native desktop AI agent client. Multi-provider support, MCP extensions, custom skills, cross-platform bridge, and an assistant workspace that adapts to your projects.
+A self-contained, local-first desktop AI agent platform. Zerone runs its Agent Loop through open-agent-sdk, with multi-provider support, MCP extensions, custom skills, cross-platform bridge, and persistent global and workspace memory.
 
-Built on [open-agent-sdk](https://www.npmjs.com/package/@zerone-agent/open-agent-sdk) — Electron 40 + Next.js 16 (App Router) + React 19 + better-sqlite3.
-
-[![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux-lightgrey)](https://github.com/zerone-agent/zerone-app/releases)
-[![License](https://img.shields.io/badge/license-BSL--1.1-orange)](LICENSE)
-
-[中文文档](./README_CN.md) | [日本語](./README_JA.md)
-
-![Zerone](docs/screenshot.png)
+[中文文档](./README_CN.md)
 
 ---
 
@@ -22,7 +15,7 @@ Built on [open-agent-sdk](https://www.npmjs.com/package/@zerone-agent/open-agent
 
 **Bridge.** Connect Zerone to Telegram, Feishu, Discord, and QQ. Send a message from your phone, get the AI response wherever you are.
 
-**Assistant Workspace.** Set a workspace directory with persona files (soul.md, user.md), rules (claude.md), and persistent memory (memory.md). Onboarding flows and daily check-ins keep the assistant aligned with your project.
+**Persistent memory.** Zerone stores global memory and user preferences locally, plus isolated memory for each working directory. The Agent receives the relevant memory snapshot with a conversation.
 
 **Session control.** Pause, resume, rewind to any checkpoint. Split-screen dual sessions. Token usage tracking. Import CLI session history. Dark / Light themes.
 
@@ -32,17 +25,15 @@ Built on [open-agent-sdk](https://www.npmjs.com/package/@zerone-agent/open-agent
 
 ### Download a release
 
-1. Install the Claude Code CLI: `npm install -g @anthropic-ai/claude-code`
-2. Authenticate: `claude login`
-3. Download the installer from [Releases](https://github.com/zerone-agent/zerone-app/releases)
-4. Launch Zerone
+1. Download the installer from [Releases](https://github.com/zerone-agent/zerone-app/releases)
+2. Launch Zerone
+3. Add a provider and its API credentials in **Settings > Providers**
 
 ### Build from source
 
 | Prerequisite | Version |
 |---|---|
 | Node.js | 18+ |
-| Claude Code CLI | Installed and authenticated |
 
 ```bash
 git clone https://github.com/zerone-agent/zerone-app.git
@@ -56,69 +47,48 @@ npm run electron:dev     # full desktop app
 
 ## First Launch
 
-1. **Authenticate Claude** — `claude login` in your terminal
-2. **Configure a Provider** — Settings > Providers, add API credentials
-3. **Create a conversation** — Pick a working directory, select a mode (Code / Plan / Ask), choose a model
-4. **Set up Assistant Workspace** (optional) — Settings > Assistant, choose a workspace directory, enable Onboarding
-5. **Add MCP servers** (optional) — MCP page in the sidebar
+1. **Configure a Provider** — Settings > Providers, add API credentials
+2. **Create a conversation** — Pick a working directory, select a mode (Code / Plan / Ask), choose a model
+3. **Manage memory** (optional) — Review global, user, and workspace memory in the Memory page
+4. **Add MCP servers** (optional) — MCP page in the sidebar
 
 ---
 
-## Architecture
+## Core Capabilities
 
-```
-src/
-├── app/              Next.js App Router — pages + API routes
-│   ├── api/chat/       Chat streaming endpoint + collectors
-│   ├── chat/           Chat UI
-│   └── settings/       App settings
-├── components/       React components
-│   ├── ui/             Radix primitives (Button, Dialog, Tabs…)
-│   ├── chat/           Chat interface (MessageList, CodeBlock…)
-│   ├── ai-elements/    AI response rendering (artifact, reasoning, tool…)
-│   └── layout/         App shell, header, nav
-├── lib/              Core business logic
-│   ├── agent-client/     SDK orchestration (config, prompt, stream handlers)
-│   ├── db/               SQLite schema + migrations (MigrationStep pipeline)
-│   ├── stream-session-manager/  SSE stream lifecycle
-│   ├── bridge/           IM Bridge subsystem
-│   │   ├── conversation-engine/   Message processing
-│   │   ├── bridge-manager/        Lifecycle + command dispatch
-│   │   ├── markdown/              IR + platform renderers
-│   │   └── adapters/              Telegram, Discord, Feishu, QQ
-│   └── error-classifier.ts   16-category structured errors
-├── hooks/            React hooks (useSSEStream, useTranslation…)
-├── types/            TypeScript types
-└── i18n/             English + Chinese
+### Conversation & Coding
 
-electron/
-├── main.ts           Electron main process (window, IPC)
-└── preload.ts        contextBridge API
-```
+| Capability | Description |
+|---|---|
+| Interaction modes | Code / Plan / Ask |
+| Reasoning effort | Low / Medium / High / Max with Thinking mode |
+| Permissions | Default / Full Access with per-action approval |
+| Session control | Pause, resume, rewind to a checkpoint, and archive |
+| Model switching | Switch models during a conversation |
+| Split view | Run two sessions side by side |
+| Attachments | Files and images with multimodal vision support |
+| Slash commands | `/help`, `/clear`, `/cost`, `/compact`, `/doctor`, `/review`, and more |
 
-**Data flow:**
+### Extensions & Integrations
 
-```
-User input → POST /api/chat
-  → agent-client (resolve config, build prompt, create SDK agent)
-  → SDK SSE stream
-  → stream-session-manager (lifecycle, streaming blocks)
-  → useSSEStream hook (parse, dispatch events)
-  → MessageList render
-  → db persist to SQLite
-```
+| Capability | Description |
+|---|---|
+| Providers | Anthropic / Bedrock / Vertex / custom endpoints |
+| MCP servers | stdio / sse / http with runtime status monitoring |
+| Skills | Custom, project, and global skills plus the skills.sh marketplace |
+| Bridge | Remote control through Telegram, Feishu, Discord, and QQ |
+| Image generation | Gemini / Anthropic image generation, batch jobs, and gallery |
 
-**Bridge data flow:**
+### Data & Workspace
 
-```
-IM message → Adapter (long-poll / WebSocket)
-  → bridge-manager (dispatch)
-  → conversation-engine (process via SDK)
-  → delivery-layer (format + chunk)
-  → Adapter send back to IM
-```
-
-Full architecture details: [ARCHITECTURE.md](./ARCHITECTURE.md)
+| Capability | Description |
+|---|---|
+| Persistent memory | Global memory, user preferences, and workspace-isolated memory |
+| File browser | Project tree and syntax-highlighted previews |
+| Usage analysis | Token counts, cost estimates, and daily usage charts |
+| Local storage | SQLite in WAL mode; data remains local |
+| Internationalization | English and Chinese |
+| Themes | Light and dark themes |
 
 ---
 
@@ -151,20 +121,49 @@ Click "More info" > "Run anyway".
 
 ## Documentation
 
-📖 [English](https://agent-use.zerone.life/docs) | [中文](https://agent-use.zerone.life/zh/docs)
+- [Architecture](./ARCHITECTURE.md) — project structure, data flow, and technical stack
+- [中文文档](./README_CN.md)
 
-**User guides:**
-- [Providers](https://agent-use.zerone.life/docs/providers) — Anthropic, Bedrock, Vertex, custom endpoints
-- [MCP Servers](https://agent-use.zerone.life/docs/mcp) — Adding and managing MCP servers
-- [Skills](https://agent-use.zerone.life/docs/skills) — Custom skills and marketplace
-- [Bridge](https://agent-use.zerone.life/docs/bridge) — Remote control via Telegram, Feishu, Discord, QQ
-- [Assistant Workspace](https://agent-use.zerone.life/docs/assistant-workspace) — Persona, memory, check-ins
-- [FAQ](https://agent-use.zerone.life/docs/faq)
+---
 
-**Developer docs:**
-- [ARCHITECTURE.md](./ARCHITECTURE.md) — Architecture, tech stack, data flow
-- [AGENTS.md](./AGENTS.md) — Code style, build commands, conventions
-- [docs/handover/](./docs/handover/) — Design decisions and handover documents
+## FAQ
+
+<details>
+<summary>I cannot start a model request</summary>
+
+Check the API key, endpoint, model, and network connection in **Settings > Providers**. Bedrock and Vertex may also require environment variables or IAM configuration.
+</details>
+
+<details>
+<summary>A provider is configured but no models appear</summary>
+
+Confirm that the API key is valid and the endpoint is reachable. Some providers, including Bedrock and Vertex, require environment variables or IAM configuration in addition to an API key.
+</details>
+
+<details>
+<summary>What is the difference between <code>npm run dev</code> and <code>npm run electron:dev</code>?</summary>
+
+`npm run dev` starts only the Next.js development server and runs Zerone in a browser at `http://localhost:3000`. `npm run electron:dev` starts both Next.js and the Electron shell, including native desktop features.
+</details>
+
+<details>
+<summary>Where are memory files stored?</summary>
+
+Zerone stores memory in `~/.zerone/memories/`: `MEMORY.md` contains global long-term memory and `USER.md` contains user preferences. Memory for each working directory is stored in the `.workspaces/` subdirectory under a filename derived from that directory's path.
+</details>
+
+<details>
+<summary>Does Bridge require additional configuration?</summary>
+
+Each Bridge channel (Telegram, Feishu, Discord, or QQ) requires its own bot token or application credentials. Configure the channel from the **Bridge** page after creating a bot on the target platform.
+</details>
+
+---
+
+## Community
+
+- [GitHub Issues](https://github.com/zerone-agent/zerone-app/issues) — bug reports and feature requests
+- [GitHub Discussions](https://github.com/zerone-agent/zerone-app/discussions) — questions and discussion
 
 ---
 
@@ -192,8 +191,4 @@ Data stored in `~/.zerone/` (SQLite, WAL mode). All data stays on your machine.
 
 ## License
 
-[Business Source License 1.1 (BSL-1.1)](LICENSE)
-
-- **Personal / academic / non-profit**: free and unrestricted
-- **Commercial use**: requires a license — contact 7418@openclaw.ai
-- **Change date**: 2029-03-16 — converts to Apache 2.0
+[GNU Affero General Public License v3.0 only (AGPL-3.0-only)](LICENSE)

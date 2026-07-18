@@ -191,3 +191,18 @@ describe('theme-loader: getThemeFamilyMetas', () => {
     assert.ok(!('order' in meta), 'no order in meta');
   });
 });
+
+describe('repository theme catalog', () => {
+  it('ships the curated theme catalog without a retired Anthropic entry', () => {
+    const repoRoot = path.resolve(__dirname, '../../..');
+    const files = fs.readdirSync(path.join(repoRoot, 'themes'));
+
+    assert.deepEqual(files.filter((file) => file.endsWith('.json')).sort(), [
+      'default.json',
+      'discord.json',
+      'github.json',
+      'slack.json',
+      'twitter.json',
+    ]);
+  });
+});

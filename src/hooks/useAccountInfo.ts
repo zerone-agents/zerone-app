@@ -7,7 +7,7 @@ interface AccountInfo {
 }
 
 /**
- * Hook for fetching Claude SDK account information.
+ * Hook for fetching SDK account information.
  */
 export function useAccountInfo(): {
   accountInfo: AccountInfo | null;

@@ -11,7 +11,7 @@ import { getSetting } from '../../db';
 
 const TELEGRAM_API = 'https://api.telegram.org';
 
-/** Claude vision optimal long-edge size (px). */
+/** Vision model optimal long-edge size (px). */
 const OPTIMAL_LONG_EDGE = 1568;
 
 /** Default max image size in bytes (20 MB). */
@@ -20,7 +20,7 @@ const DEFAULT_MAX_IMAGE_SIZE = 20 * 1024 * 1024;
 /** Max retry attempts for download. */
 const MAX_RETRIES = 3;
 
-/** Supported image MIME types for Claude vision. */
+/** Supported image MIME types for vision models. */
 const SUPPORTED_IMAGE_MIMES = new Set([
   'image/jpeg',
   'image/png',
@@ -114,7 +114,7 @@ export function inferMimeType(filePath: string): string | undefined {
  * Select the optimal photo size from Telegram's photo[] array.
  *
  * Strategy: sort by long edge ascending, pick the smallest version whose
- * long edge >= OPTIMAL_LONG_EDGE (1568px, Claude vision optimal). If none
+ * long edge >= OPTIMAL_LONG_EDGE (1568px, vision model optimal). If none
  * are large enough, take the largest available.
  */
 export function selectOptimalPhoto(photos: TelegramPhotoSize[]): TelegramPhotoSize {

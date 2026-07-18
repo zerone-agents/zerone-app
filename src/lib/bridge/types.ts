@@ -2,7 +2,7 @@
  * Bridge system types — shared across all bridge modules.
  *
  * The bridge connects external IM channels (Telegram, Discord, Slack)
- * to Zerone chat sessions, allowing users to interact with Claude
+ * to Zerone chat sessions, allowing users to interact with the Agent
  * from their preferred messaging platform.
  */
 
