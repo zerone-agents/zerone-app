@@ -37,6 +37,18 @@ export function updateSessionTitleInList(
   ));
 }
 
+export function getArchiveDestination(sessionId: string, sessions: ChatSession[]): string {
+  const archivedSession = sessions.find((session) => session.id === sessionId);
+  if (!archivedSession) return '/chat';
+
+  const projectKey = archivedSession.working_directory || '__no_project';
+  const nextSession = sessions
+    .filter((session) => session.id !== sessionId && (session.working_directory || '__no_project') === projectKey)
+    .sort((a, b) => parseDBDate(b.updated_at).getTime() - parseDBDate(a.updated_at).getTime())[0];
+
+  return nextSession ? `/chat/${nextSession.id}` : '/chat';
+}
+
 export function groupSessionsByProject(
   sessions: ChatSession[],
   t: (key: TranslationKey, params?: Record<string, string | number>) => string

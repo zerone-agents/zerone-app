@@ -1,12 +1,16 @@
 import { NextRequest } from 'next/server';
 import fs from 'fs/promises';
-import { getAllSessions, getActiveSessions, createSession, deleteAllSessions } from '@/lib/db';
+import { getAllSessions, getActiveSessions, getArchivedSessions, createSession, deleteAllSessions } from '@/lib/db';
 import type { CreateSessionRequest, SessionsResponse, SessionResponse } from '@/types';
 
 export async function GET(request: NextRequest) {
   try {
     const status = request.nextUrl.searchParams.get('status');
-    const sessions = status === 'active' ? getActiveSessions() : getAllSessions();
+    const sessions = status === 'active'
+      ? getActiveSessions()
+      : status === 'archived'
+        ? getArchivedSessions()
+        : getAllSessions();
     const response: SessionsResponse = { sessions };
     return Response.json(response);
   } catch (error) {

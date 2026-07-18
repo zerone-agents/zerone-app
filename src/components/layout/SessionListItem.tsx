@@ -2,16 +2,10 @@
 
 import Link from "next/link";
 import {
-  useRef,
-  useEffect,
-  useState,
-} from "react";
-import {
-  Trash,
+  Archive,
   Bell,
   PushPin,
   PushPinSlash,
-  Check,
 } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -21,16 +15,13 @@ import type { TranslationKey } from "@/i18n";
 interface SessionListItemProps {
   session: ChatSession;
   isActive: boolean;
-  isDeleting: boolean;
+  isArchiving: boolean;
   isSessionStreaming: boolean;
   needsApproval: boolean;
   hasCompletedResponse: boolean;
-  showDeleteConfirm: boolean;
   formatRelativeTime: (dateStr: string, t: (key: TranslationKey, params?: Record<string, string | number>) => string) => string;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
-  onDelete: (e: React.MouseEvent, sessionId: string) => void;
-  onConfirmDelete: (sessionId: string) => void;
-  onCancelDelete: () => void;
+  onArchive: (e: React.MouseEvent, sessionId: string) => void;
   onTogglePin: (sessionId: string, pinned: boolean) => void;
   onNavigate?: (sessionId: string) => void;
 }
@@ -38,55 +29,19 @@ interface SessionListItemProps {
 export function SessionListItem({
   session,
   isActive,
-  isDeleting,
+  isArchiving,
   isSessionStreaming,
   needsApproval,
   hasCompletedResponse,
-  showDeleteConfirm,
   formatRelativeTime,
   t,
-  onDelete,
-  onConfirmDelete,
-  onCancelDelete,
+  onArchive,
   onTogglePin,
   onNavigate,
 }: SessionListItemProps) {
   const isPinned = !!session.pinned;
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [canConfirm, setCanConfirm] = useState(false);
-  const confirmTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (confirmTimerRef.current) {
-      clearTimeout(confirmTimerRef.current);
-      confirmTimerRef.current = null;
-    }
-    if (showDeleteConfirm) {
-      confirmTimerRef.current = setTimeout(() => setCanConfirm(true), 100);
-    } else {
-      confirmTimerRef.current = setTimeout(() => setCanConfirm(false), 0);
-    }
-    return () => {
-      if (confirmTimerRef.current) {
-        clearTimeout(confirmTimerRef.current);
-        confirmTimerRef.current = null;
-      }
-    };
-  }, [showDeleteConfirm]);
-
-  useEffect(() => {
-    if (!showDeleteConfirm) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        onCancelDelete();
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, [showDeleteConfirm, onCancelDelete]);
-
   return (
-    <div className="group relative" ref={rootRef}>
+    <div className="group relative">
       <Link
         href={`/chat/${session.id}`}
         onClick={() => {
@@ -130,51 +85,32 @@ export function SessionListItem({
 
         {/* Right: timestamp + pin + delete */}
         <div className="relative w-[56px] h-4 shrink-0">
-          {!showDeleteConfirm && (
-            <>
-              <span className="absolute inset-0 flex items-center justify-end text-[11px] text-muted-foreground truncate opacity-100 group-hover:opacity-0 transition-opacity">
-                {formatRelativeTime(session.updated_at, t)}
-              </span>
-              <div className="absolute right-0 top-0 flex items-center gap-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-muted-foreground hover:text-foreground hover:bg-transparent h-4 w-4 p-0"
-                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); onTogglePin(session.id, isPinned); }}
-                  title={isPinned ? t('sessions.unpin') : t('sessions.pin')}
-                >
-                  {isPinned ? <PushPinSlash size={12} /> : <PushPin size={12} />}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="text-muted-foreground hover:text-destructive hover:bg-transparent h-4 w-4 p-0"
-                  onClick={(e) => onDelete(e, session.id)}
-                  disabled={isDeleting}
-                >
-                  <Trash size={14} />
-                </Button>
-              </div>
-            </>
-          )}
-          {showDeleteConfirm && (
-            <div className="absolute inset-0 flex items-center justify-end">
+          <>
+            <span className="absolute inset-0 flex items-center justify-end text-[11px] text-muted-foreground truncate opacity-100 group-hover:opacity-0 transition-opacity">
+              {formatRelativeTime(session.updated_at, t)}
+            </span>
+            <div className="absolute right-0 top-0 flex items-center gap-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity">
               <Button
                 variant="ghost"
                 size="icon"
-                className={cn(
-                  "h-4 w-4 p-0",
-                  canConfirm
-                    ? "text-muted-foreground hover:text-destructive hover:bg-transparent"
-                    : "text-muted-foreground/40 pointer-events-none"
-                )}
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onConfirmDelete(session.id); }}
-                disabled={!canConfirm || isDeleting}
+                className="text-muted-foreground hover:text-foreground hover:bg-transparent h-4 w-4 p-0"
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onTogglePin(session.id, isPinned); }}
+                title={isPinned ? t('sessions.unpin') : t('sessions.pin')}
               >
-                <Check size={12} />
+                {isPinned ? <PushPinSlash size={12} /> : <PushPin size={12} />}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-muted-foreground hover:text-destructive hover:bg-transparent h-4 w-4 p-0"
+                onClick={(e) => onArchive(e, session.id)}
+                disabled={isArchiving}
+                title={t('sessions.archive')}
+              >
+                <Archive size={14} />
               </Button>
             </div>
-          )}
+          </>
         </div>
       </Link>
     </div>

@@ -1,17 +1,18 @@
 "use client";
 
 import { useState, useCallback, useSyncExternalStore } from "react";
-import { type Icon, Gear, Plug, Info } from "@/components/ui/icon";
+import { type Icon, Archive, Gear, Plug, Info } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { GeneralSection } from "./GeneralSection";
 import { ProviderManager } from "./ProviderManager";
 import { CliSettingsSection } from "./CliSettingsSection";
 import { AboutSection } from "./AboutSection";
+import { ArchiveSection } from "./ArchiveSection";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 
-type Section = "general" | "providers" | "cli" | "about";
+type Section = "general" | "providers" | "archive" | "cli" | "about";
 
 interface SidebarItem {
   id: Section;
@@ -22,6 +23,7 @@ interface SidebarItem {
 const sidebarItems: SidebarItem[] = [
   { id: "general", label: "General", icon: Gear },
   { id: "providers", label: "Providers", icon: Plug },
+  { id: "archive", label: "Archive", icon: Archive },
   // { id: "cli", label: "Claude CLI", icon: Code },
   { id: "about", label: "About", icon: Info },
 ];
@@ -54,6 +56,7 @@ export function SettingsLayout() {
   const settingsLabelKeys: Record<string, TranslationKey> = {
     'General': 'settings.general',
     'Providers': 'settings.providers',
+    'Archive': 'sessions.archiveManagement',
     'About': 'settings.about',
   };
 
@@ -98,6 +101,7 @@ export function SettingsLayout() {
         <div className="flex-1 overflow-auto p-6">
           {activeSection === "general" && <GeneralSection />}
           {activeSection === "providers" && <ProviderManager />}
+          {activeSection === "archive" && <ArchiveSection />}
           {activeSection === "cli" && <CliSettingsSection />}
           {activeSection === "about" && <AboutSection />}
         </div>
