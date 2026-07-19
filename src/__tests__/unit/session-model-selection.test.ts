@@ -6,7 +6,14 @@ import os from 'os';
 import path from 'path';
 import type { NextRequest } from 'next/server';
 
-import { addMessage, closeDb, createSession, getDb, getSession } from '../../lib/db';
+import {
+  addMessage,
+  closeDb,
+  createSession,
+  getDb,
+  getSession,
+  updateSessionModelSelectionId,
+} from '../../lib/db';
 
 let tmpDir: string;
 const originalDataDir = process.env.ZERONE_DATA_DIR;
@@ -105,4 +112,15 @@ test('adds model_selection_id to an existing database', () => {
   const migratedColumns = getDb().prepare('PRAGMA table_info(chat_sessions)').all() as Array<{ name: string }>;
   assert.equal(migratedColumns.some((column) => column.name === 'model_selection_id'), true);
   assert.equal(getSession(legacySession.id)?.model_selection_id, '');
+});
+
+test('updating a model selection ID updates the session timestamp for sync', () => {
+  const session = createSession('Selection timestamp');
+  getDb().prepare("UPDATE chat_sessions SET updated_at = '2000-01-01 00:00:00' WHERE id = ?").run(session.id);
+
+  updateSessionModelSelectionId(session.id, 'kimi-k3-2');
+
+  const updated = getSession(session.id);
+  assert.equal(updated?.model_selection_id, 'kimi-k3-2');
+  assert.notEqual(updated?.updated_at, '2000-01-01 00:00:00');
 });

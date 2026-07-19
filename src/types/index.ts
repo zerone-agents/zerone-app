@@ -1066,6 +1066,8 @@ export interface AgentStreamOptions {
   sessionId: string;
   sdkSessionId?: string; // SDK session ID for resuming conversations
   model?: string;
+  /** Stable provider-catalog entry identity; model remains the LLM wire value. */
+  modelSelectionId?: string;
   appendSystemPrompt?: string;
   workingDirectory?: string;
   mcpServers?: Record<string, MCPServerConfig>;

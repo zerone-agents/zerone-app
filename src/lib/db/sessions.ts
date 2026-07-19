@@ -127,12 +127,14 @@ export function updateSdkSessionId(id: string, sdkSessionId: string): void {
 
 export function updateSessionModel(id: string, model: string): void {
   const db = getDb();
-  db.prepare('UPDATE chat_sessions SET model = ? WHERE id = ?').run(model, id);
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  db.prepare('UPDATE chat_sessions SET model = ?, updated_at = ? WHERE id = ?').run(model, now, id);
 }
 
 export function updateSessionModelSelectionId(id: string, selectionId: string): void {
   const db = getDb();
-  db.prepare('UPDATE chat_sessions SET model_selection_id = ? WHERE id = ?').run(selectionId, id);
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  db.prepare('UPDATE chat_sessions SET model_selection_id = ?, updated_at = ? WHERE id = ?').run(selectionId, now, id);
 }
 
 export function updateSessionProvider(id: string, providerName: string): void {
@@ -142,7 +144,8 @@ export function updateSessionProvider(id: string, providerName: string): void {
 
 export function updateSessionProviderId(id: string, providerId: string): void {
   const db = getDb();
-  db.prepare('UPDATE chat_sessions SET provider_id = ? WHERE id = ?').run(providerId, id);
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  db.prepare('UPDATE chat_sessions SET provider_id = ?, updated_at = ? WHERE id = ?').run(providerId, now, id);
 }
 
 export function getDefaultProviderId(): string | undefined {
