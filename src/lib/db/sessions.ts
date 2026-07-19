@@ -20,7 +20,11 @@ export function getArchivedSessions(): ChatSession[] {
 export function getSessionsUpdatedAfter(lastSyncAt: string): ChatSession[] {
   const db = getDb();
   return (db.prepare(
-    'SELECT * FROM chat_sessions WHERE updated_at > ? ORDER BY updated_at ASC'
+    // Both `updated_at` and the persisted sync watermark have second
+    // precision. Include the boundary so an update made in the same second
+    // as the previous checkpoint is retried instead of being lost forever.
+    // Console sync is idempotent, so this can only replay a boundary row.
+    'SELECT * FROM chat_sessions WHERE updated_at >= ? ORDER BY updated_at ASC'
   ).all(lastSyncAt) as Record<string, unknown>[]).map(parseSession);
 }
 

@@ -4,7 +4,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-import { closeDb, createSession } from '../../lib/db';
+import { closeDb, createSession, getDb } from '../../lib/db';
+import { setSetting } from '../../lib/db/settings';
 import { syncOnce } from '../../lib/sync/sync-engine';
 
 const originalDataDir = process.env.ZERONE_DATA_DIR;
@@ -73,4 +74,36 @@ test('pushes the stable model selection ID for a duplicate model alias', async (
       messages: [],
     }],
   });
+});
+
+test('retries a selection change made in the same second as the sync checkpoint', async () => {
+  const session = createSession('Kimi K3');
+  const sameSecond = '2026-07-19 12:00:00';
+
+  // Reproduce a completed sync checkpoint followed by a model alias change
+  // during that exact same second. SQLite timestamps have no sub-second
+  // precision, so a strict `>` query would omit this row forever.
+  setSetting('sync_last_at', sameSecond);
+  getDb().prepare(
+    'UPDATE chat_sessions SET model = ?, model_selection_id = ?, updated_at = ? WHERE id = ?'
+  ).run('kimi-k3', 'kimi-k3-2', sameSecond, session.id);
+
+  let payload: { sessions: Array<{ id: string; model_selection_id: string }> } | undefined;
+  globalThis.fetch = (async (_input, init) => {
+    payload = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({
+      success: true,
+      synced_sessions: 1,
+      skipped_sessions: 0,
+      synced_messages: 0,
+      conflicts: [],
+    }));
+  }) as typeof fetch;
+
+  const result = await syncOnce('token', 'https://console.example.com');
+
+  assert.deepEqual(result, { success: true, stopped: false });
+  assert.equal(payload?.sessions.length, 1);
+  assert.equal(payload?.sessions[0]?.id, session.id);
+  assert.equal(payload?.sessions[0]?.model_selection_id, 'kimi-k3-2');
 });
