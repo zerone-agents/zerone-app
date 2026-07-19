@@ -52,4 +52,17 @@ describe('model selector selection', () => {
 
     assert.equal(getSelectedModelOptionIndex(options, 'kimi-k3', 'missing'), 0);
   });
+
+  it('ignores a stale selection ID when it belongs to another model', () => {
+    const options = [
+      { value: 'kimi-k3', label: 'Kimi-K3', selectionId: 'kimi-k3' },
+      { value: 'kimi-k3', label: 'Kimi-K3 (1M)', selectionId: 'kimi-k3-2' },
+      { value: 'glm-5', label: 'GLM-5', selectionId: 'glm-5' },
+    ];
+
+    const selected = getSelectedModelOption(options, 'glm-5', 'kimi-k3-2');
+
+    assert.equal(selected?.value, 'glm-5');
+    assert.equal(selected?.label, 'GLM-5');
+  });
 });

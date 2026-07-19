@@ -82,7 +82,9 @@ export function useProviderModels(
   const currentModelValue = modelName || '';
   const currentModelOption = useMemo(() => {
     if (modelSelectionId) {
-      const selected = modelOptions.find((m) => m.selectionId === modelSelectionId);
+      const selected = modelOptions.find((m) => (
+        m.selectionId === modelSelectionId && m.value === currentModelValue
+      ));
       if (selected) return selected;
     }
     return modelOptions.find((m) => m.value === currentModelValue) || modelOptions[0];

@@ -15,8 +15,11 @@ export function getSelectedModelOptionIndex(
 ): number {
   if (selectedSelectionId) {
     const selectedIndex = options.findIndex((option) => (
-      option.selectionId === selectedSelectionId
-      || (!option.selectionId && option.value === selectedSelectionId)
+      option.value === selectedModelId
+      && (
+        option.selectionId === selectedSelectionId
+        || (!option.selectionId && option.value === selectedSelectionId)
+      )
     ));
     if (selectedIndex >= 0) return selectedIndex;
   }

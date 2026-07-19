@@ -36,7 +36,9 @@ export function resolveSelectedModelContextWindow(
   selectionId: string | undefined,
 ): number | undefined {
   const selectedModel = selectionId
-    ? availableModels.find((candidate) => candidate.selectionId === selectionId)
+    ? availableModels.find((candidate) => (
+      candidate.selectionId === selectionId && candidate.modelId === model
+    ))
     : undefined;
   return selectedModel?.contextWindow
     ?? availableModels.find((candidate) => candidate.modelId === model)?.contextWindow;
