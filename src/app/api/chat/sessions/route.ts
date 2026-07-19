@@ -45,6 +45,7 @@ export async function POST(request: NextRequest) {
       body.permission_profile,
       body.agent_id,
       body.hidden,
+      body.model_selection_id,
     );
     const response: SessionResponse = { session };
     return Response.json(response, { status: 201 });

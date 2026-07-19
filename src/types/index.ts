@@ -133,6 +133,7 @@ export interface ChatSession {
   created_at: string;
   updated_at: string;
   model: string;
+  model_selection_id: string;
   system_prompt: string;
   working_directory: string;
   sdk_session_id: string; // Agent SDK session ID for resume
@@ -455,6 +456,7 @@ export interface RemoteScene {
 export interface CreateSessionRequest {
   title?: string;
   model?: string;
+  model_selection_id?: string;
   system_prompt?: string;
   working_directory?: string;
   mode?: string;

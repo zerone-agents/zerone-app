@@ -68,6 +68,8 @@ export async function POST(request: NextRequest) {
       session.provider_id,
       session.permission_profile,
       session.agent_id,
+      undefined,
+      session.model_selection_id,
     );
 
     if (sdkForked && forkedId) {
