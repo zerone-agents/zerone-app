@@ -98,6 +98,7 @@ export async function POST(request: NextRequest) {
         sessionId,
         sdkSessionId: session.sdk_session_id || undefined,
         model: resolved.model || effectiveModel,
+        modelSelectionId: session.model_selection_id || undefined,
         appendSystemPrompt: finalSystemPrompt,
         workingDirectory: session.sdk_cwd || session.working_directory || session.workspace_directory || undefined,
         abortController,

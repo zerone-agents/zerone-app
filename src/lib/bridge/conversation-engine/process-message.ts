@@ -133,6 +133,7 @@ export async function processMessage(options: ProcessMessageOptions): Promise<Co
       sessionId,
       sdkSessionId: effectiveSdkSessionId,
       model: effectiveModel,
+      modelSelectionId: session?.model_selection_id || undefined,
       appendSystemPrompt: (() => {
         let prompt = session?.system_prompt || '';
         const extraDirs = session?.extra_directories;

@@ -15,6 +15,7 @@ function session(id: string): ChatSession {
     created_at: '2026-07-17T00:00:00.000Z',
     updated_at: '2026-07-17T00:00:00.000Z',
     model: 'test-model',
+    model_selection_id: '',
     system_prompt: '',
     working_directory: '',
     sdk_session_id: '',

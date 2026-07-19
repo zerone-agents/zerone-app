@@ -24,6 +24,7 @@ export interface UseProviderModelsReturn {
 export function useProviderModels(
   providerId?: string,
   modelName?: string,
+  modelSelectionId?: string,
 ): UseProviderModelsReturn {
   const [providerGroups, setProviderGroups] = useState<ProviderModelGroup[]>([]);
   const [defaultProviderId, setDefaultProviderId] = useState<string>('');
@@ -79,10 +80,15 @@ export function useProviderModels(
   }, [providerGroups, currentProviderIdValue]);
 
   const currentModelValue = modelName || '';
-  const currentModelOption = useMemo(
-    () => modelOptions.find((m) => m.value === currentModelValue) || modelOptions[0],
-    [modelOptions, currentModelValue],
-  );
+  const currentModelOption = useMemo(() => {
+    if (modelSelectionId) {
+      const selected = modelOptions.find((m) => (
+        m.selectionId === modelSelectionId && m.value === currentModelValue
+      ));
+      if (selected) return selected;
+    }
+    return modelOptions.find((m) => m.value === currentModelValue) || modelOptions[0];
+  }, [modelOptions, currentModelValue, modelSelectionId]);
 
   return {
     providerGroups,

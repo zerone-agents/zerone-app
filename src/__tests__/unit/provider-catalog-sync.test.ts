@@ -97,6 +97,16 @@ describe('ProviderCatalogSync', () => {
     ]);
   });
 
+  it('preserves remote model selection IDs through catalog sync', () => {
+    replaceProviderPresets([glmPreset({
+      defaultModels: [{ modelId: 'kimi-k3', selectionId: 'kimi-k3-2', displayName: 'Kimi K3' }],
+    })]);
+
+    assert.deepEqual(getDefaultModelsForProvider('glm-cn'), [
+      { modelId: 'kimi-k3', selectionId: 'kimi-k3-2', displayName: 'Kimi K3' },
+    ]);
+  });
+
   it('removes presets that no longer exist in remote', () => {
     replaceProviderPresets([glmPreset()]);
     assert.ok(getPreset('glm-cn'));

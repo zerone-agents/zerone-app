@@ -33,6 +33,8 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sessionModel, setSessionModel] = useState<string>('');
+  const [sessionModelSelectionId, setSessionModelSelectionId] = useState<string>('');
+  const [sessionModelDisplayName, setSessionModelDisplayName] = useState<string>('');
   const [sessionProviderId, setSessionProviderId] = useState<string>('');
   const [sessionInfoLoaded, setSessionInfoLoaded] = useState(false);
   const [sessionPermissionProfile, setSessionPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>('default');
@@ -139,6 +141,8 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       applyMessages(cached.messages);
       setHasMore(cached.hasMore);
       setSessionModel(cached.sessionInfo.model);
+      setSessionModelSelectionId(cached.sessionInfo.modelSelectionId || '');
+      setSessionModelDisplayName(cached.sessionInfo.modelDisplayName || '');
       setSessionProviderId(cached.sessionInfo.providerId);
       setSessionPermissionProfile(cached.sessionInfo.permissionProfile);
       setSessionAgentId(cached.sessionInfo.agentId || undefined);
@@ -156,6 +160,8 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       setWorkspaceDirectory('');
       setExtraDirectories([]);
       setSessionModel('');
+      setSessionModelSelectionId('');
+      setSessionModelDisplayName('');
       setSessionProviderId('');
       setSessionPermissionProfile('default');
       setSessionAgentId(undefined);
@@ -198,6 +204,13 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
           const title = s.title || t('chat.newConversation');
           setPanelSessionTitle(title);
           setSessionModel(s.model || '');
+          setSessionModelSelectionId(s.model_selection_id || '');
+          const cachedModelDisplayName = cached?.sessionInfo.model === (s.model || '')
+            && cached?.sessionInfo.providerId === (s.provider_id || '')
+            && (cached?.sessionInfo.modelSelectionId || '') === (s.model_selection_id || '')
+            ? cached.sessionInfo.modelDisplayName || ''
+            : '';
+          setSessionModelDisplayName(cachedModelDisplayName);
           setSessionProviderId(s.provider_id || '');
           setSessionPermissionProfile(s.permission_profile || 'default');
           setSessionAgentId(s.agent_id || undefined);
@@ -206,6 +219,8 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
           sessionInfo = {
             title,
             model: s.model || '',
+            modelSelectionId: s.model_selection_id || '',
+            modelDisplayName: cachedModelDisplayName,
             providerId: s.provider_id || '',
             workspaceDirectory: s.workspace_directory || '',
             workingDirectory: s.working_directory || '',
@@ -268,7 +283,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
                 <SpinnerGap size={32} className="animate-spin text-muted-foreground" />
               </div>
             ) : (
-              <ChatView key={id} sessionId={id} initialMessages={messages} messagesVersion={messagesVersion} initialHasMore={hasMore} modelName={sessionModel} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} isUserBound={isUserBound} />
+              <ChatView key={id} sessionId={id} initialMessages={messages} messagesVersion={messagesVersion} initialHasMore={hasMore} modelName={sessionModel} modelSelectionId={sessionModelSelectionId} modelDisplayName={sessionModelDisplayName} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} isUserBound={isUserBound} />
             )}
           </Suspense>
         </div>

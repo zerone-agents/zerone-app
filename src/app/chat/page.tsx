@@ -20,10 +20,11 @@ import { QuickTasksSection } from '@/components/chat/QuickTaskCards';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
 import { resolveRemoteAgentId } from '@/lib/agent-selection';
-async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
+async function resolveDefaultModel(): Promise<{ model: string; provider_id: string; model_selection_id: string }> {
   const fallback = {
     model: localStorage.getItem('zerone:last-model') || '',
     provider_id: localStorage.getItem('zerone:last-provider-id') || '',
+    model_selection_id: '',
   };
 
   try {
@@ -37,21 +38,22 @@ async function resolveDefaultModel(): Promise<{ model: string; provider_id: stri
 
     if (!modelsData?.groups || modelsData.groups.length === 0) return fallback;
 
-    const groups = modelsData.groups as Array<{ provider_id: string; models: Array<{ value: string }> }>;
+    const groups = modelsData.groups as Array<{ provider_id: string; models: Array<{ value: string; selectionId?: string }> }>;
     const globalDefaultModel = globalData?.options?.default_model || '';
     const globalDefaultProvider = globalData?.options?.default_model_provider || '';
 
     if (globalDefaultModel && globalDefaultProvider) {
       const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
       if (targetGroup?.models.some(m => m.value === globalDefaultModel)) {
-        return { model: globalDefaultModel, provider_id: globalDefaultProvider };
+        const model = targetGroup.models.find(m => m.value === globalDefaultModel)!;
+        return { model: model.value, provider_id: globalDefaultProvider, model_selection_id: model.selectionId || model.value };
       }
     }
 
     if (globalDefaultProvider && !globalDefaultModel) {
       const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
       if (targetGroup?.models?.length) {
-        return { model: targetGroup.models[0].value, provider_id: globalDefaultProvider };
+        return { model: targetGroup.models[0].value, provider_id: globalDefaultProvider, model_selection_id: targetGroup.models[0].selectionId || targetGroup.models[0].value };
       }
     }
 
@@ -68,7 +70,8 @@ async function resolveDefaultModel(): Promise<{ model: string; provider_id: stri
       }
     }
 
-    return { model, provider_id: resolvedPid };
+    const selected = resolvedGroup?.models.find(m => m.value === model) || resolvedGroup?.models[0];
+    return { model, provider_id: resolvedPid, model_selection_id: selected?.selectionId || selected?.value || '' };
   } catch {
     return fallback;
   }
@@ -122,6 +125,7 @@ export default function NewChatPage() {
     }
     return '';
   });
+  const [currentModelSelectionId, setCurrentModelSelectionId] = useState('');
   const [pendingPermission, setPendingPermission] = useState<PermissionRequestEvent | null>(null);
   const [permissionResolved, setPermissionResolved] = useState<'allow' | 'deny' | null>(null);
   const [permissionProfile, setPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>('default');
@@ -153,10 +157,11 @@ export default function NewChatPage() {
   useEffect(() => {
     let cancelled = false;
 
-    resolveDefaultModel().then(({ model, provider_id }) => {
+    resolveDefaultModel().then(({ model, provider_id, model_selection_id }) => {
       if (cancelled) return;
       setCurrentModel(model);
       setCurrentProviderId(provider_id);
+      setCurrentModelSelectionId(model_selection_id);
       setModelReady(true);
     }).catch(() => {
       if (cancelled) return;
@@ -164,6 +169,7 @@ export default function NewChatPage() {
       const savedProvider = localStorage.getItem('zerone:last-provider-id') || '';
       setCurrentModel(savedModel);
       setCurrentProviderId(savedProvider);
+      setCurrentModelSelectionId(savedModel);
       setModelReady(true);
     });
 
@@ -324,6 +330,7 @@ export default function NewChatPage() {
           permission_profile: permissionProfile,
           model: currentModel,
           provider_id: currentProviderId,
+          model_selection_id: currentModelSelectionId || currentModel,
           agent_id: resolvedAgentId || '',
         };
         // Only include working_directory if user has selected one
@@ -403,7 +410,7 @@ export default function NewChatPage() {
         abortControllerRef.current = null;
       }
     },
-    [isStreaming, router, workingDir, mode, currentModel, currentProviderId, permissionProfile, resolvedAgentId, setPendingApprovalSessionId, t, hasProvider, modelReady]
+    [isStreaming, router, workingDir, mode, currentModel, currentModelSelectionId, currentProviderId, permissionProfile, resolvedAgentId, setPendingApprovalSessionId, t, hasProvider, modelReady]
   );
 
   return (
@@ -453,11 +460,13 @@ export default function NewChatPage() {
         disabled={!modelReady}
         isStreaming={isStreaming}
         modelName={currentModel}
+        modelSelectionId={currentModelSelectionId}
         onModelChange={setCurrentModel}
         providerId={currentProviderId}
-        onProviderModelChange={(pid, model) => {
+        onProviderModelChange={(pid, model, selectionId) => {
           setCurrentProviderId(pid);
           setCurrentModel(model);
+          setCurrentModelSelectionId(selectionId);
           localStorage.setItem('zerone:last-provider-id', pid);
           localStorage.setItem('zerone:last-model', model);
         }}

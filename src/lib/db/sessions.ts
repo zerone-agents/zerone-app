@@ -20,7 +20,11 @@ export function getArchivedSessions(): ChatSession[] {
 export function getSessionsUpdatedAfter(lastSyncAt: string): ChatSession[] {
   const db = getDb();
   return (db.prepare(
-    'SELECT * FROM chat_sessions WHERE updated_at > ? ORDER BY updated_at ASC'
+    // Both `updated_at` and the persisted sync watermark have second
+    // precision. Include the boundary so an update made in the same second
+    // as the previous checkpoint is retried instead of being lost forever.
+    // Console sync is idempotent, so this can only replay a boundary row.
+    'SELECT * FROM chat_sessions WHERE updated_at >= ? ORDER BY updated_at ASC'
   ).all(lastSyncAt) as Record<string, unknown>[]).map(parseSession);
 }
 
@@ -47,6 +51,7 @@ export function createSession(
   permissionProfile?: string,
   agentId?: string,
   hidden?: boolean,
+  modelSelectionId?: string,
 ): ChatSession {
   const db = getDb();
   const id = crypto.randomBytes(16).toString('hex');
@@ -63,8 +68,8 @@ export function createSession(
   }
 
   db.prepare(
-    'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile, agent_id, hidden, workspace_directory, is_user_bound) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(id, title || 'New Chat', now, now, model || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', wd, providerId || '', permissionProfile || 'default', agentId || '', hidden ? 1 : 0, workspaceDir, isUserBound);
+    'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, model_selection_id, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile, agent_id, hidden, workspace_directory, is_user_bound) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, title || 'New Chat', now, now, model || '', modelSelectionId || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', wd, providerId || '', permissionProfile || 'default', agentId || '', hidden ? 1 : 0, workspaceDir, isUserBound);
 
   return getSession(id)!;
 }
@@ -126,7 +131,14 @@ export function updateSdkSessionId(id: string, sdkSessionId: string): void {
 
 export function updateSessionModel(id: string, model: string): void {
   const db = getDb();
-  db.prepare('UPDATE chat_sessions SET model = ? WHERE id = ?').run(model, id);
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  db.prepare('UPDATE chat_sessions SET model = ?, updated_at = ? WHERE id = ?').run(model, now, id);
+}
+
+export function updateSessionModelSelectionId(id: string, selectionId: string): void {
+  const db = getDb();
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  db.prepare('UPDATE chat_sessions SET model_selection_id = ?, updated_at = ? WHERE id = ?').run(selectionId, now, id);
 }
 
 export function updateSessionProvider(id: string, providerName: string): void {
@@ -136,7 +148,8 @@ export function updateSessionProvider(id: string, providerName: string): void {
 
 export function updateSessionProviderId(id: string, providerId: string): void {
   const db = getDb();
-  db.prepare('UPDATE chat_sessions SET provider_id = ? WHERE id = ?').run(providerId, id);
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  db.prepare('UPDATE chat_sessions SET provider_id = ?, updated_at = ? WHERE id = ?').run(providerId, now, id);
 }
 
 export function getDefaultProviderId(): string | undefined {

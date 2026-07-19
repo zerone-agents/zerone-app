@@ -26,9 +26,12 @@ export interface UseMessageInputProps {
   queuedMessages?: QueuedMessage[];
   onCancelQueued?: (id: string) => void;
   modelName?: string;
+  modelSelectionId?: string;
+  modelDisplayName?: string;
+  onModelDisplayNameResolved?: (displayName: string) => void;
   onModelChange?: (model: string) => void;
   providerId?: string;
-  onProviderModelChange?: (providerId: string, model: string) => void;
+  onProviderModelChange?: (providerId: string, model: string, selectionId: string) => void;
   workingDirectory?: string;
   sdkInitMeta?: { tools?: unknown; slash_commands?: unknown; skills?: unknown } | null;
   prefill?: string;
@@ -85,6 +88,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     isStreaming,
     sessionId,
     modelName,
+    modelSelectionId,
     onModelChange,
     providerId,
     onProviderModelChange,
@@ -157,7 +161,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     currentModelOption,
     globalDefaultModel,
     globalDefaultProvider,
-  } = useProviderModels(providerId, modelName);
+  } = useProviderModels(providerId, modelName, modelSelectionId);
 
   const usage = useContextUsage(
     messages ?? [],
@@ -170,7 +174,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     if (modelName && modelOptions.length > 0 && !modelOptions.some(m => m.value === modelName)) {
       const fallback = modelOptions[0].value;
       onModelChange?.(fallback);
-      onProviderModelChange?.(currentProviderIdValue, fallback);
+      onProviderModelChange?.(currentProviderIdValue, fallback, modelOptions[0].selectionId || fallback);
     }
   }, [modelName, modelOptions, currentProviderIdValue, onModelChange, onProviderModelChange]);
 

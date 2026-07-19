@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getSession, updateSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories, updateSessionPinned, updateSessionAgentId, updateSessionStatus } from '@/lib/db';
+import { getSession, updateSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionModelSelectionId, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories, updateSessionPinned, updateSessionAgentId, updateSessionStatus } from '@/lib/db';
 import { autoApprovePendingForSession } from '@/lib/bridge/permission-broker';
 import { purgeArchivedSession } from '@/lib/session-purge';
 
@@ -44,6 +44,9 @@ export async function PATCH(
     }
     if (body.model !== undefined) {
       updateSessionModel(id, body.model);
+    }
+    if (body.model_selection_id !== undefined) {
+      updateSessionModelSelectionId(id, body.model_selection_id);
     }
     if (body.provider_id !== undefined) {
       updateSessionProviderId(id, body.provider_id);

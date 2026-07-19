@@ -30,6 +30,20 @@ export interface ResolvedAgentConfig {
   telegramOpts: TelegramNotifyOptions;
 }
 
+export function resolveSelectedModelContextWindow(
+  availableModels: ResolvedProvider['availableModels'],
+  model: string | undefined,
+  selectionId: string | undefined,
+): number | undefined {
+  const selectedModel = selectionId
+    ? availableModels.find((candidate) => (
+      candidate.selectionId === selectionId && candidate.modelId === model
+    ))
+    : undefined;
+  return selectedModel?.contextWindow
+    ?? availableModels.find((candidate) => candidate.modelId === model)?.contextWindow;
+}
+
 export function resolvePermissionRuntimeConfig(
   globalSkip: boolean,
   bypassPermissions: boolean,
@@ -166,7 +180,11 @@ export async function resolveAgentStreamConfig(
   const { skipPermissions } = permissionRuntime;
 
   const currentModel = model || resolved.model;
-  const catalogEntry = resolved.availableModels.find(m => m.modelId === currentModel);
+  const contextWindow = resolveSelectedModelContextWindow(
+    resolved.availableModels,
+    currentModel,
+    options.modelSelectionId,
+  );
 
   const agentOptions: AgentOptions & { contextWindow?: number } = {
     cwd: resolvedWorkingDirectory.path,
@@ -177,7 +195,7 @@ export async function resolveAgentStreamConfig(
     baseURL: resolved.provider?.base_url ?? undefined,
     apiType: resolved.apiType,
     model: currentModel,
-    contextWindow: catalogEntry?.contextWindow,
+    contextWindow,
     includePartialMessages: true,
     maxTurns: 100,
     tools: buildToolPool(memoryProvider),

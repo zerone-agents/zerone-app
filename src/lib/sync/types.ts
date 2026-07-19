@@ -14,6 +14,7 @@ export interface SyncSessionPayload {
   created_at: string;
   updated_at: string;
   model: string;
+  model_selection_id: string;
   system_prompt: string;
   status: string;
   mode: string;

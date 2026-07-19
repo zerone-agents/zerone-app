@@ -41,6 +41,7 @@ function runMigrations(db: Database.Database): void {
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       model TEXT NOT NULL DEFAULT '',
+      model_selection_id TEXT NOT NULL DEFAULT '',
       system_prompt TEXT NOT NULL DEFAULT '',
       working_directory TEXT NOT NULL DEFAULT '',
       sdk_session_id TEXT NOT NULL DEFAULT '',
@@ -491,6 +492,14 @@ function runMigrations(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_memory_footprints_target ON memory_footprints(target);
     CREATE INDEX IF NOT EXISTS idx_memory_footprints_created ON memory_footprints(created_at DESC);
   `);
+
+  try {
+    db.exec("ALTER TABLE chat_sessions ADD COLUMN model_selection_id TEXT NOT NULL DEFAULT ''");
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes('duplicate column name: model_selection_id')) {
+      throw error;
+    }
+  }
 }
 
 function ensureFtsIntegrity(db: Database.Database): void {

@@ -301,6 +301,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
       models = [
         ...catalogModels.map((model) => ({
           value: model.modelId,
+          selectionId: model.selectionId || model.modelId,
           label: model.displayName || model.modelId,
           contextWindow: model.contextWindow ?? undefined,
         })),
@@ -308,6 +309,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
           .filter((model) => !catalogModelIds.has(model.model_id))
           .map((model) => ({
             value: model.model_id,
+            selectionId: model.model_id,
             label: model.display_name || model.model_id,
             contextWindow: extractContextWindow(model.capabilities_json),
             capabilities: safeParseJson(model.capabilities_json),
@@ -317,6 +319,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
     } else {
       models = dbModels.map((model) => ({
         value: model.model_id,
+        selectionId: model.model_id,
         label: model.display_name || model.model_id,
         contextWindow: extractContextWindow(model.capabilities_json),
         capabilities: safeParseJson(model.capabilities_json),
@@ -330,6 +333,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
       if (!exists) {
         models.unshift({
           value: roleModels.default,
+          selectionId: roleModels.default,
           label: roleModels.default,
         });
       }

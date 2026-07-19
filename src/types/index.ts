@@ -133,6 +133,7 @@ export interface ChatSession {
   created_at: string;
   updated_at: string;
   model: string;
+  model_selection_id: string;
   system_prompt: string;
   working_directory: string;
   sdk_session_id: string; // Agent SDK session ID for resume
@@ -324,6 +325,7 @@ export interface ApiProvider {
 
 export interface ProviderModelEntry {
   value: string;
+  selectionId: string;
   label: string;
   contextWindow?: number;
   description?: string;
@@ -454,6 +456,7 @@ export interface RemoteScene {
 export interface CreateSessionRequest {
   title?: string;
   model?: string;
+  model_selection_id?: string;
   system_prompt?: string;
   working_directory?: string;
   mode?: string;
@@ -1063,6 +1066,8 @@ export interface AgentStreamOptions {
   sessionId: string;
   sdkSessionId?: string; // SDK session ID for resuming conversations
   model?: string;
+  /** Stable provider-catalog entry identity; model remains the LLM wire value. */
+  modelSelectionId?: string;
   appendSystemPrompt?: string;
   workingDirectory?: string;
   mcpServers?: Record<string, MCPServerConfig>;
