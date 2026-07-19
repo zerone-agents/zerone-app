@@ -324,6 +324,7 @@ export interface ApiProvider {
 
 export interface ProviderModelEntry {
   value: string;
+  selectionId: string;
   label: string;
   contextWindow?: number;
   description?: string;

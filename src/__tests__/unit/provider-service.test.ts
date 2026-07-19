@@ -232,6 +232,23 @@ describe('ProviderService', () => {
   });
 
   describe('getAllModelGroups', () => {
+    it('exposes the remote selection ID for a catalog model', () => {
+      clearProviderCatalogCache();
+      replaceProviderPresets([{
+        id: 1, key: 'glm-cn', name: 'GLM Coding Plan', description: '', descriptionEn: '',
+        protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://open.bigmodel.cn/api/anthropic',
+        defaultModels: [{ modelId: 'kimi-k3', selectionId: 'kimi-k3-2', displayName: 'Kimi K3' }],
+        fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+        iconKey: 'zhipu', builtin: false, lockedApiKey: '',
+        createdAt: '', updatedAt: '',
+      }]);
+      const provider = createTestProvider({ name: 'Kimi Catalog Test', preset_key: 'glm-cn' });
+
+      const group = getAllModelGroups().find((entry) => entry.provider_id === provider.id);
+
+      assert.equal(group?.models[0].selectionId, 'kimi-k3-2');
+    });
+
     it('initializes builtin models when model groups are first read', () => {
       seedBuiltinPreset();
 
@@ -260,6 +277,7 @@ describe('ProviderService', () => {
 
       assert.deepEqual(group?.models, [{
         value: 'GLM-5-Turbo',
+        selectionId: 'GLM-5-Turbo',
         label: 'GLM-5-Turbo',
         contextWindow: 200000,
       }]);

@@ -17,6 +17,7 @@ export type AuthStyle =
 
 export interface CatalogModel {
   modelId: string;
+  selectionId?: string;
   displayName: string;
   contextWindow?: number;
 }
