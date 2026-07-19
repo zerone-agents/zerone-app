@@ -27,6 +27,7 @@ function toSyncSessionPayload(session: ChatSession, messages: Message[]): SyncSe
     created_at: session.created_at,
     updated_at: session.updated_at,
     model: session.model,
+    model_selection_id: session.model_selection_id,
     system_prompt: session.system_prompt,
     status: session.status,
     mode: session.mode ?? 'code',
