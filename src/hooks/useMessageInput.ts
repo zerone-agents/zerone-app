@@ -27,6 +27,8 @@ export interface UseMessageInputProps {
   onCancelQueued?: (id: string) => void;
   modelName?: string;
   modelSelectionId?: string;
+  modelDisplayName?: string;
+  onModelDisplayNameResolved?: (displayName: string) => void;
   onModelChange?: (model: string) => void;
   providerId?: string;
   onProviderModelChange?: (providerId: string, model: string, selectionId: string) => void;

@@ -27,7 +27,7 @@ import {
   clearSnapshot,
   respondToPermission,
 } from '@/lib/stream-session-manager';
-import { invalidateSessionCache } from '@/lib/session-cache';
+import { invalidateSessionCache, updateCachedSessionModelDisplayName } from '@/lib/session-cache';
 import { shouldShowWebSocketReconnecting } from '@/lib/chat-websocket-status';
 import { persistSessionAgent } from '@/lib/session-agent-client';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
@@ -39,6 +39,7 @@ interface ChatViewProps {
   initialHasMore?: boolean;
   modelName?: string;
   modelSelectionId?: string;
+  modelDisplayName?: string;
   providerId?: string;
   initialPermissionProfile?: 'default' | 'relaxed' | 'full_access';
   agentId?: string;
@@ -46,7 +47,7 @@ interface ChatViewProps {
   showFolderPicker?: boolean;
 }
 
-export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, modelName, modelSelectionId, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
+export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, modelName, modelSelectionId, modelDisplayName, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
   const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
@@ -92,6 +93,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const [mode, setMode] = useState('code');
   const [currentModel, setCurrentModel] = useState(() => modelName || (typeof window !== 'undefined' ? localStorage.getItem('zerone:last-model') : null) || 'sonnet');
   const [currentModelSelectionId, setCurrentModelSelectionId] = useState(modelSelectionId || '');
+  const [currentModelDisplayName, setCurrentModelDisplayName] = useState(modelDisplayName || '');
   const [currentProviderId, setCurrentProviderId] = useState(() => providerId || (typeof window !== 'undefined' ? localStorage.getItem('zerone:last-provider-id') : null) || '');
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
   const [currentAgentId, setCurrentAgentId] = useState<string | undefined>(agentId);
@@ -99,6 +101,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   // Sync model/provider when session data loads
   useEffect(() => { if (modelName) setCurrentModel(modelName); }, [modelName]);
   useEffect(() => { setCurrentModelSelectionId(modelSelectionId || ''); }, [modelSelectionId]);
+  useEffect(() => { setCurrentModelDisplayName(modelDisplayName || ''); }, [modelDisplayName]);
   useEffect(() => { if (providerId) setCurrentProviderId(providerId); }, [providerId]);
 
   useEffect(() => { if (initialPermissionProfile) setPermissionProfile(initialPermissionProfile); }, [initialPermissionProfile]);
@@ -206,6 +209,11 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, provider_id: newProviderId, model_selection_id: selectionId }),
     }).catch(() => { });
+  }, [sessionId]);
+
+  const handleModelDisplayNameResolved = useCallback((displayName: string) => {
+    setCurrentModelDisplayName(displayName);
+    updateCachedSessionModelDisplayName(sessionId, displayName);
   }, [sessionId]);
 
   // ── Extracted hooks ──
@@ -389,9 +397,11 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         onCancelQueued={cancelMessage}
         modelName={currentModel}
         modelSelectionId={currentModelSelectionId}
+        modelDisplayName={currentModelDisplayName}
         onModelChange={setCurrentModel}
         providerId={currentProviderId}
         onProviderModelChange={handleProviderModelChange}
+        onModelDisplayNameResolved={handleModelDisplayNameResolved}
         workingDirectory={workingDirectory}
         effort={selectedEffort}
         onEffortChange={setSelectedEffort}

@@ -35,3 +35,11 @@ export function getSelectedModelOption<T extends ModelOptionIdentity>(
   const index = getSelectedModelOptionIndex(options, selectedModelId, selectedSelectionId);
   return index >= 0 ? options[index] : undefined;
 }
+
+export function getModelDisplayLabel(
+  option: { label?: string } | undefined,
+  cachedDisplayName: string | undefined,
+  modelId: string,
+): string {
+  return option?.label || cachedDisplayName || modelId;
+}

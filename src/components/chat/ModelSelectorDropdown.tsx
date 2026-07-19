@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { CaretDown, Gear } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { isContextOverflowRisk } from '@/lib/model-switch-guard';
-import { getSelectedModelOptionIndex } from '@/lib/model-selector-selection';
+import { getModelDisplayLabel, getSelectedModelOptionIndex } from '@/lib/model-selector-selection';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 import { PromptInputButton } from '@/components/ai-elements/prompt-input';
@@ -53,6 +53,8 @@ interface ModelSelectorDropdownProps {
   globalDefaultProvider?: string;
   /** Stable catalogue identity for a catalog alias that shares the same API model ID. */
   selectedSelectionId?: string | null;
+  cachedDisplayName?: string;
+  onDisplayNameResolved?: (displayName: string) => void;
 }
 
 export function ModelSelectorDropdown({
@@ -66,6 +68,8 @@ export function ModelSelectorDropdown({
   globalDefaultModel,
   globalDefaultProvider,
   selectedSelectionId,
+  cachedDisplayName,
+  onDisplayNameResolved,
 }: ModelSelectorDropdownProps) {
   const { t } = useTranslation();
   const router = useRouter();
@@ -85,6 +89,10 @@ export function ModelSelectorDropdown({
     selectedSelectionId,
   );
   const currentModelOption = modelOptions[currentModelOptionIndex] || modelOptions[0];
+
+  useEffect(() => {
+    if (currentModelOption?.label) onDisplayNameResolved?.(currentModelOption.label);
+  }, [currentModelOption?.label, onDisplayNameResolved]);
 
   // Is the currently displayed model the global default?
   const isCurrentDefault = !!(
@@ -142,7 +150,9 @@ export function ModelSelectorDropdown({
       <PromptInputButton
         onClick={() => setModelMenuOpen((prev) => !prev)}
       >
-        <span className="text-xs font-mono">{currentModelOption?.label ?? currentModelValue}</span>
+        <span className="text-xs font-mono">
+          {getModelDisplayLabel(currentModelOption, cachedDisplayName, currentModelValue)}
+        </span>
         {isCurrentDefault && (
           <span className="text-[9px] px-1 py-0 rounded bg-primary/10 text-primary font-medium ml-0.5">
             {isZh ? '默认' : 'Default'}

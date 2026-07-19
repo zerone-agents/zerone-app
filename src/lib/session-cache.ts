@@ -4,6 +4,7 @@ export interface CachedSessionInfo {
   title: string;
   model: string;
   modelSelectionId?: string;
+  modelDisplayName?: string;
   providerId: string;
   workspaceDirectory: string;
   workingDirectory: string;
@@ -65,6 +66,16 @@ export function updateCachedSessionTitle(sessionId: string, title: string): void
       ...existing.sessionInfo,
       title,
     },
+    cachedAt: Date.now(),
+  });
+}
+
+export function updateCachedSessionModelDisplayName(sessionId: string, modelDisplayName: string): void {
+  const existing = cache.get(sessionId);
+  if (!existing) return;
+  setSessionCache(sessionId, {
+    ...existing,
+    sessionInfo: { ...existing.sessionInfo, modelDisplayName },
     cachedAt: Date.now(),
   });
 }

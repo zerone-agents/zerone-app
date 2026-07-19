@@ -221,6 +221,8 @@ export function MessageInput(props: MessageInputProps) {
                   globalDefaultModel={globalDefaultModel}
                   globalDefaultProvider={globalDefaultProvider}
                   selectedSelectionId={props.modelSelectionId}
+                  cachedDisplayName={props.modelDisplayName}
+                  onDisplayNameResolved={props.onModelDisplayNameResolved}
                   currentUsedTokens={usage.used}
                 />
 

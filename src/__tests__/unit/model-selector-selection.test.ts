@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  getModelDisplayLabel,
   getSelectedModelOption,
   getSelectedModelOptionIndex,
 } from '../../lib/model-selector-selection';
@@ -64,5 +65,23 @@ describe('model selector selection', () => {
 
     assert.equal(selected?.value, 'glm-5');
     assert.equal(selected?.label, 'GLM-5');
+  });
+
+  it('uses the cached display name before catalog options load', () => {
+    assert.equal(
+      getModelDisplayLabel(undefined, 'Kimi-K3 (1M)', 'kimi-k3'),
+      'Kimi-K3 (1M)',
+    );
+  });
+
+  it('prefers the catalog display name over the cached value', () => {
+    assert.equal(
+      getModelDisplayLabel({ label: 'Kimi-K3' }, 'Kimi-K3 (1M)', 'kimi-k3'),
+      'Kimi-K3',
+    );
+  });
+
+  it('falls back to the model ID when no display metadata exists', () => {
+    assert.equal(getModelDisplayLabel(undefined, undefined, 'kimi-k3'), 'kimi-k3');
   });
 });
