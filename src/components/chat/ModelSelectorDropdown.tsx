@@ -5,10 +5,7 @@ import { useRouter } from 'next/navigation';
 import { CaretDown, Gear } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { isContextOverflowRisk } from '@/lib/model-switch-guard';
-import {
-  getModelOptionKey,
-  getSelectedModelOptionIndex,
-} from '@/lib/model-selector-selection';
+import { getSelectedModelOptionIndex } from '@/lib/model-selector-selection';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 import { PromptInputButton } from '@/components/ai-elements/prompt-input';
@@ -35,6 +32,7 @@ import {
 
 interface ModelOption {
   value: string;
+  selectionId: string;
   label: string;
   supportsEffort?: boolean;
   supportedEffortLevels?: string[];
@@ -46,15 +44,15 @@ interface ModelSelectorDropdownProps {
   providerGroups: ProviderModelGroup[];
   modelOptions: ModelOption[];
   onModelChange?: (model: string) => void;
-  onProviderModelChange?: (providerId: string, model: string) => void;
+  onProviderModelChange?: (providerId: string, model: string, selectionId: string) => void;
   /** Current absolute token usage of the conversation; used to guard switches to smaller-context models. */
   currentUsedTokens?: number;
   /** Global default model value */
   globalDefaultModel?: string;
   /** Global default model's provider ID */
   globalDefaultProvider?: string;
-  /** Keeps metadata consumers aligned with the selected catalog alias. */
-  onCatalogOptionSelect?: (providerId: string, modelValue: string, optionIndex: number) => void;
+  /** Stable catalogue identity for a catalog alias that shares the same API model ID. */
+  selectedSelectionId?: string | null;
 }
 
 export function ModelSelectorDropdown({
@@ -67,7 +65,7 @@ export function ModelSelectorDropdown({
   currentUsedTokens,
   globalDefaultModel,
   globalDefaultProvider,
-  onCatalogOptionSelect,
+  selectedSelectionId,
 }: ModelSelectorDropdownProps) {
   const { t } = useTranslation();
   const router = useRouter();
@@ -75,7 +73,6 @@ export function ModelSelectorDropdown({
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState('');
-  const [selectedOptionKey, setSelectedOptionKey] = useState<string | null>(null);
   const [pendingSwitch, setPendingSwitch] = useState<{
     providerId: string;
     modelValue: string;
@@ -84,9 +81,8 @@ export function ModelSelectorDropdown({
 
   const currentModelOptionIndex = getSelectedModelOptionIndex(
     modelOptions,
-    currentProviderIdValue,
     currentModelValue,
-    selectedOptionKey,
+    selectedSelectionId,
   );
   const currentModelOption = modelOptions[currentModelOptionIndex] || modelOptions[0];
 
@@ -111,16 +107,14 @@ export function ModelSelectorDropdown({
     return () => document.removeEventListener('mousedown', handler);
   }, [modelMenuOpen]);
 
-  const doSwitch = useCallback((providerId: string, modelValue: string, optionIndex: number) => {
+  const doSwitch = useCallback((providerId: string, modelValue: string, selectionId: string) => {
     onModelChange?.(modelValue);
-    onProviderModelChange?.(providerId, modelValue);
+    onProviderModelChange?.(providerId, modelValue, selectionId);
     localStorage.setItem('zerone:last-model', modelValue);
     localStorage.setItem('zerone:last-provider-id', providerId);
-    setSelectedOptionKey(getModelOptionKey(providerId, modelValue, optionIndex));
-    onCatalogOptionSelect?.(providerId, modelValue, optionIndex);
     setModelMenuOpen(false);
     setModelSearch('');
-  }, [onModelChange, onProviderModelChange, onCatalogOptionSelect]);
+  }, [onModelChange, onProviderModelChange]);
 
   const handleModelSelect = useCallback((providerId: string, modelValue: string, optionIndex: number) => {
     const targetModel = providerGroups
@@ -132,7 +126,7 @@ export function ModelSelectorDropdown({
       setModelSearch('');
       return;
     }
-    doSwitch(providerId, modelValue, optionIndex);
+    doSwitch(providerId, modelValue, targetModel?.selectionId || modelValue);
   }, [providerGroups, currentUsedTokens, doSwitch]);
 
   const mq = modelSearch.toLowerCase();
@@ -180,13 +174,11 @@ export function ModelSelectorDropdown({
               >
                 <div className="py-0.5">
                   {group.models.map((opt) => {
-                    const optionKey = getModelOptionKey(group.provider_id, opt.value, opt.catalogIndex);
                     const isActive = group.provider_id === currentProviderIdValue
                       && getSelectedModelOptionIndex(
                         providerGroups.find((entry) => entry.provider_id === group.provider_id)?.models ?? [],
-                        group.provider_id,
                         currentModelValue,
-                        selectedOptionKey,
+                        selectedSelectionId,
                       ) === opt.catalogIndex;
                     const isDefault = !!(
                       globalDefaultModel &&
@@ -194,13 +186,12 @@ export function ModelSelectorDropdown({
                       group.provider_id === globalDefaultProvider &&
                       getSelectedModelOptionIndex(
                         providerGroups.find((entry) => entry.provider_id === group.provider_id)?.models ?? [],
-                        group.provider_id,
                         globalDefaultModel,
                       ) === opt.catalogIndex
                     );
                     return (
                       <CommandListItem
-                        key={optionKey}
+                        key={opt.selectionId}
                         active={isActive}
                         onClick={() => handleModelSelect(group.provider_id, opt.value, opt.catalogIndex)}
                         className="justify-between"
@@ -253,7 +244,10 @@ export function ModelSelectorDropdown({
             <AlertDialogAction
               onClick={() => {
                 if (pendingSwitch) {
-                  doSwitch(pendingSwitch.providerId, pendingSwitch.modelValue, pendingSwitch.optionIndex);
+                  const target = providerGroups
+                    .find((g) => g.provider_id === pendingSwitch.providerId)
+                    ?.models[pendingSwitch.optionIndex];
+                  doSwitch(pendingSwitch.providerId, pendingSwitch.modelValue, target?.selectionId || pendingSwitch.modelValue);
                   setPendingSwitch(null);
                 }
               }}

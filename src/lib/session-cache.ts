@@ -3,6 +3,7 @@ import type { Message } from '@/types';
 export interface CachedSessionInfo {
   title: string;
   model: string;
+  modelSelectionId?: string;
   providerId: string;
   workspaceDirectory: string;
   workingDirectory: string;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { Lightning } from "@/components/ui/icon";
 import type { TranslationKey } from '@/i18n';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -21,7 +21,6 @@ import { AgentSelectorDropdown } from './AgentSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
 import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
-import { getSelectedModelOption } from '@/lib/model-selector-selection';
 import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, RestoreFilesBridge, FileAttachmentsCapsules, SkillBadge, DirectoryCapsules } from './MessageInputParts';
 import {
   Tooltip,
@@ -95,22 +94,6 @@ export function MessageInput(props: MessageInputProps) {
     setSelectedEffort,
     supportedEffortLevels,
   } = useMessageInput(props);
-  const [selectedCatalogOption, setSelectedCatalogOption] = useState<{
-    providerId: string;
-    modelValue: string;
-    optionIndex: number;
-  } | null>(null);
-  const activeModelOption = selectedCatalogOption
-    && selectedCatalogOption.providerId === currentProviderIdValue
-    && selectedCatalogOption.modelValue === currentModelValue
-    ? getSelectedModelOption(
-        modelOptions,
-        currentProviderIdValue,
-        currentModelValue,
-        `${selectedCatalogOption.providerId}::${selectedCatalogOption.modelValue}::${selectedCatalogOption.optionIndex}`,
-      ) ?? currentModelOption
-    : currentModelOption;
-
   const compactConfirmRef = useRef<HTMLButtonElement>(null);
 
   return (
@@ -237,10 +220,8 @@ export function MessageInput(props: MessageInputProps) {
                   onProviderModelChange={props.onProviderModelChange}
                   globalDefaultModel={globalDefaultModel}
                   globalDefaultProvider={globalDefaultProvider}
+                  selectedSelectionId={props.modelSelectionId}
                   currentUsedTokens={usage.used}
-                  onCatalogOptionSelect={(providerId, modelValue, optionIndex) => {
-                    setSelectedCatalogOption({ providerId, modelValue, optionIndex });
-                  }}
                 />
 
                 {/* Effort selector — only visible when model supports effort */}
@@ -264,12 +245,12 @@ export function MessageInput(props: MessageInputProps) {
               )}
 
               <div className="ml-auto flex items-center gap-1">
-              {props.modelName && props.messages && activeModelOption?.contextWindow && (
+              {props.modelName && props.messages && currentModelOption?.contextWindow && (
                 <ContextUsageIndicator
                   messages={props.messages}
                   modelName={props.modelName}
                   snapshot={props.streamSnapshot}
-                  contextWindow={activeModelOption.contextWindow}
+                  contextWindow={currentModelOption.contextWindow}
                 />
               )}
               <FileAwareSubmitButton

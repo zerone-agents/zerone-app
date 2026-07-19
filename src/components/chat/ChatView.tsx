@@ -38,6 +38,7 @@ interface ChatViewProps {
   messagesVersion?: number;
   initialHasMore?: boolean;
   modelName?: string;
+  modelSelectionId?: string;
   providerId?: string;
   initialPermissionProfile?: 'default' | 'relaxed' | 'full_access';
   agentId?: string;
@@ -45,7 +46,7 @@ interface ChatViewProps {
   showFolderPicker?: boolean;
 }
 
-export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, modelName, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
+export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, modelName, modelSelectionId, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
   const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
@@ -90,12 +91,14 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const loadingMoreRef = useRef(false);
   const [mode, setMode] = useState('code');
   const [currentModel, setCurrentModel] = useState(() => modelName || (typeof window !== 'undefined' ? localStorage.getItem('zerone:last-model') : null) || 'sonnet');
+  const [currentModelSelectionId, setCurrentModelSelectionId] = useState(modelSelectionId || '');
   const [currentProviderId, setCurrentProviderId] = useState(() => providerId || (typeof window !== 'undefined' ? localStorage.getItem('zerone:last-provider-id') : null) || '');
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
   const [currentAgentId, setCurrentAgentId] = useState<string | undefined>(agentId);
 
   // Sync model/provider when session data loads
   useEffect(() => { if (modelName) setCurrentModel(modelName); }, [modelName]);
+  useEffect(() => { setCurrentModelSelectionId(modelSelectionId || ''); }, [modelSelectionId]);
   useEffect(() => { if (providerId) setCurrentProviderId(providerId); }, [providerId]);
 
   useEffect(() => { if (initialPermissionProfile) setPermissionProfile(initialPermissionProfile); }, [initialPermissionProfile]);
@@ -194,13 +197,14 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     }
   }, [sessionId]);
 
-  const handleProviderModelChange = useCallback((newProviderId: string, model: string) => {
+  const handleProviderModelChange = useCallback((newProviderId: string, model: string, selectionId: string) => {
     setCurrentProviderId(newProviderId);
     setCurrentModel(model);
+    setCurrentModelSelectionId(selectionId);
     fetch(`/api/chat/sessions/${sessionId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, provider_id: newProviderId }),
+      body: JSON.stringify({ model, provider_id: newProviderId, model_selection_id: selectionId }),
     }).catch(() => { });
   }, [sessionId]);
 
@@ -384,6 +388,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         queuedMessages={queue}
         onCancelQueued={cancelMessage}
         modelName={currentModel}
+        modelSelectionId={currentModelSelectionId}
         onModelChange={setCurrentModel}
         providerId={currentProviderId}
         onProviderModelChange={handleProviderModelChange}
