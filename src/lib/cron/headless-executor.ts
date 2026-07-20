@@ -1,11 +1,17 @@
 import type { CronTask } from '@zerone-agent/open-agent-sdk';
 import { resolveProvider } from '@/lib/provider-resolver';
 import { updateCronExecution } from '@/lib/db';
+import { getStreamRegistry } from '@/lib/stream-registry';
 
 type SessionCreateResponse = {
   session?: {
     id: string;
   };
+};
+
+type ChatStartResponse = {
+  sessionId?: string;
+  started?: boolean;
 };
 
 function getServerBaseUrl(): string {
@@ -47,62 +53,67 @@ async function resolveTaskModel(task: CronTask): Promise<{ model: string; provid
   };
 }
 
-async function postMessageStream(
+async function postMessageAndWait(
   task: CronTask,
   sessionId: string,
   signal: AbortSignal,
 ): Promise<string> {
   const { model } = await resolveTaskModel(task);
-  const response = await fetch(`${getServerBaseUrl()}/api/chat`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      session_id: sessionId,
-      content: task.prompt,
-      mode: 'code',
-      model,
-      autoTrigger: true,
-    }),
-    signal,
-  });
+  const registry = getStreamRegistry();
+  const interruptRuntime = () => registry.interrupt(sessionId);
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`HTTP ${response.status}: ${errorText}`);
+  if (signal.aborted) {
+    interruptRuntime();
+    signal.throwIfAborted();
   }
+  signal.addEventListener('abort', interruptRuntime, { once: true });
 
-  // 消费 SSE stream，收集文本输出
-  const chunks: string[] = [];
-  if (response.body) {
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    try {
-      while (true) {
-        if (signal.aborted) throw signal.reason;
-        const { done, value } = await reader.read();
-        if (signal.aborted) throw signal.reason;
-        if (done) break;
-        const text = decoder.decode(value, { stream: true });
-        for (const line of text.split('\n')) {
-          if (line.startsWith('data: ')) {
-            try {
-              const event = JSON.parse(line.slice(6));
-              if (event.type === 'text') {
-                chunks.push(event.data);
-              }
-            } catch {
-              // skip non-JSON lines
-            }
-          }
-        }
-      }
-    } finally {
-      reader.releaseLock();
+  try {
+    const response = await fetch(`${getServerBaseUrl()}/api/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        session_id: sessionId,
+        content: task.prompt,
+        mode: 'code',
+        model,
+        autoTrigger: true,
+      }),
+      signal,
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      throw new Error(`HTTP ${response.status}: ${errorText}`);
     }
+
+    const started = await response.json() as ChatStartResponse;
+    if (!started.started || started.sessionId !== sessionId) {
+      throw new Error('Chat API did not acknowledge the requested session runtime');
+    }
+
+    const terminal = await registry.waitForCompletion(sessionId, { signal });
+    if (!terminal) {
+      throw new Error(`Chat runtime was not registered for session ${sessionId}`);
+    }
+    signal.throwIfAborted();
+
+    if (terminal.phase === 'error' || terminal.error) {
+      throw new Error(terminal.error || 'Chat runtime failed');
+    }
+    if (terminal.phase === 'stopped') {
+      throw new Error('Chat runtime stopped before completion');
+    }
+    if (terminal.phase !== 'completed') {
+      throw new Error(`Unexpected chat runtime phase: ${terminal.phase}`);
+    }
+
+    return terminal.finalMessageContent ?? terminal.streamingContent ?? '';
+  } finally {
+    signal.removeEventListener('abort', interruptRuntime);
   }
-  return chunks.join('');
 }
 
 async function createHiddenSession(task: CronTask, signal: AbortSignal): Promise<string> {
@@ -150,7 +161,7 @@ export async function executeHeadless(
         : { session_id: sessionId },
     );
 
-    const output = await postMessageStream(task, sessionId, executionSignal);
+    const output = await postMessageAndWait(task, sessionId, executionSignal);
     executionSignal.throwIfAborted();
 
     if (legacyLifecycle) {

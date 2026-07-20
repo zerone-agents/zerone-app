@@ -405,23 +405,68 @@ export class StreamRegistry {
   }
 
   /**
-   * Wait for a session's stream to finish (phase !== 'active'). Resolves
-   * immediately if the session is unknown or already terminal.
+   * Wait for a session's authoritative runtime snapshot to become terminal.
+   * Completion is event-driven so callers observe the exact generation
+   * lifecycle rather than inferring it from an HTTP response or polling.
+   * Returns `null` when no runtime is registered for the session.
    */
-  async waitForCompletion(sessionId: string): Promise<void> {
-    const state = this.states.get(sessionId);
-    if (!state || state.snapshot.phase !== 'active') return;
-    return new Promise<void>((resolve) => {
-      const check = () => {
-        const s = this.states.get(sessionId);
-        if (!s || s.snapshot.phase !== 'active') {
-          resolve();
-          return;
-        }
-        const handle = setTimeout(check, 500);
-        handle.unref?.();
+  async waitForCompletion(
+    sessionId: string,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<SessionStreamSnapshot | null> {
+    const getTerminalSnapshot = (): SessionStreamSnapshot | null | undefined => {
+      const current = this.states.get(sessionId);
+      if (!current) return null;
+      return current.snapshot.phase === 'active'
+        ? undefined
+        : buildServerSnapshot(current);
+    };
+
+    const initial = getTerminalSnapshot();
+    if (initial !== undefined) return initial;
+
+    return new Promise<SessionStreamSnapshot | null>((resolve, reject) => {
+      const state = this.states.get(sessionId);
+      if (!state) {
+        resolve(null);
+        return;
+      }
+
+      let settled = false;
+      const cleanup = () => {
+        state.runtimeListeners.delete(onRuntimeEvent);
+        options.signal?.removeEventListener('abort', onAbort);
       };
-      check();
+      const settle = (
+        callback: (value: SessionStreamSnapshot | null) => void,
+        value: SessionStreamSnapshot | null,
+      ) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        callback(value);
+      };
+      const onRuntimeEvent = () => {
+        const terminal = getTerminalSnapshot();
+        if (terminal !== undefined) settle(resolve, terminal);
+      };
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(options.signal?.reason ?? new DOMException('The operation was aborted', 'AbortError'));
+      };
+
+      state.runtimeListeners.add(onRuntimeEvent);
+      if (options.signal?.aborted) {
+        onAbort();
+        return;
+      }
+      options.signal?.addEventListener('abort', onAbort, { once: true });
+
+      // Recheck after subscribing so a synchronous terminal transition cannot
+      // be missed between the initial state read and listener registration.
+      onRuntimeEvent();
     });
   }
 

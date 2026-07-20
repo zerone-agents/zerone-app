@@ -22,10 +22,12 @@ import {
   type CronHeadlessExecutor,
 } from '@/lib/cron/execution-coordinator';
 import { executeHeadless } from '@/lib/cron/headless-executor';
+import { getStreamRegistry } from '@/lib/stream-registry';
 
 let dataDir: string | undefined;
 
 afterEach(() => {
+  getStreamRegistry().dispose();
   closeDb();
   if (dataDir) {
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -69,6 +71,181 @@ function deferredExecutor(): CronHeadlessExecutor & {
 const neverEndingExecutor: CronHeadlessExecutor = () => new Promise(() => {});
 
 describe('cron execution coordination', () => {
+  it('waits for the registered chat runtime after the API acknowledges startup', async () => {
+    useTemporaryDatabase();
+    const executionId = createCronExecution(task.id, null, task.prompt);
+    const registry = getStreamRegistry();
+    const originalFetch = globalThis.fetch;
+    let runtimeController: ReadableStreamDefaultController<string> | undefined;
+    let acknowledgeStarted!: () => void;
+    const acknowledged = new Promise<void>((resolve) => {
+      acknowledgeStarted = resolve;
+    });
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith('/api/chat/sessions')) {
+        return Response.json({ session: { id: 'headless-session-1' } });
+      }
+
+      registry.register(
+        'headless-session-1',
+        () => new ReadableStream<string>({
+          start(controller) {
+            runtimeController = controller;
+          },
+        }),
+        { sdkSessionId: '' },
+      );
+      acknowledgeStarted();
+      return Response.json({ sessionId: 'headless-session-1', started: true });
+    }) as typeof fetch;
+
+    let settled = false;
+    const execution = executeHeadless(
+      { ...task, model: 'model', providerId: 'provider' } as CronTask,
+      executionId,
+      new AbortController().signal,
+    ).finally(() => {
+      settled = true;
+    });
+
+    try {
+      await acknowledged;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      assert.equal(settled, false, 'the immediate API response is not generation completion');
+
+      runtimeController?.enqueue('data: {"type":"text","data":"runtime output"}\n\n');
+      runtimeController?.close();
+
+      const result = await execution;
+      assert.match(result.output, /runtime output/);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('propagates coordinator abort to the registered chat runtime controller', async () => {
+    useTemporaryDatabase();
+    const executionId = createCronExecution(task.id, null, task.prompt);
+    const registry = getStreamRegistry();
+    const originalFetch = globalThis.fetch;
+    const coordinatorController = new AbortController();
+    let runtimeSignal: AbortSignal | undefined;
+    let acknowledgeStarted!: () => void;
+    const acknowledged = new Promise<void>((resolve) => {
+      acknowledgeStarted = resolve;
+    });
+
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith('/api/chat/sessions')) {
+        return Response.json({ session: { id: 'headless-session-abort' } });
+      }
+
+      registry.register(
+        'headless-session-abort',
+        (runtimeController) => {
+          runtimeSignal = runtimeController.signal;
+          return new ReadableStream<string>({
+            start(controller) {
+              runtimeController.signal.addEventListener(
+                'abort',
+                () => controller.error(runtimeController.signal.reason),
+                { once: true },
+              );
+            },
+          });
+        },
+        { sdkSessionId: '' },
+      );
+      acknowledgeStarted();
+      return Response.json({ sessionId: 'headless-session-abort', started: true });
+    }) as typeof fetch;
+
+    const execution = executeHeadless(
+      { ...task, model: 'model', providerId: 'provider' } as CronTask,
+      executionId,
+      coordinatorController.signal,
+    );
+
+    try {
+      await acknowledged;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      coordinatorController.abort(new Error('coordinator shutdown'));
+
+      await assert.rejects(execution, /coordinator shutdown/);
+      assert.equal(runtimeSignal?.aborted, true, 'the registry-owned runtime must be cancelled');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('rejects failed and externally stopped chat runtime terminal states', async () => {
+    useTemporaryDatabase();
+    const registry = getStreamRegistry();
+    const originalFetch = globalThis.fetch;
+
+    try {
+      for (const scenario of [
+        { kind: 'failed', expected: /provider failed/ },
+        { kind: 'stopped', expected: /stopped before completion/ },
+      ] as const) {
+        const sessionId = `headless-session-${scenario.kind}`;
+        const executionId = createCronExecution(task.id, null, task.prompt);
+        let streamController: ReadableStreamDefaultController<string> | undefined;
+        let acknowledgeStarted!: () => void;
+        const acknowledged = new Promise<void>((resolve) => {
+          acknowledgeStarted = resolve;
+        });
+
+        globalThis.fetch = (async (input: string | URL | Request) => {
+          const url = String(input);
+          if (url.endsWith('/api/chat/sessions')) {
+            return Response.json({ session: { id: sessionId } });
+          }
+
+          registry.register(
+            sessionId,
+            (runtimeController) => new ReadableStream<string>({
+              start(controller) {
+                streamController = controller;
+                runtimeController.signal.addEventListener(
+                  'abort',
+                  () => controller.error(runtimeController.signal.reason),
+                  { once: true },
+                );
+              },
+            }),
+            { sdkSessionId: '' },
+          );
+          acknowledgeStarted();
+          return Response.json({ sessionId, started: true });
+        }) as typeof fetch;
+
+        const execution = executeHeadless(
+          { ...task, model: 'model', providerId: 'provider' } as CronTask,
+          executionId,
+          new AbortController().signal,
+        );
+        await acknowledged;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+
+        if (scenario.kind === 'failed') {
+          streamController?.enqueue('data: {"type":"error","data":"provider failed"}\n\n');
+          streamController?.close();
+        } else {
+          registry.interrupt(sessionId);
+        }
+
+        await assert.rejects(execution, scenario.expected);
+        registry.dispose();
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('does not start a second executor for an active task', async () => {
     useTemporaryDatabase();
     const executor = deferredExecutor();
@@ -187,7 +364,17 @@ describe('cron execution coordination', () => {
       if (url.endsWith('/api/chat/sessions')) {
         return new Response(JSON.stringify({ session: { id: 'session-1' } }), { status: 200 });
       }
-      return new Response(null, { status: 200 });
+      getStreamRegistry().register(
+        'session-1',
+        () => new ReadableStream<string>({
+          start(controller) {
+            controller.enqueue('data: {"type":"text","data":"done"}\n\n');
+            controller.close();
+          },
+        }),
+        { sdkSessionId: '' },
+      );
+      return Response.json({ sessionId: 'session-1', started: true });
     }) as typeof fetch;
 
     try {
