@@ -17,6 +17,7 @@ const cronHandlers = new Set<CronMessageHandler>();
 const latestSequences = new Map<string, number>();
 const minimumStartedAts = new Map<string, number>();
 const connectionListeners = new Set<() => void>();
+const runtimeOpenListeners = new Set<() => void>();
 let socket: WebSocket | null = null;
 let connecting = false;
 let connectionState: ChatWebSocketConnectionState = 'connecting';
@@ -34,6 +35,10 @@ async function getWebSocketPort(): Promise<number> {
 
 function notifyConnectionListeners(): void {
   for (const listener of connectionListeners) listener();
+}
+
+function notifyRuntimeOpenListeners(): void {
+  for (const listener of runtimeOpenListeners) listener();
 }
 
 function setConnectionState(value: ChatWebSocketConnectionState): void {
@@ -106,6 +111,7 @@ async function connect(): Promise<void> {
       if (cronHandlers.size > 0) {
         ws.send(JSON.stringify({ type: 'subscribe', topic: 'cron' }));
       }
+      notifyRuntimeOpenListeners();
     };
 
     ws.onmessage = (event) => {
@@ -277,4 +283,10 @@ export function getChatWebSocketConnectionState(): ChatWebSocketConnectionState 
 export function subscribeChatWebSocketConnection(listener: () => void): () => void {
   connectionListeners.add(listener);
   return () => connectionListeners.delete(listener);
+}
+
+/** Invoked after the shared runtime WebSocket successfully opens or reconnects. */
+export function subscribeRuntimeWebSocketOpen(listener: () => void): () => void {
+  runtimeOpenListeners.add(listener);
+  return () => runtimeOpenListeners.delete(listener);
 }

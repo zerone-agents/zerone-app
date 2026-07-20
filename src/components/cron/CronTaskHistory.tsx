@@ -10,7 +10,8 @@ import { cn } from '@/lib/utils';
 import { MarkdownContent } from '@/components/ui/markdown-content';
 import { Pagination } from './CronTaskHistoryPagination';
 import { DatePicker } from './CronTaskHistoryDatePicker';
-import type { CronTask, CronExecution } from '@/types';
+import type { CronTask, CronExecution, CronExecutionStatus } from '@/types';
+import type { TranslationKey } from '@/i18n';
 
 interface CronTaskHistoryProps {
   task: CronTask;
@@ -46,54 +47,48 @@ function formatDateTime(dateStr: string): string {
   return `${datePart} ${timePart}`;
 }
 
-function getStatusColor(status: CronExecution['status']) {
-  switch (status) {
-    case 'succeeded':
-    case 'completed':
-      return 'bg-status-success';
-    case 'running':
-    case 'pending':
-      return 'bg-status-info';
-    case 'failed':
-    case 'timeout':
-    case 'cancelled':
-      return 'bg-status-error';
-    case 'orphaned':
-      return 'bg-status-warning';
-    default:
-      return 'bg-gray-500';
-  }
+const statusColors: Record<CronExecutionStatus, string> = {
+  pending: 'bg-status-info',
+  running: 'bg-status-info',
+  succeeded: 'bg-status-success',
+  failed: 'bg-status-error',
+  skipped: 'bg-status-warning',
+  interrupted: 'bg-status-warning',
+  timeout: 'bg-status-error',
+};
+
+const statusBadgeStyles: Record<CronExecutionStatus, string> = {
+  pending: 'bg-status-info-muted text-status-info-foreground border-status-info-border',
+  running: 'bg-status-info-muted text-status-info-foreground border-status-info-border',
+  succeeded: 'bg-status-success-muted text-status-success-foreground border-status-success-border',
+  failed: 'bg-status-error-muted text-status-error-foreground border-status-error-border',
+  skipped: 'bg-status-warning-muted text-status-warning-foreground border-status-warning-border',
+  interrupted: 'bg-status-warning-muted text-status-warning-foreground border-status-warning-border',
+  timeout: 'bg-status-error-muted text-status-error-foreground border-status-error-border',
+};
+
+const statusLabelKeys: Record<CronExecutionStatus, TranslationKey> = {
+  pending: 'cron.executionPending',
+  running: 'cron.executionRunning',
+  succeeded: 'cron.executionCompleted',
+  failed: 'cron.executionFailed',
+  skipped: 'cron.executionSkipped',
+  interrupted: 'cron.executionInterrupted',
+  timeout: 'cron.executionTimeout',
+};
+
+function getStatusColor(status: CronExecutionStatus) {
+  return statusColors[status];
 }
 
-function getStatusBadgeStyle(status: CronExecution['status']) {
-  switch (status) {
-    case 'running':
-    case 'pending':
-      return 'bg-status-info-muted text-status-info-foreground border-status-info-border';
-    case 'succeeded':
-    case 'completed':
-      return 'bg-status-success-muted text-status-success-foreground border-status-success-border';
-    case 'failed':
-    case 'timeout':
-    case 'cancelled':
-      return 'bg-status-error-muted text-status-error-foreground border-status-error-border';
-    case 'orphaned':
-      return 'bg-status-warning-muted text-status-warning-foreground border-status-warning-border';
-    default:
-      return 'bg-gray-50 text-gray-700 border-gray-200';
-  }
+function getStatusBadgeStyle(status: CronExecutionStatus) {
+  return statusBadgeStyles[status];
 }
 
 function StatusBadge({ status }: { status: CronExecution['status'] }) {
   const { t } = useTranslation();
 
-  const label =
-    status === 'pending' ? 'Pending' :
-    status === 'running' ? t('cron.executionRunning') :
-    status === 'succeeded' || status === 'completed' ? t('cron.executionCompleted') :
-    status === 'timeout' ? 'Timeout' :
-    status === 'orphaned' ? 'Orphaned' :
-    t('cron.executionFailed');
+  const label = t(statusLabelKeys[status]);
 
   return (
     <Badge variant="outline" className={cn('text-xs px-2 py-0.5', getStatusBadgeStyle(status))}>

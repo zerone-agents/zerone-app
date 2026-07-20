@@ -195,6 +195,26 @@ describe('cronClient HTTP/WebSocket client', () => {
   });
 
   describe('runtime events', () => {
+    it('signals cron clients after the initial WebSocket open and a reconnect', async () => {
+      const { cronClient, socket } = await useFakeRuntimeSocket();
+      let connectionEvents = 0;
+      const unsubscribe = cronClient.onRuntimeConnected(() => { connectionEvents += 1; });
+      try {
+        const initialSocket = await socket();
+        assert.equal(connectionEvents, 1);
+
+        initialSocket.close();
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        const reconnectedSocket = FakeWebSocket.instances[1];
+        assert.ok(reconnectedSocket, 'runtime WebSocket should reconnect');
+        reconnectedSocket.open();
+
+        assert.equal(connectionEvents, 2);
+      } finally {
+        unsubscribe();
+      }
+    });
+
     it('refreshes task state after a cron.task.changed event', async () => {
       const { cronClient, socket } = await useFakeRuntimeSocket();
       let reloadCalls = 0;

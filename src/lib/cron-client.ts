@@ -1,7 +1,7 @@
 'use client';
 
 import type { CronTask, CreateCronTaskParams, CronExecution } from '@/types';
-import { subscribeCronRuntime } from '@/lib/chat-websocket-client';
+import { subscribeCronRuntime, subscribeRuntimeWebSocketOpen } from '@/lib/chat-websocket-client';
 
 const BASE = '/api/cron';
 
@@ -48,6 +48,19 @@ export const cronClient = {
     return subscribeCronRuntime((event) => {
       if (event.type === 'cron.task.changed') callback();
     });
+  },
+
+  /**
+   * Reconcile cron views with HTTP whenever the runtime socket becomes available.
+   * The empty cron subscription keeps this signal scoped to active cron consumers.
+   */
+  onRuntimeConnected: (callback: () => void): (() => void) => {
+    const unsubscribeOpen = subscribeRuntimeWebSocketOpen(callback);
+    const unsubscribeCron = subscribeCronRuntime(() => {});
+    return () => {
+      unsubscribeOpen();
+      unsubscribeCron();
+    };
   },
 
   onExecutionUpdated: (callback: (data: { cronTaskId: string; executionId: string; status: string }) => void): (() => void) => {

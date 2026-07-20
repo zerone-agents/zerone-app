@@ -49,12 +49,27 @@ export function useCronExecutions(cronTaskId: string | null) {
   // WebSocket deltas trigger an authoritative HTTP snapshot reload.
   useEffect(() => {
     if (!cronTaskId) return;
-    const unsubscribe = cronClient.onExecutionUpdated((data) => {
+    const reload = () => { void load(page, pageSize); };
+    const unsubscribeUpdated = cronClient.onExecutionUpdated((data) => {
       if (data.cronTaskId === cronTaskId) {
-        load(page, pageSize);
+        reload();
       }
     });
-    return unsubscribe;
+    const unsubscribeConnected = cronClient.onRuntimeConnected(reload);
+    const handleWindowRestore = () => {
+      if (document.visibilityState === 'visible') reload();
+    };
+
+    // A second snapshot after subscribing closes the gap between the initial load and WS setup.
+    reload();
+    window.addEventListener('focus', handleWindowRestore);
+    document.addEventListener('visibilitychange', handleWindowRestore);
+    return () => {
+      unsubscribeUpdated();
+      unsubscribeConnected();
+      window.removeEventListener('focus', handleWindowRestore);
+      document.removeEventListener('visibilitychange', handleWindowRestore);
+    };
   }, [cronTaskId, page, pageSize, load]);
 
   const goToPage = useCallback((targetPage: number) => {
