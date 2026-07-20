@@ -271,4 +271,23 @@ describe('chat WebSocket connection state', () => {
     second.message(JSON.stringify(makeSnapshotMessage('session-b', 1)));
     assert.equal(client.getChatWebSocketConnectionState(), 'connected');
   });
+
+  it('starts the next chat epoch as connecting when cron remains subscribed', async () => {
+    const client = await loadClient();
+    const unsubscribeChat = client.subscribeChatWebSocket('session-a', () => {});
+    subscriptions.push(client.subscribeCronRuntime(() => {}));
+    sequenceResets.push(() => client.resetChatWebSocketSequence('session-a'));
+    await flushMicrotasks();
+
+    const ws = FakeWebSocket.instances[0];
+    ws.open();
+    ws.message(JSON.stringify(makeSnapshotMessage('session-a', 101)));
+    assert.equal(client.getChatWebSocketConnectionState(), 'connected');
+
+    unsubscribeChat();
+    subscriptions.push(client.subscribeChatWebSocket('session-b', () => {}));
+    sequenceResets.push(() => client.resetChatWebSocketSequence('session-b'));
+
+    assert.equal(client.getChatWebSocketConnectionState(), 'connecting');
+  });
 });

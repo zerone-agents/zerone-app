@@ -62,10 +62,14 @@ function hasSubscriptions(): boolean {
   return handlers.size > 0 || cronHandlers.size > 0;
 }
 
-function resetConnectionStateIfIdle(): void {
-  if (hasSubscriptions()) return;
+function resetChatConnectionStateIfIdle(): void {
+  if (handlers.size > 0) return;
   hasConnectedSnapshot = false;
   setConnectionState('connecting');
+}
+
+function cancelReconnectIfUnsubscribed(): void {
+  if (hasSubscriptions()) return;
   if (reconnectTimer) clearTimeout(reconnectTimer);
   reconnectTimer = null;
 }
@@ -212,7 +216,8 @@ export function subscribeChatWebSocket(sessionId: string, handler: MessageHandle
     current?.delete(handler);
     if (current && current.size > 0) return;
     handlers.delete(sessionId);
-    resetConnectionStateIfIdle();
+    resetChatConnectionStateIfIdle();
+    cancelReconnectIfUnsubscribed();
     if (socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: 'unsubscribe', sessionId }));
     }
@@ -232,7 +237,8 @@ export function subscribeCronRuntime(handler: CronMessageHandler): () => void {
   return () => {
     cronHandlers.delete(handler);
     if (cronHandlers.size > 0) return;
-    resetConnectionStateIfIdle();
+    resetChatConnectionStateIfIdle();
+    cancelReconnectIfUnsubscribed();
     if (socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: 'unsubscribe', topic: 'cron' }));
     }
