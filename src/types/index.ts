@@ -1190,14 +1190,19 @@ export interface CronTask {
   enabled?: boolean;
 }
 
+export type CronExecutionStatus =
+  | 'pending' | 'running' | 'succeeded' | 'failed'
+  | 'skipped' | 'interrupted' | 'timeout';
+
 export interface CronExecution {
   id: string;
   cron_task_id: string;
   session_id: string | null;
   prompt: string;
-  status: 'pending' | 'running' | 'succeeded' | 'failed' | 'timeout' | 'cancelled' | 'orphaned' | 'completed' | 'stopped';
+  status: CronExecutionStatus;
   output: string | null;
   error: string | null;
+  skip_reason: string | null;
   started_at: string;
   completed_at: string | null;
   scheduled_fire_time: number | null;

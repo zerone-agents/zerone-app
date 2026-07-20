@@ -2,6 +2,46 @@ import crypto from 'crypto';
 import { getDb } from './connection';
 import type { CronExecution } from '@/types';
 
+export type ClaimCronExecutionResult =
+  | { kind: 'claimed'; executionId: string }
+  | { kind: 'skipped'; executionId: string };
+
+export interface ClaimCronExecutionInput {
+  cronTaskId: string;
+  prompt: string;
+  scheduledFireTime: number;
+}
+
+export function claimCronExecution(input: ClaimCronExecutionInput): ClaimCronExecutionResult {
+  const db = getDb();
+  const claim = db.transaction((claimInput: ClaimCronExecutionInput): ClaimCronExecutionResult => {
+    const activeExecution = db.prepare(
+      `SELECT id FROM cron_executions
+       WHERE cron_task_id = ? AND status IN ('pending', 'running')
+       LIMIT 1`
+    ).get(claimInput.cronTaskId) as { id: string } | undefined;
+    const executionId = crypto.randomBytes(16).toString('hex');
+
+    if (activeExecution) {
+      db.prepare(
+        `INSERT INTO cron_executions
+         (id, cron_task_id, session_id, prompt, status, skip_reason, completed_at, scheduled_fire_time)
+         VALUES (?, ?, NULL, ?, 'skipped', 'task_already_running', datetime('now'), ?)`
+      ).run(executionId, claimInput.cronTaskId, claimInput.prompt, claimInput.scheduledFireTime);
+      return { kind: 'skipped', executionId };
+    }
+
+    db.prepare(
+      `INSERT INTO cron_executions
+       (id, cron_task_id, session_id, prompt, status, scheduled_fire_time)
+       VALUES (?, ?, NULL, ?, 'pending', ?)`
+    ).run(executionId, claimInput.cronTaskId, claimInput.prompt, claimInput.scheduledFireTime);
+    return { kind: 'claimed', executionId };
+  });
+
+  return claim(input);
+}
+
 export function createCronExecution(cronTaskId: string, sessionId: string | null, prompt: string): string {
   const db = getDb();
   const id = crypto.randomBytes(16).toString('hex');
@@ -68,19 +108,33 @@ export function updateCronExecution(id: string, updates: {
   db.prepare(`UPDATE cron_executions SET ${setClauses.join(', ')} WHERE id = ?`).run(...values);
 }
 
-export function recoverStaleExecutions(): number {
+export function recoverInterruptedCronExecutions(): number {
   const db = getDb();
   const result = db.prepare(
     `UPDATE cron_executions
-     SET status = 'orphaned', completed_at = datetime('now')
-     WHERE status = 'running'
-     AND started_at < datetime('now', '-5 minutes')`
+     SET status = 'interrupted', completed_at = datetime('now')
+     WHERE status IN ('pending', 'running')`
   ).run();
-
-  if (result.changes > 0) {
-    console.warn(`[cron] Recovered ${result.changes} orphaned execution(s)`);
-  }
   return result.changes;
+}
+
+/** @deprecated Use recoverInterruptedCronExecutions for process-startup recovery. */
+export function recoverStaleExecutions(): number {
+  return recoverInterruptedCronExecutions();
+}
+
+export function markCronExecutionInterrupted(id: string, reason: string): void {
+  const db = getDb();
+  db.prepare(
+    `UPDATE cron_executions
+     SET status = 'interrupted', error = ?, completed_at = datetime('now')
+     WHERE id = ?`
+  ).run(reason, id);
+}
+
+export function setCronTaskValidationError(id: string, error: string | null): void {
+  const db = getDb();
+  db.prepare('UPDATE cron_tasks SET validation_error = ? WHERE id = ?').run(error, id);
 }
 
 export function getActiveCronExecutionTaskIds(): string[] {

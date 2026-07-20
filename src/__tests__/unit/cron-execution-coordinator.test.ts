@@ -1,0 +1,131 @@
+import { afterEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import Database from 'better-sqlite3';
+import {
+  claimCronExecution,
+  closeDb,
+  createCronExecution,
+  createExecutionIfNotExists,
+  getCronExecution,
+  getDb,
+  markCronExecutionInterrupted,
+  recoverInterruptedCronExecutions,
+  setCronTaskValidationError,
+} from '@/lib/db';
+
+let dataDir: string | undefined;
+
+afterEach(() => {
+  closeDb();
+  if (dataDir) {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    dataDir = undefined;
+  }
+});
+
+function useTemporaryDatabase(): void {
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-cron-execution-'));
+  process.env.ZERONE_DATA_DIR = dataDir;
+}
+
+describe('cron execution coordination', () => {
+  it('claims one execution and records overlap as skipped atomically', () => {
+    useTemporaryDatabase();
+
+    const first = claimCronExecution({ cronTaskId: 'task-1', prompt: 'run', scheduledFireTime: 1000 });
+    const second = claimCronExecution({ cronTaskId: 'task-1', prompt: 'run', scheduledFireTime: 2000 });
+
+    assert.equal(first.kind, 'claimed');
+    assert.equal(second.kind, 'skipped');
+    assert.equal(getCronExecution(second.executionId)?.status, 'skipped');
+    assert.equal(getCronExecution(second.executionId)?.skip_reason, 'task_already_running');
+  });
+
+  it('converts all pending and running executions to interrupted on startup', () => {
+    useTemporaryDatabase();
+
+    createExecutionIfNotExists('task-1', 'pending', 1000);
+    createCronExecution('task-2', null, 'running');
+
+    assert.equal(recoverInterruptedCronExecutions(), 2);
+    assert.deepEqual(
+      [getCronExecution(getCronExecutionsForTask('task-1')[0])?.status, getCronExecution(getCronExecutionsForTask('task-2')[0])?.status],
+      ['interrupted', 'interrupted']
+    );
+  });
+
+  it('marks a specific execution interrupted with its reason', () => {
+    useTemporaryDatabase();
+    const executionId = createCronExecution('task-1', null, 'run');
+
+    markCronExecutionInterrupted(executionId, 'worker stopped');
+
+    const execution = getCronExecution(executionId);
+    assert.equal(execution?.status, 'interrupted');
+    assert.equal(execution?.error, 'worker stopped');
+    assert.ok(execution?.completed_at);
+  });
+
+  it('persists a task validation error', () => {
+    useTemporaryDatabase();
+    getDb().prepare(
+      "INSERT INTO cron_tasks (id, cron, prompt, created_at) VALUES ('task-1', '* * * * *', 'run', 0)"
+    ).run();
+
+    setCronTaskValidationError('task-1', 'cron expression is invalid');
+
+    const task = getDb().prepare('SELECT validation_error FROM cron_tasks WHERE id = ?').get('task-1') as { validation_error: string };
+    assert.equal(task.validation_error, 'cron expression is invalid');
+  });
+
+  it('upgrades legacy statuses and task columns without losing executions', () => {
+    useTemporaryDatabase();
+    const legacyDb = new Database(path.join(dataDir!, 'zerone.db'));
+    legacyDb.exec(`
+      CREATE TABLE cron_tasks (
+        id TEXT PRIMARY KEY,
+        cron TEXT NOT NULL,
+        prompt TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE cron_executions (
+        id TEXT PRIMARY KEY,
+        cron_task_id TEXT NOT NULL,
+        session_id TEXT,
+        prompt TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'running'
+          CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned','completed','stopped')),
+        output TEXT,
+        error TEXT,
+        started_at TEXT NOT NULL DEFAULT (datetime('now')),
+        completed_at TEXT,
+        scheduled_fire_time INTEGER
+      );
+      INSERT INTO cron_executions (id, cron_task_id, prompt, status) VALUES
+        ('completed', 'task-1', 'run', 'completed'),
+        ('stopped', 'task-1', 'run', 'stopped'),
+        ('cancelled', 'task-1', 'run', 'cancelled'),
+        ('orphaned', 'task-1', 'run', 'orphaned');
+    `);
+    legacyDb.close();
+
+    const statuses = getDb().prepare('SELECT status FROM cron_executions ORDER BY id').all() as Array<{ status: string }>;
+    const taskColumns = getDb().prepare('PRAGMA table_info(cron_tasks)').all() as Array<{ name: string }>;
+    const indexNames = getDb().prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'cron_executions'").all() as Array<{ name: string }>;
+    const schema = getDb().prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cron_executions'").get() as { sql: string };
+
+    assert.deepEqual(statuses.map((row) => row.status), ['interrupted', 'succeeded', 'interrupted', 'interrupted']);
+    assert.equal(taskColumns.some((column) => column.name === 'validation_error'), true);
+    assert.equal(taskColumns.some((column) => column.name === 'next_run_at'), true);
+    assert.deepEqual(indexNames.map((index) => index.name).sort(), ['idx_cron_exec_dedup', 'idx_cron_exec_started', 'idx_cron_exec_task', 'sqlite_autoindex_cron_executions_1']);
+    assert.match(schema.sql.replace(/\s+/g, ''), /CHECK\(statusIN\('pending','running','succeeded','failed','skipped','interrupted','timeout'\)\)/);
+  });
+});
+
+function getCronExecutionsForTask(cronTaskId: string): string[] {
+  return (getDb().prepare('SELECT id FROM cron_executions WHERE cron_task_id = ? ORDER BY started_at ASC').all(cronTaskId) as Array<{ id: string }>)
+    .map((row) => row.id);
+}
