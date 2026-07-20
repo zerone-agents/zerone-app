@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { CaretDown, Gear } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { isContextOverflowRisk } from '@/lib/model-switch-guard';
-import { getModelDisplayLabel, getSelectedModelOptionIndex } from '@/lib/model-selector-selection';
+import { getModelDisplayLabel, getSelectedModelOptionIndex, isModelSelectionDefault } from '@/lib/model-selector-selection';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
 import { PromptInputButton } from '@/components/ai-elements/prompt-input';
@@ -51,6 +51,8 @@ interface ModelSelectorDropdownProps {
   globalDefaultModel?: string;
   /** Global default model's provider ID */
   globalDefaultProvider?: string;
+  /** Global default model's provider-local selection ID */
+  globalDefaultSelectionId?: string;
   /** Stable catalogue identity for a catalog alias that shares the same API model ID. */
   selectedSelectionId?: string | null;
   cachedDisplayName?: string;
@@ -67,6 +69,7 @@ export function ModelSelectorDropdown({
   currentUsedTokens,
   globalDefaultModel,
   globalDefaultProvider,
+  globalDefaultSelectionId,
   selectedSelectionId,
   cachedDisplayName,
   onDisplayNameResolved,
@@ -95,12 +98,14 @@ export function ModelSelectorDropdown({
   }, [currentModelOption?.label, onDisplayNameResolved]);
 
   // Is the currently displayed model the global default?
-  const isCurrentDefault = !!(
-    globalDefaultModel &&
-    globalDefaultProvider &&
-    currentModelValue === globalDefaultModel &&
-    currentProviderIdValue === globalDefaultProvider
-  );
+  const isCurrentDefault = isModelSelectionDefault({
+    providerId: currentProviderIdValue,
+    modelId: currentModelValue,
+    selectionId: selectedSelectionId,
+    defaultProviderId: globalDefaultProvider,
+    defaultModelId: globalDefaultModel,
+    defaultSelectionId: globalDefaultSelectionId,
+  });
 
   // Click outside to close model menu
   useEffect(() => {
@@ -190,15 +195,14 @@ export function ModelSelectorDropdown({
                         currentModelValue,
                         selectedSelectionId,
                       ) === opt.catalogIndex;
-                    const isDefault = !!(
-                      globalDefaultModel &&
-                      globalDefaultProvider &&
-                      group.provider_id === globalDefaultProvider &&
-                      getSelectedModelOptionIndex(
-                        providerGroups.find((entry) => entry.provider_id === group.provider_id)?.models ?? [],
-                        globalDefaultModel,
-                      ) === opt.catalogIndex
-                    );
+                    const isDefault = isModelSelectionDefault({
+                      providerId: group.provider_id,
+                      modelId: opt.value,
+                      selectionId: opt.selectionId,
+                      defaultProviderId: globalDefaultProvider,
+                      defaultModelId: globalDefaultModel,
+                      defaultSelectionId: globalDefaultSelectionId,
+                    });
                     return (
                       <CommandListItem
                         key={opt.selectionId}

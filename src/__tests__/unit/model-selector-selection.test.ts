@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getModelDisplayLabel,
+  isModelSelectionDefault,
   getSelectedModelOption,
   getSelectedModelOptionIndex,
 } from '../../lib/model-selector-selection';
@@ -18,6 +19,17 @@ describe('model selector selection', () => {
       getSelectedModelOptionIndex(options, 'kimi-k3', selectionId),
       1,
     );
+  });
+
+  it('does not mark a different alias with the same model ID as the default', () => {
+    assert.equal(isModelSelectionDefault({
+      providerId: 'kimi',
+      modelId: 'kimi-k3',
+      selectionId: 'kimi-k3-2',
+      defaultProviderId: 'kimi',
+      defaultModelId: 'kimi-k3',
+      defaultSelectionId: 'kimi-k3',
+    }), false);
   });
 
   it('falls back to the first alias when no catalog entry is selected', () => {
