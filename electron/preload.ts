@@ -96,8 +96,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     maximize: () => ipcRenderer.invoke('window:maximize'),
     close: () => ipcRenderer.invoke('window:close'),
     isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
-    getCloseBehavior: () => ipcRenderer.invoke('window:get-close-behavior'),
-    setCloseBehavior: (behavior: string) => ipcRenderer.invoke('window:set-close-behavior', behavior),
     onFocusState: (callback: (focused: boolean) => void) => {
       const listener = (_event: unknown, focused: boolean) => callback(focused);
       ipcRenderer.on('window:focus-state', listener);

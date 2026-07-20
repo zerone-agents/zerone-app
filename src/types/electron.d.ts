@@ -54,15 +54,11 @@ interface ElectronThemeAPI {
   set: (data: { mode?: string; themeFamily?: string }) => void;
 }
 
-export type CloseBehavior = 'quit' | 'minimize-to-tray';
-
 interface ElectronWindowAPI {
   minimize: () => Promise<void>;
   maximize: () => Promise<void>;
   close: () => Promise<void>;
   isMaximized: () => Promise<boolean>;
-  getCloseBehavior: () => Promise<CloseBehavior>;
-  setCloseBehavior: (behavior: CloseBehavior) => Promise<void>;
   onFocusState: (callback: (focused: boolean) => void) => () => void;
 }
 
