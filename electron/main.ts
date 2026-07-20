@@ -51,8 +51,8 @@ let serverExitCode: number | null = null;
 let userShellEnv: Record<string, string> = {};
 let isQuitting = false;
 let tray: Tray | null = null;
-let closeBehavior: 'quit' | 'minimize-to-tray' = 'quit';
 let forceQuit = false;
+let trayCloseHintShown = false;
 
 // ── Power save blocker state (reference-counted for concurrent streams) ──
 let powerBlockerId: number | null = null;
@@ -187,18 +187,20 @@ async function stopBridge(): Promise<void> {
   }
 }
 
-/**
- * Read close behavior from theme-cache.json (same storage as theme settings).
- * Returns 'quit' by default.
- */
-function getCloseBehavior(): 'quit' | 'minimize-to-tray' {
+function shouldShowTrayCloseHint(): boolean {
+  if (trayCloseHintShown) return false;
+  trayCloseHintShown = true;
   try {
-    if (fs.existsSync(themeCachePath)) {
-      const data = JSON.parse(fs.readFileSync(themeCachePath, 'utf-8'));
-      if (data.closeBehavior === 'minimize-to-tray') return 'minimize-to-tray';
-    }
-  } catch { /* ignore */ }
-  return 'quit' as const;
+    const cache = fs.existsSync(themeCachePath)
+      ? JSON.parse(fs.readFileSync(themeCachePath, 'utf-8')) as Record<string, unknown>
+      : {};
+    if (cache.trayCloseHintShown === true) return false;
+    cache.trayCloseHintShown = true;
+    fs.writeFileSync(themeCachePath, JSON.stringify(cache), 'utf-8');
+    return true;
+  } catch {
+    return true;
+  }
 }
 
 function getStoredShortcut(): string {
@@ -722,23 +724,15 @@ function createWindow(url?: string) {
   }
 
   mainWindow.on('close', (e) => {
-    process.stderr.write('[main] mainWindow close event, forceQuit:' + forceQuit + ' isQuitting:' + isQuitting + ' closeBehavior:' + closeBehavior + '\n');
+    process.stderr.write('[main] mainWindow close event, forceQuit:' + forceQuit + ' isQuitting:' + isQuitting + '\n');
     if (forceQuit) {
       return; // allow close
     }
-    if (closeBehavior === 'minimize-to-tray') {
-      e.preventDefault();
-      mainWindow?.hide();
-      return;
+    e.preventDefault();
+    mainWindow?.hide();
+    if (shouldShowTrayCloseHint()) {
+      new Notification({ title: t('tray.tooltip'), body: t('tray.closeHint') }).show();
     }
-
-    // 超过三秒还不关，就强制摧毁窗口
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        process.stderr.write('[main] close timeout — forcing destroy (renderer may have blocked via beforeunload)\n');
-        mainWindow.destroy();
-      }
-    }, 3000);
   });
 
   mainWindow.on('closed', () => {
@@ -882,11 +876,7 @@ app.whenReady().then(async () => {
     userShellEnv = loadUserShellEnv();
   }
 
-  // Load close behavior from persisted settings
-  closeBehavior = getCloseBehavior();
-  if (closeBehavior === 'minimize-to-tray') {
-    ensureTray();
-  }
+  ensureTray();
 
   // Clear cache on version upgrade
   const currentVersion = app.getVersion();
@@ -1204,32 +1194,6 @@ app.whenReady().then(async () => {
     return mainWindow && !mainWindow.isDestroyed() ? mainWindow.isMaximized() : false;
   });
 
-  // --- Close behavior IPC handlers ---
-  ipcMain.handle('window:get-close-behavior', () => {
-    return closeBehavior;
-  });
-
-  ipcMain.handle('window:set-close-behavior', async (_event, behavior: string) => {
-    if (behavior !== 'quit' && behavior !== 'minimize-to-tray') return;
-    closeBehavior = behavior;
-    try {
-      let cache: Record<string, string> = {};
-      if (fs.existsSync(themeCachePath)) {
-        cache = JSON.parse(fs.readFileSync(themeCachePath, 'utf-8'));
-      }
-      cache.closeBehavior = behavior;
-      fs.writeFileSync(themeCachePath, JSON.stringify(cache), 'utf-8');
-    } catch { /* ignore */ }
-    if (behavior === 'minimize-to-tray') {
-      ensureTray();
-    } else {
-      const bridgeActive = await isBridgeActive();
-      if (!bridgeActive) {
-        destroyTray();
-      }
-    }
-  });
-
   // --- Global shortcut IPC handlers ---
   ipcMain.handle('shortcut:get', () => {
     return {
@@ -1481,32 +1445,11 @@ app.whenReady().then(async () => {
   }
 });
 
-app.on('window-all-closed', async () => {
-  process.stderr.write('[main] window-all-closed fired, closeBehavior: ' + closeBehavior + '\n');
-
-  if (isAutoStartMode) {
-    ensureTray();
-    return;
-  }
-
-  const bridgeActive = await isBridgeActive();
-
-  if (bridgeActive || closeBehavior === 'minimize-to-tray') {
-    ensureTray();
-    return;
-  }
-
-  destroyTray();
-  await killServer();
-  app.quit();
+app.on('window-all-closed', () => {
+  ensureTray();
 });
 
 app.on('activate', async () => {
-  // Only destroy tray if we're in bridge-only mode (no minimize-to-tray)
-  if (closeBehavior !== 'minimize-to-tray') {
-    destroyTray();
-  }
-
   if (mainWindow) {
     mainWindow.show();
     mainWindow.focus();

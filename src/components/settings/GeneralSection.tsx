@@ -28,7 +28,6 @@ export function GeneralSection() {
   const [skipPermissions, setSkipPermissions] = useState(false);
   const [showSkipPermWarning, setShowSkipPermWarning] = useState(false);
   const [skipPermSaving, setSkipPermSaving] = useState(false);
-  const [closeBehavior, setCloseBehavior] = useState<'quit' | 'minimize-to-tray'>('quit');
   const [isElectron, setIsElectron] = useState(false);
   const [shortcutInfo, setShortcutInfo] = useState<{ accelerator: string; isRegistered: boolean } | null>(null);
   const [isRecording, setIsRecording] = useState(false);
@@ -40,9 +39,6 @@ export function GeneralSection() {
   useEffect(() => {
     if (typeof window !== 'undefined' && window.electronAPI?.window) {
       setIsElectron(true);
-      window.electronAPI.window.getCloseBehavior().then((behavior) => {
-        setCloseBehavior(behavior);
-      });
       window.electronAPI.shortcut?.get().then((info) => {
         setShortcutInfo(info);
       });
@@ -112,12 +108,6 @@ export function GeneralSection() {
     } catch {
       // ignore
     }
-  };
-
-  const handleCloseBehaviorChange = async (value: string) => {
-    const behavior = value as 'quit' | 'minimize-to-tray';
-    setCloseBehavior(behavior);
-    await window.electronAPI?.window?.setCloseBehavior(behavior);
   };
 
   const formatAccelerator = (accel: string): string => {
@@ -258,21 +248,6 @@ export function GeneralSection() {
         {isElectron && (
           <>
           <AutoStartToggle />
-          <FieldRow
-            label={t('settings.closeBehavior')}
-            description={t('settings.closeBehaviorDesc')}
-            separator
-          >
-            <Select value={closeBehavior} onValueChange={handleCloseBehaviorChange}>
-              <SelectTrigger className="w-[200px]">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="quit">{t('settings.closeQuit')}</SelectItem>
-                <SelectItem value="minimize-to-tray">{t('settings.closeMinimizeToTray')}</SelectItem>
-              </SelectContent>
-            </Select>
-          </FieldRow>
           <FieldRow
             label={t('settings.globalShortcut')}
             description={t('settings.globalShortcutDesc')}

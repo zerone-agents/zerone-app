@@ -198,11 +198,6 @@ const en = {
   'settings.collapseSessionListDesc': 'Auto-collapse sessions exceeding 5 per project with show more/less toggle',
   'settings.hoverShowAgentList': 'Hover to Show Session List',
   'settings.hoverShowAgentListDesc': 'When enabled, hovering over an agent button in the collapsed sidebar will show the agent chat list panel',
-  'settings.closeBehavior': 'Close Behavior',
-  'settings.closeBehaviorDesc': 'Choose what happens when you close the application window',
-  'settings.closeQuit': 'Quit',
-  'settings.closeMinimizeToTray': 'Minimize to Tray',
-
   'settings.autoStart': 'Launch at Login',
   'settings.autoStartDesc': 'Start Zerone automatically when you log in to your computer',
   'settings.autoStartEnabled': 'Zerone will launch at login',
@@ -219,6 +214,7 @@ const en = {
   // ── System Tray ──────────────────────────────────────────────
   'tray.showWindow': 'Show Window',
   'tray.tooltip': 'Zerone',
+  'tray.closeHint': 'Zerone is still running in the system tray. Use the tray menu to quit.',
   'tray.quit': 'Quit',
 
   // ── Settings: Appearance ──────────────────────────────────────

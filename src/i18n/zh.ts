@@ -195,10 +195,6 @@ const zh: Record<TranslationKey, string> = {
   'settings.collapseSessionListDesc': '每个项目超过 5 个会话时自动折叠，显示展开更多/收起按钮',
   'settings.hoverShowAgentList': '悬停显示会话列表',
   'settings.hoverShowAgentListDesc': '开启后，在收起的侧边栏中悬停 Agent 按钮将显示该 Agent 的聊天列表面板',
-  'settings.closeBehavior': '关闭行为',
-  'settings.closeBehaviorDesc': '关闭应用窗口时的操作',
-  'settings.closeQuit': '关闭程序',
-  'settings.closeMinimizeToTray': '最小化到系统托盘',
   'settings.autoStart': '开机自启',
   'settings.autoStartDesc': '登录系统时自动启动 Zerone',
   'settings.autoStartEnabled': '已开启开机自启',
@@ -215,6 +211,7 @@ const zh: Record<TranslationKey, string> = {
   // ── System Tray ──────────────────────────────────────────────
   'tray.showWindow': '显示主窗口',
   'tray.tooltip': 'Zerone',
+  'tray.closeHint': 'Zerone 将继续在系统托盘中运行，可通过托盘菜单退出。',
   'tray.quit': '退出',
 
   // ── Settings: Appearance ──────────────────────────────────────
