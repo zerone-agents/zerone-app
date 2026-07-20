@@ -1,6 +1,11 @@
-import type { ChatWebSocketMessage, SessionStreamSnapshot } from '@/types';
+import type {
+  ChatWebSocketMessage,
+  CronRuntimeWebSocketEvent,
+  SessionStreamSnapshot,
+} from '@/types';
 
 type MessageHandler = (message: ChatWebSocketMessage) => void;
+type CronMessageHandler = (event: CronRuntimeWebSocketEvent) => void;
 
 export type ChatWebSocketConnectionState = 'connecting' | 'connected' | 'reconnecting';
 
@@ -8,6 +13,7 @@ const PING_TIMEOUT_MS = 15_000;
 const RECONNECT_DELAYS = [0, 100, 500, 1000, 2000, 4000, 8000, 16000, 30000];
 
 const handlers = new Map<string, Set<MessageHandler>>();
+const cronHandlers = new Set<CronMessageHandler>();
 const latestSequences = new Map<string, number>();
 const minimumStartedAts = new Map<string, number>();
 const connectionListeners = new Set<() => void>();
@@ -52,8 +58,20 @@ function resetPingTimeout(): void {
   pingTimer = setTimeout(() => socket?.close(), PING_TIMEOUT_MS);
 }
 
+function hasSubscriptions(): boolean {
+  return handlers.size > 0 || cronHandlers.size > 0;
+}
+
+function resetConnectionStateIfIdle(): void {
+  if (hasSubscriptions()) return;
+  hasConnectedSnapshot = false;
+  setConnectionState('connecting');
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+}
+
 function scheduleReconnect(): void {
-  if (reconnectTimer || handlers.size === 0) return;
+  if (reconnectTimer || !hasSubscriptions()) return;
   const delay = RECONNECT_DELAYS[Math.min(reconnectAttempt, RECONNECT_DELAYS.length - 1)];
   reconnectAttempt += 1;
   reconnectTimer = setTimeout(() => {
@@ -63,7 +81,7 @@ function scheduleReconnect(): void {
 }
 
 async function connect(): Promise<void> {
-  if (socket || connecting || handlers.size === 0) return;
+  if (socket || connecting || !hasSubscriptions()) return;
   if (hasConnectedSnapshot) setConnectionState('reconnecting');
   connecting = true;
   try {
@@ -81,11 +99,18 @@ async function connect(): Promise<void> {
           sinceSeq: latestSequences.get(sessionId) ?? 0,
         }));
       }
+      if (cronHandlers.size > 0) {
+        ws.send(JSON.stringify({ type: 'subscribe', topic: 'cron' }));
+      }
     };
 
     ws.onmessage = (event) => {
       try {
-        const message = JSON.parse(event.data) as ChatWebSocketMessage;
+        const message = JSON.parse(event.data) as ChatWebSocketMessage | CronRuntimeWebSocketEvent;
+        if (message.type === 'cron.task.changed' || message.type === 'cron.execution.changed') {
+          for (const handler of cronHandlers) handler(message);
+          return;
+        }
         if (message.type === 'ping') {
           ws.send(JSON.stringify({ type: 'pong' }));
           resetPingTimeout();
@@ -187,14 +212,29 @@ export function subscribeChatWebSocket(sessionId: string, handler: MessageHandle
     current?.delete(handler);
     if (current && current.size > 0) return;
     handlers.delete(sessionId);
-    if (handlers.size === 0) {
-      hasConnectedSnapshot = false;
-      setConnectionState('connecting');
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-    }
+    resetConnectionStateIfIdle();
     if (socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: 'unsubscribe', sessionId }));
+    }
+  };
+}
+
+export function subscribeCronRuntime(handler: CronMessageHandler): () => void {
+  const isFirst = cronHandlers.size === 0;
+  cronHandlers.add(handler);
+
+  if (isFirst && socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ type: 'subscribe', topic: 'cron' }));
+  } else {
+    void connect();
+  }
+
+  return () => {
+    cronHandlers.delete(handler);
+    if (cronHandlers.size > 0) return;
+    resetConnectionStateIfIdle();
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: 'unsubscribe', topic: 'cron' }));
     }
   };
 }

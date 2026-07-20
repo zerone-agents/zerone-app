@@ -1043,6 +1043,10 @@ export interface ChatWebSocketMessage {
   snapshot?: SessionStreamSnapshot;
 }
 
+export type CronRuntimeWebSocketEvent =
+  | { type: 'cron.task.changed'; payload: CronTask }
+  | { type: 'cron.execution.changed'; payload: CronExecution };
+
 export interface QueuedMessage {
   id: string;
   sessionId: string;

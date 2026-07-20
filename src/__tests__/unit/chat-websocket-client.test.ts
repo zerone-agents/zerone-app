@@ -153,6 +153,16 @@ afterEach(() => {
 });
 
 describe('chat WebSocket connection state', () => {
+  it('reuses one socket for chat session and cron subscriptions', async () => {
+    const client = await loadClient();
+    subscriptions.push(client.subscribeChatWebSocket('session-1', () => {}));
+    subscriptions.push(client.subscribeCronRuntime(() => {}));
+
+    await flushMicrotasks();
+
+    assert.equal(FakeWebSocket.instances.length, 1);
+  });
+
   it('accepts a new generation sequence one after a late old-generation snapshot', async () => {
     const client = await loadClient();
     const received: number[] = [];
