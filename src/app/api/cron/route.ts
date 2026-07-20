@@ -46,6 +46,22 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'id is required' }, { status: 400 });
   }
 
+  const hasScheduleOrTaskUpdate = [
+    'cron',
+    'recurring',
+    'name',
+    'prompt',
+    'agentId',
+    'model',
+    'providerId',
+  ].some((field) => Object.prototype.hasOwnProperty.call(body, field));
+  if (Object.prototype.hasOwnProperty.call(body, 'enabled') && hasScheduleOrTaskUpdate) {
+    return NextResponse.json(
+      { error: 'enabled cannot be updated with schedule or task fields' },
+      { status: 400 },
+    );
+  }
+
   const currentTask = (await getCronRuntime().storage.load()).find((task) => task.id === id);
   if (currentTask) {
     const effectiveCron = typeof cron === 'string' ? cron : currentTask.cron;

@@ -179,6 +179,34 @@ describe('cron execution API routes', () => {
     );
   });
 
+  it('rejects a mixed enable and schedule PATCH without modifying an invalid disabled task', async () => {
+    const route = await import('../../app/api/cron/route');
+    seedCronTask('cron-task-mixed-patch', 'Keep this prompt');
+    getDb().prepare(
+      'UPDATE cron_tasks SET cron = ?, enabled = ?, validation_error = ? WHERE id = ?'
+    ).run('bad expression', 0, 'invalid cron', 'cron-task-mixed-patch');
+    const original = getDb().prepare('SELECT * FROM cron_tasks WHERE id = ?')
+      .get('cron-task-mixed-patch');
+
+    const response = await route.PATCH(
+      makeRequest('http://localhost/api/cron', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          id: 'cron-task-mixed-patch',
+          enabled: true,
+          cron: '0 0 * * *',
+        }),
+      }),
+    );
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(
+      getDb().prepare('SELECT * FROM cron_tasks WHERE id = ?')
+        .get('cron-task-mixed-patch'),
+      original,
+    );
+  });
+
   it('recomputes next run and clears validation errors after a valid PATCH', async () => {
     const route = await import('../../app/api/cron/route');
     seedCronTask('cron-task-valid-patch', 'Update my schedule');
