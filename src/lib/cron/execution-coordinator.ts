@@ -101,25 +101,29 @@ export class CronExecutionCoordinator {
       this.publishEvent(task, executionId, scheduledFireTime, 'pending');
       updateCronExecution(executionId, { status: 'running' });
 
-      const { output } = await executeWithAbort(
-        this.executor,
-        task,
-        executionId,
-        controller.signal,
-      );
-      if (controller.signal.aborted) {
-        throw controller.signal.reason;
+      let output: string;
+      try {
+        ({ output } = await executeWithAbort(
+          this.executor,
+          task,
+          executionId,
+          controller.signal,
+        ));
+        if (controller.signal.aborted) {
+          throw controller.signal.reason;
+        }
+      } catch (error) {
+        const status: CronExecutionStatus = controller.signal.aborted
+          ? 'interrupted'
+          : 'failed';
+        const message = error instanceof Error ? error.message : String(error);
+        updateCronExecution(executionId, { status, error: message });
+        this.publishEvent(task, executionId, scheduledFireTime, status, { error: message });
+        return;
       }
 
       updateCronExecution(executionId, { status: 'succeeded', output });
       this.publishEvent(task, executionId, scheduledFireTime, 'succeeded', { output });
-    } catch (error) {
-      const status: CronExecutionStatus = controller.signal.aborted
-        ? 'interrupted'
-        : 'failed';
-      const message = error instanceof Error ? error.message : String(error);
-      updateCronExecution(executionId, { status, error: message });
-      this.publishEvent(task, executionId, scheduledFireTime, status, { error: message });
     } finally {
       const activeExecution = this.active.get(task.id);
       if (activeExecution?.executionId === executionId) {
@@ -135,15 +139,19 @@ export class CronExecutionCoordinator {
     status: CronExecutionStatus,
     details: { output?: string; error?: string } = {},
   ): void {
-    this.publish({
-      cronTaskId: task.id,
-      executionId,
-      status,
-      scheduledFireTime,
-      name: (task as CronTask & { name?: string }).name ?? null,
-      prompt: task.prompt,
-      ...details,
-    });
+    try {
+      this.publish({
+        cronTaskId: task.id,
+        executionId,
+        status,
+        scheduledFireTime,
+        name: (task as CronTask & { name?: string }).name ?? null,
+        prompt: task.prompt,
+        ...details,
+      });
+    } catch {
+      // Lifecycle events are observational and must not affect execution state.
+    }
   }
 }
 

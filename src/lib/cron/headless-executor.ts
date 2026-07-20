@@ -143,7 +143,12 @@ export async function executeHeadless(
     executionSignal.throwIfAborted();
     const sessionId = await createHiddenSession(task, executionSignal);
 
-    updateCronExecution(executionId, { session_id: sessionId });
+    updateCronExecution(
+      executionId,
+      legacyLifecycle
+        ? { session_id: sessionId, status: 'running' }
+        : { session_id: sessionId },
+    );
 
     const output = await postMessageStream(task, sessionId, executionSignal);
     executionSignal.throwIfAborted();

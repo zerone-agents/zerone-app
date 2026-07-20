@@ -20,6 +20,7 @@ import {
   CronExecutionCoordinator,
   type CronHeadlessExecutor,
 } from '@/lib/cron/execution-coordinator';
+import { executeHeadless } from '@/lib/cron/headless-executor';
 
 let dataDir: string | undefined;
 
@@ -93,6 +94,75 @@ describe('cron execution coordination', () => {
     await coordinator.stop({ drainMs: 0 });
 
     assert.equal(lastExecution()?.status, 'interrupted');
+  });
+
+  it('starts the executor and succeeds when pending event publication throws', async () => {
+    useTemporaryDatabase();
+    let calls = 0;
+    const coordinator = new CronExecutionCoordinator({
+      executor: async () => {
+        calls += 1;
+        return { output: 'done' };
+      },
+      publish: (event) => {
+        if (event.status === 'pending') throw new Error('publisher unavailable');
+      },
+    });
+
+    const result = await coordinator.submit(task, 1000);
+    await coordinator.stop({ drainMs: 100 });
+
+    assert.equal(calls, 1);
+    assert.equal(getCronExecution(result.executionId)?.status, 'succeeded');
+  });
+
+  it('keeps a succeeded execution succeeded when success event publication throws', async () => {
+    useTemporaryDatabase();
+    const coordinator = new CronExecutionCoordinator({
+      executor: async () => ({ output: 'done' }),
+      publish: (event) => {
+        if (event.status === 'succeeded') throw new Error('publisher unavailable');
+      },
+    });
+
+    const result = await coordinator.submit(task, 1000);
+    await coordinator.stop({ drainMs: 100 });
+
+    assert.equal(getCronExecution(result.executionId)?.status, 'succeeded');
+  });
+
+  it('legacy executor moves execution to running with its session before completion', async () => {
+    useTemporaryDatabase();
+    const executionId = createCronExecution(task.id, null, task.prompt);
+    getDb().exec(`
+      CREATE TRIGGER require_running_session_update
+      BEFORE UPDATE OF session_id ON cron_executions
+      WHEN NEW.status != 'running'
+      BEGIN
+        SELECT RAISE(ABORT, 'session must be recorded while running');
+      END;
+    `);
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith('/api/chat/sessions')) {
+        return new Response(JSON.stringify({ session: { id: 'session-1' } }), { status: 200 });
+      }
+      return new Response(null, { status: 200 });
+    }) as typeof fetch;
+
+    try {
+      await executeHeadless(
+        { ...task, model: 'model', providerId: 'provider' } as CronTask,
+        executionId,
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    const execution = getCronExecution(executionId);
+    assert.equal(execution?.session_id, 'session-1');
+    assert.equal(execution?.status, 'succeeded');
   });
 
   it('claims one execution and records overlap as skipped atomically', () => {
