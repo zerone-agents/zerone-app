@@ -60,12 +60,12 @@ async function postMessageAndWait(
 ): Promise<string> {
   const { model } = await resolveTaskModel(task);
   const registry = getStreamRegistry();
-  const interruptRuntime = () => registry.interrupt(sessionId);
+  const interruptRuntime = () => registry.interruptOrLatch(sessionId, signal.reason);
 
-  if (signal.aborted) {
-    interruptRuntime();
-    signal.throwIfAborted();
-  }
+  // Do not arm a latch until the request is about to start. A signal that was
+  // already aborted cannot have reached /api/chat, so there is no registration
+  // to hand cancellation off to.
+  signal.throwIfAborted();
   signal.addEventListener('abort', interruptRuntime, { once: true });
 
   try {

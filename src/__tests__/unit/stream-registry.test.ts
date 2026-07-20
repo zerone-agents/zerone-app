@@ -39,6 +39,25 @@ function makeAbortableStream(
 }
 
 /**
+ * The production agent client closes its stream normally after cancellation
+ * instead of surfacing an errored read. The registry must still classify that
+ * EOF as stopped when its runtime controller was aborted.
+ */
+function makeCleanClosingAbortableStream(
+  signal: AbortSignal,
+): ReadableStream<string> {
+  return new ReadableStream<string>({
+    start(controller) {
+      if (signal.aborted) {
+        controller.close();
+        return;
+      }
+      signal.addEventListener('abort', () => controller.close(), { once: true });
+    },
+  });
+}
+
+/**
  * Drain at least `minChunks` chunks from a subscriber stream, returning the
  * decoded concatenation. Returns as soon as the requested count is reached or
  * the stream closes. The reader is always released (cancelled) before return
@@ -351,6 +370,21 @@ describe('StreamRegistry', () => {
 
     assert.equal(reg.getStatus(sessionId).active, false);
     assert.equal(reg.getStatus(sessionId).phase, 'stopped');
+  });
+
+  it('waitForCompletion reports stopped when an interrupted stream closes cleanly', async () => {
+    const sessionId = 'sr-clean-close-interrupt-1';
+    reg.register(
+      sessionId,
+      (runtimeController) => makeCleanClosingAbortableStream(runtimeController.signal),
+      { sdkSessionId: 'sdk-clean-close-interrupt-1' },
+    );
+    const completion = reg.waitForCompletion(sessionId);
+
+    reg.interrupt(sessionId);
+
+    const terminal = await completion;
+    assert.equal(terminal?.phase, 'stopped');
   });
 
   it('subscribe returns null for unknown session', () => {

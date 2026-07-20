@@ -22,6 +22,7 @@ const GLOBAL_KEY = '__streamRegistry__' as const;
  */
 export class StreamRegistry {
   private states = new Map<string, ServerStreamState>();
+  private pendingInterruptions = new Map<string, unknown>();
   private idleTimer: ReturnType<typeof setInterval> | null = null;
   private gcTimers = new Set<ReturnType<typeof setTimeout>>();
 
@@ -56,6 +57,9 @@ export class StreamRegistry {
     }
 
     const abortController = new AbortController();
+    const interruptBeforeStart = this.pendingInterruptions.has(sessionId);
+    const pendingInterruptReason = this.pendingInterruptions.get(sessionId);
+    this.pendingInterruptions.delete(sessionId);
     const state: ServerStreamState = {
       sessionId,
       sdkSessionId: opts.sdkSessionId,
@@ -83,7 +87,21 @@ export class StreamRegistry {
     // other branch is handed back to the caller for DB persistence. Both
     // branches receive every chunk independently — a subscriber (renderer)
     // disconnecting only drops a subscriber, not the collector.
-    const [forRegistry, forCollector] = createStream(abortController).tee();
+    let sourceStream: ReadableStream<string>;
+    if (interruptBeforeStart) {
+      // A headless caller can be cancelled while /api/chat is still doing its
+      // asynchronous pre-registration work. Consume that cancellation as part
+      // of registration and do not invoke the agent factory at all.
+      abortController.abort(pendingInterruptReason);
+      sourceStream = new ReadableStream<string>({
+        start(controller) {
+          controller.close();
+        },
+      });
+    } else {
+      sourceStream = createStream(abortController);
+    }
+    const [forRegistry, forCollector] = sourceStream.tee();
 
     this.consumeStream(sessionId, forRegistry).catch((err) => {
       console.error(`[StreamRegistry] consume error for ${sessionId}:`, err);
@@ -218,7 +236,9 @@ export class StreamRegistry {
       }
       buffer = '';
     }
-    this.complete(state, { phase: 'completed' });
+    this.complete(state, {
+      phase: state.abortController.signal.aborted ? 'stopped' : 'completed',
+    });
   } catch (err) {
     if (heartbeatTimer) {
       clearInterval(heartbeatTimer);
@@ -317,6 +337,20 @@ export class StreamRegistry {
   }
 
   /**
+   * Interrupt an active runtime, or remember the request until its imminent
+   * registration. This hand-off is used by headless HTTP callers because
+   * their request can be aborted while the route is still awaiting setup.
+   */
+  interruptOrLatch(sessionId: string, reason?: unknown): void {
+    const state = this.states.get(sessionId);
+    if (state?.snapshot.phase === 'active') {
+      state.abortController.abort(reason);
+      return;
+    }
+    this.pendingInterruptions.set(sessionId, reason);
+  }
+
+  /**
    * Evict a retained terminal session snapshot and close any late subscribers.
    * Active sessions are intentionally left alone so a purge cannot interrupt a
    * generation that belongs to another lifecycle operation.
@@ -348,6 +382,7 @@ export class StreamRegistry {
     }
     for (const handle of this.gcTimers) clearTimeout(handle);
     this.gcTimers.clear();
+    this.pendingInterruptions.clear();
     for (const state of this.states.values()) {
       try {
         state.abortController.abort();

@@ -181,6 +181,84 @@ describe('cron execution coordination', () => {
     }
   });
 
+  it('latches coordinator abort until chat registration and never starts the runtime', async () => {
+    useTemporaryDatabase();
+    const registry = getStreamRegistry();
+    const originalFetch = globalThis.fetch;
+    let chatRequested!: () => void;
+    const chatRequestStarted = new Promise<void>((resolve) => {
+      chatRequested = resolve;
+    });
+    let registrationFinished!: () => void;
+    const registered = new Promise<void>((resolve) => {
+      registrationFinished = resolve;
+    });
+    let runtimeStarted = false;
+
+    globalThis.fetch = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = String(input);
+      if (url.endsWith('/api/chat/sessions')) {
+        return Response.json({ session: { id: 'headless-session-pre-register-abort' } });
+      }
+
+      chatRequested();
+      const signal = init?.signal;
+      assert.ok(signal);
+      return new Promise<Response>((_resolve, reject) => {
+        const onAbort = () => {
+          reject(signal.reason);
+          setImmediate(() => {
+            registry.register(
+              'headless-session-pre-register-abort',
+              (runtimeController) => {
+                runtimeStarted = true;
+                return new ReadableStream<string>({
+                  start(controller) {
+                    runtimeController.signal.addEventListener(
+                      'abort',
+                      () => controller.close(),
+                      { once: true },
+                    );
+                  },
+                });
+              },
+              { sdkSessionId: '' },
+            );
+            registrationFinished();
+          });
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+    }) as typeof fetch;
+
+    const coordinator = new CronExecutionCoordinator({
+      executor: executeHeadless,
+      publish: () => {},
+    });
+
+    try {
+      const result = await coordinator.submit(
+        { ...task, model: 'model', providerId: 'provider' } as CronTask,
+        1000,
+      );
+      await chatRequestStarted;
+      await coordinator.stop({ drainMs: 0 });
+      await registered;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const terminal = registry.getSnapshot('headless-session-pre-register-abort');
+
+      assert.equal(getCronExecution(result.executionId)?.status, 'interrupted');
+      assert.notEqual(getCronExecution(result.executionId)?.status, 'succeeded');
+      assert.equal(runtimeStarted, false, 'cancellation must prevent the agent factory from running');
+      assert.equal(terminal?.phase, 'stopped');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('rejects failed and externally stopped chat runtime terminal states', async () => {
     useTemporaryDatabase();
     const registry = getStreamRegistry();
@@ -212,7 +290,9 @@ describe('cron execution coordination', () => {
                 streamController = controller;
                 runtimeController.signal.addEventListener(
                   'abort',
-                  () => controller.error(runtimeController.signal.reason),
+                  () => scenario.kind === 'stopped'
+                    ? controller.close()
+                    : controller.error(runtimeController.signal.reason),
                   { once: true },
                 );
               },
