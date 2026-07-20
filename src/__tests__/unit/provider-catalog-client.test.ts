@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import { syncProviderCatalogRemotely } from '../../lib/provider-catalog-client';
+import { bootstrapDefaultProvider, syncProviderCatalogRemotely } from '../../lib/provider-catalog-client';
 import type { RemoteProviderPreset } from '../../types';
 
 const originalFetch = globalThis.fetch;
@@ -71,5 +71,43 @@ describe('syncProviderCatalogRemotely', () => {
 
     assert.equal(await syncProviderCatalogRemotely(), true);
     assert.equal(syncedPresets[0].lockedApiKey, preset.lockedApiKey);
+  });
+
+  it('synchronizes the catalog before resolving the default provider', async () => {
+    const calls: string[] = [];
+    const catalogPreset: RemoteProviderPreset = {
+      ...preset,
+      defaultModels: [{ modelId: 'GLM-5-Turbo', displayName: 'GLM 5 Turbo' }],
+    };
+    globalThis.window = {
+      electronAPI: {
+        agents: {
+          fetch: async () => ({ ok: true, status: 200, data: { success: true, data: [catalogPreset] } }),
+          revealProviderKey: async () => ({ ok: true, status: 200, data: { apiKey: 'sk-full-key' } }),
+        },
+      },
+    } as unknown as typeof window;
+    globalThis.fetch = async (input) => {
+      const url = String(input);
+      if (url === '/api/providers/sync') {
+        calls.push('sync');
+        return new Response(null, { status: 200 });
+      }
+      if (url === '/api/providers/models') {
+        calls.push('models');
+        return Response.json({
+          groups: [{ provider_id: 'builtin-id', models: [{ value: 'GLM-5-Turbo', selectionId: 'glm-turbo' }] }],
+        });
+      }
+      calls.push('options');
+      return Response.json({ options: { default_model: 'GLM-5-Turbo', default_model_provider: 'builtin-id' } });
+    };
+
+    assert.deepEqual(await bootstrapDefaultProvider(), {
+      model: 'GLM-5-Turbo',
+      provider_id: 'builtin-id',
+      model_selection_id: 'glm-turbo',
+    });
+    assert.deepEqual(calls, ['sync', 'models', 'options']);
   });
 });

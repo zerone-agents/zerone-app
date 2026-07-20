@@ -3,6 +3,22 @@
 import type { RemoteProviderPreset } from '@/types';
 import { ipcFetch, revealProviderKey } from '@/lib/ipc-fetch';
 
+interface ProviderModelOption {
+  value: string;
+  selectionId?: string;
+}
+
+interface ProviderModelGroup {
+  provider_id: string;
+  models: ProviderModelOption[];
+}
+
+export interface DefaultProviderSelection {
+  model: string;
+  provider_id: string;
+  model_selection_id: string;
+}
+
 /**
  * Orchestrate provider catalog sync from the client side.
  *
@@ -50,5 +66,54 @@ export async function syncProviderCatalogRemotely(): Promise<boolean> {
   } catch (err) {
     console.warn('[provider-catalog-sync] server write errored', err);
     return false;
+  }
+}
+
+/**
+ * Synchronize the provider catalog before deriving the default selection.
+ * This keeps New Chat's provider readiness and displayed models in one state.
+ */
+export async function bootstrapDefaultProvider(): Promise<DefaultProviderSelection> {
+  await syncProviderCatalogRemotely();
+
+  try {
+    const [modelsRes, globalRes] = await Promise.all([
+      fetch('/api/providers/models'),
+      fetch('/api/providers/options?providerId=__global__'),
+    ]);
+    const modelsData = modelsRes.ok ? await modelsRes.json() : null;
+    const globalData = globalRes.ok ? await globalRes.json() : null;
+    const groups = modelsData?.groups as ProviderModelGroup[] | undefined;
+
+    if (!groups || groups.length === 0) {
+      return { model: '', provider_id: '', model_selection_id: '' };
+    }
+
+    const globalDefaultModel = globalData?.options?.default_model || '';
+    const globalDefaultProvider = globalData?.options?.default_model_provider || '';
+    const defaultGroup = groups.find(group => group.provider_id === globalDefaultProvider);
+    const defaultModel = defaultGroup?.models.find(model => model.value === globalDefaultModel);
+
+    if (defaultGroup && defaultModel) {
+      return {
+        model: defaultModel.value,
+        provider_id: defaultGroup.provider_id,
+        model_selection_id: defaultModel.selectionId || defaultModel.value,
+      };
+    }
+
+    const group = defaultGroup?.models.length ? defaultGroup : groups.find(entry => entry.models.length > 0);
+    const model = group?.models[0];
+    if (!group || !model) {
+      return { model: '', provider_id: '', model_selection_id: '' };
+    }
+
+    return {
+      model: model.value,
+      provider_id: group.provider_id,
+      model_selection_id: model.selectionId || model.value,
+    };
+  } catch {
+    return { model: '', provider_id: '', model_selection_id: '' };
   }
 }

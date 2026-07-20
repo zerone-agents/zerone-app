@@ -20,62 +20,7 @@ import { QuickTasksSection } from '@/components/chat/QuickTaskCards';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
 import { resolveRemoteAgentId } from '@/lib/agent-selection';
-async function resolveDefaultModel(): Promise<{ model: string; provider_id: string; model_selection_id: string }> {
-  const fallback = {
-    model: localStorage.getItem('zerone:last-model') || '',
-    provider_id: localStorage.getItem('zerone:last-provider-id') || '',
-    model_selection_id: '',
-  };
-
-  try {
-    const [modelsRes, globalRes] = await Promise.all([
-      fetch('/api/providers/models'),
-      fetch('/api/providers/options?providerId=__global__'),
-    ]);
-
-    const modelsData = modelsRes.ok ? await modelsRes.json() : null;
-    const globalData = globalRes.ok ? await globalRes.json() : null;
-
-    if (!modelsData?.groups || modelsData.groups.length === 0) return fallback;
-
-    const groups = modelsData.groups as Array<{ provider_id: string; models: Array<{ value: string; selectionId?: string }> }>;
-    const globalDefaultModel = globalData?.options?.default_model || '';
-    const globalDefaultProvider = globalData?.options?.default_model_provider || '';
-
-    if (globalDefaultModel && globalDefaultProvider) {
-      const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
-      if (targetGroup?.models.some(m => m.value === globalDefaultModel)) {
-        const model = targetGroup.models.find(m => m.value === globalDefaultModel)!;
-        return { model: model.value, provider_id: globalDefaultProvider, model_selection_id: model.selectionId || model.value };
-      }
-    }
-
-    if (globalDefaultProvider && !globalDefaultModel) {
-      const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
-      if (targetGroup?.models?.length) {
-        return { model: targetGroup.models[0].value, provider_id: globalDefaultProvider, model_selection_id: targetGroup.models[0].selectionId || targetGroup.models[0].value };
-      }
-    }
-
-    const savedProvider = localStorage.getItem('zerone:last-provider-id') || '';
-    const savedModel = localStorage.getItem('zerone:last-model') || '';
-    const validProvider = groups.find(g => g.provider_id === savedProvider);
-    const resolvedGroup = validProvider || groups[0];
-    const resolvedPid = resolvedGroup?.provider_id || '';
-
-    let model = savedModel;
-    if (resolvedGroup?.models?.length > 0) {
-      if (!savedModel || !resolvedGroup.models.some(m => m.value === savedModel)) {
-        model = resolvedGroup.models[0].value;
-      }
-    }
-
-    const selected = resolvedGroup?.models.find(m => m.value === model) || resolvedGroup?.models[0];
-    return { model, provider_id: resolvedPid, model_selection_id: selected?.selectionId || selected?.value || '' };
-  } catch {
-    return fallback;
-  }
-}
+import { bootstrapDefaultProvider } from '@/lib/provider-catalog-client';
 
 export default function NewChatPage() {
   const router = useRouter();
@@ -151,31 +96,6 @@ export default function NewChatPage() {
   const [showQuickTasks] = useState(true);
   const [prefillContent, setPrefillContent] = useState<string | undefined>(undefined);
 
-  // Validate restored model/provider against actual available providers/models.
-  // For NEW conversations, the global default model takes priority
-  // over localStorage's last-model (which is a cross-session global memory).
-  useEffect(() => {
-    let cancelled = false;
-
-    resolveDefaultModel().then(({ model, provider_id, model_selection_id }) => {
-      if (cancelled) return;
-      setCurrentModel(model);
-      setCurrentProviderId(provider_id);
-      setCurrentModelSelectionId(model_selection_id);
-      setModelReady(true);
-    }).catch(() => {
-      if (cancelled) return;
-      const savedModel = localStorage.getItem('zerone:last-model') || 'sonnet';
-      const savedProvider = localStorage.getItem('zerone:last-provider-id') || '';
-      setCurrentModel(savedModel);
-      setCurrentProviderId(savedProvider);
-      setCurrentModelSelectionId(savedModel);
-      setModelReady(true);
-    });
-
-    return () => { cancelled = true; };
-  }, []);
-
   // workingDir is only set when user explicitly picks a project folder
   useEffect(() => {
     const handler = (e: Event) => {
@@ -196,30 +116,21 @@ export default function NewChatPage() {
       .catch(() => { });
   }, []);
 
-  // Check provider availability — only 'completed' counts, 'skipped' means user deferred but has no real credentials
+  // Synchronize the catalog before resolving model/provider state so first-run
+  // send readiness cannot observe the database before its builtin provider exists.
   useEffect(() => {
-    // Lock sending while we re-resolve the model/provider
+    let cancelled = false;
     setModelReady(false);
-    fetch('/api/setup')
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (data) {
-          setHasProvider(data.provider === 'completed');
-        }
-      })
-      .catch(() => { });
-
-    resolveDefaultModel().then(({ model, provider_id }) => {
+    bootstrapDefaultProvider().then(({ model, provider_id, model_selection_id }) => {
+      if (cancelled) return;
       setCurrentModel(model);
       setCurrentProviderId(provider_id);
-      setModelReady(true);
-    }).catch(() => {
-      const savedProviderId = localStorage.getItem('zerone:last-provider-id');
-      if (savedProviderId !== null) setCurrentProviderId(savedProviderId);
-      const savedModel = localStorage.getItem('zerone:last-model');
-      if (savedModel) setCurrentModel(savedModel);
+      setCurrentModelSelectionId(model_selection_id);
+      setHasProvider(Boolean(provider_id && model));
       setModelReady(true);
     });
+
+    return () => { cancelled = true; };
   }, [providerVersion]);
 
   const handleSelectFolder = useCallback(async () => {
