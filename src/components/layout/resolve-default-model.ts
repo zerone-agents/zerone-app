@@ -15,13 +15,14 @@ export async function resolveDefaultModel(): Promise<{ model: string; provider_i
 
     if (!modelsData?.groups || modelsData.groups.length === 0) return fallback;
 
-    const groups = modelsData.groups as Array<{ provider_id: string; models: Array<{ value: string }> }>;
+    const groups = modelsData.groups as Array<{ provider_id: string; models: Array<{ value: string; selectionId?: string }> }>;
     const globalDefaultModel = globalData?.options?.default_model || '';
+    const globalDefaultSelectionId = globalData?.options?.default_model_selection_id || '';
     const globalDefaultProvider = globalData?.options?.default_model_provider || '';
 
     if (globalDefaultModel && globalDefaultProvider) {
       const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
-      if (targetGroup?.models.some(m => m.value === globalDefaultModel)) {
+      if (targetGroup?.models.some(m => m.value === globalDefaultModel && m.selectionId === globalDefaultSelectionId)) {
         return { model: globalDefaultModel, provider_id: globalDefaultProvider };
       }
     }

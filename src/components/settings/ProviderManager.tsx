@@ -59,6 +59,7 @@ export function ProviderManager() {
 
   const [providerGroups, setProviderGroups] = useState<ProviderModelGroup[]>([]);
   const [globalDefaultModel, setGlobalDefaultModel] = useState('');
+  const [globalDefaultSelectionId, setGlobalDefaultSelectionId] = useState('');
   const [globalDefaultProvider, setGlobalDefaultProvider] = useState('');
   const [presets, setPresets] = useState<VendorPreset[]>([]);
 
@@ -91,6 +92,7 @@ export function ProviderManager() {
       const data = await optionsRes.json();
       if (data?.options?.default_model) {
         setGlobalDefaultModel(data.options.default_model);
+        setGlobalDefaultSelectionId(data.options.default_model_selection_id || '');
         setGlobalDefaultProvider(data.options.default_model_provider || '');
       }
     }
@@ -200,25 +202,32 @@ await mutations.createFromPreset(preset.key, {
   const handleGlobalDefaultModelChange = useCallback(async (compositeValue: string) => {
     if (compositeValue === '__auto__') {
       setGlobalDefaultModel('');
+      setGlobalDefaultSelectionId('');
       setGlobalDefaultProvider('');
       await mutations.updateOptions('__global__', {
         default_model: '',
+        default_model_selection_id: '',
         default_model_provider: '',
         legacy_default_provider_id: '',
       });
     } else {
       const sepIdx = compositeValue.indexOf('::');
       const pid = compositeValue.slice(0, sepIdx);
-      const model = compositeValue.slice(sepIdx + 2);
-      setGlobalDefaultModel(model);
+      const selectionId = compositeValue.slice(sepIdx + 2);
+      const group = providerGroups.find(entry => entry.provider_id === pid);
+      const selected = group?.models.find(entry => entry.selectionId === selectionId);
+      if (!selected) return;
+      setGlobalDefaultModel(selected.value);
+      setGlobalDefaultSelectionId(selectionId);
       setGlobalDefaultProvider(pid);
       await mutations.updateOptions('__global__', {
-        default_model: model,
+        default_model: selected.value,
+        default_model_selection_id: selectionId,
         default_model_provider: pid,
         legacy_default_provider_id: pid,
       });
     }
-  }, [mutations]);
+  }, [mutations, providerGroups]);
 
   const sorted = [...providers].sort((a, b) => a.sort_order - b.sort_order);
 
@@ -255,7 +264,7 @@ await mutations.createFromPreset(preset.key, {
           </div>
           {providerGroups.length > 0 && (
             <Select
-              value={globalDefaultModel ? `${globalDefaultProvider}::${globalDefaultModel}` : '__auto__'}
+              value={globalDefaultModel && globalDefaultSelectionId ? `${globalDefaultProvider}::${globalDefaultSelectionId}` : '__auto__'}
               onValueChange={handleGlobalDefaultModelChange}
             >
               <SelectTrigger className="w-[160px] h-7 text-[11px] shrink-0">
@@ -273,7 +282,7 @@ await mutations.createFromPreset(preset.key, {
                     {group.models.map((m, index) => (
                       <SelectItem
                         key={`${group.provider_id}::${m.value}::${index}`}
-                        value={`${group.provider_id}::${m.value}`}
+                        value={`${group.provider_id}::${m.selectionId}`}
                       >
                         {m.label}
                       </SelectItem>

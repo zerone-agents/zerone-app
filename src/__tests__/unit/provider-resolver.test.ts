@@ -244,16 +244,19 @@ describe('Entry Point Resolution Contract', () => {
 describe('Global Default Model', () => {
   // Save and restore settings around each test
   let savedModel: string | null | undefined;
+  let savedSelectionId: string | null | undefined;
   let savedProvider: string | null | undefined;
 
   const setup = () => {
     savedModel = getSetting('global_default_model');
+    savedSelectionId = getSetting('global_default_model_selection_id');
     savedProvider = getSetting('global_default_model_provider');
     setSetting('builtin_provider_dismissed', '1');
     for (const p of getAllProviders()) deleteProvider(p.id);
   };
   const teardown = () => {
     setSetting('global_default_model', savedModel || '');
+    setSetting('global_default_model_selection_id', savedSelectionId || '');
     setSetting('global_default_model_provider', savedProvider || '');
   };
 
@@ -324,6 +327,7 @@ describe('Global Default Model', () => {
     });
     try {
       setSetting('global_default_model', 'test-model-x');
+      setSetting('global_default_model_selection_id', 'test-model-x');
       setSetting('global_default_model_provider', provider.id);
 
       const resolved = resolveProvider({ providerId: provider.id });
@@ -403,16 +407,19 @@ describe('Global Default Model', () => {
 
 describe('OpenAI Protocol Resolution', () => {
   let savedModel: string | null | undefined;
+  let savedSelectionId: string | null | undefined;
   let savedProvider: string | null | undefined;
 
   const setup = () => {
     savedModel = getSetting('global_default_model');
+    savedSelectionId = getSetting('global_default_model_selection_id');
     savedProvider = getSetting('global_default_model_provider');
     setSetting('builtin_provider_dismissed', '1');
     for (const p of getAllProviders()) deleteProvider(p.id);
   };
   const teardown = () => {
     setSetting('global_default_model', savedModel || '');
+    setSetting('global_default_model_selection_id', savedSelectionId || '');
     setSetting('global_default_model_provider', savedProvider || '');
   };
 

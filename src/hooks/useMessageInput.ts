@@ -70,6 +70,7 @@ export interface UseMessageInputReturn {
   currentModelOption: UseProviderModelsReturn['currentModelOption'];
   globalDefaultModel: UseProviderModelsReturn['globalDefaultModel'];
   globalDefaultProvider: UseProviderModelsReturn['globalDefaultProvider'];
+  globalDefaultSelectionId: UseProviderModelsReturn['globalDefaultSelectionId'];
   usage: ContextUsageData;
   cliBadge: UseCommandBadgeReturn['cliBadge'];
   removeCliBadge: UseCommandBadgeReturn['removeCliBadge'];
@@ -161,6 +162,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     currentModelOption,
     globalDefaultModel,
     globalDefaultProvider,
+    globalDefaultSelectionId,
   } = useProviderModels(providerId, modelName, modelSelectionId);
 
   const usage = useContextUsage(
@@ -417,6 +419,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     currentModelOption,
     globalDefaultModel,
     globalDefaultProvider,
+    globalDefaultSelectionId,
     usage,
     cliBadge,
     removeCliBadge,

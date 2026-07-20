@@ -59,13 +59,13 @@ export function useProviderMutations(onChanged: () => void) {
   );
 
   const setDefaultModel = useCallback(
-    async (modelId: string, providerId: string) => {
+    async (modelId: string, selectionId: string, providerId: string) => {
       await apiFetch('/api/providers/options', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           providerId: '__global__',
-          options: { default_model: modelId, default_model_provider: providerId },
+          options: { default_model: modelId, default_model_selection_id: selectionId, default_model_provider: providerId },
         }),
       });
       onChanged();

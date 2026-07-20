@@ -162,6 +162,7 @@ export function setDefaultProviderId(id: string): void {
   setSetting('default_provider_id', id);
   setSetting('global_default_model_provider', id);
   setSetting('global_default_model', '');
+  setSetting('global_default_model_selection_id', '');
 }
 
 export function updateSessionWorkingDirectory(id: string, workingDirectory: string): void {

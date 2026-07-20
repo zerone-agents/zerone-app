@@ -19,6 +19,8 @@ export interface UseProviderModelsReturn {
   globalDefaultModel: string | undefined;
   /** Global default model's provider ID */
   globalDefaultProvider: string | undefined;
+  /** Global default model's provider-local selection ID */
+  globalDefaultSelectionId: string | undefined;
 }
 
 export function useProviderModels(
@@ -30,6 +32,7 @@ export function useProviderModels(
   const [defaultProviderId, setDefaultProviderId] = useState<string>('');
   const [globalDefaultModel, setGlobalDefaultModel] = useState<string | undefined>();
   const [globalDefaultProvider, setGlobalDefaultProvider] = useState<string | undefined>();
+  const [globalDefaultSelectionId, setGlobalDefaultSelectionId] = useState<string | undefined>();
   const providerVersion = useProviderVersion();
 
   const syncCatalog = useCallback(async () => {
@@ -62,6 +65,7 @@ export function useProviderModels(
       .then(data => {
         setGlobalDefaultModel(data?.options?.default_model || undefined);
         setGlobalDefaultProvider(data?.options?.default_model_provider || undefined);
+        setGlobalDefaultSelectionId(data?.options?.default_model_selection_id || undefined);
       })
       .catch(() => {});
   }, []);
@@ -97,5 +101,6 @@ export function useProviderModels(
     currentModelOption,
     globalDefaultModel,
     globalDefaultProvider,
+    globalDefaultSelectionId,
   };
 }

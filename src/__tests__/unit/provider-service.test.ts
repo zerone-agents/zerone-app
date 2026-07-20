@@ -299,20 +299,23 @@ describe('ProviderService', () => {
     });
 
     it('setDefaultModel updates settings', () => {
-      setDefaultModel('m1', 'p1');
+      setDefaultModel('m1', 'selection-1', 'p1');
       assert.equal(getSetting('global_default_model'), 'm1');
+      assert.equal(getSetting('global_default_model_selection_id'), 'selection-1');
       assert.equal(getSetting('global_default_model_provider'), 'p1');
     });
 
     it('getDefaultModel returns model and provider', () => {
       setSetting('global_default_model', 'm1');
+      setSetting('global_default_model_selection_id', 'selection-1');
       setSetting('global_default_model_provider', 'p1');
       const res = getDefaultModel();
-      assert.deepEqual(res, { model: 'm1', provider_id: 'p1' });
+      assert.deepEqual(res, { model: 'm1', selection_id: 'selection-1', provider_id: 'p1' });
     });
 
     it('getDefaultModel returns null when not set', () => {
       setSetting('global_default_model', '');
+      setSetting('global_default_model_selection_id', '');
       setSetting('global_default_model_provider', '');
       assert.equal(getDefaultModel(), null);
     });

@@ -3,6 +3,34 @@ interface ModelOptionIdentity {
   selectionId?: string;
 }
 
+export interface ModelSelectionDefaultIdentity {
+  providerId: string;
+  modelId: string;
+  selectionId?: string | null;
+  defaultProviderId?: string;
+  defaultModelId?: string;
+  defaultSelectionId?: string;
+}
+
+/** True only when a model option is the exact persisted global default alias. */
+export function isModelSelectionDefault({
+  providerId,
+  modelId,
+  selectionId,
+  defaultProviderId,
+  defaultModelId,
+  defaultSelectionId,
+}: ModelSelectionDefaultIdentity): boolean {
+  return Boolean(
+    defaultProviderId
+    && defaultModelId
+    && defaultSelectionId
+    && providerId === defaultProviderId
+    && modelId === defaultModelId
+    && selectionId === defaultSelectionId
+  );
+}
+
 /**
  * Resolve a persisted catalogue selection. `selectionId` identifies an alias,
  * while `value` remains the API-facing model ID. Older sessions have no

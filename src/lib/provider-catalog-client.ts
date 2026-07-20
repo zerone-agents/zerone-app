@@ -90,9 +90,13 @@ export async function bootstrapDefaultProvider(): Promise<DefaultProviderSelecti
     }
 
     const globalDefaultModel = globalData?.options?.default_model || '';
+    const globalDefaultSelectionId = globalData?.options?.default_model_selection_id || '';
     const globalDefaultProvider = globalData?.options?.default_model_provider || '';
     const defaultGroup = groups.find(group => group.provider_id === globalDefaultProvider);
-    const defaultModel = defaultGroup?.models.find(model => model.value === globalDefaultModel);
+    const hasExplicitDefault = Boolean(globalDefaultModel || globalDefaultSelectionId || globalDefaultProvider);
+    const defaultModel = defaultGroup?.models.find(model => (
+      model.selectionId === globalDefaultSelectionId && model.value === globalDefaultModel
+    ));
 
     if (defaultGroup && defaultModel) {
       return {
@@ -100,6 +104,21 @@ export async function bootstrapDefaultProvider(): Promise<DefaultProviderSelecti
         provider_id: defaultGroup.provider_id,
         model_selection_id: defaultModel.selectionId || defaultModel.value,
       };
+    }
+
+    if (hasExplicitDefault) {
+      await fetch('/api/providers/options', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          providerId: '__global__',
+          options: {
+            default_model: '',
+            default_model_selection_id: '',
+            default_model_provider: '',
+          },
+        }),
+      });
     }
 
     const group = defaultGroup?.models.length ? defaultGroup : groups.find(entry => entry.models.length > 0);

@@ -216,11 +216,13 @@ export function deleteProvider(id: string): boolean {
       } else {
         setSetting('default_provider_id', '');
         setSetting('global_default_model_provider', '');
+        setSetting('global_default_model_selection_id', '');
       }
     }
 
     if (globalModelProvider === id) {
       setSetting('global_default_model', '');
+      setSetting('global_default_model_selection_id', '');
       setSetting('global_default_model_provider', '');
     }
 
@@ -238,16 +240,18 @@ export function setDefaultProvider(providerId: string): void {
   setDefaultProviderId(providerId);
 }
 
-export function setDefaultModel(modelId: string, providerId: string): void {
+export function setDefaultModel(modelId: string, selectionId: string, providerId: string): void {
   setSetting('global_default_model', modelId);
+  setSetting('global_default_model_selection_id', selectionId);
   setSetting('global_default_model_provider', providerId);
 }
 
-export function getDefaultModel(): { model: string; provider_id: string } | null {
+export function getDefaultModel(): { model: string; selection_id: string; provider_id: string } | null {
   const model = getSetting('global_default_model');
+  const selectionId = getSetting('global_default_model_selection_id');
   const providerId = getSetting('global_default_model_provider');
-  if (model && providerId) {
-    return { model, provider_id: providerId };
+  if (model && selectionId && providerId) {
+    return { model, selection_id: selectionId, provider_id: providerId };
   }
   return null;
 }
@@ -282,6 +286,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
     } else {
       setSetting('default_provider_id', '');
       setSetting('global_default_model_provider', '');
+      setSetting('global_default_model_selection_id', '');
     }
     providers = providersAfter;
   }
