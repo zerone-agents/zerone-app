@@ -126,6 +126,30 @@ describe('cron execution API routes', () => {
     assert.equal(listedBody.total, 1);
   });
 
+  it('returns the scheduler-owned next run in the cron API snapshot', async () => {
+    const route = await import('../../app/api/cron/route');
+
+    const created = await route.POST(
+      makeRequest('http://localhost/api/cron', {
+        method: 'POST',
+        body: JSON.stringify({
+          cron: '0 0 * * *',
+          prompt: 'Run nightly',
+          recurring: true,
+          permanent: true,
+        }),
+      }),
+    );
+    assert.equal(created.status, 200);
+
+    const response = await route.GET();
+    const tasks = await response.json() as Array<{ nextRunAt?: number | null }>;
+
+    assert.equal(tasks.length, 1);
+    assert.equal(typeof tasks[0]?.nextRunAt, 'number');
+    assert.ok((tasks[0]?.nextRunAt ?? 0) > Date.now());
+  });
+
   it('gets and updates a cron execution by id using awaited params', async () => {
     const collectionRoute = await import('../../app/api/cron/executions/route');
     const itemRoute = await import('../../app/api/cron/executions/[id]/route');

@@ -20,6 +20,7 @@ import type { WebSocket } from 'ws';
 
 class MockCronStorage implements CronStorage {
   readonly markFiredCalls: Array<{ ids: string[]; firedAt: number }> = [];
+  readonly setNextRunAtCalls: Array<{ id: string; nextRunAt: number | null }> = [];
 
   constructor(public tasks: CronTask[]) {}
 
@@ -45,6 +46,13 @@ class MockCronStorage implements CronStorage {
     this.markFiredCalls.push({ ids: [...ids], firedAt });
     this.tasks = this.tasks.map((task) =>
       ids.includes(task.id) ? { ...task, lastFiredAt: firedAt } : task
+    );
+  }
+
+  async setNextRunAt(id: string, nextRunAt: number | null): Promise<void> {
+    this.setNextRunAtCalls.push({ id, nextRunAt });
+    this.tasks = this.tasks.map((task) =>
+      task.id === id ? { ...task, nextRunAt } : task
     );
   }
 }
@@ -92,6 +100,63 @@ describe('Cron runtime', () => {
     assert.equal(submitted.length, 1);
     assert.equal(submitted[0]?.scheduledFireTime, expectedDueAt);
     assert.deepEqual(storage.markFiredCalls, [{ ids: ['00000000-overdue'], firedAt: wakeAt }]);
+  });
+
+  it('persists the scheduler-calculated next run while loading tasks', async () => {
+    const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+    const storage = new MockCronStorage([{
+      id: '00000000-future',
+      cron: '0 0 * * *',
+      prompt: 'run later',
+      createdAt: now,
+      recurring: true,
+      permanent: true,
+    }]);
+    const scheduler = new CronScheduler({ storage, onDue: async () => {} });
+
+    await checkNow(scheduler, now);
+
+    assert.equal(storage.setNextRunAtCalls.length, 1);
+    assert.equal(storage.setNextRunAtCalls[0]?.id, '00000000-future');
+    assert.equal(typeof storage.setNextRunAtCalls[0]?.nextRunAt, 'number');
+    assert.ok((storage.setNextRunAtCalls[0]?.nextRunAt ?? 0) > now);
+  });
+
+  it('publishes recurring reschedules and expired removals', async () => {
+    const now = Date.UTC(2026, 0, 8, 12, 0, 0);
+    const recurring = {
+      id: '00000000-recurring',
+      cron: '* * * * *',
+      prompt: 'keep running',
+      createdAt: now - 120_000,
+      recurring: true,
+      permanent: true,
+    } satisfies CronTask;
+    const expired = {
+      id: '00000000-expired',
+      cron: '* * * * *',
+      prompt: 'expire',
+      createdAt: now - 8 * 24 * 60 * 60 * 1000,
+      recurring: true,
+      permanent: false,
+    } satisfies CronTask;
+    const storage = new MockCronStorage([recurring, expired]);
+    const changed: CronTask[] = [];
+    const scheduler = new CronScheduler({
+      storage,
+      onDue: async () => {},
+      onTaskChanged: (task: CronTask) => changed.push(task),
+    } as ConstructorParameters<typeof CronScheduler>[0]);
+
+    await checkNow(scheduler, now);
+
+    const recurringDelta = changed.find((task) => task.id === recurring.id) as
+      | (CronTask & { nextRunAt?: number | null })
+      | undefined;
+    assert.equal(recurringDelta?.lastFiredAt, now);
+    assert.equal(typeof recurringDelta?.nextRunAt, 'number');
+    assert.equal(changed.some((task) => task.id === expired.id), true);
+    assert.equal(storage.tasks.some((task) => task.id === expired.id), false);
   });
 
   it('recovers active executions and disables invalid persisted tasks on startup', async () => {

@@ -14,7 +14,10 @@ import type {
 import { executeHeadless } from './headless-executor';
 import { CronScheduler } from './cron-scheduler';
 import { SqliteCronStorage } from './cron-storage';
-import { broadcastCronExecutionChanged } from '@/lib/ws-server';
+import {
+  broadcastCronExecutionChanged,
+  broadcastCronTaskChanged,
+} from '@/lib/ws-server';
 
 const GLOBAL_KEY = '__zerone_cron_runtime__' as const;
 const DEFAULT_DRAIN_MS = 5_000;
@@ -26,12 +29,16 @@ type CronGlobal = typeof globalThis & {
 export type CronRuntimeOptions = {
   executor?: CronHeadlessExecutor;
   publish?: (event: CronExecutionEvent) => void;
+  publishTask?: (task: RuntimeCronTask) => void;
 };
+
+type RuntimeCronTask = CronTask & { nextRunAt?: number | null };
 
 export class CronRuntime {
   readonly storage: SqliteCronStorage;
   private readonly executor: CronHeadlessExecutor;
   private readonly publish: (event: CronExecutionEvent) => void;
+  private readonly publishTask: (task: RuntimeCronTask) => void;
   private scheduler: CronScheduler | null = null;
   private coordinator: CronExecutionCoordinator | null = null;
   private startPromise: Promise<void> | null = null;
@@ -48,6 +55,7 @@ export class CronRuntime {
         broadcastCronExecutionChanged({ ...execution, name: event.name });
       }
     });
+    this.publishTask = options.publishTask ?? broadcastCronTaskChanged;
   }
 
   start(): Promise<void> {
@@ -71,8 +79,12 @@ export class CronRuntime {
     return this.started;
   }
 
-  wake(): void {
-    this.scheduler?.wake();
+  wake(taskId?: string): void | Promise<void> {
+    return this.scheduler?.wake(taskId);
+  }
+
+  private publishTaskChanged(task: RuntimeCronTask): void {
+    if (this.publishEvents) this.publishTask(task);
   }
 
   async submit(task: CronTask, scheduledFireTime: number): Promise<CronExecutionResult> {
@@ -128,11 +140,12 @@ export class CronRuntime {
       onDue: async (task, scheduledFireTime) => {
         await coordinator.submit(task, scheduledFireTime);
       },
+      onTaskChanged: (task) => this.publishTaskChanged(task),
     });
 
     this.coordinator = coordinator;
     this.scheduler = scheduler;
-    scheduler.start();
+    await scheduler.start();
   }
 
   private async validateTasks(tasks: CronTask[]): Promise<void> {

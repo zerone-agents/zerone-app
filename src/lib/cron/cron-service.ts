@@ -19,8 +19,8 @@ export class CronService {
   async createTask(task: CreateCronTaskParams): Promise<string> {
     await this.runtime.start();
     const id = await this.runtime.storage.add(task);
+    await this.runtime.wake(id);
     await this.publishTaskChanged(id);
-    this.runtime.wake();
     return id;
   }
 
@@ -28,14 +28,14 @@ export class CronService {
     await this.runtime.start();
     const task = (await this.runtime.storage.load()).find((candidate) => candidate.id === id);
     await this.runtime.storage.remove([id]);
-    if (task) broadcastCronTaskChanged(task);
+    if (task) broadcastCronTaskChanged({ ...task, nextRunAt: null });
   }
 
   async toggleTask(id: string, enabled: boolean): Promise<void> {
     await this.runtime.start();
     await this.runtime.storage.setEnabled(id, enabled);
+    await this.runtime.wake(id);
     await this.publishTaskChanged(id);
-    if (enabled) this.runtime.wake();
   }
 
   async listTasks(): Promise<CronTask[]> {
@@ -64,8 +64,8 @@ export class CronService {
   }): Promise<void> {
     await this.runtime.start();
     await this.runtime.storage.update(id, updates);
+    await this.runtime.wake(id);
     await this.publishTaskChanged(id);
-    this.runtime.wake();
   }
 
   getExecutions(cronTaskId: string, limit = 20, offset = 0): { executions: CronExecution[]; total: number } {

@@ -55,6 +55,14 @@ function ensureTable(): void {
   try {
     db.exec('ALTER TABLE cron_tasks ADD COLUMN provider_id TEXT');
   } catch { }
+
+  try {
+    db.exec('ALTER TABLE cron_tasks ADD COLUMN validation_error TEXT');
+  } catch { }
+
+  try {
+    db.exec('ALTER TABLE cron_tasks ADD COLUMN next_run_at INTEGER');
+  } catch { }
 }
 
 export class SqliteCronStorage implements CronStorage {
@@ -91,8 +99,8 @@ export class SqliteCronStorage implements CronStorage {
     const db = getDb();
     ensureTable();
     const insert = db.prepare(`
-      INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id, model_id, provider_id, enabled)
-      VALUES (@id, @name, @cron, @prompt, @createdAt, @lastFiredAt, @recurring, @permanent, @agentId, @model, @providerId, @enabled)
+      INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id, model_id, provider_id, enabled, validation_error, next_run_at)
+      VALUES (@id, @name, @cron, @prompt, @createdAt, @lastFiredAt, @recurring, @permanent, @agentId, @model, @providerId, @enabled, @validationError, @nextRunAt)
     `);
 
     const saveTasks = db.transaction((nextTasks: CronTask[]) => {
@@ -111,6 +119,8 @@ export class SqliteCronStorage implements CronStorage {
           model: (task as CronTask & { model?: string }).model ?? null,
           providerId: (task as CronTask & { providerId?: string }).providerId ?? null,
           enabled: (task as CronTask & { enabled?: boolean }).enabled !== false ? 1 : 0,
+          validationError: (task as CronTask & { validationError?: string | null }).validationError ?? null,
+          nextRunAt: (task as CronTask & { nextRunAt?: number | null }).nextRunAt ?? null,
         });
       }
     });
@@ -177,6 +187,12 @@ export class SqliteCronStorage implements CronStorage {
     });
 
     updateTasks(ids);
+  }
+
+  async setNextRunAt(id: string, nextRunAt: number | null): Promise<void> {
+    const db = getDb();
+    ensureTable();
+    db.prepare('UPDATE cron_tasks SET next_run_at = ? WHERE id = ?').run(nextRunAt, id);
   }
 
   async setEnabled(id: string, enabled: boolean): Promise<void> {
