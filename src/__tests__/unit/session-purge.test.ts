@@ -114,6 +114,19 @@ test('purgeArchivedSession accepts absent SDK transcript and workspace', async (
   assert.equal(getSession(session.id), undefined);
 });
 
+test('purgeArchivedSession deletes a user-bound session without removing its cwd', async () => {
+  const workingDirectory = path.join(tmpDir, 'project');
+  fs.mkdirSync(workingDirectory);
+  const session = createSession('user-bound', undefined, undefined, workingDirectory);
+  updateSessionStatus(session.id, 'archived');
+  fs.rmSync(session.workspace_directory, { recursive: true, force: true });
+
+  await purgeArchivedSession(getSession(session.id)!);
+
+  assert.equal(fs.existsSync(workingDirectory), true);
+  assert.equal(getSession(session.id), undefined);
+});
+
 test('purgeArchivedSession rejects pending permissions for the deleted session', async () => {
   const session = createSession('pending-permission');
   updateSessionStatus(session.id, 'archived');
