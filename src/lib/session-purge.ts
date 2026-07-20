@@ -21,13 +21,17 @@ export function getExpectedWorkspacePath(sessionId: string): string {
   return path.join(getWorkspaceRoot(), sessionId);
 }
 
-function getOwnedWorkspacePath(session: ChatSession): string {
+function getOwnedWorkspacePath(session: ChatSession): string | undefined {
+  // A user-bound session owns its cwd, not the temporary Zerone workspace.
+  // Skip workspace cleanup while allowing the session itself to be purged.
+  if (session.is_user_bound) return undefined;
+
   const expected = path.resolve(getExpectedWorkspacePath(session.id));
   const configured = session.workspace_directory
     ? path.resolve(session.workspace_directory)
     : expected;
 
-  if (session.is_user_bound || configured !== expected) {
+  if (configured !== expected) {
     throw new Error('Session workspace is not a removable temporary workspace');
   }
 
@@ -71,7 +75,7 @@ export async function purgeArchivedSession(session: ChatSession): Promise<void> 
     const deleted = await deleteSdkSession(session.sdk_session_id);
     if (!deleted) throw new Error('Failed to delete SDK session transcript');
   }
-  await removeWorkspace(workspacePath);
+  if (workspacePath) await removeWorkspace(workspacePath);
 
   clearSessionRuntime(session.id);
   if (!purgeSessionDatabase(session.id)) {
