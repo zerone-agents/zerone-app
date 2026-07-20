@@ -421,6 +421,8 @@ export interface RemoteProviderPreset {
 export interface ProviderOptions {
   /** Global default model ID — used for new sessions */
   default_model?: string;
+  /** Global default model's provider-local catalogue selection identity */
+  default_model_selection_id?: string;
   /** Global default model's provider ID — which provider the default model belongs to */
   default_model_provider?: string;
 }

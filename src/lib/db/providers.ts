@@ -85,9 +85,11 @@ export function deleteProvider(id: string): boolean {
 export function getProviderOptions(providerId: string): import('@/types').ProviderOptions {
   if (providerId === '__global__') {
     const defaultModel = getSetting('global_default_model') || undefined;
+    const defaultModelSelectionId = getSetting('global_default_model_selection_id') || undefined;
     const defaultModelProvider = getSetting('global_default_model_provider') || undefined;
     return {
       ...(defaultModel ? { default_model: defaultModel } : {}),
+      ...(defaultModelSelectionId ? { default_model_selection_id: defaultModelSelectionId } : {}),
       ...(defaultModelProvider ? { default_model_provider: defaultModelProvider } : {}),
     };
   }
@@ -101,6 +103,7 @@ export function getProviderOptions(providerId: string): import('@/types').Provid
 export function setProviderOptions(providerId: string, options: import('@/types').ProviderOptions): void {
   if (providerId === '__global__') {
     if (options.default_model !== undefined) setSetting('global_default_model', options.default_model);
+    if (options.default_model_selection_id !== undefined) setSetting('global_default_model_selection_id', options.default_model_selection_id);
     if (options.default_model_provider !== undefined) setSetting('global_default_model_provider', options.default_model_provider);
     if ((options as Record<string, unknown>).legacy_default_provider_id !== undefined) {
       setSetting('default_provider_id', (options as Record<string, unknown>).legacy_default_provider_id as string);

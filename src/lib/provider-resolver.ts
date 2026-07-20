@@ -25,6 +25,7 @@ import {
 import {
   getDefaultProviderId,
   getSetting,
+  setSetting,
   getModelsForProvider,
 } from './db';
 
@@ -180,9 +181,24 @@ function buildResolution(
 
   // Read global default model — only use it if it belongs to THIS provider
   const globalDefaultModel = getSetting('global_default_model') || undefined;
+  const globalDefaultSelectionId = getSetting('global_default_model_selection_id') || undefined;
   const globalDefaultProvider = getSetting('global_default_model_provider') || undefined;
-  const applicableGlobalDefault = (globalDefaultModel && globalDefaultProvider === provider.id)
-    ? globalDefaultModel : undefined;
+  let applicableGlobalDefault: string | undefined;
+  if (globalDefaultModel && globalDefaultProvider === provider.id) {
+    const selected = globalDefaultSelectionId
+      ? availableModels.find(candidate => (
+        (candidate.selectionId || candidate.modelId) === globalDefaultSelectionId
+        && candidate.modelId === globalDefaultModel
+      ))
+      : undefined;
+    if (selected) {
+      applicableGlobalDefault = selected.modelId;
+    } else {
+      setSetting('global_default_model', '');
+      setSetting('global_default_model_selection_id', '');
+      setSetting('global_default_model_provider', '');
+    }
+  }
 
   // Resolve model — priority:
   //   1. Explicit request model (opts.model)

@@ -96,11 +96,18 @@ describe('syncProviderCatalogRemotely', () => {
       if (url === '/api/providers/models') {
         calls.push('models');
         return Response.json({
-          groups: [{ provider_id: 'builtin-id', models: [{ value: 'GLM-5-Turbo', selectionId: 'glm-turbo' }] }],
+          groups: [{ provider_id: 'builtin-id', models: [
+            { value: 'GLM-5-Turbo', selectionId: 'glm-standard' },
+            { value: 'GLM-5-Turbo', selectionId: 'glm-turbo' },
+          ] }],
         });
       }
       calls.push('options');
-      return Response.json({ options: { default_model: 'GLM-5-Turbo', default_model_provider: 'builtin-id' } });
+      return Response.json({ options: {
+        default_model: 'GLM-5-Turbo',
+        default_model_selection_id: 'glm-turbo',
+        default_model_provider: 'builtin-id',
+      } });
     };
 
     assert.deepEqual(await bootstrapDefaultProvider(), {
