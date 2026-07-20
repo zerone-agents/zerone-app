@@ -63,6 +63,7 @@ export async function PATCH(request: Request) {
   }
 
   const currentTask = (await getCronRuntime().storage.load()).find((task) => task.id === id);
+  let clearValidationError = false;
   if (currentTask) {
     const effectiveCron = typeof cron === 'string' ? cron : currentTask.cron;
     const effectiveRecurring = typeof recurring === 'boolean' ? recurring : currentTask.recurring;
@@ -70,7 +71,7 @@ export async function PATCH(request: Request) {
     if (validationError) {
       return NextResponse.json({ error: validationError }, { status: 400 });
     }
-    setCronTaskValidationError(id, null);
+    clearValidationError = true;
   }
 
   if (typeof enabled === 'boolean') {
@@ -80,6 +81,7 @@ export async function PATCH(request: Request) {
     await getCronService().updateTask(id, { name, prompt, cron, agentId, recurring, model, providerId });
     console.log('[cron] API PATCH — updated task', id);
   }
+  if (clearValidationError) setCronTaskValidationError(id, null);
 
   return NextResponse.json({ ok: true });
 }

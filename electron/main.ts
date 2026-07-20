@@ -5,6 +5,7 @@ import { execFileSync, spawn } from 'child_process';
 import fs from 'fs';
 import net from 'net';
 import os from 'os';
+import { randomBytes } from 'crypto';
 import { resolveWebSocketPort } from './server-port';
 import { TerminalManager } from './terminal-manager';
 import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
@@ -53,6 +54,7 @@ let isQuitting = false;
 let tray: Tray | null = null;
 let forceQuit = false;
 let trayCloseHintShown = false;
+const cronShutdownToken = randomBytes(32).toString('hex');
 
 // ── Power save blocker state (reference-counted for concurrent streams) ──
 let powerBlockerId: number | null = null;
@@ -213,6 +215,9 @@ async function stopCronRuntime(): Promise<void> {
         port: serverPort,
         path: '/api/cron/shutdown',
         method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${cronShutdownToken}`,
+        },
       }, (res: { resume: () => void; on: (event: string, callback: () => void) => void }) => {
         res.resume();
         res.on('end', finish);
@@ -541,6 +546,7 @@ function startServer(port: number, wsPort: number): Electron.UtilityProcess {
     ZERONE: '1',
     ZERONE_WS_PORT: String(wsPort),
     ZERONE_DATA_DIR: path.join(home, '.zerone'),
+    ZERONE_CRON_SHUTDOWN_TOKEN: cronShutdownToken,
     HOME: home,
     USERPROFILE: home,
     PATH: constructedPath,

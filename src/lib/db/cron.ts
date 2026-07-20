@@ -4,7 +4,8 @@ import type { CronExecution } from '@/types';
 
 export type ClaimCronExecutionResult =
   | { kind: 'claimed'; executionId: string }
-  | { kind: 'skipped'; executionId: string };
+  | { kind: 'skipped'; executionId: string }
+  | { kind: 'duplicate'; executionId: string; status: CronExecution['status'] };
 
 export interface ClaimCronExecutionInput {
   cronTaskId: string;
@@ -15,6 +16,23 @@ export interface ClaimCronExecutionInput {
 export function claimCronExecution(input: ClaimCronExecutionInput): ClaimCronExecutionResult {
   const db = getDb();
   const claim = db.transaction((claimInput: ClaimCronExecutionInput): ClaimCronExecutionResult => {
+    const duplicate = db.prepare(
+      `SELECT id, status FROM cron_executions
+       WHERE cron_task_id = ? AND scheduled_fire_time = ?
+       LIMIT 1`
+    ).get(claimInput.cronTaskId, claimInput.scheduledFireTime) as
+      | { id: string; status: CronExecution['status'] }
+      | undefined;
+
+    if (duplicate) {
+      consumeScheduledFire(db, claimInput.cronTaskId, claimInput.scheduledFireTime);
+      return {
+        kind: 'duplicate',
+        executionId: duplicate.id,
+        status: duplicate.status,
+      };
+    }
+
     const activeExecution = db.prepare(
       `SELECT id FROM cron_executions
        WHERE cron_task_id = ? AND status IN ('pending', 'running')
@@ -28,6 +46,7 @@ export function claimCronExecution(input: ClaimCronExecutionInput): ClaimCronExe
          (id, cron_task_id, session_id, prompt, status, skip_reason, completed_at, scheduled_fire_time)
          VALUES (?, ?, NULL, ?, 'skipped', 'task_already_running', datetime('now'), ?)`
       ).run(executionId, claimInput.cronTaskId, claimInput.prompt, claimInput.scheduledFireTime);
+      consumeScheduledFire(db, claimInput.cronTaskId, claimInput.scheduledFireTime);
       return { kind: 'skipped', executionId };
     }
 
@@ -36,10 +55,26 @@ export function claimCronExecution(input: ClaimCronExecutionInput): ClaimCronExe
        (id, cron_task_id, session_id, prompt, status, scheduled_fire_time)
        VALUES (?, ?, NULL, ?, 'pending', ?)`
     ).run(executionId, claimInput.cronTaskId, claimInput.prompt, claimInput.scheduledFireTime);
+    consumeScheduledFire(db, claimInput.cronTaskId, claimInput.scheduledFireTime);
     return { kind: 'claimed', executionId };
   });
 
   return claim(input);
+}
+
+function consumeScheduledFire(
+  db: ReturnType<typeof getDb>,
+  cronTaskId: string,
+  scheduledFireTime: number,
+): void {
+  db.prepare(
+    `UPDATE cron_tasks
+     SET last_fired_at = CASE
+       WHEN last_fired_at IS NULL OR last_fired_at < ? THEN ?
+       ELSE last_fired_at
+     END
+     WHERE id = ?`
+  ).run(scheduledFireTime, scheduledFireTime, cronTaskId);
 }
 
 export function createCronExecution(cronTaskId: string, sessionId: string | null, prompt: string): string {
@@ -98,7 +133,7 @@ export function updateCronExecution(id: string, updates: {
     setClauses.push('error = ?');
     values.push(updates.error);
   }
-  if (updates.status && ['completed', 'stopped', 'succeeded', 'failed', 'timeout', 'cancelled', 'orphaned'].includes(updates.status)) {
+  if (updates.status && TERMINAL_CRON_EXECUTION_STATUSES.has(updates.status)) {
     setClauses.push('completed_at = ?');
     values.push(now);
   }
@@ -124,12 +159,7 @@ export function recoverStaleExecutions(): number {
 }
 
 export function markCronExecutionInterrupted(id: string, reason: string): void {
-  const db = getDb();
-  db.prepare(
-    `UPDATE cron_executions
-     SET status = 'interrupted', error = ?, completed_at = datetime('now')
-     WHERE id = ?`
-  ).run(reason, id);
+  updateCronExecution(id, { status: 'interrupted', error: reason });
 }
 
 export function setCronTaskValidationError(id: string, error: string | null): void {
@@ -184,3 +214,11 @@ export function deleteCronExecution(id: string): void {
   const db = getDb();
   db.prepare('DELETE FROM cron_executions WHERE id = ?').run(id);
 }
+
+const TERMINAL_CRON_EXECUTION_STATUSES = new Set([
+  'succeeded',
+  'failed',
+  'skipped',
+  'interrupted',
+  'timeout',
+]);

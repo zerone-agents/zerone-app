@@ -50,6 +50,7 @@ export class CronRuntime {
   private startPromise: Promise<void> | null = null;
   private stopPromise: Promise<void> | null = null;
   private started = false;
+  private closing = false;
   private publishEvents = false;
 
   constructor(options: CronRuntimeOptions = {}) {
@@ -65,8 +66,11 @@ export class CronRuntime {
   }
 
   start(): Promise<void> {
+    if (this.closing) {
+      return Promise.reject(new Error('Cron runtime is shutting down'));
+    }
     if (this.stopPromise) {
-      return this.stopPromise.then(() => this.start());
+      return Promise.reject(new Error('Cron runtime is shutting down'));
     }
     if (this.startPromise) return this.startPromise;
 
@@ -94,7 +98,13 @@ export class CronRuntime {
   }
 
   async submit(task: CronTask, scheduledFireTime: number): Promise<CronExecutionResult> {
+    if (this.closing) {
+      throw new Error('Cron runtime is shutting down');
+    }
     await this.start();
+    if (this.closing) {
+      throw new Error('Cron runtime is shutting down');
+    }
     if (!this.coordinator) {
       throw new Error('Cron runtime failed to initialize its execution coordinator');
     }
@@ -104,6 +114,7 @@ export class CronRuntime {
   async stop(options: { drainMs?: number } = {}): Promise<void> {
     if (this.stopPromise) return this.stopPromise;
 
+    this.closing = true;
     const starting = this.startPromise;
     if (!this.started && !starting) return;
 
@@ -122,7 +133,7 @@ export class CronRuntime {
       return;
     }
 
-    this.scheduler?.stop();
+    await this.scheduler?.stop();
     await this.coordinator?.stop({ drainMs });
     this.publishEvents = false;
     this.scheduler = null;

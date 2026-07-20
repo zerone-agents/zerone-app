@@ -26,6 +26,7 @@ type NextRunStorage = CronStorage & {
 export class CronScheduler {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private stopped = true;
+  private closing = false;
   private checking = false;
   private checkPromise: Promise<void> | null = null;
   private readonly nextFireAt = new Map<string, number>();
@@ -34,6 +35,9 @@ export class CronScheduler {
   constructor(private readonly options: CronSchedulerOptions) {}
 
   async start(): Promise<void> {
+    if (this.closing) {
+      throw new Error('Cron scheduler is shutting down');
+    }
     if (!this.stopped) {
       await this.checkPromise;
       return;
@@ -46,12 +50,14 @@ export class CronScheduler {
     this.scheduleNextCheck();
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
+    this.closing = true;
     this.stopped = true;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    await this.checkPromise;
     this.nextFireAt.clear();
     this.inFlight.clear();
     console.log('[cron] CronScheduler stopped');
@@ -59,7 +65,7 @@ export class CronScheduler {
 
   // 外部调用此方法可以触发立即检查和执行任务，适用于在任务被修改或新任务被添加时希望立即生效的场景
   wake(taskId?: string): void | Promise<void> {
-    if (this.stopped) return;
+    if (this.stopped || this.closing) return;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
@@ -109,12 +115,12 @@ export class CronScheduler {
   }
 
   private async check(): Promise<void> {
-    if (this.stopped || this.checking) return;
+    if (this.stopped || this.closing || this.checking) return;
 
     this.checking = true;
     try {
       const tasks = await this.options.storage.load();
-      if (this.stopped) return;
+      if (this.stopped || this.closing) return;
 
       const now = Date.now();
       const seen = new Set<string>();
@@ -164,6 +170,7 @@ export class CronScheduler {
     }
 
     if (now < next) return;
+    if (this.stopped || this.closing) return;
 
     this.inFlight.add(task.id);
     console.log('[cron] Scheduler: firing task', task.id, `(${task.cron})`);

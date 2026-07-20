@@ -15,6 +15,7 @@ import {
   markCronExecutionInterrupted,
   recoverInterruptedCronExecutions,
   setCronTaskValidationError,
+  updateCronExecution,
 } from '@/lib/db';
 import {
   CronExecutionCoordinator,
@@ -94,6 +95,44 @@ describe('cron execution coordination', () => {
     await coordinator.stop({ drainMs: 0 });
 
     assert.equal(lastExecution()?.status, 'interrupted');
+  });
+
+  it('rejects submissions after coordinator shutdown begins', async () => {
+    useTemporaryDatabase();
+    const coordinator = new CronExecutionCoordinator({
+      executor: async () => ({ output: 'done' }),
+      publish: () => {},
+    });
+
+    await coordinator.stop({ drainMs: 0 });
+
+    await assert.rejects(
+      coordinator.submit(task, 1000),
+      /no longer accepting submissions/i,
+    );
+  });
+
+  it('aborts executions at the configured timeout and publishes timeout', { timeout: 200 }, async () => {
+    useTemporaryDatabase();
+    let resolveTimedOut!: () => void;
+    const timedOut = new Promise<void>((resolve) => {
+      resolveTimedOut = resolve;
+    });
+    const coordinator = new CronExecutionCoordinator({
+      executor: neverEndingExecutor,
+      executionTimeoutMs: 5,
+      publish: (event) => {
+        if (event.status === 'timeout') resolveTimedOut();
+      },
+    });
+
+    const result = await coordinator.submit(task, 1000);
+    await timedOut;
+
+    const execution = getCronExecution(result.executionId);
+    assert.equal(execution?.status, 'timeout');
+    assert.ok(execution?.completed_at);
+    await coordinator.stop({ drainMs: 0 });
   });
 
   it('starts the executor and succeeds when pending event publication throws', async () => {
@@ -177,6 +216,36 @@ describe('cron execution coordination', () => {
     assert.equal(getCronExecution(second.executionId)?.skip_reason, 'task_already_running');
   });
 
+  it('deduplicates the same scheduled fire and atomically records it as consumed', () => {
+    useTemporaryDatabase();
+    getDb().prepare(
+      "INSERT INTO cron_tasks (id, cron, prompt, created_at) VALUES ('task-1', '* * * * *', 'run', 0)"
+    ).run();
+
+    const first = claimCronExecution({
+      cronTaskId: 'task-1',
+      prompt: 'run',
+      scheduledFireTime: 1000,
+    });
+    const duplicate = claimCronExecution({
+      cronTaskId: 'task-1',
+      prompt: 'run',
+      scheduledFireTime: 1000,
+    });
+
+    assert.equal(first.kind, 'claimed');
+    assert.deepEqual(duplicate, {
+      kind: 'duplicate',
+      executionId: first.executionId,
+      status: 'pending',
+    });
+    assert.equal(getCronExecutionsForTask('task-1').length, 1);
+    const taskRow = getDb().prepare(
+      'SELECT last_fired_at FROM cron_tasks WHERE id = ?'
+    ).get('task-1') as { last_fired_at: number | null };
+    assert.equal(taskRow.last_fired_at, 1000);
+  });
+
   it('converts all pending and running executions to interrupted on startup', () => {
     useTemporaryDatabase();
 
@@ -199,6 +268,20 @@ describe('cron execution coordination', () => {
     const execution = getCronExecution(executionId);
     assert.equal(execution?.status, 'interrupted');
     assert.equal(execution?.error, 'worker stopped');
+    assert.ok(execution?.completed_at);
+  });
+
+  it('centralizes interrupted as a terminal execution update', () => {
+    useTemporaryDatabase();
+    const executionId = createCronExecution('task-1', null, 'run');
+
+    updateCronExecution(executionId, {
+      status: 'interrupted',
+      error: 'runtime stopped',
+    });
+
+    const execution = getCronExecution(executionId);
+    assert.equal(execution?.status, 'interrupted');
     assert.ok(execution?.completed_at);
   });
 

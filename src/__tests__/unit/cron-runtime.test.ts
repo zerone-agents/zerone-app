@@ -224,7 +224,7 @@ describe('Cron runtime', () => {
     }
   });
 
-  it('serializes a new submission behind an in-progress stop', async () => {
+  it('rejects a late manual submission once runtime shutdown begins', async () => {
     let executionCalls = 0;
     const runtime = new CronRuntime({
       executor: async () => {
@@ -234,7 +234,7 @@ describe('Cron runtime', () => {
     });
     await runtime.start();
     const taskId = await runtime.storage.add({
-      cron: '* * * * *',
+      cron: '0 0 * * *',
       prompt: 'run after restart',
       recurring: true,
       permanent: true,
@@ -242,13 +242,16 @@ describe('Cron runtime', () => {
     const task = (await runtime.storage.load()).find((candidate) => candidate.id === taskId)!;
 
     try {
+      const callsBeforeShutdown = executionCalls;
       const stopping = runtime.stop({ drainMs: 0 });
-      const result = await runtime.submit(task, 1_000);
+      await assert.rejects(
+        runtime.submit(task, 1_000),
+        /shutting down/i,
+      );
       await stopping;
 
-      assert.equal(result.status, 'pending');
-      assert.equal(runtime.isStarted(), true);
-      assert.equal(executionCalls, 1);
+      assert.equal(runtime.isStarted(), false);
+      assert.equal(executionCalls, callsBeforeShutdown);
     } finally {
       await runtime.stop({ drainMs: 0 });
     }
@@ -313,6 +316,35 @@ describe('Cron runtime', () => {
       internals.checking = false;
       globalThis.setTimeout = originalSetTimeout;
     }
+  });
+
+  it('waits for an active scheduler check to quiesce before stop resolves', async () => {
+    let releaseLoad!: (tasks: CronTask[]) => void;
+    let loadingStarted!: () => void;
+    const loadStarted = new Promise<void>((resolve) => {
+      loadingStarted = resolve;
+    });
+    const storage = new MockCronStorage([]);
+    storage.load = async () => {
+      loadingStarted();
+      return new Promise<CronTask[]>((resolve) => {
+        releaseLoad = resolve;
+      });
+    };
+    const scheduler = new CronScheduler({ storage, onDue: async () => {} });
+
+    const starting = scheduler.start();
+    await loadStarted;
+    let stopResolved = false;
+    const stopping = Promise.resolve(scheduler.stop()).then(() => {
+      stopResolved = true;
+    });
+    await Promise.resolve();
+
+    assert.equal(stopResolved, false);
+    releaseLoad([]);
+    await starting;
+    await stopping;
   });
 });
 

@@ -6,6 +6,7 @@ import path from 'path';
 
 let tmpDir: string;
 const originalDataDir = process.env.ZERONE_DATA_DIR;
+const originalCronShutdownToken = process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
 const cleanupDirs: string[] = [];
 
 process.on('exit', () => {
@@ -93,6 +94,11 @@ describe('cron execution API routes', () => {
       delete process.env.ZERONE_DATA_DIR;
     } else {
       process.env.ZERONE_DATA_DIR = originalDataDir;
+    }
+    if (originalCronShutdownToken === undefined) {
+      delete process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
+    } else {
+      process.env.ZERONE_CRON_SHUTDOWN_TOKEN = originalCronShutdownToken;
     }
   });
 
@@ -241,12 +247,59 @@ describe('cron execution API routes', () => {
     assert.equal(row.validation_error, null);
   });
 
-  it('stops the cron runtime through the service shutdown endpoint', async () => {
+  it('preserves validation errors when a valid PATCH mutation fails', async () => {
+    const route = await import('../../app/api/cron/route');
+    await cronGlobal.__zerone_cron_runtime__!.start();
+    seedCronTask('cron-task-failed-patch', 'Keep this prompt');
+    getDb().prepare(
+      'UPDATE cron_tasks SET validation_error = ? WHERE id = ?'
+    ).run('old error', 'cron-task-failed-patch');
+    getDb().exec(`
+      CREATE TRIGGER reject_cron_change
+      BEFORE UPDATE OF cron ON cron_tasks
+      WHEN NEW.cron != OLD.cron
+      BEGIN
+        SELECT RAISE(ABORT, 'cron mutation failed');
+      END;
+    `);
+
+    await assert.rejects(
+      route.PATCH(
+        makeRequest('http://localhost/api/cron', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            id: 'cron-task-failed-patch',
+            cron: '0 0 * * *',
+          }),
+        }),
+      ),
+      /cron mutation failed/,
+    );
+
+    const row = getDb().prepare(
+      'SELECT validation_error FROM cron_tasks WHERE id = ?'
+    ).get('cron-task-failed-patch') as { validation_error: string | null };
+    assert.equal(row.validation_error, 'old error');
+  });
+
+  it('requires the Electron-held token for the service shutdown endpoint', async () => {
     const route = await import('../../app/api/cron/shutdown/route');
     const runtime = cronGlobal.__zerone_cron_runtime__!;
+    process.env.ZERONE_CRON_SHUTDOWN_TOKEN = 'electron-secret';
     await runtime.start();
 
-    const response = await route.POST();
+    const unauthorized = await route.POST(
+      makeRequest('http://localhost/api/cron/shutdown', { method: 'POST' }),
+    );
+    assert.equal(unauthorized.status, 401);
+    assert.equal(runtime.isStarted(), true);
+
+    const response = await route.POST(
+      makeRequest('http://localhost/api/cron/shutdown', {
+        method: 'POST',
+        headers: { authorization: 'Bearer electron-secret' },
+      }),
+    );
 
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { ok: true });

@@ -31,26 +31,46 @@ type ActiveExecution = {
 type CronExecutionCoordinatorOptions = {
   executor: CronHeadlessExecutor;
   publish: (event: CronExecutionEvent) => void;
+  executionTimeoutMs?: number;
 };
 
 const INTERRUPTED_REASON = 'Cron execution interrupted during shutdown';
+const DEFAULT_EXECUTION_TIMEOUT_MS = 10 * 60 * 1_000;
+
+class CronExecutionTimeoutError extends Error {
+  constructor(timeoutMs: number) {
+    super(`Cron execution timed out after ${timeoutMs}ms`);
+    this.name = 'CronExecutionTimeoutError';
+  }
+}
 
 export class CronExecutionCoordinator {
   private readonly executor: CronHeadlessExecutor;
   private readonly publish: (event: CronExecutionEvent) => void;
+  private readonly executionTimeoutMs: number;
   private readonly active = new Map<string, ActiveExecution>();
+  private accepting = true;
 
   constructor(options: CronExecutionCoordinatorOptions) {
     this.executor = options.executor;
     this.publish = options.publish;
+    this.executionTimeoutMs = options.executionTimeoutMs ?? DEFAULT_EXECUTION_TIMEOUT_MS;
   }
 
   async submit(task: CronTask, scheduledFireTime: number): Promise<CronExecutionResult> {
+    if (!this.accepting) {
+      throw new Error('Cron execution coordinator is no longer accepting submissions');
+    }
+
     const claim = claimCronExecution({
       cronTaskId: task.id,
       prompt: task.prompt,
       scheduledFireTime,
     });
+
+    if (claim.kind === 'duplicate') {
+      return { executionId: claim.executionId, status: claim.status };
+    }
 
     if (claim.kind === 'skipped') {
       this.publishEvent(task, claim.executionId, scheduledFireTime, 'skipped');
@@ -75,6 +95,7 @@ export class CronExecutionCoordinator {
   }
 
   async stop(options: { drainMs: number }): Promise<void> {
+    this.accepting = false;
     const draining = [...this.active.values()];
     if (draining.length === 0) return;
 
@@ -97,12 +118,17 @@ export class CronExecutionCoordinator {
     scheduledFireTime: number,
     controller: AbortController,
   ): Promise<void> {
+    let executionTimeout: ReturnType<typeof setTimeout> | undefined;
     try {
       this.publishEvent(task, executionId, scheduledFireTime, 'pending');
       updateCronExecution(executionId, { status: 'running' });
 
       let output: string;
       try {
+        executionTimeout = setTimeout(() => {
+          controller.abort(new CronExecutionTimeoutError(this.executionTimeoutMs));
+        }, this.executionTimeoutMs);
+        executionTimeout.unref?.();
         ({ output } = await executeWithAbort(
           this.executor,
           task,
@@ -113,9 +139,11 @@ export class CronExecutionCoordinator {
           throw controller.signal.reason;
         }
       } catch (error) {
-        const status: CronExecutionStatus = controller.signal.aborted
-          ? 'interrupted'
-          : 'failed';
+        const status: CronExecutionStatus = controller.signal.reason instanceof CronExecutionTimeoutError
+          ? 'timeout'
+          : controller.signal.aborted
+            ? 'interrupted'
+            : 'failed';
         const message = error instanceof Error ? error.message : String(error);
         updateCronExecution(executionId, { status, error: message });
         this.publishEvent(task, executionId, scheduledFireTime, status, { error: message });
@@ -125,6 +153,7 @@ export class CronExecutionCoordinator {
       updateCronExecution(executionId, { status: 'succeeded', output });
       this.publishEvent(task, executionId, scheduledFireTime, 'succeeded', { output });
     } finally {
+      if (executionTimeout) clearTimeout(executionTimeout);
       const activeExecution = this.active.get(task.id);
       if (activeExecution?.executionId === executionId) {
         this.active.delete(task.id);
