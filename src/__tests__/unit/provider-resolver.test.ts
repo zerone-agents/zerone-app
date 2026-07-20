@@ -114,7 +114,7 @@ describe('Provider Catalog', () => {
 });
 
 import { resolveForAgentRuntime, resolveProvider } from '../../lib/provider-resolver';
-import { getSetting, setSetting, createProvider, getAllProviders, deleteProvider, closeDb } from '../../lib/db';
+import { getSetting, setSetting, createProvider, getAllProviders, deleteProvider, closeDb, upsertProviderModel } from '../../lib/db';
 
 before(() => {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-provider-resolver-test-'));
@@ -326,6 +326,10 @@ describe('Global Default Model', () => {
       api_key: 'test-key',
     });
     try {
+      upsertProviderModel({
+        provider_id: provider.id,
+        model_id: 'test-model-x',
+      });
       setSetting('global_default_model', 'test-model-x');
       setSetting('global_default_model_selection_id', 'test-model-x');
       setSetting('global_default_model_provider', provider.id);
