@@ -1,33 +1,13 @@
 'use client';
 
 import type { CronTask, CreateCronTaskParams, CronExecution } from '@/types';
+import { subscribeCronRuntime } from '@/lib/chat-websocket-client';
 
 const BASE = '/api/cron';
-
-let sharedEs: EventSource | null = null;
-let refCount = 0;
 
 async function getJson<T>(input: string, init?: RequestInit): Promise<T> {
   const response = await fetch(input, init);
   return response.json() as Promise<T>;
-}
-
-function getSharedEventSource(): EventSource {
-  if (sharedEs === null) {
-    sharedEs = new EventSource(`${BASE}/events`);
-  }
-  refCount += 1;
-  return sharedEs;
-}
-
-function releaseSharedEventSource() {
-  refCount -= 1;
-
-  if (refCount <= 0) {
-    sharedEs?.close();
-    sharedEs = null;
-    refCount = 0;
-  }
 }
 
 export const cronClient = {
@@ -53,62 +33,33 @@ export const cronClient = {
   },
 
   onFire: (callback: (task: CronTask) => void): (() => void) => {
-    const eventSource = getSharedEventSource();
-    const listener = (event: Event) => {
-      if (!(event instanceof MessageEvent)) {
-        return;
+    return subscribeCronRuntime((event) => {
+      if (event.type === 'cron.execution.changed' && event.payload.status === 'pending') {
+        callback({
+          id: event.payload.cron_task_id,
+          name: event.payload.name ?? undefined,
+          prompt: event.payload.prompt,
+        } as CronTask);
       }
-
-      const data = JSON.parse(event.data) as { cronTaskId?: string; status?: string; name?: string; prompt?: string };
-      if (data.cronTaskId && data.status === 'pending') {
-        callback({ id: data.cronTaskId, name: data.name, prompt: data.prompt } as CronTask);
-      }
-    };
-
-    eventSource.addEventListener('cron:execution-updated', listener);
-
-    return () => {
-      eventSource.removeEventListener('cron:execution-updated', listener);
-      releaseSharedEventSource();
-    };
+    });
   },
 
   onChanged: (callback: () => void): (() => void) => {
-    const eventSource = getSharedEventSource();
-    const listener = () => {
-      callback();
-    };
-
-    eventSource.addEventListener('cron:tasks-changed', listener);
-
-    return () => {
-      eventSource.removeEventListener('cron:tasks-changed', listener);
-      releaseSharedEventSource();
-    };
+    return subscribeCronRuntime((event) => {
+      if (event.type === 'cron.task.changed') callback();
+    });
   },
 
   onExecutionUpdated: (callback: (data: { cronTaskId: string; executionId: string; status: string }) => void): (() => void) => {
-    const eventSource = getSharedEventSource();
-    const listener = (event: Event) => {
-      if (!(event instanceof MessageEvent)) {
-        return;
-      }
-      const data = JSON.parse(event.data) as { cronTaskId?: string; executionId?: string; status?: string };
-      if (data.cronTaskId && data.executionId) {
+    return subscribeCronRuntime((event) => {
+      if (event.type === 'cron.execution.changed') {
         callback({
-          cronTaskId: data.cronTaskId,
-          executionId: data.executionId,
-          status: data.status ?? 'unknown',
+          cronTaskId: event.payload.cron_task_id,
+          executionId: event.payload.id,
+          status: event.payload.status,
         });
       }
-    };
-
-    eventSource.addEventListener('cron:execution-updated', listener);
-
-    return () => {
-      eventSource.removeEventListener('cron:execution-updated', listener);
-      releaseSharedEventSource();
-    };
+    });
   },
 
   getExecutions: async (cronTaskId: string, limit = 20, offset = 0): Promise<{ executions: CronExecution[]; total: number }> => {

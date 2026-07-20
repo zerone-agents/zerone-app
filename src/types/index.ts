@@ -1192,6 +1192,8 @@ export interface CronTask {
   model?: string;
   providerId?: string;
   enabled?: boolean;
+  validationError?: string | null;
+  nextRunAt?: number | null;
 }
 
 export type CronExecutionStatus =
@@ -1201,6 +1203,7 @@ export type CronExecutionStatus =
 export interface CronExecution {
   id: string;
   cron_task_id: string;
+  name?: string | null;
   session_id: string | null;
   prompt: string;
   status: CronExecutionStatus;

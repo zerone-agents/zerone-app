@@ -385,6 +385,23 @@ describe('SqliteCronStorage CRUD', () => {
     assert.equal(tasks[0].lastFiredAt, 999);
   });
 
+  it('loads server-owned next run and validation fields', async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
+    const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
+    const { getDb } = require('../../lib/db') as typeof import('../../lib/db');
+    const s = new SqliteCronStorage();
+    const id = await s.add({ cron: '* * * * *', prompt: 'p', recurring: true });
+    getDb().prepare(
+      'UPDATE cron_tasks SET next_run_at = ?, validation_error = ? WHERE id = ?'
+    ).run(1_789_876_543_210, 'Invalid cron expression', id);
+
+    const tasks = await s.load();
+
+    assert.equal(tasks[0].nextRunAt, 1_789_876_543_210);
+    assert.equal(tasks[0].validationError, 'Invalid cron expression');
+  });
+
   it('persists agent_id', async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
     process.env.ZERONE_DATA_DIR = tmpDir;

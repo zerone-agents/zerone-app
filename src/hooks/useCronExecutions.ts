@@ -46,7 +46,7 @@ export function useCronExecutions(cronTaskId: string | null) {
     setPage(1);
   }, [cronTaskId, pageSize]);
 
-  // Real-time updates via SSE
+  // WebSocket deltas trigger an authoritative HTTP snapshot reload.
   useEffect(() => {
     if (!cronTaskId) return;
     const unsubscribe = cronClient.onExecutionUpdated((data) => {

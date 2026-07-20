@@ -17,6 +17,8 @@ type CronTaskRow = {
   model_id: string | null;
   provider_id: string | null;
   enabled: number;
+  validation_error: string | null;
+  next_run_at: number | null;
 };
 
 function ensureTable(): void {
@@ -61,7 +63,7 @@ export class SqliteCronStorage implements CronStorage {
     ensureTable();
     const rows = db
       .prepare(
-        `SELECT id, name, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id, model_id, provider_id, enabled
+        `SELECT id, name, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id, model_id, provider_id, enabled, validation_error, next_run_at
          FROM cron_tasks
          ORDER BY created_at ASC`
       )
@@ -80,6 +82,8 @@ export class SqliteCronStorage implements CronStorage {
       model: row.model_id ?? undefined,
       providerId: row.provider_id ?? undefined,
       enabled: row.enabled !== 0,
+      validationError: row.validation_error,
+      nextRunAt: row.next_run_at,
     }));
   }
 

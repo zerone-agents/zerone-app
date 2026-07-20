@@ -159,7 +159,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     : '';
 
   const handleCronFire = useCallback(async (task: CronTask) => {
-    console.log("[cron] SSE notification: task fired", task.id);
+    console.log("[cron] runtime notification: task fired", task.id);
 
     const taskLabel = (task as { name?: string }).name || task.prompt?.slice(0, 40) || task.id;
     showToast({

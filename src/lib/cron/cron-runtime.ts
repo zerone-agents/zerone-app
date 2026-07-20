@@ -1,5 +1,6 @@
 import type { CronTask } from '@zerone-agent/open-agent-sdk';
 import {
+  getCronExecution,
   recoverInterruptedCronExecutions,
   setCronTaskValidationError,
 } from '@/lib/db';
@@ -13,7 +14,7 @@ import type {
 import { executeHeadless } from './headless-executor';
 import { CronScheduler } from './cron-scheduler';
 import { SqliteCronStorage } from './cron-storage';
-import { sseEmitter } from './sse-emitter';
+import { broadcastCronExecutionChanged } from '@/lib/ws-server';
 
 const GLOBAL_KEY = '__zerone_cron_runtime__' as const;
 const DEFAULT_DRAIN_MS = 5_000;
@@ -42,7 +43,10 @@ export class CronRuntime {
     this.storage = new SqliteCronStorage();
     this.executor = options.executor ?? executeHeadless;
     this.publish = options.publish ?? ((event) => {
-      sseEmitter.broadcast('cron:execution-updated', event);
+      const execution = getCronExecution(event.executionId);
+      if (execution) {
+        broadcastCronExecutionChanged({ ...execution, name: event.name });
+      }
     });
   }
 

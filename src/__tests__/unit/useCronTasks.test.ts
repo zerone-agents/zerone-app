@@ -25,6 +25,7 @@ function createMockCronClient() {
     deleteCalls: [] as string[],
     listCalls: 0,
     shouldThrow: false,
+    changedListener: null as (() => void) | null,
   };
 
   return {
@@ -53,6 +54,12 @@ function createMockCronClient() {
       onFire: (cb: (task: CronTask) => void): (() => void) => {
         void cb;
         return () => {};
+      },
+      onChanged: (cb: () => void): (() => void) => {
+        state.changedListener = cb;
+        return () => {
+          if (state.changedListener === cb) state.changedListener = null;
+        };
       },
     },
   };
@@ -87,7 +94,9 @@ async function simulateHookLifecycle(cronClient: ReturnType<typeof createMockCro
     await load();
   };
 
-  return { getTasks: () => tasks, getLoading: () => loading, load, create, remove };
+  const unsubscribe = cronClient.onChanged(load);
+
+  return { getTasks: () => tasks, getLoading: () => loading, load, create, remove, unsubscribe };
 }
 
 // ── Tests ────────────────────────────────────────────────────────
@@ -174,5 +183,24 @@ describe('useCronTasks hook logic', () => {
 
     assert.equal(mock.state.deleteCalls[0], 'non-existent');
     assert.equal(mock.state.listCalls, 2); // initial + after delete
+  });
+
+  it('refreshes task state after a cron.task.changed event', async () => {
+    const hook = await simulateHookLifecycle(mock.client);
+    await hook.load();
+    mock.state.tasks = [{
+      id: 'task-from-server',
+      cron: '0 9 * * *',
+      prompt: 'fresh snapshot',
+      createdAt: new Date().toISOString(),
+    }];
+
+    mock.state.changedListener?.();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    assert.equal(mock.state.listCalls, 2);
+    assert.equal(hook.getTasks()[0]?.id, 'task-from-server');
+    hook.unsubscribe();
   });
 });

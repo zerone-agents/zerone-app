@@ -4,8 +4,8 @@ import {
   getCronExecutionsCount,
 } from '@/lib/db';
 import type { CreateCronTaskParams, CronExecution } from '@/types';
+import { broadcastCronTaskChanged } from '@/lib/ws-server';
 import { CronRuntime, getCronRuntime } from './cron-runtime';
-import { sseEmitter } from './sse-emitter';
 
 const GLOBAL_KEY = '__zerone_cron_service__' as const;
 
@@ -19,20 +19,22 @@ export class CronService {
   async createTask(task: CreateCronTaskParams): Promise<string> {
     await this.runtime.start();
     const id = await this.runtime.storage.add(task);
-    sseEmitter.broadcast('cron:tasks-changed', { action: 'created', id });
+    await this.publishTaskChanged(id);
     this.runtime.wake();
     return id;
   }
 
   async deleteTask(id: string): Promise<void> {
     await this.runtime.start();
+    const task = (await this.runtime.storage.load()).find((candidate) => candidate.id === id);
     await this.runtime.storage.remove([id]);
-    sseEmitter.broadcast('cron:tasks-changed', { action: 'deleted', id });
+    if (task) broadcastCronTaskChanged(task);
   }
 
   async toggleTask(id: string, enabled: boolean): Promise<void> {
     await this.runtime.start();
     await this.runtime.storage.setEnabled(id, enabled);
+    await this.publishTaskChanged(id);
     if (enabled) this.runtime.wake();
   }
 
@@ -62,7 +64,7 @@ export class CronService {
   }): Promise<void> {
     await this.runtime.start();
     await this.runtime.storage.update(id, updates);
-    sseEmitter.broadcast('cron:tasks-changed', { action: 'updated', id });
+    await this.publishTaskChanged(id);
     this.runtime.wake();
   }
 
@@ -79,6 +81,11 @@ export class CronService {
 
   stop(options: { drainMs?: number } = {}): Promise<void> {
     return this.runtime.stop(options);
+  }
+
+  private async publishTaskChanged(id: string): Promise<void> {
+    const task = (await this.runtime.storage.load()).find((candidate) => candidate.id === id);
+    if (task) broadcastCronTaskChanged(task);
   }
 }
 

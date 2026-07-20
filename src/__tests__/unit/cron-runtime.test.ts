@@ -11,6 +11,12 @@ import {
 import { getCronRuntime } from '@/lib/cron/cron-runtime';
 import { CronRuntime } from '@/lib/cron/cron-runtime';
 import { CronScheduler } from '@/lib/cron/cron-scheduler';
+import {
+  cleanupClient,
+  handleWebSocketMessage,
+  registerClient,
+} from '@/lib/ws-server';
+import type { WebSocket } from 'ws';
 
 class MockCronStorage implements CronStorage {
   readonly markFiredCalls: Array<{ ids: string[]; firedAt: number }> = [];
@@ -109,6 +115,46 @@ describe('Cron runtime', () => {
       assert.equal((task as CronTask & { enabled?: boolean }).enabled, false);
       assert.match(row.validation_error ?? '', /Invalid cron expression/);
     } finally {
+      await runtime.stop({ drainMs: 0 });
+    }
+  });
+
+  it('publishes execution deltas through the runtime WebSocket', async () => {
+    const sent: string[] = [];
+    const ws = {
+      readyState: 1,
+      send: (data: string) => sent.push(data),
+      on: () => undefined,
+      terminate: () => undefined,
+      close: () => undefined,
+    } as unknown as WebSocket;
+    registerClient(ws);
+    handleWebSocketMessage(ws, { type: 'subscribe', topic: 'cron' });
+    const runtime = new CronRuntime({
+      executor: async () => ({ output: 'done' }),
+    });
+
+    try {
+      await runtime.start();
+      const taskId = await runtime.storage.add({
+        cron: '* * * * *',
+        prompt: 'publish me',
+        recurring: true,
+        permanent: true,
+      });
+      const task = (await runtime.storage.load()).find((candidate) => candidate.id === taskId)!;
+
+      await runtime.submit(task, 1_000);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+
+      const messages = sent.map((message) => JSON.parse(message));
+      assert.equal(messages.some((message) =>
+        message.type === 'cron.execution.changed'
+        && message.payload.cron_task_id === taskId
+        && message.payload.status === 'succeeded'
+      ), true);
+    } finally {
+      cleanupClient(ws);
       await runtime.stop({ drainMs: 0 });
     }
   });
