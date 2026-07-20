@@ -1,0 +1,154 @@
+appId: com.zerone.app
+productName: Zerone
+npmRebuild: true
+protocols:
+  - name: Zerone Auth
+    schemes:
+      - zerone
+publish:
+  provider: generic
+  url: https://zerone-agent.oss-accelerate.aliyuncs.com/updates
+directories:
+  output: release
+files:
+  - dist-electron/**/*
+  - "!node_modules"
+  - "!src"
+  - "!electron"
+  - "!.next"
+  - "!build"
+  - "!scripts"
+  - "!docs"
+  - "!release"
+  - "!data"
+extraResources:
+  - from: node_modules/better-sqlite3/
+    to: node_modules/better-sqlite3/
+    filter:
+      - "**/*"
+  - from: node_modules/bindings/
+    to: node_modules/bindings/
+    filter:
+      - "**/*"
+  - from: node_modules/file-uri-to-path/
+    to: node_modules/file-uri-to-path/
+    filter:
+      - "**/*"
+  - from: node_modules/sharp/
+    to: node_modules/sharp/
+    filter:
+      - "**/*"
+  - from: node_modules/@img/
+    to: node_modules/@img/
+    filter:
+      - "**/*"
+  - from: .next/standalone/
+    to: standalone/
+    filter:
+      - "**/*"
+      - "!node_modules"
+      - "!release"
+      # Exclude source code and unnecessary files
+      - "!apps"
+      - "!docs"
+      - "!src"
+      - "!electron"
+      - "!scripts"
+      - "!assist"
+      - "!dist-electron"
+      - "!build"
+      - "!资料"  # Exclude 资料 directory (contains source code)
+      - "!*.md"
+      - "!*.ts"
+      - "!*.tsx"
+      - "!*.mjs"
+      - "!openapi.json"
+      - "!playwright.config.*"
+      - "!eslint.config.*"
+      - "!postcss.config.*"
+      - "!next.config.*"
+      - "!electron-builder.yml"
+      - "!components.json"
+      - "!tsconfig.json"
+      - "!tsconfig.tsbuildinfo"
+      # Keep package.json and package-lock.json for runtime
+  - from: .next/standalone/node_modules/
+    to: standalone/node_modules/
+    filter: ["**/*"]
+  - from: .next/standalone/.next/
+    to: standalone/.next/
+    filter: ["**/*"]
+  - from: .next/static/
+    to: standalone/.next/static/
+    filter: ["**/*"]
+  - from: public/
+    to: standalone/public/
+    filter: ["**/*"]
+  - from: themes/
+    to: standalone/themes/
+    filter: ["*.json"]
+  - from: build/
+    to: .
+    filter:
+      - "icon.*"
+      - "icon-template.*"
+      - "icon-tray.*"
+afterPack: scripts/after-pack.js
+afterSign: scripts/after-sign.js
+afterAllArtifactBuild: scripts/sign-dmg.js
+asarUnpack:
+  - "**/*.node"
+  - "**/*.dll"
+  - "**/better-sqlite3/**"
+  - "**/sharp/**"
+  - "**/@img/**"
+mac:
+  icon: build/icon.icon
+  category: public.app-category.developer-tools
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  darkModeSupport: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.inherit.plist
+  notarize: false
+  identity: null  # 跳过自动签名，在 afterSign 中手动签名
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]
+dmg:
+  icon: build/icon.icns
+win:
+  icon: build/icon.ico
+  artifactName: "${productName}-Setup-${version}-${arch}.${ext}"
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: false
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+  runAfterFinish: true
+  include: build/installer.nsh
+linux:
+  icon: build/icon.png
+  category: Development
+  artifactName: "${productName}-${version}-${arch}.${ext}"
+  desktop:
+    entry:
+      Name: Zerone
+      Comment: A native desktop Agent platform
+      Categories: Development;IDE;
+      StartupWMClass: zerone
+  # arch is NOT specified here — controlled by CI via --x64 / --arm64 CLI flags.
+  # Listing both arches here causes electron-builder to build both on every job,
+  # which fails when cross-compiling native modules on arm64.
+  target:
+    - AppImage
+    - deb
+    - rpm

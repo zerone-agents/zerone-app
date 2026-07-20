@@ -1,0 +1,253 @@
+'use client';
+
+import { useState, useCallback } from 'react';
+import { useRouter } from 'next/navigation';
+import { Button } from "@/components/ui/button";
+import { Copy, Check, Rewind, SpinnerGap, ThumbsUp, ThumbsDown, GitFork } from "@/components/ui/icon";
+import { useTranslation } from '@/hooks/useTranslation';
+import type { TranslationKey } from '@/i18n';
+
+const ACTION_BUTTON_CLASS = "inline-flex items-center gap-1 !p-1.5 text-xs text-muted-foreground hover:text-muted-foreground h-auto";
+
+export function FeedbackButtons({
+  messageId,
+  feedback,
+  onChange,
+}: {
+  messageId: string;
+  feedback?: 'positive' | 'negative' | null;
+  onChange: (feedback: 'positive' | 'negative' | null) => void;
+}) {
+  const [loading, setLoading] = useState(false);
+
+  const handleClick = useCallback(async (value: 'positive' | 'negative') => {
+    const next = feedback === value ? null : value;
+    setLoading(true);
+    try {
+      const res = await fetch('/api/chat/messages', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message_id: messageId, feedback: next }),
+      });
+      if (res.ok) {
+        onChange(next);
+      }
+    } catch {
+      // silent
+    } finally {
+      setLoading(false);
+    }
+  }, [messageId, feedback, onChange]);
+
+  return (
+    <>
+      <Button
+        variant="ghost"
+        onClick={() => handleClick('positive')}
+        disabled={loading}
+        className={ACTION_BUTTON_CLASS}
+      >
+        <ThumbsUp
+          size={12}
+          weight={feedback === 'positive' ? 'fill' : undefined}
+          className={feedback === 'positive' ? 'text-primary' : undefined}
+        />
+      </Button>
+      <Button
+        variant="ghost"
+        onClick={() => handleClick('negative')}
+        disabled={loading}
+        className={ACTION_BUTTON_CLASS}
+      >
+        <ThumbsDown
+          size={12}
+          weight={feedback === 'negative' ? 'fill' : undefined}
+          className={feedback === 'negative' ? 'text-destructive' : undefined}
+        />
+      </Button>
+    </>
+  );
+}
+
+export function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {}
+  }, [text]);
+
+  return (
+    <Button
+      variant="ghost"
+      onClick={handleCopy}
+      className={ACTION_BUTTON_CLASS}
+      title="Copy"
+    >
+      {copied ? (
+        <Check size={12} className="text-status-success-foreground" />
+      ) : (
+        <Copy size={12} />
+      )}
+    </Button>
+  );
+}
+
+export function ForkButton({
+  sessionId,
+  rowid,
+}: {
+  sessionId: string;
+  rowid: number;
+}) {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const [state, setState] = useState<'idle' | 'loading'>('idle');
+
+  const handleFork = useCallback(async () => {
+    setState('loading');
+    try {
+      const res = await fetch('/api/chat/fork', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, rowid }),
+      });
+      const data = await res.json();
+      if (data.success && data.newSessionId) {
+        router.push(`/chat/${data.newSessionId}`);
+      } else {
+        setState('idle');
+      }
+    } catch {
+      setState('idle');
+    }
+  }, [sessionId, rowid, router]);
+
+  return (
+    <Button
+      variant="ghost"
+      onClick={handleFork}
+      disabled={state === 'loading'}
+      className={ACTION_BUTTON_CLASS}
+      title={t('messageList.forkFromHere' as TranslationKey)}
+    >
+      {state === 'loading' ? (
+        <SpinnerGap size={12} className="animate-spin" />
+      ) : (
+        <GitFork size={12} className="rotate-90" />
+      )}
+    </Button>
+  );
+}
+
+interface RollbackPreview {
+  deletedCount: number;
+}
+
+export function RollbackButton({
+  sessionId,
+  rowid,
+  onRollback,
+}: {
+  sessionId: string;
+  rowid: number;
+  onRollback: (keepUpToRowid: number, promptToRestore?: string | null) => void;
+}) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<'idle' | 'preview' | 'loading' | 'done'>('idle');
+  const [preview, setPreview] = useState<RollbackPreview | null>(null);
+
+  const handleDryRun = useCallback(async () => {
+    setState('loading');
+    try {
+      const res = await fetch('/api/chat/rollback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, rowid, dryRun: true }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setPreview(data);
+        setState('preview');
+      } else {
+        setState('idle');
+      }
+    } catch {
+      setState('idle');
+    }
+  }, [sessionId, rowid]);
+
+  const handleRollback = useCallback(async () => {
+    setState('loading');
+    try {
+      const res = await fetch('/api/chat/rollback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, rowid }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setState('done');
+        onRollback(rowid, data.promptToRestore);
+        setTimeout(() => setState('idle'), 3000);
+      } else {
+        setState('idle');
+      }
+    } catch {
+      setState('idle');
+    }
+  }, [sessionId, rowid, onRollback]);
+
+  if (state === 'done') {
+    return (
+      <span className="text-xs text-status-success-foreground">
+        {t('messageList.rollbackDone' as TranslationKey)}
+      </span>
+    );
+  }
+
+  if (state === 'preview' && preview) {
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <span className="text-xs text-muted-foreground">
+          {t('messageList.rollbackPreview' as TranslationKey)}
+        </span>
+        <Button
+          variant="link"
+          size="xs"
+          onClick={handleRollback}
+          className="text-xs text-primary h-auto p-0"
+        >
+          {t('messageList.rollbackConfirm' as TranslationKey)}
+        </Button>
+        <Button
+          variant="link"
+          size="xs"
+          onClick={() => setState('idle')}
+          className="text-xs text-muted-foreground h-auto p-0"
+        >
+          {t('messageList.rollbackCancel' as TranslationKey)}
+        </Button>
+      </span>
+    );
+  }
+
+  return (
+    <Button
+      variant="ghost"
+      onClick={handleDryRun}
+      disabled={state === 'loading'}
+      className={ACTION_BUTTON_CLASS}
+      title={t('messageList.rollbackToHere' as TranslationKey)}
+    >
+      {state === 'loading' ? (
+        <SpinnerGap size={12} className="animate-spin" />
+      ) : (
+        <Rewind size={12} />
+      )}
+    </Button>
+  );
+}

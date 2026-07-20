@@ -1,0 +1,53 @@
+export async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
+  const fallback = {
+    model: localStorage.getItem('zerone:last-model') || '',
+    provider_id: localStorage.getItem('zerone:last-provider-id') || '',
+  };
+
+  try {
+    const [modelsRes, globalRes] = await Promise.all([
+      fetch('/api/providers/models'),
+      fetch('/api/providers/options?providerId=__global__'),
+    ]);
+
+    const modelsData = modelsRes.ok ? await modelsRes.json() : null;
+    const globalData = globalRes.ok ? await globalRes.json() : null;
+
+    if (!modelsData?.groups || modelsData.groups.length === 0) return fallback;
+
+    const groups = modelsData.groups as Array<{ provider_id: string; models: Array<{ value: string }> }>;
+    const globalDefaultModel = globalData?.options?.default_model || '';
+    const globalDefaultProvider = globalData?.options?.default_model_provider || '';
+
+    if (globalDefaultModel && globalDefaultProvider) {
+      const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
+      if (targetGroup?.models.some(m => m.value === globalDefaultModel)) {
+        return { model: globalDefaultModel, provider_id: globalDefaultProvider };
+      }
+    }
+
+    if (globalDefaultProvider && !globalDefaultModel) {
+      const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
+      if (targetGroup?.models?.length) {
+        return { model: targetGroup.models[0].value, provider_id: globalDefaultProvider };
+      }
+    }
+
+    const savedProvider = localStorage.getItem('zerone:last-provider-id') || '';
+    const savedModel = localStorage.getItem('zerone:last-model') || '';
+    const validProvider = groups.find(g => g.provider_id === savedProvider);
+    const resolvedGroup = validProvider || groups[0];
+    const resolvedPid = resolvedGroup?.provider_id || '';
+
+    let model = savedModel;
+    if (resolvedGroup?.models?.length > 0) {
+      if (!savedModel || !resolvedGroup.models.some(m => m.value === savedModel)) {
+        model = resolvedGroup.models[0].value;
+      }
+    }
+
+    return { model, provider_id: resolvedPid };
+  } catch {
+    return fallback;
+  }
+}

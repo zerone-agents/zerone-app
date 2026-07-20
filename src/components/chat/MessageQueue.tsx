@@ -1,0 +1,63 @@
+'use client';
+
+import { Button } from '@/components/ui/button';
+import { Hourglass, ICON_SIZE, X } from '@/components/ui/icon';
+import { useTranslation } from '@/hooks/useTranslation';
+import { cn } from '@/lib/utils';
+import type { QueuedMessage } from '@/types';
+
+interface MessageQueueProps {
+  queue: QueuedMessage[];
+  onCancel: (id: string) => void;
+  inline?: boolean;
+}
+
+export function MessageQueue({ queue, onCancel, inline }: MessageQueueProps) {
+  const { t } = useTranslation();
+
+  if (queue.length === 0) return null;
+
+  return (
+    <div aria-live="polite" className={cn(!inline && 'px-8')}>
+      <div
+        className={cn(
+          'mx-auto w-full overflow-hidden rounded-t-lg border border-b-0 border-border bg-muted/40',
+          !inline && 'max-w-[840px]',
+        )}
+      >
+        <ul className="divide-y divide-border">
+          {queue.map((msg) => (
+            <li
+              key={msg.id}
+              className="flex items-center gap-3 px-2 py-0.5 text-sm"
+            >
+              <Hourglass
+                size={ICON_SIZE.md}
+                className="shrink-0 text-muted-foreground"
+              />
+              <span className="shrink-0 text-xs font-medium text-muted-foreground">
+                {t('chat.queue.waiting')}
+              </span>
+              <span
+                title={msg.content}
+                className="flex-1 truncate text-foreground/80"
+              >
+                {msg.content}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => onCancel(msg.id)}
+                className="shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label={t('chat.queue.cancel')}
+              >
+                <X size={ICON_SIZE.sm} />
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}

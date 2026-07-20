@@ -1,0 +1,275 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { MagnifyingGlass, Lightning, SpinnerGap, ArrowSquareOut, Warning, Robot } from "@/components/ui/icon";
+import { SkillListItem, type SkillItem, type SkillCategory } from "./SkillListItem";
+import { SkillPreview, type SkillPreviewItem } from "./SkillPreview";
+import { MarketplacePlaceholder } from "./MarketplacePlaceholder";
+import { UninstallSkillDialog } from "./UninstallSkillDialog";
+import { useTranslation } from "@/hooks/useTranslation";
+import { openExternal } from "@/lib/shell";
+import { cn } from "@/lib/utils";
+import { fetchCloudSkills, resolveLocalizedField, type CloudSkillEntry } from "@/lib/skill-api";
+
+type ViewTab = "local" | "marketplace";
+
+function getSkillCategory(type: string | undefined, source?: string): SkillCategory {
+  if (type === "expert") return "expert";
+  if (type === "community") return "community";
+  if (source === "zerone") return "community";
+  return "custom";
+}
+
+const CATEGORY_ORDER: SkillCategory[] = ["expert", "community", "custom"];
+
+export function SkillsManager() {
+  const { t, locale } = useTranslation();
+  const [skills, setSkills] = useState<SkillItem[]>([]);
+  const [cloudSkillsMap, setCloudSkillsMap] = useState<Map<string, CloudSkillEntry>>(new Map());
+  const [selected, setSelected] = useState<SkillItem | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [viewTab, setViewTab] = useState<ViewTab>("local");
+  const [uninstallSkill, setUninstallSkill] = useState<string | null>(null);
+  const [cloudDescError, setCloudDescError] = useState<string | null>(null);
+
+  const fetchSkills = useCallback(async () => {
+    try {
+      const [res, cloudResult] = await Promise.all([
+        fetch("/api/skills?scope=global"),
+        fetchCloudSkills(),
+      ]);
+
+      if (res.ok) {
+        const data = await res.json();
+        const skillList = (data.skills || []) as SkillItem[];
+
+        const { skills: cloudMap, error: descError } = cloudResult;
+        const mergedSkills = skillList.map((skill) => {
+          const cloud = cloudMap.get(skill.name);
+          return {
+            ...skill,
+            description: cloud ? resolveLocalizedField(cloud.description, cloud.descriptionEn, locale) : skill.description,
+          };
+        });
+
+        setSkills(mergedSkills);
+        setCloudSkillsMap(cloudMap);
+        setCloudDescError(descError);
+        return mergedSkills;
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+    return [];
+  }, [locale]);
+
+  useEffect(() => {
+    fetchSkills();
+  }, [fetchSkills]);
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        fetchSkills();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, [fetchSkills]);
+
+  useEffect(() => {
+    const handleUninstallSkill = (e: Event) => {
+      const customEvent = e as CustomEvent;
+      setUninstallSkill(customEvent.detail);
+    };
+    window.addEventListener("uninstall-skill", handleUninstallSkill);
+    return () => window.removeEventListener("uninstall-skill", handleUninstallSkill);
+  }, []);
+
+  const groupByCategory = (skillList: SkillItem[]) => {
+    const grouped = new Map<SkillCategory, SkillItem[]>();
+    for (const category of CATEGORY_ORDER) {
+      grouped.set(category, []);
+    }
+    for (const skill of skillList) {
+      const category = getSkillCategory(cloudSkillsMap.get(skill.name)?.type, skill.source);
+      grouped.get(category)!.push(skill);
+    }
+    return grouped;
+  };
+
+  const localFiltered = skills.filter(
+    (s) =>
+      s.name.toLowerCase().includes(search.toLowerCase()) ||
+      s.description.toLowerCase().includes(search.toLowerCase())
+  );
+  const localGrouped = groupByCategory(localFiltered);
+
+  const renderSkillList = (
+    grouped: Map<SkillCategory, SkillItem[]>,
+    selectedSkill: SkillItem | null,
+    onSelect: (skill: SkillItem) => void
+  ) => {
+    const hasSkills = Array.from(grouped.values()).some((items) => items.length > 0);
+
+    if (!hasSkills) {
+      return (
+        <div className="flex flex-col items-center gap-2 py-8 text-muted-foreground">
+          <Lightning size={32} className="opacity-40" />
+          <p className="text-xs">{t('skills.noSkillsFound')}</p>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        {CATEGORY_ORDER.map((category) => {
+          const items = grouped.get(category)!;
+          if (items.length === 0) return null;
+          const titleKey =
+            category === "expert"
+              ? "skills.expertSkills"
+              : category === "community"
+              ? "skills.communitySkills"
+              : "skills.customSkills";
+          return (
+            <div key={category} className="mb-1">
+              <span className="px-3 py-1 text-[10px] font-medium uppercase text-muted-foreground">
+                {t(titleKey)} ({items.length})
+              </span>
+              {items.map((skill) => (
+                <SkillListItem
+                  key={skill.name}
+                  skill={skill}
+                  category={category}
+                  selected={selectedSkill?.name === skill.name}
+                  onSelect={() => onSelect(skill)}
+                />
+              ))}
+            </div>
+          );
+        })}
+      </>
+    );
+  };
+
+  if (loading) {
+    return (
+      <div className="flex h-64 items-center justify-center">
+        <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
+        <span className="ml-2 text-sm text-muted-foreground">
+          {t('skills.loadingSkills')}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col h-full">
+      {cloudDescError && (
+        <div className="mb-3 p-2 rounded-md bg-status-warning-background border border-status-warning-border flex items-center gap-2">
+          <Warning size={14} className="text-status-warning-foreground shrink-0" />
+          <p className="text-xs text-status-warning-foreground">{cloudDescError}</p>
+        </div>
+      )}
+      <div className="flex items-center gap-3 mb-4">
+        <h3 className="text-lg font-semibold">{t('extensions.skills')}</h3>
+        <div className="flex items-center bg-muted rounded-md p-0.5">
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(
+              "px-3 py-1 text-xs font-medium rounded-md h-auto",
+              viewTab === "local"
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+            onClick={() => setViewTab("local")}
+          >
+            {t('skills.mySkills')}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className={cn(
+              "px-3 py-1 text-xs font-medium rounded-md h-auto",
+              viewTab === "marketplace"
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+            onClick={() => setViewTab("marketplace")}
+          >
+            {t('skills.marketplace')}
+          </Button>
+        </div>
+        <div className="flex-1" />
+        <div className="flex items-center gap-3">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => openExternal('https://www.zerone.market/zh')}
+            className="text-sm text-status-info-foreground hover:text-status-info-foreground/80 font-semibold flex items-center gap-1.5 h-auto py-1 px-2 cursor-pointer"
+          >
+            <Robot size={14} />
+            <span>Agent-Use Skills</span>
+            <ArrowSquareOut size={10} />
+          </Button>
+        </div>
+      </div>
+
+      {viewTab === "marketplace" ? (
+        <MarketplacePlaceholder
+          onInstalled={fetchSkills}
+        />
+      ) : (
+        <div className="flex gap-4 flex-1 min-h-0">
+          <div className="w-64 shrink-0 flex flex-col border border-border rounded-lg overflow-hidden">
+            <div className="p-2 border-b border-border">
+              <div className="relative">
+                <MagnifyingGlass size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  placeholder={t('skills.searchPlaceholder')}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="pl-7 h-8 text-sm"
+                />
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto min-h-0">
+              <div className="p-1">
+                {renderSkillList(localGrouped, selected, setSelected)}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex-1 min-w-0 border border-border rounded-lg overflow-hidden">
+            {selected ? (
+              <SkillPreview skill={selected as SkillPreviewItem} />
+            ) : (
+              <div className="flex flex-col items-center justify-center h-full text-muted-foreground gap-3">
+                <Lightning size={48} className="opacity-30" />
+                <div className="text-center">
+                  <p className="text-sm font-medium">{t('skills.noSkillSelected')}</p>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      <UninstallSkillDialog
+        open={uninstallSkill !== null}
+        onOpenChange={(open) => { if (!open) setUninstallSkill(null); }}
+        skillName={uninstallSkill || ""}
+        onConfirm={() => {
+          fetchSkills();
+          setSelected(null);
+        }}
+      />
+    </div>
+  );
+}

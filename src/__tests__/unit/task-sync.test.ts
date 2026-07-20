@@ -1,0 +1,114 @@
+/**
+ * Unit tests for SDK task sync debounce behavior.
+ *
+ * - syncSdkTasks: leading-edge flush + debounce for subsequent calls
+ * - flushPendingTaskSyncs: immediately persists pending todos
+ *
+ * Run with:
+ *   ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.mjs --test src/__tests__/unit/task-sync.test.ts
+ */
+
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'path';
+import os from 'os';
+import fs from 'fs';
+
+import {
+  closeDb,
+  createSession,
+  getTasksBySession,
+  syncSdkTasks,
+  flushPendingTaskSyncs,
+} from '../../lib/db';
+
+const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-task-sync-'));
+process.env.ZERONE_DATA_DIR = tmpDir;
+
+before(() => {
+  closeDb();
+});
+
+after(() => {
+  closeDb();
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+});
+
+function taskTitles(sessionId: string): string[] {
+  return getTasksBySession(sessionId).map((t) => t.title);
+}
+
+function taskStatuses(sessionId: string): string[] {
+  return getTasksBySession(sessionId).map((t) => t.status);
+}
+
+describe('syncSdkTasks', () => {
+  it('flushes immediately on the first call', () => {
+    const session = createSession('task-sync-leading');
+
+    syncSdkTasks(session.id, [
+      { id: '1', content: 'First todo', status: 'pending' },
+    ]);
+
+    assert.deepEqual(taskTitles(session.id), ['First todo']);
+  });
+
+  it('debounces subsequent calls within the window', async () => {
+    const session = createSession('task-sync-debounce');
+
+    syncSdkTasks(session.id, [
+      { id: '1', content: 'First', status: 'pending' },
+    ]);
+    syncSdkTasks(session.id, [
+      { id: '1', content: 'First updated', status: 'in_progress' },
+      { id: '2', content: 'Second', status: 'pending' },
+    ]);
+
+    // First flush happened immediately, but the second burst is still pending
+    assert.deepEqual(taskTitles(session.id), ['First']);
+
+    // Wait for the debounce timer to fire
+    await new Promise((resolve) => setTimeout(resolve, 700));
+
+    assert.deepEqual(taskTitles(session.id), ['First updated', 'Second']);
+    assert.deepEqual(taskStatuses(session.id), ['in_progress', 'pending']);
+  });
+
+  it('flushPendingTaskSyncs persists pending todos immediately', async () => {
+    const session = createSession('task-sync-flush');
+
+    syncSdkTasks(session.id, [
+      { id: '1', content: 'A', status: 'pending' },
+    ]);
+    syncSdkTasks(session.id, [
+      { id: '1', content: 'A updated', status: 'completed' },
+      { id: '2', content: 'B', status: 'pending' },
+    ]);
+
+    assert.deepEqual(taskTitles(session.id), ['A']);
+
+    flushPendingTaskSyncs();
+
+    assert.deepEqual(taskTitles(session.id), ['A updated', 'B']);
+    assert.deepEqual(taskStatuses(session.id), ['completed', 'pending']);
+
+    // Make sure the debounce timer does not fire later and overwrite anything
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    assert.deepEqual(taskTitles(session.id), ['A updated', 'B']);
+  });
+
+  it('restarts leading-edge behavior after pending syncs are flushed', async () => {
+    const session = createSession('task-sync-restart');
+
+    syncSdkTasks(session.id, [{ id: '1', content: 'One', status: 'pending' }]);
+    flushPendingTaskSyncs();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    syncSdkTasks(session.id, [{ id: '1', content: 'Two', status: 'pending' }]);
+
+    assert.deepEqual(taskTitles(session.id), ['Two']);
+
+    // Wait for the debounce timer to fire before the test ends
+    await new Promise((resolve) => setTimeout(resolve, 700));
+  });
+});

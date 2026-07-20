@@ -1,0 +1,145 @@
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('electronAPI', {
+  versions: {
+    electron: process.versions.electron,
+    node: process.versions.node,
+    chrome: process.versions.chrome,
+    platform: process.platform,
+  },
+  shell: {
+    openPath: (folderPath: string) => ipcRenderer.invoke('shell:open-path', folderPath),
+    openExternal: (url: string) => ipcRenderer.invoke('shell:open-external', url),
+  },
+  dialog: {
+    openFolder: (options?: { defaultPath?: string; title?: string }) =>
+      ipcRenderer.invoke('dialog:open-folder', options),
+  },
+  preview: {
+    open: (filePath: string, baseDir?: string, mode?: 'file' | 'diff') =>
+      ipcRenderer.invoke('preview:open', filePath, baseDir, mode),
+    isOpen: () => ipcRenderer.sendSync('preview:is-open'),
+    onNavigate: (callback: (data: { filePath: string; baseDir?: string; mode?: 'file' | 'diff' }) => void) => {
+      const listener = (_event: unknown, data: { filePath: string; baseDir?: string; mode?: 'file' | 'diff' }) => callback(data);
+      ipcRenderer.on('preview:navigate', listener);
+      return () => { ipcRenderer.removeListener('preview:navigate', listener); };
+    },
+  },
+  install: {
+    checkPrerequisites: () => ipcRenderer.invoke('install:check-prerequisites'),
+    start: () => ipcRenderer.invoke('install:start'),
+    cancel: () => ipcRenderer.invoke('install:cancel'),
+    getLogs: () => ipcRenderer.invoke('install:get-logs'),
+    onProgress: (callback: (data: unknown) => void) => {
+      const listener = (_event: unknown, data: unknown) => callback(data);
+      ipcRenderer.on('install:progress', listener);
+      return () => { ipcRenderer.removeListener('install:progress', listener); };
+    },
+  },
+  env: {
+    reload: () => ipcRenderer.invoke('env:reload'),
+    getWebSocketPort: () => ipcRenderer.invoke('get-web-socket-port'),
+  },
+  bridge: {
+    isActive: () => ipcRenderer.invoke('bridge:is-active'),
+  },
+  agents: {
+    fetch: (path: string) => ipcRenderer.invoke('agents:fetch', path),
+    revealProviderKey: (providerId: number) => ipcRenderer.invoke('agents:reveal-provider-key', providerId),
+  },
+  auth: {
+    logout: () => ipcRenderer.invoke('auth:logout'),
+    login: () => ipcRenderer.invoke('auth:login'),
+    getUserInfo: () => ipcRenderer.invoke('auth:get-user-info'),
+    getAccessToken: () => ipcRenderer.invoke('auth:get-access-token'),
+    getBackendUrl: () => ipcRenderer.invoke('auth:get-backend-url'),
+    getAgentsApiUrl: () => ipcRenderer.invoke('auth:get-agents-api-url'),
+    fetchAvatar: (url: string) => ipcRenderer.invoke('auth:fetch-avatar', url),
+    onInitialized: (callback: (success: boolean) => void) => {
+      const listener = (_event: unknown, success: boolean) => callback(success);
+      ipcRenderer.on('auth:initialized', listener);
+      return () => { ipcRenderer.removeListener('auth:initialized', listener); };
+    },
+  },
+  sync: {
+    start: () => ipcRenderer.invoke('sync:start'),
+    stop: () => ipcRenderer.invoke('sync:stop'),
+    now: () => ipcRenderer.invoke('sync:now'),
+  },
+  terminal: {
+    create: (opts: { id: string; cwd: string; cols: number; rows: number }) =>
+      ipcRenderer.invoke('terminal:create', opts),
+    write: (id: string, data: string) =>
+      ipcRenderer.send('terminal:write', { id, data }),
+    resize: (id: string, cols: number, rows: number) =>
+      ipcRenderer.invoke('terminal:resize', { id, cols, rows }),
+    kill: (id: string) =>
+      ipcRenderer.invoke('terminal:kill', id),
+    onData: (callback: (data: { id: string; data: string }) => void) => {
+      const listener = (_event: unknown, data: { id: string; data: string }) => callback(data);
+      ipcRenderer.on('terminal:data', listener);
+      return () => { ipcRenderer.removeListener('terminal:data', listener); };
+    },
+    onExit: (callback: (data: { id: string; code: number }) => void) => {
+      const listener = (_event: unknown, data: { id: string; code: number }) => callback(data);
+      ipcRenderer.on('terminal:exit', listener);
+      return () => { ipcRenderer.removeListener('terminal:exit', listener); };
+    },
+  },
+  theme: {
+    get: () => ipcRenderer.sendSync('theme:get-sync'),
+    set: (data: { mode?: string; themeFamily?: string }) => ipcRenderer.send('theme:set', data),
+  },
+  window: {
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    maximize: () => ipcRenderer.invoke('window:maximize'),
+    close: () => ipcRenderer.invoke('window:close'),
+    isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
+    getCloseBehavior: () => ipcRenderer.invoke('window:get-close-behavior'),
+    setCloseBehavior: (behavior: string) => ipcRenderer.invoke('window:set-close-behavior', behavior),
+    onFocusState: (callback: (focused: boolean) => void) => {
+      const listener = (_event: unknown, focused: boolean) => callback(focused);
+      ipcRenderer.on('window:focus-state', listener);
+      return () => { ipcRenderer.removeListener('window:focus-state', listener); };
+    },
+  },
+  notification: {
+    show: (data: { title: string; body: string; sessionId: string }) =>
+      ipcRenderer.invoke('notification:show', data),
+    onClick: (callback: (data: { sessionId: string }) => void) => {
+      const listener = (_event: unknown, data: { sessionId: string }) => callback(data);
+      ipcRenderer.on('notification:click', listener);
+      return () => { ipcRenderer.removeListener('notification:click', listener); };
+    },
+  },
+  shortcut: {
+    get: () => ipcRenderer.invoke('shortcut:get'),
+    set: (accelerator: string) => ipcRenderer.invoke('shortcut:set', accelerator),
+    reset: () => ipcRenderer.invoke('shortcut:reset'),
+    onFocusInput: (callback: () => void) => {
+      const listener = () => callback();
+      ipcRenderer.on('shortcut:focus-input', listener);
+      return () => { ipcRenderer.removeListener('shortcut:focus-input', listener); };
+    },
+  },
+  updater: {
+    checkForUpdates: () => ipcRenderer.invoke('updater:check'),
+    downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+    quitAndInstall: () => ipcRenderer.invoke('updater:install'),
+    getStatus: () => ipcRenderer.invoke('updater:get-status'),
+    onStatus: (callback: (data: import('../src/types/electron').UpdateStatusEvent) => void) => {
+      const listener = (_event: unknown, data: import('../src/types/electron').UpdateStatusEvent) => callback(data);
+      ipcRenderer.on('updater:status', listener);
+      return () => { ipcRenderer.removeListener('updater:status', listener); };
+    },
+  },
+  autoStart: {
+    get: () => ipcRenderer.invoke('autostart:get'),
+    set: (enabled: boolean) => ipcRenderer.invoke('autostart:set', enabled),
+  },
+  stream: {
+    powerBlockerStart: (sessionId: string) => ipcRenderer.invoke('stream:power-blocker-start', sessionId),
+    powerBlockerStop: (sessionId: string) => ipcRenderer.invoke('stream:power-blocker-stop', sessionId),
+  },
+});

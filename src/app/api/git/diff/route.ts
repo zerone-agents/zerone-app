@@ -1,0 +1,163 @@
+import { NextRequest, NextResponse } from 'next/server';
+import fs from 'fs/promises';
+import path from 'path';
+import simpleGit from 'simple-git';
+import { isPathSafe } from '@/lib/files';
+import { parseUnifiedDiff } from '@/lib/diff-parser';
+import { buildUntrackedDiff } from '@/lib/git-diff';
+import type { GitFileDiffResponse, ErrorResponse } from '@/types';
+
+const MAX_DIFF_BYTES = 1024 * 1024;
+const MAX_UNTRACKED_BYTES = 512 * 1024;
+const BINARY_SCAN_BYTES = 8192;
+
+function resolveStatus(f: { index: string; working_dir: string }): string {
+  if (f.index === '?' && f.working_dir === '?') return '?';
+  return f.working_dir !== ' ' && f.working_dir !== '?' ? f.working_dir : f.index;
+}
+
+function isBinaryBuffer(buffer: Buffer): boolean {
+  const scanWindow = buffer.subarray(0, Math.min(buffer.length, BINARY_SCAN_BYTES));
+  return scanWindow.includes(0);
+}
+
+function decodeUtf8(buffer: Buffer): string {
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  return decoder.decode(buffer);
+}
+
+export async function GET(request: NextRequest) {
+  const { searchParams } = request.nextUrl;
+  const dir = searchParams.get('dir');
+  const filePath = searchParams.get('path');
+
+  if (!dir || !filePath) {
+    return NextResponse.json<ErrorResponse>({ error: 'Missing dir or path parameter' }, { status: 400 });
+  }
+
+  const resolvedDir = path.resolve(dir);
+  const absolutePath = path.resolve(resolvedDir, filePath);
+  if (!isPathSafe(resolvedDir, absolutePath)) {
+    return NextResponse.json<ErrorResponse>({ error: 'Path outside repository' }, { status: 400 });
+  }
+
+  const git = simpleGit({ baseDir: resolvedDir });
+  let isRepo = false;
+  try {
+    isRepo = await git.checkIsRepo();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return NextResponse.json<ErrorResponse>({ error: `Failed to verify git repository: ${message}` }, { status: 500 });
+  }
+  if (!isRepo) {
+    return NextResponse.json<ErrorResponse>({ error: 'Not a git repository' }, { status: 400 });
+  }
+
+  let statusChar = '';
+  let oldPath: string | undefined;
+  try {
+    const status = await git.status();
+    const file = status.files.find((f) => f.path === filePath);
+    if (file) {
+      statusChar = resolveStatus(file);
+      oldPath = (file as { from?: string }).from;
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return NextResponse.json<ErrorResponse>({ error: `Failed to get git status: ${message}` }, { status: 500 });
+  }
+
+  let diffText = '';
+  let binary = false;
+  let truncated = false;
+
+  if (statusChar === '?') {
+    let handle: fs.FileHandle | undefined;
+    try {
+      handle = await fs.open(absolutePath, 'r');
+      const stat = await handle.stat();
+      const bytesToRead = Math.min(stat.size, MAX_UNTRACKED_BYTES);
+      const buffer = Buffer.alloc(bytesToRead);
+      const { bytesRead } = await handle.read(buffer, 0, bytesToRead, 0);
+      const contentBuffer = bytesRead === buffer.length ? buffer : buffer.subarray(0, bytesRead);
+      truncated = stat.size > MAX_UNTRACKED_BYTES;
+
+      if (isBinaryBuffer(contentBuffer)) {
+        binary = true;
+        diffText = '';
+      } else {
+        try {
+          const content = decodeUtf8(contentBuffer);
+          diffText = buildUntrackedDiff(filePath, content);
+        } catch {
+          binary = true;
+          diffText = '';
+        }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const code = (error as NodeJS.ErrnoException)?.code;
+      if (typeof code === 'string') {
+        return NextResponse.json<ErrorResponse>({ error: `Failed to read file: ${message}` }, { status: 500 });
+      }
+      return NextResponse.json<ErrorResponse>({ error: `Failed to process file: ${message}` }, { status: 500 });
+    } finally {
+      try {
+        await handle?.close();
+      } catch {
+        // ignore close errors
+      }
+    }
+  } else {
+    let unstagedDiff = '';
+    let stagedDiff = '';
+    let unstagedError: string | undefined;
+    let stagedError: string | undefined;
+
+    try {
+      unstagedDiff = await git.diff(['--', filePath]);
+    } catch (error) {
+      unstagedError = error instanceof Error ? error.message : String(error);
+    }
+    try {
+      stagedDiff = await git.diff(['--cached', '--', filePath]);
+    } catch (error) {
+      stagedError = error instanceof Error ? error.message : String(error);
+    }
+
+    if (unstagedError && stagedError) {
+      return NextResponse.json<ErrorResponse>(
+        { error: `Failed to get diff: ${unstagedError}; ${stagedError}` },
+        { status: 500 }
+      );
+    }
+
+    diffText = [unstagedDiff, stagedDiff].filter(Boolean).join('\n');
+    if (diffText.length > MAX_DIFF_BYTES) {
+      diffText = diffText.slice(0, MAX_DIFF_BYTES);
+      truncated = true;
+    }
+    binary = diffText.includes('Binary files');
+  }
+
+  let additions = 0;
+  let deletions = 0;
+  if (!binary && diffText) {
+    const parsed = parseUnifiedDiff(diffText);
+    additions = parsed.additions;
+    deletions = parsed.deletions;
+  }
+
+  const response: GitFileDiffResponse = {
+    path: filePath,
+    oldPath,
+    status: statusChar,
+    diff: diffText,
+    additions,
+    deletions,
+    binary,
+    truncated,
+  };
+
+  return NextResponse.json<GitFileDiffResponse>(response);
+}

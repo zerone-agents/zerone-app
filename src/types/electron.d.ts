@@ -1,0 +1,171 @@
+/**
+ * Global type declarations for the Electron preload API.
+ * Exposed via contextBridge.exposeInMainWorld('electronAPI', ...) in electron/preload.ts.
+ */
+
+interface ElectronInstallAPI {
+  checkPrerequisites: () => Promise<{
+    platform?: string;
+  }>;
+  start: () => Promise<void>;
+  cancel: () => Promise<void>;
+  getLogs: () => Promise<string[]>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  onProgress: (callback: (data: any) => void) => () => void;
+}
+
+export interface UpdateStatusEvent {
+  status: 'idle' | 'checking' | 'available' | 'not-available' | 'downloading' | 'downloaded' | 'error';
+  info?: {
+    version: string;
+    releaseNotes?: string | { version: string; note: string | null }[] | null;
+    releaseName?: string | null;
+    releaseDate?: string;
+  };
+  progress?: {
+    percent: number;
+    bytesPerSecond: number;
+    transferred: number;
+    total: number;
+  };
+  error?: string;
+  lastCheckTime?: number | null;
+}
+
+export interface ElectronUpdaterAPI {
+  checkForUpdates: () => Promise<unknown>;
+  downloadUpdate: () => Promise<unknown>;
+  quitAndInstall: () => Promise<void>;
+  getStatus: () => Promise<UpdateStatusEvent>;
+  onStatus: (callback: (data: UpdateStatusEvent) => void) => () => void;
+}
+
+interface ElectronTerminalAPI {
+  create: (opts: { id: string; cwd: string; cols: number; rows: number }) => Promise<void>;
+  write: (id: string, data: string) => void;
+  resize: (id: string, cols: number, rows: number) => Promise<void>;
+  kill: (id: string) => Promise<void>;
+  onData: (callback: (data: { id: string; data: string }) => void) => () => void;
+  onExit: (callback: (data: { id: string; code: number }) => void) => () => void;
+}
+
+interface ElectronThemeAPI {
+  get: () => { mode: string; themeFamily: string };
+  set: (data: { mode?: string; themeFamily?: string }) => void;
+}
+
+export type CloseBehavior = 'quit' | 'minimize-to-tray';
+
+interface ElectronWindowAPI {
+  minimize: () => Promise<void>;
+  maximize: () => Promise<void>;
+  close: () => Promise<void>;
+  isMaximized: () => Promise<boolean>;
+  getCloseBehavior: () => Promise<CloseBehavior>;
+  setCloseBehavior: (behavior: CloseBehavior) => Promise<void>;
+  onFocusState: (callback: (focused: boolean) => void) => () => void;
+}
+
+interface ElectronShortcutAPI {
+  get: () => Promise<{ accelerator: string; isRegistered: boolean }>;
+  set: (accelerator: string) => Promise<{ success: boolean; error?: string }>;
+  reset: () => Promise<{ success: boolean; accelerator: string }>;
+  onFocusInput: (callback: () => void) => () => void;
+}
+
+interface ElectronCronAPI {
+  list: () => Promise<import('./index').CronTask[]>;
+  create: (params: import('./index').CreateCronTaskParams) => Promise<string>;
+  delete: (id: string) => Promise<void>;
+  getExecutions: (cronTaskId: string, limit?: number, offset?: number) => Promise<import('./index').CronExecution[]>;
+  getExecution: (executionId: string) => Promise<import('./index').CronExecution | undefined>;
+  onFire: (callback: (task: import('./index').CronTask) => void) => () => void;
+  onChanged: (callback: () => void) => () => void;
+}
+
+interface ElectronAutoStartAPI {
+  get: () => Promise<{ enabled: boolean; supported: boolean }>;
+  set: (enabled: boolean) => Promise<{ success: boolean; errorCode?: string }>;
+}
+
+interface ElectronStreamAPI {
+  powerBlockerStart: (sessionId: string) => Promise<void>;
+  powerBlockerStop: (sessionId: string) => Promise<void>;
+}
+
+interface ElectronNotificationAPI {
+  show: (data: { title: string; body: string; sessionId: string }) => Promise<void>;
+  onClick: (callback: (data: { sessionId: string }) => void) => () => void;
+}
+
+interface ElectronAPI {
+  env?: {
+    reload: () => Promise<{ ok: boolean; vars: number }>;
+    getWebSocketPort: () => Promise<number>;
+  };
+  versions: {
+    electron: string;
+    node: string;
+    chrome: string;
+    platform: string;
+  };
+  shell: {
+    openPath: (path: string) => Promise<string>;
+    openExternal: (url: string) => Promise<void>;
+  };
+  dialog: {
+    openFolder: (options?: {
+      defaultPath?: string;
+      title?: string;
+    }) => Promise<{ canceled: boolean; filePaths: string[] }>;
+  };
+  preview: {
+    open: (filePath: string, baseDir?: string, mode?: 'file' | 'diff') => Promise<void>;
+    isOpen: () => boolean;
+    onNavigate: (callback: (data: { filePath: string; baseDir?: string; mode?: 'file' | 'diff' }) => void) => () => void;
+  };
+  install: ElectronInstallAPI;
+  updater?: ElectronUpdaterAPI;
+  bridge?: {
+    isActive: () => Promise<boolean>;
+  };
+  agents?: {
+    fetch: (path: string) => Promise<{ ok: boolean; status: number; data: unknown }>;
+    revealProviderKey: (providerId: number) => Promise<{ ok: boolean; status: number; data: unknown }>;
+  };
+  auth?: {
+    logout: () => Promise<void>;
+    login: () => Promise<import('./index').UserInfo | null>;
+    getUserInfo: () => Promise<import('./index').UserInfo | null>;
+    getAccessToken: () => Promise<string | null>;
+    getBackendUrl: () => Promise<string>;
+    getAgentsApiUrl: () => Promise<string>;
+    fetchAvatar: (url: string) => Promise<string | null>;
+    onInitialized: (callback: (success: boolean) => void) => () => void;
+  };
+  sync?: {
+    start: () => Promise<{ ok: boolean; error?: string }>;
+    stop: () => Promise<{ ok: boolean; error?: string }>;
+    now: () => Promise<{ ok: boolean; error?: string }>;
+  };
+  terminal?: ElectronTerminalAPI;
+  theme?: ElectronThemeAPI;
+  window?: ElectronWindowAPI;
+  notification?: ElectronNotificationAPI;
+  shortcut?: ElectronShortcutAPI;
+  cron?: ElectronCronAPI;
+  autoStart?: ElectronAutoStartAPI;
+  stream?: ElectronStreamAPI;
+}
+
+declare global {
+  interface GlobalThis {
+    window: Window & typeof globalThis;
+  }
+
+  interface Window {
+    readonly electronAPI?: ElectronAPI;
+  }
+}
+
+export {};

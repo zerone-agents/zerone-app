@@ -1,0 +1,169 @@
+# ARCHITECTURE.md
+
+Zerone 是自闭环、本地优先的桌面 Agent 平台。Electron 40 做外壳，Next.js 16 (App Router) 做前端和 API 层，better-sqlite3 做本地持久化；`@zerone-agent/open-agent-sdk` 在应用进程内负责 Agent Loop、工具调用和会话运行时。
+
+## 目录结构
+
+```
+src/
+├── app/            # Next.js App Router — 页面 + API 路由
+│   ├── api/        #   REST 端点（chat, media, files, mcp, settings …）
+│   ├── chat/       #   聊天页（主界面）
+│   ├── settings/   #   应用设置
+│   ├── bridge/     #   IM Bridge 设置
+│   └── …
+├── components/     # React 组件（按功能分目录）
+│   ├── ui/         #   Radix 基础组件 (Button, Dialog, Tabs …)
+│   ├── chat/       #   聊天界面 (MessageList, CodeBlock, ImageThumbnail …)
+│   ├── ai-elements/#   AI 响应渲染 (artifact, reasoning, tool, task …)
+│   ├── layout/     #   布局 (AppShell, Header, NavRail, ChatListPanel …)
+│   ├── settings/   #   设置面板
+│   ├── bridge/     #   Bridge 设置 UI
+│   ├── skills/     #   技能市场
+│   ├── project/    #   项目文件树
+├── lib/            # 核心业务逻辑
+│   ├── db.ts               # SQLite 数据库（schema 定义 + CRUD）
+│   ├── agent-client.ts     # open-agent-sdk 编排、消息流与运行时集成
+│   ├── stream-session-manager.ts  # Renderer WebSocket snapshot 镜像
+│   ├── session-stream-store.ts    # 前端多 session 外部状态仓库
+│   ├── stream-registry.ts         # 后端 Agent 流生命周期与快照
+│   ├── ws-server.ts               # Chat WebSocket 推送
+│   ├── conversation-registry.ts   # 活跃 SDK 会话全局注册
+│   ├── image-generator.ts  # Gemini/Anthropic 图片生成
+│   ├── job-executor.ts     # 批量图片生成任务执行器
+│   ├── files.ts            # 文件系统浏览和预览
+│   ├── platform.ts         # 平台检测 (macOS/Windows/Linux)
+  │   ├── error-classifier.ts # 错误分类（16 类结构化错误）
+  │   ├── runtime-log.ts      # console 环形缓冲（200 条，自动脱敏）
+│   └── bridge/             # IM Bridge 子系统（见下方）
+├── hooks/          # React Hooks (useStreamSubscription, useImageGen, useTranslation …)
+├── types/          # TypeScript 类型
+│   ├── index.ts            # 所有业务类型 (ChatSession, Message, MCPServerConfig …)
+│   └── electron.d.ts       # Electron contextBridge API 类型
+└── i18n/           # 国际化
+    ├── en.ts               # 英文
+    └── zh.ts               # 中文
+
+electron/
+├── main.ts         # Electron 主进程（窗口、IPC、Utility Process）
+└── preload.ts      # contextBridge 暴露（install API, updater API）
+```
+
+## 数据流
+
+```
+用户输入 → MessageInput 组件
+         → POST /api/chat/messages
+         → agent-client.ts（创建并配置 SDK Agent）
+         → 后端 StreamRegistry 消费 open-agent-sdk 流
+         → 有界 Event Log + snapshot，并由 conversation collector 持久化 SQLite
+         → 单条 WebSocket 复用推送多个 session 的带序号 snapshot
+         → session-stream-store.ts 保存当前/后台 session 状态
+         → Sidebar 只订阅低频状态摘要
+         → 可见 ChatView 以低优先级 UI pump 读取当前 session
+         → MessageList 渲染
+```
+
+Chat 运行时由后端拥有，与页面路由生命周期解耦。切换 session 或进入 Skills、设置等页面只会卸载可见会话的 UI pump，不会中止后端 Agent 流或 WebSocket 中的其他 session 订阅。WebSocket 重连通过 `sinceSeq` 重放有限事件日志，再用权威 snapshot 收敛状态；正文 token 更新不会通知 Sidebar 或全局 AppShell。
+
+**Bridge 数据流（远程 IM 控制）：**
+```
+Telegram/Feishu 消息
+  → Adapter 长轮询/WebSocket 接收
+  → channelRouter 路由到 Zerone session
+  → conversationEngine 调用 SDK
+  → SDK SSE 响应
+  → deliveryLayer 格式化 + 分片
+  → Adapter 发送回 IM
+```
+
+## 数据库（SQLite）
+
+Schema 定义在 `src/lib/db.ts`，12 张表：
+
+| 表 | 用途 |
+|----|------|
+| `chat_sessions` | 聊天会话元数据 |
+| `messages` | 消息（content 为 JSON 数组） |
+| `settings` | 键值设置 |
+| `tasks` | SDK TodoWrite 任务项 |
+| `api_providers` | API 提供商配置（Anthropic, OpenAI …） |
+| `media_generations` | 生成的图片/媒体 |
+| `media_tags` | 媒体标签 |
+| `media_jobs` | 批量图片生成任务 |
+| `media_job_items` | 批量任务中的单个项 |
+| `media_context_events` | 批量任务上下文同步 |
+| `channel_bindings` | Bridge: IM 频道 → Zerone 会话绑定 |
+| `channel_offsets` | Bridge: 轮询偏移量水位线 |
+
+启用 WAL 模式 + 外键约束。数据目录：`~/.zerone/`。
+
+## Bridge 子系统
+
+`src/lib/bridge/` — 将外部 IM（Telegram、飞书）连接到 Zerone 会话。
+
+**核心组件：**
+- `channel-adapter.ts` — 适配器抽象基类 + 注册工厂
+- `channel-router.ts` — 消息路由（IM → session）
+- `conversation-engine.ts` — 消费 SSE 流、保存消息
+- `permission-broker.ts` — 权限请求转为 IM 内联按钮
+- `delivery-layer.ts` — 消息分片、速率限制、HTML 降级
+- `bridge-manager.ts` — 生命周期编排
+- `markdown/` — Markdown → IR → 渠道特定格式（Telegram HTML / 飞书卡片）
+- `adapters/telegram-adapter.ts` — Telegram 长轮询
+- `adapters/feishu-adapter.ts` — 飞书薄代理（委托给 Channel Plugin）
+
+### Channel Plugin 层
+
+`src/lib/channels/` — 结构化渠道插件，提供 `ChannelPlugin<T>` 合约。
+
+- `types.ts` — `ChannelPlugin`/`ChannelCapabilities`/`ProbeResult`/`CardStreamController` 接口
+- `channel-plugin-adapter.ts` — Plugin → `BaseChannelAdapter` 桥接适配器
+- `feishu/` — 飞书渠道插件（模块化拆分）
+  - `types.ts` — 飞书内部类型常量
+  - `config.ts` — `FeishuConfig` 结构化配置 + 校验
+  - `gateway.ts` — WSClient 生命周期 + 连接状态机 + probe
+  - `inbound.ts` — 入站消息处理 + 资源下载
+  - `outbound.ts` — 出站消息渲染（card/post/permission）
+  - `identity.ts` — Bot 身份解析 + @mention 检测
+  - `policy.ts` — 访问控制 + 群策略
+  - `card-controller.ts` — CardStreamController 接口 + 占位
+  - `index.ts` — `FeishuChannelPlugin` 入口
+
+### Remote Core 层
+
+`src/lib/remote/` — 远程 Host/Controller/Session/Lease 合约（接口 + 骨架）。
+
+- `types.ts` — `RemoteHost`/`RemoteController`/`SessionLease`/`RemoteEvent` 接口
+- `remote-manager.ts` — 轻量运行时骨架
+- `index.ts` — 公开导出
+
+## 新增功能标准触及点
+
+添加新功能时通常需要修改以下位置：
+
+| 触及点 | 路径 | 说明 |
+|--------|------|------|
+| 类型定义 | `src/types/index.ts` | 新增接口/类型 |
+| 数据库 | `src/lib/db.ts` | 新增表或字段（含迁移逻辑） |
+| API 路由 | `src/app/api/{功能名}/route.ts` | 新增 REST 端点 |
+| 页面 | `src/app/{功能名}/page.tsx` | 新增路由页面 |
+| 组件 | `src/components/{功能名}/` | UI 组件 |
+| Hook | `src/hooks/use{功能名}.ts` | 状态管理 Hook |
+| 国际化 | `src/i18n/en.ts` + `zh.ts` | 双语翻译键 |
+| Bridge | `src/lib/bridge/adapters/` + `types.ts` | 如涉及 IM 集成 |
+
+## 技术栈
+
+| 层 | 技术 |
+|----|------|
+| 桌面外壳 | Electron 40 |
+| 前端框架 | Next.js 16 (App Router) + React 19 |
+| 样式 | Tailwind CSS 4 + Radix UI |
+| 数据库 | better-sqlite3 (WAL) |
+| AI 集成 | @zerone-agent/open-agent-sdk |
+| IM 集成 | Telegram Bot API, 飞书 SDK (@larksuiteoapi/node-sdk) |
+| 代码高亮 | Shiki |
+| Markdown | react-markdown, streamdown, markdown-it |
+| 打包 | electron-builder (DMG + NSIS) |
+| 测试 | Playwright (E2E), tsx + node:test (单元) |
