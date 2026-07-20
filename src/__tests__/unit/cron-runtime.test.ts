@@ -254,6 +254,40 @@ describe('Cron runtime', () => {
     }
   });
 
+  it('stops scheduling before aborting active work during runtime shutdown', async () => {
+    const events: string[] = [];
+    const runtime = new CronRuntime({
+      executor: async (_task, _executionId, signal) => {
+        signal.addEventListener('abort', () => events.push('executor.abort'), { once: true });
+        return new Promise(() => {});
+      },
+      publish: (event) => {
+        if (event.status === 'interrupted') events.push('execution.interrupted');
+      },
+    });
+    await runtime.start();
+    const taskId = await runtime.storage.add({
+      cron: '0 0 * * *',
+      prompt: 'keep running until shutdown',
+      recurring: true,
+      permanent: true,
+    });
+    const task = (await runtime.storage.load()).find((candidate) => candidate.id === taskId)!;
+    const internals = runtime as unknown as {
+      scheduler: { stop(): void };
+    };
+    const originalSchedulerStop = internals.scheduler.stop.bind(internals.scheduler);
+    internals.scheduler.stop = () => {
+      events.push('scheduler.stop');
+      originalSchedulerStop();
+    };
+
+    await runtime.submit(task, 1_000);
+    await runtime.stop({ drainMs: 0 });
+
+    assert.deepEqual(events, ['scheduler.stop', 'executor.abort', 'execution.interrupted']);
+  });
+
   it('does not schedule another timer when wake is called during a check', async () => {
     const scheduler = new CronScheduler({
       storage: new MockCronStorage([]),

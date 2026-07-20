@@ -187,6 +187,44 @@ async function stopBridge(): Promise<void> {
   }
 }
 
+/**
+ * Ask the loopback service to drain cron executions before its process exits.
+ * The server kill remains the fallback if shutdown does not finish within 6s.
+ */
+async function stopCronRuntime(): Promise<void> {
+  if (!serverPort) return;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const http = require('http');
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        resolve();
+      };
+      const timeout = setTimeout(() => {
+        req.destroy();
+        finish();
+      }, 6_000);
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port: serverPort,
+        path: '/api/cron/shutdown',
+        method: 'POST',
+      }, (res: { resume: () => void; on: (event: string, callback: () => void) => void }) => {
+        res.resume();
+        res.on('end', finish);
+      });
+      req.on('error', finish);
+      req.end();
+    });
+  } catch {
+    // ignore — the local service may already be stopped
+  }
+}
+
 function shouldShowTrayCloseHint(): boolean {
   if (trayCloseHintShown) return false;
   trayCloseHintShown = true;
@@ -309,6 +347,7 @@ function ensureTray(): void {
         }
         await stopBridge();
         destroyTray();
+        await stopCronRuntime();
         await killServer();
         app.quit();
       },
@@ -1499,6 +1538,7 @@ app.on('before-quit', async (e) => {
   if (serverProcess) {
     try {
       await stopBridge();
+      await stopCronRuntime();
       await killServer();
     } catch { /* ensure quit proceeds */ }
   }

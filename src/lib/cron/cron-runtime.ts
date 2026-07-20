@@ -22,6 +22,12 @@ import {
 const GLOBAL_KEY = '__zerone_cron_runtime__' as const;
 const DEFAULT_DRAIN_MS = 5_000;
 
+export function validateCronTaskSchedule(cron: string, recurring: boolean): string | null {
+  if (cron === '@once' && !recurring) return null;
+  if (parseCronExpression(cron)) return null;
+  return `Invalid cron expression: "${cron}". Must be a valid 5-field cron.`;
+}
+
 type CronGlobal = typeof globalThis & {
   __zerone_cron_runtime__?: CronRuntime;
 };
@@ -150,10 +156,7 @@ export class CronRuntime {
 
   private async validateTasks(tasks: CronTask[]): Promise<void> {
     for (const task of tasks) {
-      const validOneShot = task.cron === '@once' && !task.recurring;
-      const validationError = validOneShot || parseCronExpression(task.cron)
-        ? null
-        : `Invalid cron expression: "${task.cron}". Must be a valid 5-field cron.`;
+      const validationError = validateCronTaskSchedule(task.cron, task.recurring);
 
       if (validationError) {
         await this.storage.setEnabled(task.id, false);

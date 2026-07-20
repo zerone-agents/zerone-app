@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
-import { parseCronExpression } from '@/lib/cron-parser';
 import { getCronService } from '@/lib/cron/cron-service';
+import { getCronRuntime, validateCronTaskSchedule } from '@/lib/cron/cron-runtime';
+import { setCronTaskValidationError } from '@/lib/db';
 
 // GET /api/cron — list all tasks
 export async function GET() {
@@ -17,12 +18,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'cron, prompt, recurring required' }, { status: 400 });
   }
 
-  const isOneShot = cron === '@once' && !recurring;
-  if (!isOneShot && !parseCronExpression(cron)) {
-    return NextResponse.json({ error: `Invalid cron expression: "${cron}". Must be a valid 5-field cron.` }, { status: 400 });
-  }
-  if (isOneShot && recurring) {
-    return NextResponse.json({ error: 'Recurring tasks require a valid cron expression.' }, { status: 400 });
+  const validationError = validateCronTaskSchedule(cron, recurring);
+  if (validationError) {
+    return NextResponse.json({ error: validationError }, { status: 400 });
   }
 
   const id = await getCronService().createTask({
@@ -46,6 +44,17 @@ export async function PATCH(request: Request) {
 
   if (!id) {
     return NextResponse.json({ error: 'id is required' }, { status: 400 });
+  }
+
+  const currentTask = (await getCronRuntime().storage.load()).find((task) => task.id === id);
+  if (currentTask) {
+    const effectiveCron = typeof cron === 'string' ? cron : currentTask.cron;
+    const effectiveRecurring = typeof recurring === 'boolean' ? recurring : currentTask.recurring;
+    const validationError = validateCronTaskSchedule(effectiveCron, effectiveRecurring);
+    if (validationError) {
+      return NextResponse.json({ error: validationError }, { status: 400 });
+    }
+    setCronTaskValidationError(id, null);
   }
 
   if (typeof enabled === 'boolean') {
