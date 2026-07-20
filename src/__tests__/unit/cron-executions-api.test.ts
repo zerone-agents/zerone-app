@@ -21,6 +21,7 @@ process.on('exit', () => {
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { closeDb, getDb } = require('../../lib/db') as typeof import('../../lib/db');
 const { CronService } = require('../../lib/cron/cron-service') as typeof import('../../lib/cron/cron-service');
+const { CronRuntime } = require('../../lib/cron/cron-runtime') as typeof import('../../lib/cron/cron-runtime');
 
 type CronGlobal = typeof globalThis & {
   __zerone_cron_service__?: InstanceType<typeof CronService>;
@@ -72,13 +73,16 @@ describe('cron execution API routes', () => {
     cleanupDirs.push(tmpDir);
     closeDb();
     executorCalls = [];
-    cronGlobal.__zerone_cron_service__ = new CronService(async (task, executionId) => {
-      executorCalls.push({ taskId: task.id, executionId });
-    });
+    cronGlobal.__zerone_cron_service__ = new CronService(new CronRuntime({
+      executor: async (task, executionId) => {
+        executorCalls.push({ taskId: task.id, executionId });
+        return { output: '' };
+      },
+    }));
   });
 
-  afterEach(() => {
-    cronGlobal.__zerone_cron_service__?.stop();
+  afterEach(async () => {
+    await cronGlobal.__zerone_cron_service__?.stop({ drainMs: 0 });
     delete cronGlobal.__zerone_cron_service__;
     closeDb();
     if (originalDataDir === undefined) {

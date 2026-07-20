@@ -66,7 +66,7 @@ describe('CronScheduler migration', () => {
     const fired: string[] = [];
     const scheduler = new CronScheduler({
       storage,
-      onFire: (task) => {
+      onDue: async (task) => {
         fired.push(task.id);
       },
     });

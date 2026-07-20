@@ -1,0 +1,191 @@
+import { afterEach, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
+import { register } from '@/instrumentation';
+import {
+  closeDb,
+  createCronExecution,
+  getCronExecution,
+  getDb,
+} from '@/lib/db';
+import { getCronRuntime } from '@/lib/cron/cron-runtime';
+import { CronRuntime } from '@/lib/cron/cron-runtime';
+import { CronScheduler } from '@/lib/cron/cron-scheduler';
+
+class MockCronStorage implements CronStorage {
+  readonly markFiredCalls: Array<{ ids: string[]; firedAt: number }> = [];
+
+  constructor(public tasks: CronTask[]) {}
+
+  async load(): Promise<CronTask[]> {
+    return this.tasks.map((task) => ({ ...task }));
+  }
+
+  async save(tasks: CronTask[]): Promise<void> {
+    this.tasks = tasks.map((task) => ({ ...task }));
+  }
+
+  async add(task: Omit<CronTask, 'id' | 'createdAt'>): Promise<string> {
+    const id = `task-${this.tasks.length + 1}`;
+    this.tasks.push({ ...task, id, createdAt: Date.now() });
+    return id;
+  }
+
+  async remove(ids: string[]): Promise<void> {
+    this.tasks = this.tasks.filter((task) => !ids.includes(task.id));
+  }
+
+  async markFired(ids: string[], firedAt: number): Promise<void> {
+    this.markFiredCalls.push({ ids: [...ids], firedAt });
+    this.tasks = this.tasks.map((task) =>
+      ids.includes(task.id) ? { ...task, lastFiredAt: firedAt } : task
+    );
+  }
+}
+
+afterEach(async () => {
+  await getCronRuntime().stop({ drainMs: 0 });
+  closeDb();
+});
+
+describe('Cron runtime', () => {
+  it('starts the runtime when instrumentation registers the service process', () => {
+    const previousPort = process.env.ZERONE_WS_PORT;
+    process.env.ZERONE_WS_PORT = '0';
+
+    try {
+      register();
+      assert.equal(getCronRuntime().isStarted(), true);
+    } finally {
+      if (previousPort === undefined) delete process.env.ZERONE_WS_PORT;
+      else process.env.ZERONE_WS_PORT = previousPort;
+    }
+  });
+
+  it('submits at most one overdue execution after a delayed check', async () => {
+    const wakeAt = Date.UTC(2026, 0, 1, 12, 10, 0);
+    const expectedDueAt = Date.UTC(2026, 0, 1, 12, 1, 0);
+    const storage = new MockCronStorage([{
+      id: '00000000-overdue',
+      cron: '* * * * *',
+      prompt: 'run',
+      createdAt: Date.UTC(2026, 0, 1, 12, 0, 0),
+      recurring: true,
+      permanent: true,
+    }]);
+    const submitted: Array<{ taskId: string; scheduledFireTime: number }> = [];
+    const scheduler = new CronScheduler({
+      storage,
+      onDue: async (task, scheduledFireTime) => {
+        submitted.push({ taskId: task.id, scheduledFireTime });
+      },
+    });
+
+    await checkNow(scheduler, wakeAt);
+
+    assert.equal(submitted.length, 1);
+    assert.equal(submitted[0]?.scheduledFireTime, expectedDueAt);
+    assert.deepEqual(storage.markFiredCalls, [{ ids: ['00000000-overdue'], firedAt: wakeAt }]);
+  });
+
+  it('recovers active executions and disables invalid persisted tasks on startup', async () => {
+    const runtime = new CronRuntime();
+    const taskId = await runtime.storage.add({
+      cron: 'not a cron',
+      prompt: 'invalid task',
+      recurring: true,
+      permanent: true,
+    });
+    const executionId = createCronExecution(taskId, null, 'active task');
+
+    try {
+      await runtime.start();
+
+      const task = (await runtime.storage.load()).find((candidate) => candidate.id === taskId);
+      const row = getDb().prepare(
+        'SELECT validation_error FROM cron_tasks WHERE id = ?'
+      ).get(taskId) as { validation_error: string | null };
+      assert.equal(getCronExecution(executionId)?.status, 'interrupted');
+      assert.equal((task as CronTask & { enabled?: boolean }).enabled, false);
+      assert.match(row.validation_error ?? '', /Invalid cron expression/);
+    } finally {
+      await runtime.stop({ drainMs: 0 });
+    }
+  });
+
+  it('serializes a new submission behind an in-progress stop', async () => {
+    let executionCalls = 0;
+    const runtime = new CronRuntime({
+      executor: async () => {
+        executionCalls += 1;
+        return { output: 'done' };
+      },
+    });
+    await runtime.start();
+    const taskId = await runtime.storage.add({
+      cron: '* * * * *',
+      prompt: 'run after restart',
+      recurring: true,
+      permanent: true,
+    });
+    const task = (await runtime.storage.load()).find((candidate) => candidate.id === taskId)!;
+
+    try {
+      const stopping = runtime.stop({ drainMs: 0 });
+      const result = await runtime.submit(task, 1_000);
+      await stopping;
+
+      assert.equal(result.status, 'pending');
+      assert.equal(runtime.isStarted(), true);
+      assert.equal(executionCalls, 1);
+    } finally {
+      await runtime.stop({ drainMs: 0 });
+    }
+  });
+
+  it('does not schedule another timer when wake is called during a check', async () => {
+    const scheduler = new CronScheduler({
+      storage: new MockCronStorage([]),
+      onDue: async () => {},
+    });
+    const internals = scheduler as unknown as SchedulerInternals;
+    internals.stopped = false;
+    internals.checking = true;
+    let timerCalls = 0;
+    const originalSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((() => {
+      timerCalls += 1;
+      return { unref() {} };
+    }) as unknown) as typeof setTimeout;
+
+    try {
+      scheduler.wake();
+      await Promise.resolve();
+      await Promise.resolve();
+      assert.equal(timerCalls, 0);
+    } finally {
+      internals.stopped = true;
+      internals.checking = false;
+      globalThis.setTimeout = originalSetTimeout;
+    }
+  });
+});
+
+type SchedulerInternals = {
+  check(): Promise<void>;
+  stopped: boolean;
+  checking: boolean;
+};
+
+async function checkNow(scheduler: CronScheduler, now: number): Promise<void> {
+  const internals = scheduler as unknown as SchedulerInternals;
+  internals.stopped = false;
+  const originalNow = Date.now;
+  Date.now = () => now;
+
+  try {
+    await internals.check();
+  } finally {
+    Date.now = originalNow;
+  }
+}

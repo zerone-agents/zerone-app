@@ -1,0 +1,155 @@
+import type { CronTask } from '@zerone-agent/open-agent-sdk';
+import {
+  recoverInterruptedCronExecutions,
+  setCronTaskValidationError,
+} from '@/lib/db';
+import { parseCronExpression } from '@/lib/cron-parser';
+import { CronExecutionCoordinator } from './execution-coordinator';
+import type {
+  CronExecutionEvent,
+  CronExecutionResult,
+  CronHeadlessExecutor,
+} from './execution-coordinator';
+import { executeHeadless } from './headless-executor';
+import { CronScheduler } from './cron-scheduler';
+import { SqliteCronStorage } from './cron-storage';
+import { sseEmitter } from './sse-emitter';
+
+const GLOBAL_KEY = '__zerone_cron_runtime__' as const;
+const DEFAULT_DRAIN_MS = 5_000;
+
+type CronGlobal = typeof globalThis & {
+  __zerone_cron_runtime__?: CronRuntime;
+};
+
+export type CronRuntimeOptions = {
+  executor?: CronHeadlessExecutor;
+  publish?: (event: CronExecutionEvent) => void;
+};
+
+export class CronRuntime {
+  readonly storage: SqliteCronStorage;
+  private readonly executor: CronHeadlessExecutor;
+  private readonly publish: (event: CronExecutionEvent) => void;
+  private scheduler: CronScheduler | null = null;
+  private coordinator: CronExecutionCoordinator | null = null;
+  private startPromise: Promise<void> | null = null;
+  private stopPromise: Promise<void> | null = null;
+  private started = false;
+  private publishEvents = false;
+
+  constructor(options: CronRuntimeOptions = {}) {
+    this.storage = new SqliteCronStorage();
+    this.executor = options.executor ?? executeHeadless;
+    this.publish = options.publish ?? ((event) => {
+      sseEmitter.broadcast('cron:execution-updated', event);
+    });
+  }
+
+  start(): Promise<void> {
+    if (this.stopPromise) {
+      return this.stopPromise.then(() => this.start());
+    }
+    if (this.startPromise) return this.startPromise;
+
+    this.started = true;
+    this.publishEvents = true;
+    this.startPromise = this.initialize().catch((error) => {
+      this.started = false;
+      this.publishEvents = false;
+      this.startPromise = null;
+      throw error;
+    });
+    return this.startPromise;
+  }
+
+  isStarted(): boolean {
+    return this.started;
+  }
+
+  wake(): void {
+    this.scheduler?.wake();
+  }
+
+  async submit(task: CronTask, scheduledFireTime: number): Promise<CronExecutionResult> {
+    await this.start();
+    if (!this.coordinator) {
+      throw new Error('Cron runtime failed to initialize its execution coordinator');
+    }
+    return this.coordinator.submit(task, scheduledFireTime);
+  }
+
+  async stop(options: { drainMs?: number } = {}): Promise<void> {
+    if (this.stopPromise) return this.stopPromise;
+
+    const starting = this.startPromise;
+    if (!this.started && !starting) return;
+
+    this.started = false;
+    const stopping = this.finishStop(starting, options.drainMs ?? DEFAULT_DRAIN_MS);
+    this.stopPromise = stopping.finally(() => {
+      this.stopPromise = null;
+    });
+    return this.stopPromise;
+  }
+
+  private async finishStop(starting: Promise<void> | null, drainMs: number): Promise<void> {
+    try {
+      await starting;
+    } catch {
+      return;
+    }
+
+    this.scheduler?.stop();
+    await this.coordinator?.stop({ drainMs });
+    this.publishEvents = false;
+    this.scheduler = null;
+    this.coordinator = null;
+    this.startPromise = null;
+  }
+
+  private async initialize(): Promise<void> {
+    recoverInterruptedCronExecutions();
+    const tasks = await this.storage.load();
+    await this.validateTasks(tasks);
+
+    const coordinator = new CronExecutionCoordinator({
+      executor: this.executor,
+      publish: (event) => {
+        if (this.publishEvents) this.publish(event);
+      },
+    });
+    const scheduler = new CronScheduler({
+      storage: this.storage,
+      onDue: async (task, scheduledFireTime) => {
+        await coordinator.submit(task, scheduledFireTime);
+      },
+    });
+
+    this.coordinator = coordinator;
+    this.scheduler = scheduler;
+    scheduler.start();
+  }
+
+  private async validateTasks(tasks: CronTask[]): Promise<void> {
+    for (const task of tasks) {
+      const validOneShot = task.cron === '@once' && !task.recurring;
+      const validationError = validOneShot || parseCronExpression(task.cron)
+        ? null
+        : `Invalid cron expression: "${task.cron}". Must be a valid 5-field cron.`;
+
+      if (validationError) {
+        await this.storage.setEnabled(task.id, false);
+      }
+      setCronTaskValidationError(task.id, validationError);
+    }
+  }
+}
+
+export function getCronRuntime(): CronRuntime {
+  const cronGlobal = globalThis as CronGlobal;
+  if (!cronGlobal[GLOBAL_KEY]) {
+    cronGlobal[GLOBAL_KEY] = new CronRuntime();
+  }
+  return cronGlobal[GLOBAL_KEY];
+}

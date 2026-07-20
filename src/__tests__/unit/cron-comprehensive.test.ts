@@ -243,7 +243,7 @@ describe('CronScheduler', () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const st = new MockStorage([mkTask({ id: '00000000-due', createdAt: now - 120_000 })]);
     const fired: string[] = [];
-    const sched = new CronScheduler({ storage: st, onFire: (t: CronTaskLike) => { fired.push(t.id); } });
+    const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
     assert.deepEqual(fired, ['00000000-due']);
     assert.equal(st.markFiredCalls.length, 1);
@@ -254,7 +254,7 @@ describe('CronScheduler', () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const st = new MockStorage([mkTask({ id: '00000000-fut', createdAt: now, cron: '0 0 * * *' })]);
     const fired: string[] = [];
-    const sched = new CronScheduler({ storage: st, onFire: (t: CronTaskLike) => { fired.push(t.id); } });
+    const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
     assert.deepEqual(fired, []);
   });
@@ -264,7 +264,7 @@ describe('CronScheduler', () => {
     const past = now - 120_000;
     const st = new MockStorage([mkTask({ id: '00000000-os', createdAt: past, recurring: false, cron: '* * * * *' })]);
     const fired: string[] = [];
-    const sched = new CronScheduler({ storage: st, onFire: (t: CronTaskLike) => { fired.push(t.id); } });
+    const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
     assert.deepEqual(fired, ['00000000-os']);
     assert.equal(st.removeCalls.length, 1);
@@ -275,7 +275,7 @@ describe('CronScheduler', () => {
     const past = now - 7 * 24 * 60 * 60 * 1000 - 1;
     const st = new MockStorage([mkTask({ id: '00000000-aged', createdAt: past, recurring: true, permanent: false })]);
     const fired: string[] = [];
-    const sched = new CronScheduler({ storage: st, onFire: (t: CronTaskLike) => { fired.push(t.id); } });
+    const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
     assert.deepEqual(fired, ['00000000-aged']);
     assert.equal(st.removeCalls.length, 1);
@@ -286,7 +286,7 @@ describe('CronScheduler', () => {
     const past = now - 7 * 24 * 60 * 60 * 1000 - 1;
     const st = new MockStorage([mkTask({ id: '00000000-perm', createdAt: past, recurring: true, permanent: true })]);
     const fired: string[] = [];
-    const sched = new CronScheduler({ storage: st, onFire: (t: CronTaskLike) => { fired.push(t.id); } });
+    const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
     assert.deepEqual(fired, ['00000000-perm']);
     assert.equal(st.markFiredCalls.length, 1);
@@ -299,7 +299,7 @@ describe('CronScheduler', () => {
     const fired: string[] = [];
     const sched = new CronScheduler({
       storage: st,
-      onFire: async () => {
+      onDue: async () => {
         fired.push('x');
         await checkNow(sched, now);
       },
@@ -308,17 +308,17 @@ describe('CronScheduler', () => {
     assert.equal(fired.length, 1);
   });
 
-  it('handles onFire error gracefully', async () => {
+  it('handles submission error gracefully', async () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const st = new MockStorage([mkTask({ id: '00000000-err', createdAt: now - 120_000 })]);
-    const sched = new CronScheduler({ storage: st, onFire: () => { throw new Error('boom'); } });
+    const sched = new CronScheduler({ storage: st, onDue: async () => { throw new Error('boom'); } });
     await checkNow(sched, now);
   });
 
   it('cleans up deleted tasks from internal state', async () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const st = new MockStorage([mkTask({ id: '00000000-due', createdAt: now - 120_000 })]);
-    const sched = new CronScheduler({ storage: st, onFire: () => {} });
+    const sched = new CronScheduler({ storage: st, onDue: async () => {} });
     await checkNow(sched, now);
     st.tasks = [];
     await checkNow(sched, now); // should not throw

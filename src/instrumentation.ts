@@ -1,4 +1,5 @@
 import { getWebSocketServer } from '@/lib/ws-server';
+import { getCronRuntime } from '@/lib/cron/cron-runtime';
 
 /**
  * Next.js instrumentation hook.
@@ -8,14 +9,18 @@ import { getWebSocketServer } from '@/lib/ws-server';
  * still serves Next.js pages and API routes as usual.
  */
 export function register(): void {
+  void getCronRuntime().start().catch((err) => {
+    console.error('[instrumentation] Failed to start Cron runtime:', err instanceof Error ? err.message : err);
+  });
+
   const httpPort = parseInt(process.env.PORT || '3000', 10);
   const port = parseInt(
     process.env.ZERONE_WS_PORT
       || (process.env.NODE_ENV === 'development' ? String(httpPort + 1) : '0'),
     10,
   );
-  if (!port) {
-    console.log('[instrumentation] ZERONE_WS_PORT not set; skipping WebSocket server');
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    console.log('[instrumentation] ZERONE_WS_PORT is not valid; skipping WebSocket server');
     return;
   }
 
