@@ -12,15 +12,21 @@ describe('installTestDataDir', () => {
 
     const cleanup = installTestDataDir(env);
     const dataDir = env.ZERONE_DATA_DIR;
+    const homeDir = env.HOME;
 
     assert.ok(dataDir);
     assert.ok(dataDir.startsWith(os.tmpdir()));
     assert.ok(fs.existsSync(dataDir));
+    assert.ok(homeDir);
+    assert.ok(homeDir.startsWith(os.tmpdir()));
+    assert.ok(fs.existsSync(homeDir));
 
     cleanup();
 
     assert.equal(env.ZERONE_DATA_DIR, undefined);
     assert.equal(fs.existsSync(dataDir), false);
+    assert.equal(env.HOME, undefined);
+    assert.equal(fs.existsSync(homeDir), false);
   });
 
   it('preserves a caller-provided data directory', () => {

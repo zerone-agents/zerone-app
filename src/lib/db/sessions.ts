@@ -60,7 +60,11 @@ export function createSession(
   const projectName = wd ? path.basename(wd) : '';
   const isUserBound = wd ? 1 : 0;
 
-  const workspaceDir = path.join(os.homedir(), '.zerone', 'workspace', id);
+  // Electron caches `os.homedir()` at process startup. Prefer HOME so callers
+  // that intentionally provide an isolated environment (including tests) get
+  // the same workspace root as the rest of the process.
+  const homeDir = process.env.HOME || os.homedir();
+  const workspaceDir = path.join(homeDir, '.zerone', 'workspace', id);
   try {
     fs.mkdirSync(workspaceDir, { recursive: true });
   } catch {
