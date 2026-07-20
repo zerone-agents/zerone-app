@@ -11,8 +11,11 @@ export function installTestDataDir(env: NodeJS.ProcessEnv = process.env): () => 
   }
 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-unit-'));
+  const originalHome = env.HOME;
+  const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-unit-home-'));
   env.ZERONE_DATA_DIR = dataDir;
   env.ZERONE_TEST_DATA_DIR_OWNER_PID = ownerPid;
+  env.HOME = homeDir;
 
   return () => {
     if (env.ZERONE_DATA_DIR === dataDir) {
@@ -21,8 +24,13 @@ export function installTestDataDir(env: NodeJS.ProcessEnv = process.env): () => 
     if (env.ZERONE_TEST_DATA_DIR_OWNER_PID === ownerPid) {
       delete env.ZERONE_TEST_DATA_DIR_OWNER_PID;
     }
+    if (env.HOME === homeDir) {
+      if (originalHome === undefined) delete env.HOME;
+      else env.HOME = originalHome;
+    }
     try {
       fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(homeDir, { recursive: true, force: true });
     } catch {
       // Cleanup must not mask the test process result.
     }

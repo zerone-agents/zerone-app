@@ -43,6 +43,7 @@ afterEach(() => {
 
 test('purgeSessionDatabase removes direct and cascading records', () => {
   const session = createSession('archived');
+  assert.equal(session.workspace_directory.startsWith(`${process.env.HOME}${path.sep}`), true);
   updateSessionStatus(session.id, 'archived');
   const message = addMessage(session.id, 'user', 'delete me');
   const db = getDb();
