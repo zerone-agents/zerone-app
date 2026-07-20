@@ -4,6 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import Database from 'better-sqlite3';
+import type { CronTask } from '@zerone-agent/open-agent-sdk';
 import {
   claimCronExecution,
   closeDb,
@@ -15,6 +16,10 @@ import {
   recoverInterruptedCronExecutions,
   setCronTaskValidationError,
 } from '@/lib/db';
+import {
+  CronExecutionCoordinator,
+  type CronHeadlessExecutor,
+} from '@/lib/cron/execution-coordinator';
 
 let dataDir: string | undefined;
 
@@ -31,7 +36,65 @@ function useTemporaryDatabase(): void {
   process.env.ZERONE_DATA_DIR = dataDir;
 }
 
+const task: CronTask = {
+  id: 'task-1',
+  cron: '* * * * *',
+  prompt: 'run',
+  createdAt: 0,
+  recurring: true,
+};
+
+function deferredExecutor(): CronHeadlessExecutor & {
+  calls: number;
+  resolve: (result: { output: string }) => void;
+} {
+  let resolve!: (result: { output: string }) => void;
+  const promise = new Promise<{ output: string }>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  const executor = (() => {
+    executor.calls += 1;
+    return promise;
+  }) as unknown as CronHeadlessExecutor & {
+    calls: number;
+    resolve: (result: { output: string }) => void;
+  };
+  executor.calls = 0;
+  executor.resolve = resolve;
+  return executor;
+}
+
+const neverEndingExecutor: CronHeadlessExecutor = () => new Promise(() => {});
+
 describe('cron execution coordination', () => {
+  it('does not start a second executor for an active task', async () => {
+    useTemporaryDatabase();
+    const executor = deferredExecutor();
+    const coordinator = new CronExecutionCoordinator({ executor, publish: () => {} });
+
+    await coordinator.submit(task, 1000);
+    const result = await coordinator.submit(task, 2000);
+
+    assert.equal(result.status, 'skipped');
+    assert.equal(executor.calls, 1);
+
+    executor.resolve({ output: 'done' });
+    await coordinator.stop({ drainMs: 100 });
+  });
+
+  it('aborts active executions and marks them interrupted after drain timeout', { timeout: 100 }, async () => {
+    useTemporaryDatabase();
+    const coordinator = new CronExecutionCoordinator({
+      executor: neverEndingExecutor,
+      publish: () => {},
+    });
+
+    await coordinator.submit(task, 1000);
+    await coordinator.stop({ drainMs: 0 });
+
+    assert.equal(lastExecution()?.status, 'interrupted');
+  });
+
   it('claims one execution and records overlap as skipped atomically', () => {
     useTemporaryDatabase();
 
@@ -128,4 +191,10 @@ describe('cron execution coordination', () => {
 function getCronExecutionsForTask(cronTaskId: string): string[] {
   return (getDb().prepare('SELECT id FROM cron_executions WHERE cron_task_id = ? ORDER BY started_at ASC').all(cronTaskId) as Array<{ id: string }>)
     .map((row) => row.id);
+}
+
+function lastExecution() {
+  return getDb().prepare(
+    'SELECT * FROM cron_executions ORDER BY rowid DESC LIMIT 1'
+  ).get() as { status: string } | undefined;
 }

@@ -1,0 +1,181 @@
+import type { CronTask } from '@zerone-agent/open-agent-sdk';
+import { claimCronExecution, updateCronExecution } from '@/lib/db';
+import type { CronExecutionStatus } from '@/types';
+
+export type CronHeadlessExecutor = (
+  task: CronTask,
+  executionId: string,
+  signal: AbortSignal,
+) => Promise<{ output: string }>;
+
+export type CronExecutionResult = {
+  executionId: string;
+  status: CronExecutionStatus;
+};
+
+export type CronExecutionEvent = CronExecutionResult & {
+  cronTaskId: string;
+  scheduledFireTime: number;
+  name: string | null;
+  prompt: string;
+  output?: string;
+  error?: string;
+};
+
+type ActiveExecution = {
+  executionId: string;
+  controller: AbortController;
+  completion: Promise<void>;
+};
+
+type CronExecutionCoordinatorOptions = {
+  executor: CronHeadlessExecutor;
+  publish: (event: CronExecutionEvent) => void;
+};
+
+const INTERRUPTED_REASON = 'Cron execution interrupted during shutdown';
+
+export class CronExecutionCoordinator {
+  private readonly executor: CronHeadlessExecutor;
+  private readonly publish: (event: CronExecutionEvent) => void;
+  private readonly active = new Map<string, ActiveExecution>();
+
+  constructor(options: CronExecutionCoordinatorOptions) {
+    this.executor = options.executor;
+    this.publish = options.publish;
+  }
+
+  async submit(task: CronTask, scheduledFireTime: number): Promise<CronExecutionResult> {
+    const claim = claimCronExecution({
+      cronTaskId: task.id,
+      prompt: task.prompt,
+      scheduledFireTime,
+    });
+
+    if (claim.kind === 'skipped') {
+      this.publishEvent(task, claim.executionId, scheduledFireTime, 'skipped');
+      return { executionId: claim.executionId, status: 'skipped' };
+    }
+
+    const controller = new AbortController();
+    const activeExecution: ActiveExecution = {
+      executionId: claim.executionId,
+      controller,
+      completion: Promise.resolve(),
+    };
+    this.active.set(task.id, activeExecution);
+    activeExecution.completion = this.execute(
+      task,
+      claim.executionId,
+      scheduledFireTime,
+      controller,
+    );
+
+    return { executionId: claim.executionId, status: 'pending' };
+  }
+
+  async stop(options: { drainMs: number }): Promise<void> {
+    const draining = [...this.active.values()];
+    if (draining.length === 0) return;
+
+    if (options.drainMs > 0) {
+      await waitForDrain(draining.map((execution) => execution.completion), options.drainMs);
+    }
+
+    const remaining = [...this.active.values()];
+    if (remaining.length === 0) return;
+
+    for (const execution of remaining) {
+      execution.controller.abort(new Error(INTERRUPTED_REASON));
+    }
+    await Promise.allSettled(remaining.map((execution) => execution.completion));
+  }
+
+  private async execute(
+    task: CronTask,
+    executionId: string,
+    scheduledFireTime: number,
+    controller: AbortController,
+  ): Promise<void> {
+    try {
+      this.publishEvent(task, executionId, scheduledFireTime, 'pending');
+      updateCronExecution(executionId, { status: 'running' });
+
+      const { output } = await executeWithAbort(
+        this.executor,
+        task,
+        executionId,
+        controller.signal,
+      );
+      if (controller.signal.aborted) {
+        throw controller.signal.reason;
+      }
+
+      updateCronExecution(executionId, { status: 'succeeded', output });
+      this.publishEvent(task, executionId, scheduledFireTime, 'succeeded', { output });
+    } catch (error) {
+      const status: CronExecutionStatus = controller.signal.aborted
+        ? 'interrupted'
+        : 'failed';
+      const message = error instanceof Error ? error.message : String(error);
+      updateCronExecution(executionId, { status, error: message });
+      this.publishEvent(task, executionId, scheduledFireTime, status, { error: message });
+    } finally {
+      const activeExecution = this.active.get(task.id);
+      if (activeExecution?.executionId === executionId) {
+        this.active.delete(task.id);
+      }
+    }
+  }
+
+  private publishEvent(
+    task: CronTask,
+    executionId: string,
+    scheduledFireTime: number,
+    status: CronExecutionStatus,
+    details: { output?: string; error?: string } = {},
+  ): void {
+    this.publish({
+      cronTaskId: task.id,
+      executionId,
+      status,
+      scheduledFireTime,
+      name: (task as CronTask & { name?: string }).name ?? null,
+      prompt: task.prompt,
+      ...details,
+    });
+  }
+}
+
+async function waitForDrain(completions: Promise<void>[], drainMs: number): Promise<void> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const drainTimeout = new Promise<void>((resolve) => {
+    timeout = setTimeout(resolve, drainMs);
+  });
+
+  try {
+    await Promise.race([Promise.allSettled(completions), drainTimeout]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
+async function executeWithAbort(
+  executor: CronHeadlessExecutor,
+  task: CronTask,
+  executionId: string,
+  signal: AbortSignal,
+): Promise<{ output: string }> {
+  signal.throwIfAborted();
+  let handleAbort!: () => void;
+  const aborted = new Promise<never>((_resolve, reject) => {
+    handleAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', handleAbort, { once: true });
+  });
+
+  try {
+    return await Promise.race([executor(task, executionId, signal), aborted]);
+  } finally {
+    signal.removeEventListener('abort', handleAbort);
+  }
+}

@@ -13,13 +13,14 @@ function getServerBaseUrl(): string {
   return `http://127.0.0.1:${port}`;
 }
 
-async function httpPost<T>(path: string, data: unknown): Promise<T> {
+async function httpPost<T>(path: string, data: unknown, signal: AbortSignal): Promise<T> {
   const response = await fetch(`${getServerBaseUrl()}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(data),
+    signal,
   });
 
   if (!response.ok) {
@@ -46,7 +47,11 @@ async function resolveTaskModel(task: CronTask): Promise<{ model: string; provid
   };
 }
 
-async function postMessageStream(task: CronTask, sessionId: string): Promise<string> {
+async function postMessageStream(
+  task: CronTask,
+  sessionId: string,
+  signal: AbortSignal,
+): Promise<string> {
   const { model } = await resolveTaskModel(task);
   const response = await fetch(`${getServerBaseUrl()}/api/chat`, {
     method: 'POST',
@@ -60,6 +65,7 @@ async function postMessageStream(task: CronTask, sessionId: string): Promise<str
       model,
       autoTrigger: true,
     }),
+    signal,
   });
 
   if (!response.ok) {
@@ -74,7 +80,9 @@ async function postMessageStream(task: CronTask, sessionId: string): Promise<str
     const decoder = new TextDecoder();
     try {
       while (true) {
+        if (signal.aborted) throw signal.reason;
         const { done, value } = await reader.read();
+        if (signal.aborted) throw signal.reason;
         if (done) break;
         const text = decoder.decode(value, { stream: true });
         for (const line of text.split('\n')) {
@@ -97,7 +105,7 @@ async function postMessageStream(task: CronTask, sessionId: string): Promise<str
   return chunks.join('');
 }
 
-async function createHiddenSession(task: CronTask): Promise<string> {
+async function createHiddenSession(task: CronTask, signal: AbortSignal): Promise<string> {
   const { model, providerId } = await resolveTaskModel(task);
   const data = await httpPost<SessionCreateResponse>('/api/chat/sessions', {
     title: `[Cron] ${task.prompt.slice(0, 40)}`,
@@ -108,7 +116,7 @@ async function createHiddenSession(task: CronTask): Promise<string> {
     hidden: true,
     permission_profile: 'full_access',
     agent_id: task.agentId || undefined,
-  });
+  }, signal);
 
   if (!data.session?.id) {
     throw new Error('Failed to create hidden session');
@@ -117,23 +125,37 @@ async function createHiddenSession(task: CronTask): Promise<string> {
   return data.session.id;
 }
 
+export function executeHeadless(task: CronTask, executionId: string): Promise<void>;
+export function executeHeadless(
+  task: CronTask,
+  executionId: string,
+  signal: AbortSignal,
+): Promise<{ output: string }>;
 export async function executeHeadless(
   task: CronTask,
-  executionId: string
-): Promise<void> {
+  executionId: string,
+  signal?: AbortSignal,
+): Promise<void | { output: string }> {
+  const legacyLifecycle = signal === undefined;
+  const executionSignal = signal ?? new AbortController().signal;
+
   try {
-    const sessionId = await createHiddenSession(task);
+    executionSignal.throwIfAborted();
+    const sessionId = await createHiddenSession(task, executionSignal);
 
-    updateCronExecution(executionId, {
-      session_id: sessionId,
-      status: 'running',
-    });
+    updateCronExecution(executionId, { session_id: sessionId });
 
-    const output = await postMessageStream(task, sessionId);
+    const output = await postMessageStream(task, sessionId, executionSignal);
+    executionSignal.throwIfAborted();
 
-    updateCronExecution(executionId, { status: 'succeeded', output });
+    if (legacyLifecycle) {
+      updateCronExecution(executionId, { status: 'succeeded', output });
+    }
     console.log(`[cron:headless] Task ${task.id} completed, session=${sessionId}`);
+    return legacyLifecycle ? undefined : { output };
   } catch (error) {
+    if (!legacyLifecycle) throw error;
+
     console.error(`[cron:headless] Task ${task.id} failed:`, error);
     updateCronExecution(executionId, {
       status: 'failed',
