@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, memo, useMemo } from 'react';
+import { Fragment, memo, useMemo, useState } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   Message as AIMessage,
@@ -14,7 +14,6 @@ import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Warning } from '@/components/ui/icon';
 import { CopyButton, FeedbackButtons, ForkButton } from './message-actions';
 import { parsedToStreamingBlocks } from './message-parsers';
-import { ResumedStreamingText } from './ResumedStreamingText';
 import { parseDBDate, cn } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
 
@@ -22,7 +21,6 @@ interface StreamingMessageProps {
   content?: string;
   streamingBlocks?: StreamingBlock[];
   isStreaming: boolean;
-  animateStreamingText?: boolean;
   isWebSocketReconnecting?: boolean;
   completedAt?: string;
   messageId?: string;
@@ -38,7 +36,6 @@ function StreamingMessageImpl({
   content,
   streamingBlocks: streamingBlocksProp,
   isStreaming,
-  animateStreamingText = isStreaming,
   isWebSocketReconnecting,
   completedAt,
   messageId,
@@ -54,6 +51,16 @@ function StreamingMessageImpl({
     () => streamingBlocksProp ?? parsedToStreamingBlocks(content ?? ''),
     [content, streamingBlocksProp],
   );
+  // LobeUI needs the text present at this component's first streaming render as
+  // its animation baseline. On a resumed session this is the accumulated text;
+  // on a new response it is normally empty, so every incoming token animates.
+  const [initialTextContentByBlock] = useState(() => new Map(
+    isStreaming
+      ? streamingBlocks
+        .filter((block): block is StreamingBlock & { type: 'text' } => block.type === 'text')
+        .map(block => [block.id, block.content.trim()])
+      : [],
+  ));
 
   const getToolStatus = (toolId: string): 'running' | 'success' | 'error' | 'denied' => {
     const hasResult = streamingBlocks.some(
@@ -112,7 +119,11 @@ function StreamingMessageImpl({
                 );
               }
               case 'text':
-                return <Fragment key={block.id}>{renderTextBlock(block, isStreaming, animateStreamingText)}</Fragment>;
+                return <Fragment key={block.id}>{renderTextBlock(
+                  block,
+                  isStreaming,
+                  initialTextContentByBlock.get(block.id),
+                )}</Fragment>;
               case 'compact':
                 return <CompactBlock key={block.id} block={block} />;
               case 'warning':
@@ -165,7 +176,7 @@ export const StreamingMessage = memo(StreamingMessageImpl);
 function renderTextBlock(
   block: StreamingBlock,
   isStreaming: boolean,
-  animateStreamingText: boolean,
+  initialTextContent?: string,
 ): React.ReactNode {
   const content = block.content;
   const blockKey = block.id;
@@ -173,11 +184,15 @@ function renderTextBlock(
   const stripped = content.trim();
   if (!stripped) return null;
 
-  if (isStreaming && !animateStreamingText) {
-    return <ResumedStreamingText key={blockKey} content={stripped} />;
-  }
-
-  return <MessageResponse key={blockKey} animated={animateStreamingText}>{stripped}</MessageResponse>;
+  return (
+    <MessageResponse
+      key={blockKey}
+      animated={isStreaming}
+      streamAnimationInitialContent={initialTextContent}
+    >
+      {stripped}
+    </MessageResponse>
+  );
 }
 
 const SUPPRESSED_WARNINGS = new Set([

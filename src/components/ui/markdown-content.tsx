@@ -37,12 +37,11 @@ const BASE_CLASS = '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_
 export interface MarkdownContentProps {
   variant?: 'full' | 'simple';
   animated?: boolean;
-  enableStream?: boolean;
+  streamAnimationInitialContent?: string;
   streamSmoothingPreset?: 'realtime' | 'balanced' | 'silky';
   className?: string;
   components?: ComponentProps<typeof Markdown>['components'];
   componentProps?: ComponentProps<typeof Markdown>['componentProps'];
-  rehypePlugins?: ComponentProps<typeof Markdown>['rehypePlugins'];
   children: string;
 }
 
@@ -50,12 +49,11 @@ export function MarkdownContent({
   children,
   variant = 'full',
   animated,
-  enableStream,
+  streamAnimationInitialContent,
   streamSmoothingPreset,
   className,
   components,
   componentProps,
-  rehypePlugins,
 }: MarkdownContentProps) {
   const { resolvedTheme } = useTheme();
   const isSimple = variant === 'simple';
@@ -71,10 +69,10 @@ export function MarkdownContent({
       <Markdown
         className={cn(BASE_CLASS, className)}
         variant="chat"
-        enableStream={enableStream ?? !isSimple}
+        enableStream={!isSimple}
         animated={animated}
+        streamAnimationInitialContent={streamAnimationInitialContent}
         streamSmoothingPreset={streamSmoothingPreset}
-        rehypePlugins={rehypePlugins}
         enableLatex={variant === 'full'}
         enableMermaid={variant === 'full'}
         componentProps={{

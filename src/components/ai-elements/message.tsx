@@ -320,26 +320,26 @@ export interface MessageResponseProps {
   children: string;
   className?: string;
   animated?: boolean;
-  enableStream?: boolean;
-  rehypePlugins?: ComponentProps<typeof MarkdownContent>['rehypePlugins'];
+  streamAnimationInitialContent?: string;
 }
 
 export const MessageResponse = memo(
-  ({ className, children, animated, enableStream, rehypePlugins }: MessageResponseProps) => {
+  ({ className, children, animated, streamAnimationInitialContent }: MessageResponseProps) => {
     return (
       <div className={cn("mt-1", className)}>
         <MarkdownContent
           variant="full"
           animated={animated}
-          enableStream={enableStream}
-          rehypePlugins={rehypePlugins}
+          streamAnimationInitialContent={streamAnimationInitialContent}
         >
           {children}
         </MarkdownContent>
       </div>
     );
   },
-  (prevProps, nextProps) => prevProps.children === nextProps.children && prevProps.animated === nextProps.animated
+  (prevProps, nextProps) => prevProps.children === nextProps.children
+    && prevProps.animated === nextProps.animated
+    && prevProps.streamAnimationInitialContent === nextProps.streamAnimationInitialContent
 );
 
 MessageResponse.displayName = "MessageResponse";
