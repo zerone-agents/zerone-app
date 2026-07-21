@@ -36,6 +36,7 @@ import { useProviderModels } from '@/hooks/useProviderModels';
 import { CronSchedulePicker } from './CronSchedulePicker';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
+import { getActivatedDefaultAgent } from '@/lib/agent-selection';
 import { getCronModelSelectionValue } from '@/lib/cron/model-selection';
 import type { CreateCronTaskParams } from '@/types';
 
@@ -60,6 +61,7 @@ export function CronTaskCreateDialog({
   const { activationStates } = useAgentActivationStates();
 
   const activatedAgents = agents.filter(a => a.enabled && activationStates[a.id]);
+  const activatedDefaultAgent = getActivatedDefaultAgent(agents, activationStates);
 
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -87,7 +89,7 @@ export function CronTaskCreateDialog({
     setName('');
     setScheduleValue('@once:' + dt);
     setPrompt('');
-    setAgentId(activatedAgents[0]?.id ?? '');
+    setAgentId(activatedDefaultAgent?.id ?? activatedAgents[0]?.id ?? '');
     setSubmitting(false);
     setErrors({});
     setAdvancedOpen(false);
@@ -101,7 +103,7 @@ export function CronTaskCreateDialog({
     setSelectedModel(selected?.value || '');
     setSelectedModelSelectionId(selected?.selectionId || '');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- activatedAgents is derived (.filter) and must not be a dep; reset only on open change
-  }, [open, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider, providerGroups]);
+  }, [open, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider, providerGroups, activatedDefaultAgent]);
 
   const handleModelSelect = useCallback((value: string) => {
     if (value === '__manage__') {
