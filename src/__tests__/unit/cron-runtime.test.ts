@@ -63,16 +63,38 @@ afterEach(async () => {
 });
 
 describe('Cron runtime', () => {
-  it('starts the runtime when instrumentation registers the service process', () => {
+  it('waits for the runtime to initialize when instrumentation registers the service process', async () => {
     const previousPort = process.env.ZERONE_WS_PORT;
+    const previousRuntime = process.env.NEXT_RUNTIME;
     process.env.ZERONE_WS_PORT = '0';
+    process.env.NEXT_RUNTIME = 'nodejs';
+
+    const runtime = getCronRuntime();
+    const originalStart = runtime.start.bind(runtime);
+    let releaseStart: (() => void) | null = null;
+    let markStartCalled: (() => void) | null = null;
+    const startCalled = new Promise<void>((resolve) => { markStartCalled = resolve; });
+    runtime.start = () => new Promise<void>((resolve) => {
+      releaseStart = resolve;
+      markStartCalled?.();
+    });
 
     try {
-      register();
-      assert.equal(getCronRuntime().isStarted(), true);
+      let settled = false;
+      const registration = register().then(() => { settled = true; });
+      await startCalled;
+      await Promise.resolve();
+
+      assert.equal(settled, false);
+      releaseStart?.();
+      await registration;
+      assert.equal(settled, true);
     } finally {
+      runtime.start = originalStart;
       if (previousPort === undefined) delete process.env.ZERONE_WS_PORT;
       else process.env.ZERONE_WS_PORT = previousPort;
+      if (previousRuntime === undefined) delete process.env.NEXT_RUNTIME;
+      else process.env.NEXT_RUNTIME = previousRuntime;
     }
   });
 
