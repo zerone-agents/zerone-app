@@ -12,11 +12,12 @@ export function useCronUnread() {
     setTaskIds(new Set(data.taskIds ?? []));
   }, []);
   useEffect(() => {
-    void reload();
+    const initialReload = window.setTimeout(() => { void reload(); }, 0);
     const unsubscribe = cronClient.onExecutionUpdated(() => { void reload(); });
     const handleUnreadChanged = () => { void reload(); };
     window.addEventListener('cron-unread-changed', handleUnreadChanged);
     return () => {
+      window.clearTimeout(initialReload);
       unsubscribe();
       window.removeEventListener('cron-unread-changed', handleUnreadChanged);
     };

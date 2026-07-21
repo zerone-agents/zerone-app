@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Calendar as CalendarIcon, CaretLeft, CaretRight } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -30,12 +30,6 @@ export function DatePicker({ dates, selectedDate, onSelect, onClear, placeholder
     }
     return new Date();
   });
-
-  useEffect(() => {
-    if (dates.length === 0 || selectedDate) return;
-    const [year, month] = dates[0].split('/').map(Number);
-    setCurrentMonth(new Date(year, month - 1, 1));
-  }, [dates, selectedDate]);
 
   const monthNames = [
     t('cron.month.0'), t('cron.month.1'), t('cron.month.2'), t('cron.month.3'),
@@ -71,9 +65,16 @@ export function DatePicker({ dates, selectedDate, onSelect, onClear, placeholder
   };
 
   const displayValue = selectedDate || placeholder;
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen && dates.length > 0 && !selectedDate) {
+      const [latestYear, latestMonth] = dates[0].split('/').map(Number);
+      setCurrentMonth(new Date(latestYear, latestMonth - 1, 1));
+    }
+    setOpen(nextOpen);
+  };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <Button
           variant="outline"

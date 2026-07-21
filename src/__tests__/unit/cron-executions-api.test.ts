@@ -57,9 +57,14 @@ function seedCronTask(id: string, prompt: string) {
       name TEXT,
       enabled INTEGER NOT NULL DEFAULT 1,
       model_id TEXT,
+      model_selection_id TEXT,
       provider_id TEXT
     )
   `);
+  const columns = db.prepare('PRAGMA table_info(cron_tasks)').all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === 'model_selection_id')) {
+    db.exec('ALTER TABLE cron_tasks ADD COLUMN model_selection_id TEXT');
+  }
   const existing = db.prepare('SELECT id FROM cron_tasks WHERE id = ?').get(id);
   if (!existing) {
     db.prepare(
