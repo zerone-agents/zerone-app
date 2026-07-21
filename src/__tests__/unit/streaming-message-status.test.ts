@@ -12,3 +12,14 @@ test('active chat wires WebSocket reconnect state to the streaming placeholder',
   assert.match(messageList, /isWebSocketReconnecting/);
   assert.match(streamingMessage, /streaming\.reconnecting/);
 });
+
+test('restored streams render their accumulated text without replay animation', () => {
+  const chatView = readFileSync('src/components/chat/ChatView.tsx', 'utf8');
+  const messageList = readFileSync('src/components/chat/MessageList.tsx', 'utf8');
+  const streamingMessage = readFileSync('src/components/chat/StreamingMessage.tsx', 'utf8');
+
+  assert.match(chatView, /animateStreamingText=\{animateStreamingText\}/);
+  assert.match(chatView, /streamSnapshot\?\.startedAt !== restoredStreamStartedAtRef\.current/);
+  assert.match(messageList, /animateStreamingText=\{animateStreamingText\}/);
+  assert.match(streamingMessage, /animated=\{animateStreamingText\}/);
+});

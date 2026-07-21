@@ -113,6 +113,11 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const [streamSnapshot, setStreamSnapshot] = useState<SessionStreamSnapshot | null>(
     () => getSnapshot(sessionId)
   );
+  const restoredStreamStartedAtRef = useRef(
+    streamSnapshot?.phase === 'active' || streamSnapshot?.phase === 'reconnecting'
+      ? streamSnapshot.startedAt
+      : null,
+  );
 
   const pendingQuestions = streamSnapshot?.pendingQuestions ?? [];
 
@@ -124,6 +129,10 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const isStreaming =
     streamSnapshot?.phase === 'active' ||
     streamSnapshot?.phase === 'reconnecting';
+  // A remounted view receives the full accumulated snapshot at once. Passing it
+  // to the Markdown stream renderer as animated would replay every character.
+  const animateStreamingText = isStreaming
+    && streamSnapshot?.startedAt !== restoredStreamStartedAtRef.current;
   const webSocketConnectionState = useChatWebSocketConnection();
   const isWebSocketReconnecting = shouldShowWebSocketReconnecting(
     streamSnapshot?.phase,
@@ -360,6 +369,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         messages={messages}
         streamingBlocks={streamingBlocks}
         isStreaming={isStreaming}
+        animateStreamingText={animateStreamingText}
         isWebSocketReconnecting={isWebSocketReconnecting}
         hasMore={hasMore}
         loadingMore={loadingMore}

@@ -42,6 +42,7 @@ interface MessageListProps {
   messages: Message[];
   streamingBlocks: StreamingBlock[];
   isStreaming: boolean;
+  animateStreamingText?: boolean;
   isWebSocketReconnecting?: boolean;
   hasMore?: boolean;
   loadingMore?: boolean;
@@ -55,6 +56,7 @@ export function MessageList({
   messages,
   streamingBlocks = [],
   isStreaming,
+  animateStreamingText = isStreaming,
   isWebSocketReconnecting,
   hasMore,
   loadingMore,
@@ -165,6 +167,7 @@ export function MessageList({
           <StreamingMessage
             streamingBlocks={streamingBlocks}
             isStreaming={isStreaming}
+            animateStreamingText={animateStreamingText}
             isWebSocketReconnecting={isWebSocketReconnecting}
             completedAt={streamSnapshot?.completedAt ? new Date(streamSnapshot.completedAt).toISOString() : undefined}
           />

@@ -21,6 +21,7 @@ interface StreamingMessageProps {
   content?: string;
   streamingBlocks?: StreamingBlock[];
   isStreaming: boolean;
+  animateStreamingText?: boolean;
   isWebSocketReconnecting?: boolean;
   completedAt?: string;
   messageId?: string;
@@ -36,6 +37,7 @@ function StreamingMessageImpl({
   content,
   streamingBlocks: streamingBlocksProp,
   isStreaming,
+  animateStreamingText = isStreaming,
   isWebSocketReconnecting,
   completedAt,
   messageId,
@@ -109,7 +111,7 @@ function StreamingMessageImpl({
                 );
               }
               case 'text':
-                return <Fragment key={block.id}>{renderTextBlock(block, isStreaming)}</Fragment>;
+                return <Fragment key={block.id}>{renderTextBlock(block, animateStreamingText)}</Fragment>;
               case 'compact':
                 return <CompactBlock key={block.id} block={block} />;
               case 'warning':
@@ -159,14 +161,14 @@ function StreamingMessageImpl({
 
 export const StreamingMessage = memo(StreamingMessageImpl);
 
-function renderTextBlock(block: StreamingBlock, isStreaming: boolean): React.ReactNode {
+function renderTextBlock(block: StreamingBlock, animateStreamingText: boolean): React.ReactNode {
   const content = block.content;
   const blockKey = block.id;
 
   const stripped = content.trim();
   if (!stripped) return null;
 
-  return <MessageResponse key={isStreaming ? `${blockKey}-pre` : blockKey} animated={isStreaming}>{stripped}</MessageResponse>;
+  return <MessageResponse key={blockKey} animated={animateStreamingText}>{stripped}</MessageResponse>;
 }
 
 const SUPPRESSED_WARNINGS = new Set([
