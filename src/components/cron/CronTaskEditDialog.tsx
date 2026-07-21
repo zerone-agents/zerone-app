@@ -36,6 +36,7 @@ import { useProviderModels } from '@/hooks/useProviderModels';
 import { CronSchedulePicker } from './CronSchedulePicker';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
+import { getCronModelSelectionValue } from '@/lib/cron/model-selection';
 import type { CronTask } from '@/types';
 
 interface CronTaskEditDialogProps {
@@ -111,9 +112,12 @@ export function CronTaskEditDialog({
       return;
     }
     for (const group of providerGroups) {
-      if (group.models.some(m => m.value === value)) {
+      const model = group.models.find((m) => (
+        getCronModelSelectionValue(group.provider_id, m.value) === value
+      ));
+      if (model) {
         setSelectedProviderId(group.provider_id);
-        setSelectedModel(value);
+        setSelectedModel(model.value);
         return;
       }
     }
@@ -254,7 +258,9 @@ export function CronTaskEditDialog({
                   {t('cron.selectModel')}
                 </Label>
                 <Select
-                  value={selectedModel}
+                  value={selectedProviderId && selectedModel
+                    ? getCronModelSelectionValue(selectedProviderId, selectedModel)
+                    : ''}
                   onValueChange={handleModelSelect}
                 >
                   <SelectTrigger className="h-8 text-sm">
@@ -267,7 +273,10 @@ export function CronTaskEditDialog({
                         <SelectGroup>
                           <SelectLabel>{group.provider_name}</SelectLabel>
                           {group.models.map((m) => (
-                            <SelectItem key={m.value} value={m.value}>
+                            <SelectItem
+                              key={getCronModelSelectionValue(group.provider_id, m.value)}
+                              value={getCronModelSelectionValue(group.provider_id, m.value)}
+                            >
                               {m.label}
                             </SelectItem>
                           ))}

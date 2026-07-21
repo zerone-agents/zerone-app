@@ -86,7 +86,9 @@ describe('Cron runtime', () => {
       await Promise.resolve();
 
       assert.equal(settled, false);
-      releaseStart?.();
+      const release = releaseStart as (() => void) | null;
+      assert.ok(release);
+      release();
       await registration;
       assert.equal(settled, true);
     } finally {
