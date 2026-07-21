@@ -320,19 +320,26 @@ export interface MessageResponseProps {
   children: string;
   className?: string;
   animated?: boolean;
+  streamAnimationInitialContent?: string;
 }
 
 export const MessageResponse = memo(
-  ({ className, children, animated }: MessageResponseProps) => {
+  ({ className, children, animated, streamAnimationInitialContent }: MessageResponseProps) => {
     return (
       <div className={cn("mt-1", className)}>
-        <MarkdownContent variant="full" animated={animated}>
+        <MarkdownContent
+          variant="full"
+          animated={animated}
+          streamAnimationInitialContent={streamAnimationInitialContent}
+        >
           {children}
         </MarkdownContent>
       </div>
     );
   },
-  (prevProps, nextProps) => prevProps.children === nextProps.children && prevProps.animated === nextProps.animated
+  (prevProps, nextProps) => prevProps.children === nextProps.children
+    && prevProps.animated === nextProps.animated
+    && prevProps.streamAnimationInitialContent === nextProps.streamAnimationInitialContent
 );
 
 MessageResponse.displayName = "MessageResponse";

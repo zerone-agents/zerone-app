@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, memo, useMemo } from 'react';
+import { Fragment, memo, useMemo, useState } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   Message as AIMessage,
@@ -51,6 +51,16 @@ function StreamingMessageImpl({
     () => streamingBlocksProp ?? parsedToStreamingBlocks(content ?? ''),
     [content, streamingBlocksProp],
   );
+  // LobeUI needs the text present at this component's first streaming render as
+  // its animation baseline. On a resumed session this is the accumulated text;
+  // on a new response it is normally empty, so every incoming token animates.
+  const [initialTextContentByBlock] = useState(() => new Map(
+    isStreaming
+      ? streamingBlocks
+        .filter((block): block is StreamingBlock & { type: 'text' } => block.type === 'text')
+        .map(block => [block.id, block.content.trim()])
+      : [],
+  ));
 
   const getToolStatus = (toolId: string): 'running' | 'success' | 'error' | 'denied' => {
     const hasResult = streamingBlocks.some(
@@ -109,7 +119,11 @@ function StreamingMessageImpl({
                 );
               }
               case 'text':
-                return <Fragment key={block.id}>{renderTextBlock(block, isStreaming)}</Fragment>;
+                return <Fragment key={block.id}>{renderTextBlock(
+                  block,
+                  isStreaming,
+                  initialTextContentByBlock.get(block.id),
+                )}</Fragment>;
               case 'compact':
                 return <CompactBlock key={block.id} block={block} />;
               case 'warning':
@@ -159,14 +173,26 @@ function StreamingMessageImpl({
 
 export const StreamingMessage = memo(StreamingMessageImpl);
 
-function renderTextBlock(block: StreamingBlock, isStreaming: boolean): React.ReactNode {
+function renderTextBlock(
+  block: StreamingBlock,
+  isStreaming: boolean,
+  initialTextContent?: string,
+): React.ReactNode {
   const content = block.content;
   const blockKey = block.id;
 
   const stripped = content.trim();
   if (!stripped) return null;
 
-  return <MessageResponse key={isStreaming ? `${blockKey}-pre` : blockKey} animated={isStreaming}>{stripped}</MessageResponse>;
+  return (
+    <MessageResponse
+      key={blockKey}
+      animated={isStreaming}
+      streamAnimationInitialContent={initialTextContent}
+    >
+      {stripped}
+    </MessageResponse>
+  );
 }
 
 const SUPPRESSED_WARNINGS = new Set([
