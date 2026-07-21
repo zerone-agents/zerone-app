@@ -283,6 +283,25 @@ describe('ProviderService', () => {
       }]);
     });
 
+    it('deduplicates repeated catalog model IDs for a provider', () => {
+      clearProviderCatalogCache();
+      replaceProviderPresets([{
+        id: 1, key: 'kimi-cn', name: 'Kimi', description: '', descriptionEn: '',
+        protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://example.com',
+        defaultModels: [
+          { modelId: 'k3', displayName: 'K3' },
+          { modelId: 'k3', displayName: 'K3 duplicate' },
+        ],
+        fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
+        iconKey: 'kimi', builtin: false, lockedApiKey: '', createdAt: '', updatedAt: '',
+      }]);
+      const provider = createTestProvider({ name: 'Kimi Duplicate Test', preset_key: 'kimi-cn' });
+
+      const group = getAllModelGroups().find((entry) => entry.provider_id === provider.id);
+
+      assert.deepEqual(group?.models.map((model) => model.value), ['k3']);
+    });
+
     it('auto-heals stale default provider', () => {
       setDefaultProviderId('stale-id');
       getAllModelGroups(); // should trigger cleanup

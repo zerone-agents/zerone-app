@@ -302,9 +302,14 @@ export function getAllModelGroups(): ProviderModelGroup[] {
       // Preset definitions are synced from the remote catalog and are the
       // source of truth for their labels, context windows, and ordering.
       // Keep only database models that are genuinely custom additions.
-      const catalogModelIds = new Set(catalogModels.map((model) => model.modelId));
+      const catalogModelIds = new Set<string>();
+      const uniqueCatalogModels = catalogModels.filter((model) => {
+        if (catalogModelIds.has(model.modelId)) return false;
+        catalogModelIds.add(model.modelId);
+        return true;
+      });
       models = [
-        ...catalogModels.map((model) => ({
+        ...uniqueCatalogModels.map((model) => ({
           value: model.modelId,
           selectionId: model.selectionId || model.modelId,
           label: model.displayName || model.modelId,
