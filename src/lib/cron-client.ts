@@ -75,15 +75,21 @@ export const cronClient = {
     });
   },
 
-  getExecutions: async (cronTaskId: string, limit = 20, offset = 0): Promise<{ executions: CronExecution[]; total: number }> => {
+  getExecutions: async (cronTaskId: string, limit = 20, offset = 0, unreadOnly = false, date?: string): Promise<{ executions: CronExecution[]; total: number }> => {
     const query = new URLSearchParams({
       cronTaskId,
       limit: String(limit),
       offset: String(offset),
     });
+    if (unreadOnly) query.set('unreadOnly', 'true');
+    if (date) query.set('date', date.replaceAll('/', '-'));
 
     const data = await getJson<{ executions: CronExecution[]; total: number }>(`${BASE}/executions?${query.toString()}`);
     return { executions: data.executions ?? [], total: data.total ?? 0 };
+  },
+  getExecutionDates: async (cronTaskId: string): Promise<string[]> => {
+    const data = await getJson<{ dates: string[] }>(`${BASE}/executions?${new URLSearchParams({ cronTaskId, dateOptions: 'true' })}`);
+    return data.dates ?? [];
   },
 
   fireNow: async (cronTaskId: string): Promise<{ success: boolean; message?: string }> => {
@@ -110,6 +116,15 @@ export const cronClient = {
 
   deleteExecution: async (id: string): Promise<void> => {
     await fetch(`${BASE}/executions/${id}`, { method: 'DELETE' });
+  },
+
+  markExecutionRead: async (id: string): Promise<void> => {
+    await fetch(`${BASE}/executions/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ read: true }) });
+    window.dispatchEvent(new Event('cron-unread-changed'));
+  },
+  markTaskExecutionsRead: async (cronTaskId: string): Promise<void> => {
+    await fetch(`${BASE}/executions`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cronTaskId, readAll: true }) });
+    window.dispatchEvent(new Event('cron-unread-changed'));
   },
 
   update: async (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; recurring?: boolean; model?: string; providerId?: string }): Promise<void> => {

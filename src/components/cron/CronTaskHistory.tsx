@@ -12,6 +12,7 @@ import { Pagination } from './CronTaskHistoryPagination';
 import { DatePicker } from './CronTaskHistoryDatePicker';
 import type { CronTask, CronExecution, CronExecutionStatus } from '@/types';
 import type { TranslationKey } from '@/i18n';
+import { cronClient } from '@/lib/cron-client';
 
 interface CronTaskHistoryProps {
   task: CronTask;
@@ -85,6 +86,10 @@ function getStatusBadgeStyle(status: CronExecutionStatus) {
   return statusBadgeStyles[status];
 }
 
+function isUnreadTerminalExecution(execution: CronExecution): boolean {
+  return !execution.read_at && ['succeeded', 'failed', 'interrupted', 'timeout'].includes(execution.status);
+}
+
 function StatusBadge({ status }: { status: CronExecution['status'] }) {
   const { t } = useTranslation();
 
@@ -99,6 +104,8 @@ function StatusBadge({ status }: { status: CronExecution['status'] }) {
 
 export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
   const { t } = useTranslation();
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const {
     executions,
     loading,
@@ -106,17 +113,20 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
     pageSize,
     total,
     totalPages,
+    dates: availableDates,
     setPageSize,
     goToPage,
-  } = useCronExecutions(task.id);
+  } = useCronExecutions(task.id, unreadOnly, selectedDate);
   const [manuallySelected, setManuallySelected] = useState<CronExecution | null>(null);
+  const [readExecutionIds, setReadExecutionIds] = useState<Set<string>>(new Set());
   const dateRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   const selectedExecution = manuallySelected ?? (executions.length > 0 ? executions[0] : null);
 
+  const visibleExecutions = executions;
   const groupedExecutions = useMemo(() => {
     const groups: Record<string, CronExecution[]> = {};
-    const sorted = [...executions].sort((a, b) => {
+    const sorted = [...visibleExecutions].sort((a, b) => {
       const aTime = new Date(a.started_at.replace(' ', 'T') + 'Z').getTime();
       const bTime = new Date(b.started_at.replace(' ', 'T') + 'Z').getTime();
       return bTime - aTime; // Descending
@@ -127,11 +137,13 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
       groups[dateKey].push(exec);
     });
     return groups;
-  }, [executions]);
+  }, [visibleExecutions]);
 
-  const dates = useMemo(() => Object.keys(groupedExecutions), [groupedExecutions]);
+  const groupedDates = useMemo(() => Object.keys(groupedExecutions), [groupedExecutions]);
 
   const handleDateSelect = (date: string) => {
+    setManuallySelected(null);
+    setSelectedDate(date);
     const element = dateRefs.current[date];
     if (element) {
       element.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -139,6 +151,16 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
   };
 
   const selectedOutput = selectedExecution ? extractTextOutput(selectedExecution.output || '') : '';
+  const selectExecution = async (execution: CronExecution) => {
+    setManuallySelected(execution);
+    if (!isUnreadTerminalExecution(execution) || readExecutionIds.has(execution.id)) return;
+    setReadExecutionIds((ids) => new Set(ids).add(execution.id));
+    await cronClient.markExecutionRead(execution.id);
+  };
+  const markAllRead = async () => {
+    await cronClient.markTaskExecutionsRead(task.id);
+    setReadExecutionIds(new Set(executions.filter(isUnreadTerminalExecution).map((execution) => execution.id)));
+  };
 
   return (
     <div className="flex flex-col h-full">
@@ -160,11 +182,30 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
         </div>
 
         <DatePicker
-          dates={dates}
-          selectedDate={null}
+          dates={availableDates}
+          selectedDate={selectedDate}
           onSelect={handleDateSelect}
+          onClear={() => {
+            setManuallySelected(null);
+            setSelectedDate(null);
+          }}
           placeholder={t('cron.allDates')}
         />
+        <Button
+          type="button"
+          variant={unreadOnly ? 'secondary' : 'outline'}
+          size="sm"
+          aria-pressed={unreadOnly}
+          onClick={() => {
+            setManuallySelected(null);
+            setUnreadOnly((value) => !value);
+          }}
+        >
+          Unread
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => { void markAllRead(); }}>
+          Mark all read
+        </Button>
       </div>
 
       {/* Main Content */}
@@ -183,7 +224,7 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
             </div>
           ) : (
             <div className="px-4 py-4">
-              {dates.map(date => (
+              {groupedDates.map(date => (
                 <div key={date} ref={el => { dateRefs.current[date] = el; }}>
                   {/* Date Header */}
                   <h3 className="text-base font-medium text-foreground mb-3">{date}</h3>
@@ -195,7 +236,7 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
                     {groupedExecutions[date].map((exec, index) => (
                       <div
                         key={exec.id}
-                        onClick={() => setManuallySelected(exec)}
+                        onClick={() => { void selectExecution(exec); }}
                         className={cn(
                           'relative pb-4 cursor-pointer group',
                           index === groupedExecutions[date].length - 1 && 'pb-0'
@@ -222,6 +263,7 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
                               {formatDateTime(exec.started_at)}
                             </span>
                             <StatusBadge status={exec.status} />
+                            {isUnreadTerminalExecution(exec) && !readExecutionIds.has(exec.id) && <span className="h-2 w-2 rounded-full bg-status-warning" aria-label="Unread execution" />}
                           </div>
 
                           {/* Output Preview */}

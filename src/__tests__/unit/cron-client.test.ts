@@ -287,6 +287,21 @@ describe('cronClient HTTP/WebSocket client', () => {
       const result = await cronClient.getExecutions('task-1', 10, 0);
       assert.deepEqual(result, { executions, total: 5 });
     });
+
+    it('sends unread and date filters to the server', async () => {
+      let requestedUrl = '';
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        requestedUrl = String(input);
+        return new Response(JSON.stringify({ executions: [], total: 0 }), { headers: { 'Content-Type': 'application/json' } });
+      }) as typeof fetch;
+      const cronClient = await freshImport();
+
+      await cronClient.getExecutions('task-1', 10, 20, true, '2026/07/21');
+
+      assert.match(requestedUrl, /unreadOnly=true/);
+      assert.match(requestedUrl, /date=2026-07-21/);
+      assert.match(requestedUrl, /offset=20/);
+    });
   });
 
   describe('deleteExecution()', () => {

@@ -423,6 +423,7 @@ function runMigrations(db: Database.Database): void {
       skip_reason TEXT,
       started_at TEXT NOT NULL DEFAULT (datetime('now')),
       completed_at TEXT,
+      read_at TEXT,
       scheduled_fire_time INTEGER
     );
 
@@ -527,11 +528,12 @@ function ensureCronExecutionContract(db: Database.Database): void {
   const normalizedSql = table?.sql.replace(/\s+/g, '') ?? '';
   const expectedStatusCheck = "CHECK(statusIN('pending','running','succeeded','failed','skipped','interrupted','timeout'))";
 
-  if (normalizedSql.includes(expectedStatusCheck) && columns.some((column) => column.name === 'skip_reason')) {
+  if (normalizedSql.includes(expectedStatusCheck) && columns.some((column) => column.name === 'skip_reason') && columns.some((column) => column.name === 'read_at')) {
     return;
   }
 
   const hasSkipReason = columns.some((column) => column.name === 'skip_reason');
+  const hasReadAt = columns.some((column) => column.name === 'read_at');
   const skipReason = hasSkipReason ? 'skip_reason' : 'NULL';
   const rebuild = db.transaction(() => {
     db.exec(`
@@ -551,12 +553,13 @@ function ensureCronExecutionContract(db: Database.Database): void {
         skip_reason TEXT,
         started_at TEXT NOT NULL DEFAULT (datetime('now')),
         completed_at TEXT,
+        read_at TEXT,
         scheduled_fire_time INTEGER
       );
 
       INSERT INTO cron_executions_replacement (
         id, cron_task_id, session_id, prompt, status, output, error, skip_reason,
-        started_at, completed_at, scheduled_fire_time
+        started_at, completed_at, read_at, scheduled_fire_time
       )
       SELECT
         id,
@@ -575,6 +578,7 @@ function ensureCronExecutionContract(db: Database.Database): void {
         ${skipReason},
         started_at,
         completed_at,
+        ${hasReadAt ? 'read_at' : "datetime('now')"},
         scheduled_fire_time
       FROM cron_executions;
 

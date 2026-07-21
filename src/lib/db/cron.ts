@@ -136,6 +136,7 @@ export function updateCronExecution(id: string, updates: {
   if (updates.status && TERMINAL_CRON_EXECUTION_STATUSES.has(updates.status)) {
     setClauses.push('completed_at = ?');
     values.push(now);
+    setClauses.push('read_at = NULL');
   }
 
   if (setClauses.length === 0) return;
@@ -185,24 +186,47 @@ export function getStaleCronExecutions(timeoutMs: number): CronExecution[] {
   ).all(timeoutMs / 1000) as CronExecution[];
 }
 
-export function getCronExecutions(cronTaskId: string, limit = 20, offset = 0): CronExecution[] {
+export function getCronExecutions(cronTaskId: string, limit = 20, offset = 0, unreadOnly = false, date?: string): CronExecution[] {
   const db = getDb();
+  const unreadClause = unreadOnly ? " AND read_at IS NULL AND status IN ('succeeded', 'failed', 'interrupted', 'timeout')" : '';
+  const dateClause = date ? " AND date(started_at) = ?" : '';
   return db.prepare(
-    'SELECT * FROM cron_executions WHERE cron_task_id = ? ORDER BY started_at DESC LIMIT ? OFFSET ?'
-  ).all(cronTaskId, limit, offset) as CronExecution[];
+    `SELECT * FROM cron_executions WHERE cron_task_id = ?${unreadClause}${dateClause} ORDER BY started_at DESC LIMIT ? OFFSET ?`
+  ).all(...(date ? [cronTaskId, date, limit, offset] : [cronTaskId, limit, offset])) as CronExecution[];
 }
 
-export function getCronExecutionsCount(cronTaskId: string): number {
+export function getCronExecutionsCount(cronTaskId: string, unreadOnly = false, date?: string): number {
   const db = getDb();
+  const unreadClause = unreadOnly ? " AND read_at IS NULL AND status IN ('succeeded', 'failed', 'interrupted', 'timeout')" : '';
+  const dateClause = date ? ' AND date(started_at) = ?' : '';
   const row = db.prepare(
-    'SELECT COUNT(*) as count FROM cron_executions WHERE cron_task_id = ?'
-  ).get(cronTaskId) as { count: number } | undefined;
+    `SELECT COUNT(*) as count FROM cron_executions WHERE cron_task_id = ?${unreadClause}${dateClause}`
+  ).get(...(date ? [cronTaskId, date] : [cronTaskId])) as { count: number } | undefined;
   return row?.count ?? 0;
+}
+
+export function getCronExecutionDates(cronTaskId: string): string[] {
+  return (getDb().prepare(
+    "SELECT strftime('%Y/%m/%d', started_at) AS date FROM cron_executions WHERE cron_task_id = ? GROUP BY date ORDER BY MAX(started_at) DESC"
+  ).all(cronTaskId) as Array<{ date: string }>).map((row) => row.date);
 }
 
 export function getCronExecution(id: string): CronExecution | undefined {
   const db = getDb();
   return db.prepare('SELECT * FROM cron_executions WHERE id = ?').get(id) as CronExecution | undefined;
+}
+
+export function markCronExecutionRead(id: string): void {
+  getDb().prepare("UPDATE cron_executions SET read_at = datetime('now') WHERE id = ? AND status IN ('succeeded', 'failed', 'interrupted', 'timeout')").run(id);
+}
+
+export function markCronTaskExecutionsRead(cronTaskId: string): void {
+  getDb().prepare("UPDATE cron_executions SET read_at = datetime('now') WHERE cron_task_id = ? AND read_at IS NULL AND status IN ('succeeded', 'failed', 'interrupted', 'timeout')").run(cronTaskId);
+}
+
+export function getCronUnreadCounts(): { total: number; taskIds: string[] } {
+  const rows = getDb().prepare("SELECT cron_task_id FROM cron_executions WHERE read_at IS NULL AND status IN ('succeeded', 'failed', 'interrupted', 'timeout')").all() as Array<{ cron_task_id: string }>;
+  return { total: rows.length, taskIds: [...new Set(rows.map((row) => row.cron_task_id))] };
 }
 
 export function deleteCronExecutionsForTask(cronTaskId: string): void {

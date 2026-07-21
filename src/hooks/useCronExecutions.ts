@@ -6,12 +6,13 @@ import type { CronExecution } from '@/types';
 
 const DEFAULT_PAGE_SIZE = 20;
 
-export function useCronExecutions(cronTaskId: string | null) {
+export function useCronExecutions(cronTaskId: string | null, unreadOnly = false, date: string | null = null) {
   const [executions, setExecutions] = useState<CronExecution[]>([]);
   const [loading, setLoading] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSizeState] = useState(DEFAULT_PAGE_SIZE);
   const [total, setTotal] = useState(0);
+  const [dates, setDates] = useState<string[]>([]);
   const load = useCallback(async (p: number, ps: number) => {
     if (!cronTaskId) {
       setExecutions([]);
@@ -21,7 +22,7 @@ export function useCronExecutions(cronTaskId: string | null) {
     setLoading(true);
     try {
       const offset = (p - 1) * ps;
-      const { executions: data, total: count } = await cronClient.getExecutions(cronTaskId, ps, offset);
+      const { executions: data, total: count } = await cronClient.getExecutions(cronTaskId, ps, offset, unreadOnly, date || undefined);
       if (data.length === 0 && p > 1 && count > 0) {
         const lastPage = Math.max(1, Math.ceil(count / ps));
         setPage(lastPage);
@@ -34,6 +35,11 @@ export function useCronExecutions(cronTaskId: string | null) {
     } finally {
       setLoading(false);
     }
+  }, [cronTaskId, unreadOnly, date]);
+
+  useEffect(() => {
+    if (!cronTaskId) return;
+    void cronClient.getExecutionDates(cronTaskId).then(setDates);
   }, [cronTaskId]);
 
   // Load data when page changes
@@ -41,10 +47,10 @@ export function useCronExecutions(cronTaskId: string | null) {
     load(page, pageSize);
   }, [load, page, pageSize]);
 
-  // Reset page when cronTaskId or pageSize changes
+  // Reset page when the task, page size, or result filter changes.
   useEffect(() => {
     setPage(1);
-  }, [cronTaskId, pageSize]);
+  }, [cronTaskId, pageSize, unreadOnly, date]);
 
   // WebSocket deltas trigger an authoritative HTTP snapshot reload.
   useEffect(() => {
@@ -96,6 +102,7 @@ export function useCronExecutions(cronTaskId: string | null) {
     pageSize,
     total,
     totalPages,
+    dates,
     setPageSize,
     goToPage,
     reload: () => load(page, pageSize),

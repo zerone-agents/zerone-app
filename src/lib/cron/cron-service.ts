@@ -69,10 +69,10 @@ export class CronService {
     await this.publishTaskChanged(id);
   }
 
-  getExecutions(cronTaskId: string, limit = 20, offset = 0): { executions: CronExecution[]; total: number } {
+  getExecutions(cronTaskId: string, limit = 20, offset = 0, unreadOnly = false, date?: string): { executions: CronExecution[]; total: number } {
     return {
-      executions: getCronExecutions(cronTaskId, limit, offset),
-      total: getCronExecutionsCount(cronTaskId),
+      executions: getCronExecutions(cronTaskId, limit, offset, unreadOnly, date),
+      total: getCronExecutionsCount(cronTaskId, unreadOnly, date),
     };
   }
 

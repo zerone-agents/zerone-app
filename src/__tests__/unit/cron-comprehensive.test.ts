@@ -484,6 +484,32 @@ describe('CronExecution DB operations', () => {
     assert.equal(getCronExecutions('b', 10, 0).length, 1);
   });
 
+  it('filters unread terminal executions and exposes all execution dates', () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
+    const {
+      createCronExecution,
+      updateCronExecution,
+      markCronExecutionRead,
+      getCronExecutions,
+      getCronExecutionsCount,
+      getCronExecutionDates,
+      getDb,
+    } = require('../../lib/db');
+    const unreadId = createCronExecution('t1', null, 'unread');
+    const readId = createCronExecution('t1', null, 'read');
+    updateCronExecution(unreadId, { status: 'succeeded' });
+    updateCronExecution(readId, { status: 'failed' });
+    markCronExecutionRead(readId);
+    getDb().prepare('UPDATE cron_executions SET started_at = ? WHERE id = ?').run('2026-07-20 10:00:00', unreadId);
+    getDb().prepare('UPDATE cron_executions SET started_at = ? WHERE id = ?').run('2026-07-21 10:00:00', readId);
+
+    assert.deepEqual(getCronExecutions('t1', 10, 0, true).map((execution: { id: string }) => execution.id), [unreadId]);
+    assert.equal(getCronExecutionsCount('t1', true), 1);
+    assert.deepEqual(getCronExecutionDates('t1'), ['2026/07/21', '2026/07/20']);
+    assert.deepEqual(getCronExecutions('t1', 10, 0, false, '2026-07-20').map((execution: { id: string }) => execution.id), [unreadId]);
+  });
+
   it('deduplicates by scheduled_fire_time', () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
     process.env.ZERONE_DATA_DIR = tmpDir;

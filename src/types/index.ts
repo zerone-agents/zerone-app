@@ -1213,6 +1213,7 @@ export interface CronExecution {
   skip_reason: string | null;
   started_at: string;
   completed_at: string | null;
+  read_at?: string | null;
   scheduled_fire_time: number | null;
 }
 

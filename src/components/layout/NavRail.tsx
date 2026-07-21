@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useUserInfo } from "@/hooks/useUserInfo";
+import { useCronUnread } from "@/hooks/useCronUnread";
 import {
   AgentIcon,
   ToolIcon,
@@ -65,6 +66,8 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
   const router = useRouter();
   const { t } = useTranslation();
   const { userInfo } = useUserInfo();
+  const { taskIds: unreadCronTaskIds } = useCronUnread();
+  const hasUnreadCron = unreadCronTaskIds.size > 0;
 
   const isActiveToolsRoute = toolHrefs.some(
     (r) => pathname === r || pathname.startsWith(r + "/"),
@@ -160,7 +163,8 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                     {t(item.labelKey)}
                   </span>
                   {isExpandable && (
-                    <span className="shrink-0">
+                    <span className="shrink-0 flex items-center gap-1">
+                      {hasUnreadCron && <span className="h-2 w-2 rounded-full bg-status-warning" aria-label="Unread Cron executions" />}
                       <CaretDown
                         size={20}
                         className={cn(
@@ -211,6 +215,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                               className="shrink-0"
                             />
                             <span className="overflow-hidden whitespace-nowrap">{t(sub.labelKey)}</span>
+                            {sub.href === '/cron' && hasUnreadCron && <span className="ml-auto h-2 w-2 rounded-full bg-status-warning" aria-label="Unread Cron executions" />}
                           </Link>
                         );
                       })}

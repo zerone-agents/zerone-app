@@ -25,6 +25,7 @@ interface CronTaskCardProps {
   onEdit: (id: string) => void;
   onFireNow: (id: string) => void;
   onToggle: (id: string, enabled: boolean) => void;
+  hasUnread?: boolean;
 }
 
 function formatRelativeTime(timestamp: number): string {
@@ -46,7 +47,7 @@ function extractTitle(prompt: string): string {
   return firstLine.slice(0, 30) + '…';
 }
 
-export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow, onToggle }: CronTaskCardProps) {
+export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow, onToggle, hasUnread }: CronTaskCardProps) {
   const { t } = useTranslation();
   const { getAgentById, resolveName } = useRemoteAgents();
   const tr = t as TranslateFn;
@@ -65,6 +66,7 @@ export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow,
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <span className="text-sm font-medium truncate">{title}</span>
+            {hasUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-status-warning" aria-label="Unread Cron executions" />}
             <Badge variant="outline" className="text-[10px] shrink-0 px-1.5 py-0">
               {task.recurring ? t('cron.recurring') : t('cron.oneShot')}
             </Badge>

@@ -15,6 +15,7 @@ import {
 import { useCronTasks } from '@/hooks/useCronTasks';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cronClient } from '@/lib/cron-client';
+import { useCronUnread } from '@/hooks/useCronUnread';
 import { CronTaskList } from './CronTaskList';
 import { CronEmptyState } from './CronEmptyState';
 import { CronTaskHistory } from './CronTaskHistory';
@@ -27,6 +28,7 @@ type CronView = 'list' | 'history';
 export function CronPageContent() {
   const { t } = useTranslation();
   const { tasks, loading, load, create, remove, fireNow, toggle } = useCronTasks();
+  const { taskIds: unreadTaskIds } = useCronUnread();
   const [view, setView] = useState<CronView>('list');
   const [selectedTask, setSelectedTask] = useState<CronTask | null>(null);
   const [alertMessage, setAlertMessage] = useState<string | null>(null);
@@ -135,7 +137,7 @@ export function CronPageContent() {
         ) : tasks.length === 0 ? (
           <CronEmptyState onCreateClick={handleCreateClick} />
         ) : (
-          <CronTaskList tasks={tasks} onDelete={handleDelete} onViewHistory={handleViewHistory} onEdit={handleEdit} onFireNow={handleFireNow} onToggle={toggle} />
+          <CronTaskList tasks={tasks} unreadTaskIds={unreadTaskIds} onDelete={handleDelete} onViewHistory={handleViewHistory} onEdit={handleEdit} onFireNow={handleFireNow} onToggle={toggle} />
         )}
       </div>
 
