@@ -14,6 +14,7 @@ import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Warning } from '@/components/ui/icon';
 import { CopyButton, FeedbackButtons, ForkButton } from './message-actions';
 import { parsedToStreamingBlocks } from './message-parsers';
+import { ResumedStreamingText } from './ResumedStreamingText';
 import { parseDBDate, cn } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
 
@@ -111,7 +112,7 @@ function StreamingMessageImpl({
                 );
               }
               case 'text':
-                return <Fragment key={block.id}>{renderTextBlock(block, animateStreamingText)}</Fragment>;
+                return <Fragment key={block.id}>{renderTextBlock(block, isStreaming, animateStreamingText)}</Fragment>;
               case 'compact':
                 return <CompactBlock key={block.id} block={block} />;
               case 'warning':
@@ -161,12 +162,20 @@ function StreamingMessageImpl({
 
 export const StreamingMessage = memo(StreamingMessageImpl);
 
-function renderTextBlock(block: StreamingBlock, animateStreamingText: boolean): React.ReactNode {
+function renderTextBlock(
+  block: StreamingBlock,
+  isStreaming: boolean,
+  animateStreamingText: boolean,
+): React.ReactNode {
   const content = block.content;
   const blockKey = block.id;
 
   const stripped = content.trim();
   if (!stripped) return null;
+
+  if (isStreaming && !animateStreamingText) {
+    return <ResumedStreamingText key={blockKey} content={stripped} />;
+  }
 
   return <MessageResponse key={blockKey} animated={animateStreamingText}>{stripped}</MessageResponse>;
 }
