@@ -43,7 +43,7 @@ interface CronTaskEditDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   task: CronTask | null;
-  onSubmit: (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; recurring?: boolean; model?: string; providerId?: string }) => Promise<void>;
+  onSubmit: (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; recurring?: boolean; model?: string; modelSelectionId?: string; providerId?: string }) => Promise<void>;
 }
 
 function isOneshot(cron: string): boolean {
@@ -84,9 +84,10 @@ export function CronTaskEditDialog({
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState('');
+  const [selectedModelSelectionId, setSelectedModelSelectionId] = useState('');
   const [selectedProviderId, setSelectedProviderId] = useState('');
 
-  const { providerGroups, globalDefaultModel, globalDefaultProvider } = useProviderModels();
+  const { providerGroups, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider } = useProviderModels();
 
   useEffect(() => {
     if (!open || !task) return;
@@ -103,8 +104,14 @@ export function CronTaskEditDialog({
     const pid = task.providerId || globalDefaultProvider || providerGroups[0]?.provider_id || '';
     setSelectedProviderId(pid);
     const models = providerGroups.find(g => g.provider_id === pid)?.models ?? [];
-    setSelectedModel(task.model || globalDefaultModel || models[0]?.value || '');
-  }, [open, task, globalDefaultModel, globalDefaultProvider, providerGroups, agents]);
+    const selected = models.find((model) => (
+      model.value === (task.model || globalDefaultModel)
+      && (!(task.modelSelectionId || globalDefaultSelectionId)
+        || model.selectionId === (task.modelSelectionId || globalDefaultSelectionId))
+    )) || models[0];
+    setSelectedModel(selected?.value || '');
+    setSelectedModelSelectionId(selected?.selectionId || '');
+  }, [open, task, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider, providerGroups, agents]);
 
   const handleModelSelect = useCallback((value: string) => {
     if (value === '__manage__') {
@@ -113,11 +120,12 @@ export function CronTaskEditDialog({
     }
     for (const group of providerGroups) {
       const model = group.models.find((m) => (
-        getCronModelSelectionValue(group.provider_id, m.value) === value
+        getCronModelSelectionValue(group.provider_id, m.selectionId) === value
       ));
       if (model) {
         setSelectedProviderId(group.provider_id);
         setSelectedModel(model.value);
+        setSelectedModelSelectionId(model.selectionId);
         return;
       }
     }
@@ -150,6 +158,7 @@ export function CronTaskEditDialog({
         agentId: agentId || undefined,
         providerId: selectedProviderId || undefined,
         model: selectedModel || undefined,
+        modelSelectionId: selectedModelSelectionId || undefined,
       });
       onOpenChange(false);
     } finally {
@@ -258,8 +267,8 @@ export function CronTaskEditDialog({
                   {t('cron.selectModel')}
                 </Label>
                 <Select
-                  value={selectedProviderId && selectedModel
-                    ? getCronModelSelectionValue(selectedProviderId, selectedModel)
+                  value={selectedProviderId && selectedModelSelectionId
+                    ? getCronModelSelectionValue(selectedProviderId, selectedModelSelectionId)
                     : ''}
                   onValueChange={handleModelSelect}
                 >
@@ -274,8 +283,8 @@ export function CronTaskEditDialog({
                           <SelectLabel>{group.provider_name}</SelectLabel>
                           {group.models.map((m) => (
                             <SelectItem
-                              key={getCronModelSelectionValue(group.provider_id, m.value)}
-                              value={getCronModelSelectionValue(group.provider_id, m.value)}
+                              key={getCronModelSelectionValue(group.provider_id, m.selectionId)}
+                              value={getCronModelSelectionValue(group.provider_id, m.selectionId)}
                             >
                               {m.label}
                             </SelectItem>

@@ -1190,6 +1190,7 @@ export interface CronTask {
   permanent?: boolean;
   agentId?: string;
   model?: string;
+  modelSelectionId?: string;
   providerId?: string;
   enabled?: boolean;
   validationError?: string | null;

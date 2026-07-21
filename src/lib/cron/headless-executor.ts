@@ -37,11 +37,11 @@ async function httpPost<T>(path: string, data: unknown, signal: AbortSignal): Pr
   return response.json() as Promise<T>;
 }
 
-async function resolveTaskModel(task: CronTask): Promise<{ model: string; providerId: string }> {
-  type TaskWithModel = CronTask & { model?: string; providerId?: string };
+async function resolveTaskModel(task: CronTask): Promise<{ model: string; modelSelectionId?: string; providerId: string }> {
+  type TaskWithModel = CronTask & { model?: string; modelSelectionId?: string; providerId?: string };
   const tm = task as TaskWithModel;
   if (tm.model && tm.providerId) {
-    return { model: tm.model, providerId: tm.providerId };
+    return { model: tm.model, modelSelectionId: tm.modelSelectionId, providerId: tm.providerId };
   }
   const resolved = resolveProvider({
     providerId: tm.providerId || undefined,
@@ -117,12 +117,13 @@ async function postMessageAndWait(
 }
 
 async function createHiddenSession(task: CronTask, signal: AbortSignal): Promise<string> {
-  const { model, providerId } = await resolveTaskModel(task);
+  const { model, modelSelectionId, providerId } = await resolveTaskModel(task);
   const data = await httpPost<SessionCreateResponse>('/api/chat/sessions', {
     title: `[Cron] ${task.prompt.slice(0, 40)}`,
     mode: 'code',
     working_directory: '/',
     model,
+    model_selection_id: modelSelectionId,
     provider_id: providerId,
     hidden: true,
     permission_profile: 'full_access',

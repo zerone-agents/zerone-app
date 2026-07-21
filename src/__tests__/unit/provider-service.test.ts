@@ -283,14 +283,14 @@ describe('ProviderService', () => {
       }]);
     });
 
-    it('deduplicates repeated catalog model IDs for a provider', () => {
+    it('keeps catalog entries with the same model ID when selection IDs differ', () => {
       clearProviderCatalogCache();
       replaceProviderPresets([{
         id: 1, key: 'kimi-cn', name: 'Kimi', description: '', descriptionEn: '',
         protocol: 'anthropic', authStyle: 'api_key', baseUrl: 'https://example.com',
         defaultModels: [
-          { modelId: 'k3', displayName: 'K3' },
-          { modelId: 'k3', displayName: 'K3 duplicate' },
+          { modelId: 'k3', selectionId: 'k3-stable', displayName: 'K3' },
+          { modelId: 'k3', selectionId: 'k3-preview', displayName: 'K3 preview' },
         ],
         fields: [{ key: 'api_key', label: 'API Key', type: 'password', secret: true }],
         iconKey: 'kimi', builtin: false, lockedApiKey: '', createdAt: '', updatedAt: '',
@@ -299,7 +299,13 @@ describe('ProviderService', () => {
 
       const group = getAllModelGroups().find((entry) => entry.provider_id === provider.id);
 
-      assert.deepEqual(group?.models.map((model) => model.value), ['k3']);
+      assert.deepEqual(group?.models.map((model) => ({
+        value: model.value,
+        selectionId: model.selectionId,
+      })), [
+        { value: 'k3', selectionId: 'k3-stable' },
+        { value: 'k3', selectionId: 'k3-preview' },
+      ]);
     });
 
     it('auto-heals stale default provider', () => {

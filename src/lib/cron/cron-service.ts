@@ -60,6 +60,7 @@ export class CronService {
     agentId?: string;
     recurring?: boolean;
     model?: string;
+    modelSelectionId?: string;
     providerId?: string;
   }): Promise<void> {
     await this.runtime.start();

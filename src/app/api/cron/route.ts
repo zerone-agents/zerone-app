@@ -12,7 +12,7 @@ export async function GET() {
 // POST /api/cron — create a task
 export async function POST(request: Request) {
   const body = await request.json();
-  const { cron, prompt, recurring, permanent, agentId, name, model, providerId } = body;
+  const { cron, prompt, recurring, permanent, agentId, name, model, modelSelectionId, providerId } = body;
 
   if (typeof cron !== 'string' || typeof prompt !== 'string' || typeof recurring !== 'boolean') {
     return NextResponse.json({ error: 'cron, prompt, recurring required' }, { status: 400 });
@@ -31,6 +31,7 @@ export async function POST(request: Request) {
     permanent,
     agentId,
     model,
+    modelSelectionId,
     providerId,
   });
 
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const body = await request.json();
-  const { id, name, prompt, enabled, cron, agentId, recurring, model, providerId } = body;
+  const { id, name, prompt, enabled, cron, agentId, recurring, model, modelSelectionId, providerId } = body;
 
   if (!id) {
     return NextResponse.json({ error: 'id is required' }, { status: 400 });
@@ -53,6 +54,7 @@ export async function PATCH(request: Request) {
     'prompt',
     'agentId',
     'model',
+    'modelSelectionId',
     'providerId',
   ].some((field) => Object.prototype.hasOwnProperty.call(body, field));
   if (Object.prototype.hasOwnProperty.call(body, 'enabled') && hasScheduleOrTaskUpdate) {
@@ -78,7 +80,7 @@ export async function PATCH(request: Request) {
     await getCronService().toggleTask(id, enabled);
     console.log('[cron] API PATCH — toggled task', id, enabled ? 'enabled' : 'disabled');
   } else {
-    await getCronService().updateTask(id, { name, prompt, cron, agentId, recurring, model, providerId });
+    await getCronService().updateTask(id, { name, prompt, cron, agentId, recurring, model, modelSelectionId, providerId });
     console.log('[cron] API PATCH — updated task', id);
   }
   if (clearValidationError) setCronTaskValidationError(id, null);

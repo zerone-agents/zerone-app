@@ -74,9 +74,10 @@ export function CronTaskCreateDialog({
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState('');
+  const [selectedModelSelectionId, setSelectedModelSelectionId] = useState('');
   const [selectedProviderId, setSelectedProviderId] = useState('');
 
-  const { providerGroups, globalDefaultModel, globalDefaultProvider } = useProviderModels();
+  const { providerGroups, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider } = useProviderModels();
 
   useEffect(() => {
     if (!open) return;
@@ -93,9 +94,14 @@ export function CronTaskCreateDialog({
     const pid = globalDefaultProvider || providerGroups[0]?.provider_id || '';
     setSelectedProviderId(pid);
     const models = providerGroups.find(g => g.provider_id === pid)?.models ?? [];
-    setSelectedModel(globalDefaultModel || models[0]?.value || '');
+    const selected = models.find((model) => (
+      model.value === globalDefaultModel
+      && (!globalDefaultSelectionId || model.selectionId === globalDefaultSelectionId)
+    )) || models[0];
+    setSelectedModel(selected?.value || '');
+    setSelectedModelSelectionId(selected?.selectionId || '');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- activatedAgents is derived (.filter) and must not be a dep; reset only on open change
-  }, [open, globalDefaultModel, globalDefaultProvider, providerGroups]);
+  }, [open, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider, providerGroups]);
 
   const handleModelSelect = useCallback((value: string) => {
     if (value === '__manage__') {
@@ -104,11 +110,12 @@ export function CronTaskCreateDialog({
     }
     for (const group of providerGroups) {
       const model = group.models.find((m) => (
-        getCronModelSelectionValue(group.provider_id, m.value) === value
+        getCronModelSelectionValue(group.provider_id, m.selectionId) === value
       ));
       if (model) {
         setSelectedProviderId(group.provider_id);
         setSelectedModel(model.value);
+        setSelectedModelSelectionId(model.selectionId);
         return;
       }
     }
@@ -143,6 +150,7 @@ export function CronTaskCreateDialog({
       if (selectedProviderId && selectedModel) {
         params.providerId = selectedProviderId;
         params.model = selectedModel;
+        params.modelSelectionId = selectedModelSelectionId || undefined;
       }
       await onSubmit(params);
       onOpenChange(false);
@@ -250,8 +258,8 @@ export function CronTaskCreateDialog({
                   {t('cron.selectModel')}
                 </Label>
                 <Select
-                  value={selectedProviderId && selectedModel
-                    ? getCronModelSelectionValue(selectedProviderId, selectedModel)
+                  value={selectedProviderId && selectedModelSelectionId
+                    ? getCronModelSelectionValue(selectedProviderId, selectedModelSelectionId)
                     : ''}
                   onValueChange={handleModelSelect}
                 >
@@ -266,8 +274,8 @@ export function CronTaskCreateDialog({
                           <SelectLabel>{group.provider_name}</SelectLabel>
                           {group.models.map((m) => (
                             <SelectItem
-                              key={getCronModelSelectionValue(group.provider_id, m.value)}
-                              value={getCronModelSelectionValue(group.provider_id, m.value)}
+                              key={getCronModelSelectionValue(group.provider_id, m.selectionId)}
+                              value={getCronModelSelectionValue(group.provider_id, m.selectionId)}
                             >
                               {m.label}
                             </SelectItem>
