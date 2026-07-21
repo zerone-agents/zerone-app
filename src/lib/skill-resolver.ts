@@ -37,7 +37,6 @@ export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill
   const globalDisk = scanSkillsDir(getGlobalSkillsDir(), 'global');
   const cloudRecords = getAllCloudSkills();
   const cloudSkillNames = new Set(cloudRecords.map((r) => r.skillName));
-  const cloudTypeMap = new Map(cloudRecords.map((r) => [r.skillName, r.type]));
 
   const dbSkillMap = agentId
     ? new Map(getAgentSkills(agentId).map((s) => [s.skillName, s.enabled]))
