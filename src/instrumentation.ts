@@ -1,5 +1,4 @@
 import { getWebSocketServer } from '@/lib/ws-server';
-import { getCronRuntime } from '@/lib/cron/cron-runtime';
 
 /**
  * Next.js instrumentation hook.
@@ -8,10 +7,15 @@ import { getCronRuntime } from '@/lib/cron/cron-runtime';
  * server that the renderer uses for chat stream events. The HTTP server
  * still serves Next.js pages and API routes as usual.
  */
-export function register(): void {
-  void getCronRuntime().start().catch((err) => {
-    console.error('[instrumentation] Failed to start Cron runtime:', err instanceof Error ? err.message : err);
-  });
+export async function register(): Promise<void> {
+  // Instrumentation is evaluated for both Node.js and Edge bundles. Keep the
+  // Cron runtime (SQLite + SDK native dependencies) out of the Edge graph.
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    const { getCronRuntime } = await import('@/lib/cron/cron-runtime');
+    void getCronRuntime().start().catch((err) => {
+      console.error('[instrumentation] Failed to start Cron runtime:', err instanceof Error ? err.message : err);
+    });
+  }
 
   const httpPort = parseInt(process.env.PORT || '3000', 10);
   const port = parseInt(
