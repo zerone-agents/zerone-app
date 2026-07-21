@@ -11,7 +11,6 @@ import { cn } from "@/lib/utils";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { WindowControls } from "./WindowControls";
 
-import { useTranslation } from "@/hooks/useTranslation";
 import { Toaster } from '@/components/ui/toast';
 import { useCronHandler } from "./use-cron-handler";
 import { useSessionNotifications } from "@/hooks/useSessionNotifications";
@@ -149,8 +148,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useCronHandler(effectiveSessionId);
   const { currentNotification, handleNavigate: handleNotificationNavigate } = useSessionNotifications(effectiveSessionId, markSessionRead);
-  const { t } = useTranslation();
-
   const effectiveStreamingSessionId = streamingSessionId && activeStreamingSessions.has(streamingSessionId)
     ? streamingSessionId
     : '';

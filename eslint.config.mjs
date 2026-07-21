@@ -21,6 +21,8 @@ const eslintConfig = defineConfig([
     "资料/**",
     // Git worktrees are separate working directories (gitignored), never lint them
     ".worktrees/**",
+    // Third-party patch artifacts created during dependency installation
+    "patches/**",
   ]),
 
   // ── Electron (main process) ──
