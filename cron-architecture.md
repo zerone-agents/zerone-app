@@ -71,7 +71,7 @@ Cron 定时任务系统是一个嵌入在 Zerone 桌面客户端中的任务调�
 │                                                                     │
 │   ┌─────────────┐     IPC      ┌──────────────────────────────┐    │
 │   │  Renderer    │◄───────────►│  cron-storage.ts (legacy)     │    │
-│   │  (前端 UI)   │             │  notifyCronChanged() → HTTP   │    │
+│   │  (前端 UI)   │             │  legacy local task storage    │    │
 │   └──────┬───────┘             └──────────────────────────────┘    │
 │          │                                                          │
 │          │ HTTP API / SSE                                          │
@@ -87,7 +87,6 @@ Cron 定时任务系统是一个嵌入在 Zerone 桌面客户端中的任务调�
 │  │  GET    /api/cron              → 列出所有任务           │           │
 │  │  DELETE /api/cron?id=xxx       → 删除任务              │           │
 │  │  GET    /api/cron/events       → SSE 事件流            │           │
-│  │  POST   /api/cron/notify       → 通知任务变更           │           │
 │  │  GET    /api/cron/executions   → 查询执行记录           │           │
 │  │  POST   /api/cron/executions   → 手动创建执行           │           │
 │  │  GET    /api/cron/executions/[id]  → 获取单个执行       │           │
@@ -342,7 +341,7 @@ INSERT OR IGNORE INTO cron_executions (...) VALUES (...)
 | `src/lib/cron-storage.ts` | 旧版 | 缺少 agent_id 列；save() 不在事务中；remove 用 IN 子句 |
 | `src/lib/cron/cron-storage.ts` | 新版 | 有 agent_id；save() 在事务中；remove 逐条删除 |
 
-两套代码并存容易造成混乱，且旧版 `notifyCronChanged()` 通过 HTTP POST 通知调度器刷新（已不需要）。
+两套代码并存容易造成混乱；当前运行时由 `CronService.wake()` 直接唤醒调度器，并通过 WebSocket 广播状态变更。
 
 ### 6.2 旧版 cron-client 测试已过时
 
