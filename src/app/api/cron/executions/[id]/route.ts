@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { updateCronExecution, getCronExecution, deleteCronExecution } from '@/lib/db';
+import { updateCronExecution, getCronExecution, deleteCronExecution, markCronExecutionRead } from '@/lib/db';
 
 export async function GET(
   _request: NextRequest,
@@ -25,7 +25,9 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await request.json();
-    const { status, output, error } = body;
+    const { status, output, error, read } = body;
+
+    if (read === true) markCronExecutionRead(id);
 
     updateCronExecution(id, {
       status,

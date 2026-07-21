@@ -243,7 +243,7 @@ describe('CronScheduler', () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const st = new MockStorage([mkTask({ id: '00000000-due', createdAt: now - 120_000 })]);
     const fired: string[] = [];
-    const sched = new CronScheduler({ storage: st, onFire: (t: CronTaskLike) => { fired.push(t.id); } });
+    const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
     assert.deepEqual(fired, ['00000000-due']);
     assert.equal(st.markFiredCalls.length, 1);
@@ -254,7 +254,7 @@ describe('CronScheduler', () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const st = new MockStorage([mkTask({ id: '00000000-fut', createdAt: now, cron: '0 0 * * *' })]);
     const fired: string[] = [];
-    const sched = new CronScheduler({ storage: st, onFire: (t: CronTaskLike) => { fired.push(t.id); } });
+    const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
     assert.deepEqual(fired, []);
   });
@@ -264,7 +264,7 @@ describe('CronScheduler', () => {
     const past = now - 120_000;
     const st = new MockStorage([mkTask({ id: '00000000-os', createdAt: past, recurring: false, cron: '* * * * *' })]);
     const fired: string[] = [];
-    const sched = new CronScheduler({ storage: st, onFire: (t: CronTaskLike) => { fired.push(t.id); } });
+    const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
     assert.deepEqual(fired, ['00000000-os']);
     assert.equal(st.removeCalls.length, 1);
@@ -275,7 +275,7 @@ describe('CronScheduler', () => {
     const past = now - 7 * 24 * 60 * 60 * 1000 - 1;
     const st = new MockStorage([mkTask({ id: '00000000-aged', createdAt: past, recurring: true, permanent: false })]);
     const fired: string[] = [];
-    const sched = new CronScheduler({ storage: st, onFire: (t: CronTaskLike) => { fired.push(t.id); } });
+    const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
     assert.deepEqual(fired, ['00000000-aged']);
     assert.equal(st.removeCalls.length, 1);
@@ -286,7 +286,7 @@ describe('CronScheduler', () => {
     const past = now - 7 * 24 * 60 * 60 * 1000 - 1;
     const st = new MockStorage([mkTask({ id: '00000000-perm', createdAt: past, recurring: true, permanent: true })]);
     const fired: string[] = [];
-    const sched = new CronScheduler({ storage: st, onFire: (t: CronTaskLike) => { fired.push(t.id); } });
+    const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
     assert.deepEqual(fired, ['00000000-perm']);
     assert.equal(st.markFiredCalls.length, 1);
@@ -299,7 +299,7 @@ describe('CronScheduler', () => {
     const fired: string[] = [];
     const sched = new CronScheduler({
       storage: st,
-      onFire: async () => {
+      onDue: async () => {
         fired.push('x');
         await checkNow(sched, now);
       },
@@ -308,17 +308,17 @@ describe('CronScheduler', () => {
     assert.equal(fired.length, 1);
   });
 
-  it('handles onFire error gracefully', async () => {
+  it('handles submission error gracefully', async () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const st = new MockStorage([mkTask({ id: '00000000-err', createdAt: now - 120_000 })]);
-    const sched = new CronScheduler({ storage: st, onFire: () => { throw new Error('boom'); } });
+    const sched = new CronScheduler({ storage: st, onDue: async () => { throw new Error('boom'); } });
     await checkNow(sched, now);
   });
 
   it('cleans up deleted tasks from internal state', async () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const st = new MockStorage([mkTask({ id: '00000000-due', createdAt: now - 120_000 })]);
-    const sched = new CronScheduler({ storage: st, onFire: () => {} });
+    const sched = new CronScheduler({ storage: st, onDue: async () => {} });
     await checkNow(sched, now);
     st.tasks = [];
     await checkNow(sched, now); // should not throw
@@ -383,6 +383,23 @@ describe('SqliteCronStorage CRUD', () => {
     await s.markFired([id], 999);
     const tasks = await s.load();
     assert.equal(tasks[0].lastFiredAt, 999);
+  });
+
+  it('loads server-owned next run and validation fields', async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
+    const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
+    const { getDb } = require('../../lib/db') as typeof import('../../lib/db');
+    const s = new SqliteCronStorage();
+    const id = await s.add({ cron: '* * * * *', prompt: 'p', recurring: true });
+    getDb().prepare(
+      'UPDATE cron_tasks SET next_run_at = ?, validation_error = ? WHERE id = ?'
+    ).run(1_789_876_543_210, 'Invalid cron expression', id);
+
+    const tasks = await s.load();
+
+    assert.equal(tasks[0].nextRunAt, 1_789_876_543_210);
+    assert.equal(tasks[0].validationError, 'Invalid cron expression');
   });
 
   it('persists agent_id', async () => {
@@ -465,6 +482,32 @@ describe('CronExecution DB operations', () => {
     createCronExecution('b', null, 'p3');
     assert.equal(getCronExecutions('a', 10, 0).length, 2);
     assert.equal(getCronExecutions('b', 10, 0).length, 1);
+  });
+
+  it('filters unread terminal executions and exposes all execution dates', () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-test-'));
+    process.env.ZERONE_DATA_DIR = tmpDir;
+    const {
+      createCronExecution,
+      updateCronExecution,
+      markCronExecutionRead,
+      getCronExecutions,
+      getCronExecutionsCount,
+      getCronExecutionDates,
+      getDb,
+    } = require('../../lib/db');
+    const unreadId = createCronExecution('t1', null, 'unread');
+    const readId = createCronExecution('t1', null, 'read');
+    updateCronExecution(unreadId, { status: 'succeeded' });
+    updateCronExecution(readId, { status: 'failed' });
+    markCronExecutionRead(readId);
+    getDb().prepare('UPDATE cron_executions SET started_at = ? WHERE id = ?').run('2026-07-20 10:00:00', unreadId);
+    getDb().prepare('UPDATE cron_executions SET started_at = ? WHERE id = ?').run('2026-07-21 10:00:00', readId);
+
+    assert.deepEqual(getCronExecutions('t1', 10, 0, true).map((execution: { id: string }) => execution.id), [unreadId]);
+    assert.equal(getCronExecutionsCount('t1', true), 1);
+    assert.deepEqual(getCronExecutionDates('t1'), ['2026/07/21', '2026/07/20']);
+    assert.deepEqual(getCronExecutions('t1', 10, 0, false, '2026-07-20').map((execution: { id: string }) => execution.id), [unreadId]);
   });
 
   it('deduplicates by scheduled_fire_time', () => {

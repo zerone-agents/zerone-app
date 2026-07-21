@@ -378,7 +378,7 @@ export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
           state.accumulatedText = next;
           // Inline updateOrAppendTextBlock for the error text
           updateOrAppendTextBlock(state, 'text', next);
-          state.snapshot = { ...state.snapshot, statusText: undefined };
+          state.snapshot = { ...state.snapshot, statusText: undefined, error: errorText };
         } else if (resultData.usage) {
           state.snapshot = { ...state.snapshot, lastUsage: toTokenUsage(resultData.usage) };
         }
@@ -502,6 +502,7 @@ export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
       const next = state.accumulatedText + '\n\n**Error:** ' + errorDisplay;
       state.accumulatedText = next;
       updateOrAppendTextBlock(state, 'text', next);
+      state.snapshot = { ...state.snapshot, error: errorDisplay };
       break;
     }
 

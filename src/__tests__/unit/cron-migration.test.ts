@@ -66,7 +66,7 @@ describe('CronScheduler migration', () => {
     const fired: string[] = [];
     const scheduler = new CronScheduler({
       storage,
-      onFire: (task) => {
+      onDue: async (task) => {
         fired.push(task.id);
       },
     });
@@ -94,7 +94,10 @@ describe('SqliteCronStorage migration', () => {
         recurring: true,
         permanent: false,
         agentId: 'finance',
-      },
+        model: 'k3',
+        modelSelectionId: 'k3-preview',
+        providerId: 'kimi-cn',
+      } as CronTask & { model?: string; modelSelectionId?: string; providerId?: string },
       {
         id: 'task-1',
         cron: '0 9 * * *',
@@ -116,7 +119,9 @@ describe('SqliteCronStorage migration', () => {
       ['task-1', 'task-2']
     );
     assert.equal(tasks[0]?.agentId, 'legal');
+    assert.equal((tasks[1] as CronTask & { modelSelectionId?: string }).modelSelectionId, 'k3-preview');
     assert.equal(columns.some((column) => column.name === 'agent_id'), true);
+    assert.equal(columns.some((column) => column.name === 'model_selection_id'), true);
   });
 });
 

@@ -406,7 +406,9 @@ function runMigrations(db: Database.Database): void {
       name TEXT,
       enabled INTEGER NOT NULL DEFAULT 1,
       model_id TEXT,
-      provider_id TEXT
+      provider_id TEXT,
+      validation_error TEXT,
+      next_run_at INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS cron_executions (
@@ -415,11 +417,13 @@ function runMigrations(db: Database.Database): void {
       session_id TEXT,
       prompt TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'running'
-        CHECK(status IN ('pending','running','succeeded','failed','timeout','cancelled','orphaned')),
+        CHECK(status IN ('pending','running','succeeded','failed','skipped','interrupted','timeout')),
       output TEXT,
       error TEXT,
+      skip_reason TEXT,
       started_at TEXT NOT NULL DEFAULT (datetime('now')),
       completed_at TEXT,
+      read_at TEXT,
       scheduled_fire_time INTEGER
     );
 
@@ -500,6 +504,93 @@ function runMigrations(db: Database.Database): void {
       throw error;
     }
   }
+
+  addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
+  addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');
+  ensureCronExecutionContract(db);
+}
+
+function addColumnIfMissing(db: Database.Database, table: string, definition: string): void {
+  const column = definition.split(/\s+/, 1)[0];
+  try {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${definition}`);
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes(`duplicate column name: ${column}`)) {
+      throw error;
+    }
+  }
+}
+
+function ensureCronExecutionContract(db: Database.Database): void {
+  const table = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'cron_executions'")
+    .get() as { sql: string } | undefined;
+  const columns = db.prepare('PRAGMA table_info(cron_executions)').all() as Array<{ name: string }>;
+  const normalizedSql = table?.sql.replace(/\s+/g, '') ?? '';
+  const expectedStatusCheck = "CHECK(statusIN('pending','running','succeeded','failed','skipped','interrupted','timeout'))";
+
+  if (normalizedSql.includes(expectedStatusCheck) && columns.some((column) => column.name === 'skip_reason') && columns.some((column) => column.name === 'read_at')) {
+    return;
+  }
+
+  const hasSkipReason = columns.some((column) => column.name === 'skip_reason');
+  const hasReadAt = columns.some((column) => column.name === 'read_at');
+  const skipReason = hasSkipReason ? 'skip_reason' : 'NULL';
+  const rebuild = db.transaction(() => {
+    db.exec(`
+      DROP INDEX IF EXISTS idx_cron_exec_task;
+      DROP INDEX IF EXISTS idx_cron_exec_started;
+      DROP INDEX IF EXISTS idx_cron_exec_dedup;
+
+      CREATE TABLE cron_executions_replacement (
+        id TEXT PRIMARY KEY,
+        cron_task_id TEXT NOT NULL,
+        session_id TEXT,
+        prompt TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'running'
+          CHECK(status IN ('pending','running','succeeded','failed','skipped','interrupted','timeout')),
+        output TEXT,
+        error TEXT,
+        skip_reason TEXT,
+        started_at TEXT NOT NULL DEFAULT (datetime('now')),
+        completed_at TEXT,
+        read_at TEXT,
+        scheduled_fire_time INTEGER
+      );
+
+      INSERT INTO cron_executions_replacement (
+        id, cron_task_id, session_id, prompt, status, output, error, skip_reason,
+        started_at, completed_at, read_at, scheduled_fire_time
+      )
+      SELECT
+        id,
+        cron_task_id,
+        session_id,
+        prompt,
+        CASE status
+          WHEN 'completed' THEN 'succeeded'
+          WHEN 'stopped' THEN 'interrupted'
+          WHEN 'cancelled' THEN 'interrupted'
+          WHEN 'orphaned' THEN 'interrupted'
+          ELSE status
+        END,
+        output,
+        error,
+        ${skipReason},
+        started_at,
+        completed_at,
+        ${hasReadAt ? 'read_at' : "datetime('now')"},
+        scheduled_fire_time
+      FROM cron_executions;
+
+      DROP TABLE cron_executions;
+      ALTER TABLE cron_executions_replacement RENAME TO cron_executions;
+      CREATE INDEX idx_cron_exec_task ON cron_executions(cron_task_id);
+      CREATE INDEX idx_cron_exec_started ON cron_executions(started_at DESC);
+      CREATE UNIQUE INDEX idx_cron_exec_dedup ON cron_executions(cron_task_id, scheduled_fire_time);
+    `);
+  });
+
+  rebuild();
 }
 
 function ensureFtsIntegrity(db: Database.Database): void {

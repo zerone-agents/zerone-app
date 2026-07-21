@@ -1,17 +1,22 @@
 import { NextRequest } from 'next/server';
 import { getCronService } from '@/lib/cron/cron-service';
+import { getCronUnreadCounts, markCronTaskExecutionsRead, getCronExecutionDates } from '@/lib/db';
 
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
+    if (searchParams.get('unread') === 'true') return Response.json(getCronUnreadCounts());
     const cronTaskId = searchParams.get('cronTaskId');
     if (!cronTaskId) {
       return Response.json({ error: 'cronTaskId is required' }, { status: 400 });
     }
+    if (searchParams.get('dateOptions') === 'true') return Response.json({ dates: getCronExecutionDates(cronTaskId) });
     const limit = parseInt(searchParams.get('limit') || '20', 10);
     const offset = parseInt(searchParams.get('offset') || '0', 10);
-    const { executions, total } = getCronService().getExecutions(cronTaskId, limit, offset);
+    const unreadOnly = searchParams.get('unreadOnly') === 'true';
+    const date = searchParams.get('date') || undefined;
+    const { executions, total } = getCronService().getExecutions(cronTaskId, limit, offset, unreadOnly, date);
     return Response.json({ executions, total });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
@@ -33,4 +38,11 @@ export async function POST(request: NextRequest) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     return Response.json({ success: false, message }, { status: 500 });
   }
+}
+
+export async function PATCH(request: NextRequest) {
+  const { cronTaskId, readAll } = await request.json();
+  if (!cronTaskId || readAll !== true) return Response.json({ error: 'cronTaskId and readAll are required' }, { status: 400 });
+  markCronTaskExecutionsRead(cronTaskId);
+  return Response.json({ ok: true });
 }

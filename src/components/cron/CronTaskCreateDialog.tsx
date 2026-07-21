@@ -36,6 +36,8 @@ import { useProviderModels } from '@/hooks/useProviderModels';
 import { CronSchedulePicker } from './CronSchedulePicker';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
+import { getActivatedDefaultAgent } from '@/lib/agent-selection';
+import { getCronModelSelectionValue } from '@/lib/cron/model-selection';
 import type { CreateCronTaskParams } from '@/types';
 
 interface CronTaskCreateDialogProps {
@@ -59,6 +61,7 @@ export function CronTaskCreateDialog({
   const { activationStates } = useAgentActivationStates();
 
   const activatedAgents = agents.filter(a => a.enabled && activationStates[a.id]);
+  const activatedDefaultAgent = getActivatedDefaultAgent(agents, activationStates);
 
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -73,9 +76,10 @@ export function CronTaskCreateDialog({
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [selectedModel, setSelectedModel] = useState('');
+  const [selectedModelSelectionId, setSelectedModelSelectionId] = useState('');
   const [selectedProviderId, setSelectedProviderId] = useState('');
 
-  const { providerGroups, globalDefaultModel, globalDefaultProvider } = useProviderModels();
+  const { providerGroups, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider } = useProviderModels();
 
   useEffect(() => {
     if (!open) return;
@@ -85,16 +89,21 @@ export function CronTaskCreateDialog({
     setName('');
     setScheduleValue('@once:' + dt);
     setPrompt('');
-    setAgentId(activatedAgents[0]?.id ?? '');
+    setAgentId(activatedDefaultAgent?.id ?? activatedAgents[0]?.id ?? '');
     setSubmitting(false);
     setErrors({});
     setAdvancedOpen(false);
     const pid = globalDefaultProvider || providerGroups[0]?.provider_id || '';
     setSelectedProviderId(pid);
     const models = providerGroups.find(g => g.provider_id === pid)?.models ?? [];
-    setSelectedModel(globalDefaultModel || models[0]?.value || '');
+    const selected = models.find((model) => (
+      model.value === globalDefaultModel
+      && (!globalDefaultSelectionId || model.selectionId === globalDefaultSelectionId)
+    )) || models[0];
+    setSelectedModel(selected?.value || '');
+    setSelectedModelSelectionId(selected?.selectionId || '');
     // eslint-disable-next-line react-hooks/exhaustive-deps -- activatedAgents is derived (.filter) and must not be a dep; reset only on open change
-  }, [open, globalDefaultModel, globalDefaultProvider, providerGroups]);
+  }, [open, globalDefaultModel, globalDefaultSelectionId, globalDefaultProvider, providerGroups, activatedDefaultAgent]);
 
   const handleModelSelect = useCallback((value: string) => {
     if (value === '__manage__') {
@@ -102,9 +111,13 @@ export function CronTaskCreateDialog({
       return;
     }
     for (const group of providerGroups) {
-      if (group.models.some(m => m.value === value)) {
+      const model = group.models.find((m) => (
+        getCronModelSelectionValue(group.provider_id, m.selectionId) === value
+      ));
+      if (model) {
         setSelectedProviderId(group.provider_id);
-        setSelectedModel(value);
+        setSelectedModel(model.value);
+        setSelectedModelSelectionId(model.selectionId);
         return;
       }
     }
@@ -139,6 +152,7 @@ export function CronTaskCreateDialog({
       if (selectedProviderId && selectedModel) {
         params.providerId = selectedProviderId;
         params.model = selectedModel;
+        params.modelSelectionId = selectedModelSelectionId || undefined;
       }
       await onSubmit(params);
       onOpenChange(false);
@@ -246,7 +260,9 @@ export function CronTaskCreateDialog({
                   {t('cron.selectModel')}
                 </Label>
                 <Select
-                  value={selectedModel}
+                  value={selectedProviderId && selectedModelSelectionId
+                    ? getCronModelSelectionValue(selectedProviderId, selectedModelSelectionId)
+                    : ''}
                   onValueChange={handleModelSelect}
                 >
                   <SelectTrigger className="h-8 text-sm">
@@ -259,7 +275,10 @@ export function CronTaskCreateDialog({
                         <SelectGroup>
                           <SelectLabel>{group.provider_name}</SelectLabel>
                           {group.models.map((m) => (
-                            <SelectItem key={m.value} value={m.value}>
+                            <SelectItem
+                              key={getCronModelSelectionValue(group.provider_id, m.selectionId)}
+                              value={getCronModelSelectionValue(group.provider_id, m.selectionId)}
+                            >
                               {m.label}
                             </SelectItem>
                           ))}

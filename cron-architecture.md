@@ -2,6 +2,47 @@
 
 > 基于 `feat/cron-agents` 分支代码分析，日期：2026-04-29
 
+> 更新：2026-07-20。以下“重构目标架构”已获确认，将以服务进程内的持久化调度与执行协调器替换现有的懒初始化、SSE 单通道实现。
+
+---
+
+## 重构目标架构
+
+Cron 继续运行在 Zerone 的本地 Next 服务进程中；不迁入 Electron 主进程。Electron 主进程负责服务进程和应用生命周期，Renderer 通过一条共享 WebSocket 接收 Chat 与 Cron 的实时事件，HTTP 保持任务 CRUD 和全量查询。
+
+```mermaid
+flowchart LR
+  Renderer["Renderer UI"] -->|"HTTP: CRUD / state refresh"| Server["Next 服务进程"]
+  Renderer <-->|"一条 Runtime WebSocket"| Server
+  Main["Electron 主进程"] -->|"启动 / 退出服务进程"| Server
+  Server --> Runtime["CronRuntime"]
+  Runtime --> Scheduler["CronScheduler"]
+  Runtime --> Coordinator["CronExecutionCoordinator"]
+  Scheduler -->|"到期任务"| Coordinator
+  Coordinator <--> DB[("SQLite")]
+  Coordinator --> Executor["Headless Executor"]
+  Executor -->|"/api/chat"| Server
+  Coordinator -->|"cron.* 事件"| Server
+```
+
+### 运行规则
+
+- 服务进程启动即初始化 `CronRuntime`，不得依赖访问 Cron 页面或 API。
+- `CronScheduler` 只负责计算到期与唤醒；`CronExecutionCoordinator` 独占执行领取、活跃任务管理、取消、状态落库与事件发布。
+- 同一任务若已有 `pending` 或 `running` 执行，到期时写入 `skipped` 记录，不并发启动 Agent。
+- 电脑休眠期间不执行；唤醒后每项到期任务最多补跑一次，不累计补跑。
+- 执行失败、超时、被取消或服务重启中断均不自动重试。
+- 应用完全退出时停止领取新任务，取消已运行任务并在 drain 超时后标记 `interrupted`；服务异常重启后，启动恢复也将遗留活跃记录标记为 `interrupted`。
+- 任务创建和更新共享严格的 Cron 校验；启动时会禁用历史非法任务并将错误暴露给 UI。
+
+### 实时通信
+
+Runtime WebSocket 在同一物理连接上分主题订阅：Chat 保持 `sessionId` 快照流，Cron 新增 `cron` topic，发送 `cron.task.changed` 与 `cron.execution.changed` 增量事件。客户端订阅、重连或窗口恢复时先通过 HTTP 获取权威快照，再应用 WS 增量，避免断线丢失状态。
+
+### 执行状态
+
+`pending`、`running`、`succeeded`、`failed`、`skipped`、`interrupted`、`timeout`。其中 `skipped` 是同任务已在运行时的正常调度结果，不等同于失败。
+
 ---
 
 ## 1. 系统总览
@@ -30,7 +71,7 @@ Cron 定时任务系统是一个嵌入在 Zerone 桌面客户端中的任务调�
 │                                                                     │
 │   ┌─────────────┐     IPC      ┌──────────────────────────────┐    │
 │   │  Renderer    │◄───────────►│  cron-storage.ts (legacy)     │    │
-│   │  (前端 UI)   │             │  notifyCronChanged() → HTTP   │    │
+│   │  (前端 UI)   │             │  legacy local task storage    │    │
 │   └──────┬───────┘             └──────────────────────────────┘    │
 │          │                                                          │
 │          │ HTTP API / SSE                                          │
@@ -46,7 +87,6 @@ Cron 定时任务系统是一个嵌入在 Zerone 桌面客户端中的任务调�
 │  │  GET    /api/cron              → 列出所有任务           │           │
 │  │  DELETE /api/cron?id=xxx       → 删除任务              │           │
 │  │  GET    /api/cron/events       → SSE 事件流            │           │
-│  │  POST   /api/cron/notify       → 通知任务变更           │           │
 │  │  GET    /api/cron/executions   → 查询执行记录           │           │
 │  │  POST   /api/cron/executions   → 手动创建执行           │           │
 │  │  GET    /api/cron/executions/[id]  → 获取单个执行       │           │
@@ -301,7 +341,7 @@ INSERT OR IGNORE INTO cron_executions (...) VALUES (...)
 | `src/lib/cron-storage.ts` | 旧版 | 缺少 agent_id 列；save() 不在事务中；remove 用 IN 子句 |
 | `src/lib/cron/cron-storage.ts` | 新版 | 有 agent_id；save() 在事务中；remove 逐条删除 |
 
-两套代码并存容易造成混乱，且旧版 `notifyCronChanged()` 通过 HTTP POST 通知调度器刷新（已不需要）。
+两套代码并存容易造成混乱；当前运行时由 `CronService.wake()` 直接唤醒调度器，并通过 WebSocket 广播状态变更。
 
 ### 6.2 旧版 cron-client 测试已过时
 

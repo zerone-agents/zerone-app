@@ -11,16 +11,13 @@ import { cn } from "@/lib/utils";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { WindowControls } from "./WindowControls";
 
-import { useCronScheduler } from "@/hooks/useCronScheduler";
 import { useTranslation } from "@/hooks/useTranslation";
-import { showToast } from "@/hooks/useToast";
 import { Toaster } from '@/components/ui/toast';
 import { useCronHandler } from "./use-cron-handler";
 import { useSessionNotifications } from "@/hooks/useSessionNotifications";
 import { SessionNotification } from "./SessionNotification";
 import { AntdProvider } from './AntdProvider';
 
-import type { CronTask } from '@zerone-agent/open-agent-sdk';
 
 const getPreviewOpenKey = (sid: string) => `zerone:preview-open:${sid}`;
 const getPreviewFileKey = (sid: string) => `zerone:preview-file:${sid}`;
@@ -157,18 +154,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const effectiveStreamingSessionId = streamingSessionId && activeStreamingSessions.has(streamingSessionId)
     ? streamingSessionId
     : '';
-
-  const handleCronFire = useCallback(async (task: CronTask) => {
-    console.log("[cron] SSE notification: task fired", task.id);
-
-    const taskLabel = (task as { name?: string }).name || task.prompt?.slice(0, 40) || task.id;
-    showToast({
-      type: 'info',
-      message: t('cron.fired', { name: taskLabel }),
-    });
-  }, [t]);
-
-  useCronScheduler(handleCronFire);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && (window as unknown as { electronAPI?: { sync?: { start: () => void } } }).electronAPI?.sync?.start) {

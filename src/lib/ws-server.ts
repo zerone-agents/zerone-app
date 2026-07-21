@@ -1,7 +1,12 @@
 import { WebSocket, WebSocketServer } from 'ws';
 import { getStreamRegistry } from './stream-registry';
 import type { RuntimeStreamEvent } from './stream-registry/types';
-import type { SessionStreamSnapshot } from '@/types';
+import type {
+  CronExecution,
+  CronRuntimeWebSocketEvent,
+  CronTask,
+  SessionStreamSnapshot,
+} from '@/types';
 
 interface ClientState {
   ws: WebSocket;
@@ -15,6 +20,14 @@ const UI_EVENT_TYPES = new Set(['mode_changed', 'task_update', 'init_meta', 'sta
 const clients = new Map<WebSocket, ClientState>();
 let wss: WebSocketServer | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+function sessionSubscriptionKey(sessionId: string): string {
+  return `session:${sessionId}`;
+}
+
+function topicSubscriptionKey(topic: 'cron'): string {
+  return `topic:${topic}`;
+}
 
 function startHeartbeat(): void {
   if (heartbeatTimer) return;
@@ -85,8 +98,9 @@ function sendUiEvent(ws: WebSocket, sessionId: string, runtimeEvent: RuntimeStre
 function handleSubscribe(ws: WebSocket, sessionId: string, sinceSeq = 0): void {
   const state = clients.get(ws);
   if (!state) return;
-  state.subscriptions.get(sessionId)?.();
-  state.subscriptions.delete(sessionId);
+  const subscriptionKey = sessionSubscriptionKey(sessionId);
+  state.subscriptions.get(subscriptionKey)?.();
+  state.subscriptions.delete(subscriptionKey);
 
   const registry = getStreamRegistry();
   const initialSnapshot = registry.getSnapshot(sessionId);
@@ -127,7 +141,7 @@ function handleSubscribe(ws: WebSocket, sessionId: string, sinceSeq = 0): void {
     if (snapshotTimer) clearTimeout(snapshotTimer);
     unsubscribeRuntime();
   };
-  state.subscriptions.set(sessionId, unsubscribe);
+  state.subscriptions.set(subscriptionKey, unsubscribe);
 
   for (const runtimeEvent of registry.getEventsSince(sessionId, sinceSeq)) {
     sendUiEvent(ws, sessionId, runtimeEvent);
@@ -135,17 +149,42 @@ function handleSubscribe(ws: WebSocket, sessionId: string, sinceSeq = 0): void {
   sendSnapshot(ws, sessionId, registry.getSequence(sessionId), initialSnapshot);
 }
 
+function broadcastCronEvent(event: CronRuntimeWebSocketEvent): void {
+  const subscriptionKey = topicSubscriptionKey('cron');
+  const serialized = JSON.stringify(event);
+  for (const [ws, state] of clients) {
+    if (ws.readyState === WebSocket.OPEN && state.subscriptions.has(subscriptionKey)) {
+      ws.send(serialized);
+    }
+  }
+}
+
+export function broadcastCronTaskChanged(task: CronTask): void {
+  broadcastCronEvent({ type: 'cron.task.changed', payload: task });
+}
+
+export function broadcastCronExecutionChanged(execution: CronExecution): void {
+  broadcastCronEvent({ type: 'cron.execution.changed', payload: execution });
+}
+
 export function handleWebSocketMessage(
   ws: WebSocket,
-  message: { type?: string; sessionId?: string; sinceSeq?: number },
+  message: { type?: string; sessionId?: string; sinceSeq?: number; topic?: 'cron' },
 ): void {
   const state = clients.get(ws);
   if (!state) return;
-  if (message.type === 'subscribe' && message.sessionId) {
+  if (message.type === 'subscribe' && message.topic === 'cron') {
+    state.subscriptions.set(topicSubscriptionKey(message.topic), () => undefined);
+  } else if (message.type === 'unsubscribe' && message.topic === 'cron') {
+    const subscriptionKey = topicSubscriptionKey(message.topic);
+    state.subscriptions.get(subscriptionKey)?.();
+    state.subscriptions.delete(subscriptionKey);
+  } else if (message.type === 'subscribe' && message.sessionId) {
     handleSubscribe(ws, message.sessionId, message.sinceSeq ?? 0);
   } else if (message.type === 'unsubscribe' && message.sessionId) {
-    state.subscriptions.get(message.sessionId)?.();
-    state.subscriptions.delete(message.sessionId);
+    const subscriptionKey = sessionSubscriptionKey(message.sessionId);
+    state.subscriptions.get(subscriptionKey)?.();
+    state.subscriptions.delete(subscriptionKey);
   } else if (message.type === 'pong') {
     state.pongReceived = true;
   }

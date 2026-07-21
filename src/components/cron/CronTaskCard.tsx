@@ -1,6 +1,5 @@
 'use client';
 
-import { useState, useMemo } from 'react';
 import { Trash, ArrowClockwise, Lightning, DotsThree, Clock, PencilSimple } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -15,7 +14,6 @@ import {
 import { useTranslation } from '@/hooks/useTranslation';
 import { cronToHuman, formatNextRunTime } from '@/lib/cron-human';
 import type { TranslateFn } from '@/lib/cron-human';
-import { nextCronRunMs } from '@/lib/cron-parser';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { getAgentBranding } from '@/lib/agent-branding';
 import type { CronTask } from '@/types';
@@ -27,6 +25,7 @@ interface CronTaskCardProps {
   onEdit: (id: string) => void;
   onFireNow: (id: string) => void;
   onToggle: (id: string, enabled: boolean) => void;
+  hasUnread?: boolean;
 }
 
 function formatRelativeTime(timestamp: number): string {
@@ -48,31 +47,26 @@ function extractTitle(prompt: string): string {
   return firstLine.slice(0, 30) + '…';
 }
 
-export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow, onToggle }: CronTaskCardProps) {
+export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow, onToggle, hasUnread }: CronTaskCardProps) {
   const { t } = useTranslation();
   const { getAgentById, resolveName } = useRemoteAgents();
   const tr = t as TranslateFn;
-  const enabled = task.enabled !== false;
+  const hasValidationError = Boolean(task.validationError);
+  const enabled = task.enabled !== false && !hasValidationError;
 
   const title = task.name || extractTitle(task.prompt);
   const scheduleLabel = cronToHuman(task.cron, tr);
   const agent = task.agentId ? getAgentById(task.agentId) : null;
-  const [now] = useState(() => Date.now());
-
-  const nextRunMs = useMemo(() =>
-    task.recurring ? nextCronRunMs(task.cron, now) : null,
-    [task.recurring, task.cron, now]
-  );
-
   return (
     <div
-      className="rounded-lg border border-border/50 p-4 flex flex-col justify-between gap-3 transition-shadow hover:shadow-sm cursor-pointer"
+      className={`rounded-lg border p-4 flex flex-col justify-between gap-3 transition-shadow hover:shadow-sm cursor-pointer ${hasValidationError ? 'border-destructive/50' : 'border-border/50'}`}
       onClick={() => onViewHistory(task.id)}
     >
       <div className="space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <span className="text-sm font-medium truncate">{title}</span>
+            {hasUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-status-warning" aria-label="Unread Cron executions" />}
             <Badge variant="outline" className="text-[10px] shrink-0 px-1.5 py-0">
               {task.recurring ? t('cron.recurring') : t('cron.oneShot')}
             </Badge>
@@ -92,6 +86,7 @@ export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow,
           <Switch
             size="sm"
             checked={enabled}
+            disabled={hasValidationError}
             onCheckedChange={(val) => onToggle(task.id, val)}
             onClick={(e) => e.stopPropagation()}
           />
@@ -108,10 +103,14 @@ export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow,
           <span>{scheduleLabel}</span>
         </div>
 
-        {nextRunMs ? (
+        {hasValidationError ? (
+          <div className="text-xs text-destructive" role="alert">
+            {task.validationError}
+          </div>
+        ) : task.nextRunAt ? (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <ArrowClockwise size={14} className="shrink-0" />
-            <span>{t('cron.nextRun')}: {formatNextRunTime(nextRunMs, tr)}</span>
+            <span>{t('cron.nextRun')}: {formatNextRunTime(task.nextRunAt, tr)}</span>
           </div>
         ) : task.lastFiredAt ? (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">

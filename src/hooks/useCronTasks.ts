@@ -47,14 +47,23 @@ export function useCronTasks() {
   }, []);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    const reload = () => { void load(); };
+    const unsubscribeChanged = cronClient.onChanged(reload);
+    const unsubscribeConnected = cronClient.onRuntimeConnected(reload);
+    const handleWindowRestore = () => {
+      if (document.visibilityState === 'visible') reload();
+    };
 
-  useEffect(() => {
-    const unsubscribe = cronClient.onChanged(() => {
-      load();
-    });
-    return unsubscribe;
+    // Subscribe before loading so this snapshot is authoritative from the first render.
+    reload();
+    window.addEventListener('focus', handleWindowRestore);
+    document.addEventListener('visibilitychange', handleWindowRestore);
+    return () => {
+      unsubscribeChanged();
+      unsubscribeConnected();
+      window.removeEventListener('focus', handleWindowRestore);
+      document.removeEventListener('visibilitychange', handleWindowRestore);
+    };
   }, [load]);
 
   return { tasks, loading, load, create, remove, fireNow, toggle };

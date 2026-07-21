@@ -1043,6 +1043,10 @@ export interface ChatWebSocketMessage {
   snapshot?: SessionStreamSnapshot;
 }
 
+export type CronRuntimeWebSocketEvent =
+  | { type: 'cron.task.changed'; payload: CronTask }
+  | { type: 'cron.execution.changed'; payload: CronExecution };
+
 export interface QueuedMessage {
   id: string;
   sessionId: string;
@@ -1186,20 +1190,30 @@ export interface CronTask {
   permanent?: boolean;
   agentId?: string;
   model?: string;
+  modelSelectionId?: string;
   providerId?: string;
   enabled?: boolean;
+  validationError?: string | null;
+  nextRunAt?: number | null;
 }
+
+export type CronExecutionStatus =
+  | 'pending' | 'running' | 'succeeded' | 'failed'
+  | 'skipped' | 'interrupted' | 'timeout';
 
 export interface CronExecution {
   id: string;
   cron_task_id: string;
+  name?: string | null;
   session_id: string | null;
   prompt: string;
-  status: 'pending' | 'running' | 'succeeded' | 'failed' | 'timeout' | 'cancelled' | 'orphaned' | 'completed' | 'stopped';
+  status: CronExecutionStatus;
   output: string | null;
   error: string | null;
+  skip_reason: string | null;
   started_at: string;
   completed_at: string | null;
+  read_at?: string | null;
   scheduled_fire_time: number | null;
 }
 

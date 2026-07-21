@@ -28,7 +28,6 @@
 | 问题 | 严重度 | 根因 |
 |------|--------|------|
 | 窗口关闭后事件丢失 | P0 | 调度在渲染进程，窗口关闭 → `mainWindow` 为 null → `cron:fire` IPC 静默丢失 |
-| 缺少 `/api/cron/notify` 端点 | P1 | Agent cron 工具调用返回 404 |
 | 非法 cron 表达式静默失败 | P2 | `cron-parser` 返回 `Infinity` 无错误处理 |
 | day-of-month / day-of-week OR 语义 | P3 | 不符合标准 cron AND 语义 |
 

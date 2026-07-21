@@ -153,6 +153,16 @@ afterEach(() => {
 });
 
 describe('chat WebSocket connection state', () => {
+  it('reuses one socket for chat session and cron subscriptions', async () => {
+    const client = await loadClient();
+    subscriptions.push(client.subscribeChatWebSocket('session-1', () => {}));
+    subscriptions.push(client.subscribeCronRuntime(() => {}));
+
+    await flushMicrotasks();
+
+    assert.equal(FakeWebSocket.instances.length, 1);
+  });
+
   it('accepts a new generation sequence one after a late old-generation snapshot', async () => {
     const client = await loadClient();
     const received: number[] = [];
@@ -260,5 +270,24 @@ describe('chat WebSocket connection state', () => {
     assert.equal(client.getChatWebSocketConnectionState(), 'connecting');
     second.message(JSON.stringify(makeSnapshotMessage('session-b', 1)));
     assert.equal(client.getChatWebSocketConnectionState(), 'connected');
+  });
+
+  it('starts the next chat epoch as connecting when cron remains subscribed', async () => {
+    const client = await loadClient();
+    const unsubscribeChat = client.subscribeChatWebSocket('session-a', () => {});
+    subscriptions.push(client.subscribeCronRuntime(() => {}));
+    sequenceResets.push(() => client.resetChatWebSocketSequence('session-a'));
+    await flushMicrotasks();
+
+    const ws = FakeWebSocket.instances[0];
+    ws.open();
+    ws.message(JSON.stringify(makeSnapshotMessage('session-a', 101)));
+    assert.equal(client.getChatWebSocketConnectionState(), 'connected');
+
+    unsubscribeChat();
+    subscriptions.push(client.subscribeChatWebSocket('session-b', () => {}));
+    sequenceResets.push(() => client.resetChatWebSocketSequence('session-b'));
+
+    assert.equal(client.getChatWebSocketConnectionState(), 'connecting');
   });
 });

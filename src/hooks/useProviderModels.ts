@@ -17,10 +17,10 @@ export interface UseProviderModelsReturn {
   currentModelOption: ProviderModelEntry | undefined;
   /** Global default model (model value) */
   globalDefaultModel: string | undefined;
+  /** Global default model's provider-local catalogue selection identity */
+  globalDefaultSelectionId: string | undefined;
   /** Global default model's provider ID */
   globalDefaultProvider: string | undefined;
-  /** Global default model's provider-local selection ID */
-  globalDefaultSelectionId: string | undefined;
 }
 
 export function useProviderModels(

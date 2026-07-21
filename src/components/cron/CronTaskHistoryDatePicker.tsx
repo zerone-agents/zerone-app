@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Calendar as CalendarIcon, CaretLeft, CaretRight } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,10 +15,11 @@ interface DatePickerProps {
   dates: string[];
   selectedDate: string | null;
   onSelect: (date: string) => void;
+  onClear: () => void;
   placeholder: string;
 }
 
-export function DatePicker({ dates, selectedDate, onSelect, placeholder }: DatePickerProps) {
+export function DatePicker({ dates, selectedDate, onSelect, onClear, placeholder }: DatePickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [currentMonth, setCurrentMonth] = useState(() => {
@@ -29,6 +30,12 @@ export function DatePicker({ dates, selectedDate, onSelect, placeholder }: DateP
     }
     return new Date();
   });
+
+  useEffect(() => {
+    if (dates.length === 0 || selectedDate) return;
+    const [year, month] = dates[0].split('/').map(Number);
+    setCurrentMonth(new Date(year, month - 1, 1));
+  }, [dates, selectedDate]);
 
   const monthNames = [
     t('cron.month.0'), t('cron.month.1'), t('cron.month.2'), t('cron.month.3'),
@@ -42,7 +49,7 @@ export function DatePicker({ dates, selectedDate, onSelect, placeholder }: DateP
     t('cron.weekdayShort.6'),
   ];
 
-  const availableDates = useState(() => new Set(dates))[0];
+  const availableDates = new Set(dates);
 
   const year = currentMonth.getFullYear();
   const month = currentMonth.getMonth();
@@ -116,6 +123,8 @@ export function DatePicker({ dates, selectedDate, onSelect, placeholder }: DateP
             return (
               <button
                 key={day}
+                type="button"
+                disabled={!hasData}
                 onClick={() => handleSelect(day)}
                 className={cn(
                   'h-7 w-7 text-xs rounded-md flex items-center justify-center transition-colors',
@@ -123,7 +132,7 @@ export function DatePicker({ dates, selectedDate, onSelect, placeholder }: DateP
                     ? 'bg-primary text-primary-foreground'
                     : hasData
                     ? 'bg-primary/10 text-primary font-medium hover:bg-primary/20 cursor-pointer'
-                    : 'hover:bg-muted cursor-pointer'
+                    : 'text-muted-foreground/40 cursor-not-allowed'
                 )}
               >
                 {day}
@@ -137,19 +146,34 @@ export function DatePicker({ dates, selectedDate, onSelect, placeholder }: DateP
           <span className="text-[10px] text-muted-foreground">
             {t('cron.dateCount', { count: dates.length })}
           </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 text-xs"
-            onClick={() => {
-              if (dates.length > 0) {
-                onSelect(dates[0]);
-                setOpen(false);
-              }
-            }}
-          >
-            {t('cron.latest')}
-          </Button>
+          <div className="flex items-center gap-1">
+            {selectedDate && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 text-xs"
+                onClick={() => {
+                  onClear();
+                  setOpen(false);
+                }}
+              >
+                {placeholder}
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-6 text-xs"
+              onClick={() => {
+                if (dates.length > 0) {
+                  onSelect(dates[0]);
+                  setOpen(false);
+                }
+              }}
+            >
+              {t('cron.latest')}
+            </Button>
+          </div>
         </div>
       </PopoverContent>
     </Popover>

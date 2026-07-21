@@ -6,6 +6,7 @@ import path from 'path';
 
 let tmpDir: string;
 const originalDataDir = process.env.ZERONE_DATA_DIR;
+const originalCronShutdownToken = process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
 const cleanupDirs: string[] = [];
 
 process.on('exit', () => {
@@ -21,9 +22,11 @@ process.on('exit', () => {
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { closeDb, getDb } = require('../../lib/db') as typeof import('../../lib/db');
 const { CronService } = require('../../lib/cron/cron-service') as typeof import('../../lib/cron/cron-service');
+const { CronRuntime } = require('../../lib/cron/cron-runtime') as typeof import('../../lib/cron/cron-runtime');
 
 type CronGlobal = typeof globalThis & {
   __zerone_cron_service__?: InstanceType<typeof CronService>;
+  __zerone_cron_runtime__?: InstanceType<typeof CronRuntime>;
 };
 
 const cronGlobal = globalThis as CronGlobal;
@@ -72,19 +75,30 @@ describe('cron execution API routes', () => {
     cleanupDirs.push(tmpDir);
     closeDb();
     executorCalls = [];
-    cronGlobal.__zerone_cron_service__ = new CronService(async (task, executionId) => {
-      executorCalls.push({ taskId: task.id, executionId });
+    const runtime = new CronRuntime({
+      executor: async (task, executionId) => {
+        executorCalls.push({ taskId: task.id, executionId });
+        return { output: '' };
+      },
     });
+    cronGlobal.__zerone_cron_runtime__ = runtime;
+    cronGlobal.__zerone_cron_service__ = new CronService(runtime);
   });
 
-  afterEach(() => {
-    cronGlobal.__zerone_cron_service__?.stop();
+  afterEach(async () => {
+    await cronGlobal.__zerone_cron_service__?.stop({ drainMs: 0 });
     delete cronGlobal.__zerone_cron_service__;
+    delete cronGlobal.__zerone_cron_runtime__;
     closeDb();
     if (originalDataDir === undefined) {
       delete process.env.ZERONE_DATA_DIR;
     } else {
       process.env.ZERONE_DATA_DIR = originalDataDir;
+    }
+    if (originalCronShutdownToken === undefined) {
+      delete process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
+    } else {
+      process.env.ZERONE_CRON_SHUTDOWN_TOKEN = originalCronShutdownToken;
     }
   });
 
@@ -120,6 +134,176 @@ describe('cron execution API routes', () => {
     assert.equal(executions[0].cron_task_id, 'cron-task-1');
     assert.equal(executions[0].prompt, 'Run daily report');
     assert.equal(listedBody.total, 1);
+  });
+
+  it('returns the scheduler-owned next run in the cron API snapshot', async () => {
+    const route = await import('../../app/api/cron/route');
+
+    const created = await route.POST(
+      makeRequest('http://localhost/api/cron', {
+        method: 'POST',
+        body: JSON.stringify({
+          cron: '0 0 * * *',
+          prompt: 'Run nightly',
+          recurring: true,
+          permanent: true,
+        }),
+      }),
+    );
+    assert.equal(created.status, 200);
+
+    const response = await route.GET();
+    const tasks = await response.json() as Array<{ nextRunAt?: number | null }>;
+
+    assert.equal(tasks.length, 1);
+    assert.equal(typeof tasks[0]?.nextRunAt, 'number');
+    assert.ok((tasks[0]?.nextRunAt ?? 0) > Date.now());
+  });
+
+  it('rejects an invalid cron expression on PATCH without modifying the task', async () => {
+    const route = await import('../../app/api/cron/route');
+    seedCronTask('cron-task-invalid-patch', 'Keep this prompt');
+    const original = getDb().prepare('SELECT * FROM cron_tasks WHERE id = ?')
+      .get('cron-task-invalid-patch');
+
+    const response = await route.PATCH(
+      makeRequest('http://localhost/api/cron', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          id: 'cron-task-invalid-patch',
+          cron: 'bad expression',
+          prompt: 'Do not persist this prompt',
+        }),
+      }),
+    );
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(
+      getDb().prepare('SELECT * FROM cron_tasks WHERE id = ?')
+        .get('cron-task-invalid-patch'),
+      original,
+    );
+  });
+
+  it('rejects a mixed enable and schedule PATCH without modifying an invalid disabled task', async () => {
+    const route = await import('../../app/api/cron/route');
+    seedCronTask('cron-task-mixed-patch', 'Keep this prompt');
+    getDb().prepare(
+      'UPDATE cron_tasks SET cron = ?, enabled = ?, validation_error = ? WHERE id = ?'
+    ).run('bad expression', 0, 'invalid cron', 'cron-task-mixed-patch');
+    const original = getDb().prepare('SELECT * FROM cron_tasks WHERE id = ?')
+      .get('cron-task-mixed-patch');
+
+    const response = await route.PATCH(
+      makeRequest('http://localhost/api/cron', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          id: 'cron-task-mixed-patch',
+          enabled: true,
+          cron: '0 0 * * *',
+        }),
+      }),
+    );
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(
+      getDb().prepare('SELECT * FROM cron_tasks WHERE id = ?')
+        .get('cron-task-mixed-patch'),
+      original,
+    );
+  });
+
+  it('recomputes next run and clears validation errors after a valid PATCH', async () => {
+    const route = await import('../../app/api/cron/route');
+    seedCronTask('cron-task-valid-patch', 'Update my schedule');
+    getDb().prepare(
+      'UPDATE cron_tasks SET next_run_at = ?, validation_error = ? WHERE id = ?'
+    ).run(123, 'old error', 'cron-task-valid-patch');
+
+    const response = await route.PATCH(
+      makeRequest('http://localhost/api/cron', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          id: 'cron-task-valid-patch',
+          cron: '0 0 * * *',
+          recurring: true,
+        }),
+      }),
+    );
+
+    assert.equal(response.status, 200);
+    const row = getDb().prepare(
+      'SELECT cron, recurring, next_run_at, validation_error FROM cron_tasks WHERE id = ?'
+    ).get('cron-task-valid-patch') as {
+      cron: string;
+      recurring: number;
+      next_run_at: number | null;
+      validation_error: string | null;
+    };
+    assert.equal(row.cron, '0 0 * * *');
+    assert.equal(row.recurring, 1);
+    assert.equal(typeof row.next_run_at, 'number');
+    assert.notEqual(row.next_run_at, 123);
+    assert.equal(row.validation_error, null);
+  });
+
+  it('preserves validation errors when a valid PATCH mutation fails', async () => {
+    const route = await import('../../app/api/cron/route');
+    await cronGlobal.__zerone_cron_runtime__!.start();
+    seedCronTask('cron-task-failed-patch', 'Keep this prompt');
+    getDb().prepare(
+      'UPDATE cron_tasks SET validation_error = ? WHERE id = ?'
+    ).run('old error', 'cron-task-failed-patch');
+    getDb().exec(`
+      CREATE TRIGGER reject_cron_change
+      BEFORE UPDATE OF cron ON cron_tasks
+      WHEN NEW.cron != OLD.cron
+      BEGIN
+        SELECT RAISE(ABORT, 'cron mutation failed');
+      END;
+    `);
+
+    await assert.rejects(
+      route.PATCH(
+        makeRequest('http://localhost/api/cron', {
+          method: 'PATCH',
+          body: JSON.stringify({
+            id: 'cron-task-failed-patch',
+            cron: '0 0 * * *',
+          }),
+        }),
+      ),
+      /cron mutation failed/,
+    );
+
+    const row = getDb().prepare(
+      'SELECT validation_error FROM cron_tasks WHERE id = ?'
+    ).get('cron-task-failed-patch') as { validation_error: string | null };
+    assert.equal(row.validation_error, 'old error');
+  });
+
+  it('requires the Electron-held token for the service shutdown endpoint', async () => {
+    const route = await import('../../app/api/cron/shutdown/route');
+    const runtime = cronGlobal.__zerone_cron_runtime__!;
+    process.env.ZERONE_CRON_SHUTDOWN_TOKEN = 'electron-secret';
+    await runtime.start();
+
+    const unauthorized = await route.POST(
+      makeRequest('http://localhost/api/cron/shutdown', { method: 'POST' }),
+    );
+    assert.equal(unauthorized.status, 401);
+    assert.equal(runtime.isStarted(), true);
+
+    const response = await route.POST(
+      makeRequest('http://localhost/api/cron/shutdown', {
+        method: 'POST',
+        headers: { authorization: 'Bearer electron-secret' },
+      }),
+    );
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+    assert.equal(runtime.isStarted(), false);
   });
 
   it('gets and updates a cron execution by id using awaited params', async () => {

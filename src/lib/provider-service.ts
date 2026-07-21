@@ -303,8 +303,15 @@ export function getAllModelGroups(): ProviderModelGroup[] {
       // source of truth for their labels, context windows, and ordering.
       // Keep only database models that are genuinely custom additions.
       const catalogModelIds = new Set(catalogModels.map((model) => model.modelId));
+      const catalogSelectionIds = new Set<string>();
+      const uniqueCatalogModels = catalogModels.filter((model) => {
+        const selectionId = model.selectionId || model.modelId;
+        if (catalogSelectionIds.has(selectionId)) return false;
+        catalogSelectionIds.add(selectionId);
+        return true;
+      });
       models = [
-        ...catalogModels.map((model) => ({
+        ...uniqueCatalogModels.map((model) => ({
           value: model.modelId,
           selectionId: model.selectionId || model.modelId,
           label: model.displayName || model.modelId,

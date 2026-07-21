@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { getRemoteDefaultAgent, resolveRemoteAgentId } from '../../lib/agent-selection';
+import { getActivatedDefaultAgent, getRemoteDefaultAgent, resolveRemoteAgentId } from '../../lib/agent-selection';
 import type { RemoteAgent } from '../../types';
 
 const agents: RemoteAgent[] = [
@@ -56,4 +56,9 @@ test('resolves legacy and missing selections to the remote default agent', () =>
   assert.equal(resolveRemoteAgentId(agents, null), 'general');
   assert.equal(resolveRemoteAgentId(agents, ''), 'general');
   assert.equal(resolveRemoteAgentId(agents, 'missing-agent'), 'general');
+});
+
+test('prefers the activated remote default agent for new Cron tasks', () => {
+  assert.equal(getActivatedDefaultAgent(agents, { general: true, research: true })?.id, 'general');
+  assert.equal(getActivatedDefaultAgent(agents, { general: false, research: true }), null);
 });
