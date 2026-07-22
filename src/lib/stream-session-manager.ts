@@ -25,11 +25,15 @@ export type { ActiveStream, StartStreamParams } from './stream-session-manager/s
 const websocketSubscriptions = new Map<string, () => void>();
 
 function startPowerBlocker(sessionId: string): void {
-  window.electronAPI?.stream?.powerBlockerStart?.(sessionId).catch(() => {});
+  if (typeof window !== 'undefined') {
+    window.electronAPI?.stream?.powerBlockerStart?.(sessionId).catch(() => {});
+  }
 }
 
 function stopPowerBlocker(sessionId: string): void {
-  window.electronAPI?.stream?.powerBlockerStop?.(sessionId).catch(() => {});
+  if (typeof window !== 'undefined') {
+    window.electronAPI?.stream?.powerBlockerStop?.(sessionId).catch(() => {});
+  }
 }
 
 function createLocalStream(
@@ -84,7 +88,44 @@ function finishLocalStream(stream: ActiveStream): void {
   websocketSubscriptions.get(stream.sessionId)?.();
   websocketSubscriptions.delete(stream.sessionId);
   scheduleGC(stream);
-  window.dispatchEvent(new CustomEvent('refresh-file-tree'));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('refresh-file-tree'));
+  }
+}
+
+/**
+ * Finalize a client-side stream that remains active after the backend reports
+ * the session idle. This recovers from a missed terminal WebSocket snapshot.
+ */
+export function recoverStaleStream(sessionId: string): boolean {
+  const stream = getStreamsMap().get(sessionId);
+  if (!stream || (stream.snapshot.phase !== 'active' && stream.snapshot.phase !== 'reconnecting')) {
+    return false;
+  }
+
+  const finalMessageContent = stream.snapshot.finalMessageContent
+    ?? (assembleFinalContent({
+      sessionId,
+      accumulatedText: stream.accumulatedText,
+      accumulatedReasoning: stream.accumulatedReasoning,
+      streamingBlocksArray: stream.streamingBlocksArray,
+      toolUsesArray: stream.toolUsesArray,
+      toolResultsArray: stream.toolResultsArray,
+      toolOutputAccumulated: stream.toolOutputAccumulated,
+      toolTimeoutInfo: stream.toolTimeoutInfo,
+      isIdleTimeout: stream.isIdleTimeout,
+    }, stream.snapshot.streamingContent) || null);
+
+  stream.snapshot = {
+    ...stream.snapshot,
+    phase: 'completed',
+    statusText: undefined,
+    completedAt: Date.now(),
+    finalMessageContent,
+  };
+  setSessionSnapshot(sessionId, getSessionSequence(sessionId), stream.snapshot);
+  finishLocalStream(stream);
+  return true;
 }
 
 export function createUserStoppedSnapshot(snapshot: SessionStreamSnapshot): SessionStreamSnapshot {

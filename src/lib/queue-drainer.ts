@@ -1,4 +1,4 @@
-import { isStreamActive } from '@/lib/stream-session-manager';
+import { isStreamActive, recoverStaleStream } from '@/lib/stream-session-manager';
 import { peekMessage, dequeueMessage } from '@/lib/message-queue';
 import { subscribeSessionLifecycle } from '@/lib/session-stream-store';
 import type { FileAttachment } from '@/types';
@@ -45,11 +45,12 @@ async function waitForBackendIdle(sessionId: string): Promise<boolean> {
 async function drainSession(sessionId: string): Promise<void> {
   if (drainingSessions.has(sessionId)) return;
   const next = peekMessage(sessionId);
-  if (!next || isStreamActive(sessionId) || !sendFns.has(sessionId)) return;
+  if (!next || !sendFns.has(sessionId)) return;
 
   drainingSessions.add(sessionId);
   try {
     if (!await waitForBackendIdle(sessionId)) return;
+    if (isStreamActive(sessionId)) recoverStaleStream(sessionId);
     const current = peekMessage(sessionId);
     const fn = sendFns.get(sessionId);
     if (!current || current.id !== next.id || !fn) return;
