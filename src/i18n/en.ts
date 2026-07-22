@@ -151,7 +151,7 @@ const en = {
 
   // ── Streaming message ───────────────────────────────────────
   'streaming.waitingForModel': 'Generating response...',
-  'streaming.reconnecting': 'Reconnecting...',
+  'streaming.reconnecting': 'Reconnecting... (attempt {attempt})',
   'streaming.allowForSession': 'Allow for Session',
   'streaming.allowed': 'Allowed',
   'streaming.denied': 'Denied',
@@ -861,6 +861,7 @@ const en = {
   'streamError.idleTimeout': 'Connection timed out — no response for {seconds}s. The connection may have dropped.',
   'streamError.toolTimeout': 'Tool "{tool}" timed out after {seconds}s. Trying a different approach...',
   'streamError.general': 'An error occurred: {message}',
+  'streamError.connectionFailed': 'Network connection failed. Check your connection and try again.\n\nOriginal error: {message}',
   'streamError.generationStopped': 'Generation stopped.',
   'streamError.sessionBusy': 'Session is busy processing another request. Please try again in a moment.',
   'streamError.reconnecting': 'Connection interrupted, reconnecting...',

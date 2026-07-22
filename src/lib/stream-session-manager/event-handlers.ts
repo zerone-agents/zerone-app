@@ -149,9 +149,9 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
       ];
       emit(stream, 'snapshot-updated');
     },
-    onRetry: (message) => {
+    onRetry: (retry) => {
       markActive();
-      handleRetry(stream, message);
+      handleRetry(stream, retry);
       emit(stream, 'snapshot-updated');
     },
     onPermissionRequest: (permData) => {

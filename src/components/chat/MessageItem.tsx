@@ -22,12 +22,31 @@ interface MessageItemProps {
   canRollback?: boolean;
 }
 
+function getErrorDisplay(
+  content: string,
+  t: ReturnType<typeof useTranslation>['t'],
+): string {
+  try {
+    const parsed = JSON.parse(content) as { errorCode?: string; errorParams?: Record<string, string | number> };
+    if (parsed.errorCode) {
+      return t(parsed.errorCode as Parameters<typeof t>[0], parsed.errorParams);
+    }
+  } catch {
+    // Legacy error messages are stored as plain text.
+  }
+  return content;
+}
+
 const COLLAPSE_HEIGHT = 300;
 
 export const MessageItem = memo(function MessageItem({ message, sessionId, onRollback, canRollback }: MessageItemProps) {
   const { t } = useTranslation();
   const isUser = message.role === 'user';
   const isError = message.role === 'error';
+  const errorDisplay = useMemo(
+    () => isError ? getErrorDisplay(message.content, t) : null,
+    [isError, message.content, t],
+  );
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [isOverflowing, setIsOverflowing] = useState(false);
@@ -81,7 +100,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
         {isError && (
           <div className="flex items-start gap-2 rounded-md border border-status-error-border bg-status-error-muted/30 px-3 py-2 text-sm text-status-error-foreground">
             <WarningCircle size={16} className="mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap break-words">{message.content}</span>
+            <span className="whitespace-pre-wrap break-words">{errorDisplay}</span>
           </div>
         )}
 

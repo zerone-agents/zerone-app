@@ -33,8 +33,20 @@ export function buildToolInputMarkdown(input: unknown): string {
   const parts: string[] = [];
 
   if (hasOldString || hasNewString) {
-    const table = metaTable(entries);
+    const replacementKeys = new Set(['old_string', 'new_string']);
+    const meta = entries.filter(([k]) => !replacementKeys.has(k));
+    const table = metaTable(meta);
     if (table) parts.push(table);
+    const filePath = meta.find(([k]) => k === 'file_path')?.[1];
+    const lang = typeof filePath === 'string'
+      ? (filePath.split('.').pop() || 'text')
+      : 'text';
+    if (hasOldString) {
+      parts.push(`**old_string**\n\`\`\`${lang}\n${escapeMarkdownFences(input.old_string as string)}\n\`\`\``);
+    }
+    if (hasNewString) {
+      parts.push(`**new_string**\n\`\`\`${lang}\n${escapeMarkdownFences(input.new_string as string)}\n\`\`\``);
+    }
   } else if (hasContent) {
     const contentKeys = new Set(['content']);
     const meta = entries.filter(([k]) => !contentKeys.has(k));

@@ -985,6 +985,7 @@ export interface StreamingBlock {
   taskIndex?: number;
   /** MultiTask 子任务描述 */
   taskDescription?: string;
+  retryAttempt?: number;
   /** 标记该 block 是子代理完成 marker（不是真实 tool_result，仅供状态判定） */
   isDoneMarker?: boolean;
   children?: StreamingBlock[];

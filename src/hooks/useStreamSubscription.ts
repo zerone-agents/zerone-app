@@ -188,6 +188,7 @@ export function useStreamSubscription({
           setMessages((prev) => [...prev, makeLocalError(sessionId, snapshot.error ?? 'Unknown error')]);
         }
         clearSnapshot(sessionId);
+        setStreamSnapshot(null);
         return;
       }
 
@@ -222,26 +223,7 @@ export function useStreamSubscription({
           setPendingApprovalSessionId(sessionId);
         }
       } else {
-        if (existing.errorCode) {
-          const errorContent = buildErrorContent(existing, t);
-          if (errorContent) {
-            const isSessionBusy = existing.errorCode === 'streamError.sessionBusy';
-            handleStreamError(sessionId, errorContent, setMessages, abortController.signal, isSessionBusy);
-          } else {
-            setMessages((prev) => [...prev, makeLocalError(sessionId, existing.error ?? 'Unknown error')]);
-          }
-        } else {
-          const isStopped = existing.phase === 'stopped';
-          const stoppedErrorMsg = isStopped && !existing.isUserStopped
-            ? t('streamError.generationStopped' as Parameters<typeof t>[0])
-            : null;
-          fetchMessagesWithRetry(sessionId, setMessages, abortController.signal, {
-            errorMsg: stoppedErrorMsg,
-            expectAssistant: !!existing.finalMessageContent,
-          });
-        }
-        clearSnapshot(sessionId);
-        setStreamSnapshot(null);
+        finalizeSnapshot(existing);
       }
     } else {
       setStreamSnapshot(null);
