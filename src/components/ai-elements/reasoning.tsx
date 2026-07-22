@@ -173,7 +173,7 @@ export type ReasoningContentProps = {
 
 export const ReasoningContent = memo(
   ({ className, children }: ReasoningContentProps) => {
-    const { setIsOpen } = useReasoning();
+    const { isStreaming, setIsOpen } = useReasoning();
     return (
       <CollapsibleContent
         className={cn(
@@ -185,7 +185,7 @@ export const ReasoningContent = memo(
         <MarkdownContent variant="full" animated={false}>
           {children}
         </MarkdownContent>
-        <CollapseFooter onCollapse={() => setIsOpen(false)} />
+        <CollapseFooter floating={isStreaming} onCollapse={() => setIsOpen(false)} />
       </CollapsibleContent>
     );
   }

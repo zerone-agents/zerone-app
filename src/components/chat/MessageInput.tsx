@@ -98,7 +98,7 @@ export function MessageInput(props: MessageInputProps) {
   const compactConfirmRef = useRef<HTMLButtonElement>(null);
 
   return (
-    <div className="bg-background/80 backdrop-blur-lg px-8 pt-3 pb-3">
+    <div data-chat-composer className="bg-background/80 backdrop-blur-lg px-8 pt-3 pb-3">
       <div className="mx-auto">
         {props.queuedMessages && props.queuedMessages.length > 0 && (
           <MessageQueue
