@@ -147,7 +147,7 @@ const zh: Record<TranslationKey, string> = {
   // 'messageInput.modePlan': '计划', // Reserved: mode UI removed in latency remediation
 
   // ── Streaming message ───────────────────────────────────────
-  'streaming.waiting': '请稍候...',
+  'streaming.waitingForModel': '模型生成中...',
   'streaming.reconnecting': '正在重新连接...',
   'streaming.allowForSession': '本次会话允许',
   'streaming.allowed': '已允许',

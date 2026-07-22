@@ -11,7 +11,7 @@ import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-e
 import { ToolCallBlock, PendingToolIndicator } from './ToolCallBlock';
 import { CompactBlock } from './CompactBlock';
 import { Shimmer } from '@/components/ai-elements/shimmer';
-import { Warning } from '@/components/ui/icon';
+import { SpinnerGap, Warning } from '@/components/ui/icon';
 import { CopyButton, FeedbackButtons, ForkButton } from './message-actions';
 import { parsedToStreamingBlocks } from './message-parsers';
 import { parseDBDate, cn } from '@/lib/utils';
@@ -77,6 +77,14 @@ function StreamingMessageImpl({
     .filter(b => b.type === 'text')
     .map(b => b.content.trim())
     .join('\n');
+
+  const isAwaitingModelResponse = isStreaming && !isWebSocketReconnecting && !streamingBlocks.some((block) => {
+    if (block.isStreaming || block.isPending) return true;
+    if (block.type !== 'tool_use') return false;
+    return !streamingBlocks.some(
+      (result) => result.type === 'tool_result' && result.toolId === block.toolId,
+    );
+  });
 
   const timestamp = useMemo(() => {
     if (!completedAt) return undefined;
@@ -151,16 +159,13 @@ function StreamingMessageImpl({
                 return null;
             }
           })}
-        {isStreaming && (isWebSocketReconnecting || streamingBlocks.length === 0) && (
-          <Reasoning isStreaming={true}>
-            <ReasoningTrigger
-              getThinkingMessage={() => (
-                <Shimmer>
-                  {t(isWebSocketReconnecting ? 'streaming.reconnecting' : 'streaming.waiting')}
-                </Shimmer>
-              )}
-            />
-          </Reasoning>
+        {isStreaming && (isWebSocketReconnecting || isAwaitingModelResponse) && (
+          <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
+            <SpinnerGap size={16} className="shrink-0 animate-spin" />
+            <Shimmer>
+              {t(isWebSocketReconnecting ? 'streaming.reconnecting' : 'streaming.waitingForModel')}
+            </Shimmer>
+          </div>
         )}
       </MessageContent>
       {!isStreaming && showActions && (
