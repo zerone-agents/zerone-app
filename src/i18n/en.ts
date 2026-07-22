@@ -150,7 +150,7 @@ const en = {
   // 'messageInput.modePlan': 'Plan', // Reserved: mode UI removed in latency remediation
 
   // ── Streaming message ───────────────────────────────────────
-  'streaming.waiting': 'Waiting...',
+  'streaming.waitingForModel': 'Generating response...',
   'streaming.reconnecting': 'Reconnecting...',
   'streaming.allowForSession': 'Allow for Session',
   'streaming.allowed': 'Allowed',
