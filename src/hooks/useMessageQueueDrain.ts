@@ -7,6 +7,7 @@ import {
   tryDrainNow,
   unregisterSendFn,
 } from '@/lib/queue-drainer';
+import { subscribeQueue } from '@/lib/message-queue';
 import type { FileAttachment } from '@/types';
 
 type SendMessageFn = (
@@ -30,7 +31,11 @@ export function useMessageQueueDrain(
   useEffect(() => {
     if (!sessionId) return;
     initQueueDrainer();
+    const unsubscribe = subscribeQueue(sessionId, () => tryDrainNow(sessionId));
     const timer = setTimeout(() => tryDrainNow(sessionId), 100);
-    return () => clearTimeout(timer);
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+    };
   }, [sessionId]);
 }
