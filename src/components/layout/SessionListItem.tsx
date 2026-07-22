@@ -61,18 +61,18 @@ export function SessionListItem({
           )}
         >
           {isSessionStreaming && (
-            <span className="relative flex h-2 w-2 group-hover:opacity-0 transition-opacity">
+            <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-status-warning opacity-75" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-status-warning" />
             </span>
           )}
           {!isSessionStreaming && needsApproval && (
-            <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-warning-muted group-hover:opacity-0 transition-opacity">
+            <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-status-warning-muted">
               <Bell size={10} className="text-status-warning-foreground" />
             </span>
           )}
           {!isSessionStreaming && !needsApproval && hasCompletedResponse && !isActive && (
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-status-success group-hover:opacity-0 transition-opacity" />
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-status-success" />
           )}
         </span>
 
