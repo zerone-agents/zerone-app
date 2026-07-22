@@ -2,6 +2,7 @@
 
 import { useState, createElement, Fragment } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import Ansi from 'ansi-to-react';
 import { type Icon, File as FileIcon, NotePencil, Terminal, MagnifyingGlass, Wrench, Plug, SpinnerGap, CheckCircle, XCircle, CaretRight, Brain } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -201,7 +202,18 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
         return (
           <div className="mt-1 pt-1 border-t border-border/30">
             <div className="text-xs font-bold mb-0.5">{t('tool.result')}</div>
-            <MarkdownContent variant="simple">{`\`\`\`${lang}\n${escaped}\n\`\`\``}</MarkdownContent>
+            {category === 'bash' ? (
+              <pre className="whitespace-pre-wrap break-words rounded-md bg-muted/50 px-3 py-2 font-mono text-[12px]">
+                <Ansi>{resultDisplay}</Ansi>
+              </pre>
+            ) : (
+              <MarkdownContent
+                variant="simple"
+                className="text-[12px] [&_code]:text-[12px] [&_pre]:text-[12px]"
+              >
+                {`\`\`\`${lang}\n${escaped}\n\`\`\``}
+              </MarkdownContent>
+            )}
             {resultHasMore && (
               <Button
                 variant="ghost"

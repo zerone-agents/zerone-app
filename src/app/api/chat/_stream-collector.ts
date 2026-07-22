@@ -171,9 +171,9 @@ function handleResultEvent(sessionId: string, state: CollectorState, event: SSEE
     const resultData = JSON.parse(event.data);
     if (isSdkResultError(resultData) && resultData.subtype) {
       state.hasError = true;
-      state.errorMessage = resultData.errors?.join('\n') || getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+      const rawError = resultData.errors?.join('\n') || getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
+      state.errorMessage = rawError;
       flushText(state);
-      state.contentBlocks.push({ type: 'text', text: `**Error:** ${state.errorMessage}` });
     }
     if (resultData.session_id) {
       updateSdkSessionId(sessionId, resultData.session_id);

@@ -28,30 +28,32 @@ function makeCtx(): { ctx: StreamContext; events: SSEEvent[] } {
 describe('systemHandler retry branch', () => {
   it('emits a status SSE with title Retrying for retry subtype', () => {
     const { ctx, events } = makeCtx();
-    const message = { type: 'system', subtype: 'retry', message: 'LLM 连接中断，正在重试 (1)' };
+    const message = { type: 'system', subtype: 'retry', attempt: 1, error_type: 'connection', delay_ms: 1000 };
     systemHandler(message, ctx);
     assert.equal(events.length, 1);
     assert.equal(events[0].type, 'status');
     const data = JSON.parse(events[0].data);
     assert.equal(data.title, 'Retrying');
     assert.equal(data.notification, true);
-    assert.equal(data.message, 'LLM 连接中断，正在重试 (1)');
+    assert.equal(data.attempt, 1);
+    assert.equal(data.error_type, 'connection');
+    assert.equal(data.delay_ms, 1000);
   });
 });
 
 describe('handleSSEEvent retry status', () => {
   it('calls onRetry and resets accumulated text to empty', () => {
-    let retryMessage: string | undefined;
+    let retry: { attempt: number; errorType: string; delayMs: number } | undefined;
     const callbacks = {
-      onRetry: (msg: string) => { retryMessage = msg; },
+      onRetry: (data: { attempt: number; errorType: string; delayMs: number }) => { retry = data; },
       onStatus: () => {},
     } as unknown as SSECallbacks;
     const event = {
       type: 'status' as const,
-      data: JSON.stringify({ notification: true, title: 'Retrying', message: '重试 (1)' }),
+      data: JSON.stringify({ notification: true, title: 'Retrying', attempt: 1, error_type: 'connection', delay_ms: 1000 }),
     };
     const result = handleSSEEvent(event, '旧文本', new Map(), callbacks);
-    assert.equal(retryMessage, '重试 (1)');
+    assert.deepEqual(retry, { attempt: 1, errorType: 'connection', delayMs: 1000 });
     assert.equal(result, '', 'transport accumulator must reset to empty on retry');
   });
 
@@ -121,7 +123,7 @@ describe('handleRetry', () => {
       { type: 'tool_use', id: 'tu1', toolName: 'bash', toolId: 'tu1', content: '{}' },
     ];
 
-    handleRetry(stream, 'LLM 连接中断，正在重试 (1)');
+    handleRetry(stream, { attempt: 1, errorType: 'connection', delayMs: 1000 });
 
     assert.equal(stream.accumulatedText, '');
     assert.equal(stream.isRetrying, true);
@@ -130,26 +132,26 @@ describe('handleRetry', () => {
     const retryBlocks = stream.streamingBlocksArray.filter((b) => b.id === 'retry-test-session');
     assert.equal(retryBlocks.length, 1, 'exactly one retry banner');
     assert.equal(retryBlocks[0].type, 'warning');
-    assert.equal(retryBlocks[0].content, 'LLM 连接中断，正在重试 (1)');
+    assert.equal(retryBlocks[0].retryAttempt, 1);
     const toolBlocks = stream.streamingBlocksArray.filter((b) => b.type === 'tool_use');
     assert.equal(toolBlocks.length, 1, 'tool_use blocks must be preserved');
   });
 
   it('updates existing retry banner in-place (no stacking)', () => {
     const stream = makeStream();
-    handleRetry(stream, '重试 (1)');
-    handleRetry(stream, '重试 (2)');
+    handleRetry(stream, { attempt: 1, errorType: 'connection', delayMs: 1000 });
+    handleRetry(stream, { attempt: 2, errorType: 'connection', delayMs: 2000 });
 
     const retryBlocks = stream.streamingBlocksArray.filter((b) => b.id === 'retry-test-session');
     assert.equal(retryBlocks.length, 1, 'must not stack multiple banners');
-    assert.equal(retryBlocks[0].content, '重试 (2)');
+    assert.equal(retryBlocks[0].retryAttempt, 2);
   });
 });
 
 describe('clearRetryBannerIfAny', () => {
   it('removes retry banner and resets flag when retrying', () => {
     const stream = makeStream();
-    handleRetry(stream, '重试 (1)');
+    handleRetry(stream, { attempt: 1, errorType: 'connection', delayMs: 1000 });
     assert.equal(stream.isRetrying, true);
 
     clearRetryBannerIfAny(stream);

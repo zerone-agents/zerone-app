@@ -312,7 +312,9 @@ describe('applySSEEvent', () => {
     applySSEEvent(state, sseEvent('status', {
       notification: true,
       title: 'Retrying',
-      message: 'Connection lost, retrying...',
+      attempt: 1,
+      error_type: 'connection',
+      delay_ms: 1000,
     }));
 
     assert.equal(state.accumulatedText, '', 'accumulatedText should reset on retry');
@@ -320,7 +322,7 @@ describe('applySSEEvent', () => {
       (b) => b.id === `retry-${state.sessionId}`,
     );
     assert.ok(retryBlock, 'should add a retry banner block');
-    assert.equal(retryBlock!.content, 'Connection lost, retrying...');
+    assert.equal(retryBlock!.retryAttempt, 1);
   });
 
   it('subagent text events update child text block via parent_tool_use_id', () => {

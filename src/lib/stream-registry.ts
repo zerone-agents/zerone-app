@@ -237,7 +237,11 @@ export class StreamRegistry {
       buffer = '';
     }
     this.complete(state, {
-      phase: state.abortController.signal.aborted ? 'stopped' : 'completed',
+      phase: state.abortController.signal.aborted
+        ? 'stopped'
+        : state.snapshot.errorCode
+          ? 'error'
+          : 'completed',
     });
   } catch (err) {
     if (heartbeatTimer) {
@@ -269,6 +273,11 @@ export class StreamRegistry {
       phase: SessionStreamSnapshot['phase'];
     },
   ): void {
+    if (overrides.phase === 'error') {
+      state.streamingBlocksArray = state.streamingBlocksArray.filter(
+        (block) => block.id !== `retry-${state.sessionId}`,
+      );
+    }
     markBlocksComplete(state);
     const finalMessageContent = assembleFinalContent(state, state.accumulatedText) || null;
     state.snapshot = {

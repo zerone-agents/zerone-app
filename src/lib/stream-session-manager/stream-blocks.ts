@@ -118,13 +118,16 @@ export function applyUsage(stream: ActiveStream, usage: TokenUsage | null): void
   emit(stream, 'snapshot-updated');
 }
 
-export function handleRetry(stream: ActiveStream, message: string): void {
+export function handleRetry(
+  stream: ActiveStream,
+  retry: { attempt: number; errorType: string; delayMs: number },
+): void {
   const retryId = `retry-${stream.sessionId}`;
   stream.streamingBlocksArray = [
     ...stream.streamingBlocksArray.filter(
       (b) => b.id !== retryId && b.type !== 'text',
     ),
-    { type: 'warning', id: retryId, content: message },
+    { type: 'warning', id: retryId, content: '', retryAttempt: retry.attempt },
   ];
   stream.accumulatedText = '';
   stream.isRetrying = true;

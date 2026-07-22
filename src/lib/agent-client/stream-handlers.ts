@@ -5,6 +5,7 @@ import type {
   SDKPartialMessage,
   SDKSubagentMessage,
   SDKToolResultMessage,
+  SDKRetryMessage,
   AgentOptions,
 } from '@zerone-agent/open-agent-sdk';
 import type { SSEEvent } from '@/types';
@@ -291,12 +292,15 @@ export function systemHandler(
       }),
     });
   } else if (sysMsg.subtype === 'retry') {
+    const retryMsg = sysMsg as SDKRetryMessage;
     ctx.enqueue({
       type: 'status',
       data: JSON.stringify({
         notification: true,
         title: 'Retrying',
-        message: (sysMsg as unknown as { message: string }).message,
+        attempt: retryMsg.attempt,
+        error_type: retryMsg.error_type,
+        delay_ms: retryMsg.delay_ms,
       }),
     });
   }
@@ -324,6 +328,8 @@ export function resultHandler(msg: SDKResultMessage, ctx: StreamContext): void {
       session_id: msg.session_id,
       usage: msg.usage,
       errors: msg.errors,
+      error_type: msg.error_type,
+      truncated: msg.truncated,
     }),
   });
   if (isSdkResultError(msg)) {

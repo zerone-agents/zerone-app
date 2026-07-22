@@ -328,6 +328,9 @@ export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
           notification?: boolean;
           title?: string;
           message?: string;
+          attempt?: number;
+          error_type?: string;
+          delay_ms?: number;
         };
         if (statusData._internal) break;
         if (statusData.session_id) {
@@ -340,14 +343,14 @@ export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
               ...state.streamingBlocksArray,
               { type: 'warning', id: `warning-${Date.now()}`, content: statusData.message },
             ];
-          } else if (statusData.title === 'Retrying' && statusData.message) {
+          } else if (statusData.title === 'Retrying' && typeof statusData.attempt === 'number') {
             // Inline handleRetry (ActiveStream-only; replicate on StreamCore)
             const retryId = `retry-${state.sessionId}`;
             state.streamingBlocksArray = [
               ...state.streamingBlocksArray.filter(
                 (b) => b.id !== retryId && b.type !== 'text',
               ),
-              { type: 'warning', id: retryId, content: statusData.message },
+              { type: 'warning', id: retryId, content: '__retry__', retryAttempt: statusData.attempt },
             ];
             state.accumulatedText = '';
           }
@@ -368,6 +371,7 @@ export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
           is_error?: boolean;
           subtype?: string;
           errors?: string[];
+          error_type?: string;
           num_turns?: number;
           usage?: RawSdkUsage;
         };
@@ -378,7 +382,13 @@ export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
           state.accumulatedText = next;
           // Inline updateOrAppendTextBlock for the error text
           updateOrAppendTextBlock(state, 'text', next);
-          state.snapshot = { ...state.snapshot, statusText: undefined, error: errorText };
+          state.snapshot = {
+            ...state.snapshot,
+            statusText: undefined,
+            error: errorText,
+            errorCode: resultData.error_type === 'connection' ? 'streamError.connectionFailed' : 'streamError.general',
+            errorParams: { message: errorText },
+          };
         } else if (resultData.usage) {
           state.snapshot = { ...state.snapshot, lastUsage: toTokenUsage(resultData.usage) };
         }
