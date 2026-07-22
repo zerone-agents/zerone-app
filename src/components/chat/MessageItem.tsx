@@ -13,6 +13,7 @@ import { FileAttachmentDisplay } from './FileAttachmentDisplay';
 import { SkillCard } from './MessageInputParts';
 import { parseContentBlocks, parseMessageFiles } from './message-parsers';
 import { CopyButton, RollbackButton } from './message-actions';
+import { parseDBDate } from '@/lib/utils';
 
 interface MessageItemProps {
   message: Message;
@@ -49,6 +50,20 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
   }, [blocks, isUser]);
 
   const textForCopy = userTextBlock?.text ?? '';
+  const timestamp = useMemo(() => {
+    if (!message.created_at) return undefined;
+
+    const sentAt = parseDBDate(message.created_at);
+    const now = new Date();
+    const time = sentAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const isToday = sentAt.getFullYear() === now.getFullYear()
+      && sentAt.getMonth() === now.getMonth()
+      && sentAt.getDate() === now.getDate();
+
+    return isToday
+      ? time
+      : `${String(sentAt.getMonth() + 1).padStart(2, '0')}/${String(sentAt.getDate()).padStart(2, '0')} ${time}`;
+  }, [message.created_at]);
 
   useEffect(() => {
     if (isUser && contentRef.current) {
@@ -117,6 +132,9 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
         </MessageContent>
 
       <div className={`flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200 ${isUser ? 'justify-end' : ''}`}>
+        {isUser && timestamp && (
+          <span className="p-1.5 text-xs text-muted-foreground">{timestamp}</span>
+        )}
         {isUser && canRollback && sessionId && onRollback && message._rowid && (
           <RollbackButton
             sessionId={sessionId}

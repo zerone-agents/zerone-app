@@ -78,9 +78,20 @@ function StreamingMessageImpl({
     .map(b => b.content.trim())
     .join('\n');
 
-  const timestamp = completedAt
-    ? parseDBDate(completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : undefined;
+  const timestamp = useMemo(() => {
+    if (!completedAt) return undefined;
+
+    const sentAt = parseDBDate(completedAt);
+    const now = new Date();
+    const time = sentAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const isToday = sentAt.getFullYear() === now.getFullYear()
+      && sentAt.getMonth() === now.getMonth()
+      && sentAt.getDate() === now.getDate();
+
+    return isToday
+      ? time
+      : `${String(sentAt.getMonth() + 1).padStart(2, '0')}/${String(sentAt.getDate()).padStart(2, '0')} ${time}`;
+  }, [completedAt]);
 
   return (
     <AIMessage from="assistant" className="group">

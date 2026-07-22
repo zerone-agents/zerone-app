@@ -53,6 +53,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const lastAutoExpandedPathRef = useRef<string | null>(null);
   const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
   const [collapseSessionList, setCollapseSessionList] = useState(false);
+  const [, setRelativeTimeVersion] = useState(0);
 
   const [sectionCollapsed, setSectionCollapsed] = useState<Record<string, boolean>>(() => {
     if (typeof window === 'undefined') return {};
@@ -100,6 +101,21 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   useEffect(() => {
     setExpandedProjects(new Set());
   }, [pathname]);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+
+    const scheduleRefresh = () => {
+      const delay = 60_000 - (Date.now() % 60_000);
+      timer = setTimeout(() => {
+        setRelativeTimeVersion((version) => version + 1);
+        scheduleRefresh();
+      }, delay);
+    };
+
+    scheduleRefresh();
+    return () => clearTimeout(timer);
+  }, []);
 
   const handleFolderSelect = useCallback(async (path: string) => {
     try {
