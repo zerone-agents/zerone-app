@@ -80,6 +80,10 @@ export function useChatSendMessage({
         ? [...pendingImageNoticesRef.current]
         : undefined;
 
+      // Render the sender's message before the stream can emit its first status.
+      // Otherwise a fast "waiting for model" snapshot briefly appears above it.
+      setMessages((prev) => [...prev, userMessage]);
+
       const started = await startStream({
         sessionId,
         content,
@@ -112,10 +116,12 @@ export function useChatSendMessage({
           }
         },
       });
-      if (!started) return false;
+      if (!started) {
+        setMessages((prev) => prev.filter((message) => message.id !== userMessage.id));
+        return false;
+      }
 
       if (notices) pendingImageNoticesRef.current = [];
-      setMessages((prev) => [...prev, userMessage]);
       appendCachedMessages(sessionId, [userMessage]);
       return true;
     },
