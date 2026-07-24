@@ -12,11 +12,12 @@ export function useMemoryFootprintsUnread() {
   }, []);
 
   useEffect(() => {
-    void reload();
+    const initialReloadId = window.setTimeout(() => { void reload(); }, 0);
     const intervalId = window.setInterval(() => { void reload(); }, 10_000);
     const handleChanged = () => { void reload(); };
     window.addEventListener('memory-footprints-changed', handleChanged);
     return () => {
+      window.clearTimeout(initialReloadId);
       window.clearInterval(intervalId);
       window.removeEventListener('memory-footprints-changed', handleChanged);
     };

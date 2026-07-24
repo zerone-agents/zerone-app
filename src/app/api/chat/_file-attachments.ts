@@ -27,7 +27,6 @@ export function processFileAttachments(
 ): ProcessedFileResult {
   let savedContent = displayOverride || content;
   let fileMeta: FileMeta[] | undefined;
-  let userMessageId: string | undefined;
 
   if (files && files.length > 0) {
       const workDir = session.working_directory || session.workspace_directory;
@@ -74,8 +73,7 @@ export function processFileAttachments(
         savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${content}`;
       }
   }
-  const userMsg = addMessage(session.id, 'user', savedContent);
-  userMessageId = userMsg.id;
+  const userMessageId = addMessage(session.id, 'user', savedContent).id;
 
   if (session.title === 'New Chat') {
     const title = content.slice(0, 50) + (content.length > 50 ? '...' : '');
