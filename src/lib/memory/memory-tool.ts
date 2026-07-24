@@ -2,7 +2,18 @@ import { defineTool } from '@zerone-agent/open-agent-sdk';
 import type { FileMemoryProvider } from './file-provider';
 import type { MemoryTarget } from './types';
 
-export function createMemoryTool(provider: FileMemoryProvider, options?: { allowedTargets?: MemoryTarget[] }) {
+function toolError(message: string) {
+  return { data: message, is_error: true as const };
+}
+
+function providerResult(result: { ok: boolean; message: string }) {
+  return result.ok ? result.message : toolError(result.message);
+}
+
+export function createMemoryTool(provider: FileMemoryProvider, options?: { allowedTargets?: MemoryTarget[]; allowExplicitWorkspace?: boolean }) {
+  const explicitWorkspaceHelp = options?.allowExplicitWorkspace
+    ? '\n  - Dreaming 新增 workspace 记忆时必须提供 working_directory，并且只能使用当前快照中列出的工作区绝对路径。'
+    : '';
   return defineTool({
     name: 'Memory',
     description: `管理跨会话持久记忆。变更立即持久化，下次会话生效。
@@ -53,6 +64,7 @@ workspace（工作区记忆）：与当前工作目录绑定的局部知识。**
 add：添加新记忆。必填 target、content。
   - 先检查冲突/过时条目，有则改用 replace。
   - 优先简短独立条目，单条不超过 target 容量上限。
+  - 可选 importance（0–100 的整数，默认 50）；越高越优先保留并注入给 Agent。${explicitWorkspaceHelp}
 
 replace：替换已有条目。必填 record_id、expected_revision、new_text。
   - record_id 和 expected_revision 必须取自当前系统提示词 \u003cmemories\u003e 中该条目的 [id=… revision=…] 标记。
@@ -95,8 +107,9 @@ target 使用率超过 80% 时，优先删除过时条目或合并精简条目�
         content: { type: 'string' },
         record_id: { type: 'string' },
         expected_revision: { type: 'number' },
-        importance: { type: 'number' },
+        importance: { type: 'number', minimum: 0, maximum: 100, multipleOf: 1 },
         new_text: { type: 'string' },
+        ...(options?.allowExplicitWorkspace ? { working_directory: { type: 'string' } } : {}),
       },
       required: ['action'],
     },
@@ -105,21 +118,31 @@ target 使用率超过 80% 时，优先删除过时条目或合并精简条目�
     async call(input) {
       const target = input.target as MemoryTarget | undefined;
       if (options?.allowedTargets?.length && target && !options.allowedTargets.includes(target)) {
-        return `当前工具仅允许操作以下 target：${options.allowedTargets.join('、')}。`;
+        return toolError(`当前工具仅允许操作以下 target：${options.allowedTargets.join('、')}。`);
       }
       switch (input.action) {
         case 'add':
-          if (!target) return 'add 必须提供 target。';
-          return (await provider.add(target, typeof input.content === 'string' ? input.content : '')).message;
+          if (!target) return toolError('add 必须提供 target。');
+          if (target === 'workspace' && options?.allowExplicitWorkspace) {
+            if (typeof input.working_directory !== 'string' || !input.working_directory.trim()) {
+              return toolError('Dreaming add target=workspace 必须提供 working_directory。');
+            }
+            return providerResult(await provider.addToWorkspace(
+              input.working_directory,
+              typeof input.content === 'string' ? input.content : '',
+              input.importance,
+            ));
+          }
+          return providerResult(await provider.add(target, typeof input.content === 'string' ? input.content : '', input.importance));
         case 'replace': {
-          if (typeof input.record_id !== 'string' || typeof input.expected_revision !== 'number') return 'replace 必须提供 record_id 和 expected_revision。';
-          return provider.updateRecord(input.record_id, input.expected_revision, input.new_text ?? input.content ?? '', input.importance).message;
+          if (typeof input.record_id !== 'string' || typeof input.expected_revision !== 'number') return toolError('replace 必须提供 record_id 和 expected_revision。');
+          return providerResult(provider.updateRecord(input.record_id, input.expected_revision, input.new_text ?? input.content ?? '', input.importance));
         }
         case 'remove':
-          if (typeof input.record_id !== 'string' || typeof input.expected_revision !== 'number') return 'remove 必须提供 record_id 和 expected_revision。';
-          return provider.removeRecord(input.record_id, input.expected_revision).message;
+          if (typeof input.record_id !== 'string' || typeof input.expected_revision !== 'number') return toolError('remove 必须提供 record_id 和 expected_revision。');
+          return providerResult(provider.removeRecord(input.record_id, input.expected_revision));
         default:
-          return `未知操作：${input.action}`;
+          return toolError(`未知操作：${input.action}`);
       }
     },
   });

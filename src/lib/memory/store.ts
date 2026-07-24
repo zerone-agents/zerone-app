@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getDb } from '@/lib/db';
-import { MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
+import { MEMORY_AUDIT_EVENT_LIMIT, MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
 import { scheduleMemoryProjection } from './projection';
 
 export type MemoryScope = 'global' | 'user' | 'workspace';
@@ -47,6 +47,11 @@ export interface MemoryAuditEvent {
   createdAt: string;
 }
 
+export interface MemoryWorkspace {
+  id: string;
+  canonicalPath: string;
+}
+
 export class MemoryConflictError extends Error {
   constructor(readonly current: MemoryRecord) {
     super('Memory record was changed by another writer.');
@@ -83,12 +88,24 @@ function toRecord(row: Record<string, unknown>): MemoryRecord {
 
 export class MemoryStore {
   ensureWorkspace(workDir: string): string {
-    const id = workspaceIdForPath(workDir);
     const canonicalPath = canonicalizeWorkspacePath(workDir);
+    if (canonicalPath === path.parse(canonicalPath).root) throw new Error('Filesystem roots cannot be memory workspaces.');
+    const id = crypto.createHash('sha256').update(canonicalPath).digest('hex');
     getDb().prepare(
       'INSERT OR IGNORE INTO memory_workspaces (id, canonical_path) VALUES (?, ?)',
     ).run(id, canonicalPath);
     return id;
+  }
+
+  listWorkspaces(): MemoryWorkspace[] {
+    const sessionPaths = getDb().prepare(`SELECT DISTINCT working_directory FROM chat_sessions
+      WHERE working_directory != ''`).all() as Array<{ working_directory: string }>;
+    for (const { working_directory } of sessionPaths) {
+      if (canonicalizeWorkspacePath(working_directory) !== path.parse(working_directory).root) this.ensureWorkspace(working_directory);
+    }
+    return (getDb().prepare('SELECT id, canonical_path FROM memory_workspaces ORDER BY canonical_path ASC').all() as Array<{ id: string; canonical_path: string }>)
+      .filter((workspace) => workspace.canonical_path !== path.parse(workspace.canonical_path).root)
+      .map((workspace) => ({ id: workspace.id, canonicalPath: workspace.canonical_path }));
   }
 
   list(scope: MemoryScope, workspaceId?: string, status: MemoryStatus | 'all' = 'active'): MemoryRecord[] {
@@ -209,7 +226,7 @@ export class MemoryStore {
   listAudit(limit = 50, offset = 0): MemoryAuditEvent[] {
     const rows = getDb().prepare(`SELECT id, record_id, scope, operation, expected_revision, committed_revision,
       before_content, after_content, actor, session_id, workspace_id, source_message_id, reason, created_at
-      FROM memory_audit_events ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(limit, offset) as Array<Record<string, unknown>>;
+      FROM memory_audit_events ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?`).all(limit, offset) as Array<Record<string, unknown>>;
     return rows.map((row) => ({
       id: String(row.id), recordId: row.record_id as string | null,
       scope: row.scope as MemoryScope,
@@ -269,9 +286,16 @@ export class MemoryStore {
   }
 
   private audit(recordId: string | null, scope: MemoryScope, operation: string, expectedRevision: number | null, committedRevision: number | null, beforeContent: string | null, afterContent: string | null, context: MemoryMutationContext): void {
-    getDb().prepare(`INSERT INTO memory_audit_events
+    const db = getDb();
+    db.prepare(`INSERT INTO memory_audit_events
       (id, record_id, scope, operation, expected_revision, committed_revision, before_content, after_content, actor, session_id, workspace_id, source_message_id, reason)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(crypto.randomUUID(), recordId, scope, operation, expectedRevision, committedRevision, beforeContent, afterContent, context.actor, context.sessionId ?? null, context.workspaceId ?? null, context.sourceMessageId ?? null, context.reason ?? null);
+    db.prepare(`DELETE FROM memory_audit_events
+      WHERE id NOT IN (
+        SELECT id FROM memory_audit_events
+        ORDER BY created_at DESC, rowid DESC
+        LIMIT ?
+      )`).run(MEMORY_AUDIT_EVENT_LIMIT);
   }
 }

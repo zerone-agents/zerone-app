@@ -15,7 +15,7 @@ function createMockProvider() {
     remove: mock.fn(() => Promise.resolve({ ok: true, message: 'removed' })),
     getAll: mock.fn(() => Promise.resolve([])),
     getStats: mock.fn(() => Promise.resolve({ used: 0, limit: 22000, percentage: 0 })),
-    getAgentWorkspaceEntries: mock.fn(() => Promise.resolve([])),
+    getAgentWorkspaceEntries: mock.fn(() => []),
     renderSnapshot: mock.fn(() => Promise.resolve('<memories></memories>')),
     search: mock.fn(() => Promise.resolve([])),
     listSessions: mock.fn(() => Promise.resolve([])),
@@ -100,6 +100,83 @@ describe('DreamScheduler (single-instance global)', () => {
     await scheduler.runAll();
     assert.equal(callAgent.mock.callCount(), 1);
 
+    scheduler.stop();
+  });
+
+  it('does not save last-run when the Agent call fails', async () => {
+    const lastRunFile = path.join(memoriesDir, 'failed-last-run.json');
+    const onComplete = mock.fn(() => {});
+    const onError = mock.fn(() => {});
+    const scheduler = new DreamScheduler({
+      schedule: '0 3 * * *',
+      memoriesDir,
+      lastRunFile,
+      memoryProvider: createMockProvider() as never,
+      callAgent: () => Promise.resolve(null),
+      systemPrompt: '',
+      getRecentMessages: () => Promise.resolve([]),
+      onComplete,
+      onError,
+    });
+
+    await scheduler.runAll();
+
+    assert.equal(fs.existsSync(lastRunFile), false);
+    assert.equal(onComplete.mock.callCount(), 0);
+    assert.equal(onError.mock.callCount(), 1);
+    scheduler.stop();
+  });
+
+  it('reports each workspace with its own capacity and path', async () => {
+    const provider = {
+      ...createMockProvider(),
+      getAgentWorkspaceEntries: mock.fn(() => [
+        {
+          workDir: '/projects/a',
+          entries: [{
+            id: 'memory-a',
+            target: 'workspace' as const,
+            agentName: 'global',
+            content: 'A'.repeat(100),
+            revision: 1,
+            createdAt: '',
+            updatedAt: '',
+          }],
+        },
+        {
+          workDir: '/projects/b',
+          entries: [{
+            id: 'memory-b',
+            target: 'workspace' as const,
+            agentName: 'global',
+            content: 'B'.repeat(200),
+            revision: 1,
+            createdAt: '',
+            updatedAt: '',
+          }],
+        },
+      ]),
+    };
+    let capturedUserPrompt = '';
+    const scheduler = new DreamScheduler({
+      schedule: '0 3 * * *',
+      memoriesDir,
+      lastRunFile: path.join(memoriesDir, 'workspace-last-run.json'),
+      memoryProvider: provider as never,
+      callAgent: (_systemPrompt, userPrompt) => {
+        capturedUserPrompt = userPrompt;
+        return Promise.resolve(emptyQueryResult());
+      },
+      systemPrompt: '',
+      getRecentMessages: () => Promise.resolve([]),
+    });
+
+    await scheduler.runAll();
+
+    assert.match(capturedUserPrompt, /工作区记忆 \/projects\/a：1% 已用（100\/10000 字符）/);
+    assert.match(capturedUserPrompt, /工作区记忆 \/projects\/b：2% 已用（200\/10000 字符）/);
+    assert.match(capturedUserPrompt, /### \/projects\/a/);
+    assert.match(capturedUserPrompt, /### \/projects\/b/);
     scheduler.stop();
   });
 });

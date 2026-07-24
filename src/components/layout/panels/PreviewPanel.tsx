@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import path from "path";
 import { useTheme } from "@/components/layout/ThemeProvider";
-import { X, SpinnerGap, FloppyDisk, Code, Eye, DotsThree, ArrowSquareOut, Copy, Check, File, FolderOpen, Brain } from "@/components/ui/icon";
+import { X, SpinnerGap, FloppyDisk, Code, Eye, DotsThree, ArrowSquareOut, Copy, Check, File, FolderOpen, Brain, PencilSimple } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from "@/components/ui/popover";
 import { DiffView } from "@/components/preview/DiffView";
@@ -12,6 +12,7 @@ import { useFileEdit } from "@/hooks/useFileEdit";
 import { useFileWatcher } from "@/hooks/useFileWatcher";
 import { useTranslation } from "@/hooks/useTranslation";
 import { ResizeHandle } from "@/components/layout/ResizeHandle";
+import { WorkspaceMemoryEditor } from "@/components/memory/MemoryPageContent";
 import type { FilePreview as FilePreviewType, GitFileDiffResponse } from "@/types";
 import { EditView } from "./EditView";
 import {
@@ -52,7 +53,9 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const [resizing, setResizing] = useState(false);
   const [renderedViewMode, setRenderedViewMode] = useState<'preview' | 'source'>('preview');
   const [mdAutoSource, setMdAutoSource] = useState(false); // banner visible?
+  const [isWorkspaceMemoryEditing, setIsWorkspaceMemoryEditing] = useState(false);
   const filePath = previewFile || "";
+  const isWorkspaceMemory = /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(filePath) && filePath.endsWith('.md');
   const baseDir = resolveBaseDir(filePath);
   const {
     editMode,
@@ -170,14 +173,18 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   });
 
   useEffect(() => {
-    if (isDiff || !preview || editMode || loading) return;
+    if (isDiff || isWorkspaceMemory || !preview || editMode || loading) return;
     if (preview.path !== filePath) return;
     if (preview.type === 'text' && !isRenderable(filePath)) {
       handleEnterEdit().catch((err) => {
         setError(err instanceof Error ? err.message : 'Failed to load file');
       });
     }
-  }, [preview, editMode, loading, filePath, isDiff, handleEnterEdit]);
+  }, [preview, editMode, loading, filePath, isDiff, isWorkspaceMemory, handleEnterEdit]);
+
+  useEffect(() => {
+    setIsWorkspaceMemoryEditing(false);
+  }, [filePath]);
 
   useEffect(() => {
     if (!filePath) return;
@@ -191,7 +198,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   // Auto-switch large markdown to source view to avoid freezing the renderer.
   // User can still manually flip back to preview — banner stays as a hint.
   useEffect(() => {
-    if (!preview || preview.type !== 'text') return;
+    if (isWorkspaceMemory || !preview || preview.type !== 'text') return;
     if (!isRenderable(filePath)) return;
     if (!(filePath.endsWith('.md') || filePath.endsWith('.mdx'))) return;
     const lineCount = preview.line_count ?? 0;
@@ -199,7 +206,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
       setRenderedViewMode('source');
       setMdAutoSource(true);
     }
-  }, [preview, filePath]);
+  }, [preview, filePath, isWorkspaceMemory]);
 
   const handleCopyContent = async () => {
     const text = isDiff
@@ -271,6 +278,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const isMarkdown = isRenderableFile && (filePath.endsWith('.md') || filePath.endsWith('.mdx'));
 
   const handleRenderedViewModeChange = useCallback(async (mode: 'source' | 'preview') => {
+    if (isWorkspaceMemory && mode === 'source') return;
     if (mode === renderedViewMode) return;
     setRenderedViewMode(mode);
     setMdAutoSource(false); // user override — dismiss the auto-switch banner
@@ -284,9 +292,8 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
       resetEditState();
       loadPreview();
     }
-  }, [renderedViewMode, handleEnterEdit, resetEditState, loadPreview]);
+  }, [isWorkspaceMemory, renderedViewMode, handleEnterEdit, resetEditState, loadPreview]);
 
-  const isWorkspaceMemory = /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(filePath) && filePath.endsWith('.md');
   const fileName = isWorkspaceMemory
     ? t('fileTree.workspaceMemory')
     : (filePath.split(/[\\/]/).pop() || filePath);
@@ -308,7 +315,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             <p className="truncate text-sm font-medium flex items-center gap-1.5">
               {isWorkspaceMemory && <Brain size={14} className="shrink-0 text-muted-foreground" />}
               {fileName}
-              {dirty && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded bg-status-warning" />}
+              {dirty && !isWorkspaceMemory && <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded bg-status-warning" />}
             </p>
           </div>
 
@@ -319,7 +326,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             </span>
           )}
 
-          {isRenderableFile && (
+          {isRenderableFile && !isWorkspaceMemory && (
             <div className="flex items-center rounded-lg bg-muted/50 p-0.5">
               <Button
                 variant="ghost"
@@ -339,13 +346,24 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               </Button>
             </div>
           )}
-          {!isDiff && (
+          {isWorkspaceMemory && workingDirectory && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={() => setIsWorkspaceMemoryEditing((current) => !current)}
+            >
+              {isWorkspaceMemoryEditing ? <Eye size={14} /> : <PencilSimple size={14} />}
+              {isWorkspaceMemoryEditing ? t('memory.viewProjection') : t('memory.editMemory')}
+            </Button>
+          )}
+          {!isDiff && !isWorkspaceMemory && (
             <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={handleSaveWrapper} disabled={!dirty || editSaving}>
               <FloppyDisk size={14} />
               <span className="sr-only">{t('preview.save')}</span>
             </Button>
           )}
-          <Popover>
+          {!isWorkspaceMemory && <Popover>
             <PopoverTrigger asChild>
               <Button variant="ghost" size="icon-sm" className="h-7 w-7">
                 <DotsThree size={14} />
@@ -418,7 +436,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                 </Button>
               </PopoverClose>
             </PopoverContent>
-          </Popover>
+          </Popover>}
 
           <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={handleClose}>
             <X size={14} />
@@ -439,7 +457,9 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
         {/* Content */}
         <div className="flex-1 min-h-0 overflow-auto">
-          {editMode ? (
+          {isWorkspaceMemory && isWorkspaceMemoryEditing ? (
+            <WorkspaceMemoryEditor workingDirectory={workingDirectory} />
+          ) : editMode ? (
             <EditView
               key={`${filePath}-edit`}
               content={editContent}

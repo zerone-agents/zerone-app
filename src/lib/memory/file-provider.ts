@@ -8,7 +8,7 @@ import type {
   SessionInfo,
   MessageInfo,
 } from './types';
-import { MemoryStore, type MemoryActor } from './store';
+import { canonicalizeWorkspacePath, MemoryStore, type MemoryActor } from './store';
 import { MEMORY_LIMIT, USER_LIMIT } from './format';
 
 type MemoryFootprintSource = 'session' | 'summary' | 'dreaming';
@@ -127,7 +127,7 @@ export class FileMemoryProvider {
       workDir: canonical_path,
       entries: this.store.list('workspace', id).map((record) => ({
         id: record.id,
-        target: 'memory' as MemoryTarget,
+        target: 'workspace' as MemoryTarget,
         agentName: GLOBAL_AGENT_NAME,
         content: record.content,
         revision: record.revision,
@@ -145,7 +145,7 @@ export class FileMemoryProvider {
     return totalRemoved;
   }
 
-  async add(target: MemoryTarget, content: string): Promise<{ ok: boolean; message: string }> {
+  async add(target: MemoryTarget, content: string, importance?: number): Promise<{ ok: boolean; message: string }> {
     content = content.trim();
     if (!content) return { ok: false, message: '内容不能为空。' };
     try {
@@ -153,8 +153,24 @@ export class FileMemoryProvider {
         ? (this.workspaceDir ? this.store.ensureWorkspace(this.workspaceDir) : undefined)
         : undefined;
       if (target === 'workspace' && !workspaceId) return { ok: false, message: '当前会话没有关联工作区目录，无法操作工作区记忆。' };
-      this.store.create({ scope: this.toScope(target), workspaceId, content }, this.context(workspaceId));
+      this.store.create({ scope: this.toScope(target), workspaceId, content, importance }, this.context(workspaceId));
       return { ok: true, message: `已添加到 ${target}。` };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async addToWorkspace(workDir: string, content: string, importance?: number): Promise<{ ok: boolean; message: string }> {
+    content = content.trim();
+    if (!content) return { ok: false, message: '内容不能为空。' };
+    try {
+      const workspace = this.store.listWorkspaces().find((candidate) => candidate.canonicalPath === canonicalizeWorkspacePath(workDir));
+      if (!workspace) return { ok: false, message: '指定的工作区不存在，无法写入工作区记忆。' };
+      this.store.create(
+        { scope: 'workspace', workspaceId: workspace.id, content, importance },
+        this.context(workspace.id),
+      );
+      return { ok: true, message: '已添加到 workspace。' };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }

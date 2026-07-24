@@ -9,6 +9,7 @@ export const DEFAULT_GLOBAL_DREAM_PROMPT = `你是跨会话、跨 Agent 的全�
 1. **全局记忆（memory）**：只放跨项目通用知识。技术栈与版本、通用规范、用户纠正过的错误推断、反复出现的模式、团队规则。
 2. **用户画像（user）**：只放用户偏好与习惯。沟通风格、技术偏好、工作习惯、明确说过的"我喜欢/不要/总是/从不..."。
 3. **工作区记忆（workspace）**：只放与具体工作目录绑定的局部知识。本地配置文件、目录约定、仅在此目录生效的命令、临时调试经验。
+   新增 workspace 条目时必须提供快照中对应的 working_directory，禁止猜测或创建新的工作区路径。
 4. **晋升原则**：workspace 中质量足够高、已沉淀为通用知识的条目，可原样晋升为 memory；晋升时文本必须与 workspace 原文完全一致，引擎会自动清理源条目。如需改写，用 remove + add 两步。
 5. **删除原则**：过时、错误、重复、低价值、一次性信息应当删除。
 6. **合并原则**：高度相关、可合并为一条的条目，用 replace 合并，避免碎片化。
@@ -58,7 +59,11 @@ export interface DreamPromptInput {
   userSnapshot: string;
   workspaceSnapshot?: string;
   recentMessages: string;
-  stats: { memory: MemoryStats; user: MemoryStats; workspace?: MemoryStats };
+  stats: {
+    memory: MemoryStats;
+    user: MemoryStats;
+    workspaces?: Array<MemoryStats & { workDir: string }>;
+  };
 }
 
 export interface ToolCallRecord {
@@ -93,4 +98,5 @@ export interface DreamSchedulerConfig {
   onComplete?: (result: DreamingResult) => void;
   onError?: (error: Error) => void;
   memoriesDir?: string;
+  lastRunFile?: string;
 }

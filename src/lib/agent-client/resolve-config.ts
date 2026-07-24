@@ -161,7 +161,8 @@ export async function resolveAgentStreamConfig(
   }
 
   const isAutoWorkspace = /[\\/]\.zerone[\\/]workspace[\\/][a-f0-9]{32}$/i.test(resolvedWorkingDirectory.path);
-  if (!isAutoWorkspace) {
+  const isFilesystemRoot = resolvedWorkingDirectory.path === path.parse(resolvedWorkingDirectory.path).root;
+  if (resolvedWorkingDirectory.source === 'requested' && !isAutoWorkspace && !isFilesystemRoot) {
     memoryProvider.setWorkspaceDir(resolvedWorkingDirectory.path);
   } else {
     memoryProvider.setWorkspaceDir(undefined);

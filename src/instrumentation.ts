@@ -18,6 +18,15 @@ export async function register(): Promise<void> {
       console.error('[instrumentation] Failed to start Cron runtime:', err instanceof Error ? err.message : err);
       throw err;
     }
+
+    try {
+      const { initDreamScheduler, initMemorySummaryScheduler } = await import('@/lib/agent-client');
+      initMemorySummaryScheduler();
+      initDreamScheduler();
+    } catch (err) {
+      console.error('[instrumentation] Failed to start memory schedulers:', err instanceof Error ? err.message : err);
+      throw err;
+    }
   }
 
   const httpPort = parseInt(process.env.PORT || '3000', 10);

@@ -10,6 +10,7 @@ import type { MemoryEntry } from '../memory/types';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { WORKSPACE_MEMORY_LIMIT } from '../memory/format';
 
 const TAG = '[dream-engine]';
 const GLOBAL_AGENT_ID = 'global';
@@ -33,6 +34,7 @@ export class DreamEngine {
 
     try {
       const result = await this.executeDreaming();
+      if (!result) return null;
       const durationMs = Date.now() - startTime;
 
       const finalResult: DreamingResult = {
@@ -56,7 +58,7 @@ export class DreamEngine {
     }
   }
 
-  private async executeDreaming(): Promise<Omit<DreamingResult, 'durationMs'>> {
+  private async executeDreaming(): Promise<Omit<DreamingResult, 'durationMs'> | null> {
     const provider = this.config.memoryProvider as FileMemoryProvider;
     const memoryEntries = await provider.getAll('memory');
     const userEntries = await provider.getAll('user');
@@ -69,10 +71,22 @@ export class DreamEngine {
     const workspaceEntries = (Array.isArray(workspaceGroups) ? workspaceGroups : []).flatMap((g) =>
       (g.entries ?? []).map((e) => ({ workDir: g.workDir, id: e.id, revision: e.revision, content: e.content })),
     );
-    const workspaceSnapshot = workspaceEntries.map((e) => `- [id=${e.id} revision=${e.revision} workspace=${e.workDir}] ${e.content}`).join('\n');
-    const workspaceStats = workspaceEntries.length > 0
-      ? { used: workspaceEntries.reduce((s, e) => s + e.content.length, 0), limit: 10000, percentage: Math.min(100, Math.round((workspaceEntries.reduce((s, e) => s + e.content.length, 0) / 10000) * 100)) }
-      : undefined;
+    const workspaceSnapshot = workspaceGroups
+      .filter((group) => group.entries.length > 0)
+      .map((group) => [
+        `### ${group.workDir}`,
+        ...group.entries.map((entry) => `- [id=${entry.id} revision=${entry.revision}] ${entry.content}`),
+      ].join('\n'))
+      .join('\n\n');
+    const workspaceStats = workspaceGroups.map((group) => {
+      const used = group.entries.reduce((sum, entry) => sum + entry.content.length, 0);
+      return {
+        workDir: group.workDir,
+        used,
+        limit: WORKSPACE_MEMORY_LIMIT,
+        percentage: Math.min(100, Math.round((used / WORKSPACE_MEMORY_LIMIT) * 100)),
+      };
+    });
 
     const memorySnapshot = memoryEntries.map((e) => `- [id=${e.id} revision=${e.revision}] ${e.content}`).join('\n');
     const userSnapshot = userEntries.map((e) => `- [id=${e.id} revision=${e.revision}] ${e.content}`).join('\n');
@@ -86,7 +100,7 @@ export class DreamEngine {
       userSnapshot,
       workspaceSnapshot: workspaceSnapshot || undefined,
       recentMessages: recentMessagesText,
-      stats: { memory: memoryStats, user: userStats, workspace: workspaceStats },
+      stats: { memory: memoryStats, user: userStats, workspaces: workspaceStats },
     };
 
     const systemPrompt = buildDreamingSystemPrompt(promptInput);
@@ -96,16 +110,7 @@ export class DreamEngine {
 
     const result = await this.config.callAgent(systemPrompt, userPrompt);
 
-    if (!result) {
-      return {
-        timestamp: new Date().toISOString(),
-        agentId: GLOBAL_AGENT_ID,
-        summary: { totalEntries: memoryEntries.length + userEntries.length + workspaceEntries.length, toolCallCount: 0 },
-        analysisText: 'Agent call failed',
-        toolCalls: [],
-        promotedCleanups: [],
-      };
-    }
+    if (!result) return null;
 
     const rawToolCalls = extractToolCallResults(result);
     const addedContents = new Set(
@@ -221,7 +226,7 @@ function extractToolCallResults(result: QueryResult): ToolCallRecord[] {
 
 function createAuditLogger() {
   const AUDIT_RETENTION_DAYS = 30;
-  const logDir = path.join(os.homedir(), '.zerone', 'memories', 'dreaming');
+  const logDir = path.join(process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone'), 'memories', 'dreaming');
   if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
 
   return {

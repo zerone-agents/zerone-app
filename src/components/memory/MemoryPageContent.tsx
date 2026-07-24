@@ -1,15 +1,70 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { SpinnerGap } from '@/components/ui/icon';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Archive, ArrowClockwise, Eye, Info, PencilSimple, SpinnerGap, Trash } from '@/components/ui/icon';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { MarkdownContent } from '@/components/ui/markdown-content';
 import { useMemoryRecords, type MemoryRecordView } from '@/hooks/useMemoryRecords';
+import { useTranslation } from '@/hooks/useTranslation';
 import { MemoryAuditList } from './MemoryAuditList';
+import { shouldShowMemoryInitialLoader } from './memory-list-state';
 
-function RecordList({ scope, workingDirectory }: { scope: 'global' | 'user' | 'workspace'; workingDirectory?: string }) {
+const MEMORY_STATUS_KEYS = {
+  active: 'memory.status.active',
+  archived: 'memory.status.archived',
+  deleted: 'memory.status.deleted',
+} as const;
+
+type MemoryScope = 'global' | 'user' | 'workspace';
+
+function ImportanceHelp() {
+  const { t } = useTranslation();
+  return <Tooltip>
+    <TooltipTrigger asChild>
+      <button type="button" className="inline-flex size-8 items-center justify-center text-muted-foreground" aria-label={t('memory.importanceHelpLabel')}>
+        <Info size={20} weight="bold" />
+      </button>
+    </TooltipTrigger>
+    <TooltipContent side="right" className="max-w-64 text-xs">
+      {t('memory.importanceHelp')}
+    </TooltipContent>
+  </Tooltip>;
+}
+
+function MemoryActionButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+  return <Tooltip>
+    <TooltipTrigger asChild>
+      <Button variant="ghost" size="icon-sm" className="h-8 w-8" aria-label={label} disabled={disabled} onClick={onClick}>{children}</Button>
+    </TooltipTrigger>
+    <TooltipContent side="top" className="text-xs">{label}</TooltipContent>
+  </Tooltip>;
+}
+
+function TruncatedMemoryContent({ content }: { content: string }) {
+  const contentRef = useRef<HTMLParagraphElement>(null);
+  const [isTruncated, setIsTruncated] = useState(false);
+
+  const measureOverflow = () => {
+    const element = contentRef.current;
+    setIsTruncated(!!element && element.scrollWidth > element.clientWidth);
+  };
+
+  return <Tooltip>
+    <TooltipTrigger asChild>
+      <p ref={contentRef} className="truncate text-sm" onMouseEnter={measureOverflow}>{content}</p>
+    </TooltipTrigger>
+    {isTruncated && <TooltipContent side="top" className="max-w-md whitespace-pre-wrap text-xs">{content}</TooltipContent>}
+  </Tooltip>;
+}
+
+function RecordList({ scope, workingDirectory }: { scope: MemoryScope; workingDirectory?: string }) {
+  const { t } = useTranslation();
   const { records, loading, saving, error, load, create, update, setStatus, remove, purge } = useMemoryRecords(scope, workingDirectory);
   const [newContent, setNewContent] = useState('');
   const [newImportance, setNewImportance] = useState('50');
@@ -28,25 +83,34 @@ function RecordList({ scope, workingDirectory }: { scope: 'global' | 'user' | 'w
       <Textarea value={newContent} onChange={(event) => setNewContent(event.target.value)} placeholder="新增一条独立记忆" />
       <div className="flex gap-2 items-center">
         <Input className="w-24" type="number" min="0" max="100" value={newImportance} onChange={(event) => setNewImportance(event.target.value)} aria-label="Importance" />
+        <ImportanceHelp />
         <Button size="sm" disabled={saving || !newContent.trim()} onClick={() => void saveNew()}>新增</Button>
       </div>
     </div>
-    {loading && <div className="flex justify-center py-8"><SpinnerGap className="animate-spin" /></div>}
+    {shouldShowMemoryInitialLoader(loading, records.length) && <div className="flex justify-center py-8"><SpinnerGap className="animate-spin" /></div>}
     {!loading && records.length === 0 && <p className="text-sm text-muted-foreground italic py-8">暂无记忆</p>}
-    {records.map((record) => <div key={record.id} className="rounded-md border p-3 space-y-2">
-      {editing?.id === record.id && record.status !== 'deleted' ? <>
+    {records.map((record) => <div key={record.id} className="rounded-md border p-3">
+      {editing?.id === record.id && record.status !== 'deleted' ? <div className="space-y-2">
         <Textarea value={editing.content} onChange={(event) => setEditing({ ...editing, content: event.target.value })} />
-        <Input className="w-24" type="number" min="0" max="100" value={editing.importance} onChange={(event) => setEditing({ ...editing, importance: Number(event.target.value) })} aria-label="Importance" />
-        <div className="flex gap-2"><Button size="sm" disabled={saving} onClick={async () => { const result = await update(record.id, record.revision, editing.content, editing.importance); if (result) setEditing(null); }}>保存</Button><Button variant="ghost" size="sm" onClick={() => setEditing(null)}>取消</Button></div>
-      </> : <>
-        <p className="text-sm whitespace-pre-wrap">{record.content}</p>
-        <p className="text-xs text-muted-foreground">重要度 {record.importance} · revision {record.revision} · {record.status}</p>
-        <div className="flex flex-wrap gap-2">
-          {record.status !== 'deleted' && <Button variant="ghost" size="sm" onClick={() => setEditing(record)}>编辑</Button>}
-          {record.status === 'active' && <Button variant="ghost" size="sm" disabled={saving} onClick={() => void setStatus(record.id, record.revision, 'archived')}>归档</Button>}
-          {record.status === 'archived' && <Button variant="ghost" size="sm" disabled={saving} onClick={() => void setStatus(record.id, record.revision, 'active')}>恢复</Button>}
-          {record.status !== 'deleted' && <Button variant="ghost" size="sm" disabled={saving} onClick={() => void remove(record.id, record.revision)}>删除</Button>}
-          {record.status === 'deleted' && <Button variant="ghost" size="sm" disabled={saving} onClick={() => void purge(record.id, record.revision)}>清除内容</Button>}
+        <div className="flex items-center gap-2">
+          <Input className="w-24" type="number" min="0" max="100" value={editing.importance} onChange={(event) => setEditing({ ...editing, importance: Number(event.target.value) })} aria-label="Importance" />
+          <ImportanceHelp />
+          <Button size="sm" disabled={saving} onClick={async () => { const result = await update(record.id, record.revision, editing.content, editing.importance); if (result) setEditing(null); }}>保存</Button>
+          <Button variant="ghost" size="sm" onClick={() => setEditing(null)}>取消</Button>
+        </div>
+      </div> : <>
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <TruncatedMemoryContent content={record.content} />
+            <p className="text-xs text-muted-foreground">重要度 {record.importance} · {t(MEMORY_STATUS_KEYS[record.status])}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {record.status !== 'deleted' && <MemoryActionButton label="编辑" onClick={() => setEditing(record)}><PencilSimple size={16} /></MemoryActionButton>}
+            {record.status === 'active' && <MemoryActionButton label="归档" disabled={saving} onClick={() => void setStatus(record.id, record.revision, 'archived')}><Archive size={16} /></MemoryActionButton>}
+            {record.status === 'archived' && <MemoryActionButton label="恢复" disabled={saving} onClick={() => void setStatus(record.id, record.revision, 'active')}><ArrowClockwise size={16} /></MemoryActionButton>}
+            {record.status !== 'deleted' && <MemoryActionButton label="删除" disabled={saving} onClick={() => void remove(record.id, record.revision)}><Trash size={16} /></MemoryActionButton>}
+            {record.status === 'deleted' && <MemoryActionButton label="清除内容" disabled={saving} onClick={() => void purge(record.id, record.revision)}><Trash size={16} /></MemoryActionButton>}
+          </div>
         </div>
       </>}
     </div>)}
@@ -54,15 +118,111 @@ function RecordList({ scope, workingDirectory }: { scope: 'global' | 'user' | 'w
   </div>;
 }
 
+function MemoryProjectionView({ scope, workingDirectory }: { scope: MemoryScope; workingDirectory?: string }) {
+  const [content, setContent] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (scope === 'workspace' && !workingDirectory) {
+      setContent('');
+      setLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    void (async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        const workspace = scope === 'workspace' ? `&workingDirectory=${encodeURIComponent(workingDirectory!)}` : '';
+        const response = await fetch(`/api/memory/projection?scope=${scope}${workspace}`, { signal: controller.signal });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error ?? 'Failed to load memory projection');
+        setContent(body.content ?? '');
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    })();
+    return () => controller.abort();
+  }, [scope, workingDirectory]);
+
+  if (loading) return <div className="flex justify-center py-8"><SpinnerGap className="animate-spin" /></div>;
+  if (error) return <p className="text-sm text-destructive">{error}</p>;
+  if (!content) return <p className="text-sm text-muted-foreground italic py-8">暂无记忆</p>;
+  return <div className="h-full overflow-auto rounded-md border px-4 py-3">
+    <MarkdownContent variant="full">{content}</MarkdownContent>
+  </div>;
+}
+
+function MemoryScopePanel({ scope, workingDirectory, editing }: { scope: MemoryScope; workingDirectory?: string; editing: boolean }) {
+  return <div className="h-full min-h-0">
+    {editing
+      ? <RecordList scope={scope} workingDirectory={workingDirectory} />
+      : <MemoryProjectionView scope={scope} workingDirectory={workingDirectory} />}
+  </div>;
+}
+
+export function WorkspaceMemoryEditor({ workingDirectory }: { workingDirectory: string }) {
+  return <div className="h-full p-3"><RecordList scope="workspace" workingDirectory={workingDirectory} /></div>;
+}
+
 export function MemoryPageContent() {
-  const [workspaceDirectory, setWorkspaceDirectory] = useState('');
+  const { t } = useTranslation();
+  const searchParams = useSearchParams();
+  const requestedScope = searchParams.get('scope');
+  const requestedWorkspace = searchParams.get('workingDirectory') ?? '';
+  const [workspaceDirectory, setWorkspaceDirectory] = useState(requestedWorkspace);
+  const [activeTab, setActiveTab] = useState(requestedScope === 'workspace' ? 'workspace' : 'global');
+  const [editing, setEditing] = useState(false);
+  const [workspaces, setWorkspaces] = useState<Array<{ id: string; canonicalPath: string }>>([]);
+
+  useEffect(() => {
+    if (requestedScope === 'workspace') {
+      setWorkspaceDirectory(requestedWorkspace);
+      setActiveTab('workspace');
+    }
+  }, [requestedScope, requestedWorkspace]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const response = await fetch('/api/memory/workspaces');
+        const body = await response.json();
+        if (response.ok) setWorkspaces(body.workspaces ?? []);
+      } catch { /* The editor remains usable for the selected workspace. */ }
+    })();
+  }, []);
+
+  const handleTabChange = (value: string) => {
+    setActiveTab(value);
+    setEditing(false);
+  };
+  const canEdit = activeTab !== 'audit' && (activeTab !== 'workspace' || !!workspaceDirectory);
+
   return <div className="flex flex-col h-full gap-4">
-    <div><h1 className="text-2xl font-semibold tracking-tight">记忆</h1><p className="text-sm text-muted-foreground mt-1">结构化的长期记忆记录</p></div>
-    <Tabs defaultValue="global" className="flex flex-col flex-1 min-h-0">
-      <TabsList><TabsTrigger value="global">全局记忆</TabsTrigger><TabsTrigger value="user">用户画像</TabsTrigger><TabsTrigger value="workspace">工作区记忆</TabsTrigger><TabsTrigger value="audit">审计记录</TabsTrigger></TabsList>
-      <TabsContent value="global" className="mt-3 flex-1 min-h-0"><RecordList scope="global" /></TabsContent>
-      <TabsContent value="user" className="mt-3 flex-1 min-h-0"><RecordList scope="user" /></TabsContent>
-      <TabsContent value="workspace" className="mt-3 flex-1 min-h-0 space-y-3"><Input value={workspaceDirectory} onChange={(event) => setWorkspaceDirectory(event.target.value)} placeholder="工作区绝对路径" /><RecordList scope="workspace" workingDirectory={workspaceDirectory} /></TabsContent>
+    <div><h1 className="text-2xl font-semibold tracking-tight">{t('memory.title')}</h1><p className="text-sm text-muted-foreground mt-1">{t('memory.subtitle')}</p></div>
+    <Tabs value={activeTab} onValueChange={handleTabChange} className="flex flex-col flex-1 min-h-0">
+      <div className="flex items-center justify-between gap-3">
+        <TabsList><TabsTrigger value="global">{t('memory.tab.global')}</TabsTrigger><TabsTrigger value="user">{t('memory.tab.user')}</TabsTrigger><TabsTrigger value="workspace">{t('memory.tab.workspace')}</TabsTrigger><TabsTrigger value="audit">{t('memory.tab.audit')}</TabsTrigger></TabsList>
+        {canEdit && <Button variant="ghost" size="sm" onClick={() => setEditing((current) => !current)}>
+          {editing ? <Eye size={16} /> : <PencilSimple size={16} />}
+          {editing ? t('memory.viewProjection') : t('memory.editMemory')}
+        </Button>}
+      </div>
+      <TabsContent value="global" className="mt-3 flex-1 min-h-0"><MemoryScopePanel scope="global" editing={editing} /></TabsContent>
+      <TabsContent value="user" className="mt-3 flex-1 min-h-0"><MemoryScopePanel scope="user" editing={editing} /></TabsContent>
+      <TabsContent value="workspace" className="mt-3 flex flex-1 min-h-0 flex-col gap-3">
+        <Select value={workspaceDirectory || undefined} onValueChange={(value) => { setWorkspaceDirectory(value); setEditing(false); }}>
+          <SelectTrigger className="w-full"><SelectValue placeholder={t('memory.workspace.select')} /></SelectTrigger>
+          <SelectContent>
+            {workspaces.map((workspace) => <SelectItem key={workspace.id} value={workspace.canonicalPath}>{workspace.canonicalPath}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        {!workspaceDirectory && <p className="text-sm text-muted-foreground">{t('memory.workspace.selectExisting')}</p>}
+        {workspaceDirectory && <div className="min-h-0 flex-1"><MemoryScopePanel key={workspaceDirectory} scope="workspace" workingDirectory={workspaceDirectory} editing={editing} /></div>}
+      </TabsContent>
       <TabsContent value="audit" className="mt-3 flex-1 min-h-0"><MemoryAuditList /></TabsContent>
     </Tabs>
   </div>;

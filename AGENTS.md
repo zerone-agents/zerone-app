@@ -16,3 +16,10 @@ Uses the single-context layout. See `docs/agents/domain.md`.
 
 When upgrading a dependency version, run `npm install` and commit both
 `package.json` and `package-lock.json` together.
+
+### Internationalization
+
+All user-facing page text, including labels, buttons, tooltips, placeholders,
+empty states, and status messages, must use i18n translation keys and provide
+both Chinese and English translations. Do not hard-code user-facing copy in
+components.

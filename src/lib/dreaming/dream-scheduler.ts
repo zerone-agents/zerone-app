@@ -5,8 +5,11 @@ import { DreamEngine } from './dream-engine';
 import type { DreamSchedulerConfig } from './dream-types';
 
 const TAG = '[dream-scheduler]';
-const LAST_RUN_FILE = path.join(os.homedir(), '.zerone', 'dream-last-run.json');
 const CATCHUP_THRESHOLD_MS = 25 * 60 * 60 * 1000;
+
+function defaultLastRunFile(): string {
+  return path.join(process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone'), 'dream-last-run.json');
+}
 
 export class DreamScheduler {
   private timer: NodeJS.Timeout | null = null;
@@ -62,10 +65,13 @@ export class DreamScheduler {
       const result = await engine.run();
       if (result) {
         this.config.onComplete?.(result);
+        this.saveLastRun();
+        console.log(TAG, '全局 Dreaming 完成');
+      } else {
+        const error = new Error('Dreaming Agent 调用失败，未生成结果。');
+        console.warn(TAG, '全局 Dreaming 未完成，不更新 last-run');
+        this.config.onError?.(error);
       }
-
-      this.saveLastRun();
-      console.log(TAG, '全局 Dreaming 完成');
     } catch (err) {
       console.error(TAG, '全局 Dreaming 失败:', err);
       this.config.onError?.(err instanceof Error ? err : new Error(String(err)));
@@ -111,8 +117,9 @@ export class DreamScheduler {
 
   private loadLastRun(): number | null {
     try {
-      if (!fs.existsSync(LAST_RUN_FILE)) return null;
-      const data = JSON.parse(fs.readFileSync(LAST_RUN_FILE, 'utf-8'));
+      const lastRunFile = this.config.lastRunFile ?? defaultLastRunFile();
+      if (!fs.existsSync(lastRunFile)) return null;
+      const data = JSON.parse(fs.readFileSync(lastRunFile, 'utf-8'));
       return typeof data.timestamp === 'number' ? data.timestamp : null;
     } catch {
       return null;
@@ -121,9 +128,10 @@ export class DreamScheduler {
 
   private saveLastRun(): void {
     try {
-      const dir = path.dirname(LAST_RUN_FILE);
+      const lastRunFile = this.config.lastRunFile ?? defaultLastRunFile();
+      const dir = path.dirname(lastRunFile);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(LAST_RUN_FILE, JSON.stringify({ timestamp: Date.now() }), 'utf-8');
+      fs.writeFileSync(lastRunFile, JSON.stringify({ timestamp: Date.now() }), 'utf-8');
     } catch (err) {
       console.warn(TAG, '保存 last-run 时间戳失败:', err);
     }

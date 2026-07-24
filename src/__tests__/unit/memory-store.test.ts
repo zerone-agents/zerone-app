@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { MemoryConflictError, MemoryStore, workspaceIdForPath } from '../../lib/memory/store';
-import { closeDb } from '../../lib/db';
+import { MEMORY_AUDIT_EVENT_LIMIT } from '../../lib/memory/format';
+import { FileMemoryProvider } from '../../lib/memory/file-provider';
+import { createMemoryTool } from '../../lib/memory/memory-tool';
+import { closeDb, createSession } from '../../lib/db';
 
 let tempDir = '';
 
@@ -29,6 +32,61 @@ describe('MemoryStore', () => {
     assert.equal(store.listAudit()[0]?.sessionId, 'session-1');
   });
 
+  it('creates Memory tool records with the requested importance', async () => {
+    const tool = createMemoryTool(new FileMemoryProvider());
+    await tool.call(
+      { action: 'add', target: 'memory', content: '优先保留这条记忆', importance: 87 },
+      { cwd: tempDir, agentId: 'test-agent' },
+    );
+    assert.equal(new MemoryStore().list('global')[0]?.importance, 87);
+  });
+
+  it('returns a structured tool error when workspace memory is unavailable', async () => {
+    const tool = createMemoryTool(new FileMemoryProvider());
+    const result = await tool.call(
+      { action: 'add', target: 'workspace', content: '不应写入任何工作区' },
+      { cwd: tempDir, agentId: 'test-agent' },
+    );
+    assert.equal(result.content, '当前会话没有关联工作区目录，无法操作工作区记忆。');
+    assert.equal(result.is_error, true);
+    assert.deepEqual(new MemoryStore().listWorkspaces(), []);
+  });
+
+  it('routes Dreaming workspace additions to the explicitly selected workspace', async () => {
+    const store = new MemoryStore();
+    const firstPath = path.join(tempDir, 'workspace-a');
+    const secondPath = path.join(tempDir, 'workspace-b');
+    const firstId = store.ensureWorkspace(firstPath);
+    const secondId = store.ensureWorkspace(secondPath);
+    const tool = createMemoryTool(new FileMemoryProvider(), { allowExplicitWorkspace: true });
+
+    const result = await tool.call(
+      {
+        action: 'add',
+        target: 'workspace',
+        working_directory: secondPath,
+        content: '仅属于 workspace-b',
+        importance: 75,
+      },
+      { cwd: tempDir, agentId: 'dreaming-agent' },
+    );
+
+    assert.equal(result.is_error, false);
+    assert.equal(store.list('workspace', firstId).length, 0);
+    assert.equal(store.list('workspace', secondId)[0]?.content, '仅属于 workspace-b');
+    assert.equal(store.list('workspace', secondId)[0]?.importance, 75);
+  });
+
+  it('keeps only the most recent audit events', () => {
+    const store = new MemoryStore();
+    for (let index = 0; index <= MEMORY_AUDIT_EVENT_LIMIT; index += 1) {
+      store.create({ scope: 'global', content: `audit-${index}` }, { actor: 'ui' });
+    }
+    const events = store.listAudit(MEMORY_AUDIT_EVENT_LIMIT + 1);
+    assert.equal(events.length, MEMORY_AUDIT_EVENT_LIMIT);
+    assert.ok(events.every((event) => event.afterContent !== 'audit-0'));
+  });
+
   it('rejects stale revisions without changing the record', () => {
     const store = new MemoryStore();
     const record = store.create({ scope: 'global', content: 'old' }, { actor: 'ui' });
@@ -39,6 +97,28 @@ describe('MemoryStore', () => {
 
   it('keeps workspace identities collision-resistant and non-reversible', () => {
     assert.notEqual(workspaceIdForPath('/a/b_c'), workspaceIdForPath('/a_b/c'));
+  });
+
+  it('lists known workspaces by their canonical paths for structured selection', () => {
+    const store = new MemoryStore();
+    store.ensureWorkspace(path.join(tempDir, 'project-b'));
+    store.ensureWorkspace(path.join(tempDir, 'project-a'));
+    assert.deepEqual(store.listWorkspaces().map((workspace) => workspace.canonicalPath), [
+      path.join(tempDir, 'project-a'),
+      path.join(tempDir, 'project-b'),
+    ]);
+  });
+
+  it('registers workspace directories already associated with chat sessions', () => {
+    const workDir = path.join(tempDir, 'chat-project');
+    createSession('Project chat', undefined, undefined, workDir);
+    assert.deepEqual(new MemoryStore().listWorkspaces().map((workspace) => workspace.canonicalPath), [workDir]);
+  });
+
+  it('does not offer filesystem roots as workspace memory scopes', () => {
+    createSession('Root session', undefined, undefined, path.parse(tempDir).root);
+    assert.deepEqual(new MemoryStore().listWorkspaces(), []);
+    assert.throws(() => new MemoryStore().ensureWorkspace(path.parse(tempDir).root), /Filesystem roots/);
   });
 
   it('does not automatically inject archived records', () => {
