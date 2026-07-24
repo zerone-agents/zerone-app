@@ -15,6 +15,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import type { StreamingBlock } from '@/types';
 import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
 import { MultiTaskChildrenView } from './MultiTaskChildrenView';
+import { MultiTaskInputDisplay } from './PermissionSubComponents';
 
 type ToolCategory = 'read' | 'write' | 'bash' | 'search' | 'agent' | 'mcp' | 'other';
 type ToolStatus = 'running' | 'success' | 'error' | 'denied';
@@ -173,7 +174,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
   const [expanded, setExpanded] = useState(defaultExpanded ?? false);
   const hasChildren = subagentChildren && subagentChildren.length > 0;
   const isRunning = status === 'running';
-  const isMultiTask = toolName === 'MultiTask';
+  const isMultiTask = toolName.toLowerCase() === 'multitask';
 
   const [resultLimit, setResultLimit] = useState(1000);
   const resultHasMore = result && result.length > resultLimit;
@@ -191,9 +192,9 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
     return resultBlock?.isError ? 'error' : 'success';
   };
 
-  const renderResult = () => (
+  const renderResult = (showInput = true) => (
     <>
-      <MarkdownContent variant="simple">{buildToolInputMarkdown(input)}</MarkdownContent>
+      {showInput && <MarkdownContent variant="simple">{buildToolInputMarkdown(input)}</MarkdownContent>}
       {resultDisplay && (() => {
         const looksLikeJson = (() => { try { JSON.parse(resultDisplay); return true; } catch { return false; } })();
         const escaped = resultDisplay.replace(/```/g, '\\`\\`\\`');
@@ -278,14 +279,21 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
                 "ml-1.5 mt-0.5 border-l-2 pl-2 py-1",
                 status === 'error' ? "border-destructive/50" : category === 'agent' ? "border-primary/30" : "border-border/50"
               )}>
-                {isMultiTask && category === 'agent' && hasChildren ? (
-                  <MultiTaskChildrenView
-                    subagentChildren={subagentChildren!}
-                    parentStatus={status}
-                    finalResult={result}
-                    isParentRunning={isRunning}
-                    onCollapseParent={() => setExpanded(false)}
-                  />
+                {isMultiTask && category === 'agent' ? (
+                  isRunning ? (hasChildren ? (
+                      <MultiTaskChildrenView
+                        subagentChildren={subagentChildren!}
+                        parentStatus={status}
+                        finalResult={result}
+                        isParentRunning={isRunning}
+                        onCollapseParent={() => setExpanded(false)}
+                      />
+                    ) : null) : (
+                    <>
+                      <MultiTaskInputDisplay input={input as Record<string, unknown>} />
+                      {renderResult(false)}
+                    </>
+                  )
                 ) : category === 'agent' && isRunning && hasChildren ? (
                   <div className="space-y-0.5">
                     {subagentChildren!.filter((b: StreamingBlock) => b.type !== 'tool_result').map((block: StreamingBlock) => {

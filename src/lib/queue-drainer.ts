@@ -13,8 +13,10 @@ type SendMessageFn = (
 
 const sendFns = new Map<string, SendMessageFn>();
 const drainingSessions = new Set<string>();
+const runtimeWakeups = new Map<string, Set<() => void>>();
+const runtimeWakeSignals = new Set<string>();
 let initialized = false;
-const RUNTIME_POLL_INTERVAL_MS = 100;
+export const RUNTIME_POLL_INTERVAL_MS = 1_000;
 
 export function registerSendFn(sessionId: string, fn: SendMessageFn): void {
   sendFns.set(sessionId, fn);
@@ -22,6 +24,29 @@ export function registerSendFn(sessionId: string, fn: SendMessageFn): void {
 
 export function unregisterSendFn(sessionId: string): void {
   sendFns.delete(sessionId);
+}
+
+function waitForRuntimeWakeup(sessionId: string): Promise<void> {
+  // Completion can arrive between the status response and registration of the
+  // waiter below. Consume that signal instead of missing a full fallback tick.
+  if (runtimeWakeSignals.delete(sessionId)) return Promise.resolve();
+  return new Promise((resolve) => {
+    const wakeups = runtimeWakeups.get(sessionId) ?? new Set<() => void>();
+    runtimeWakeups.set(sessionId, wakeups);
+    const finish = () => {
+      clearTimeout(timer);
+      wakeups.delete(finish);
+      if (wakeups.size === 0) runtimeWakeups.delete(sessionId);
+      resolve();
+    };
+    const timer = setTimeout(finish, RUNTIME_POLL_INTERVAL_MS);
+    wakeups.add(finish);
+  });
+}
+
+function wakeRuntimeWaiters(sessionId: string): void {
+  runtimeWakeSignals.add(sessionId);
+  for (const wake of runtimeWakeups.get(sessionId) ?? []) wake();
 }
 
 async function waitForBackendIdle(sessionId: string): Promise<boolean> {
@@ -37,7 +62,9 @@ async function waitForBackendIdle(sessionId: string): Promise<boolean> {
     } catch {
       // Retry while this session still has a mounted sender and queued work.
     }
-    await new Promise((resolve) => setTimeout(resolve, RUNTIME_POLL_INTERVAL_MS));
+    // A stream lifecycle completion wakes this immediately. The timer is only
+    // a cross-process fallback when that client-side signal is missed.
+    await waitForRuntimeWakeup(sessionId);
   }
   return false;
 }
@@ -79,6 +106,7 @@ export function initQueueDrainer(): void {
   subscribeSessionLifecycle((event) => {
     if (event.type !== 'completed') return;
 
+    wakeRuntimeWaiters(event.sessionId);
     void drainSession(event.sessionId);
   });
 }

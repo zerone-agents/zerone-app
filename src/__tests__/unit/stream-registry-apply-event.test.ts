@@ -63,6 +63,26 @@ function sseEvent(type: string, data: unknown, extra: Partial<SSEEvent> = {}): S
 }
 
 describe('applySSEEvent', () => {
+  it('marks a subtask completed from the SDK 0.8 completion payload', () => {
+    const state = makeState();
+    applySSEEvent(state, sseEvent('tool_use', { id: 'parent-tool', name: 'MultiTask', input: {} }));
+    applySSEEvent(state, sseEvent('subagent_done', {
+      parent_tool_use_id: 'parent-tool',
+      task_index: 0,
+      task_description: 'Inspect the repository',
+      status: 'aborted',
+      output: null,
+      error: 'Cancelled',
+      tools_used: ['Read'],
+      max_turns_hit: false,
+    }, { parent_tool_use_id: 'parent-tool', task_index: 0 }));
+
+    const parent = state.streamingBlocksArray.find((block) => block.toolId === 'parent-tool');
+    const marker = parent?.children?.find((block) => block.isDoneMarker);
+    assert.equal(marker?.subtaskStatus, 'aborted');
+    assert.equal(marker?.isError, false);
+  });
+
   it('text event appends to accumulatedText and creates a streaming text block', () => {
     const state = makeState();
     applySSEEvent(state, sseEvent('text', 'Hello'));

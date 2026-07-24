@@ -93,11 +93,11 @@ function getGroupRuntimeStatus(group: TaskGroup): 'running' | 'completed' {
 }
 
 function getGroupFinalStatus(group: TaskGroup, payload: MultiTaskPayload | null, isParentRunning: boolean): TaskGroupStatus {
-  // 优先级 1：marker block（SDK 子代理 result 事件触发的明确完成信号）
+  // 优先级 1：marker block（SDK 的 subtask_completed 事件触发的明确完成信号）
   // 这是最权威的来源，避免被流式过程中的「中间空窗期」误判
-  // 注：SDK 不为 aborted 子代理发 result 事件，所以 marker 只会是 completed/failed
   const marker = group.blocks.find(b => b.isDoneMarker);
   if (marker) {
+    if (marker.subtaskStatus === 'aborted') return 'aborted';
     return marker.isError ? 'failed' : 'completed';
   }
   // 优先级 2：父 MultiTask 仍在运行时，无 doneMarker 的子 task 必然还在跑
@@ -183,8 +183,18 @@ export function MultiTaskChildrenView({
   onCollapseParent,
 }: MultiTaskChildrenViewProps) {
   const { t } = useTranslation();
+  const [expandedTaskKeys, setExpandedTaskKeys] = useState<Set<string>>(new Set());
   const groups = groupChildrenByTask(subagentChildren);
   const payload = parseMultiTaskResult(finalResult);
+
+  const setTaskExpanded = (key: string, expanded: boolean) => {
+    setExpandedTaskKeys((previous) => {
+      const next = new Set(previous);
+      if (expanded) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  };
 
   // 汇总统计
   const stats = groups.reduce(
@@ -216,18 +226,20 @@ export function MultiTaskChildrenView({
 
       {/* 每个 task 一组 */}
       {groups.map((group) => {
+        const taskKey = group.taskIndex === undefined ? '__default__' : String(group.taskIndex);
         const status = getGroupFinalStatus(group, payload, isParentRunning);
         const title = group.description
           || (group.taskIndex === undefined ? t('multitask.task') : `${t('multitask.task')} #${group.taskIndex}`);
         const matched = payload?.results.find(r => r.index === group.taskIndex);
         return (
           <TaskGroupItem
-            key={group.taskIndex === undefined ? '__default__' : String(group.taskIndex)}
+            key={taskKey}
             group={group}
             title={title}
             status={status}
             parentStatus={parentStatus}
             matched={matched}
+            onExpandedChange={(expanded) => setTaskExpanded(taskKey, expanded)}
           />
         );
       })}
@@ -242,7 +254,7 @@ export function MultiTaskChildrenView({
         </div>
       )}
 
-      <CollapseFooter onCollapse={onCollapseParent} />
+      {expandedTaskKeys.size === 0 && <CollapseFooter onCollapse={onCollapseParent} />}
     </div>
   );
 }
@@ -253,15 +265,21 @@ interface TaskGroupItemProps {
   status: TaskGroupStatus;
   parentStatus: ChildToolStatus;
   matched?: MultiTaskSubtaskResult;
+  onExpandedChange: (expanded: boolean) => void;
 }
 
-function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGroupItemProps) {
+function TaskGroupItem({ group, title, status, parentStatus, matched, onExpandedChange }: TaskGroupItemProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const showMaxTurnsWarning = matched?.maxTurnsHit;
   const toolCount = matched?.toolsUsed?.length ?? group.blocks.filter(b => b.type === 'tool_use').length;
   const isAborted = status === 'aborted';
   const isFailed = status === 'failed';
+
+  const setGroupExpanded = (next: boolean) => {
+    setExpanded(next);
+    onExpandedChange(next);
+  };
 
   return (
     <div className={cn(
@@ -270,7 +288,7 @@ function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGrou
     )}>
       <Button
         variant="ghost"
-        onClick={() => setExpanded(!expanded)}
+        onClick={() => setGroupExpanded(!expanded)}
         className="flex w-full items-center gap-2 h-6 px-2 py-0.5 text-xs hover:bg-muted/30 rounded-sm transition-colors justify-start"
       >
         <CaretRight
@@ -323,6 +341,10 @@ function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGrou
               <div className="space-y-0.5 mt-0.5">
                 {renderGroupBlocks(group.blocks, parentStatus)}
               </div>
+              <CollapseFooter
+                floating={status === 'running'}
+                onCollapse={() => setGroupExpanded(false)}
+              />
             </div>
           </motion.div>
         )}

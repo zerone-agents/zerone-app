@@ -24,6 +24,56 @@ interface ToolUseInfo {
   input: unknown;
 }
 
+function getMultiTaskTasks(input: Record<string, unknown>): unknown[] {
+  return Array.isArray(input.tasks) ? input.tasks : [];
+}
+
+/** Shared by ToolCall and permission cards so MultiTask inputs stay identical. */
+export function MultiTaskInputDisplay({ input }: { input: Record<string, unknown> }) {
+  const tasks = getMultiTaskTasks(input);
+  const aggregate = Object.prototype.hasOwnProperty.call(input, 'aggregate')
+    ? input.aggregate
+    : undefined;
+  if (tasks.length === 0 && aggregate === undefined) return null;
+
+  return (
+    <div className="min-w-0 max-w-full space-y-2 pb-2">
+      {aggregate !== undefined && (
+        <div className="text-xs">
+          <MarkdownContent variant="simple">
+            {buildToolInputMarkdown({ aggregate })}
+          </MarkdownContent>
+        </div>
+      )}
+      {tasks.map((task, index) => {
+        const fields = task && typeof task === 'object' && !Array.isArray(task)
+          ? task as Record<string, unknown>
+          : { value: task };
+        const prompt = typeof fields.prompt === 'string' ? fields.prompt : '';
+        const metadata = Object.fromEntries(
+          Object.entries(fields).filter(([key]) => key !== 'prompt'),
+        );
+
+        return (
+          <div key={index} className="min-w-0 max-w-full space-y-1.5">
+            <div className="text-xs">
+              <div className="mb-1 font-medium text-foreground">Task {index + 1}</div>
+              <MarkdownContent variant="simple">
+                {buildToolInputMarkdown(metadata, { includeDescription: true })}
+              </MarkdownContent>
+            </div>
+            {prompt && (
+              <MarkdownContent variant="simple">
+                {buildToolInputMarkdown({ content: prompt })}
+              </MarkdownContent>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function extractPlanFilePath(toolUses: ToolUseInfo[]): string | null {
   for (let i = toolUses.length - 1; i >= 0; i--) {
     const tool = toolUses[i];
@@ -168,11 +218,14 @@ export function ExitPlanModeUI({
   );
 }
 
-export function ToolInputDisplay({ input }: { input: Record<string, unknown> }) {
+export function ToolInputDisplay({ input, toolName }: { input: Record<string, unknown>; toolName?: string }) {
+  if (toolName?.toLowerCase() === 'multitask') {
+    return <MultiTaskInputDisplay input={input} />;
+  }
   const md = buildToolInputMarkdown(input);
   if (!md) return null;
   return (
-    <div className="mt-1 w-full">
+    <div className="mt-1 w-full min-w-0 max-w-full">
       <MarkdownContent variant="simple">{md}</MarkdownContent>
     </div>
   );

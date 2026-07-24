@@ -3,6 +3,13 @@ import { test } from 'node:test';
 
 import { buildToolInputMarkdown } from '../../lib/tool-input-format';
 
+test('includes description when requested for a MultiTask subtask parameter list', () => {
+  assert.match(
+    buildToolInputMarkdown({ description: 'Implement storage', maxTurns: 40 }, { includeDescription: true }),
+    /description/,
+  );
+});
+
 test('renders a malformed tool input string without object-field access', () => {
   const input = '{"command": "pkill -f \\"vite --host';
 

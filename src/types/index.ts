@@ -988,6 +988,8 @@ export interface StreamingBlock {
   retryAttempt?: number;
   /** 标记该 block 是子代理完成 marker（不是真实 tool_result，仅供状态判定） */
   isDoneMarker?: boolean;
+  /** SDK 0.8+ reports an explicit per-subtask terminal status. */
+  subtaskStatus?: 'completed' | 'failed' | 'aborted';
   children?: StreamingBlock[];
   agentName?: string;
   compactPhase?: 'start' | 'progress' | 'end' | 'boundary';

@@ -72,7 +72,7 @@ export const Confirmation = ({
 
   return (
     <ConfirmationContext.Provider value={{ approval, state }}>
-      <Alert className={cn("flex flex-col gap-2", className)} {...props} />
+      <Alert className={cn("flex min-w-0 max-w-full flex-col gap-2", className)} {...props} />
     </ConfirmationContext.Provider>
   );
 };

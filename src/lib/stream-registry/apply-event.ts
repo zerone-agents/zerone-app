@@ -264,13 +264,16 @@ export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
           parent_tool_use_id?: string;
           task_index?: number;
           task_description?: string;
+          status?: 'completed' | 'failed' | 'aborted';
           subtype?: string;
           is_error?: boolean;
           max_turns_hit?: boolean;
         };
         const parent = doneData.parent_tool_use_id || ptuid;
         if (!parent) break;
-        const status: 'completed' | 'failed' = doneData.is_error ? 'failed' : 'completed';
+        const status = doneData.status === 'aborted' || doneData.status === 'failed'
+          ? doneData.status
+          : (doneData.is_error ? 'failed' : 'completed');
         markChildTaskDone(
           state,
           parent,

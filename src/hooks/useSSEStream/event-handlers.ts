@@ -53,6 +53,10 @@ export interface SubagentDoneInfo {
   parent_tool_use_id: string;
   task_index?: number;
   task_description?: string;
+  status: 'completed' | 'failed' | 'aborted';
+  output?: string | null;
+  error?: string | null;
+  tools_used?: string[];
   subtype: string;
   is_error: boolean;
   max_turns_hit: boolean;
@@ -193,6 +197,12 @@ export function handleSSEEvent(
           parent_tool_use_id: doneData.parent_tool_use_id || ptuid!,
           task_index: doneData.task_index ?? taskIndex,
           task_description: doneData.task_description ?? taskDescription,
+          status: doneData.status === 'aborted' || doneData.status === 'failed'
+            ? doneData.status
+            : (doneData.is_error ? 'failed' : 'completed'),
+          output: typeof doneData.output === 'string' ? doneData.output : null,
+          error: typeof doneData.error === 'string' ? doneData.error : null,
+          tools_used: Array.isArray(doneData.tools_used) ? doneData.tools_used : undefined,
           subtype: doneData.subtype || 'success',
           is_error: !!doneData.is_error,
           max_turns_hit: !!doneData.max_turns_hit,
