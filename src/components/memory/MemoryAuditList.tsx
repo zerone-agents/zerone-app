@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Circle, SpinnerGap } from '@/components/ui/icon';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn, parseDBDate } from '@/lib/utils';
 import { MEMORY_AUDIT_EVENT_LIMIT } from '@/lib/memory/format';
@@ -17,6 +18,7 @@ interface AuditEvent {
   scope: MemoryScope;
   operation: MemoryOperation;
   actor: MemoryActor;
+  workspacePath: string | null;
   beforeContent: string | null;
   afterContent: string | null;
   createdAt: string;
@@ -55,6 +57,27 @@ const ACTOR_KEYS: Record<MemoryActor, TranslationKey> = {
 
 function eventContent(event: AuditEvent, purgedLabel: string): string {
   return event.afterContent ?? event.beforeContent ?? purgedLabel;
+}
+
+function TruncatedFootprintContent({ content, className }: { content: string; className: string }) {
+  const contentRef = useRef<HTMLParagraphElement>(null);
+  const [isTruncated, setIsTruncated] = useState(false);
+
+  return <Tooltip>
+    <TooltipTrigger asChild>
+      <p
+        ref={contentRef}
+        className={className}
+        onMouseEnter={() => {
+          const element = contentRef.current;
+          setIsTruncated(!!element && element.scrollWidth > element.clientWidth);
+        }}
+      >
+        {content}
+      </p>
+    </TooltipTrigger>
+    {isTruncated && <TooltipContent side="top" className="max-w-md whitespace-pre-wrap text-xs">{content}</TooltipContent>}
+  </Tooltip>;
 }
 
 export function MemoryAuditList() {
@@ -99,18 +122,17 @@ export function MemoryAuditList() {
             className={cn('absolute -left-[6.5px] top-3', OPERATION_DOT_CLASSES[event.operation])}
           />
           <div className="min-w-0">
-            <p
+            <TruncatedFootprintContent
+              content={content}
               className={cn(
                 'truncate rounded-md bg-muted/45 px-3 py-2 text-sm',
                 (isArchived || isRemoved) && 'text-muted-foreground/60',
                 isRemoved && 'line-through',
               )}
-              title={content}
-            >
-              {content}
-            </p>
+            />
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 pt-2 text-xs text-muted-foreground">
               <span>{t(SCOPE_KEYS[event.scope])}</span>
+              {event.scope === 'workspace' && event.workspacePath && <><span aria-hidden>·</span><span className="max-w-xs truncate font-mono" title={event.workspacePath}>{event.workspacePath}</span></>}
               <span aria-hidden>·</span>
               <span>{t(ACTOR_KEYS[event.actor])}</span>
               <span aria-hidden>·</span>

@@ -121,7 +121,7 @@ async function createHiddenSession(task: CronTask, signal: AbortSignal): Promise
   const data = await httpPost<SessionCreateResponse>('/api/chat/sessions', {
     title: `[Cron] ${task.prompt.slice(0, 40)}`,
     mode: 'code',
-    working_directory: '/',
+    working_directory: '',
     model,
     model_selection_id: modelSelectionId,
     provider_id: providerId,

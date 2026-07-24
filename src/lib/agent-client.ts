@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { EventEmitter } from 'node:events';
 import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
 import { createMemoryTool } from './memory/memory-tool';
+import { createMemorySearchTool } from './memory/memory-search-tool';
 import { createSessionSearchTool } from './memory/session-search-tool';
 import { MemorySummary } from './memory/summary';
 import type { MemoryTarget } from './memory/types';
@@ -42,11 +43,13 @@ const dreamingMemoryProvider = new FileMemoryProvider(undefined, { footprintSour
 initCronTools(new SqliteCronStorage(), {});
 
 const summaryMemoryTool = createMemoryTool(summaryMemoryProvider, { allowedTargets: ['workspace'] as MemoryTarget[] });
+const summaryMemorySearchTool = createMemorySearchTool(summaryMemoryProvider);
 const summarySessionSearchTool = createSessionSearchTool(summaryMemoryProvider);
 const dreamingMemoryTool = createMemoryTool(dreamingMemoryProvider, { allowExplicitWorkspace: true });
+const dreamingMemorySearchTool = createMemorySearchTool(dreamingMemoryProvider);
 
-const MEMORY_SUMMARY_INTERVAL_MS = 30 * 60 * 1000;
-const MEMORY_SUMMARY_INACTIVITY_MS = 10 * 60 * 1000;
+const MEMORY_SUMMARY_INTERVAL_MS = 60 * 60 * 1000;
+const MEMORY_SUMMARY_INACTIVITY_MS = 30 * 60 * 1000;
 let memorySummaryScheduler: MemorySummary | null = null;
 
 export function initMemorySummaryScheduler(): void {
@@ -56,7 +59,7 @@ export function initMemorySummaryScheduler(): void {
     intervalMs: MEMORY_SUMMARY_INTERVAL_MS,
     inactivityThresholdMs: MEMORY_SUMMARY_INACTIVITY_MS,
     memoryProvider: summaryMemoryProvider,
-    tools: [summaryMemoryTool, summarySessionSearchTool],
+    tools: [summaryMemoryTool, summaryMemorySearchTool, summarySessionSearchTool],
     callAgent: async (systemPrompt, userPrompt, context) => {
       const resolved = resolveForAgentRuntime();
       const agent = createAgent({
@@ -132,8 +135,8 @@ export function initDreamScheduler(): void {
         model: resolved.model,
         maxTurns: 20,
         permissionMode: 'bypassPermissions',
-        allowedTools: ['Memory'],
-        tools: [dreamingMemoryTool],
+        allowedTools: ['Memory', 'MemorySearch'],
+        tools: [dreamingMemoryTool, dreamingMemorySearchTool],
         systemPrompt,
       });
       try {

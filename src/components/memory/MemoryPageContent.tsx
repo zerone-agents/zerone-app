@@ -11,6 +11,7 @@ import { Archive, ArrowClockwise, Eye, Info, PencilSimple, SpinnerGap, Trash } f
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { MarkdownContent } from '@/components/ui/markdown-content';
 import { useMemoryRecords, type MemoryRecordView } from '@/hooks/useMemoryRecords';
+import { useMemoryFootprintsUnread } from '@/hooks/useMemoryFootprintsUnread';
 import { useTranslation } from '@/hooks/useTranslation';
 import { MemoryAuditList } from './MemoryAuditList';
 import { shouldShowMemoryInitialLoader } from './memory-list-state';
@@ -176,6 +177,7 @@ function MemoryPageContentInner({
   requestedWorkspace: string;
 }) {
   const { t } = useTranslation();
+  const { hasUnread: hasUnreadMemoryFootprints } = useMemoryFootprintsUnread();
   const [workspaceDirectory, setWorkspaceDirectory] = useState(requestedWorkspace);
   const [activeTab, setActiveTab] = useState(requestedScope === 'workspace' ? 'workspace' : 'global');
   const [editing, setEditing] = useState(false);
@@ -195,13 +197,23 @@ function MemoryPageContentInner({
     setActiveTab(value);
     setEditing(false);
   };
+  useEffect(() => {
+    if (activeTab !== 'audit') return;
+    void fetch('/api/memory/audit', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ read: true }),
+    }).then((response) => {
+      if (response.ok) window.dispatchEvent(new Event('memory-footprints-changed'));
+    }).catch(() => { /* The footprint list remains available if acknowledgement fails. */ });
+  }, [activeTab]);
   const canEdit = activeTab !== 'audit' && (activeTab !== 'workspace' || !!workspaceDirectory);
 
   return <div className="flex flex-col h-full gap-4">
     <div><h1 className="text-2xl font-semibold tracking-tight">{t('memory.title')}</h1><p className="text-sm text-muted-foreground mt-1">{t('memory.subtitle')}</p></div>
     <Tabs value={activeTab} onValueChange={handleTabChange} className="flex flex-col flex-1 min-h-0">
       <div className="flex items-center justify-between gap-3">
-        <TabsList><TabsTrigger value="global">{t('memory.tab.global')}</TabsTrigger><TabsTrigger value="user">{t('memory.tab.user')}</TabsTrigger><TabsTrigger value="workspace">{t('memory.tab.workspace')}</TabsTrigger><TabsTrigger value="audit">{t('memory.tab.audit')}</TabsTrigger></TabsList>
+        <TabsList><TabsTrigger value="global">{t('memory.tab.global')}</TabsTrigger><TabsTrigger value="user">{t('memory.tab.user')}</TabsTrigger><TabsTrigger value="workspace">{t('memory.tab.workspace')}</TabsTrigger><TabsTrigger value="audit" className="gap-1.5">{t('memory.tab.audit')}{hasUnreadMemoryFootprints && <span className="h-2 w-2 rounded-full bg-status-warning" aria-label={t('memory.footprints.unread')} />}</TabsTrigger></TabsList>
         {canEdit && <Button variant="ghost" size="sm" onClick={() => setEditing((current) => !current)}>
           {editing ? <Eye size={16} /> : <PencilSimple size={16} />}
           {editing ? t('memory.viewProjection') : t('memory.editMemory')}

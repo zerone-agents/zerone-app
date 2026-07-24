@@ -8,6 +8,11 @@ import {
   PushPinSlash,
 } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import type { ChatSession } from "@/types";
 import type { TranslationKey } from "@/i18n";
@@ -90,25 +95,33 @@ export function SessionListItem({
               {formatRelativeTime(session.updated_at, t)}
             </span>
             <div className="absolute right-0 top-0 flex items-center gap-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="text-muted-foreground hover:text-foreground hover:bg-transparent h-4 w-4 p-0"
-                onClick={(e) => { e.preventDefault(); e.stopPropagation(); onTogglePin(session.id, isPinned); }}
-                title={isPinned ? t('sessions.unpin') : t('sessions.pin')}
-              >
-                {isPinned ? <PushPinSlash size={12} /> : <PushPin size={12} />}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="text-muted-foreground hover:text-destructive hover:bg-transparent h-4 w-4 p-0"
-                onClick={(e) => onArchive(e, session.id)}
-                disabled={isArchiving}
-                title={t('sessions.archive')}
-              >
-                <Archive size={14} />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground hover:text-foreground hover:bg-transparent h-4 w-4 p-0"
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); onTogglePin(session.id, isPinned); }}
+                  >
+                    {isPinned ? <PushPinSlash className="size-4" /> : <PushPin className="size-4" />}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">{isPinned ? t('sessions.unpin') : t('sessions.pin')}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground hover:text-destructive hover:bg-transparent h-4 w-4 p-0"
+                    onClick={(e) => onArchive(e, session.id)}
+                    disabled={isArchiving}
+                  >
+                    <Archive className="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">{t('sessions.archive')}</TooltipContent>
+              </Tooltip>
             </div>
           </>
         </div>

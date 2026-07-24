@@ -126,6 +126,12 @@ export const cronClient = {
     await fetch(`${BASE}/executions`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cronTaskId, readAll: true }) });
     window.dispatchEvent(new Event('cron-unread-changed'));
   },
+  archiveExecution: async (id: string): Promise<void> => {
+    await fetch(`${BASE}/executions/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ archived: true }) });
+  },
+  archiveTaskExecutions: async (cronTaskId: string): Promise<void> => {
+    await fetch(`${BASE}/executions`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cronTaskId, archiveAll: true }) });
+  },
 
   update: async (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; recurring?: boolean; model?: string; providerId?: string }): Promise<void> => {
     await fetch(BASE, {

@@ -12,9 +12,18 @@ export function getAllSessions(): ChatSession[] {
   return (db.prepare("SELECT * FROM chat_sessions WHERE hidden = 0 AND status = 'active' ORDER BY pinned DESC, updated_at DESC").all() as Record<string, unknown>[]).map(parseSession);
 }
 
-export function getArchivedSessions(): ChatSession[] {
+export function getArchivedSessions(limit?: number, offset = 0): ChatSession[] {
   const db = getDb();
-  return (db.prepare("SELECT * FROM chat_sessions WHERE hidden = 0 AND status = 'archived' ORDER BY updated_at DESC").all() as Record<string, unknown>[]).map(parseSession);
+  const query = "SELECT * FROM chat_sessions WHERE status = 'archived' ORDER BY updated_at DESC";
+  const rows = limit === undefined
+    ? db.prepare(query).all()
+    : db.prepare(`${query} LIMIT ? OFFSET ?`).all(limit, offset);
+  return (rows as Record<string, unknown>[]).map(parseSession);
+}
+
+export function getArchivedSessionsCount(): number {
+  const row = getDb().prepare("SELECT COUNT(*) AS count FROM chat_sessions WHERE status = 'archived'").get() as { count: number };
+  return row.count;
 }
 
 export function getSessionsUpdatedAfter(lastSyncAt: string): ChatSession[] {
@@ -70,10 +79,11 @@ export function createSession(
   } catch {
     // best effort
   }
+  const sdkCwd = hidden && !wd ? workspaceDir : wd;
 
   db.prepare(
     'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, model_selection_id, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile, agent_id, hidden, workspace_directory, is_user_bound) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(id, title || 'New Chat', now, now, model || '', modelSelectionId || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', wd, providerId || '', permissionProfile || 'default', agentId || '', hidden ? 1 : 0, workspaceDir, isUserBound);
+  ).run(id, title || 'New Chat', now, now, model || '', modelSelectionId || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', sdkCwd, providerId || '', permissionProfile || 'default', agentId || '', hidden ? 1 : 0, workspaceDir, isUserBound);
 
   return getSession(id)!;
 }
@@ -175,6 +185,13 @@ export function updateSessionWorkingDirectory(id: string, workingDirectory: stri
   db.prepare('UPDATE chat_sessions SET working_directory = ?, sdk_cwd = ?, project_name = ?, sdk_session_id = ?, is_user_bound = 1 WHERE id = ?').run(workingDirectory, workingDirectory, projectName, '', id);
 }
 
+/** Restore a legacy headless cron session to its auto-created temporary workspace. */
+export function restoreSessionWorkspace(id: string): void {
+  getDb().prepare(
+    "UPDATE chat_sessions SET working_directory = '', sdk_cwd = workspace_directory, project_name = '', is_user_bound = 0 WHERE id = ?"
+  ).run(id);
+}
+
 export function updateSessionMode(id: string, mode: string): void {
   const db = getDb();
   db.prepare('UPDATE chat_sessions SET mode = ? WHERE id = ?').run(mode, id);
@@ -203,4 +220,8 @@ export function updateSessionAgentId(id: string, agentId: string): void {
 export function updateSessionStatus(id: string, status: 'active' | 'archived'): void {
   const db = getDb();
   db.prepare("UPDATE chat_sessions SET status = ?, pinned = CASE WHEN ? = 'archived' THEN 0 ELSE pinned END WHERE id = ?").run(status, status, id);
+}
+
+export function updateSessionHidden(id: string, hidden: boolean): void {
+  getDb().prepare("UPDATE chat_sessions SET hidden = ?, updated_at = datetime('now') WHERE id = ?").run(hidden ? 1 : 0, id);
 }

@@ -42,6 +42,7 @@ export function useMemoryRecords(scope: 'global' | 'user' | 'workspace', working
         throw new Error(conflict ?? 'Memory mutation failed');
       }
       await load();
+      window.dispatchEvent(new Event('memory-footprints-changed'));
       return result;
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return null; }
     finally { setSaving(false); }

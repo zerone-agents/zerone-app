@@ -188,26 +188,26 @@ export function getStaleCronExecutions(timeoutMs: number): CronExecution[] {
 
 export function getCronExecutions(cronTaskId: string, limit = 20, offset = 0, unreadOnly = false, date?: string): CronExecution[] {
   const db = getDb();
-  const unreadClause = unreadOnly ? " AND read_at IS NULL AND status IN ('succeeded', 'failed', 'interrupted', 'timeout')" : '';
-  const dateClause = date ? " AND date(started_at) = ?" : '';
+  const unreadClause = unreadOnly ? " AND e.read_at IS NULL AND e.status IN ('succeeded', 'failed', 'interrupted', 'timeout')" : '';
+  const dateClause = date ? " AND date(e.started_at) = ?" : '';
   return db.prepare(
-    `SELECT * FROM cron_executions WHERE cron_task_id = ?${unreadClause}${dateClause} ORDER BY started_at DESC LIMIT ? OFFSET ?`
+    `SELECT e.* FROM cron_executions e LEFT JOIN chat_sessions s ON s.id = e.session_id WHERE e.cron_task_id = ? AND (e.session_id IS NULL OR s.status = 'active')${unreadClause}${dateClause} ORDER BY e.started_at DESC LIMIT ? OFFSET ?`
   ).all(...(date ? [cronTaskId, date, limit, offset] : [cronTaskId, limit, offset])) as CronExecution[];
 }
 
 export function getCronExecutionsCount(cronTaskId: string, unreadOnly = false, date?: string): number {
   const db = getDb();
-  const unreadClause = unreadOnly ? " AND read_at IS NULL AND status IN ('succeeded', 'failed', 'interrupted', 'timeout')" : '';
-  const dateClause = date ? ' AND date(started_at) = ?' : '';
+  const unreadClause = unreadOnly ? " AND e.read_at IS NULL AND e.status IN ('succeeded', 'failed', 'interrupted', 'timeout')" : '';
+  const dateClause = date ? ' AND date(e.started_at) = ?' : '';
   const row = db.prepare(
-    `SELECT COUNT(*) as count FROM cron_executions WHERE cron_task_id = ?${unreadClause}${dateClause}`
+    `SELECT COUNT(*) as count FROM cron_executions e LEFT JOIN chat_sessions s ON s.id = e.session_id WHERE e.cron_task_id = ? AND (e.session_id IS NULL OR s.status = 'active')${unreadClause}${dateClause}`
   ).get(...(date ? [cronTaskId, date] : [cronTaskId])) as { count: number } | undefined;
   return row?.count ?? 0;
 }
 
 export function getCronExecutionDates(cronTaskId: string): string[] {
   return (getDb().prepare(
-    "SELECT strftime('%Y/%m/%d', started_at) AS date FROM cron_executions WHERE cron_task_id = ? GROUP BY date ORDER BY MAX(started_at) DESC"
+    "SELECT strftime('%Y/%m/%d', e.started_at) AS date FROM cron_executions e LEFT JOIN chat_sessions s ON s.id = e.session_id WHERE e.cron_task_id = ? AND (e.session_id IS NULL OR s.status = 'active') GROUP BY date ORDER BY MAX(e.started_at) DESC"
   ).all(cronTaskId) as Array<{ date: string }>).map((row) => row.date);
 }
 
@@ -224,8 +224,16 @@ export function markCronTaskExecutionsRead(cronTaskId: string): void {
   getDb().prepare("UPDATE cron_executions SET read_at = datetime('now') WHERE cron_task_id = ? AND read_at IS NULL AND status IN ('succeeded', 'failed', 'interrupted', 'timeout')").run(cronTaskId);
 }
 
+export function archiveCronExecution(id: string): void {
+  getDb().prepare("UPDATE chat_sessions SET status = 'archived', pinned = 0 WHERE id = (SELECT session_id FROM cron_executions WHERE id = ?)").run(id);
+}
+
+export function archiveCronTaskExecutions(cronTaskId: string): void {
+  getDb().prepare("UPDATE chat_sessions SET status = 'archived', pinned = 0 WHERE id IN (SELECT session_id FROM cron_executions WHERE cron_task_id = ? AND session_id IS NOT NULL)").run(cronTaskId);
+}
+
 export function getCronUnreadCounts(): { total: number; taskIds: string[] } {
-  const rows = getDb().prepare("SELECT cron_task_id FROM cron_executions WHERE read_at IS NULL AND status IN ('succeeded', 'failed', 'interrupted', 'timeout')").all() as Array<{ cron_task_id: string }>;
+  const rows = getDb().prepare("SELECT e.cron_task_id FROM cron_executions e LEFT JOIN chat_sessions s ON s.id = e.session_id WHERE (e.session_id IS NULL OR s.status = 'active') AND e.read_at IS NULL AND e.status IN ('succeeded', 'failed', 'interrupted', 'timeout')").all() as Array<{ cron_task_id: string }>;
   return { total: rows.length, taskIds: [...new Set(rows.map((row) => row.cron_task_id))] };
 }
 
