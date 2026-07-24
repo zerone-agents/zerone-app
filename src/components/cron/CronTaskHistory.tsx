@@ -1,9 +1,12 @@
 'use client';
 
-import { useState, useMemo, useRef } from 'react';
-import { ArrowLeft, SpinnerGap, Clock } from '@/components/ui/icon';
+import { useState, useMemo, useRef, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft, SpinnerGap, Clock, Archive, ChatCircle, Funnel, Lightning } from '@/components/ui/icon';
+import { Checks } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useCronExecutions } from '@/hooks/useCronExecutions';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
@@ -13,6 +16,7 @@ import { DatePicker } from './CronTaskHistoryDatePicker';
 import type { CronTask, CronExecution, CronExecutionStatus } from '@/types';
 import type { TranslationKey } from '@/i18n';
 import { cronClient } from '@/lib/cron-client';
+import { notifySessionCreated, subscribeToSessionArchived } from '@/lib/session-list-events';
 
 interface CronTaskHistoryProps {
   task: CronTask;
@@ -58,16 +62,6 @@ const statusColors: Record<CronExecutionStatus, string> = {
   timeout: 'bg-status-error',
 };
 
-const statusBadgeStyles: Record<CronExecutionStatus, string> = {
-  pending: 'bg-status-info-muted text-status-info-foreground border-status-info-border',
-  running: 'bg-status-info-muted text-status-info-foreground border-status-info-border',
-  succeeded: 'bg-status-success-muted text-status-success-foreground border-status-success-border',
-  failed: 'bg-status-error-muted text-status-error-foreground border-status-error-border',
-  skipped: 'bg-status-warning-muted text-status-warning-foreground border-status-warning-border',
-  interrupted: 'bg-status-warning-muted text-status-warning-foreground border-status-warning-border',
-  timeout: 'bg-status-error-muted text-status-error-foreground border-status-error-border',
-};
-
 const statusLabelKeys: Record<CronExecutionStatus, TranslationKey> = {
   pending: 'cron.executionPending',
   running: 'cron.executionRunning',
@@ -82,10 +76,6 @@ function getStatusColor(status: CronExecutionStatus) {
   return statusColors[status];
 }
 
-function getStatusBadgeStyle(status: CronExecutionStatus) {
-  return statusBadgeStyles[status];
-}
-
 function isUnreadTerminalExecution(execution: CronExecution): boolean {
   return !execution.read_at && ['succeeded', 'failed', 'interrupted', 'timeout'].includes(execution.status);
 }
@@ -96,7 +86,7 @@ function StatusBadge({ status }: { status: CronExecution['status'] }) {
   const label = t(statusLabelKeys[status]);
 
   return (
-    <Badge variant="outline" className={cn('text-xs px-2 py-0.5', getStatusBadgeStyle(status))}>
+    <Badge variant="outline" className="border-border bg-transparent px-2 py-0.5 text-xs text-muted-foreground">
       {label}
     </Badge>
   );
@@ -116,10 +106,19 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
     dates: availableDates,
     setPageSize,
     goToPage,
+    reload,
+    archiveExecution,
+    archiveAllExecutions,
   } = useCronExecutions(task.id, unreadOnly, selectedDate);
+  const router = useRouter();
   const [manuallySelected, setManuallySelected] = useState<CronExecution | null>(null);
   const [readExecutionIds, setReadExecutionIds] = useState<Set<string>>(new Set());
   const dateRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  useEffect(() => subscribeToSessionArchived(() => {
+    setManuallySelected(null);
+    void reload(true);
+  }), [reload]);
 
   const selectedExecution = manuallySelected ?? (executions.length > 0 ? executions[0] : null);
 
@@ -161,6 +160,24 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
     await cronClient.markTaskExecutionsRead(task.id);
     setReadExecutionIds(new Set(executions.filter(isUnreadTerminalExecution).map((execution) => execution.id)));
   };
+  const fireNow = async () => {
+    await cronClient.fireNow(task.id);
+  };
+  const continueChat = async (execution: CronExecution) => {
+    if (!execution.session_id) return;
+    const [response] = await Promise.all([
+      fetch(`/api/chat/sessions/${execution.session_id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hidden: false, cron_prompt: execution.prompt, restore_workspace: true }),
+      }),
+      cronClient.markExecutionRead(execution.id),
+    ]);
+    if (response.ok) {
+      notifySessionCreated();
+      router.push(`/chat/${execution.session_id}`);
+    }
+  };
 
   return (
     <div className="flex flex-col h-full">
@@ -201,10 +218,20 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
             setUnreadOnly((value) => !value);
           }}
         >
+          <Funnel size={14} className="mr-1" />
           Unread
         </Button>
         <Button type="button" variant="ghost" size="sm" onClick={() => { void markAllRead(); }}>
+          <Checks size={14} className="mr-1" />
           Mark all read
+        </Button>
+        <Button type="button" variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={executions.length === 0} onClick={() => { void archiveAllExecutions(); }}>
+          <Archive size={14} className="mr-1" />
+          {t('cron.archiveAllExecutions')}
+        </Button>
+        <Button type="button" size="sm" className="ml-auto gap-1" onClick={() => { void fireNow(); }}>
+          <Lightning size={16} />
+          {t('cron.fireNow')}
         </Button>
       </div>
 
@@ -230,7 +257,7 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
                   <h3 className="text-base font-medium text-foreground mb-3">{date}</h3>
 
                   {/* Timeline Items */}
-                  <div className="relative pl-4">
+                  <div className="relative pl-7">
                     <div className="absolute left-[7px] top-3 bottom-0 w-px bg-border" />
 
                     {groupedExecutions[date].map((exec, index) => (
@@ -238,11 +265,11 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
                         key={exec.id}
                         onClick={() => { void selectExecution(exec); }}
                         className={cn(
-                          'relative pb-4 cursor-pointer group',
+                          'relative pb-2 cursor-pointer group',
                           index === groupedExecutions[date].length - 1 && 'pb-0'
                         )}
                       >
-                        <div className="absolute left-[-13px] top-3 z-10">
+                        <div className="absolute left-[-25px] top-[14px] z-10">
                           <div className={cn(
                             'w-2 h-2 rounded-full ring-4 ring-background',
                             getStatusColor(exec.status)
@@ -251,32 +278,41 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
 
                         <div
                           className={cn(
-                            'rounded-lg border p-3 transition-all',
+                            'rounded-lg px-3 py-2 transition-all',
                             selectedExecution?.id === exec.id
-                              ? 'border-primary bg-primary/5 shadow-sm'
-                              : 'border-border/50 bg-card hover:border-border hover:bg-muted/30'
+                              ? 'bg-primary/5 shadow-sm'
+                              : 'bg-card hover:bg-muted/30'
                           )}
                         >
                           {/* Date + Time + Status */}
-                          <div className="flex items-center gap-2 mb-2">
+                          <div className="flex items-center gap-2">
                             <span className="text-xs text-muted-foreground">
                               {formatDateTime(exec.started_at)}
                             </span>
                             <StatusBadge status={exec.status} />
                             {isUnreadTerminalExecution(exec) && !readExecutionIds.has(exec.id) && <span className="h-2 w-2 rounded-full bg-status-warning" aria-label="Unread execution" />}
+                            <div className="ml-auto flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
+                              {exec.session_id && (
+                                <Tooltip>
+                                  <TooltipTrigger asChild>
+                                    <Button type="button" variant="ghost" size="icon" className="size-6 text-muted-foreground hover:text-foreground" aria-label={t('cron.continueChat')} onClick={() => { void continueChat(exec); }}>
+                                      <ChatCircle size={14} />
+                                    </Button>
+                                  </TooltipTrigger>
+                                  <TooltipContent side="top">{t('cron.continueChat')}</TooltipContent>
+                                </Tooltip>
+                              )}
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button type="button" variant="ghost" size="icon" className="size-6 text-muted-foreground hover:text-foreground" aria-label={t('cron.archiveExecution')} onClick={() => { void archiveExecution(exec.id).then(() => setManuallySelected(null)); }}>
+                                    <Archive size={14} />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent side="top">{t('cron.archiveExecution')}</TooltipContent>
+                              </Tooltip>
+                            </div>
                           </div>
 
-                          {/* Output Preview */}
-                          {exec.output && (
-                            <p className="text-xs text-muted-foreground line-clamp-3">
-                              {extractTextOutput(exec.output)}
-                            </p>
-                          )}
-                          {exec.error && (
-                            <p className="text-xs text-destructive line-clamp-2">
-                              {exec.error}
-                            </p>
-                          )}
                         </div>
                       </div>
                     ))}

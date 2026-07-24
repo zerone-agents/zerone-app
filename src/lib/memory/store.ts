@@ -42,6 +42,7 @@ export interface MemoryAuditEvent {
   actor: MemoryActor;
   sessionId: string | null;
   workspaceId: string | null;
+  workspacePath: string | null;
   sourceMessageId: string | null;
   reason: string | null;
   createdAt: string;
@@ -84,6 +85,10 @@ function toRecord(row: Record<string, unknown>): MemoryRecord {
     updatedAt: String(row.updated_at),
     deletedAt: row.deleted_at as string | null,
   };
+}
+
+function isFtsQuerySyntaxError(error: unknown): boolean {
+  return error instanceof Error && /fts5.*(?:syntax|parser)|syntax error near/i.test(error.message);
 }
 
 export class MemoryStore {
@@ -217,16 +222,42 @@ export class MemoryStore {
       params.push(workspaceId);
     }
     params.push(limit);
-    const rows = getDb().prepare(`SELECT r.* FROM memory_record_texts t JOIN memory_records r ON r.id = t.record_id
-      WHERE memory_record_texts MATCH ? AND r.scope IN (${scopePlaceholders}) AND r.status IN ('active', 'archived')${workspaceClause}
-      ORDER BY rank LIMIT ?`).all(...params) as Record<string, unknown>[];
-    return rows.map(toRecord);
+    const db = getDb();
+    let ftsRecords: MemoryRecord[] = [];
+    try {
+      const rows = db.prepare(`SELECT r.* FROM memory_record_texts t JOIN memory_records r ON r.id = t.record_id
+        WHERE memory_record_texts MATCH ? AND r.scope IN (${scopePlaceholders}) AND r.status IN ('active', 'archived')${workspaceClause}
+        ORDER BY rank LIMIT ?`).all(...params) as Record<string, unknown>[];
+      ftsRecords = rows.map(toRecord);
+    } catch (error) {
+      if (!isFtsQuerySyntaxError(error)) throw error;
+    }
+    if (ftsRecords.length >= limit) return ftsRecords;
+
+    // SQLite's default FTS tokenizer does not segment CJK text, so a query such
+    // as "福特" cannot match a record containing "福特T型车". Preserve FTS ranking
+    // when it finds results, then fill the remainder with literal substrings.
+    const fallbackConditions = [`scope IN (${scopePlaceholders})`, `status IN ('active', 'archived')`, 'instr(content, ?) > 0'];
+    const fallbackParams: Array<string | number> = [...scopes];
+    if (workspaceId) {
+      fallbackConditions.push("(scope != 'workspace' OR workspace_id = ?)");
+      fallbackParams.push(workspaceId);
+    }
+    fallbackParams.push(text, limit);
+    const fallbackRows = db.prepare(`SELECT * FROM memory_records
+      WHERE ${fallbackConditions.join(' AND ')}
+      ORDER BY importance DESC, updated_at DESC, id ASC LIMIT ?`).all(...fallbackParams) as Record<string, unknown>[];
+    const seen = new Set(ftsRecords.map((record) => record.id));
+    return [...ftsRecords, ...fallbackRows.map(toRecord).filter((record) => !seen.has(record.id))].slice(0, limit);
   }
 
   listAudit(limit = 50, offset = 0): MemoryAuditEvent[] {
-    const rows = getDb().prepare(`SELECT id, record_id, scope, operation, expected_revision, committed_revision,
-      before_content, after_content, actor, session_id, workspace_id, source_message_id, reason, created_at
-      FROM memory_audit_events ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?`).all(limit, offset) as Array<Record<string, unknown>>;
+    const rows = getDb().prepare(`SELECT e.id, e.record_id, e.scope, e.operation, e.expected_revision, e.committed_revision,
+      e.before_content, e.after_content, e.actor, e.session_id, e.workspace_id, w.canonical_path AS workspace_path,
+      e.source_message_id, e.reason, e.created_at
+      FROM memory_audit_events e
+      LEFT JOIN memory_workspaces w ON w.id = e.workspace_id
+      ORDER BY e.created_at DESC, e.rowid DESC LIMIT ? OFFSET ?`).all(limit, offset) as Array<Record<string, unknown>>;
     return rows.map((row) => ({
       id: String(row.id), recordId: row.record_id as string | null,
       scope: row.scope as MemoryScope,
@@ -235,9 +266,20 @@ export class MemoryStore {
       committedRevision: row.committed_revision === null ? null : Number(row.committed_revision),
       beforeContent: row.before_content as string | null, afterContent: row.after_content as string | null,
       actor: row.actor as MemoryActor, sessionId: row.session_id as string | null,
-      workspaceId: row.workspace_id as string | null, sourceMessageId: row.source_message_id as string | null,
+      workspaceId: row.workspace_id as string | null, workspacePath: row.workspace_path as string | null,
+      sourceMessageId: row.source_message_id as string | null,
       reason: row.reason as string | null, createdAt: String(row.created_at),
     }));
+  }
+
+  getAuditCursor(): number {
+    const row = getDb().prepare('SELECT COALESCE(MAX(rowid), 0) AS cursor FROM memory_audit_events').get() as { cursor: number };
+    return Number(row.cursor);
+  }
+
+  hasAuditAfter(cursor: number): boolean {
+    const row = getDb().prepare('SELECT EXISTS(SELECT 1 FROM memory_audit_events WHERE rowid > ?) AS has_unread').get(cursor) as { has_unread: number };
+    return row.has_unread === 1;
   }
 
   renderSnapshot(workspaceId?: string): string {

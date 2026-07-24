@@ -1,6 +1,6 @@
 import { NextRequest } from 'next/server';
 import { getCronService } from '@/lib/cron/cron-service';
-import { getCronUnreadCounts, markCronTaskExecutionsRead, getCronExecutionDates } from '@/lib/db';
+import { getCronUnreadCounts, markCronTaskExecutionsRead, getCronExecutionDates, archiveCronTaskExecutions } from '@/lib/db';
 
 
 export async function GET(request: NextRequest) {
@@ -41,8 +41,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const { cronTaskId, readAll } = await request.json();
-  if (!cronTaskId || readAll !== true) return Response.json({ error: 'cronTaskId and readAll are required' }, { status: 400 });
-  markCronTaskExecutionsRead(cronTaskId);
+  const { cronTaskId, readAll, archiveAll } = await request.json();
+  if (!cronTaskId || (readAll !== true && archiveAll !== true)) return Response.json({ error: 'cronTaskId and an action are required' }, { status: 400 });
+  if (readAll === true) markCronTaskExecutionsRead(cronTaskId);
+  if (archiveAll === true) archiveCronTaskExecutions(cronTaskId);
   return Response.json({ ok: true });
 }

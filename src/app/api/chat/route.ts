@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
     };
     notifySessionStart(telegramNotifyOpts).catch(() => { });
 
-    const { fileMeta, userMessageId } = processFileAttachments(content, displayOverride, files, session, autoTrigger);
+    const { fileMeta, userMessageId } = processFileAttachments(content, displayOverride, files, session);
 
     const effectiveModel = model || session.model || getSetting('default_model') || undefined;
     if (effectiveModel && effectiveModel !== session.model) {

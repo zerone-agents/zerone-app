@@ -75,6 +75,7 @@ describe('MemoryStore', () => {
     assert.equal(store.list('workspace', firstId).length, 0);
     assert.equal(store.list('workspace', secondId)[0]?.content, '仅属于 workspace-b');
     assert.equal(store.list('workspace', secondId)[0]?.importance, 75);
+    assert.equal(store.listAudit()[0]?.workspacePath, secondPath);
   });
 
   it('keeps only the most recent audit events', () => {
@@ -85,6 +86,15 @@ describe('MemoryStore', () => {
     const events = store.listAudit(MEMORY_AUDIT_EVENT_LIMIT + 1);
     assert.equal(events.length, MEMORY_AUDIT_EVENT_LIMIT);
     assert.ok(events.every((event) => event.afterContent !== 'audit-0'));
+  });
+
+  it('detects audit events created after a cursor', () => {
+    const store = new MemoryStore();
+    const cursor = store.getAuditCursor();
+    assert.equal(store.hasAuditAfter(cursor), false);
+    store.create({ scope: 'global', content: 'new footprint' }, { actor: 'ui' });
+    assert.equal(store.hasAuditAfter(cursor), true);
+    assert.equal(store.hasAuditAfter(store.getAuditCursor()), false);
   });
 
   it('rejects stale revisions without changing the record', () => {

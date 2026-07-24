@@ -3,6 +3,11 @@ export function notifySessionListChanged(target?: EventTarget): void {
   eventTarget?.dispatchEvent(new Event('session-updated'));
 }
 
+export function notifySessionCreated(workingDirectory?: string, target?: EventTarget): void {
+  const eventTarget = target ?? (typeof window === 'undefined' ? undefined : window);
+  eventTarget?.dispatchEvent(new CustomEvent('session-created', { detail: { workingDirectory } }));
+}
+
 export function notifySessionArchived(sessionId: string, target?: EventTarget): void {
   const eventTarget = target ?? (typeof window === 'undefined' ? undefined : window);
   eventTarget?.dispatchEvent(new CustomEvent('session-archived', { detail: { sessionId } }));

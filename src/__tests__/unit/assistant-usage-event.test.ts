@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { assistantHandler } from '../../lib/agent-client/stream-handlers';
+import { assistantHandler, toolResultHandler } from '../../lib/agent-client/stream-handlers';
 import type { SSEEvent } from '../../types';
 
 function makeCtx() {
@@ -51,5 +51,27 @@ describe('assistantHandler usage emission', () => {
       ctx as never,
     );
     assert.equal(enqueued.some((e) => e.type === 'usage'), false);
+  });
+});
+
+describe('toolResultHandler error emission', () => {
+  it('preserves the SDK tool error flag for the renderer', () => {
+    const { ctx, enqueued } = makeCtx();
+    toolResultHandler(
+      {
+        type: 'tool_result',
+        result: {
+          tool_use_id: 'tool-1',
+          tool_name: 'Memory',
+          output: '当前会话没有关联工作区目录',
+          is_error: true,
+        },
+      },
+      ctx as never,
+    );
+
+    const resultEvent = enqueued.find((event) => event.type === 'tool_result');
+    assert.ok(resultEvent, 'expected a tool result event');
+    assert.equal(JSON.parse(resultEvent.data).is_error, true);
   });
 });

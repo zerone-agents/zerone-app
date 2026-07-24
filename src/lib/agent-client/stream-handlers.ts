@@ -57,13 +57,13 @@ export function toolResultHandler(
   msg: SDKToolResultMessage,
   ctx: StreamContext,
 ): void {
-  const { tool_use_id, tool_name, output, metadata } = msg.result;
+  const { tool_use_id, tool_name, output, is_error, metadata } = msg.result;
   ctx.enqueue({
     type: 'tool_result',
     data: JSON.stringify({
       tool_use_id,
       content: output,
-      is_error: false,
+      is_error: is_error ?? false,
       metadata,
     }),
   });
@@ -146,7 +146,7 @@ export function subagentHandler(msg: SDKSubagentMessage, ctx: StreamContext): vo
       data: JSON.stringify({
         tool_use_id: trMsg.result.tool_use_id,
         content: trMsg.result.output,
-        is_error: false,
+        is_error: trMsg.result.is_error ?? false,
         metadata: trMsg.result.metadata,
       }),
       parent_tool_use_id: ptuid,

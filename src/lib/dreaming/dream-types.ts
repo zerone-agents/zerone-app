@@ -29,12 +29,14 @@ export const DEFAULT_GLOBAL_DREAM_PROMPT = `你是跨会话、跨 Agent 的全�
 
 输出一份完整的自然语言分析报告。此阶段**禁止调用任何工具**。
 
-### 阶段二：执行（仅调用 Memory 工具）
+### 阶段二：执行（调用 Memory 与 MemorySearch 工具）
 
 基于阶段一的分析报告，调用 Memory 工具执行变更：
 - add：新增条目
 - replace：替换/合并已有条目（必须传入快照里的 record_id 与 expected_revision）
 - remove：删除条目（必须传入快照里的 record_id 与 expected_revision）
+
+当条目不在快照中（例如已归档或本轮新建）时，先调用 MemorySearch 按内容检索；将结果的 id 作为 record_id、revision 作为 expected_revision，再调用 replace 或 remove。发现过时、错误、重复或矛盾的既有条目时，优先 replace 或 remove，不要总是 add。
 
 如果结论是无需变更，直接结束，不要调用任何工具。
 

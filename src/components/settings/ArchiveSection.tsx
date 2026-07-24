@@ -13,57 +13,67 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { SpinnerGap, Trash } from "@/components/ui/icon";
+import { CaretLeft, CaretRight, SpinnerGap, Trash } from "@/components/ui/icon";
 import { SettingsCard } from "@/components/patterns/SettingsCard";
 import { formatRelativeTime } from "@/components/layout/chat-list-utils";
 import { useTranslation } from "@/hooks/useTranslation";
-import {
-  reconcileArchivedSelection,
-  reconcileBulkDeletion,
-  selectAllArchivedSessions,
-  toggleArchiveSelection,
-} from "@/lib/archive-selection";
 import { notifySessionListChanged, subscribeToSessionArchived } from "@/lib/session-list-events";
 import type { ChatSession } from "@/types";
+
+const ARCHIVE_PAGE_SIZE = 50;
 
 export function ArchiveSection() {
   const { t } = useTranslation();
   const [sessions, setSessions] = useState<ChatSession[]>([]);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [pendingSessionId, setPendingSessionId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ChatSession | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(new Set());
+  const [allArchivedSelected, setAllArchivedSelected] = useState(false);
+  const [excludedSessionIds, setExcludedSessionIds] = useState<Set<string>>(new Set());
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null);
   const loadRequestSequence = useRef(0);
 
-  const loadSessions = useCallback(async () => {
+  const loadSessions = useCallback(async (targetPage = page) => {
     const requestSequence = ++loadRequestSequence.current;
     try {
-      const response = await fetch("/api/chat/sessions?status=archived");
+      const query = new URLSearchParams({
+        status: 'archived',
+        limit: String(ARCHIVE_PAGE_SIZE),
+        offset: String((targetPage - 1) * ARCHIVE_PAGE_SIZE),
+      });
+      const response = await fetch(`/api/chat/sessions?${query.toString()}`);
       if (!response.ok || requestSequence !== loadRequestSequence.current) return;
-      const data = await response.json() as { sessions?: ChatSession[] };
+      const data = await response.json() as { sessions?: ChatSession[]; total?: number };
       if (requestSequence !== loadRequestSequence.current) return;
       const archivedSessions = data.sessions ?? [];
       setSessions(archivedSessions);
-      setSelectedSessionIds((current) => reconcileArchivedSelection(current, archivedSessions));
+      setTotal(data.total ?? archivedSessions.length);
     } finally {
       if (requestSequence === loadRequestSequence.current) {
         setLoading(false);
       }
     }
-  }, []);
+  }, [page]);
 
   useEffect(() => {
     loadSessions();
-    const unsubscribe = subscribeToSessionArchived(() => loadSessions());
+    const unsubscribe = subscribeToSessionArchived(() => {
+      setPage(1);
+      void loadSessions(1);
+    });
     return () => {
       loadRequestSequence.current += 1;
       unsubscribe();
     };
   }, [loadSessions]);
+
+  const totalPages = Math.max(1, Math.ceil(total / ARCHIVE_PAGE_SIZE));
 
   const restoreSession = async (sessionId: string) => {
     setPendingSessionId(sessionId);
@@ -110,17 +120,49 @@ export function ArchiveSection() {
   const cancelSelection = () => {
     setSelectionMode(false);
     setSelectedSessionIds(new Set());
+    setAllArchivedSelected(false);
+    setExcludedSessionIds(new Set());
     setBulkDeleteError(null);
   };
 
+  const selectedCount = allArchivedSelected ? total - excludedSessionIds.size : selectedSessionIds.size;
+  const toggleSelection = (sessionId: string) => {
+    if (allArchivedSelected) {
+      setExcludedSessionIds((current) => {
+        const next = new Set(current);
+        if (next.has(sessionId)) next.delete(sessionId);
+        else next.add(sessionId);
+        return next;
+      });
+      return;
+    }
+    setSelectedSessionIds((current) => {
+      const next = new Set(current);
+      if (next.has(sessionId)) next.delete(sessionId);
+      else next.add(sessionId);
+      return next;
+    });
+  };
+
   const permanentlyDeleteSelectedSessions = async () => {
-    const selectedIds = [...reconcileArchivedSelection(selectedSessionIds, sessions)];
-    setSelectedSessionIds(new Set(selectedIds));
-    if (selectedIds.length === 0) return;
+    const selectedIds = [...selectedSessionIds];
+    if (selectedCount === 0) return;
 
     setBulkDeleting(true);
     setBulkDeleteError(null);
     try {
+      if (allArchivedSelected) {
+        const response = await fetch('/api/chat/sessions/bulk-delete', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ excludeIds: [...excludedSessionIds] }),
+        });
+        if (!response.ok) throw new Error('Failed to delete archived sessions');
+        setPage(1);
+        await loadSessions(1);
+        cancelSelection();
+        return;
+      }
       const results = await Promise.all(selectedIds.map(async (id) => {
         try {
           const response = await fetch(`/api/chat/sessions/${id}`, { method: "DELETE" });
@@ -132,11 +174,13 @@ export function ArchiveSection() {
       const deleted = new Set(results.filter((result) => result.deleted).map((result) => result.id));
 
       setSessions((current) => current.filter((session) => !deleted.has(session.id)));
-      setSelectedSessionIds((current) => reconcileBulkDeletion(current, deleted));
+      setSelectedSessionIds((current) => new Set([...current].filter((id) => !deleted.has(id))));
 
       if (deleted.size !== selectedIds.length) {
         setBulkDeleteError(t("sessions.bulkDeleteError"));
       }
+    } catch {
+      setBulkDeleteError(t("sessions.bulkDeleteError"));
     } finally {
       setBulkDeleting(false);
       setBulkDeleteOpen(false);
@@ -159,12 +203,16 @@ export function ArchiveSection() {
                   variant="outline"
                   size="sm"
                   disabled={bulkDeleting}
-                  onClick={() => setSelectedSessionIds(selectAllArchivedSessions(sessions))}
+                  onClick={() => {
+                    setAllArchivedSelected(true);
+                    setSelectedSessionIds(new Set());
+                    setExcludedSessionIds(new Set());
+                  }}
                 >
                   {t("sessions.selectAll")}
                 </Button>
                 <span className="text-sm text-muted-foreground">
-                  {t("sessions.selectedCount", { count: selectedSessionIds.size })}
+                  {t("sessions.selectedCount", { count: selectedCount })}
                 </span>
                 <Button
                   variant="ghost"
@@ -177,7 +225,7 @@ export function ArchiveSection() {
                 <Button
                   variant="destructive"
                   size="sm"
-                  disabled={bulkDeleting || selectedSessionIds.size === 0}
+                  disabled={bulkDeleting || selectedCount === 0}
                   onClick={() => setBulkDeleteOpen(true)}
                 >
                   {t("sessions.deleteSelected")}
@@ -207,7 +255,7 @@ export function ArchiveSection() {
           <div className="divide-y divide-border/50">
             {sessions.map((session) => {
               const pending = pendingSessionId === session.id;
-              const selected = selectedSessionIds.has(session.id);
+              const selected = allArchivedSelected ? !excludedSessionIds.has(session.id) : selectedSessionIds.has(session.id);
               return (
                 <div key={session.id} className="flex items-center gap-4 py-3 first:pt-0 last:pb-0">
                   {selectionMode && (
@@ -217,7 +265,7 @@ export function ArchiveSection() {
                       disabled={bulkDeleting}
                       aria-label={t("sessions.select")}
                       className="size-4 shrink-0 cursor-pointer appearance-auto rounded border-input p-0 shadow-none accent-primary"
-                      onChange={() => setSelectedSessionIds((current) => toggleArchiveSelection(current, session.id))}
+                      onChange={() => toggleSelection(session.id)}
                     />
                   )}
                   <div className="min-w-0 flex-1">
@@ -251,6 +299,20 @@ export function ArchiveSection() {
                 </div>
               );
             })}
+          </div>
+        )}
+        {!loading && total > ARCHIVE_PAGE_SIZE && (
+          <div className="mt-4 flex items-center justify-between border-t pt-4">
+            <span className="text-xs text-muted-foreground">{t('sessions.archiveTotal', { count: total })}</span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="icon" className="size-7" disabled={page <= 1} onClick={() => setPage((current) => current - 1)} aria-label={t('sessions.previousPage')}>
+                <CaretLeft size={14} />
+              </Button>
+              <span className="text-xs text-muted-foreground">{t('sessions.archivePage', { page, total: totalPages })}</span>
+              <Button variant="outline" size="icon" className="size-7" disabled={page >= totalPages} onClick={() => setPage((current) => current + 1)} aria-label={t('sessions.nextPage')}>
+                <CaretRight size={14} />
+              </Button>
+            </div>
           </div>
         )}
       </SettingsCard>

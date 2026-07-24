@@ -43,11 +43,13 @@ ${workspaceSnapshot || '(empty)'}
 3. 判断新消息中是否包含对该工作区有长期价值的信息（本地配置、目录约定、构建/测试/运行命令、项目特有决策、未沉淀为通用规则的经验）。
 4. 不要记录：一次性操作、闲聊、已解决且无需回顾的细节、不确定的猜测、跨项目通用事实、用户个人偏好。
 5. 如果新消息没有带来值得记录的内容，直接结束，不要调用任何工具。
-6. 所有 workspace 记忆的更新必须使用 Memory 工具完成，并严格遵循该工具描述中的目标定义、何时调用、写入前自检、操作说明、增量更新、容量管理。
+6. 发现既有条目过时、错误、重复或与新消息矛盾时，优先更新（replace）或删除（remove）；不要为了回避旧条目而总是新增（add）。
+7. 所有 workspace 记忆的更新必须使用 Memory 工具完成，并严格遵循该工具描述中的操作说明。
 
 ## 可选工具
 
 - 如需跨会话或更早历史来确认事实，可使用 SessionSearch 工具。
+- 如需定位快照中不存在的工作区记忆（例如本轮新建或已归档的条目），可使用 MemorySearch 获取 record_id 与 revision，再通过 Memory 更新或删除。
 
 ## 输出
 
@@ -61,7 +63,7 @@ function buildUserPrompt(workingDir: string, transcript: string): string {
 自上次总结以来的新消息：
 ${transcript}
 
-请基于系统提示词中的 <workspace_memory> 快照和上述新消息，评估是否需要更新工作区记忆。如需更新，仅使用 target=workspace 的 Memory 工具；如需参考历史，可使用 SessionSearch。`;
+请基于系统提示词中的 <workspace_memory> 快照和上述新消息，评估是否需要更新工作区记忆。发现过时、错误、重复或矛盾的既有记忆时，优先 replace 或 remove，不要总是 add。仅使用 target=workspace 的 Memory 工具写入；如需参考历史，可使用 SessionSearch；如需定位快照外的既有记忆，可使用 MemorySearch。`;
 }
 
 export class MemorySummary {
@@ -205,8 +207,8 @@ export class MemorySummary {
 
   private async callAgentWithRetry(systemPrompt: string, userPrompt: string): Promise<QueryResult | null> {
     const toolNames = this.config.tools.map((t) => t.name);
-    if (!toolNames.includes('Memory') || !toolNames.includes('SessionSearch')) {
-      console.error(TAG, 'Missing required tools: Memory and SessionSearch. Refusing to summarize.');
+    if (!toolNames.includes('Memory') || !toolNames.includes('MemorySearch') || !toolNames.includes('SessionSearch')) {
+      console.error(TAG, 'Missing required tools: Memory, MemorySearch, and SessionSearch. Refusing to summarize.');
       return null;
     }
 

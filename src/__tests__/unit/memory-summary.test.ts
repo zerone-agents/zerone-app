@@ -7,6 +7,7 @@ import type { QueryResult } from '@zerone-agent/open-agent-sdk';
 import { MemorySummary } from '../../lib/memory/summary';
 import type { SummaryConfig } from '../../lib/memory/summary';
 import { createMemoryTool } from '../../lib/memory/memory-tool';
+import { createMemorySearchTool } from '../../lib/memory/memory-search-tool';
 import { createSessionSearchTool } from '../../lib/memory/session-search-tool';
 import type { MemoryTarget } from '../../lib/memory/types';
 import type { ChatSession } from '@/types';
@@ -38,6 +39,7 @@ function createProvider(): import('../../lib/memory/file-provider').FileMemoryPr
 function createTools(provider: import('../../lib/memory/file-provider').FileMemoryProvider) {
   return [
     createMemoryTool(provider, { allowedTargets: ['workspace'] as MemoryTarget[] }),
+    createMemorySearchTool(provider),
     createSessionSearchTool(provider),
   ];
 }
@@ -146,6 +148,25 @@ describe('MemorySummary', () => {
     assert.equal(events.length, 0);
   });
 
+  it('requires MemorySearch alongside Memory and SessionSearch', async () => {
+    const provider = createProvider();
+    const config = makeConfig({
+      getSessions: () => [makeSession()],
+      getLatestMessage: () => ({ createdAt: toDbTime(new Date(Date.now() - 20 * 60 * 1000).toISOString()) }),
+      getRecentMessages: async () => [{ role: 'user', content: 'hello' }],
+      memoryProvider: provider,
+      tools: [
+        createMemoryTool(provider, { allowedTargets: ['workspace'] as MemoryTarget[] }),
+        createSessionSearchTool(provider),
+      ],
+    });
+
+    const summary = new MemorySummary(config);
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+
+    assert.equal(new MemoryStore().listAudit().length, 0);
+  });
+
   it('includes previous workspace memory snapshot in system prompt', async () => {
     const oldDate = toDbTime(new Date(Date.now() - 20 * 60 * 1000).toISOString());
     const provider = createProvider();
@@ -216,7 +237,7 @@ describe('MemorySummary', () => {
     await (summary as unknown as { tick(): Promise<void> }).tick();
 
     assert.equal(captured.length, 1);
-    assert.deepEqual(captured[0].tools.sort(), ['Memory', 'SessionSearch']);
+    assert.deepEqual(captured[0].tools.sort(), ['Memory', 'MemorySearch', 'SessionSearch']);
 
     const events = new MemoryStore().listAudit();
     assert.ok(events.length >= 1);

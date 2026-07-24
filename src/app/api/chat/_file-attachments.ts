@@ -24,14 +24,12 @@ export function processFileAttachments(
   displayOverride: string | undefined,
   files: FileAttachment[] | undefined,
   session: ChatSession,
-  autoTrigger: boolean | undefined,
 ): ProcessedFileResult {
   let savedContent = displayOverride || content;
   let fileMeta: FileMeta[] | undefined;
   let userMessageId: string | undefined;
 
-  if (!autoTrigger) {
-    if (files && files.length > 0) {
+  if (files && files.length > 0) {
       const workDir = session.working_directory || session.workspace_directory;
       fileMeta = files.map((f) => {
         const normalizedName = normalizeAttachmentFilename(f.name, f.type);
@@ -75,14 +73,13 @@ export function processFileAttachments(
       } else {
         savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${content}`;
       }
-    }
-    const userMsg = addMessage(session.id, 'user', savedContent);
-    userMessageId = userMsg.id;
+  }
+  const userMsg = addMessage(session.id, 'user', savedContent);
+  userMessageId = userMsg.id;
 
-    if (session.title === 'New Chat') {
-      const title = content.slice(0, 50) + (content.length > 50 ? '...' : '');
-      updateSessionTitle(session.id, title);
-    }
+  if (session.title === 'New Chat') {
+    const title = content.slice(0, 50) + (content.length > 50 ? '...' : '');
+    updateSessionTitle(session.id, title);
   }
 
   return { savedContent, fileMeta, userMessageId };

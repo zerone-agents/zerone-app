@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { notifySessionCreated } from '@/lib/session-list-events';
 import { Button } from "@/components/ui/button";
 import { Copy, Check, Rewind, SpinnerGap, ThumbsUp, ThumbsDown, GitFork } from "@/components/ui/icon";
 import { useTranslation } from '@/hooks/useTranslation';
@@ -117,6 +118,7 @@ export function ForkButton({
       });
       const data = await res.json();
       if (data.success && data.newSessionId) {
+        notifySessionCreated();
         router.push(`/chat/${data.newSessionId}`);
       } else {
         setState('idle');

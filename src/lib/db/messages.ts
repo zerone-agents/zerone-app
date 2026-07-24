@@ -89,6 +89,36 @@ export function addSystemNotice(sessionId: string, content: string): Message {
   return db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Message;
 }
 
+/** Restore the task prompt for legacy cron sessions that were created without a user message. */
+export function ensureCronPromptMessage(sessionId: string, prompt: string): void {
+  const db = getDb();
+  const existing = db.prepare(
+    "SELECT 1 FROM messages WHERE session_id = ? AND role = 'user' AND hidden = 0 LIMIT 1"
+  ).get(sessionId);
+  if (existing) return;
+
+  const firstMessage = db.prepare(
+    'SELECT created_at FROM messages WHERE session_id = ? ORDER BY rowid ASC LIMIT 1'
+  ).get(sessionId) as { created_at: string } | undefined;
+  const id = crypto.randomBytes(16).toString('hex');
+  const createdAt = firstMessage
+    ? (db.prepare("SELECT datetime(?, '-1 second') AS value").get(firstMessage.created_at) as { value: string }).value
+    : new Date().toISOString().replace('T', ' ').split('.')[0];
+
+  const write = db.transaction(() => {
+    db.prepare(
+      'INSERT INTO messages (id, session_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)'
+    ).run(id, sessionId, 'user', prompt, createdAt);
+    const cleanText = extractCleanText(prompt);
+    if (cleanText) {
+      db.prepare(
+        'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
+      ).run(id, cleanText, sessionId, 'user', createdAt);
+    }
+  });
+  write();
+}
+
 export function updateMessageContent(messageId: string, content: string): number {
   const db = getDb();
   const row = db.prepare('SELECT session_id, role, created_at FROM messages WHERE id = ?').get(messageId) as { session_id: string; role: string; created_at: string } | undefined;

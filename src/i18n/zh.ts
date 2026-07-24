@@ -78,7 +78,7 @@ const zh: Record<TranslationKey, string> = {
   'memory.tab.global': '全局记忆',
   'memory.tab.user': '用户画像',
   'memory.tab.workspace': '工作区记忆',
-  'memory.tab.audit': '审计记录',
+  'memory.tab.audit': '记忆足迹',
   'memory.tab.footprints': '记忆足迹',
   'memory.workspace.select': '选择工作区',
   'memory.workspace.selectExisting': '请选择一个已有工作区。',
@@ -95,6 +95,7 @@ const zh: Record<TranslationKey, string> = {
   'memory.status.archived': '已归档',
   'memory.status.deleted': '已删除',
   'memory.footprints.empty': '暂无记忆修改记录',
+  'memory.footprints.unread': '有未查看的记忆足迹',
   'memory.footprints.noMore': '— 没有更多记录了 —',
   'memory.footprints.add': '已添加',
   'memory.footprints.replace': '已更新',
@@ -115,20 +116,20 @@ const zh: Record<TranslationKey, string> = {
   'memory.audit.operation.delete': '已删除',
   'memory.audit.operation.purge': '已清除内容',
   'memory.audit.contentPurged': '记忆内容已清除',
-  'memory.audit.loadFailed': '加载审计记录失败',
-  'memory.audit.olderHidden': '更早的审计记录已隐藏',
+  'memory.audit.loadFailed': '加载记忆足迹失败',
+  'memory.audit.olderHidden': '更早的记忆足迹已隐藏',
 
   // ── Chat list panel ─────────────────────────────────────────
   'chatList.minutesAgo': '{n}分钟',
   'chatList.hoursAgo': '{n}小时',
   'chatList.daysAgo': '{n}天',
-  'chatList.newConversation': '新对话',
+  'chatList.newConversation': '新建会话',
   'chatList.newChat': '新建会话',
   'chatList.searchSessions': '搜索会话...',
   'chatList.noSessions': '暂无会话',
   'chatList.addProjectFolder': '添加项目文件夹',
   'chatList.projects': '项目',
-  'chatList.chats': '对话',
+  'chatList.chats': '会话',
   'chatList.noProject': '未分组',
   'chatList.showMore': '展开更多',
   'chatList.showLess': '收起',
@@ -138,20 +139,24 @@ const zh: Record<TranslationKey, string> = {
   'sessions.pinned': '置顶',
   'sessions.archive': '归档会话',
   'sessions.archiveManagement': '归档',
-  'sessions.archiveDescription': '恢复已归档的对话，或将其永久删除。',
-  'sessions.archiveEmpty': '暂无已归档的对话',
+  'sessions.archiveDescription': '恢复已归档的会话，或将其永久删除。',
+  'sessions.archiveEmpty': '暂无已归档的会话',
+  'sessions.archiveTotal': '共 {count} 个归档会话',
+  'sessions.archivePage': '第 {page} / {total} 页',
+  'sessions.previousPage': '上一页',
+  'sessions.nextPage': '下一页',
   'sessions.select': '选择',
   'sessions.selectAll': '全选',
   'sessions.cancelSelection': '取消选择',
   'sessions.selectedCount': '已选择 {count} 个',
   'sessions.deleteSelected': '删除所选',
-  'sessions.bulkDeleteTitle': '永久删除所选对话？',
-  'sessions.bulkDeleteDesc': '这将永久删除 {count} 个对话及其所有消息。此操作不可撤销。',
-  'sessions.bulkDeleteError': '部分对话未能删除，请重试。',
+  'sessions.bulkDeleteTitle': '永久删除所选会话？',
+  'sessions.bulkDeleteDesc': '这将永久删除 {count} 个会话及其所有消息。此操作不可撤销。',
+  'sessions.bulkDeleteError': '部分会话未能删除，请重试。',
   'sessions.restore': '恢复',
   'sessions.permanentlyDelete': '永久删除',
-  'sessions.permanentlyDeleteTitle': '永久删除对话？',
-  'sessions.permanentlyDeleteDesc': '此操作不可撤销，对话及其消息将被删除。',
+  'sessions.permanentlyDeleteTitle': '永久删除会话？',
+  'sessions.permanentlyDeleteDesc': '此操作不可撤销，会话及其消息将被删除。',
 
   // ── Message list ────────────────────────────────────────────
   'messageList.loadEarlier': '加载更早的消息',
@@ -179,7 +184,7 @@ const zh: Record<TranslationKey, string> = {
   'reasoning.thought': '思考内容',
 
   // ── Chat view / session page ────────────────────────────────
-  'chat.newConversation': '新对话',
+  'chat.newConversation': '新建会话',
 
   // ── Settings: General ───────────────────────────────────────
   'settings.title': '设置',
@@ -438,8 +443,8 @@ const zh: Record<TranslationKey, string> = {
   'common.confirm': '确定',
   'common.save': '保存',
   'common.delete': '删除',
-  'common.deleteConfirmTitle': '删除对话',
-  'common.deleteConfirmDesc': '此操作不可撤销，确定要删除此对话吗？',
+  'common.deleteConfirmTitle': '删除会话',
+  'common.deleteConfirmDesc': '此操作不可撤销，确定要删除此会话吗？',
   'common.loading': '加载中...',
   'common.close': '关闭',
   'common.enabled': '已启用',
@@ -773,7 +778,7 @@ const zh: Record<TranslationKey, string> = {
 
   // ── SDK Capabilities: Fork ────────────────────────────────
   'messageList.forkFromHere': '从此处分叉',
-  'messageList.forkDone': '已分叉到新对话',
+  'messageList.forkDone': '已分叉到新会话',
   'messageList.forkFailed': '分叉失败',
 
   'message.showMore': '展开',
@@ -793,7 +798,7 @@ const zh: Record<TranslationKey, string> = {
 
   // ── SDK Capabilities ──────────────────────────────────────
   'settings.defaultModel': '默认模型',
-  'settings.defaultModelDesc': '仅影响新对话，已有对话保持其已选模型不变',
+  'settings.defaultModelDesc': '仅影响新会话，已有会话保持其已选模型不变',
   'settings.defaultModelAuto': '自动（列表中第一个）',
 
   // ── SDK Capabilities: Account ─────────────────────────────
@@ -935,6 +940,10 @@ const zh: Record<TranslationKey, string> = {
   'cron.executionInterrupted': '已中断',
   'cron.executionTimeout': '已超时',
   'cron.executionOutput': '输出',
+  'cron.archiveExecution': '归档记录',
+  'cron.archiveAllExecutions': '全部归档',
+  'cron.continueChat': '继续聊天',
+  'cron.noSessionToContinue': '此记录没有可继续的会话',
   'cron.backToTask': '返回任务',
   'cron.selectAgent': '选择 Agent',
   'cron.defaultAgent': '默认',

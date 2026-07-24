@@ -13,6 +13,10 @@ import { MEMORY_LIMIT, USER_LIMIT } from './format';
 
 type MemoryFootprintSource = 'session' | 'summary' | 'dreaming';
 
+function isFtsQuerySyntaxError(error: unknown): boolean {
+  return error instanceof Error && /fts5.*(?:syntax|parser)|syntax error near/i.test(error.message);
+}
+
 export interface MemoryChangedEvent {
   agentName: string;
   target: MemoryTarget;
@@ -252,8 +256,8 @@ export class FileMemoryProvider {
     }
     try {
       const db = getDb();
-      const conditions: string[] = ['message_texts MATCH ?'];
-      const params: (string | number)[] = [trimmed];
+      const conditions: string[] = [];
+      const params: (string | number)[] = [];
 
       if (opts?.dateFrom) {
         conditions.push('created_at >= ?');
@@ -264,21 +268,33 @@ export class FileMemoryProvider {
         params.push(opts.dateTo);
       }
 
-      params.push(opts?.limit ?? 10, opts?.offset ?? 0);
-
-      const rows = db.prepare(`
+      const limit = opts?.limit ?? 10;
+      const offset = opts?.offset ?? 0;
+      const search = (where: string, searchParams: (string | number)[], orderBy: string) => db.prepare(`
         SELECT message_id, clean_text AS content, session_id, role, created_at
         FROM message_texts
-        WHERE ${conditions.join(' AND ')}
-        ORDER BY rank
+        WHERE ${where}${conditions.length ? ` AND ${conditions.join(' AND ')}` : ''}
+        ORDER BY ${orderBy}
         LIMIT ? OFFSET ?
-      `).all(...params) as Array<{
+      `).all(...searchParams, ...params, limit, offset) as Array<{
         message_id: string;
         content: string | null;
         session_id: string;
         role: string | null;
         created_at: string | null;
       }>;
+
+      let rows: ReturnType<typeof search> = [];
+      try {
+        rows = search('message_texts MATCH ?', [trimmed], 'rank');
+      } catch (error) {
+        if (!isFtsQuerySyntaxError(error)) throw error;
+      }
+      if (!rows.length) {
+        // Fall back for CJK fragments and natural-language punctuation such as
+        // "1/3", which SQLite FTS5 otherwise treats as query syntax.
+        rows = search('instr(clean_text, ?) > 0', [trimmed], 'created_at DESC, message_id ASC');
+      }
       return rows.map((r) => ({
         messageId: r.message_id,
         content: r.content ?? '',

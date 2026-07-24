@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getSession, updateSessionWorkingDirectory, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionModelSelectionId, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories, updateSessionPinned, updateSessionAgentId, updateSessionStatus } from '@/lib/db';
+import { getSession, updateSessionWorkingDirectory, restoreSessionWorkspace, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionModelSelectionId, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories, updateSessionPinned, updateSessionAgentId, updateSessionStatus, updateSessionHidden, ensureCronPromptMessage } from '@/lib/db';
 import { autoApprovePendingForSession } from '@/lib/bridge/permission-broker';
 import { purgeArchivedSession } from '@/lib/session-purge';
 
@@ -89,6 +89,15 @@ export async function PATCH(
         return Response.json({ error: 'status must be "active" or "archived"' }, { status: 400 });
       }
       updateSessionStatus(id, body.status);
+    }
+    if (body.hidden !== undefined) {
+      updateSessionHidden(id, !!body.hidden);
+    }
+    if (typeof body.cron_prompt === 'string' && body.cron_prompt.trim()) {
+      ensureCronPromptMessage(id, body.cron_prompt);
+    }
+    if (body.restore_workspace === true) {
+      restoreSessionWorkspace(id);
     }
 
     const updated = getSession(id);

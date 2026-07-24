@@ -3,7 +3,7 @@
 import {
   Folder,
   FolderOpen,
-  Plus,
+  NotePencil,
 } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,8 +42,8 @@ export function ProjectGroupHeader({
       <TooltipTrigger asChild>
         <div
           className={cn(
-            "flex items-center gap-1 rounded-md px-2 py-1 cursor-pointer select-none transition-colors min-w-0",
-            "hover:bg-accent/50"
+            "flex items-center gap-1 rounded-md px-2 py-1.5 cursor-pointer select-none transition-colors min-w-0",
+            "hover:bg-sidebar-accent"
           )}
           onClick={onToggle}
           onMouseEnter={onMouseEnter}
@@ -72,13 +72,13 @@ export function ProjectGroupHeader({
                   tabIndex={isFolderHovered ? 0 : -1}
                   onClick={onCreateSession}
                 >
-                  <Plus size={14} />
+                  <NotePencil className="size-4" />
                   <span className="sr-only">
                     {t('chatList.newConversation')}
                   </span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="right">
+              <TooltipContent side="top">
                 {t('chatList.newConversation')}
               </TooltipContent>
             </Tooltip>

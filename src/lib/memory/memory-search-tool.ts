@@ -4,10 +4,24 @@ import type { FileMemoryProvider } from './file-provider';
 export function createMemorySearchTool(provider: FileMemoryProvider) {
   return defineTool({
     name: 'MemorySearch',
-    description: '显式检索当前可访问 scope 中的活跃或归档记忆。归档记忆不会自动进入提示词，只有调用本工具后才可作为当前推理上下文使用。',
+    description: `Search active and archived memory records accessible to the current session. Use this when a record is absent from the <memories> snapshot, including archived records or records created during this turn.
+
+Input:
+- query: text to search for.
+- limit: optional maximum result count; defaults to 10.
+
+Each result:
+[id=<record_id> revision=<expected_revision> scope=<global|user|workspace> status=<active|archived>] <content>
+
+For Memory.replace or Memory.remove:
+- result id -> record_id
+- result revision -> expected_revision`,
     inputSchema: {
       type: 'object',
-      properties: { query: { type: 'string' }, limit: { type: 'number' } },
+      properties: {
+        query: { type: 'string', description: 'Required text to search for in memory records.' },
+        limit: { type: 'number', description: 'Maximum number of records to return. Defaults to 10.' },
+      },
       required: ['query'],
     },
     isReadOnly: true,

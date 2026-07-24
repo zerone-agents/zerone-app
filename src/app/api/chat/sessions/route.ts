@@ -1,16 +1,20 @@
 import { NextRequest } from 'next/server';
 import fs from 'fs/promises';
-import { getAllSessions, getActiveSessions, getArchivedSessions, createSession, deleteAllSessions } from '@/lib/db';
+import { getAllSessions, getActiveSessions, getArchivedSessions, getArchivedSessionsCount, createSession, deleteAllSessions } from '@/lib/db';
 import type { CreateSessionRequest, SessionsResponse, SessionResponse } from '@/types';
 
 export async function GET(request: NextRequest) {
   try {
     const status = request.nextUrl.searchParams.get('status');
-    const sessions = status === 'active'
-      ? getActiveSessions()
-      : status === 'archived'
-        ? getArchivedSessions()
-        : getAllSessions();
+    const limit = Number(request.nextUrl.searchParams.get('limit'));
+    const offset = Number(request.nextUrl.searchParams.get('offset'));
+    if (status === 'archived' && Number.isFinite(limit) && limit > 0) {
+      return Response.json({
+        sessions: getArchivedSessions(limit, Number.isFinite(offset) && offset >= 0 ? offset : 0),
+        total: getArchivedSessionsCount(),
+      });
+    }
+    const sessions = status === 'active' ? getActiveSessions() : status === 'archived' ? getArchivedSessions() : getAllSessions();
     const response: SessionsResponse = { sessions };
     return Response.json(response);
   } catch (error) {
