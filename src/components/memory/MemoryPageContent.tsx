@@ -168,22 +168,18 @@ export function WorkspaceMemoryEditor({ workingDirectory }: { workingDirectory: 
   return <div className="h-full p-3"><RecordList scope="workspace" workingDirectory={workingDirectory} /></div>;
 }
 
-export function MemoryPageContent() {
+function MemoryPageContentInner({
+  requestedScope,
+  requestedWorkspace,
+}: {
+  requestedScope: string | null;
+  requestedWorkspace: string;
+}) {
   const { t } = useTranslation();
-  const searchParams = useSearchParams();
-  const requestedScope = searchParams.get('scope');
-  const requestedWorkspace = searchParams.get('workingDirectory') ?? '';
   const [workspaceDirectory, setWorkspaceDirectory] = useState(requestedWorkspace);
   const [activeTab, setActiveTab] = useState(requestedScope === 'workspace' ? 'workspace' : 'global');
   const [editing, setEditing] = useState(false);
   const [workspaces, setWorkspaces] = useState<Array<{ id: string; canonicalPath: string }>>([]);
-
-  useEffect(() => {
-    if (requestedScope === 'workspace') {
-      setWorkspaceDirectory(requestedWorkspace);
-      setActiveTab('workspace');
-    }
-  }, [requestedScope, requestedWorkspace]);
 
   useEffect(() => {
     void (async () => {
@@ -226,4 +222,15 @@ export function MemoryPageContent() {
       <TabsContent value="audit" className="mt-3 flex-1 min-h-0"><MemoryAuditList /></TabsContent>
     </Tabs>
   </div>;
+}
+
+export function MemoryPageContent() {
+  const searchParams = useSearchParams();
+  const requestedScope = searchParams.get('scope');
+  const requestedWorkspace = searchParams.get('workingDirectory') ?? '';
+  return <MemoryPageContentInner
+    key={`${requestedScope ?? ''}:${requestedWorkspace}`}
+    requestedScope={requestedScope}
+    requestedWorkspace={requestedWorkspace}
+  />;
 }

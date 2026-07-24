@@ -95,7 +95,6 @@ export class MemorySummary {
     try {
     console.log(TAG, 'tick');
     const now = Date.now();
-    const tickStartAt = new Date().toISOString();
     const sessions = this.config.getSessions();
 
     for (const session of sessions) {
