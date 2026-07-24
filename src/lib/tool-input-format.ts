@@ -1,5 +1,10 @@
 const SKIP_KEYS = new Set(['description']);
 
+export interface ToolInputMarkdownOptions {
+  /** Task cards need to show their human-readable description in the parameter list. */
+  includeDescription?: boolean;
+}
+
 function escapeMarkdownFences(text: string): string {
   return text.replace(/```/g, '\\`\\`\\`');
 }
@@ -15,13 +20,13 @@ function metaTable(meta: [string, unknown][]): string {
   return `| Key | Value |\n| --- | ----- |\n${meta.map(([k, v]) => `| ${k} | ${fmt(v)} |`).join('\n')}`;
 }
 
-export function buildToolInputMarkdown(input: unknown): string {
+export function buildToolInputMarkdown(input: unknown, options: ToolInputMarkdownOptions = {}): string {
   if (typeof input === 'string') {
     return input ? `\`\`\`text\n${escapeMarkdownFences(input)}\n\`\`\`` : '';
   }
   if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
 
-  const entries = Object.entries(input).filter(([k]) => !SKIP_KEYS.has(k));
+  const entries = Object.entries(input).filter(([k]) => options.includeDescription || !SKIP_KEYS.has(k));
   if (entries.length === 0) return '';
 
   const hasOldString = 'old_string' in input && typeof input.old_string === 'string';

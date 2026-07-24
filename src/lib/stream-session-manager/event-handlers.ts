@@ -92,8 +92,7 @@ export function createEventHandlers(deps: EventHandlerParams): SSECallbacks {
     onSubagentDone: (info) => {
       markActive();
       // 子代理明确完成：关闭其 streaming block + 打 marker，避免「中间空窗期」误判状态
-      const status: 'completed' | 'failed' = info.is_error ? 'failed' : 'completed';
-      markChildTaskDone(stream, info.parent_tool_use_id, info.task_index, status, info.task_description);
+      markChildTaskDone(stream, info.parent_tool_use_id, info.task_index, info.status, info.task_description);
       emit(stream, 'snapshot-updated');
     },
     onToolOutput: (data) => {

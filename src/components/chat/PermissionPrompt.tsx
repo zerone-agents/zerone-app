@@ -75,7 +75,7 @@ export function PermissionPrompt({
   };
 
   return (
-    <div className="mx-auto w-full max-w-[840px] border-t border-border bg-background px-4 py-3 max-h-[50vh] overflow-y-auto">
+    <div className="mx-auto w-full max-w-[840px] overflow-x-hidden border-t border-border bg-background px-4 py-3 max-h-[50vh] overflow-y-auto">
       {pendingPermission?.toolName === 'ExitPlanMode' && !isResolved && (
         <ExitPlanModeUI
           toolInput={pendingPermission.toolInput as Record<string, unknown>}
@@ -119,7 +119,7 @@ export function PermissionPrompt({
             </div>
           )}
 
-          <ToolInputDisplay input={pendingPermission.toolInput} />
+          <ToolInputDisplay input={pendingPermission.toolInput} toolName={pendingPermission.toolName} />
 
           <ConfirmationRequest>
             <ConfirmationActions>

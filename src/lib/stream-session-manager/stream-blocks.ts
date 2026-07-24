@@ -532,7 +532,7 @@ export function markChildTaskDone(
   stream: StreamCore,
   parentToolUseId: string,
   taskIndex: number | undefined,
-  status: 'completed' | 'failed',
+  status: 'completed' | 'failed' | 'aborted',
   taskDescription?: string,
 ): void {
   const children = getOrCreateChildren(stream, parentToolUseId);
@@ -557,6 +557,7 @@ export function markChildTaskDone(
     taskIndex,
     taskDescription,
     isDoneMarker: true,
+    subtaskStatus: status,
   }]);
 }
 

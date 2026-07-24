@@ -14,6 +14,10 @@ import { notifyGeneric } from '../telegram-bot';
 import { isSdkResultError } from '../error-classifier';
 import type { TelegramNotifyOptions } from '../telegram-bot';
 
+// SDK 0.8 includes this member in SDKSubagentMessage.event, but does not yet
+// re-export its named interface from the package root.
+type SDKSubtaskCompletedEvent = Extract<SDKSubagentMessage['event'], { type: 'subtask_completed' }>;
+
 export interface StreamContext {
   enqueue: (event: SSEEvent) => void;
   sessionId: string;
@@ -144,6 +148,29 @@ export function subagentHandler(msg: SDKSubagentMessage, ctx: StreamContext): vo
         content: trMsg.result.output,
         is_error: false,
         metadata: trMsg.result.metadata,
+      }),
+      parent_tool_use_id: ptuid,
+      task_index: taskIndex,
+      task_description: taskDescription,
+    });
+  } else if (inner.type === 'subtask_completed') {
+    const completed = inner as SDKSubtaskCompletedEvent;
+    // Preserve the app's SSE contract while forwarding SDK 0.8's authoritative
+    // per-subtask completion signal immediately to the renderer.
+    ctx.enqueue({
+      type: 'subagent_done',
+      data: JSON.stringify({
+        parent_tool_use_id: ptuid,
+        task_index: taskIndex,
+        task_description: taskDescription,
+        status: completed.status,
+        output: completed.output,
+        error: completed.error,
+        tools_used: completed.toolsUsed,
+        max_turns_hit: completed.maxTurnsHit,
+        // Kept for clients restoring older snapshots.
+        subtype: completed.status === 'failed' ? 'error_during_execution' : 'success',
+        is_error: completed.status !== 'completed',
       }),
       parent_tool_use_id: ptuid,
       task_index: taskIndex,
