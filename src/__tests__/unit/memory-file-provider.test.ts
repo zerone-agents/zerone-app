@@ -12,6 +12,7 @@ let memoryProvider: import('../../lib/memory/file-provider').FileMemoryProvider;
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { FileMemoryProvider } = require('../../lib/memory/file-provider') as typeof import('../../lib/memory/file-provider');
+const { MemoryStore } = require('../../lib/memory/store') as typeof import('../../lib/memory/store');
 
 describe('FileMemoryProvider (global memory)', () => {
   before(() => {
@@ -37,16 +38,11 @@ describe('FileMemoryProvider (global memory)', () => {
       assert.match(result.message, /已添加到/);
     });
 
-    it('rejects duplicate entries', async () => {
+    it('allows duplicate content as independent structured records', async () => {
       const result = await memoryProvider.add('memory', '项目使用 React');
-      assert.equal(result.ok, false);
-      assert.match(result.message!, /已存在/);
-    });
-
-    it('rejects credential leaks', async () => {
-      const result = await memoryProvider.add('memory', 'API key: sk-proj-ABCDEF1234567890abcdef1234567890abcdef');
-      assert.equal(result.ok, false);
-      assert.match(result.message!, /凭证泄露/);
+      assert.equal(result.ok, true);
+      const entries = await memoryProvider.getAll('memory');
+      assert.equal(entries.filter((entry) => entry.content === '项目使用 React').length, 2);
     });
 
     it('shares memory across all agents (single global store)', async () => {
@@ -57,17 +53,21 @@ describe('FileMemoryProvider (global memory)', () => {
       assert.equal(all1.length, all2.length);
     });
 
-    it('auto-evicts oldest entries when over MEMORY_LIMIT', async () => {
-      await memoryProvider.add('memory', 'a'.repeat(12000));
-      const result = await memoryProvider.add('memory', 'b'.repeat(12000));
+    it('archives lower-importance entries when over MEMORY_LIMIT', async () => {
+      const lowerImportanceContent = `low-${'a'.repeat(11996)}`;
+      const higherImportanceContent = `high-${'b'.repeat(11995)}`;
+      await memoryProvider.add('memory', lowerImportanceContent, 1);
+      const result = await memoryProvider.add('memory', higherImportanceContent, 90);
       assert.equal(result.ok, true);
-      assert.match(result.message!, /自动移除/);
+      const records = new MemoryStore().list('global', undefined, 'all');
+      assert.equal(records.find((record) => record.content === lowerImportanceContent)?.status, 'archived');
+      assert.equal(records.find((record) => record.content === higherImportanceContent)?.status, 'active');
     });
 
     it('rejects single entry exceeding MEMORY_LIMIT', async () => {
       const result = await memoryProvider.add('memory', 'x'.repeat(25000));
       assert.equal(result.ok, false);
-      assert.match(result.message!, /超过容量上限/);
+      assert.match(result.message!, /exceeds the 22000 character scope budget/);
     });
   });
 

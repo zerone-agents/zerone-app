@@ -210,9 +210,9 @@ export function ChatToolbar() {
                   setFileTreeOverlayLocked(false);
                 }
                 try {
-                  const res = await fetch(`/api/memory?workingDirectory=${encodeURIComponent(workingDirectory)}`);
+                  const res = await fetch(`/api/memory/projection?workingDirectory=${encodeURIComponent(workingDirectory)}`);
                   const data = await res.json();
-                  if (data.workspacePath) {
+                  if (res.ok && data.workspacePath) {
                     setPreviewFile(data.workspacePath);
                     setPreviewOpen(true);
                   }

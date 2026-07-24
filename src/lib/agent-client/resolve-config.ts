@@ -12,9 +12,10 @@ import os from 'os';
 import type { FileMemoryProvider } from '../memory/file-provider';
 import { createMemoryTool } from '../memory/memory-tool';
 import { createSessionSearchTool } from '../memory/session-search-tool';
+import { createMemorySearchTool } from '../memory/memory-search-tool';
 import type { TelegramNotifyOptions } from '../telegram-bot';
 
-const SUBAGENT_DISALLOWED_TOOLS = ['Memory', 'SessionSearch'];
+const SUBAGENT_DISALLOWED_TOOLS = ['Memory', 'MemorySearch', 'SessionSearch'];
 
 function resolveAllowedSkills(agentId: string): string[] {
   const enabledSkillNames = resolveSkills({ agentId, enabledOnly: true }).map((skill) => skill.name);
@@ -160,7 +161,8 @@ export async function resolveAgentStreamConfig(
   }
 
   const isAutoWorkspace = /[\\/]\.zerone[\\/]workspace[\\/][a-f0-9]{32}$/i.test(resolvedWorkingDirectory.path);
-  if (!isAutoWorkspace) {
+  const isFilesystemRoot = resolvedWorkingDirectory.path === path.parse(resolvedWorkingDirectory.path).root;
+  if (resolvedWorkingDirectory.source === 'requested' && !isAutoWorkspace && !isFilesystemRoot) {
     memoryProvider.setWorkspaceDir(resolvedWorkingDirectory.path);
   } else {
     memoryProvider.setWorkspaceDir(undefined);
@@ -388,7 +390,7 @@ function ensureSelfAgentDefinition(
 }
 
 function buildToolPool(provider: FileMemoryProvider): ToolDefinition[] {
-  return [...getAllBaseTools(), createMemoryTool(provider), createSessionSearchTool(provider)];
+  return [...getAllBaseTools(), createMemoryTool(provider), createMemorySearchTool(provider), createSessionSearchTool(provider)];
 }
 
 function addSubagentDisallowedTools(

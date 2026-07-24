@@ -18,7 +18,6 @@ import { registerPendingQuestion, rejectPendingQuestion, rejectPendingQuestionsF
 import { resolveForAgentRuntime } from './provider-resolver';
 import { notifyPermissionRequest } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
-import { isElectronAppRuntime } from './electron-runtime';
 import { DreamScheduler, DEFAULT_GLOBAL_DREAM_PROMPT } from './dreaming';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
@@ -38,14 +37,13 @@ import {
 
 const sharedMemoryEvents = new EventEmitter();
 
-const sessionMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'session', events: sharedMemoryEvents });
 const summaryMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'summary', events: sharedMemoryEvents });
 const dreamingMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'dreaming', events: sharedMemoryEvents });
 initCronTools(new SqliteCronStorage(), {});
 
 const summaryMemoryTool = createMemoryTool(summaryMemoryProvider, { allowedTargets: ['workspace'] as MemoryTarget[] });
 const summarySessionSearchTool = createSessionSearchTool(summaryMemoryProvider);
-const dreamingMemoryTool = createMemoryTool(dreamingMemoryProvider);
+const dreamingMemoryTool = createMemoryTool(dreamingMemoryProvider, { allowExplicitWorkspace: true });
 
 const MEMORY_SUMMARY_INTERVAL_MS = 30 * 60 * 1000;
 const MEMORY_SUMMARY_INACTIVITY_MS = 10 * 60 * 1000;
@@ -108,6 +106,10 @@ export function initMemorySummaryScheduler(): void {
 export function stopMemorySummaryScheduler(): void {
   memorySummaryScheduler?.stop();
   memorySummaryScheduler = null;
+}
+
+export function isMemorySummarySchedulerRunning(): boolean {
+  return memorySummaryScheduler !== null;
 }
 
 // Dreaming 调度器：每天凌晨 3:00 自动整理记忆
@@ -190,12 +192,13 @@ export function initDreamScheduler(): void {
   console.log('[dream-scheduler] 已启动');
 }
 
-// 在模块初始化时启动 DreamScheduler（ Electron 主进程环境）
-if (
-  typeof process !== 'undefined' &&
-  isElectronAppRuntime(process.versions, process.env)
-) {
-  initDreamScheduler();
+export function stopDreamScheduler(): void {
+  dreamScheduler?.stop();
+  dreamScheduler = null;
+}
+
+export function isDreamSchedulerRunning(): boolean {
+  return dreamScheduler !== null;
 }
 
 // ── Exports ──
@@ -325,7 +328,12 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
       let resolved: (Awaited<ReturnType<typeof resolveAgentStreamConfig>>)['resolved'] | undefined;
       try {
         // ── Step 1: Resolve config ──
-        const config = await resolveAgentStreamConfig(options, sessionMemoryProvider, enqueue);
+        const requestMemoryProvider = new FileMemoryProvider(undefined, {
+          footprintSource: 'session',
+          events: sharedMemoryEvents,
+          sessionId,
+        });
+        const config = await resolveAgentStreamConfig(options, requestMemoryProvider, enqueue);
         const { agentOptions, shouldResume, resolvedWorkingDirectory, skipPermissions, telegramOpts } = config;
         resolved = config.resolved;
 

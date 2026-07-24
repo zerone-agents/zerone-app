@@ -443,16 +443,56 @@ function runMigrations(db: Database.Database): void {
       PRIMARY KEY (skill_name, agent_id)
     );
 
-    CREATE TABLE IF NOT EXISTS memory_footprints (
+    CREATE TABLE IF NOT EXISTS memory_workspaces (
       id TEXT PRIMARY KEY,
-      session_id TEXT,
-      target TEXT NOT NULL CHECK(target IN ('memory', 'user', 'workspace')),
-      action TEXT NOT NULL CHECK(action IN ('add', 'replace', 'remove')),
+      canonical_path TEXT NOT NULL UNIQUE,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS memory_records (
+      id TEXT PRIMARY KEY,
+      scope TEXT NOT NULL CHECK(scope IN ('global', 'user', 'workspace')),
+      workspace_id TEXT,
       content TEXT NOT NULL,
-      old_content TEXT,
-      workspace_path TEXT,
+      importance INTEGER NOT NULL DEFAULT 50 CHECK(importance BETWEEN 0 AND 100),
+      status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'archived', 'deleted')),
+      revision INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      source TEXT
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      deleted_at TEXT,
+      CHECK((scope = 'workspace' AND workspace_id IS NOT NULL) OR (scope != 'workspace' AND workspace_id IS NULL)),
+      FOREIGN KEY (workspace_id) REFERENCES memory_workspaces(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS memory_audit_events (
+      id TEXT PRIMARY KEY,
+      record_id TEXT,
+      scope TEXT NOT NULL DEFAULT 'global' CHECK(scope IN ('global', 'user', 'workspace')),
+      operation TEXT NOT NULL CHECK(operation IN ('create', 'update', 'archive', 'restore', 'delete', 'purge')),
+      expected_revision INTEGER,
+      committed_revision INTEGER,
+      before_content TEXT,
+      after_content TEXT,
+      actor TEXT NOT NULL,
+      session_id TEXT,
+      workspace_id TEXT,
+      source_message_id TEXT,
+      reason TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      FOREIGN KEY (workspace_id) REFERENCES memory_workspaces(id)
+    );
+
+    CREATE TABLE IF NOT EXISTS memory_summary_checkpoints (
+      session_id TEXT PRIMARY KEY,
+      summarized_through TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS memory_record_texts USING fts5(
+      record_id UNINDEXED,
+      content,
+      scope UNINDEXED,
+      workspace_id UNINDEXED
     );
 
     CREATE VIRTUAL TABLE IF NOT EXISTS message_texts USING fts5(
@@ -492,9 +532,9 @@ function runMigrations(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_cron_exec_task ON cron_executions(cron_task_id);
     CREATE INDEX IF NOT EXISTS idx_cron_exec_started ON cron_executions(started_at DESC);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_cron_exec_dedup ON cron_executions(cron_task_id, scheduled_fire_time);
-    CREATE INDEX IF NOT EXISTS idx_memory_footprints_session ON memory_footprints(session_id);
-    CREATE INDEX IF NOT EXISTS idx_memory_footprints_target ON memory_footprints(target);
-    CREATE INDEX IF NOT EXISTS idx_memory_footprints_created ON memory_footprints(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_memory_records_scope_status ON memory_records(scope, workspace_id, status);
+    CREATE INDEX IF NOT EXISTS idx_memory_records_injection ON memory_records(scope, workspace_id, status, importance DESC, updated_at DESC, id ASC);
+    CREATE INDEX IF NOT EXISTS idx_memory_audit_events_record ON memory_audit_events(record_id, created_at DESC);
   `);
 
   try {
@@ -507,6 +547,7 @@ function runMigrations(db: Database.Database): void {
 
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');
+  addColumnIfMissing(db, 'memory_audit_events', "scope TEXT NOT NULL DEFAULT 'global'");
   ensureCronExecutionContract(db);
 }
 

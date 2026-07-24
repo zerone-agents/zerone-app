@@ -149,7 +149,7 @@ Confirm that the API key is valid and the endpoint is reachable. Some providers,
 <details>
 <summary>Where are memory files stored?</summary>
 
-Zerone stores memory in `~/.zerone/memories/`: `MEMORY.md` contains global long-term memory and `USER.md` contains user preferences. Memory for each working directory is stored in the `.workspaces/` subdirectory under a filename derived from that directory's path.
+Zerone stores authoritative memory records in its local SQLite database. `~/.zerone/memories/MEMORY.md`, `USER.md`, and workspace files are read-only Markdown projections for inspection; edit memory through the structured Memory page.
 </details>
 
 <details>

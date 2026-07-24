@@ -1,6 +1,7 @@
 export const MEMORY_LIMIT = 22000;
 export const USER_LIMIT = 1375;
 export const WORKSPACE_MEMORY_LIMIT = 10000;
+export const MEMORY_AUDIT_EVENT_LIMIT = 200;
 
 function formatGlobalMemoryXml(
   content: string,

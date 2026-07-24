@@ -1,14 +1,5 @@
-import path from 'path';
-import fs from 'fs';
-import os from 'os';
 import { EventEmitter } from 'node:events';
-import { lock } from 'proper-lockfile';
 import { getDb } from '../db';
-import { scanMemoryContent } from './security';
-import { renderSnapshot, MEMORY_LIMIT, USER_LIMIT } from './format';
-import { WorkspaceMemoryProvider } from './workspace-provider';
-import { createMemoryFootprint } from '@/lib/db/memory-footprints';
-import type { MemoryFootprintSource } from '@/lib/db/memory-footprints';
 import type {
   MemoryEntry,
   MemorySearchResult,
@@ -17,6 +8,10 @@ import type {
   SessionInfo,
   MessageInfo,
 } from './types';
+import { canonicalizeWorkspacePath, MemoryStore, type MemoryActor } from './store';
+import { MEMORY_LIMIT, USER_LIMIT } from './format';
+
+type MemoryFootprintSource = 'session' | 'summary' | 'dreaming';
 
 export interface MemoryChangedEvent {
   agentName: string;
@@ -28,22 +23,22 @@ export interface MemoryChangedEvent {
 export interface FileMemoryProviderOptions {
   footprintSource?: MemoryFootprintSource;
   events?: EventEmitter;
+  sessionId?: string;
 }
 
 const GLOBAL_AGENT_NAME = 'global';
 
 export class FileMemoryProvider {
   readonly events: EventEmitter;
-  private baseDir: string;
   private workspaceDir?: string;
-  private workspaceProvider: WorkspaceMemoryProvider;
   private readonly footprintSource?: MemoryFootprintSource;
+  private readonly sessionId?: string;
+  private readonly store = new MemoryStore();
 
-  constructor(baseDir?: string, options?: FileMemoryProviderOptions) {
-    this.baseDir = baseDir || path.join(os.homedir(), '.zerone', 'memories');
+  constructor(_baseDir?: string, options?: FileMemoryProviderOptions) {
     this.footprintSource = options?.footprintSource;
+    this.sessionId = options?.sessionId;
     this.events = options?.events ?? new EventEmitter();
-    this.workspaceProvider = new WorkspaceMemoryProvider({ footprintSource: this.footprintSource });
   }
 
   setWorkspaceDir(workDir: string | undefined): void {
@@ -55,263 +50,199 @@ export class FileMemoryProvider {
   }
 
   async addGlobal(target: MemoryTarget, content: string): Promise<{ ok: boolean; message: string }> {
-    return this._addGlobal(target, content);
-  }
-
-  private async _addGlobal(target: MemoryTarget, content: string): Promise<{ ok: boolean; message: string }> {
-    content = content.trim();
-    if (!content) return { ok: false, message: '内容不能为空。' };
-
-    const fp = this.getFilePath(target);
-    try {
-      return await this.withFileLock(fp, async () => {
-        const current = this.readFile(target);
-        const entries = current ? this.parseEntries(current) : [];
-
-        const scanResult = scanMemoryContent(content, entries);
-        if (!scanResult.safe) {
-          return { ok: false, message: scanResult.reason! };
-        }
-
-        const newEntries = [...entries, content];
-        let totalChars = newEntries.join('').length;
-        const limit = target === 'memory' ? MEMORY_LIMIT : USER_LIMIT;
-        let removedCount = 0;
-
-        while (totalChars > limit && newEntries.length > 1) {
-          newEntries.shift();
-          totalChars = newEntries.join('').length;
-          removedCount++;
-        }
-
-        if (totalChars > limit) {
-          return { ok: false, message: `单条内容超过容量上限 (${limit} 字符)，无法添加。` };
-        }
-
-        const next = this.serializeEntries(newEntries);
-        this.writeFile(target, next);
-
-        const summary = content.length > 80 ? content.slice(0, 80) + '…' : content;
-        this.events.emit('memory-changed', { agentName: GLOBAL_AGENT_NAME, target, action: 'add', summary });
-        createMemoryFootprint({ target, action: 'add', content, source: this.footprintSource });
-
-        if (removedCount > 0) {
-          return { ok: true, message: `已添加到 ${target}。为腾出空间，自动移除了 ${removedCount} 条最旧的条目。` };
-        }
-        return { ok: true, message: `已添加到 ${target}。` };
-      });
-    } catch (err: unknown) {
-      if (err && typeof err === 'object' && 'code' in err && (err as { code: string }).code === 'ELOCKED') {
-        return { ok: false, message: '记忆文件正被其他会话操作，请稍后重试。' };
-      }
-      throw err;
-    }
+    if (target === 'workspace') return { ok: false, message: '工作区记忆需要关联工作区目录。' };
+    return this.add(target, content);
   }
 
   async removeFromWorkspace(contents: string[]): Promise<number> {
     if (!this.workspaceDir) return 0;
-    return this.workspaceProvider.removeByContents(this.workspaceDir, contents);
+    return this.removeWorkspaceContents(this.workspaceDir, contents);
+  }
+
+  async removeWorkspaceContents(workDir: string, contents: string[]): Promise<number> {
+    const workspaceId = this.store.ensureWorkspace(workDir);
+    const matches = this.store.list('workspace', workspaceId).filter((record) => contents.includes(record.content));
+    for (const record of matches) {
+      this.store.delete(record.id, record.revision, this.context(workspaceId));
+    }
+    return matches.length;
+  }
+
+  updateRecord(id: string, expectedRevision: number, content: string, importance?: number): { ok: boolean; message: string } {
+    try {
+      const record = this.store.get(id);
+      if (!record) return { ok: false, message: '未找到记忆记录。' };
+      this.store.update(id, expectedRevision, { content, importance }, this.context(record.workspaceId ?? undefined));
+      return { ok: true, message: '已更新。' };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  searchMemory(query: string, limit = 10) {
+    const workspaceId = this.workspaceDir ? this.store.ensureWorkspace(this.workspaceDir) : undefined;
+    return this.store.search(query, workspaceId ? ['global', 'user', 'workspace'] : ['global', 'user'], workspaceId, limit);
+  }
+
+  removeRecord(id: string, expectedRevision: number): { ok: boolean; message: string } {
+    try {
+      const record = this.store.get(id);
+      if (!record) return { ok: false, message: '未找到记忆记录。' };
+      this.store.delete(id, expectedRevision, this.context(record.workspaceId ?? undefined));
+      return { ok: true, message: '已删除。' };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    }
   }
 
   getWorkspaceEntries(): MemoryEntry[] {
     if (!this.workspaceDir) return [];
-    return this.workspaceProvider.readAll(this.workspaceDir).map((content, i) => ({
-      id: `global-workspace-${i}`,
+    const workspaceId = this.store.ensureWorkspace(this.workspaceDir);
+    return this.store.list('workspace', workspaceId).map((record) => ({
+      id: record.id,
       target: 'memory' as MemoryTarget,
       agentName: GLOBAL_AGENT_NAME,
-      content,
-      createdAt: '',
-      updatedAt: '',
+      content: record.content,
+      revision: record.revision,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
     }));
   }
 
   renderWorkspaceSnapshot(): string {
     if (!this.workspaceDir) return '';
-    return this.workspaceProvider.renderAllSnapshot(this.workspaceDir);
+    return this.store.list('workspace', this.store.ensureWorkspace(this.workspaceDir)).map((record) => `- [id=${record.id} revision=${record.revision}] ${record.content}`).join('\n');
   }
 
   getWorkspaceStats(): MemoryStats {
     if (!this.workspaceDir) return { used: 0, limit: 0, percentage: 0 };
-    const stats = this.workspaceProvider.getStats(this.workspaceDir);
-    return { used: stats.used, limit: stats.limit, percentage: stats.percentage };
+    const records = this.store.list('workspace', this.store.ensureWorkspace(this.workspaceDir));
+    const used = records.reduce((sum, record) => sum + record.content.length, 0);
+    return { used, limit: 10000, percentage: Math.min(100, Math.round((used / 10000) * 100)) };
   }
 
   getAgentWorkspaceEntries(): Array<{ workDir: string; entries: MemoryEntry[] }> {
-    return this.workspaceProvider.findAgentWorkspaces().map(({ workDir, entries }) => ({
-      workDir,
-      entries: entries.map((content, i) => ({
-        id: `global-workspace-${workDir}-${i}`,
-        target: 'memory' as MemoryTarget,
+    const rows = getDb().prepare('SELECT id, canonical_path FROM memory_workspaces').all() as Array<{ id: string; canonical_path: string }>;
+    return rows.map(({ id, canonical_path }) => ({
+      workDir: canonical_path,
+      entries: this.store.list('workspace', id).map((record) => ({
+        id: record.id,
+        target: 'workspace' as MemoryTarget,
         agentName: GLOBAL_AGENT_NAME,
-        content,
-        createdAt: '',
-        updatedAt: '',
+        content: record.content,
+        revision: record.revision,
+        createdAt: record.createdAt,
+        updatedAt: record.updatedAt,
       })),
     }));
   }
 
   async promoteWorkspaceEntries(contents: string[]): Promise<number> {
-    const workspaces = this.workspaceProvider.findAgentWorkspaces();
     let totalRemoved = 0;
-    for (const { workDir } of workspaces) {
-      const removed = await this.workspaceProvider.promoteEntries(workDir, contents);
-      totalRemoved += removed;
+    for (const { workDir } of this.getAgentWorkspaceEntries()) {
+      totalRemoved += await this.removeWorkspaceContents(workDir, contents);
     }
     return totalRemoved;
   }
 
-  private async withFileLock<T>(fp: string, fn: () => Promise<T>): Promise<T> {
-    const dir = path.dirname(fp);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    const release = await lock(fp, { realpath: false, stale: 15000, retries: { retries: 5, minTimeout: 200, maxTimeout: 1000 } });
-    try {
-      return await fn();
-    } finally {
-      await release().catch(() => {});
-    }
-  }
-
-  private getFilePath(target: MemoryTarget): string {
-    switch (target) {
-      case 'memory':  return path.join(this.baseDir, 'MEMORY.md');
-      case 'user':    return path.join(this.baseDir, 'USER.md');
-      default:        return path.join(this.baseDir, 'MEMORY.md');
-    }
-  }
-
-  private parseEntries(raw: string): string[] {
-    return raw
-      .split('\n')
-      .map((s) => s.replace(/^[-*]\s*/, '').trim())
-      .filter((s) => s.length > 0 && !s.startsWith('#'));
-  }
-
-  private serializeEntries(entries: string[]): string {
-    if (entries.length === 0) return '';
-    return entries.map((e) => `- ${e}`).join('\n');
-  }
-
-  private readFile(target: MemoryTarget): string {
-    const fp = this.getFilePath(target);
-    if (!fs.existsSync(fp)) return '';
-    return fs.readFileSync(fp, 'utf-8').trim();
-  }
-
-  private writeFile(target: MemoryTarget, content: string): void {
-    const fp = this.getFilePath(target);
-    const title = target === 'memory' ? '# Global Memory' : '# User Profile';
-    if (!content.startsWith(title)) {
-      content = title + '\n\n' + content;
-    }
-    fs.writeFileSync(fp, content, 'utf-8');
-  }
-
-  async add(target: MemoryTarget, content: string): Promise<{ ok: boolean; message: string }> {
+  async add(target: MemoryTarget, content: string, importance?: number): Promise<{ ok: boolean; message: string }> {
     content = content.trim();
     if (!content) return { ok: false, message: '内容不能为空。' };
-
-    if (target === 'workspace') {
-      if (!this.workspaceDir) return { ok: false, message: '当前会话没有关联工作区目录，无法操作工作区记忆。' };
-      return this.workspaceProvider.add(this.workspaceDir, GLOBAL_AGENT_NAME, content);
+    try {
+      const workspaceId = target === 'workspace'
+        ? (this.workspaceDir ? this.store.ensureWorkspace(this.workspaceDir) : undefined)
+        : undefined;
+      if (target === 'workspace' && !workspaceId) return { ok: false, message: '当前会话没有关联工作区目录，无法操作工作区记忆。' };
+      this.store.create({ scope: this.toScope(target), workspaceId, content, importance }, this.context(workspaceId));
+      return { ok: true, message: `已添加到 ${target}。` };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
+  }
 
-    return this._addGlobal(target, content);
+  async addToWorkspace(workDir: string, content: string, importance?: number): Promise<{ ok: boolean; message: string }> {
+    content = content.trim();
+    if (!content) return { ok: false, message: '内容不能为空。' };
+    try {
+      const workspace = this.store.listWorkspaces().find((candidate) => candidate.canonicalPath === canonicalizeWorkspacePath(workDir));
+      if (!workspace) return { ok: false, message: '指定的工作区不存在，无法写入工作区记忆。' };
+      this.store.create(
+        { scope: 'workspace', workspaceId: workspace.id, content, importance },
+        this.context(workspace.id),
+      );
+      return { ok: true, message: '已添加到 workspace。' };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
+    }
   }
 
   async replace(target: MemoryTarget, oldText: string, newText: string): Promise<{ ok: boolean; message: string }> {
-    if (target === 'workspace') {
-      if (!this.workspaceDir) return { ok: false, message: '当前会话没有关联工作区目录，无法操作工作区记忆。' };
-      return this.workspaceProvider.replace(this.workspaceDir, GLOBAL_AGENT_NAME, oldText, newText);
-    }
-
-    const fp = this.getFilePath(target);
     try {
-      return await this.withFileLock(fp, async () => {
-        const current = this.readFile(target);
-        if (!current.includes(oldText)) return { ok: false, message: '未找到匹配的条目。' };
-
-        const next = current.replace(oldText, newText);
-        this.writeFile(target, next);
-        const summary = newText.length > 80 ? newText.slice(0, 80) + '…' : newText;
-        this.events.emit('memory-changed', { agentName: GLOBAL_AGENT_NAME, target, action: 'replace', summary });
-        createMemoryFootprint({ target, action: 'replace', content: newText, oldContent: oldText, source: this.footprintSource });
-        return { ok: true, message: '已替换。' };
-      });
-    } catch (err: unknown) {
-      if (err && typeof err === 'object' && 'code' in err && (err as { code: string }).code === 'ELOCKED') {
-        return { ok: false, message: '记忆文件正被其他会话操作，请稍后重试。' };
-      }
-      throw err;
+      const record = this.findExact(target, oldText);
+      if (!record) return { ok: false, message: '未找到匹配的条目。' };
+      this.store.update(record.id, record.revision, { content: newText }, this.context(record.workspaceId ?? undefined));
+      return { ok: true, message: '已替换。' };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
   }
 
   async remove(target: MemoryTarget, text: string): Promise<{ ok: boolean; message: string }> {
-    if (target === 'workspace') {
-      if (!this.workspaceDir) return { ok: false, message: '当前会话没有关联工作区目录，无法操作工作区记忆。' };
-      return this.workspaceProvider.remove(this.workspaceDir, GLOBAL_AGENT_NAME, text);
-    }
-
-    const fp = this.getFilePath(target);
     try {
-      return await this.withFileLock(fp, async () => {
-        const current = this.readFile(target);
-        const entries = this.parseEntries(current);
-        const filtered = entries.filter((e) => !e.includes(text.trim()));
-        if (filtered.length === entries.length) return { ok: false, message: '未找到匹配的条目。' };
-
-        this.writeFile(target, this.serializeEntries(filtered));
-        const summary = text.length > 80 ? text.slice(0, 80) + '…' : text;
-        this.events.emit('memory-changed', { agentName: GLOBAL_AGENT_NAME, target, action: 'remove', summary });
-        createMemoryFootprint({ target, action: 'remove', content: text, source: this.footprintSource });
-        return { ok: true, message: '已删除。' };
-      });
-    } catch (err: unknown) {
-      if (err && typeof err === 'object' && 'code' in err && (err as { code: string }).code === 'ELOCKED') {
-        return { ok: false, message: '记忆文件正被其他会话操作，请稍后重试。' };
-      }
-      throw err;
+      const record = this.findExact(target, text);
+      if (!record) return { ok: false, message: '未找到匹配的条目。' };
+      this.store.delete(record.id, record.revision, this.context(record.workspaceId ?? undefined));
+      return { ok: true, message: '已删除。' };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
   }
 
   async getAll(target: MemoryTarget): Promise<MemoryEntry[]> {
-    if (target === 'workspace') {
-      if (!this.workspaceDir) return [];
-      return this.getWorkspaceEntries();
-    }
-
-    const content = this.readFile(target);
-    const entries = content ? this.parseEntries(content) : [];
-    return entries.map((text, i) => ({
-      id: `global-${target}-${i}`,
+    const workspaceId = target === 'workspace' && this.workspaceDir ? this.store.ensureWorkspace(this.workspaceDir) : undefined;
+    if (target === 'workspace' && !workspaceId) return [];
+    return this.store.list(this.toScope(target), workspaceId).map((record) => ({
+      id: record.id,
       target,
       agentName: GLOBAL_AGENT_NAME,
-      content: text,
-      createdAt: '',
-      updatedAt: '',
+      content: record.content,
+      revision: record.revision,
+      createdAt: record.createdAt,
+      updatedAt: record.updatedAt,
     }));
   }
 
   async getStats(target: MemoryTarget): Promise<MemoryStats> {
-    if (target === 'workspace') {
-      if (!this.workspaceDir) return { used: 0, limit: 0, percentage: 0 };
-      return this.getWorkspaceStats();
-    }
-
-    const content = this.readFile(target);
-    const entries = content ? this.parseEntries(content) : [];
-    const used = entries.join('').length;
-    const limit = target === 'memory' ? MEMORY_LIMIT : USER_LIMIT;
+    const workspaceId = target === 'workspace' && this.workspaceDir ? this.store.ensureWorkspace(this.workspaceDir) : undefined;
+    if (target === 'workspace' && !workspaceId) return { used: 0, limit: 0, percentage: 0 };
+    const records = this.store.list(this.toScope(target), workspaceId);
+    const used = records.reduce((sum, record) => sum + record.content.length, 0);
+    const limit = target === 'memory' ? MEMORY_LIMIT : target === 'user' ? USER_LIMIT : 10000;
     const percentage = Math.min(100, Math.round((used / limit) * 100));
     return { used, limit, percentage };
   }
 
   async renderSnapshot(): Promise<string> {
-    const memoryContent = this.readFile('memory');
-    const userContent = this.readFile('user');
-    const workspaceContent = this.workspaceDir
-      ? this.workspaceProvider.renderAllSnapshot(this.workspaceDir)
-      : undefined;
-    return renderSnapshot(GLOBAL_AGENT_NAME, memoryContent, userContent, workspaceContent);
+    const workspaceId = this.workspaceDir ? this.store.ensureWorkspace(this.workspaceDir) : undefined;
+    return this.store.renderSnapshot(workspaceId);
+  }
+
+  private toScope(target: MemoryTarget): 'global' | 'user' | 'workspace' {
+    return target === 'memory' ? 'global' : target;
+  }
+
+  private actor(): MemoryActor {
+    return this.footprintSource === 'summary' ? 'summary' : this.footprintSource === 'dreaming' ? 'dreaming' : 'session';
+  }
+
+  private context(workspaceId?: string) {
+    return { actor: this.actor(), sessionId: this.sessionId, workspaceId };
+  }
+
+  private findExact(target: MemoryTarget, content: string) {
+    const workspaceId = target === 'workspace' && this.workspaceDir ? this.store.ensureWorkspace(this.workspaceDir) : undefined;
+    if (target === 'workspace' && !workspaceId) return undefined;
+    return this.store.list(this.toScope(target), workspaceId).find((record) => record.content === content.trim());
   }
 
   async search(query: string, opts?: { limit?: number; offset?: number; dateFrom?: string; dateTo?: string }): Promise<MemorySearchResult[]> {
