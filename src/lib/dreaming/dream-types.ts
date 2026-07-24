@@ -32,8 +32,8 @@ export const DEFAULT_GLOBAL_DREAM_PROMPT = `你是跨会话、跨 Agent 的全�
 
 基于阶段一的分析报告，调用 Memory 工具执行变更：
 - add：新增条目
-- replace：替换/合并已有条目（old_text 必须取自快照中对应 target 的完整条目）
-- remove：删除条目（old_text 必须精确匹配快照中的完整条目）
+- replace：替换/合并已有条目（必须传入快照里的 record_id 与 expected_revision）
+- remove：删除条目（必须传入快照里的 record_id 与 expected_revision）
 
 如果结论是无需变更，直接结束，不要调用任何工具。
 
@@ -50,7 +50,6 @@ export interface DreamingConfig {
   memoryProvider: FileMemoryProvider;
   callAgent: (systemPrompt: string, userPrompt: string) => Promise<QueryResult | null>;
   getRecentMessages: (limit: number) => Promise<Array<{ role: string; content: string; created_at?: string }>>;
-  workspaceProvider?: import('../memory/workspace-provider').WorkspaceMemoryProvider;
 }
 
 export interface DreamPromptInput {
@@ -91,7 +90,6 @@ export interface DreamSchedulerConfig {
   memoryProvider: FileMemoryProvider;
   callAgent: (systemPrompt: string, userPrompt: string) => Promise<QueryResult | null>;
   getRecentMessages: (limit: number) => Promise<Array<{ role: string; content: string; created_at?: string }>>;
-  workspaceProvider?: import('../memory/workspace-provider').WorkspaceMemoryProvider;
   onComplete?: (result: DreamingResult) => void;
   onError?: (error: Error) => void;
   memoriesDir?: string;

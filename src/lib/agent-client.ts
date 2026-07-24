@@ -38,7 +38,6 @@ import {
 
 const sharedMemoryEvents = new EventEmitter();
 
-const sessionMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'session', events: sharedMemoryEvents });
 const summaryMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'summary', events: sharedMemoryEvents });
 const dreamingMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'dreaming', events: sharedMemoryEvents });
 initCronTools(new SqliteCronStorage(), {});
@@ -325,7 +324,12 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
       let resolved: (Awaited<ReturnType<typeof resolveAgentStreamConfig>>)['resolved'] | undefined;
       try {
         // ── Step 1: Resolve config ──
-        const config = await resolveAgentStreamConfig(options, sessionMemoryProvider, enqueue);
+        const requestMemoryProvider = new FileMemoryProvider(undefined, {
+          footprintSource: 'session',
+          events: sharedMemoryEvents,
+          sessionId,
+        });
+        const config = await resolveAgentStreamConfig(options, requestMemoryProvider, enqueue);
         const { agentOptions, shouldResume, resolvedWorkingDirectory, skipPermissions, telegramOpts } = config;
         resolved = config.resolved;
 

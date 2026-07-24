@@ -57,7 +57,6 @@ export class DreamScheduler {
         memoryProvider: this.config.memoryProvider,
         callAgent: this.config.callAgent,
         getRecentMessages: this.config.getRecentMessages,
-        workspaceProvider: this.config.workspaceProvider,
       });
 
       const result = await engine.run();

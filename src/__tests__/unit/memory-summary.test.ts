@@ -28,7 +28,7 @@ process.on('exit', () => {
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { FileMemoryProvider } = require('../../lib/memory/file-provider') as typeof import('../../lib/memory/file-provider');
-const { listMemoryFootprints } = require('../../lib/db/memory-footprints') as typeof import('../../lib/db/memory-footprints');
+const { MemoryStore } = require('../../lib/memory/store') as typeof import('../../lib/memory/store');
 const { closeDb } = require('../../lib/db') as typeof import('../../lib/db');
 
 function createProvider(): import('../../lib/memory/file-provider').FileMemoryProvider {
@@ -142,8 +142,8 @@ describe('MemorySummary', () => {
     const summary = new MemorySummary(config);
     await (summary as unknown as { tick(): Promise<void> }).tick();
 
-    const footprints = listMemoryFootprints({ target: 'workspace', limit: 10 });
-    assert.equal(footprints.length, 0);
+    const events = new MemoryStore().listAudit();
+    assert.equal(events.length, 0);
   });
 
   it('includes previous workspace memory snapshot in system prompt', async () => {
@@ -218,10 +218,10 @@ describe('MemorySummary', () => {
     assert.equal(captured.length, 1);
     assert.deepEqual(captured[0].tools.sort(), ['Memory', 'SessionSearch']);
 
-    const footprints = listMemoryFootprints({ target: 'workspace', limit: 10 });
-    assert.ok(footprints.length >= 1);
-    assert.equal(footprints[0].source, 'summary');
-    assert.ok(footprints.some((f) => f.content === '用户打招呼，助手回应'));
+    const events = new MemoryStore().listAudit();
+    assert.ok(events.length >= 1);
+    assert.equal(events[0].actor, 'summary');
+    assert.ok(events.some((event) => event.afterContent === '用户打招呼，助手回应'));
   });
 
   it('does not summarize same messages twice', async () => {

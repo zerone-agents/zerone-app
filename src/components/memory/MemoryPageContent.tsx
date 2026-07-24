@@ -1,198 +1,69 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Button } from "@/components/ui/button";
-import { Eye, PencilSimple, SpinnerGap } from "@/components/ui/icon";
-import { MarkdownContent } from "@/components/ui/markdown-content";
-import { EditView } from "@/components/layout/panels/EditView";
-import { useTheme } from "@/components/layout/ThemeProvider";
-import { useMemory } from "@/hooks/useAgentMemory";
-import { useTranslation } from "@/hooks/useTranslation";
-import { MemoryFootprints } from "./MemoryFootprints";
+import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { SpinnerGap } from '@/components/ui/icon';
+import { useMemoryRecords, type MemoryRecordView } from '@/hooks/useMemoryRecords';
+import { MemoryAuditList } from './MemoryAuditList';
+
+function RecordList({ scope, workingDirectory }: { scope: 'global' | 'user' | 'workspace'; workingDirectory?: string }) {
+  const { records, loading, saving, error, load, create, update, setStatus, remove, purge } = useMemoryRecords(scope, workingDirectory);
+  const [newContent, setNewContent] = useState('');
+  const [newImportance, setNewImportance] = useState('50');
+  const [editing, setEditing] = useState<MemoryRecordView | null>(null);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const saveNew = async () => {
+    if (!newContent.trim()) return;
+    const result = await create(newContent, Number(newImportance));
+    if (result) { setNewContent(''); setNewImportance('50'); }
+  };
+
+  return <div className="space-y-3 overflow-auto pr-1">
+    <div className="rounded-md border p-3 space-y-2">
+      <Textarea value={newContent} onChange={(event) => setNewContent(event.target.value)} placeholder="新增一条独立记忆" />
+      <div className="flex gap-2 items-center">
+        <Input className="w-24" type="number" min="0" max="100" value={newImportance} onChange={(event) => setNewImportance(event.target.value)} aria-label="Importance" />
+        <Button size="sm" disabled={saving || !newContent.trim()} onClick={() => void saveNew()}>新增</Button>
+      </div>
+    </div>
+    {loading && <div className="flex justify-center py-8"><SpinnerGap className="animate-spin" /></div>}
+    {!loading && records.length === 0 && <p className="text-sm text-muted-foreground italic py-8">暂无记忆</p>}
+    {records.map((record) => <div key={record.id} className="rounded-md border p-3 space-y-2">
+      {editing?.id === record.id && record.status !== 'deleted' ? <>
+        <Textarea value={editing.content} onChange={(event) => setEditing({ ...editing, content: event.target.value })} />
+        <Input className="w-24" type="number" min="0" max="100" value={editing.importance} onChange={(event) => setEditing({ ...editing, importance: Number(event.target.value) })} aria-label="Importance" />
+        <div className="flex gap-2"><Button size="sm" disabled={saving} onClick={async () => { const result = await update(record.id, record.revision, editing.content, editing.importance); if (result) setEditing(null); }}>保存</Button><Button variant="ghost" size="sm" onClick={() => setEditing(null)}>取消</Button></div>
+      </> : <>
+        <p className="text-sm whitespace-pre-wrap">{record.content}</p>
+        <p className="text-xs text-muted-foreground">重要度 {record.importance} · revision {record.revision} · {record.status}</p>
+        <div className="flex flex-wrap gap-2">
+          {record.status !== 'deleted' && <Button variant="ghost" size="sm" onClick={() => setEditing(record)}>编辑</Button>}
+          {record.status === 'active' && <Button variant="ghost" size="sm" disabled={saving} onClick={() => void setStatus(record.id, record.revision, 'archived')}>归档</Button>}
+          {record.status === 'archived' && <Button variant="ghost" size="sm" disabled={saving} onClick={() => void setStatus(record.id, record.revision, 'active')}>恢复</Button>}
+          {record.status !== 'deleted' && <Button variant="ghost" size="sm" disabled={saving} onClick={() => void remove(record.id, record.revision)}>删除</Button>}
+          {record.status === 'deleted' && <Button variant="ghost" size="sm" disabled={saving} onClick={() => void purge(record.id, record.revision)}>清除内容</Button>}
+        </div>
+      </>}
+    </div>)}
+    {error && <p className="text-xs text-destructive">{error}</p>}
+  </div>;
+}
 
 export function MemoryPageContent() {
-  const { t } = useTranslation();
-  const { data, loading, saving, error, loadMemory, saveMemory } = useMemory();
-  const { resolvedTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
-
-  const [activeTab, setActiveTab] = useState<"memory" | "user" | "footprints">("memory");
-  const [editing, setEditing] = useState(false);
-  const [overrides, setOverrides] = useState<Record<string, string>>({});
-  const [dirtyKeys, setDirtyKeys] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    void loadMemory();
-  }, [loadMemory]);
-
-  const draftMemory = dirtyKeys.has("memory")
-    ? (overrides["memory"] ?? "")
-    : (data?.memory ?? "");
-  const draftUser = dirtyKeys.has("user")
-    ? (overrides["user"] ?? "")
-    : (data?.user ?? "");
-  const currentDirty = dirtyKeys.has(activeTab);
-
-  const handleDraftChange = (value: string) => {
-    setOverrides((prev) => ({ ...prev, [activeTab]: value }));
-    setDirtyKeys((prev) => new Set(prev).add(activeTab));
-  };
-
-  const handleSave = async () => {
-    if (dirtyKeys.has("memory")) {
-      await saveMemory("memory", overrides["memory"] ?? "");
-      setDirtyKeys((prev) => {
-        const n = new Set(prev);
-        n.delete("memory");
-        return n;
-      });
-    }
-    if (dirtyKeys.has("user")) {
-      await saveMemory("user", overrides["user"] ?? "");
-      setDirtyKeys((prev) => {
-        const n = new Set(prev);
-        n.delete("user");
-        return n;
-      });
-    }
-    setEditing(false);
-  };
-
-  const handleTabChange = (tab: string) => {
-    setActiveTab(tab as "memory" | "user" | "footprints");
-    setEditing(false);
-  };
-
-  return (
-    <div className="flex flex-col h-full gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {t("memory.title")}
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          {t("memory.subtitle")}
-        </p>
-      </div>
-
-      {loading && (
-        <div className="flex items-center justify-center py-12">
-          <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
-        </div>
-      )}
-
-      {!loading && (
-        <Tabs
-          value={activeTab}
-          onValueChange={handleTabChange}
-          className="flex flex-col flex-1 min-h-0"
-        >
-          <div className="flex items-center justify-between">
-            <TabsList>
-              <TabsTrigger value="memory">
-                {t("memory.tab.global")}
-              </TabsTrigger>
-              <TabsTrigger value="user">
-                {t("memory.tab.user")}
-              </TabsTrigger>
-              <TabsTrigger value="footprints">
-                {t("memory.tab.footprints")}
-              </TabsTrigger>
-            </TabsList>
-
-            {activeTab !== "footprints" && (
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setEditing(!editing)}
-                >
-                  {editing ? (
-                    <>
-                      <Eye size={16} />
-                      <span className="ml-1 text-xs">{t("memory.preview")}</span>
-                    </>
-                  ) : (
-                    <>
-                      <PencilSimple size={16} />
-                      <span className="ml-1 text-xs">{t("memory.edit")}</span>
-                    </>
-                  )}
-                </Button>
-                {editing && (
-                  <Button
-                    size="sm"
-                    disabled={!currentDirty || saving}
-                    onClick={() => void handleSave()}
-                  >
-                    {saving ? t("memory.saving") : t("memory.save")}
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-
-          <TabsContent value="memory" className="mt-3 flex-1 min-h-0">
-            {editing ? (
-              <div className="h-full rounded-md border overflow-hidden">
-                <EditView
-                  content={draftMemory}
-                  language="markdown"
-                  isDark={isDark}
-                  onChange={handleDraftChange}
-                  onSave={() => void handleSave()}
-                />
-              </div>
-            ) : (
-              <div className="rounded-md border bg-muted/50 px-4 py-3 h-full overflow-auto">
-                {draftMemory.trim() ? (
-                  <MarkdownContent variant="simple">
-                    {draftMemory}
-                  </MarkdownContent>
-                ) : (
-                  <p className="text-sm text-muted-foreground italic">
-                    {t("memory.empty")}
-                  </p>
-                )}
-              </div>
-            )}
-          </TabsContent>
-
-          <TabsContent value="user" className="mt-3 flex-1 min-h-0">
-            {editing ? (
-              <div className="h-full rounded-md border overflow-hidden">
-                <EditView
-                  content={draftUser}
-                  language="markdown"
-                  isDark={isDark}
-                  onChange={handleDraftChange}
-                  onSave={() => void handleSave()}
-                />
-              </div>
-            ) : (
-              <div className="rounded-md border bg-muted/50 px-4 py-3 h-full overflow-auto">
-                {draftUser.trim() ? (
-                  <MarkdownContent variant="simple">
-                    {draftUser}
-                  </MarkdownContent>
-                ) : (
-                  <p className="text-sm text-muted-foreground italic">
-                    {t("memory.empty")}
-                  </p>
-                )}
-              </div>
-            )}
-          </TabsContent>
-
-          <TabsContent value="footprints" className="mt-3 flex-1 min-h-0">
-            <MemoryFootprints />
-          </TabsContent>
-
-          {error && (
-            <div className="text-xs text-destructive mt-2">{error}</div>
-          )}
-        </Tabs>
-      )}
-    </div>
-  );
+  const [workspaceDirectory, setWorkspaceDirectory] = useState('');
+  return <div className="flex flex-col h-full gap-4">
+    <div><h1 className="text-2xl font-semibold tracking-tight">记忆</h1><p className="text-sm text-muted-foreground mt-1">结构化的长期记忆记录</p></div>
+    <Tabs defaultValue="global" className="flex flex-col flex-1 min-h-0">
+      <TabsList><TabsTrigger value="global">全局记忆</TabsTrigger><TabsTrigger value="user">用户画像</TabsTrigger><TabsTrigger value="workspace">工作区记忆</TabsTrigger><TabsTrigger value="audit">审计记录</TabsTrigger></TabsList>
+      <TabsContent value="global" className="mt-3 flex-1 min-h-0"><RecordList scope="global" /></TabsContent>
+      <TabsContent value="user" className="mt-3 flex-1 min-h-0"><RecordList scope="user" /></TabsContent>
+      <TabsContent value="workspace" className="mt-3 flex-1 min-h-0 space-y-3"><Input value={workspaceDirectory} onChange={(event) => setWorkspaceDirectory(event.target.value)} placeholder="工作区绝对路径" /><RecordList scope="workspace" workingDirectory={workspaceDirectory} /></TabsContent>
+      <TabsContent value="audit" className="mt-3 flex-1 min-h-0"><MemoryAuditList /></TabsContent>
+    </Tabs>
+  </div>;
 }

@@ -5,7 +5,6 @@ import type {
 } from './dream-types';
 import { buildDreamingSystemPrompt, buildDreamingUserPrompt } from './dream-prompt';
 import type { FileMemoryProvider } from '../memory/file-provider';
-import { WorkspaceMemoryProvider } from '../memory/workspace-provider';
 import type { QueryResult } from '@zerone-agent/open-agent-sdk';
 import type { MemoryEntry } from '../memory/types';
 import fs from 'fs';
@@ -68,15 +67,15 @@ export class DreamEngine {
 
     const workspaceGroups = provider.getAgentWorkspaceEntries();
     const workspaceEntries = (Array.isArray(workspaceGroups) ? workspaceGroups : []).flatMap((g) =>
-      (g.entries ?? []).map((e) => ({ workDir: g.workDir, content: e.content })),
+      (g.entries ?? []).map((e) => ({ workDir: g.workDir, id: e.id, revision: e.revision, content: e.content })),
     );
-    const workspaceSnapshot = workspaceEntries.map((e) => `- ${e.content}`).join('\n');
+    const workspaceSnapshot = workspaceEntries.map((e) => `- [id=${e.id} revision=${e.revision} workspace=${e.workDir}] ${e.content}`).join('\n');
     const workspaceStats = workspaceEntries.length > 0
       ? { used: workspaceEntries.reduce((s, e) => s + e.content.length, 0), limit: 10000, percentage: Math.min(100, Math.round((workspaceEntries.reduce((s, e) => s + e.content.length, 0) / 10000) * 100)) }
       : undefined;
 
-    const memorySnapshot = memoryEntries.map((e) => `- ${e.content}`).join('\n');
-    const userSnapshot = userEntries.map((e) => `- ${e.content}`).join('\n');
+    const memorySnapshot = memoryEntries.map((e) => `- [id=${e.id} revision=${e.revision}] ${e.content}`).join('\n');
+    const userSnapshot = userEntries.map((e) => `- [id=${e.id} revision=${e.revision}] ${e.content}`).join('\n');
     const recentMessagesText = recentMessages
       .map((m) => `[${m.role}]: ${m.content}`)
       .join('\n');
@@ -143,7 +142,7 @@ export class DreamEngine {
   ): Promise<Array<{ workDir: string; removedCount: number }>> {
     if (addedContents.size === 0 || workspaceGroups.length === 0) return [];
 
-    const wsProvider = this.config.workspaceProvider ?? new WorkspaceMemoryProvider();
+    const memoryProvider = this.config.memoryProvider as FileMemoryProvider;
     const cleanups: Array<{ workDir: string; removedCount: number }> = [];
 
     for (const group of workspaceGroups) {
@@ -152,7 +151,7 @@ export class DreamEngine {
         .map((e) => e.content);
       if (matched.length === 0) continue;
       try {
-        const removed = await wsProvider.removeByContents(group.workDir, matched);
+        const removed = await memoryProvider.removeWorkspaceContents(group.workDir, matched);
         if (removed > 0) {
           cleanups.push({ workDir: group.workDir, removedCount: removed });
           console.log(TAG, `工作区 ${group.workDir} 晋升后清理 ${removed} 条`);

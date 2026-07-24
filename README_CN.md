@@ -163,7 +163,7 @@ xattr -cr /Applications/Zerone.app
 <details>
 <summary>记忆文件保存在哪里</summary>
 
-Zerone 将记忆保存在 `~/.zerone/memories/`：`MEMORY.md` 保存全局长期记忆，`USER.md` 保存用户偏好；各工作目录的记忆保存在 `.workspaces/` 子目录中，并以工作目录路径生成文件名。
+Zerone 将权威记忆记录保存在本地 SQLite 数据库中。`~/.zerone/memories/` 下的 `MEMORY.md`、`USER.md` 与工作区文件是只读 Markdown 投影，供查看使用；请通过结构化的 Memory 页面编辑记忆。
 </details>
 
 <details>

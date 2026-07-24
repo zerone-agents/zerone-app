@@ -1,6 +1,7 @@
 import type { QueryResult, ToolDefinition } from '@zerone-agent/open-agent-sdk';
 import type { ChatSession } from '@/types';
 import type { FileMemoryProvider } from './file-provider';
+import { getDb } from '@/lib/db';
 
 export interface SummaryConfig {
   intervalMs: number;
@@ -65,7 +66,7 @@ ${transcript}
 
 export class MemorySummary {
   private timer: ReturnType<typeof setInterval> | null = null;
-  private lastRunAt: string = new Date(0).toISOString();
+  private isRunning = false;
 
   constructor(private config: SummaryConfig) {}
 
@@ -86,10 +87,12 @@ export class MemorySummary {
 
   destroy(): void {
     this.stop();
-    this.lastRunAt = new Date(0).toISOString();
   }
 
   private async tick(): Promise<void> {
+    if (this.isRunning) return;
+    this.isRunning = true;
+    try {
     console.log(TAG, 'tick');
     const now = Date.now();
     const tickStartAt = new Date().toISOString();
@@ -108,23 +111,25 @@ export class MemorySummary {
         continue;
       }
 
-      const afterTime = new Date(Date.parse(this.lastRunAt) - this.config.inactivityThresholdMs).toISOString();
+      const afterTime = this.getCheckpoint(session.id) ?? new Date(0).toISOString();
       const upToTime = new Date(now - this.config.inactivityThresholdMs).toISOString();
-      await this.summarizeSession(session, afterTime, upToTime);
+      const summarized = await this.summarizeSession(session, afterTime, upToTime);
+      if (summarized) this.setCheckpoint(session.id, upToTime);
     }
-
-    this.lastRunAt = tickStartAt;
+    } finally {
+      this.isRunning = false;
+    }
   }
 
   private async summarizeSession(
     session: ChatSession,
     afterTime: string,
     upToTime: string,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       const recentMessages = await this.config.getRecentMessages(session.id, afterTime);
       if (recentMessages.length === 0) {
-        return;
+        return true;
       }
 
       const transcript = recentMessages
@@ -162,7 +167,7 @@ export class MemorySummary {
         const result = await this.callAgentWithRetry(systemPrompt, userPrompt);
         if (!result) {
           console.warn(TAG, 'summarize failed after retries', { sessionId: session.id });
-          return;
+          return false;
         }
 
         const toolCalls = extractToolCalls(result);
@@ -180,10 +185,23 @@ export class MemorySummary {
       } finally {
         this.config.memoryProvider.setWorkspaceDir(undefined);
       }
+      return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       console.warn(TAG, 'summarize session failed', { sessionId: session.id, error: message });
+      return false;
     }
+  }
+
+  private getCheckpoint(sessionId: string): string | undefined {
+    const row = getDb().prepare('SELECT summarized_through FROM memory_summary_checkpoints WHERE session_id = ?').get(sessionId) as { summarized_through: string } | undefined;
+    return row?.summarized_through;
+  }
+
+  private setCheckpoint(sessionId: string, summarizedThrough: string): void {
+    getDb().prepare(`INSERT INTO memory_summary_checkpoints (session_id, summarized_through, updated_at)
+      VALUES (?, ?, datetime('now')) ON CONFLICT(session_id) DO UPDATE SET summarized_through = excluded.summarized_through, updated_at = datetime('now')`)
+      .run(sessionId, summarizedThrough);
   }
 
   private async callAgentWithRetry(systemPrompt: string, userPrompt: string): Promise<QueryResult | null> {
