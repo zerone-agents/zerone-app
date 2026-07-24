@@ -72,3 +72,7 @@ apps/site/node_modules/
 .worktrees/
 coscli_output/
 coscli.log
+
+# local domain design notes
+/CONTEXT.md
+/docs/adr/
