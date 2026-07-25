@@ -25,7 +25,7 @@ import { AppearanceSection } from "./AppearanceSection";
 import { AutoStartToggle } from "./AutoStartToggle";
 import { AppActivityKeepaliveToggle } from "./AppActivityKeepaliveToggle";
 
-export function GeneralSection() {
+export function GeneralSection({ highlightAppActivityKeepalive = false }: { highlightAppActivityKeepalive?: boolean }) {
   const [skipPermissions, setSkipPermissions] = useState(false);
   const [showSkipPermWarning, setShowSkipPermWarning] = useState(false);
   const [skipPermSaving, setSkipPermSaving] = useState(false);
@@ -34,6 +34,11 @@ export function GeneralSection() {
   const [isRecording, setIsRecording] = useState(false);
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const [collapseSessionList, setCollapseSessionList] = useState(false);
+  const [hardwareAcceleration, setHardwareAcceleration] = useState(false);
+  const [hardwareAccelerationRestartRequired, setHardwareAccelerationRestartRequired] = useState(false);
+  const [hardwareAccelerationAvailable, setHardwareAccelerationAvailable] = useState(false);
+  const [restartSupported, setRestartSupported] = useState(true);
+  const [restarting, setRestarting] = useState(false);
   const { accountInfo } = useAccountInfo();
   const { t, locale, setLocale } = useTranslation();
 
@@ -43,6 +48,16 @@ export function GeneralSection() {
       window.electronAPI.shortcut?.get().then((info) => {
         setShortcutInfo(info);
       });
+      const hardwareAccelerationApi = window.electronAPI.hardwareAcceleration;
+      if (!hardwareAccelerationApi) return;
+      hardwareAccelerationApi.get()
+        .then(({ enabled, activeEnabled, restartSupported: canRestart }) => {
+          setHardwareAcceleration(enabled);
+          setHardwareAccelerationRestartRequired(enabled !== activeEnabled);
+          setRestartSupported(canRestart);
+          setHardwareAccelerationAvailable(true);
+        })
+        .catch(() => setHardwareAccelerationAvailable(false));
     }
   }, []);
 
@@ -193,6 +208,27 @@ export function GeneralSection() {
     }
   };
 
+  const handleHardwareAccelerationToggle = async (enabled: boolean) => {
+    try {
+      const result = await window.electronAPI?.hardwareAcceleration?.set(enabled);
+      if (result?.success) {
+        setHardwareAcceleration(enabled);
+        setHardwareAccelerationRestartRequired(result.restartRequired);
+      }
+    } catch {
+      setHardwareAccelerationAvailable(false);
+    }
+  };
+
+  const handleRestart = async () => {
+    setRestarting(true);
+    try {
+      await window.electronAPI?.app?.restart();
+    } catch {
+      setRestarting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* General settings card */}
@@ -249,7 +285,38 @@ export function GeneralSection() {
         {isElectron && (
           <>
           <AutoStartToggle />
-          <AppActivityKeepaliveToggle />
+          <AppActivityKeepaliveToggle highlight={highlightAppActivityKeepalive} />
+          <FieldRow
+            label={t('settings.hardwareAcceleration')}
+            description={t('settings.hardwareAccelerationDesc')}
+            separator
+          >
+            <Switch
+              checked={hardwareAcceleration}
+              onCheckedChange={handleHardwareAccelerationToggle}
+              disabled={!hardwareAccelerationAvailable}
+            />
+          </FieldRow>
+          {!hardwareAccelerationAvailable && (
+            <StatusBanner variant="warning">
+              {t('settings.hardwareAccelerationUnavailable')}
+            </StatusBanner>
+          )}
+          {hardwareAccelerationRestartRequired && (
+            <StatusBanner variant="warning">
+              <div className="flex items-center justify-between gap-3">
+                <span>{t('settings.hardwareAccelerationRestartRequired')}</span>
+                <Button size="sm" variant="outline" onClick={handleRestart} disabled={restarting || !restartSupported}>
+                  {restarting ? t('settings.restarting') : t('settings.restartNow')}
+                </Button>
+              </div>
+            </StatusBanner>
+          )}
+          {hardwareAccelerationRestartRequired && !restartSupported && (
+            <StatusBanner variant="info">
+              {t('settings.hardwareAccelerationRestartDevMode')}
+            </StatusBanner>
+          )}
           <FieldRow
             label={t('settings.globalShortcut')}
             description={t('settings.globalShortcutDesc')}

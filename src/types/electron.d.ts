@@ -93,6 +93,15 @@ interface ElectronPowerAPI {
   setApplicationActivityKeepalive: (enabled: boolean) => Promise<{ success: boolean }>;
 }
 
+interface ElectronHardwareAccelerationAPI {
+  get: () => Promise<{ enabled: boolean; activeEnabled: boolean; restartSupported: boolean }>;
+  set: (enabled: boolean) => Promise<{ success: boolean; restartRequired: boolean }>;
+}
+
+interface ElectronAppAPI {
+  restart: () => Promise<{ success: boolean; errorCode?: string }>;
+}
+
 interface ElectronNotificationAPI {
   show: (data: { title: string; body: string; sessionId: string }) => Promise<void>;
   onClick: (callback: (data: { sessionId: string }) => void) => () => void;
@@ -157,6 +166,8 @@ interface ElectronAPI {
   autoStart?: ElectronAutoStartAPI;
   stream?: ElectronStreamAPI;
   power?: ElectronPowerAPI;
+  hardwareAcceleration?: ElectronHardwareAccelerationAPI;
+  app?: ElectronAppAPI;
 }
 
 declare global {

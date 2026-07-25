@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useCallback, useSyncExternalStore } from "react";
+import { useSearchParams } from "next/navigation";
 import { type Icon, Archive, Gear, Plug, Info } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,8 @@ export function SettingsLayout() {
   // useSyncExternalStore subscribes to hash changes without triggering
   // the react-hooks/set-state-in-effect lint rule.
   const hashSection = useSyncExternalStore(subscribeToHash, getSectionFromHash, () => "general" as Section);
+  const searchParams = useSearchParams();
+  const highlightAppActivityKeepalive = searchParams.get("highlight") === "app-activity-keepalive";
 
   // Local state allows immediate UI update on click before the hash updates.
   const [overrideSection, setOverrideSection] = useState<Section | null>(null);
@@ -97,7 +100,7 @@ export function SettingsLayout() {
 
         {/* Content */}
         <div className="flex-1 overflow-auto p-6">
-          {activeSection === "general" && <GeneralSection />}
+          {activeSection === "general" && <GeneralSection highlightAppActivityKeepalive={highlightAppActivityKeepalive} />}
           {activeSection === "providers" && <ProviderManager />}
           {activeSection === "archive" && <ArchiveSection />}
           {activeSection === "about" && <AboutSection />}

@@ -143,4 +143,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
   power: {
     setApplicationActivityKeepalive: (enabled: boolean) => ipcRenderer.invoke('power:app-activity-keepalive-set', enabled),
   },
+  hardwareAcceleration: {
+    get: () => ipcRenderer.invoke('hardware-acceleration:get'),
+    set: (enabled: boolean) => ipcRenderer.invoke('hardware-acceleration:set', enabled),
+  },
+  app: {
+    restart: () => ipcRenderer.invoke('app:restart'),
+  },
 });
