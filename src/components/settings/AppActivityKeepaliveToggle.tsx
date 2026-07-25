@@ -6,7 +6,7 @@ import { FieldRow } from "@/components/patterns/FieldRow";
 import { useTranslation } from "@/hooks/useTranslation";
 import { APP_ACTIVITY_KEEPALIVE_CHANGED_EVENT } from "@/hooks/useAppActivityKeepalive";
 
-export function AppActivityKeepaliveToggle() {
+export function AppActivityKeepaliveToggle({ highlight = false }: { highlight?: boolean }) {
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState(false);
 
@@ -39,6 +39,7 @@ export function AppActivityKeepaliveToggle() {
       label={t("settings.appActivityKeepalive")}
       description={t("settings.appActivityKeepaliveDesc")}
       separator
+      className={highlight ? "-mx-3 rounded-lg border-2 border-status-warning-border bg-status-warning-muted/20 px-3 py-3" : undefined}
     >
       <Switch checked={enabled} onCheckedChange={handleToggle} />
     </FieldRow>

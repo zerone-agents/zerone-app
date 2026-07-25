@@ -20,8 +20,32 @@ if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
 }
 
-// Disable GPU hardware acceleration to prevent GPU-related crashes
-app.disableHardwareAcceleration();
+const hardwareAccelerationConfigPath = path.join(app.getPath('userData'), 'hardware-acceleration.json');
+const gpuDiagnosticsLogPath = path.join(app.getPath('userData'), 'gpu-diagnostics.log');
+
+function isHardwareAccelerationEnabled(): boolean {
+  try {
+    const config = JSON.parse(fs.readFileSync(hardwareAccelerationConfigPath, 'utf-8')) as { enabled?: unknown };
+    return config.enabled === true;
+  } catch {
+    return false;
+  }
+}
+
+function logGpuDiagnostic(event: string, details: Record<string, unknown> = {}): void {
+  const entry = JSON.stringify({ timestamp: new Date().toISOString(), event, hardwareAccelerationEnabled, ...details });
+  console.log(`[gpu] ${entry}`);
+  try {
+    fs.appendFileSync(gpuDiagnosticsLogPath, `${entry}\n`, 'utf-8');
+  } catch {
+    // Diagnostics must never affect application startup or recovery.
+  }
+}
+
+const hardwareAccelerationEnabled = isHardwareAccelerationEnabled();
+if (!hardwareAccelerationEnabled) {
+  app.disableHardwareAcceleration();
+}
 
 /**
  * Return a copy of process.env without __NEXT_PRIVATE_* variables.
@@ -72,10 +96,10 @@ const autoStartManager = new AutoStartManager();
 const isAutoStartMode = autoStartManager.isAutoStartLaunch();
 
 app.on('render-process-gone', (_event, details) => {
-  console.error('[main] app render-process-gone:', JSON.stringify(details));
+  logGpuDiagnostic('render-process-gone', { details });
 });
 app.on('child-process-gone', (_event, details) => {
-  console.error('[main] child-process-gone:', JSON.stringify(details));
+  logGpuDiagnostic('child-process-gone', { details });
 });
 
 process.on('uncaughtException', (err) => {
@@ -809,7 +833,7 @@ function createWindow(url?: string) {
   });
 
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
-    console.log('[main] render-process-gone:', JSON.stringify(details));
+    logGpuDiagnostic('main-window-render-process-gone', { details });
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -1042,6 +1066,14 @@ app.on('open-url', (event, url) => {
 // ── App ready ──
 
 app.whenReady().then(async () => {
+  logGpuDiagnostic('startup', {
+    appVersion: app.getVersion(),
+    platform: process.platform,
+    chromeVersion: process.versions.chrome,
+    electronVersion: process.versions.electron,
+    gpuInfo: await app.getGPUInfo('basic').catch((error: unknown) => ({ error: String(error) })),
+  });
+
   // Load user's full shell environment (API keys, PATH, etc.)
   if (isAutoStartMode) {
     loadUserShellEnv();
@@ -1521,6 +1553,37 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('power:app-activity-keepalive-set', (_event, enabled: boolean) => {
     setApplicationActivityKeepalive(enabled);
+    return { success: true };
+  });
+
+  ipcMain.handle('hardware-acceleration:get', () => ({
+    // Return the saved preference, which may differ from the active value until restart.
+    enabled: isHardwareAccelerationEnabled(),
+    activeEnabled: hardwareAccelerationEnabled,
+    restartSupported: app.isPackaged,
+  }));
+
+  ipcMain.handle('hardware-acceleration:set', (_event, enabled: boolean) => {
+    try {
+      fs.writeFileSync(hardwareAccelerationConfigPath, JSON.stringify({ enabled: enabled === true }), 'utf-8');
+      logGpuDiagnostic('setting-changed', { enabled: enabled === true });
+      return { success: true, restartRequired: true };
+    } catch (error) {
+      logGpuDiagnostic('setting-change-failed', { error: String(error) });
+      return { success: false, restartRequired: true };
+    }
+  });
+
+  ipcMain.handle('app:restart', () => {
+    if (!app.isPackaged) {
+      return { success: false, errorCode: 'development' };
+    }
+    logGpuDiagnostic('restart-requested');
+    // Let Electron send the IPC reply before starting shutdown.
+    setTimeout(() => {
+      app.relaunch();
+      app.quit();
+    }, 50);
     return { success: true };
   });
 
