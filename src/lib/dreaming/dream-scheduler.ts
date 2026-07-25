@@ -3,11 +3,13 @@ import os from 'os';
 import fs from 'fs';
 import { DreamEngine } from './dream-engine';
 import type { DreamSchedulerConfig } from './dream-types';
+import { getSetting, setSetting } from '@/lib/db';
 
 const TAG = '[dream-scheduler]';
 const CATCHUP_THRESHOLD_MS = 25 * 60 * 60 * 1000;
+const DREAM_LAST_RUN_SETTING = 'dream_last_run_at';
 
-function defaultLastRunFile(): string {
+function defaultLegacyLastRunFile(): string {
   return path.join(process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone'), 'dream-last-run.json');
 }
 
@@ -117,10 +119,17 @@ export class DreamScheduler {
 
   private loadLastRun(): number | null {
     try {
-      const lastRunFile = this.config.lastRunFile ?? defaultLastRunFile();
-      if (!fs.existsSync(lastRunFile)) return null;
-      const data = JSON.parse(fs.readFileSync(lastRunFile, 'utf-8'));
-      return typeof data.timestamp === 'number' ? data.timestamp : null;
+      const stored = Number(getSetting(DREAM_LAST_RUN_SETTING));
+      if (Number.isFinite(stored) && stored > 0) return stored;
+
+      const legacyLastRunFile = this.config.legacyLastRunFile ?? defaultLegacyLastRunFile();
+      if (!fs.existsSync(legacyLastRunFile)) return null;
+      const data = JSON.parse(fs.readFileSync(legacyLastRunFile, 'utf-8')) as { timestamp?: unknown };
+      if (typeof data.timestamp !== 'number' || !Number.isFinite(data.timestamp)) return null;
+
+      setSetting(DREAM_LAST_RUN_SETTING, String(data.timestamp));
+      fs.unlinkSync(legacyLastRunFile);
+      return data.timestamp;
     } catch {
       return null;
     }
@@ -128,12 +137,11 @@ export class DreamScheduler {
 
   private saveLastRun(): void {
     try {
-      const lastRunFile = this.config.lastRunFile ?? defaultLastRunFile();
-      const dir = path.dirname(lastRunFile);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(lastRunFile, JSON.stringify({ timestamp: Date.now() }), 'utf-8');
+      setSetting(DREAM_LAST_RUN_SETTING, String(Date.now()));
+      const legacyLastRunFile = this.config.legacyLastRunFile ?? defaultLegacyLastRunFile();
+      if (fs.existsSync(legacyLastRunFile)) fs.unlinkSync(legacyLastRunFile);
     } catch (err) {
-      console.warn(TAG, '保存 last-run 时间戳失败:', err);
+      console.warn(TAG, '保存 Dreaming 上次运行时间失败:', err);
     }
   }
 }

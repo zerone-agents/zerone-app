@@ -25,7 +25,7 @@ Operations:
 - replace: requires record_id, expected_revision, and new_text.
 - remove: requires record_id and expected_revision.
 
-For replace and remove, read record_id and expected_revision from [id=... revision=...] in the current <memories> snapshot. If the record is absent (for example, it was created this turn or is archived), call MemorySearch with its content. Use its returned id as record_id and its returned revision as expected_revision. On a revision conflict, retrieve the current record; never overwrite silently.
+For replace and remove, first call MemorySearch with the record's content. Use its returned id as record_id and its returned revision as expected_revision. On a revision conflict, search again; never overwrite silently.
 
 Store only durable, useful facts. Use replace for a related or conflicting record rather than adding a duplicate.
 
@@ -38,8 +38,8 @@ Examples:
         action: { type: 'string', enum: ['add', 'replace', 'remove'], description: 'The memory operation to perform.' },
         target: { type: 'string', enum: ['memory', 'user', 'workspace'], description: 'Required for add: the memory scope to write.' },
         content: { type: 'string', description: 'Required for add. Used as a backwards-compatible replacement value when new_text is absent.' },
-        record_id: { type: 'string', description: 'Required for replace and remove. Use the id in the current memory snapshot; if absent, call MemorySearch and use its returned id.' },
-        expected_revision: { type: 'number', description: 'Required for replace and remove. Use the revision in the current memory snapshot; if absent, call MemorySearch and use its returned revision.' },
+        record_id: { type: 'string', description: 'Required for replace and remove. Obtain it from MemorySearch.' },
+        expected_revision: { type: 'number', description: 'Required for replace and remove. Obtain it from MemorySearch.' },
         importance: { type: 'number', minimum: 0, maximum: 100, multipleOf: 1, description: 'Optional integer importance from 0 to 100. Defaults to 50.' },
         new_text: { type: 'string', description: 'Required replacement content for replace.' },
         ...(options?.allowExplicitWorkspace ? { working_directory: { type: 'string', description: 'Required for Dreaming workspace additions; must be an allowed absolute workspace path.' } } : {}),

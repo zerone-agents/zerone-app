@@ -198,7 +198,7 @@ describe('MemorySummary', () => {
     await (summary as unknown as { tick(): Promise<void> }).tick();
 
     assert.equal(captured.length, 1);
-    assert.ok(captured[0].systemPrompt.includes('<workspace_memory'));
+    assert.ok(captured[0].systemPrompt.includes('# Workspace Memory'));
     assert.ok(captured[0].systemPrompt.includes('项目使用 pnpm'));
     assert.ok(captured[0].userPrompt.includes(path.join(tmpDir, 'project')));
   });
@@ -243,6 +243,34 @@ describe('MemorySummary', () => {
     assert.ok(events.length >= 1);
     assert.equal(events[0].actor, 'summary');
     assert.ok(events.some((event) => event.afterContent === '用户打招呼，助手回应'));
+  });
+
+  it('writes a compact summary audit record without the conversation transcript', async () => {
+    const oldDate = toDbTime(new Date(Date.now() - 20 * 60 * 1000).toISOString());
+    const config = makeConfig({
+      getSessions: () => [makeSession()],
+      getLatestMessage: () => ({ createdAt: oldDate }),
+      getRecentMessages: async () => [{ role: 'user', content: 'private transcript content' }],
+      callAgent: async () => ({
+        text: '无需更新',
+        num_turns: 1,
+        messages: [],
+        usage: { input_tokens: 0, output_tokens: 0, totalInputTokens: 0 },
+      } as unknown as QueryResult),
+    });
+
+    const summary = new MemorySummary(config);
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+
+    const auditDir = path.join(tmpDir, 'memories', 'summary');
+    const files = fs.readdirSync(auditDir).filter((file) => file.endsWith('.json'));
+    assert.equal(files.length, 1);
+    const record = JSON.parse(fs.readFileSync(path.join(auditDir, files[0]), 'utf-8'));
+    assert.equal(record.sessionId, 'session-1');
+    assert.equal(record.workingDirectory, path.join(tmpDir, 'project'));
+    assert.equal(record.analysisText, '无需更新');
+    assert.equal(record.durationMs >= 0, true);
+    assert.equal(JSON.stringify(record).includes('private transcript content'), false);
   });
 
   it('does not summarize same messages twice', async () => {

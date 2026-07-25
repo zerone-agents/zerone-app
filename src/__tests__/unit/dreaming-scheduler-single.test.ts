@@ -4,6 +4,8 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import type { QueryResult } from '@zerone-agent/open-agent-sdk';
+import { deleteSetting, getSetting } from '@/lib/db';
+import { formatAuditLocalDate } from '../../lib/dreaming/dream-engine';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { DreamScheduler } = require('../../lib/dreaming/dream-scheduler') as typeof import('../../lib/dreaming/dream-scheduler');
@@ -104,13 +106,13 @@ describe('DreamScheduler (single-instance global)', () => {
   });
 
   it('does not save last-run when the Agent call fails', async () => {
-    const lastRunFile = path.join(memoriesDir, 'failed-last-run.json');
+    const legacyLastRunFile = path.join(memoriesDir, 'failed-last-run.json');
     const onComplete = mock.fn(() => {});
     const onError = mock.fn(() => {});
     const scheduler = new DreamScheduler({
       schedule: '0 3 * * *',
       memoriesDir,
-      lastRunFile,
+      legacyLastRunFile,
       memoryProvider: createMockProvider() as never,
       callAgent: () => Promise.resolve(null),
       systemPrompt: '',
@@ -121,9 +123,65 @@ describe('DreamScheduler (single-instance global)', () => {
 
     await scheduler.runAll();
 
-    assert.equal(fs.existsSync(lastRunFile), false);
+    assert.equal(fs.existsSync(legacyLastRunFile), false);
     assert.equal(onComplete.mock.callCount(), 0);
     assert.equal(onError.mock.callCount(), 1);
+    scheduler.stop();
+  });
+
+  it('does not mark an empty Agent response as a successful Dreaming run', async () => {
+    const legacyLastRunFile = path.join(memoriesDir, 'empty-result-last-run.json');
+    deleteSetting('dream_last_run_at');
+    const onComplete = mock.fn(() => {});
+    const onError = mock.fn(() => {});
+    const scheduler = new DreamScheduler({
+      schedule: '0 3 * * *',
+      memoriesDir,
+      legacyLastRunFile,
+      memoryProvider: createMockProvider() as never,
+      callAgent: () => Promise.resolve({ ...emptyQueryResult(), text: '' }),
+      systemPrompt: '',
+      getRecentMessages: () => Promise.resolve([]),
+      onComplete,
+      onError,
+    });
+
+    await scheduler.runAll();
+
+    assert.equal(onComplete.mock.callCount(), 0);
+    assert.equal(onError.mock.callCount(), 1);
+    assert.equal(getSetting('dream_last_run_at'), undefined);
+    assert.equal(fs.existsSync(legacyLastRunFile), false);
+    scheduler.stop();
+  });
+
+  it('uses the local calendar date for Dreaming audit filenames', () => {
+    const timestamp = '2026-07-24T21:25:59.248Z';
+    const date = new Date(timestamp);
+    const expected = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+    assert.equal(formatAuditLocalDate(timestamp), expected);
+  });
+
+  it('migrates the legacy last-run file into SQLite and removes the file', () => {
+    const legacyLastRunFile = path.join(memoriesDir, 'legacy-last-run.json');
+    const timestamp = Date.UTC(2026, 6, 25, 3, 0, 0);
+    deleteSetting('dream_last_run_at');
+    fs.writeFileSync(legacyLastRunFile, JSON.stringify({ timestamp }), 'utf-8');
+    const scheduler = new DreamScheduler({
+      schedule: '0 3 * * *',
+      memoriesDir,
+      legacyLastRunFile,
+      memoryProvider: createMockProvider() as never,
+      callAgent: () => Promise.resolve(emptyQueryResult()),
+      systemPrompt: '',
+      getRecentMessages: () => Promise.resolve([]),
+    });
+
+    const internals = scheduler as unknown as { loadLastRun(): number | null };
+    assert.equal(internals.loadLastRun(), timestamp);
+    assert.equal(getSetting('dream_last_run_at'), String(timestamp));
+    assert.equal(fs.existsSync(legacyLastRunFile), false);
     scheduler.stop();
   });
 
@@ -161,7 +219,7 @@ describe('DreamScheduler (single-instance global)', () => {
     const scheduler = new DreamScheduler({
       schedule: '0 3 * * *',
       memoriesDir,
-      lastRunFile: path.join(memoriesDir, 'workspace-last-run.json'),
+      legacyLastRunFile: path.join(memoriesDir, 'workspace-last-run.json'),
       memoryProvider: provider as never,
       callAgent: (_systemPrompt, userPrompt) => {
         capturedUserPrompt = userPrompt;

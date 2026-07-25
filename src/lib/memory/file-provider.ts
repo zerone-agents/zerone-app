@@ -115,7 +115,7 @@ export class FileMemoryProvider {
 
   renderWorkspaceSnapshot(): string {
     if (!this.workspaceDir) return '';
-    return this.store.list('workspace', this.store.ensureWorkspace(this.workspaceDir)).map((record) => `- [id=${record.id} revision=${record.revision}] ${record.content}`).join('\n');
+    return this.store.list('workspace', this.store.ensureWorkspace(this.workspaceDir)).map((record) => `- ${record.content}`).join('\n');
   }
 
   getWorkspaceStats(): MemoryStats {

@@ -28,7 +28,7 @@ ${input.systemPrompt}
 - 需要移除的条目 → remove
 - 需要合并的条目 → remove 旧的 + add 合并后的
 
-当需操作的条目不在快照中（例如已归档或本轮新建）时，先调用 MemorySearch 按内容定位，使用返回的 id 和 revision 调用 Memory replace 或 remove。发现过时、错误、重复或与近期对话矛盾的既有记忆时，优先 replace 或 remove；不得为了回避既有条目而总是 add。
+更新或删除条目前，先调用 MemorySearch 按内容定位，使用返回的 id 和 revision 调用 Memory replace 或 remove。发现过时、错误、重复或与近期对话矛盾的既有记忆时，优先 replace 或 remove；不得为了回避既有条目而总是 add。
 
 工作区晋升要求：必须保持待晋升条目文本与原文完全一致，
 引擎会在 add 成功后自动从工作区中删除被晋升的源条目。

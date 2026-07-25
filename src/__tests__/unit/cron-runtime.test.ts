@@ -1,5 +1,8 @@
-import { afterEach, describe, it } from 'node:test';
+import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
 import { register } from '@/instrumentation';
 import {
@@ -23,6 +26,13 @@ import {
   registerClient,
 } from '@/lib/ws-server';
 import type { WebSocket } from 'ws';
+
+const originalDataDir = process.env.ZERONE_DATA_DIR;
+let dataDir: string | undefined;
+
+type CronRuntimeGlobal = typeof globalThis & {
+  __zerone_cron_runtime__?: CronRuntime;
+};
 
 class MockCronStorage implements CronStorage {
   readonly markFiredCalls: Array<{ ids: string[]; firedAt: number }> = [];
@@ -63,11 +73,26 @@ class MockCronStorage implements CronStorage {
   }
 }
 
+beforeEach(() => {
+  closeDb();
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-cron-runtime-'));
+  process.env.ZERONE_DATA_DIR = dataDir;
+  delete (globalThis as CronRuntimeGlobal).__zerone_cron_runtime__;
+});
+
 afterEach(async () => {
   stopMemorySummaryScheduler();
   stopDreamScheduler();
-  await getCronRuntime().stop({ drainMs: 0 });
+  const runtime = (globalThis as CronRuntimeGlobal).__zerone_cron_runtime__;
+  await runtime?.stop({ drainMs: 0 });
   closeDb();
+  delete (globalThis as CronRuntimeGlobal).__zerone_cron_runtime__;
+  if (dataDir) {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+    dataDir = undefined;
+  }
+  if (originalDataDir === undefined) delete process.env.ZERONE_DATA_DIR;
+  else process.env.ZERONE_DATA_DIR = originalDataDir;
 });
 
 describe('Cron runtime', () => {

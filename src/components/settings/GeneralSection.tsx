@@ -23,6 +23,7 @@ import { FieldRow } from "@/components/patterns/FieldRow";
 import { StatusBanner } from "@/components/patterns/StatusBanner";
 import { AppearanceSection } from "./AppearanceSection";
 import { AutoStartToggle } from "./AutoStartToggle";
+import { AppActivityKeepaliveToggle } from "./AppActivityKeepaliveToggle";
 
 export function GeneralSection() {
   const [skipPermissions, setSkipPermissions] = useState(false);
@@ -248,6 +249,7 @@ export function GeneralSection() {
         {isElectron && (
           <>
           <AutoStartToggle />
+          <AppActivityKeepaliveToggle />
           <FieldRow
             label={t('settings.globalShortcut')}
             description={t('settings.globalShortcutDesc')}

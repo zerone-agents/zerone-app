@@ -284,11 +284,11 @@ export class MemoryStore {
 
   renderSnapshot(workspaceId?: string): string {
     const sections: Array<[MemoryScope, string, number, MemoryRecord[]]> = [
-      ['global', 'global_memory', MEMORY_LIMIT, this.list('global')],
-      ['user', 'user_profile', USER_LIMIT, this.list('user')],
+      ['global', 'Global Memory', MEMORY_LIMIT, this.list('global')],
+      ['user', 'User Profile', USER_LIMIT, this.list('user')],
     ];
-    if (workspaceId) sections.push(['workspace', 'workspace_memory', WORKSPACE_MEMORY_LIMIT, this.list('workspace', workspaceId)]);
-    return ['<memories>', ...sections.map(([, tag, limit, records]) => {
+    if (workspaceId) sections.push(['workspace', 'Workspace Memory', WORKSPACE_MEMORY_LIMIT, this.list('workspace', workspaceId)]);
+    return sections.map(([, title, limit, records]) => {
       const selected: MemoryRecord[] = [];
       let used = 0;
       for (const record of records) {
@@ -296,8 +296,8 @@ export class MemoryStore {
         selected.push(record);
         used += record.content.length;
       }
-      return `<${tag} usage="${Math.round((used / limit) * 100)}%" chars="${used}/${limit}">\n${selected.map((r) => `- [id=${r.id} revision=${r.revision}] ${r.content}`).join('\n') || '(empty)'}\n</${tag}>`;
-    }), '</memories>'].join('\n');
+      return `# ${title}\n\n${selected.map((r) => `- ${r.content}`).join('\n') || '(empty)'}`;
+    }).join('\n\n');
   }
 
   private requireCurrent(id: string, expectedRevision: number): MemoryRecord {

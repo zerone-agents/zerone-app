@@ -15,6 +15,7 @@ import { useMemoryFootprintsUnread } from '@/hooks/useMemoryFootprintsUnread';
 import { useTranslation } from '@/hooks/useTranslation';
 import { MemoryAuditList } from './MemoryAuditList';
 import { shouldShowMemoryInitialLoader } from './memory-list-state';
+import { BackgroundActivityWarning } from '@/components/settings/BackgroundActivityWarning';
 
 const MEMORY_STATUS_KEYS = {
   active: 'memory.status.active',
@@ -209,8 +210,14 @@ function MemoryPageContentInner({
   }, [activeTab]);
   const canEdit = activeTab !== 'audit' && (activeTab !== 'workspace' || !!workspaceDirectory);
 
-  return <div className="flex flex-col h-full gap-4">
-    <div><h1 className="text-2xl font-semibold tracking-tight">{t('memory.title')}</h1><p className="text-sm text-muted-foreground mt-1">{t('memory.subtitle')}</p></div>
+  return <div className="flex h-full flex-col">
+    <div className="mb-4 flex items-center justify-between">
+      <div>
+        <h3 className="text-lg font-semibold">{t('memory.title')}</h3>
+        <p className="mt-0.5 text-sm text-muted-foreground">{t('memory.subtitle')}</p>
+      </div>
+    </div>
+    <BackgroundActivityWarning messageKey="memory" className="mb-4" />
     <Tabs value={activeTab} onValueChange={handleTabChange} className="flex flex-col flex-1 min-h-0">
       <div className="flex items-center justify-between gap-3">
         <TabsList><TabsTrigger value="global">{t('memory.tab.global')}</TabsTrigger><TabsTrigger value="user">{t('memory.tab.user')}</TabsTrigger><TabsTrigger value="workspace">{t('memory.tab.workspace')}</TabsTrigger><TabsTrigger value="audit" className="gap-1.5">{t('memory.tab.audit')}{hasUnreadMemoryFootprints && <span className="h-2 w-2 rounded-full bg-status-warning" aria-label={t('memory.footprints.unread')} />}</TabsTrigger></TabsList>

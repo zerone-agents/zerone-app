@@ -190,6 +190,11 @@ const zh: Record<TranslationKey, string> = {
   'settings.title': '设置',
   'settings.description': '管理 Zerone 设置',
   'settings.general': '通用',
+  'settings.appActivityKeepalive': '保持 Zerone 活跃',
+  'settings.appActivityKeepaliveDesc': 'Zerone 运行或驻留系统托盘期间保持活跃；屏幕仍可自动熄灭。',
+  'settings.appActivityKeepaliveWarningTitle': '保持 Zerone 活跃未开启',
+  'settings.appActivityKeepaliveWarning.memory': '系统睡眠时，后台记忆整理可能被跳过或中断。可在“设置 - 通用”中开启“保持 Zerone 活跃”。',
+  'settings.appActivityKeepaliveWarning.cron': '系统睡眠时，定时任务可能被跳过或中断。可在“设置 - 通用”中开启“保持 Zerone 活跃”。',
   'settings.providers': '服务商',
   'settings.about': '关于我们',
 

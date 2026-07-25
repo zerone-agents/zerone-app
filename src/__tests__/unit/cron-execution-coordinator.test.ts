@@ -19,6 +19,7 @@ import {
 } from '@/lib/db';
 import {
   CronExecutionCoordinator,
+  SYSTEM_SLEEP_INTERRUPTED_REASON,
   type CronHeadlessExecutor,
 } from '@/lib/cron/execution-coordinator';
 import { executeHeadless } from '@/lib/cron/headless-executor';
@@ -352,6 +353,21 @@ describe('cron execution coordination', () => {
     await coordinator.stop({ drainMs: 0 });
 
     assert.equal(lastExecution()?.status, 'interrupted');
+  });
+
+  it('interrupts active executions with the system sleep reason', async () => {
+    useTemporaryDatabase();
+    const coordinator = new CronExecutionCoordinator({
+      executor: neverEndingExecutor,
+      publish: () => {},
+    });
+
+    const result = await coordinator.submit(task, 1000);
+    await coordinator.interruptForSystemSleep();
+
+    const execution = getCronExecution(result.executionId);
+    assert.equal(execution?.status, 'interrupted');
+    assert.equal(execution?.error, SYSTEM_SLEEP_INTERRUPTED_REASON);
   });
 
   it('rejects submissions after coordinator shutdown begins', async () => {

@@ -35,6 +35,7 @@ type CronExecutionCoordinatorOptions = {
 };
 
 const INTERRUPTED_REASON = 'Cron execution interrupted during shutdown';
+export const SYSTEM_SLEEP_INTERRUPTED_REASON = 'Cron execution interrupted because the system is sleeping';
 const DEFAULT_EXECUTION_TIMEOUT_MS = 10 * 60 * 1_000;
 
 class CronExecutionTimeoutError extends Error {
@@ -110,6 +111,14 @@ export class CronExecutionCoordinator {
       execution.controller.abort(new Error(INTERRUPTED_REASON));
     }
     await Promise.allSettled(remaining.map((execution) => execution.completion));
+  }
+
+  async interruptForSystemSleep(): Promise<void> {
+    const active = [...this.active.values()];
+    for (const execution of active) {
+      execution.controller.abort(new Error(SYSTEM_SLEEP_INTERRUPTED_REASON));
+    }
+    await Promise.allSettled(active.map((execution) => execution.completion));
   }
 
   private async execute(

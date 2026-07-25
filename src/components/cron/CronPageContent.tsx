@@ -21,6 +21,7 @@ import { CronEmptyState } from './CronEmptyState';
 import { CronTaskHistory } from './CronTaskHistory';
 import { CronTaskCreateDialog } from './CronTaskCreateDialog';
 import { CronTaskEditDialog } from './CronTaskEditDialog';
+import { BackgroundActivityWarning } from '@/components/settings/BackgroundActivityWarning';
 import type { CronTask, CreateCronTaskParams } from '@/types';
 
 type CronView = 'list' | 'history';
@@ -125,6 +126,8 @@ export function CronPageContent() {
           )}
         </div>
       </div>
+
+      <BackgroundActivityWarning messageKey="cron" className="mb-4" />
 
       <div className="flex flex-1 flex-col overflow-y-auto min-h-0">
         {loading ? (

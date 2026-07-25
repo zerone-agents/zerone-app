@@ -17,6 +17,7 @@ const ALLOWED_KEYS = [
   'chatlist_open',
   'sidebar_collapsed',
   'auto_start_enabled',
+  'app_activity_keepalive',
 ];
 
 export async function GET() {

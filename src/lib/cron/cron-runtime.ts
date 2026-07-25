@@ -93,6 +93,15 @@ export class CronRuntime {
     return this.scheduler?.wake(taskId);
   }
 
+  async suspendForSystemSleep(): Promise<void> {
+    await this.scheduler?.suspendForSystemSleep();
+    await this.coordinator?.interruptForSystemSleep();
+  }
+
+  async resumeFromSystemSleep(): Promise<void> {
+    await this.scheduler?.resumeFromSystemSleep();
+  }
+
   private publishTaskChanged(task: RuntimeCronTask): void {
     if (this.publishEvents) this.publishTask(task);
   }

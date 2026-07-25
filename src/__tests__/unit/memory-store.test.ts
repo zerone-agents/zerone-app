@@ -138,6 +138,19 @@ describe('MemoryStore', () => {
     assert.ok(!store.renderSnapshot().includes('archived fact'));
   });
 
+  it('renders an agent snapshot as a Markdown projection without record metadata', () => {
+    const store = new MemoryStore();
+    store.create({ scope: 'global', content: 'Use TypeScript' }, { actor: 'ui' });
+
+    const snapshot = store.renderSnapshot();
+
+    assert.match(snapshot, /^# Global Memory/m);
+    assert.match(snapshot, /- Use TypeScript/);
+    assert.doesNotMatch(snapshot, /id=/);
+    assert.doesNotMatch(snapshot, /revision=/);
+    assert.doesNotMatch(snapshot, /<memories>/);
+  });
+
   it('archives lower-importance records before exceeding a scope budget', () => {
     const store = new MemoryStore();
     const first = store.create({ scope: 'user', content: 'a'.repeat(900), importance: 1 }, { actor: 'ui' });

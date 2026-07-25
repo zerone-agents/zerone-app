@@ -4,7 +4,7 @@ import type { FileMemoryProvider } from './file-provider';
 export function createMemorySearchTool(provider: FileMemoryProvider) {
   return defineTool({
     name: 'MemorySearch',
-    description: `Search active and archived memory records accessible to the current session. Use this when a record is absent from the <memories> snapshot, including archived records or records created during this turn.
+    description: `Search active and archived memory records accessible to the current session. Before Memory.replace or Memory.remove, search for the target record to obtain its current identifier and revision.
 
 Input:
 - query: text to search for.
