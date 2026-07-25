@@ -140,4 +140,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     powerBlockerStart: (sessionId: string) => ipcRenderer.invoke('stream:power-blocker-start', sessionId),
     powerBlockerStop: (sessionId: string) => ipcRenderer.invoke('stream:power-blocker-stop', sessionId),
   },
+  power: {
+    setApplicationActivityKeepalive: (enabled: boolean) => ipcRenderer.invoke('power:app-activity-keepalive-set', enabled),
+  },
 });

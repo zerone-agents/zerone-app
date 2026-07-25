@@ -50,6 +50,7 @@ const dreamingMemorySearchTool = createMemorySearchTool(dreamingMemoryProvider);
 
 const MEMORY_SUMMARY_INTERVAL_MS = 60 * 60 * 1000;
 const MEMORY_SUMMARY_INACTIVITY_MS = 30 * 60 * 1000;
+const BACKGROUND_AGENT_TIMEOUT_MS = 10 * 60 * 1000;
 let memorySummaryScheduler: MemorySummary | null = null;
 
 export function initMemorySummaryScheduler(): void {
@@ -74,7 +75,9 @@ export function initMemorySummaryScheduler(): void {
         systemPrompt,
       });
       try {
-        const result = await agent.prompt(userPrompt);
+        const result = await agent.prompt(userPrompt, {
+          abortSignal: AbortSignal.timeout(BACKGROUND_AGENT_TIMEOUT_MS),
+        });
         return result;
       } catch (err) {
         console.warn('[memory-summary] callAgent error', { error: String(err) });
@@ -140,7 +143,9 @@ export function initDreamScheduler(): void {
         systemPrompt,
       });
       try {
-        const result = await agent.prompt(userPrompt);
+        const result = await agent.prompt(userPrompt, {
+          abortSignal: AbortSignal.timeout(BACKGROUND_AGENT_TIMEOUT_MS),
+        });
         return result;
       } catch (err) {
         console.warn('[dream-scheduler] callAgent error', { error: String(err) });

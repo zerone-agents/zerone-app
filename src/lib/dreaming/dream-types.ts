@@ -100,5 +100,5 @@ export interface DreamSchedulerConfig {
   onComplete?: (result: DreamingResult) => void;
   onError?: (error: Error) => void;
   memoriesDir?: string;
-  lastRunFile?: string;
+  legacyLastRunFile?: string;
 }

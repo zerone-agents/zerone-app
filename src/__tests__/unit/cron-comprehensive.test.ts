@@ -323,6 +323,40 @@ describe('CronScheduler', () => {
     st.tasks = [];
     await checkNow(sched, now); // should not throw
   });
+
+  it('does not start due work while the system is sleeping', async () => {
+    const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+    const st = new MockStorage([mkTask({ id: '00000000-sleeping', createdAt: now - 120_000 })]);
+    const fired: string[] = [];
+    const sched = new CronScheduler({ storage: st, onDue: async (task: CronTaskLike) => { fired.push(task.id); } });
+
+    await sched.suspendForSystemSleep();
+    await checkNow(sched, now);
+
+    assert.deepEqual(fired, []);
+  });
+
+  it('silently consumes triggers missed during system sleep', async () => {
+    const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+    const st = new MockStorage([mkTask({ id: '00000000-missed', createdAt: now - 120_000 })]);
+    const fired: string[] = [];
+    const sched = new CronScheduler({ storage: st, onDue: async (task: CronTaskLike) => { fired.push(task.id); } });
+    const internal = sched as unknown as { stopped: boolean; nextFireAt: Map<string, number> };
+    internal.stopped = false;
+    internal.nextFireAt.set('00000000-missed', now - 1);
+
+    const originalNow = Date.now;
+    Date.now = () => now;
+    try {
+      await sched.suspendForSystemSleep();
+      await sched.resumeFromSystemSleep();
+    } finally {
+      Date.now = originalNow;
+    }
+
+    assert.deepEqual(fired, []);
+    assert.deepEqual(st.markFiredCalls, [{ ids: ['00000000-missed'], firedAt: now }]);
+  });
 });
 
 // ════════════════════════════════════════════════════════════════

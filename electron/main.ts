@@ -1,4 +1,4 @@
-import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu, nativeTheme, globalShortcut, screen, Notification, powerSaveBlocker } from 'electron';
+import { app, BrowserWindow, nativeImage, dialog, session, utilityProcess, ipcMain, shell, Tray, Menu, nativeTheme, globalShortcut, screen, Notification, powerMonitor, powerSaveBlocker } from 'electron';
 import { normalizeThemeFamilyId } from '../src/lib/theme/normalize-family';
 import path from 'path';
 import { execFileSync, spawn } from 'child_process';
@@ -14,6 +14,7 @@ import { t } from './i18n';
 import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
 import { AutoStartManager } from './auto-start';
 import { isWindowForeground } from './window-foreground';
+import { DEFAULT_MAIN_WINDOW_SIZE, isWindowBoundsVisible, normalizeWindowSize, type WindowBounds, type WindowSize } from './window-size';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
@@ -54,9 +55,11 @@ let tray: Tray | null = null;
 let forceQuit = false;
 let trayCloseHintShown = false;
 const cronShutdownToken = randomBytes(32).toString('hex');
+let mainWindowSizeSaveTimer: NodeJS.Timeout | null = null;
 
 // ── Power save blocker state (reference-counted for concurrent streams) ──
 let powerBlockerId: number | null = null;
+let appActivityKeepaliveBlockerId: number | null = null;
 const activeStreamSessions = new Set<string>();
 const DEFAULT_SHORTCUT = process.platform === 'darwin' ? 'Control+`' : 'Alt+`';
 let currentShortcut: string | null = null;
@@ -229,6 +232,67 @@ async function stopCronRuntime(): Promise<void> {
   }
 }
 
+async function postCronPowerAction(action: 'suspend' | 'resume'): Promise<void> {
+  if (!serverPort) return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const http = require('http');
+  const body = JSON.stringify({ action });
+  await new Promise<void>((resolve) => {
+    const req = http.request({
+      hostname: '127.0.0.1',
+      port: serverPort,
+      path: '/api/cron/power',
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${cronShutdownToken}`,
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(body),
+      },
+    }, (res: { resume: () => void; on: (event: string, callback: () => void) => void }) => {
+      res.resume();
+      res.on('end', resolve);
+    });
+    req.on('error', resolve);
+    req.setTimeout(1_000, () => { req.destroy(); resolve(); });
+    req.write(body);
+    req.end();
+  });
+}
+
+function setApplicationActivityKeepalive(enabled: boolean): void {
+  if (enabled && appActivityKeepaliveBlockerId === null) {
+    appActivityKeepaliveBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+    console.log('[power] application activity keepalive started');
+  } else if (!enabled && appActivityKeepaliveBlockerId !== null) {
+    powerSaveBlocker.stop(appActivityKeepaliveBlockerId);
+    appActivityKeepaliveBlockerId = null;
+    console.log('[power] application activity keepalive stopped');
+  }
+}
+
+async function syncApplicationActivityKeepalive(): Promise<void> {
+  if (!serverPort) return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const http = require('http');
+  await new Promise<void>((resolve) => {
+    const req = http.get(`http://127.0.0.1:${serverPort}/api/settings/app`, (res: { on: (event: string, callback: (chunk?: Buffer) => void) => void }) => {
+      let body = '';
+      res.on('data', (chunk?: Buffer) => { if (chunk) body += chunk.toString(); });
+      res.on('end', () => {
+        try {
+          const data = JSON.parse(body) as { settings?: { app_activity_keepalive?: string } };
+          setApplicationActivityKeepalive(data.settings?.app_activity_keepalive === 'true');
+        } catch {
+          // Keep the default disabled when settings cannot be read.
+        }
+        resolve();
+      });
+    });
+    req.on('error', resolve);
+    req.setTimeout(2_000, () => { req.destroy(); resolve(); });
+  });
+}
+
 function shouldShowTrayCloseHint(): boolean {
   if (trayCloseHintShown) return false;
   trayCloseHintShown = true;
@@ -384,6 +448,7 @@ function destroyTray(): void {
  */
 function showOrRestoreWindow(): void {
   if (mainWindow) {
+    restoreMainWindowSize(mainWindow);
     mainWindow.show();
     mainWindow.focus();
   } else {
@@ -649,10 +714,53 @@ function getLoadingHtml(): string {
 </html>`)}`;
 }
 
+function loadMainWindowBounds(): WindowSize & Partial<Pick<WindowBounds, 'x' | 'y'>> {
+  try {
+    const cachePath = path.join(app.getPath('userData'), 'main-window-size.json');
+    if (!fs.existsSync(cachePath)) return DEFAULT_MAIN_WINDOW_SIZE;
+    const saved = JSON.parse(fs.readFileSync(cachePath, 'utf-8')) as Partial<WindowBounds>;
+    const display = screen.getPrimaryDisplay().workAreaSize;
+    const size = normalizeWindowSize(
+      saved,
+      { width: 1100, height: 720 },
+      { width: Math.max(1100, display.width), height: Math.max(720, display.height) },
+    ) ?? DEFAULT_MAIN_WINDOW_SIZE;
+    if (typeof saved.x !== 'number' || typeof saved.y !== 'number') return size;
+
+    const bounds: WindowBounds = { ...size, x: saved.x, y: saved.y };
+    const displays = screen.getAllDisplays().map(({ workArea }) => workArea);
+    return isWindowBoundsVisible(bounds, displays) ? bounds : size;
+  } catch {
+    return DEFAULT_MAIN_WINDOW_SIZE;
+  }
+}
+
+function saveMainWindowSize(window: BrowserWindow): void {
+  if (window.isDestroyed() || window.isMaximized()) return;
+  try {
+    const { x, y, width, height } = window.getBounds();
+    const cachePath = path.join(app.getPath('userData'), 'main-window-size.json');
+    fs.writeFileSync(cachePath, JSON.stringify({ x, y, width, height }), 'utf-8');
+  } catch {
+    // A failed preference write should never affect the window lifecycle.
+  }
+}
+
+function restoreMainWindowSize(window: BrowserWindow): void {
+  const bounds = loadMainWindowBounds();
+  if (bounds.x !== undefined && bounds.y !== undefined) {
+    window.setBounds(bounds as Electron.Rectangle);
+  } else {
+    window.setSize(bounds.width, bounds.height);
+  }
+  console.log('[main] restored main window bounds:', bounds);
+}
+
 function createWindow(url?: string) {
+  const savedBounds = loadMainWindowBounds();
   const windowOptions: Electron.BrowserWindowConstructorOptions = {
-    width: 1280,
-    height: 860,
+    width: savedBounds.width,
+    height: savedBounds.height,
     minWidth: 1100,
     minHeight: 720,
     backgroundColor: getThemeMode() === 'dark' ? '#1a1a1a' : '#ffffff',
@@ -666,6 +774,11 @@ function createWindow(url?: string) {
     },
   };
 
+  if (savedBounds.x !== undefined && savedBounds.y !== undefined) {
+    windowOptions.x = savedBounds.x;
+    windowOptions.y = savedBounds.y;
+  }
+
   if (process.platform === 'darwin') {
     windowOptions.titleBarStyle = 'hiddenInset';
     windowOptions.trafficLightPosition = { x: 16, y: 15 };
@@ -674,7 +787,18 @@ function createWindow(url?: string) {
   }
 
   mainWindow = new BrowserWindow(windowOptions);
+  restoreMainWindowSize(mainWindow);
   setUpdaterWindow(mainWindow);
+
+  const scheduleMainWindowBoundsSave = () => {
+    if (mainWindowSizeSaveTimer) clearTimeout(mainWindowSizeSaveTimer);
+    mainWindowSizeSaveTimer = setTimeout(() => {
+      if (mainWindow) saveMainWindowSize(mainWindow);
+      mainWindowSizeSaveTimer = null;
+    }, 250);
+  };
+  mainWindow.on('resize', scheduleMainWindowBoundsSave);
+  mainWindow.on('move', scheduleMainWindowBoundsSave);
 
   mainWindow.webContents.on('before-input-event', (event, input) => {
     const isReloadShortcut = input.key === 'F5'
@@ -769,6 +893,7 @@ function createWindow(url?: string) {
 
   mainWindow.on('close', (e) => {
     process.stderr.write('[main] mainWindow close event, forceQuit:' + forceQuit + ' isQuitting:' + isQuitting + '\n');
+    saveMainWindowSize(mainWindow!);
     if (forceQuit) {
       return; // allow close
     }
@@ -780,6 +905,10 @@ function createWindow(url?: string) {
   });
 
   mainWindow.on('closed', () => {
+    if (mainWindowSizeSaveTimer) {
+      clearTimeout(mainWindowSizeSaveTimer);
+      mainWindowSizeSaveTimer = null;
+    }
     process.stderr.write('[main] mainWindow closed event (should not reach here if close prevented)\n');
     mainWindow = null;
   });
@@ -1390,6 +1519,11 @@ app.whenReady().then(async () => {
     }
   });
 
+  ipcMain.handle('power:app-activity-keepalive-set', (_event, enabled: boolean) => {
+    setApplicationActivityKeepalive(enabled);
+    return { success: true };
+  });
+
   // --- Register global shortcut ---
   const storedShortcut = getStoredShortcut();
   registerGlobalShortcut(storedShortcut);
@@ -1417,6 +1551,7 @@ app.whenReady().then(async () => {
       port = 3000;
       console.log(`Dev mode: connecting to http://127.0.0.1:${port}`);
       serverPort = port;
+      await syncApplicationActivityKeepalive();
       if (!isAutoStartMode) {
         createWindow(`http://127.0.0.1:${port}`);
         console.log('[main] createWindow returned, mainWindow exists:', !!mainWindow);
@@ -1437,6 +1572,7 @@ app.whenReady().then(async () => {
       // Wait for server in background, then navigate to real URL
       await waitForServer(port);
       console.log('Server is ready');
+      await syncApplicationActivityKeepalive();
       if (mainWindow && !isAutoStartMode) {
         mainWindow.loadURL(`http://127.0.0.1:${port}`);
       }
@@ -1477,6 +1613,16 @@ app.whenReady().then(async () => {
     );
     app.quit();
   }
+});
+
+powerMonitor.on('suspend', () => {
+  console.log('[power] system suspend detected');
+  void postCronPowerAction('suspend');
+});
+
+powerMonitor.on('resume', () => {
+  console.log('[power] system resume detected');
+  void postCronPowerAction('resume');
 });
 
 app.on('window-all-closed', () => {

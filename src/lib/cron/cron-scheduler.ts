@@ -28,6 +28,7 @@ export class CronScheduler {
   private stopped = true;
   private closing = false;
   private checking = false;
+  private systemSleeping = false;
   private checkPromise: Promise<void> | null = null;
   private readonly nextFireAt = new Map<string, number>();
   private readonly inFlight = new Set<string>();
@@ -63,6 +64,24 @@ export class CronScheduler {
     console.log('[cron] CronScheduler stopped');
   }
 
+  async suspendForSystemSleep(): Promise<void> {
+    this.systemSleeping = true;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    await this.checkPromise;
+  }
+
+  async resumeFromSystemSleep(): Promise<void> {
+    if (!this.systemSleeping || this.stopped || this.closing) return;
+
+    this.systemSleeping = false;
+    await this.discardMissedTriggers(Date.now());
+    await this.runCheck();
+    this.scheduleNextCheck();
+  }
+
   // 外部调用此方法可以触发立即检查和执行任务，适用于在任务被修改或新任务被添加时希望立即生效的场景
   wake(taskId?: string): void | Promise<void> {
     if (this.stopped || this.closing) return;
@@ -96,7 +115,7 @@ export class CronScheduler {
 
   // 计算下一次检查的时间，确保在所有任务的下次触发时间和固定检查间隔之间选择较早的一个，不超过 CHECK_INTERVAL_MS
   private scheduleNextCheck(): void {
-    if (this.stopped) return;
+    if (this.stopped || this.systemSleeping) return;
     if (this.timer) clearTimeout(this.timer);
 
     const now = Date.now();
@@ -115,7 +134,7 @@ export class CronScheduler {
   }
 
   private async check(): Promise<void> {
-    if (this.stopped || this.closing || this.checking) return;
+    if (this.stopped || this.closing || this.systemSleeping || this.checking) return;
 
     this.checking = true;
     try {
@@ -154,6 +173,7 @@ export class CronScheduler {
 
   // 这个函数在服务层
   private async process(task: CronTask, now: number): Promise<void> {
+    if (this.systemSleeping) return;
     if (this.inFlight.has(task.id)) return;
     // 这是为了确保如果任务被禁用后不会被调度器执行，即使它的下次触发时间已经到了，也会直接跳过执行逻辑，并且从 nextFireAt 中移除这个任务的记录，避免不必要的检查和资源占用。
     if ((task as SchedulerTask).enabled === false) {
@@ -170,7 +190,7 @@ export class CronScheduler {
     }
 
     if (now < next) return;
-    if (this.stopped || this.closing) return;
+    if (this.stopped || this.closing || this.systemSleeping) return;
 
     this.inFlight.add(task.id);
     console.log('[cron] Scheduler: firing task', task.id, `(${task.cron})`);
@@ -221,6 +241,40 @@ export class CronScheduler {
       await this.notifyTaskChanged({ ...task, nextRunAt: retryAt });
     } finally {
       this.inFlight.delete(task.id);
+    }
+  }
+
+  private async discardMissedTriggers(now: number): Promise<void> {
+    const tasks = await this.options.storage.load();
+    for (const task of tasks) {
+      const next = this.nextFireAt.get(task.id);
+      if (next === undefined || next > now) continue;
+
+      if (task.recurring) {
+        const nextRunAt = jitteredNextCronRunMs(
+          task.cron,
+          now,
+          task.id,
+          DEFAULT_CRON_JITTER_CONFIG,
+        ) ?? Infinity;
+        this.nextFireAt.set(task.id, nextRunAt);
+        await this.options.storage.markFired([task.id], now);
+        await this.persistNextRunAt(task, nextRunAt);
+        await this.notifyTaskChanged({
+          ...task,
+          lastFiredAt: now,
+          nextRunAt: this.persistedNextRunAt(nextRunAt),
+        });
+      } else if (task.cron === '@once') {
+        this.nextFireAt.delete(task.id);
+        await this.options.storage.markFired([task.id], now);
+        await this.persistNextRunAt(task, null);
+        await this.notifyTaskChanged({ ...task, lastFiredAt: now, nextRunAt: null });
+      } else {
+        this.nextFireAt.delete(task.id);
+        await this.options.storage.remove([task.id]);
+        await this.notifyTaskChanged({ ...task, nextRunAt: null });
+      }
     }
   }
 

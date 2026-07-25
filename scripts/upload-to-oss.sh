@@ -156,9 +156,9 @@ verify_manifest() {
 }
 
 upload_files() {
-  local required_files=(
-    'latest-mac.yml'
-    'latest.yml'
+  # Upload artifacts before manifests. The updater treats a manifest as a
+  # published release, so it must never reference files that are still pending.
+  local artifact_files=(
     '*.dmg'
     '*.dmg.blockmap'
     '*.zip'
@@ -166,10 +166,14 @@ upload_files() {
     '*.exe'
     '*.exe.blockmap'
   )
+  local manifest_files=(
+    'latest-mac.yml'
+    'latest.yml'
+  )
   local total_files=0
   local pattern file
 
-  for pattern in "${required_files[@]}"; do
+  for pattern in "${artifact_files[@]}" "${manifest_files[@]}"; do
     for file in "$RELEASE_DIR"/$pattern; do
       [ -f "$file" ] && ((++total_files))
     done
@@ -182,7 +186,12 @@ upload_files() {
   fi
 
   log_info "Found $total_files files to upload"
-  for pattern in "${required_files[@]}"; do
+  for pattern in "${artifact_files[@]}"; do
+    upload_matching_files "$pattern"
+  done
+
+  log_info 'Publishing updater manifests after release artifacts'
+  for pattern in "${manifest_files[@]}"; do
     upload_matching_files "$pattern"
   done
 

@@ -17,3 +17,13 @@ test('uploads updater manifests to OSS and verifies their public URLs', () => {
   assert.match(script, /latest-mac\.yml/);
   assert.match(script, /curl --fail --silent --show-error/);
 });
+
+test('publishes updater manifests after release artifacts', () => {
+  const script = readFileSync(scriptPath, 'utf8');
+  const uploadFiles = script.slice(script.indexOf('upload_files()'), script.indexOf('\nmain()'));
+
+  assert.ok(
+    uploadFiles.indexOf('for pattern in "${artifact_files[@]}"; do') <
+      uploadFiles.indexOf('for pattern in "${manifest_files[@]}"; do'),
+  );
+});

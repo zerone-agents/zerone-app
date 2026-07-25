@@ -75,7 +75,7 @@ export class DreamEngine {
       .filter((group) => group.entries.length > 0)
       .map((group) => [
         `### ${group.workDir}`,
-        ...group.entries.map((entry) => `- [id=${entry.id} revision=${entry.revision}] ${entry.content}`),
+        ...group.entries.map((entry) => `- ${entry.content}`),
       ].join('\n'))
       .join('\n\n');
     const workspaceStats = workspaceGroups.map((group) => {
@@ -88,8 +88,8 @@ export class DreamEngine {
       };
     });
 
-    const memorySnapshot = memoryEntries.map((e) => `- [id=${e.id} revision=${e.revision}] ${e.content}`).join('\n');
-    const userSnapshot = userEntries.map((e) => `- [id=${e.id} revision=${e.revision}] ${e.content}`).join('\n');
+    const memorySnapshot = memoryEntries.map((e) => `- ${e.content}`).join('\n');
+    const userSnapshot = userEntries.map((e) => `- ${e.content}`).join('\n');
     const recentMessagesText = recentMessages
       .map((m) => `[${m.role}]: ${m.content}`)
       .join('\n');
@@ -113,6 +113,12 @@ export class DreamEngine {
     if (!result) return null;
 
     const rawToolCalls = extractToolCallResults(result);
+    const analysisText = result.text?.trim() ?? '';
+    if (!analysisText && rawToolCalls.length === 0) {
+      console.warn(TAG, `${GLOBAL_AGENT_ID} Agent 返回空结果，不记录为成功`);
+      return null;
+    }
+
     const addedContents = new Set(
       rawToolCalls
         .filter((c) => c.action === 'add' && c.target === 'memory' && typeof c.content === 'string')
@@ -135,7 +141,7 @@ export class DreamEngine {
         totalEntries,
         toolCallCount: toolCalls.length,
       },
-      analysisText: result.text,
+      analysisText,
       toolCalls,
       promotedCleanups,
     };
@@ -231,7 +237,7 @@ function createAuditLogger() {
 
   return {
     async save(result: DreamingResult): Promise<void> {
-      const dateStr = result.timestamp.split('T')[0];
+      const dateStr = formatAuditLocalDate(result.timestamp);
       const logPath = path.join(logDir, `${dateStr}.json`);
       let finalPath = logPath;
       let counter = 1;
@@ -254,4 +260,14 @@ function createAuditLogger() {
       }
     },
   };
+}
+
+export function formatAuditLocalDate(timestamp: string): string {
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) return timestamp.split('T')[0] ?? timestamp;
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }

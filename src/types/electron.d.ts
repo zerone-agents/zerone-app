@@ -89,6 +89,10 @@ interface ElectronStreamAPI {
   powerBlockerStop: (sessionId: string) => Promise<void>;
 }
 
+interface ElectronPowerAPI {
+  setApplicationActivityKeepalive: (enabled: boolean) => Promise<{ success: boolean }>;
+}
+
 interface ElectronNotificationAPI {
   show: (data: { title: string; body: string; sessionId: string }) => Promise<void>;
   onClick: (callback: (data: { sessionId: string }) => void) => () => void;
@@ -152,6 +156,7 @@ interface ElectronAPI {
   cron?: ElectronCronAPI;
   autoStart?: ElectronAutoStartAPI;
   stream?: ElectronStreamAPI;
+  power?: ElectronPowerAPI;
 }
 
 declare global {

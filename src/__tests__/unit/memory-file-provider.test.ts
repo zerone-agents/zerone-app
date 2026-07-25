@@ -132,12 +132,12 @@ describe('FileMemoryProvider (global memory)', () => {
   });
 
   describe('renderSnapshot', () => {
-    it('returns formatted snapshot with new tag names', async () => {
+    it('returns a Markdown projection without record metadata', async () => {
       const result = await memoryProvider.renderSnapshot();
-      assert.match(result, /<memories>/);
-      assert.match(result, /<global_memory/);
-      assert.match(result, /<user_profile/);
-      assert.doesNotMatch(result, /agent="/);
+      assert.match(result, /^# Global Memory/m);
+      assert.match(result, /^# User Profile/m);
+      assert.doesNotMatch(result, /id=/);
+      assert.doesNotMatch(result, /revision=/);
     });
   });
 

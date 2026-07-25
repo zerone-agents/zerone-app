@@ -193,6 +193,11 @@ const en = {
   'settings.title': 'Settings',
   'settings.description': 'Manage Zerone settings',
   'settings.general': 'General',
+  'settings.appActivityKeepalive': 'Keep Zerone active',
+  'settings.appActivityKeepaliveDesc': 'Keep Zerone active while it is running, including in the system tray. Your display can still sleep.',
+  'settings.appActivityKeepaliveWarningTitle': 'Keep Zerone active is not enabled',
+  'settings.appActivityKeepaliveWarning.memory': 'Background memory consolidation may be skipped or interrupted while the system sleeps. Enable “Keep Zerone active” in Settings - General.',
+  'settings.appActivityKeepaliveWarning.cron': 'Scheduled tasks may be skipped or interrupted while the system sleeps. Enable “Keep Zerone active” in Settings - General.',
   'settings.providers': 'Providers',
   'settings.about': 'About Us',
 
