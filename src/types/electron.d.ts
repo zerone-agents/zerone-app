@@ -91,6 +91,8 @@ interface ElectronStreamAPI {
 
 interface ElectronPowerAPI {
   setApplicationActivityKeepalive: (enabled: boolean) => Promise<{ success: boolean }>;
+  getPowerSource: () => Promise<{ onBatteryPower: boolean }>;
+  onPowerSourceChanged: (callback: (onBatteryPower: boolean) => void) => () => void;
 }
 
 interface ElectronHardwareAccelerationAPI {

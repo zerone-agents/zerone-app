@@ -17,6 +17,7 @@ import type { CronTask, CronExecution, CronExecutionStatus } from '@/types';
 import type { TranslationKey } from '@/i18n';
 import { cronClient } from '@/lib/cron-client';
 import { notifySessionCreated, subscribeToSessionArchived } from '@/lib/session-list-events';
+import { SYSTEM_SLEEP_INTERRUPTED_REASON } from '@/lib/cron/execution-reasons';
 
 interface CronTaskHistoryProps {
   task: CronTask;
@@ -74,6 +75,11 @@ const statusLabelKeys: Record<CronExecutionStatus, TranslationKey> = {
 
 function getStatusColor(status: CronExecutionStatus) {
   return statusColors[status];
+}
+
+function getExecutionErrorDisplay(error: string, t: (key: TranslationKey) => string): string {
+  if (error === SYSTEM_SLEEP_INTERRUPTED_REASON) return t('cron.executionInterruptedBySleep');
+  return error;
 }
 
 function isUnreadTerminalExecution(execution: CronExecution): boolean {
@@ -357,7 +363,7 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
                   <h4 className="text-xs font-medium text-destructive mb-2">Error</h4>
                   <div className="rounded-lg bg-destructive/5 border border-destructive/20 p-3">
                     <p className="text-xs text-destructive whitespace-pre-wrap">
-                      {selectedExecution.error}
+                      {getExecutionErrorDisplay(selectedExecution.error, t)}
                     </p>
                   </div>
                 </div>

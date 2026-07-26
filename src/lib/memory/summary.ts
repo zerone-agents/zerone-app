@@ -96,6 +96,10 @@ export class MemorySummary {
     console.log(TAG, 'started', { intervalMs: this.config.intervalMs, inactivityThresholdMs: this.config.inactivityThresholdMs });
   }
 
+  async reconcileAfterStartup(): Promise<void> {
+    if (!this.isRunning && !this.systemSleeping) await this.tick();
+  }
+
   stop(): void {
     if (this.timer) {
       clearInterval(this.timer);

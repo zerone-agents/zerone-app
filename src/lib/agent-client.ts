@@ -219,6 +219,12 @@ export async function resumeBackgroundMaintenanceFromSystemSleep(): Promise<void
   ]);
 }
 
+export async function reconcileBackgroundMaintenanceAfterStartup(): Promise<void> {
+  // Cron and Dreaming reconcile their latest missed run as part of start().
+  // Summary has no standalone scheduler startup run, so reconcile it here.
+  await memorySummaryScheduler?.reconcileAfterStartup();
+}
+
 function combineAbortSignals(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
   const timeout = AbortSignal.timeout(timeoutMs);
   return signal ? AbortSignal.any([signal, timeout]) : timeout;

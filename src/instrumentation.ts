@@ -20,9 +20,14 @@ export async function register(): Promise<void> {
     }
 
     try {
-      const { initDreamScheduler, initMemorySummaryScheduler } = await import('@/lib/agent-client');
+      const {
+        initDreamScheduler,
+        initMemorySummaryScheduler,
+        reconcileBackgroundMaintenanceAfterStartup,
+      } = await import('@/lib/agent-client');
       initMemorySummaryScheduler();
       initDreamScheduler();
+      await reconcileBackgroundMaintenanceAfterStartup();
     } catch (err) {
       console.error('[instrumentation] Failed to start memory schedulers:', err instanceof Error ? err.message : err);
       throw err;

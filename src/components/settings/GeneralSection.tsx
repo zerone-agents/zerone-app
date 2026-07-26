@@ -25,7 +25,7 @@ import { AppearanceSection } from "./AppearanceSection";
 import { AutoStartToggle } from "./AutoStartToggle";
 import { AppActivityKeepaliveToggle } from "./AppActivityKeepaliveToggle";
 
-export function GeneralSection({ highlightAppActivityKeepalive = false }: { highlightAppActivityKeepalive?: boolean }) {
+export function GeneralSection() {
   const [skipPermissions, setSkipPermissions] = useState(false);
   const [showSkipPermWarning, setShowSkipPermWarning] = useState(false);
   const [skipPermSaving, setSkipPermSaving] = useState(false);
@@ -285,7 +285,7 @@ export function GeneralSection({ highlightAppActivityKeepalive = false }: { high
         {isElectron && (
           <>
           <AutoStartToggle />
-          <AppActivityKeepaliveToggle highlight={highlightAppActivityKeepalive} />
+          <AppActivityKeepaliveToggle />
           <FieldRow
             label={t('settings.hardwareAcceleration')}
             description={t('settings.hardwareAccelerationDesc')}

@@ -1,6 +1,7 @@
 import type { CronTask } from '@zerone-agent/open-agent-sdk';
 import { claimCronExecution, updateCronExecution } from '@/lib/db';
 import type { CronExecutionStatus } from '@/types';
+import { SYSTEM_SLEEP_INTERRUPTED_REASON } from './execution-reasons';
 
 export type CronHeadlessExecutor = (
   task: CronTask,
@@ -35,7 +36,7 @@ type CronExecutionCoordinatorOptions = {
 };
 
 const INTERRUPTED_REASON = 'Cron execution interrupted during shutdown';
-export const SYSTEM_SLEEP_INTERRUPTED_REASON = 'Cron execution interrupted because the system is sleeping';
+export { SYSTEM_SLEEP_INTERRUPTED_REASON } from './execution-reasons';
 const DEFAULT_EXECUTION_TIMEOUT_MS = 10 * 60 * 1_000;
 
 class CronExecutionTimeoutError extends Error {

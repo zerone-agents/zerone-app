@@ -22,6 +22,7 @@ if (process.platform === 'win32') {
 
 const hardwareAccelerationConfigPath = path.join(app.getPath('userData'), 'hardware-acceleration.json');
 const gpuDiagnosticsLogPath = path.join(app.getPath('userData'), 'gpu-diagnostics.log');
+const powerDiagnosticsLogPath = path.join(app.getPath('userData'), 'power-diagnostics.log');
 
 function isHardwareAccelerationEnabled(): boolean {
   try {
@@ -39,6 +40,24 @@ function logGpuDiagnostic(event: string, details: Record<string, unknown> = {}):
     fs.appendFileSync(gpuDiagnosticsLogPath, `${entry}\n`, 'utf-8');
   } catch {
     // Diagnostics must never affect application startup or recovery.
+  }
+}
+
+function logPowerDiagnostic(event: string, details: Record<string, unknown> = {}): void {
+  const now = Date.now();
+  const entry = JSON.stringify({
+    timestamp: new Date(now).toISOString(),
+    event,
+    appActivityKeepaliveEnabled: appActivityKeepaliveBlockerId !== null,
+    onBatteryPower: powerMonitor.isOnBatteryPower(),
+    idleState: powerMonitor.getSystemIdleState(60),
+    ...details,
+  });
+  console.log(`[power] ${entry}`);
+  try {
+    fs.appendFileSync(powerDiagnosticsLogPath, `${entry}\n`, 'utf-8');
+  } catch {
+    // Diagnostics must never affect background automation.
   }
 }
 
@@ -1556,6 +1575,10 @@ app.whenReady().then(async () => {
     return { success: true };
   });
 
+  ipcMain.handle('power:get-power-source', () => ({
+    onBatteryPower: powerMonitor.isOnBatteryPower(),
+  }));
+
   ipcMain.handle('hardware-acceleration:get', () => ({
     // Return the saved preference, which may differ from the active value until restart.
     enabled: isHardwareAccelerationEnabled(),
@@ -1679,14 +1702,23 @@ app.whenReady().then(async () => {
 });
 
 powerMonitor.on('suspend', () => {
-  console.log('[power] system suspend detected');
+  logPowerDiagnostic('suspend');
   void postCronPowerAction('suspend');
 });
 
 powerMonitor.on('resume', () => {
-  console.log('[power] system resume detected');
+  logPowerDiagnostic('resume');
   void postCronPowerAction('resume');
 });
+
+function broadcastPowerSourceChanged(onBatteryPower: boolean): void {
+  for (const window of BrowserWindow.getAllWindows()) {
+    window.webContents.send('power:source-changed', onBatteryPower);
+  }
+}
+
+powerMonitor.on('on-ac', () => broadcastPowerSourceChanged(false));
+powerMonitor.on('on-battery', () => broadcastPowerSourceChanged(true));
 
 app.on('window-all-closed', () => {
   ensureTray();

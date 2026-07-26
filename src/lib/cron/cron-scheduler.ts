@@ -47,6 +47,7 @@ export class CronScheduler {
     this.stopped = false;
 
     console.log('[cron] CronScheduler started');
+    await this.prepareLatestMissedTriggers(Date.now());
     await this.runCheck();
     this.scheduleNextCheck();
   }

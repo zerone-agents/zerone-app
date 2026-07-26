@@ -30,8 +30,8 @@ export class DreamScheduler {
 
     this.scheduleNext();
 
-    if (this.shouldCatchUpAfterStartup()) {
-      console.log(TAG, '检测到休眠补偿：距上次运行已超过阈值，立即执行');
+    if (this.shouldCompensateLatestMissedRun()) {
+      console.log(TAG, '检测到启动前错过的 Dreaming，补跑最近一次');
       this.runAll().catch((err) => {
         console.error(TAG, '休眠补偿运行失败:', err);
       });
@@ -141,13 +141,6 @@ export class DreamScheduler {
         });
       }, 24 * 60 * 60 * 1000);
     }, delay);
-  }
-
-  private shouldCatchUpAfterStartup(): boolean {
-    const lastRun = this.loadLastRun();
-    if (!lastRun) return false;
-    const elapsed = Date.now() - lastRun;
-    return elapsed >= 25 * 60 * 60 * 1000;
   }
 
   private shouldCompensateLatestMissedRun(now = new Date()): boolean {
