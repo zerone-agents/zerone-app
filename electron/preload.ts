@@ -142,6 +142,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   power: {
     setApplicationActivityKeepalive: (enabled: boolean) => ipcRenderer.invoke('power:app-activity-keepalive-set', enabled),
+    getPowerSource: () => ipcRenderer.invoke('power:get-power-source'),
+    onPowerSourceChanged: (callback: (onBatteryPower: boolean) => void) => {
+      const listener = (_event: unknown, onBatteryPower: boolean) => callback(onBatteryPower);
+      ipcRenderer.on('power:source-changed', listener);
+      return () => { ipcRenderer.removeListener('power:source-changed', listener); };
+    },
   },
   hardwareAcceleration: {
     get: () => ipcRenderer.invoke('hardware-acceleration:get'),

@@ -336,7 +336,7 @@ describe('CronScheduler', () => {
     assert.deepEqual(fired, []);
   });
 
-  it('silently consumes triggers missed during system sleep', async () => {
+  it('runs the most recent trigger missed during system sleep after resume', async () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const st = new MockStorage([mkTask({ id: '00000000-missed', createdAt: now - 120_000 })]);
     const fired: string[] = [];
@@ -354,7 +354,7 @@ describe('CronScheduler', () => {
       Date.now = originalNow;
     }
 
-    assert.deepEqual(fired, []);
+    assert.deepEqual(fired, ['00000000-missed']);
     assert.deepEqual(st.markFiredCalls, [{ ids: ['00000000-missed'], firedAt: now }]);
   });
 });

@@ -15,7 +15,6 @@ import { useMemoryFootprintsUnread } from '@/hooks/useMemoryFootprintsUnread';
 import { useTranslation } from '@/hooks/useTranslation';
 import { MemoryAuditList } from './MemoryAuditList';
 import { shouldShowMemoryInitialLoader } from './memory-list-state';
-import { BackgroundActivityWarning } from '@/components/settings/BackgroundActivityWarning';
 
 const MEMORY_STATUS_KEYS = {
   active: 'memory.status.active',
@@ -217,7 +216,6 @@ function MemoryPageContentInner({
         <p className="mt-0.5 text-sm text-muted-foreground">{t('memory.subtitle')}</p>
       </div>
     </div>
-    <BackgroundActivityWarning messageKey="memory" className="mb-4" />
     <Tabs value={activeTab} onValueChange={handleTabChange} className="flex flex-col flex-1 min-h-0">
       <div className="flex items-center justify-between gap-3">
         <TabsList><TabsTrigger value="global">{t('memory.tab.global')}</TabsTrigger><TabsTrigger value="user">{t('memory.tab.user')}</TabsTrigger><TabsTrigger value="workspace">{t('memory.tab.workspace')}</TabsTrigger><TabsTrigger value="audit" className="gap-1.5">{t('memory.tab.audit')}{hasUnreadMemoryFootprints && <span className="h-2 w-2 rounded-full bg-status-warning" aria-label={t('memory.footprints.unread')} />}</TabsTrigger></TabsList>

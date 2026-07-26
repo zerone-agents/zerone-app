@@ -4,11 +4,17 @@ import { useCallback, useEffect, useState } from "react";
 import { Switch } from "@/components/ui/switch";
 import { FieldRow } from "@/components/patterns/FieldRow";
 import { useTranslation } from "@/hooks/useTranslation";
-import { APP_ACTIVITY_KEEPALIVE_CHANGED_EVENT } from "@/hooks/useAppActivityKeepalive";
+import { Warning } from "@/components/ui/icon";
 
-export function AppActivityKeepaliveToggle({ highlight = false }: { highlight?: boolean }) {
+export function AppActivityKeepaliveToggle() {
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState(false);
+  const [onBatteryPower, setOnBatteryPower] = useState(false);
+
+  const refreshPowerSource = useCallback(async () => {
+    const powerSource = await window.electronAPI?.power?.getPowerSource?.();
+    setOnBatteryPower(powerSource?.onBatteryPower === true);
+  }, []);
 
   useEffect(() => {
     fetch("/api/settings/app")
@@ -17,9 +23,12 @@ export function AppActivityKeepaliveToggle({ highlight = false }: { highlight?: 
         const isEnabled = data?.settings?.app_activity_keepalive === "true";
         setEnabled(isEnabled);
         void window.electronAPI?.power?.setApplicationActivityKeepalive(isEnabled);
+        void refreshPowerSource();
       })
       .catch(() => {});
-  }, []);
+  }, [refreshPowerSource]);
+
+  useEffect(() => window.electronAPI?.power?.onPowerSourceChanged?.(setOnBatteryPower), []);
 
   const handleToggle = useCallback(async (checked: boolean) => {
     const response = await fetch("/api/settings/app", {
@@ -31,17 +40,24 @@ export function AppActivityKeepaliveToggle({ highlight = false }: { highlight?: 
 
     await window.electronAPI?.power?.setApplicationActivityKeepalive(checked);
     setEnabled(checked);
-    window.dispatchEvent(new CustomEvent(APP_ACTIVITY_KEEPALIVE_CHANGED_EVENT, { detail: checked }));
-  }, []);
+    if (checked) void refreshPowerSource();
+  }, [refreshPowerSource]);
 
   return (
-    <FieldRow
-      label={t("settings.appActivityKeepalive")}
-      description={t("settings.appActivityKeepaliveDesc")}
-      separator
-      className={highlight ? "-mx-3 rounded-lg border-2 border-status-warning-border bg-status-warning-muted/20 px-3 py-3" : undefined}
-    >
-      <Switch checked={enabled} onCheckedChange={handleToggle} />
-    </FieldRow>
+    <div>
+      <FieldRow
+        label={t("settings.appActivityKeepalive")}
+        description={t("settings.appActivityKeepaliveDesc")}
+        separator
+      >
+        <Switch checked={enabled} onCheckedChange={handleToggle} />
+      </FieldRow>
+      {enabled && onBatteryPower && (
+        <div className="mt-2 flex items-center gap-1 rounded-lg border border-status-warning-border bg-status-warning-muted px-3 py-1.5 text-[13px] text-status-warning-foreground">
+          <Warning size={14} className="mt-px shrink-0" />
+          <span>{t("settings.appActivityKeepaliveBatteryWarning")}</span>
+        </div>
+      )}
+    </div>
   );
 }

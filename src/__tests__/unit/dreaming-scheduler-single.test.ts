@@ -107,12 +107,14 @@ describe('DreamScheduler (single-instance global)', () => {
 
   it('does not save last-run when the Agent call fails', async () => {
     const legacyLastRunFile = path.join(memoriesDir, 'failed-last-run.json');
+    const auditDir = path.join(memoriesDir, 'failed-dream-audit');
     const onComplete = mock.fn(() => {});
     const onError = mock.fn(() => {});
     const scheduler = new DreamScheduler({
       schedule: '0 3 * * *',
       memoriesDir,
       legacyLastRunFile,
+      auditDir,
       memoryProvider: createMockProvider() as never,
       callAgent: () => Promise.resolve(null),
       systemPrompt: '',
@@ -126,6 +128,85 @@ describe('DreamScheduler (single-instance global)', () => {
     assert.equal(fs.existsSync(legacyLastRunFile), false);
     assert.equal(onComplete.mock.callCount(), 0);
     assert.equal(onError.mock.callCount(), 1);
+    const auditFiles = fs.readdirSync(auditDir).filter((file) => file.endsWith('.json'));
+    assert.equal(auditFiles.length, 1);
+    const audit = JSON.parse(fs.readFileSync(path.join(auditDir, auditFiles[0]), 'utf-8'));
+    assert.equal(audit.status, 'failed');
+    assert.match(audit.error, /未生成结果/);
+    scheduler.stop();
+  });
+
+  it('records an Agent timeout without advancing last-run', async () => {
+    const auditDir = path.join(memoriesDir, 'timeout-dream-audit');
+    const onError = mock.fn(() => {});
+    deleteSetting('dream_last_run_at');
+    const scheduler = new DreamScheduler({
+      schedule: '0 3 * * *',
+      memoriesDir,
+      auditDir,
+      memoryProvider: createMockProvider() as never,
+      callAgent: () => Promise.reject(new Error('Agent timed out after 600000ms')),
+      systemPrompt: '',
+      getRecentMessages: () => Promise.resolve([]),
+      onError,
+    });
+
+    await scheduler.runAll();
+
+    const auditFiles = fs.readdirSync(auditDir).filter((file) => file.endsWith('.json'));
+    const audit = JSON.parse(fs.readFileSync(path.join(auditDir, auditFiles[0]), 'utf-8'));
+    assert.equal(audit.status, 'timeout');
+    assert.match(audit.error, /timed out/);
+    assert.equal(getSetting('dream_last_run_at'), undefined);
+    assert.equal(onError.mock.callCount(), 1);
+    scheduler.stop();
+  });
+
+  it('interrupts Dreaming during sleep, records it, and retries the missed run after resume', async () => {
+    const auditDir = path.join(memoriesDir, 'sleep-dream-audit');
+    deleteSetting('dream_last_run_at');
+    let receivedSignal: AbortSignal | undefined;
+    let calls = 0;
+    const scheduler = new DreamScheduler({
+      schedule: '0 3 * * *',
+      memoriesDir,
+      auditDir,
+      memoryProvider: createMockProvider() as never,
+      callAgent: (_system, _user, options) => {
+        calls++;
+        receivedSignal = options?.abortSignal;
+        if (calls === 1) {
+          return new Promise((_, reject) => {
+            receivedSignal?.addEventListener('abort', () => reject(receivedSignal?.reason), { once: true });
+          });
+        }
+        return Promise.resolve(emptyQueryResult());
+      },
+      systemPrompt: '',
+      getRecentMessages: () => Promise.resolve([]),
+    });
+
+    const run = scheduler.runAll();
+    await new Promise((resolve) => setImmediate(resolve));
+    await scheduler.suspendForSystemSleep();
+    await run;
+
+    const auditFiles = fs.readdirSync(auditDir).filter((file) => file.endsWith('.json'));
+    const interruptedAudit = JSON.parse(fs.readFileSync(path.join(auditDir, auditFiles[0]), 'utf-8'));
+    assert.equal(interruptedAudit.status, 'sleep-interrupted');
+    assert.equal(getSetting('dream_last_run_at'), undefined);
+
+    const now = new Date();
+    now.setHours(4, 0, 0, 0);
+    const originalNow = Date.now;
+    Date.now = () => now.getTime();
+    try {
+      await scheduler.resumeFromSystemSleep();
+      await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      Date.now = originalNow;
+    }
+    assert.equal(calls, 2);
     scheduler.stop();
   });
 

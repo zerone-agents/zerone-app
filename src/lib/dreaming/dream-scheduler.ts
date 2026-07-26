@@ -6,8 +6,8 @@ import type { DreamSchedulerConfig } from './dream-types';
 import { getSetting, setSetting } from '@/lib/db';
 
 const TAG = '[dream-scheduler]';
-const CATCHUP_THRESHOLD_MS = 25 * 60 * 60 * 1000;
 const DREAM_LAST_RUN_SETTING = 'dream_last_run_at';
+const SYSTEM_SLEEP_INTERRUPTED_REASON = 'Dreaming interrupted because the system is sleeping';
 
 function defaultLegacyLastRunFile(): string {
   return path.join(process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone'), 'dream-last-run.json');
@@ -16,6 +16,9 @@ function defaultLegacyLastRunFile(): string {
 export class DreamScheduler {
   private timer: NodeJS.Timeout | null = null;
   private isRunning = false;
+  private systemSleeping = false;
+  private activeController: AbortController | null = null;
+  private activeRun: Promise<void> | null = null;
 
   constructor(private config: DreamSchedulerConfig) {}
 
@@ -27,8 +30,8 @@ export class DreamScheduler {
 
     this.scheduleNext();
 
-    if (this.shouldCatchUp()) {
-      console.log(TAG, '检测到休眠补偿：距上次运行已超过阈值，立即执行');
+    if (this.shouldCompensateLatestMissedRun()) {
+      console.log(TAG, '检测到启动前错过的 Dreaming，补跑最近一次');
       this.runAll().catch((err) => {
         console.error(TAG, '休眠补偿运行失败:', err);
       });
@@ -42,10 +45,34 @@ export class DreamScheduler {
       this.timer = null;
     }
     this.isRunning = false;
+    this.activeController?.abort(new Error('Dreaming scheduler stopped'));
+    this.activeController = null;
+  }
+
+  async suspendForSystemSleep(): Promise<void> {
+    this.systemSleeping = true;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    this.activeController?.abort(new Error(SYSTEM_SLEEP_INTERRUPTED_REASON));
+    await this.activeRun;
+  }
+
+  async resumeFromSystemSleep(): Promise<void> {
+    if (!this.systemSleeping) return;
+    this.systemSleeping = false;
+    if (this.shouldCompensateLatestMissedRun()) {
+      console.log(TAG, '检测到睡眠期间错过的 Dreaming，补跑最近一次');
+      void this.runAll();
+    }
+    this.scheduleNext();
   }
 
   async runAll(): Promise<void> {
     const now = new Date();
+    if (this.systemSleeping) return;
     const isRunning = this.isRunning;
     console.log(TAG, `[${now.toISOString()}] 运行状态检查: isRunning=${isRunning}`);
     if (isRunning) {
@@ -54,6 +81,8 @@ export class DreamScheduler {
     }
 
     this.isRunning = true;
+    const controller = new AbortController();
+    this.activeController = controller;
     console.log(TAG, `开始全局 Dreaming... 当前时间: ${new Date().toISOString()}`);
 
     try {
@@ -62,9 +91,12 @@ export class DreamScheduler {
         memoryProvider: this.config.memoryProvider,
         callAgent: this.config.callAgent,
         getRecentMessages: this.config.getRecentMessages,
+        auditDir: this.config.auditDir,
       });
 
-      const result = await engine.run();
+      const run = engine.run({ abortSignal: controller.signal });
+      this.activeRun = run.then(() => undefined, () => undefined);
+      const result = await run;
       if (result) {
         this.config.onComplete?.(result);
         this.saveLastRun();
@@ -79,6 +111,8 @@ export class DreamScheduler {
       this.config.onError?.(err instanceof Error ? err : new Error(String(err)));
     } finally {
       this.isRunning = false;
+      if (this.activeController === controller) this.activeController = null;
+      this.activeRun = null;
     }
   }
 
@@ -109,12 +143,11 @@ export class DreamScheduler {
     }, delay);
   }
 
-  private shouldCatchUp(): boolean {
+  private shouldCompensateLatestMissedRun(now = new Date()): boolean {
+    const latestScheduledRun = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 3, 0, 0);
+    if (latestScheduledRun > now) latestScheduledRun.setDate(latestScheduledRun.getDate() - 1);
     const lastRun = this.loadLastRun();
-    if (!lastRun) return false;
-    const elapsed = Date.now() - lastRun;
-    console.log(TAG, `休眠补偿检查: 上次运行=${new Date(lastRun).toISOString()}, 距今=${Math.round(elapsed / 1000 / 60)} 分钟, 阈值=${CATCHUP_THRESHOLD_MS / 1000 / 60} 分钟`);
-    return elapsed >= CATCHUP_THRESHOLD_MS;
+    return !lastRun || lastRun < latestScheduledRun.getTime();
   }
 
   private loadLastRun(): number | null {
