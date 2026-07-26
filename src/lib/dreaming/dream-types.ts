@@ -51,8 +51,9 @@ export const DEFAULT_GLOBAL_DREAM_PROMPT = `你是跨会话、跨 Agent 的全�
 export interface DreamingConfig {
   systemPrompt: string;
   memoryProvider: FileMemoryProvider;
-  callAgent: (systemPrompt: string, userPrompt: string) => Promise<QueryResult | null>;
+  callAgent: (systemPrompt: string, userPrompt: string, options?: { abortSignal?: AbortSignal }) => Promise<QueryResult | null>;
   getRecentMessages: (limit: number) => Promise<Array<{ role: string; content: string; created_at?: string }>>;
+  auditDir?: string;
 }
 
 export interface DreamPromptInput {
@@ -81,6 +82,7 @@ export interface ToolCallRecord {
 export interface DreamingResult {
   timestamp: string;
   agentId: 'global';
+  status: 'succeeded' | 'failed' | 'timeout' | 'sleep-interrupted';
   durationMs: number;
   summary: {
     totalEntries: number;
@@ -89,16 +91,18 @@ export interface DreamingResult {
   analysisText: string;
   toolCalls: ToolCallRecord[];
   promotedCleanups: Array<{ workDir: string; removedCount: number }>;
+  error?: string;
 }
 
 export interface DreamSchedulerConfig {
   schedule: string;
   systemPrompt: string;
   memoryProvider: FileMemoryProvider;
-  callAgent: (systemPrompt: string, userPrompt: string) => Promise<QueryResult | null>;
+  callAgent: (systemPrompt: string, userPrompt: string, options?: { abortSignal?: AbortSignal }) => Promise<QueryResult | null>;
   getRecentMessages: (limit: number) => Promise<Array<{ role: string; content: string; created_at?: string }>>;
   onComplete?: (result: DreamingResult) => void;
   onError?: (error: Error) => void;
   memoriesDir?: string;
   legacyLastRunFile?: string;
+  auditDir?: string;
 }

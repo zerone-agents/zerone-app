@@ -131,6 +131,57 @@ describe('MemorySummary', () => {
     assert.equal(called, false);
   });
 
+  it('does not start summary work while sleeping and runs a pending scan on resume', async () => {
+    let calls = 0;
+    const now = toDbTime(new Date(Date.now() - 60_000).toISOString());
+    const summary = new MemorySummary(makeConfig({
+      getSessions: () => [makeSession()],
+      getLatestMessage: () => ({ createdAt: now }),
+      getRecentMessages: async () => [{ role: 'user', content: 'remember this' }],
+      callAgent: async () => {
+        calls++;
+        return {
+          text: '无需更新', usage: { input_tokens: 0, output_tokens: 0 }, num_turns: 1, duration_ms: 0, messages: [],
+        } as QueryResult;
+      },
+    }));
+
+    await summary.suspendForSystemSleep();
+    await (summary as unknown as { tick(): Promise<void> }).tick();
+    assert.equal(calls, 0);
+
+    await summary.resumeFromSystemSleep();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls, 1);
+    summary.stop();
+  });
+
+  it('records a sleep interruption without advancing the summary checkpoint', async () => {
+    const now = toDbTime(new Date(Date.now() - 60_000).toISOString());
+    let signal: AbortSignal | undefined;
+    const summary = new MemorySummary(makeConfig({
+      getSessions: () => [makeSession()],
+      getLatestMessage: () => ({ createdAt: now }),
+      getRecentMessages: async () => [{ role: 'user', content: 'remember this' }],
+      callAgent: async (_system, _user, _context, options) => new Promise((_, reject) => {
+        signal = options?.abortSignal;
+        signal?.addEventListener('abort', () => reject(signal?.reason), { once: true });
+      }),
+    }));
+
+    const tick = (summary as unknown as { tick(): Promise<void> }).tick();
+    await new Promise((resolve) => setImmediate(resolve));
+    await summary.suspendForSystemSleep();
+    await tick;
+
+    const auditDir = path.join(tmpDir, 'memories', 'summary');
+    const files = fs.readdirSync(auditDir).filter((file) => file.endsWith('.json'));
+    const audit = JSON.parse(fs.readFileSync(path.join(auditDir, files[0]), 'utf8'));
+    assert.equal(audit.status, 'sleep-interrupted');
+    assert.equal((summary as unknown as { getCheckpoint(id: string): string | undefined }).getCheckpoint('session-1'), undefined);
+    summary.stop();
+  });
+
   it('refuses to summarize if required tools are missing', async () => {
     const provider = createProvider();
     const config = makeConfig({

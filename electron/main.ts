@@ -265,7 +265,7 @@ async function postCronPowerAction(action: 'suspend' | 'resume'): Promise<void> 
     const req = http.request({
       hostname: '127.0.0.1',
       port: serverPort,
-      path: '/api/cron/power',
+      path: '/api/automation/power',
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${cronShutdownToken}`,

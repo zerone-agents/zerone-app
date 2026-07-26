@@ -61,7 +61,7 @@ export function initMemorySummaryScheduler(): void {
     inactivityThresholdMs: MEMORY_SUMMARY_INACTIVITY_MS,
     memoryProvider: summaryMemoryProvider,
     tools: [summaryMemoryTool, summaryMemorySearchTool, summarySessionSearchTool],
-    callAgent: async (systemPrompt, userPrompt, context) => {
+    callAgent: async (systemPrompt, userPrompt, context, options) => {
       const resolved = resolveForAgentRuntime();
       const agent = createAgent({
         apiKey: resolved.provider?.api_key ?? undefined,
@@ -76,7 +76,7 @@ export function initMemorySummaryScheduler(): void {
       });
       try {
         const result = await agent.prompt(userPrompt, {
-          abortSignal: AbortSignal.timeout(BACKGROUND_AGENT_TIMEOUT_MS),
+          abortSignal: combineAbortSignals(options?.abortSignal, BACKGROUND_AGENT_TIMEOUT_MS),
         });
         return result;
       } catch (err) {
@@ -129,7 +129,7 @@ export function initDreamScheduler(): void {
     schedule: '0 3 * * *',
     systemPrompt: DEFAULT_GLOBAL_DREAM_PROMPT,
     memoryProvider: dreamingMemoryProvider,
-    callAgent: async (systemPrompt, userPrompt) => {
+    callAgent: async (systemPrompt, userPrompt, options) => {
       const resolved = resolveForAgentRuntime();
       const agent = createAgent({
         apiKey: resolved.provider?.api_key ?? undefined,
@@ -143,13 +143,9 @@ export function initDreamScheduler(): void {
         systemPrompt,
       });
       try {
-        const result = await agent.prompt(userPrompt, {
-          abortSignal: AbortSignal.timeout(BACKGROUND_AGENT_TIMEOUT_MS),
+        return await agent.prompt(userPrompt, {
+          abortSignal: combineAbortSignals(options?.abortSignal, BACKGROUND_AGENT_TIMEOUT_MS),
         });
-        return result;
-      } catch (err) {
-        console.warn('[dream-scheduler] callAgent error', { error: String(err) });
-        return null;
       } finally {
         agent.close().catch(() => {});
       }
@@ -207,6 +203,25 @@ export function stopDreamScheduler(): void {
 
 export function isDreamSchedulerRunning(): boolean {
   return dreamScheduler !== null;
+}
+
+export async function suspendBackgroundMaintenanceForSystemSleep(): Promise<void> {
+  await Promise.all([
+    dreamScheduler?.suspendForSystemSleep(),
+    memorySummaryScheduler?.suspendForSystemSleep(),
+  ]);
+}
+
+export async function resumeBackgroundMaintenanceFromSystemSleep(): Promise<void> {
+  await Promise.all([
+    dreamScheduler?.resumeFromSystemSleep(),
+    memorySummaryScheduler?.resumeFromSystemSleep(),
+  ]);
+}
+
+function combineAbortSignals(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }
 
 // ── Exports ──

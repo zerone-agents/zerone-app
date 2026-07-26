@@ -18,6 +18,7 @@ export interface SummaryConfig {
     systemPrompt: string,
     userPrompt: string,
     context: { tools: ToolDefinition[]; allowedTools: string[] },
+    options?: { abortSignal?: AbortSignal },
   ) => Promise<QueryResult | null>;
 }
 
@@ -31,9 +32,11 @@ interface SummaryAuditRecord {
   sessionId: string;
   workingDirectory: string;
   summarizedThrough: string;
+  status: 'succeeded' | 'failed' | 'sleep-interrupted';
   analysisText: string;
   toolCalls: Array<{ name: string; action?: string; target?: string; ok: boolean; message?: string }>;
   durationMs: number;
+  error?: string;
 }
 
 function buildSystemPrompt(workspaceSnapshot: string): string {
@@ -78,6 +81,9 @@ ${transcript}
 export class MemorySummary {
   private timer: ReturnType<typeof setInterval> | null = null;
   private isRunning = false;
+  private systemSleeping = false;
+  private resumePending = false;
+  private activeController: AbortController | null = null;
   private readonly auditLogger = createSummaryAuditLogger();
 
   constructor(private config: SummaryConfig) {}
@@ -95,6 +101,28 @@ export class MemorySummary {
       clearInterval(this.timer);
       this.timer = null;
     }
+    this.activeController?.abort(new Error('Memory summary scheduler stopped'));
+    this.activeController = null;
+  }
+
+  async suspendForSystemSleep(): Promise<void> {
+    this.systemSleeping = true;
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    this.activeController?.abort(new Error('Memory summary interrupted because the system is sleeping'));
+  }
+
+  async resumeFromSystemSleep(): Promise<void> {
+    if (!this.systemSleeping) return;
+    this.systemSleeping = false;
+    if (!this.timer) this.start();
+    this.resumePending = true;
+    if (!this.isRunning) {
+      this.resumePending = false;
+      await this.tick();
+    }
   }
 
   destroy(): void {
@@ -102,8 +130,10 @@ export class MemorySummary {
   }
 
   private async tick(): Promise<void> {
-    if (this.isRunning) return;
+    if (this.isRunning || this.systemSleeping) return;
     this.isRunning = true;
+    const controller = new AbortController();
+    this.activeController = controller;
     try {
     console.log(TAG, 'tick');
     const now = Date.now();
@@ -124,11 +154,17 @@ export class MemorySummary {
 
       const afterTime = this.getCheckpoint(session.id) ?? new Date(0).toISOString();
       const upToTime = new Date(now - this.config.inactivityThresholdMs).toISOString();
-      const summarized = await this.summarizeSession(session, afterTime, upToTime);
+      if (this.systemSleeping) break;
+      const summarized = await this.summarizeSession(session, afterTime, upToTime, controller.signal);
       if (summarized) this.setCheckpoint(session.id, upToTime);
     }
     } finally {
       this.isRunning = false;
+      if (this.activeController === controller) this.activeController = null;
+      if (this.resumePending && !this.systemSleeping) {
+        this.resumePending = false;
+        void this.tick();
+      }
     }
   }
 
@@ -136,6 +172,7 @@ export class MemorySummary {
     session: ChatSession,
     afterTime: string,
     upToTime: string,
+    abortSignal: AbortSignal,
   ): Promise<boolean> {
     const startTime = Date.now();
     try {
@@ -175,8 +212,21 @@ export class MemorySummary {
           userPrompt: userPrompt.slice(0, 2000),
         });
 
-        const result = await this.callAgentWithRetry(systemPrompt, userPrompt);
+        const result = await this.callAgentWithRetry(systemPrompt, userPrompt, abortSignal);
         if (!result) {
+          await this.auditLogger.save({
+            timestamp: new Date().toISOString(),
+            sessionId: session.id,
+            workingDirectory: workDir,
+            summarizedThrough: upToTime,
+            status: this.systemSleeping || abortSignal.aborted ? 'sleep-interrupted' : 'failed',
+            analysisText: '',
+            toolCalls: [],
+            durationMs: Date.now() - startTime,
+            error: abortSignal.aborted
+              ? formatError(abortSignal.reason)
+              : 'Memory Summary Agent 调用未生成结果。',
+          });
           console.warn(TAG, 'summarize failed after retries', { sessionId: session.id });
           return false;
         }
@@ -187,6 +237,7 @@ export class MemorySummary {
           sessionId: session.id,
           workingDirectory: workDir,
           summarizedThrough: upToTime,
+          status: 'succeeded',
           analysisText: result.text.trim(),
           toolCalls: toolCalls.map((call) => ({
             name: call.name,
@@ -214,6 +265,21 @@ export class MemorySummary {
       return true;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
+      try {
+        await this.auditLogger.save({
+          timestamp: new Date().toISOString(),
+          sessionId: session.id,
+          workingDirectory: session.working_directory!,
+          summarizedThrough: upToTime,
+          status: this.systemSleeping || abortSignal.aborted ? 'sleep-interrupted' : 'failed',
+          analysisText: '',
+          toolCalls: [],
+          durationMs: Date.now() - startTime,
+          error: message,
+        });
+      } catch (auditError) {
+        console.warn(TAG, 'failed to save summary failure audit', auditError);
+      }
       console.warn(TAG, 'summarize session failed', { sessionId: session.id, error: message });
       return false;
     }
@@ -230,7 +296,7 @@ export class MemorySummary {
       .run(sessionId, summarizedThrough);
   }
 
-  private async callAgentWithRetry(systemPrompt: string, userPrompt: string): Promise<QueryResult | null> {
+  private async callAgentWithRetry(systemPrompt: string, userPrompt: string, abortSignal: AbortSignal): Promise<QueryResult | null> {
     const toolNames = this.config.tools.map((t) => t.name);
     if (!toolNames.includes('Memory') || !toolNames.includes('MemorySearch') || !toolNames.includes('SessionSearch')) {
       console.error(TAG, 'Missing required tools: Memory, MemorySearch, and SessionSearch. Refusing to summarize.');
@@ -238,11 +304,12 @@ export class MemorySummary {
     }
 
     for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+      if (this.systemSleeping || abortSignal.aborted) return null;
       try {
         const result = await this.config.callAgent(systemPrompt, userPrompt, {
           tools: this.config.tools,
           allowedTools: toolNames,
-        });
+        }, { abortSignal });
         if (result) {
           const hasAnalysis = result.text.trim().length > 0;
           const hasToolCalls = extractToolCalls(result).length > 0;
@@ -253,8 +320,8 @@ export class MemorySummary {
         const message = err instanceof Error ? err.message : String(err);
         console.warn(TAG, 'call agent attempt failed', { attempt, error: message });
       }
-      if (attempt < MAX_RETRIES) {
-        await sleep(RETRY_DELAY_MS);
+      if (attempt < MAX_RETRIES && !this.systemSleeping && !abortSignal.aborted) {
+        await sleep(RETRY_DELAY_MS, abortSignal);
       }
     }
     return null;
@@ -291,8 +358,18 @@ function createSummaryAuditLogger() {
   };
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sleep(ms: number, abortSignal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    abortSignal?.addEventListener('abort', () => {
+      clearTimeout(timer);
+      resolve();
+    }, { once: true });
+  });
+}
+
+function formatError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 function extractToolCalls(result: QueryResult): Array<{ id: string; name: string; input: Record<string, unknown>; output?: string; isError?: boolean }> {

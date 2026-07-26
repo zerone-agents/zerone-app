@@ -77,7 +77,7 @@ export class CronScheduler {
     if (!this.systemSleeping || this.stopped || this.closing) return;
 
     this.systemSleeping = false;
-    await this.discardMissedTriggers(Date.now());
+    await this.prepareLatestMissedTriggers(Date.now());
     await this.runCheck();
     this.scheduleNextCheck();
   }
@@ -244,36 +244,29 @@ export class CronScheduler {
     }
   }
 
-  private async discardMissedTriggers(now: number): Promise<void> {
+  private async prepareLatestMissedTriggers(now: number): Promise<void> {
     const tasks = await this.options.storage.load();
     for (const task of tasks) {
       const next = this.nextFireAt.get(task.id);
       if (next === undefined || next > now) continue;
 
       if (task.recurring) {
-        const nextRunAt = jitteredNextCronRunMs(
-          task.cron,
-          now,
-          task.id,
-          DEFAULT_CRON_JITTER_CONFIG,
-        ) ?? Infinity;
-        this.nextFireAt.set(task.id, nextRunAt);
-        await this.options.storage.markFired([task.id], now);
-        await this.persistNextRunAt(task, nextRunAt);
-        await this.notifyTaskChanged({
-          ...task,
-          lastFiredAt: now,
-          nextRunAt: this.persistedNextRunAt(nextRunAt),
-        });
-      } else if (task.cron === '@once') {
-        this.nextFireAt.delete(task.id);
-        await this.options.storage.markFired([task.id], now);
-        await this.persistNextRunAt(task, null);
-        await this.notifyTaskChanged({ ...task, lastFiredAt: now, nextRunAt: null });
-      } else {
-        this.nextFireAt.delete(task.id);
-        await this.options.storage.remove([task.id]);
-        await this.notifyTaskChanged({ ...task, nextRunAt: null });
+        let latestMissed = next;
+        let candidate = next;
+        // A long sleep may span many intervals. Keep only the most recent
+        // scheduled occurrence; process() will submit it exactly once.
+        for (let count = 0; count < 10_000; count++) {
+          const following = jitteredNextCronRunMs(
+            task.cron,
+            candidate,
+            task.id,
+            DEFAULT_CRON_JITTER_CONFIG,
+          ) ?? Infinity;
+          if (following > now) break;
+          latestMissed = following;
+          candidate = following;
+        }
+        this.nextFireAt.set(task.id, latestMissed);
       }
     }
   }

@@ -20,10 +20,10 @@ export class DreamEngine {
   private auditLogger: { save(result: DreamingResult): Promise<void> };
 
   constructor(private config: DreamingConfig) {
-    this.auditLogger = createAuditLogger();
+    this.auditLogger = createAuditLogger(config.auditDir);
   }
 
-  async run(): Promise<DreamingResult | null> {
+  async run(options: { abortSignal?: AbortSignal } = {}): Promise<DreamingResult | null> {
     if (this.isRunning) {
       console.log(TAG, `${GLOBAL_AGENT_ID} 已在运行中，跳过`);
       return null;
@@ -33,8 +33,11 @@ export class DreamEngine {
     const startTime = Date.now();
 
     try {
-      const result = await this.executeDreaming();
-      if (!result) return null;
+      const result = await this.executeDreaming(options);
+      if (!result) {
+        await this.saveFailure(startTime, new Error('Dreaming Agent 调用未生成结果。'));
+        return null;
+      }
       const durationMs = Date.now() - startTime;
 
       const finalResult: DreamingResult = {
@@ -51,6 +54,7 @@ export class DreamEngine {
 
       return finalResult;
     } catch (err) {
+      await this.saveFailure(startTime, err);
       console.error(TAG, `${GLOBAL_AGENT_ID} Dreaming 失败:`, err);
       throw err;
     } finally {
@@ -58,7 +62,7 @@ export class DreamEngine {
     }
   }
 
-  private async executeDreaming(): Promise<Omit<DreamingResult, 'durationMs'> | null> {
+  private async executeDreaming(options: { abortSignal?: AbortSignal }): Promise<Omit<DreamingResult, 'durationMs'> | null> {
     const provider = this.config.memoryProvider as FileMemoryProvider;
     const memoryEntries = await provider.getAll('memory');
     const userEntries = await provider.getAll('user');
@@ -108,7 +112,7 @@ export class DreamEngine {
 
     console.log(TAG, `${GLOBAL_AGENT_ID} 调用 agent，system prompt: ${systemPrompt.length} 字符，user prompt: ${userPrompt.length} 字符`);
 
-    const result = await this.config.callAgent(systemPrompt, userPrompt);
+    const result = await this.config.callAgent(systemPrompt, userPrompt, options);
 
     if (!result) return null;
 
@@ -137,6 +141,7 @@ export class DreamEngine {
     return {
       timestamp: new Date().toISOString(),
       agentId: GLOBAL_AGENT_ID,
+      status: 'succeeded',
       summary: {
         totalEntries,
         toolCallCount: toolCalls.length,
@@ -145,6 +150,28 @@ export class DreamEngine {
       toolCalls,
       promotedCleanups,
     };
+  }
+
+  private async saveFailure(startTime: number, error: unknown): Promise<void> {
+    const message = error instanceof Error ? error.message : String(error);
+    const status = /system is sleeping|sleep-interrupted/i.test(message)
+      ? 'sleep-interrupted'
+      : /abort|timeout|timed out/i.test(message) ? 'timeout' : 'failed';
+    try {
+      await this.auditLogger.save({
+        timestamp: new Date().toISOString(),
+        agentId: GLOBAL_AGENT_ID,
+        status,
+        durationMs: Date.now() - startTime,
+        summary: { totalEntries: 0, toolCallCount: 0 },
+        analysisText: '',
+        toolCalls: [],
+        promotedCleanups: [],
+        error: message,
+      });
+    } catch (auditError) {
+      console.warn(TAG, `${GLOBAL_AGENT_ID} Dreaming 失败审计写入失败:`, auditError);
+    }
   }
 
   private async cleanupPromotedFromWorkspaces(
@@ -230,9 +257,9 @@ function extractToolCallResults(result: QueryResult): ToolCallRecord[] {
   return records;
 }
 
-function createAuditLogger() {
+function createAuditLogger(auditDir?: string) {
   const AUDIT_RETENTION_DAYS = 30;
-  const logDir = path.join(process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone'), 'memories', 'dreaming');
+  const logDir = auditDir ?? path.join(process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone'), 'memories', 'dreaming');
   if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
 
   return {
