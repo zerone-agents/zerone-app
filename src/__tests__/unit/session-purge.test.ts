@@ -80,6 +80,21 @@ test('StreamRegistry remove closes subscribers and drops a terminal snapshot', a
   registry.dispose();
 });
 
+test('StreamRegistry consumes a steering request only at a safe boundary', () => {
+  const registry = new StreamRegistry();
+  const sessionId = 'steer-session';
+  registry.register(sessionId, () => new ReadableStream<string>({
+    // Keep the runtime active so the steering boundary can be exercised.
+    start() {},
+  }), { sdkSessionId: '' });
+
+  assert.equal(registry.requestSteer(sessionId), true);
+  assert.equal(registry.interruptAtSteerBoundary(sessionId), true);
+  assert.equal(registry.getSnapshot(sessionId)?.phase, 'active');
+  assert.equal(registry.interruptAtSteerBoundary(sessionId), false);
+  registry.dispose();
+});
+
 test('purgeArchivedSession removes SDK transcript and its owned workspace', async () => {
   const session = createSession('purge');
   updateSessionStatus(session.id, 'archived');

@@ -321,6 +321,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
     abortController,
     files,
     onRuntimeStatusChange,
+    onSafeBoundary,
     effort,
     currentUserMessageId,
   } = options;
@@ -470,6 +471,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         );
 
         let sdkUserIdCaptured = false;
+        let pendingToolUseIds = new Set<string>();
 
         interruptCheckInterval = sessionId ? setInterval(() => {
           if (!wasSessionInterrupted(sessionId)) return;
@@ -494,7 +496,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           requestedModel: options.model,
         };
 
-        for await (const message of conversation) {
+        streamLoop: for await (const message of conversation) {
           if (abortController?.signal.aborted) {
             break;
           }
@@ -525,6 +527,14 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 } catch {}
               }
               assistantHandler(assistantMsg, streamCtx);
+              pendingToolUseIds = new Set(
+                assistantMsg.message.content
+                  .filter((block) => block.type === 'tool_use')
+                  .map((block) => block.id),
+              );
+              if (pendingToolUseIds.size === 0 && onSafeBoundary?.('assistant_complete')) {
+                break streamLoop;
+              }
               break;
             }
 
@@ -533,6 +543,12 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 message as import('@zerone-agent/open-agent-sdk').SDKToolResultMessage,
                 streamCtx,
               );
+              pendingToolUseIds.delete(
+                (message as import('@zerone-agent/open-agent-sdk').SDKToolResultMessage).result.tool_use_id,
+              );
+              if (pendingToolUseIds.size === 0 && onSafeBoundary?.('tool_results_complete')) {
+                break streamLoop;
+              }
               break;
             }
 

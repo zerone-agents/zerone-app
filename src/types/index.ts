@@ -1031,6 +1031,8 @@ export interface SessionStreamSnapshot {
   finalMessageContent: string | null;
   /** Whether the stream was terminated by the user (e.g. clicking Stop) rather than an error */
   isUserStopped?: boolean;
+  /** Whether a queued user message intentionally steered this stream at a safe boundary. */
+  isSteered?: boolean;
   /** Pending AskUserQuestion questions awaiting user response */
   pendingQuestions: PendingUserQuestion[];
   lastUsage?: TokenUsage | null;
@@ -1058,6 +1060,8 @@ export interface QueuedMessage {
   /** JSON string of MessageContentBlock[] for structured content */
   blocksJson?: string;
   skillName?: string;
+  /** Set when the user chooses this item as the next steering message. */
+  steerOrder?: number;
   createdAt: number;
 }
 
@@ -1090,6 +1094,8 @@ export interface AgentStreamOptions {
   /** Session's stored provider ID — passed to resolveForAgentRuntime */
   sessionProviderId?: string;
   onRuntimeStatusChange?: (status: string) => void;
+  /** Invoked while the SDK generator is paused at an interrupt-safe boundary. */
+  onSafeBoundary?: (boundary: 'tool_results_complete' | 'assistant_complete') => boolean;
   /** Per-session bypass: when true, skip all permission checks for this session */
   bypassPermissions?: boolean;
   /** Dynamic getter — re-reads profile from DB on each tool call so mid-stream changes take effect immediately */

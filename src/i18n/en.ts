@@ -180,6 +180,9 @@ const en = {
   // ── Message Queue ───────────────────────────────────────────
   'chat.queue.waiting': 'Queued',
   'chat.queue.cancel': 'Cancel',
+  'chat.queue.steer': 'Steer',
+  'chat.queue.steerBeta': 'Steer (Beta)',
+  'chat.queue.steering': 'Steering',
 
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': 'Attach files',

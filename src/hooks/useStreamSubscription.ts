@@ -193,7 +193,7 @@ export function useStreamSubscription({
       }
 
       const isStopped = snapshot.phase === 'stopped';
-      const stoppedErrorMsg = isStopped && !snapshot.isUserStopped
+      const stoppedErrorMsg = isStopped && !snapshot.isUserStopped && !snapshot.isSteered
         ? t('streamError.generationStopped' as Parameters<typeof t>[0])
         : null;
 

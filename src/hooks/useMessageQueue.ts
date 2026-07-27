@@ -4,6 +4,7 @@ import { useSyncExternalStore, useCallback } from 'react';
 import {
   enqueueMessage,
   removeMessage,
+  steerMessage,
   clearQueue,
   getQueue,
   subscribeQueue,
@@ -33,7 +34,29 @@ export function useMessageQueue(sessionId: string | null) {
   const cancelMessage = useCallback(
     (id: string) => {
       if (!sessionId) return;
+      const wasSteered = getQueue(sessionId).find((message) => message.id === id)?.steerOrder !== undefined;
       removeMessage(sessionId, id);
+      if (wasSteered) {
+        void fetch('/api/chat/steer', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sessionId, cancel: true }),
+        });
+      }
+    },
+    [sessionId],
+  );
+
+  const steerQueuedMessage = useCallback(
+    (id: string) => {
+      if (!sessionId || !steerMessage(sessionId, id)) return;
+      // Best effort: a missing/inactive runtime simply lets the promoted item
+      // drain normally when the current stream completes.
+      void fetch('/api/chat/steer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId }),
+      });
     },
     [sessionId],
   );
@@ -43,5 +66,5 @@ export function useMessageQueue(sessionId: string | null) {
     clearQueue(sessionId);
   }, [sessionId]);
 
-  return { queue, enqueue, cancelMessage, clearAll };
+  return { queue, enqueue, cancelMessage, steerQueuedMessage, clearAll };
 }

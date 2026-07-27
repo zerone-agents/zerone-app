@@ -23,6 +23,7 @@ const GLOBAL_KEY = '__streamRegistry__' as const;
 export class StreamRegistry {
   private states = new Map<string, ServerStreamState>();
   private pendingInterruptions = new Map<string, unknown>();
+  private pendingSteers = new Map<string, number>();
   private idleTimer: ReturnType<typeof setInterval> | null = null;
   private gcTimers = new Set<ReturnType<typeof setTimeout>>();
 
@@ -286,6 +287,7 @@ export class StreamRegistry {
       completedAt: Date.now(),
       finalMessageContent,
       isUserStopped: overrides.phase === 'stopped',
+      isSteered: state.snapshot.isSteered,
     };
     this.recordEvent(state, {
       type: overrides.phase === 'stopped' ? 'stopped' : overrides.phase === 'error' ? 'error' : 'done',
@@ -359,6 +361,35 @@ export class StreamRegistry {
     this.pendingInterruptions.set(sessionId, reason);
   }
 
+  /** Request interruption at the next SDK-safe output boundary. */
+  requestSteer(sessionId: string): boolean {
+    const state = this.states.get(sessionId);
+    if (!state || state.snapshot.phase !== 'active') return false;
+    this.pendingSteers.set(sessionId, (this.pendingSteers.get(sessionId) ?? 0) + 1);
+    return true;
+  }
+
+  /** Cancel one not-yet-consumed steering request (for a removed queue item). */
+  cancelSteer(sessionId: string): void {
+    const pending = this.pendingSteers.get(sessionId) ?? 0;
+    if (pending <= 1) this.pendingSteers.delete(sessionId);
+    else this.pendingSteers.set(sessionId, pending - 1);
+  }
+
+  /**
+   * Called directly by the Agent stream while its async generator is paused.
+   * Aborting here prevents the SDK from beginning the following LLM turn.
+   */
+  interruptAtSteerBoundary(sessionId: string): boolean {
+    const state = this.states.get(sessionId);
+    const pending = this.pendingSteers.get(sessionId) ?? 0;
+    if (!state || state.snapshot.phase !== 'active' || pending === 0) return false;
+    this.cancelSteer(sessionId);
+    state.snapshot = { ...state.snapshot, isSteered: true };
+    state.abortController.abort(new Error('Steered by queued user message'));
+    return true;
+  }
+
   /**
    * Evict a retained terminal session snapshot and close any late subscribers.
    * Active sessions are intentionally left alone so a purge cannot interrupt a
@@ -392,6 +423,7 @@ export class StreamRegistry {
     for (const handle of this.gcTimers) clearTimeout(handle);
     this.gcTimers.clear();
     this.pendingInterruptions.clear();
+    this.pendingSteers.clear();
     for (const state of this.states.values()) {
       try {
         state.abortController.abort();

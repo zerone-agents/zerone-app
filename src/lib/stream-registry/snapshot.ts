@@ -28,6 +28,8 @@ export function buildServerSnapshot(state: ServerStreamState): SessionStreamSnap
     errorCode: state.snapshot.errorCode,
     errorParams: state.snapshot.errorParams,
     finalMessageContent: state.snapshot.finalMessageContent,
+    isUserStopped: state.snapshot.isUserStopped,
+    isSteered: state.snapshot.isSteered,
     pendingQuestions: state.snapshot.pendingQuestions,
     lastUsage: state.snapshot.lastUsage,
   };

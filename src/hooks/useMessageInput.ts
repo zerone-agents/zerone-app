@@ -25,6 +25,7 @@ export interface UseMessageInputProps {
   sessionId?: string;
   queuedMessages?: QueuedMessage[];
   onCancelQueued?: (id: string) => void;
+  onSteerQueued?: (id: string) => void;
   modelName?: string;
   modelSelectionId?: string;
   modelDisplayName?: string;
