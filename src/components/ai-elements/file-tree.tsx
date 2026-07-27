@@ -139,11 +139,13 @@ const FileTreeFolderContext = createContext<FileTreeFolderContextType>({
 export type FileTreeFolderProps = HTMLAttributes<HTMLDivElement> & {
   path: string;
   name: string;
+  icon?: ReactNode;
 };
 
 export const FileTreeFolder = ({
   path,
   name,
+  icon,
   className,
   children,
   ...props
@@ -188,11 +190,11 @@ export const FileTreeFolder = ({
               }}
             >
               <span className="shrink-0 rounded p-0">
-                {isExpanded ? (
+                {icon ?? (isExpanded ? (
                   <FolderOpen size={16} className="text-foreground/60" weight="duotone" />
                 ) : (
                   <Folder size={16} className="text-foreground/60" weight="duotone" />
-                )}
+                ))}
               </span>
               <FileTreeName title={name} className="flex-1">{name}</FileTreeName>
             </div>

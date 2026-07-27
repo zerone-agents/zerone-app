@@ -1,6 +1,9 @@
 'use client';
 
 import Image from 'next/image';
+import { Children, isValidElement } from 'react';
+import type { HTMLAttributes, ImgHTMLAttributes, ReactNode } from 'react';
+import { Image as LobeImage } from '@lobehub/ui';
 import { Button } from '@/components/ui/button';
 import { ArrowSquareOut, FolderOpen } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -11,6 +14,39 @@ import type { FilePreview as FilePreviewType } from '@/types';
 
 /** Extensions that support a rendered preview */
 const RENDERABLE_EXTENSIONS = new Set(['.md', '.mdx', '.html', '.htm']);
+
+type MarkdownParagraphProps = HTMLAttributes<HTMLParagraphElement> & {
+  children?: ReactNode;
+  node?: unknown;
+};
+
+type MarkdownImageProps = ImgHTMLAttributes<HTMLImageElement> & {
+  node?: unknown;
+};
+
+function MarkdownPreviewImage({ alt, node: _node, src, ...props }: MarkdownImageProps) {
+  if (typeof src !== 'string') return null;
+
+  if (src.startsWith('https://img.shields.io/')) {
+    return <img {...props} src={src} alt={alt ?? ''} className="inline-block align-middle" />;
+  }
+
+  return <LobeImage src={src} alt={alt} objectFit="contain" variant="borderless" loading="eager" />;
+}
+
+function containsImage(children: ReactNode): boolean {
+  return Children.toArray(children).some((child) => {
+    if (!isValidElement<{ children?: ReactNode; src?: unknown }>(child)) return false;
+    return typeof child.props.src === 'string' || containsImage(child.props.children);
+  });
+}
+
+function MarkdownPreviewParagraph({ children, node: _node, ...props }: MarkdownParagraphProps) {
+  // Lobe's Image component has a block-level root. Replace only paragraphs
+  // containing an image, including images nested in a link, with a block container.
+  if (containsImage(children)) return <div {...props}>{children}</div>;
+  return <p {...props}>{children}</p>;
+}
 
 function getExtension(filePath: string): string {
   const dot = filePath.lastIndexOf('.');
@@ -56,9 +92,8 @@ export function RenderedView({
       <MarkdownContent variant="full"
         components={{
           a: SafeLink,
-        }}
-        componentProps={{
-          img: { objectFit: 'contain' as const, variant: 'borderless' as const, loading: 'eager' as const },
+          img: MarkdownPreviewImage,
+          p: MarkdownPreviewParagraph,
         }}
       >
         {resolved}

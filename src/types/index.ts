@@ -174,6 +174,7 @@ export interface FileTreeNode {
   size?: number;
   extension?: string;
   loaded?: boolean;
+  isSymlink?: boolean;
 }
 
 export interface FilePreview {

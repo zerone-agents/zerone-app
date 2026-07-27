@@ -185,9 +185,10 @@ async function scanDirectoryRecursive(dir: string, depth: number): Promise<FileT
   const nodes: FileTreeNode[] = [];
 
   // Sort: directories first, then files, both alphabetically
+  const isDirectoryLike = (entry: import('fs').Dirent) => entry.isDirectory() || entry.isSymbolicLink();
   const sorted = entries.sort((a, b) => {
-    if (a.isDirectory() && !b.isDirectory()) return -1;
-    if (!a.isDirectory() && b.isDirectory()) return 1;
+    if (isDirectoryLike(a) && !isDirectoryLike(b)) return -1;
+    if (!isDirectoryLike(a) && isDirectoryLike(b)) return 1;
     return a.name.localeCompare(b.name);
   });
 
@@ -196,7 +197,18 @@ async function scanDirectoryRecursive(dir: string, depth: number): Promise<FileT
 
     if (IGNORED_NAMES.has(entry.name)) continue;
 
-    if (entry.isDirectory()) {
+    const isSymlink = entry.isSymbolicLink();
+    let isDirectory = entry.isDirectory();
+    if (isSymlink) {
+      try {
+        isDirectory = (await fs.stat(fullPath)).isDirectory();
+      } catch {
+        // Keep broken links out of the tree, matching inaccessible files.
+        continue;
+      }
+    }
+
+    if (isDirectory) {
       const children = await scanDirectoryRecursive(fullPath, depth - 1);
       nodes.push({
         name: entry.name,
@@ -204,6 +216,7 @@ async function scanDirectoryRecursive(dir: string, depth: number): Promise<FileT
         type: 'directory',
         children,
         loaded: depth - 1 > 0,
+        ...(isSymlink ? { isSymlink: true } : {}),
       });
     } else if (entry.isFile()) {
       const ext = path.extname(entry.name).replace(/^\./, '');

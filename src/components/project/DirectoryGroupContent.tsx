@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef } from "react";
 import { ArrowsClockwise } from "@/components/ui/icon";
+import { Link } from "@phosphor-icons/react";
 
 import {
   FileTree as AIFileTree,
@@ -40,7 +41,12 @@ function RenderTreeNodes({ nodes, searchQuery }: { nodes: FileTreeNode[]; search
       {filtered.map((node) => {
         if (node.type === "directory") {
           return (
-            <FileTreeFolder key={node.path} path={node.path} name={node.name}>
+            <FileTreeFolder
+              key={node.path}
+              path={node.path}
+              name={node.name}
+              icon={node.isSymlink ? <Link size={16} className="text-foreground/60" weight="duotone" /> : undefined}
+            >
               {node.children && node.children.length > 0 && (
                 <RenderTreeNodes nodes={node.children} searchQuery={searchQuery} />
               )}
