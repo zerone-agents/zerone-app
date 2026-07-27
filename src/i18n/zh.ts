@@ -165,6 +165,9 @@ const zh: Record<TranslationKey, string> = {
   // ── Message Queue ───────────────────────────────────────────
   'chat.queue.waiting': '排队中',
   'chat.queue.cancel': '取消',
+  'chat.queue.steer': '插入',
+  'chat.queue.steerBeta': '插入 (Beta)',
+  'chat.queue.steering': '待插入',
 
   // ── Message input ───────────────────────────────────────────
   'messageInput.attachFiles': '附加文件',

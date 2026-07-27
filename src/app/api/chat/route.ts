@@ -119,6 +119,16 @@ export async function POST(request: NextRequest) {
         onRuntimeStatusChange: (status: string) => {
           try { setSessionRuntimeStatus(sessionId, status); } catch { /* best effort */ }
         },
+        onSafeBoundary: () => {
+          const interrupted = registry.interruptAtSteerBoundary(sessionId);
+          if (interrupted) {
+            // The SDK generator is paused after persisting this turn's state,
+            // so the next steering message can safely acquire the runtime now.
+            releaseSessionLock(sessionId, lockId);
+            setSessionRuntimeStatus(sessionId, 'idle');
+          }
+          return interrupted;
+        },
       }),
       { sdkSessionId: session.sdk_session_id || '' },
     );

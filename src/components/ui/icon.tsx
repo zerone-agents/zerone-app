@@ -5,6 +5,7 @@ export {
   ArrowRight,
   ArrowUp,
   ArrowElbowDownLeft,
+  ArrowBendDownRight,
   ArrowsClockwise,
   ArrowsCounterClockwise,
   Rewind,

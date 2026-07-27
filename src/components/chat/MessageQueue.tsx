@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
-import { Hourglass, ICON_SIZE, X } from '@/components/ui/icon';
+import { ArrowBendDownRight, Hourglass, ICON_SIZE, X } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import type { QueuedMessage } from '@/types';
@@ -9,10 +9,11 @@ import type { QueuedMessage } from '@/types';
 interface MessageQueueProps {
   queue: QueuedMessage[];
   onCancel: (id: string) => void;
+  onSteer: (id: string) => void;
   inline?: boolean;
 }
 
-export function MessageQueue({ queue, onCancel, inline }: MessageQueueProps) {
+export function MessageQueue({ queue, onCancel, onSteer, inline }: MessageQueueProps) {
   const { t } = useTranslation();
 
   if (queue.length === 0) return null;
@@ -44,6 +45,18 @@ export function MessageQueue({ queue, onCancel, inline }: MessageQueueProps) {
               >
                 {msg.content}
               </span>
+              <Button
+                type="button"
+                variant={msg.steerOrder !== undefined ? 'secondary' : 'ghost'}
+                size="sm"
+                disabled={msg.steerOrder !== undefined}
+                onClick={() => onSteer(msg.id)}
+                className="shrink-0"
+                aria-label={t('chat.queue.steer')}
+              >
+                <ArrowBendDownRight size={ICON_SIZE.sm} />
+                {msg.steerOrder !== undefined ? t('chat.queue.steering') : t('chat.queue.steerBeta')}
+              </Button>
               <Button
                 type="button"
                 variant="ghost"

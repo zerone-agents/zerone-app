@@ -18,6 +18,12 @@ const runtimeWakeSignals = new Set<string>();
 let initialized = false;
 export const RUNTIME_POLL_INTERVAL_MS = 1_000;
 
+export const STEER_MESSAGE_PROMPT = [
+  'The following message is supplemental information from the user.',
+  'Unless it explicitly instructs otherwise, continue the task currently in progress',
+  'and incorporate this information; do not abandon the task solely because of this message.',
+].join(' ');
+
 export function registerSendFn(sessionId: string, fn: SendMessageFn): void {
   sendFns.set(sessionId, fn);
 }
@@ -85,7 +91,9 @@ async function drainSession(sessionId: string): Promise<void> {
     const started = await fn(
       current.content,
       current.files,
-      current.badgeAppend,
+      current.steerOrder !== undefined
+        ? [current.badgeAppend, STEER_MESSAGE_PROMPT].filter(Boolean).join('\n\n')
+        : current.badgeAppend,
       current.blocksJson,
       current.skillName ?? undefined,
     );

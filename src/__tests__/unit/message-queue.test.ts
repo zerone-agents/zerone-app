@@ -12,6 +12,7 @@ import {
   dequeueMessage,
   peekMessage,
   removeMessage,
+  steerMessage,
   clearQueue,
   getQueue,
   subscribeQueue,
@@ -76,6 +77,18 @@ describe('message-queue', () => {
     removeMessage(SESSION, id1);
     assert.equal(getQueue(SESSION).length, 1);
     assert.equal(getQueue(SESSION)[0].id, id2);
+  });
+
+  it('steer promotes messages in selection order ahead of ordinary FIFO items', () => {
+    const first = enqueueMessage(SESSION, makePayload('first'));
+    const second = enqueueMessage(SESSION, makePayload('second'));
+    const third = enqueueMessage(SESSION, makePayload('third'));
+    assert.equal(steerMessage(SESSION, third), true);
+    assert.equal(steerMessage(SESSION, second), true);
+    assert.deepEqual(getQueue(SESSION).map((message) => message.id), [third, second, first]);
+    assert.ok(getQueue(SESSION)[0].steerOrder);
+    assert.ok(getQueue(SESSION)[1].steerOrder);
+    assert.equal(getQueue(SESSION)[2].steerOrder, undefined);
   });
 
   it('clearQueue empties session', () => {

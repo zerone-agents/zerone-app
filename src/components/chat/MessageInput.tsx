@@ -104,6 +104,7 @@ export function MessageInput(props: MessageInputProps) {
           <MessageQueue
             queue={props.queuedMessages}
             onCancel={props.onCancelQueued ?? (() => {})}
+            onSteer={props.onSteerQueued ?? (() => {})}
             inline
           />
         )}

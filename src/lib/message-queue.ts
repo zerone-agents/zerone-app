@@ -4,6 +4,7 @@ const queues = new Map<string, QueuedMessage[]>();
 const listeners = new Map<string, Set<() => void>>();
 const snapshotCache = new Map<string, QueuedMessage[]>();
 const EMPTY_QUEUE: QueuedMessage[] = [];
+let nextSteerOrder = 0;
 
 function notify(sessionId: string): void {
   snapshotCache.delete(sessionId);
@@ -48,6 +49,30 @@ export function removeMessage(sessionId: string, id: string): void {
   queue.splice(idx, 1);
   if (queue.length === 0) queues.delete(sessionId);
   notify(sessionId);
+}
+
+/**
+ * Promote a message to the next steering slot. Repeated selections retain the
+ * order in which they were selected, then ordinary FIFO items follow.
+ */
+export function steerMessage(sessionId: string, id: string): boolean {
+  const queue = queues.get(sessionId);
+  if (!queue) return false;
+  const index = queue.findIndex((message) => message.id === id);
+  if (index === -1) return false;
+
+  const message = queue[index];
+  if (message.steerOrder !== undefined) return true;
+
+  const steered = queue.filter((item) => item.steerOrder !== undefined);
+  const ordinary = queue.filter((item) => item.steerOrder === undefined && item.id !== id);
+  queues.set(sessionId, [
+    ...steered,
+    { ...message, steerOrder: ++nextSteerOrder },
+    ...ordinary,
+  ]);
+  notify(sessionId);
+  return true;
 }
 
 export function clearQueue(sessionId: string): void {
