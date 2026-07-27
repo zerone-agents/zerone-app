@@ -11,6 +11,7 @@ export {
   ArrowSquareOut,
   Archive,
   At,
+  BatteryWarning,
   Bell,
   Book,
   Brain,

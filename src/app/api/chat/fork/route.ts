@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSession, createSession, updateSdkSessionId, updateSessionExtraDirectories } from '@/lib/db';
+import { getSession, createSession, updateSdkSessionId } from '@/lib/db';
 import { getMessageSdkIdByRowid, copyMessagesToSession } from '@/lib/db/messages';
 
 export const runtime = 'nodejs';
@@ -74,10 +74,6 @@ export async function POST(request: NextRequest) {
 
     if (sdkForked && forkedId) {
       updateSdkSessionId(newSession.id, forkedId);
-    }
-
-    if (session.extra_directories && session.extra_directories.length > 0) {
-      updateSessionExtraDirectories(newSession.id, session.extra_directories);
     }
 
     const copiedCount = copyMessagesToSession(sessionId, newSession.id, rowid);

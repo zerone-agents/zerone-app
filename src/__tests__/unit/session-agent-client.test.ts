@@ -24,7 +24,6 @@ function cachedSession(agentId: string): CachedSession {
       workingDirectory: '',
       permissionProfile: 'default',
       agentId,
-      extraDirectories: [],
       isUserBound: false,
     },
   };

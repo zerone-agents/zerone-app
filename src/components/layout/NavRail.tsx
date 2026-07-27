@@ -3,7 +3,7 @@
 import { useState, useEffect, memo } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CaretDown, NotePencil } from "@/components/ui/icon";
+import { BatteryWarning, CaretDown, NotePencil } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 
 import { cn } from "@/lib/utils";
@@ -26,6 +26,7 @@ import type { NavIconProps } from "@/components/layout/NavIcons";
 import { SessionListSection } from "@/components/layout/SessionListSection";
 import { UpdateButton } from "@/components/layout/UpdateButton";
 import type { TranslationKey } from "@/i18n";
+import { useAppActivityKeepaliveBatteryWarning } from "@/hooks/useAppActivityKeepaliveBatteryWarning";
 
 const NAV_BTN = "flex w-full justify-start cursor-pointer items-center rounded-md py-2 transition-colors";
 const NAV_ICON_WRAP = "flex w-[20px] shrink-0 justify-center";
@@ -69,6 +70,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
   const { userInfo } = useUserInfo();
   const { taskIds: unreadCronTaskIds } = useCronUnread();
   const { hasUnread: hasUnreadMemoryFootprints } = useMemoryFootprintsUnread();
+  const showBatteryWarning = useAppActivityKeepaliveBatteryWarning();
   const hasUnreadCron = unreadCronTaskIds.size > 0;
   const hasUnreadTools = hasUnreadCron || hasUnreadMemoryFootprints;
 
@@ -285,6 +287,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
               <span className={NAV_LABEL}>
                 {t("nav.settings")}
               </span>
+              {showBatteryWarning && <BatteryWarning size={14} className="mr-2 shrink-0 text-status-warning-foreground" />}
             </Button>
           </div>
         </>

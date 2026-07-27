@@ -21,8 +21,6 @@ import { AntdProvider } from './AntdProvider';
 const getPreviewOpenKey = (sid: string) => `zerone:preview-open:${sid}`;
 const getPreviewFileKey = (sid: string) => `zerone:preview-file:${sid}`;
 
-const XL_BREAKPOINT = 1320;
-
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -137,7 +135,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [workingDirectory, setWorkingDirectory] = useState("");
   const [workspaceDirectory, setWorkspaceDirectory] = useState("");
-  const [extraDirectories, setExtraDirectories] = useState<string[]>([]);
   const [sessionId, setSessionId] = useState("");
   const [sessionTitle, setSessionTitle] = useState("");
   const [streamingSessionId, setStreamingSessionId] = useState("");
@@ -173,7 +170,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (path && window.electronAPI?.preview?.isOpen?.()) {
       const normalize = (p: string) => p.replace(/\\/g, '/');
       const normalizedPath = normalize(path);
-      const dirs = [workingDirectory, workspaceDirectory, ...extraDirectories].filter(Boolean);
+      const dirs = [workingDirectory, workspaceDirectory].filter(Boolean);
       let baseDir: string | undefined;
       for (const dir of dirs) {
         const normalizedDir = normalize(dir);
@@ -197,7 +194,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
       setPreviewOpen(false);
     }
-  }, [sessionId, setPreviewOpen, workingDirectory, workspaceDirectory, extraDirectories]);
+  }, [sessionId, setPreviewOpen, workingDirectory, workspaceDirectory]);
 
   const [prevSessionId, setPrevSessionId] = useState(sessionId);
   if (sessionId !== prevSessionId) {
@@ -217,26 +214,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }
 
-  useEffect(() => {
-    const xlMql = window.matchMedia(`(min-width: ${XL_BREAKPOINT}px)`);
-    const xlHandler = (e: MediaQueryListEvent) => {
-      if (!e.matches) {
-        setChatListOpenRaw(false);
-        localStorage.setItem("zerone:chatlist-open", "false");
-        fetch("/api/settings/app", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ settings: { chatlist_open: "false" } }),
-        }).catch(() => {});
-      }
-    };
-
-    xlMql.addEventListener("change", xlHandler);
-    return () => {
-      xlMql.removeEventListener("change", xlHandler);
-    };
-  }, []);
-
   const resolveBaseDir = useCallback(
     (filePath: string): string | undefined => {
       const normalize = (p: string) => p.replace(/\\/g, '/');
@@ -244,7 +221,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       const dirs = [
         workingDirectory,
         workspaceDirectory,
-        ...extraDirectories,
       ].filter(Boolean);
       for (const dir of dirs) {
         const normalizedDir = normalize(dir);
@@ -254,7 +230,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
       return undefined;
     },
-    [workingDirectory, workspaceDirectory, extraDirectories]
+    [workingDirectory, workspaceDirectory]
   );
 
   const panelContextValue = useMemo(
@@ -271,8 +247,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setWorkingDirectory,
       workspaceDirectory,
       setWorkspaceDirectory,
-      extraDirectories,
-      setExtraDirectories,
       sessionId,
       setSessionId,
       sessionTitle,
@@ -294,7 +268,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setFileTreeOverlayLocked,
       resolveBaseDir,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, extraDirectories, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, previewFile, previewMode, setPreviewFile, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
+    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, previewFile, previewMode, setPreviewFile, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
   );
 
   const streamingContextValue = useMemo(

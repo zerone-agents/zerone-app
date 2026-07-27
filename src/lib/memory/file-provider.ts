@@ -10,6 +10,7 @@ import type {
 } from './types';
 import { canonicalizeWorkspacePath, MemoryStore, type MemoryActor } from './store';
 import { MEMORY_LIMIT, USER_LIMIT } from './format';
+import { formatMemoryImportanceProjection } from './importance';
 
 type MemoryFootprintSource = 'session' | 'summary' | 'dreaming';
 
@@ -107,6 +108,7 @@ export class FileMemoryProvider {
       target: 'memory' as MemoryTarget,
       agentName: GLOBAL_AGENT_NAME,
       content: record.content,
+      importance: record.importance,
       revision: record.revision,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
@@ -115,7 +117,7 @@ export class FileMemoryProvider {
 
   renderWorkspaceSnapshot(): string {
     if (!this.workspaceDir) return '';
-    return this.store.list('workspace', this.store.ensureWorkspace(this.workspaceDir)).map((record) => `- ${record.content}`).join('\n');
+    return this.store.list('workspace', this.store.ensureWorkspace(this.workspaceDir)).map((record) => `${record.content} ${formatMemoryImportanceProjection(record.importance)}`).join('\n\n---\n\n');
   }
 
   getWorkspaceStats(): MemoryStats {
@@ -134,6 +136,7 @@ export class FileMemoryProvider {
         target: 'workspace' as MemoryTarget,
         agentName: GLOBAL_AGENT_NAME,
         content: record.content,
+        importance: record.importance,
         revision: record.revision,
         createdAt: record.createdAt,
         updatedAt: record.updatedAt,
@@ -210,6 +213,7 @@ export class FileMemoryProvider {
       target,
       agentName: GLOBAL_AGENT_NAME,
       content: record.content,
+      importance: record.importance,
       revision: record.revision,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,

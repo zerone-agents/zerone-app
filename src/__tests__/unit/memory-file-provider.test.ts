@@ -56,8 +56,8 @@ describe('FileMemoryProvider (global memory)', () => {
     it('archives lower-importance entries when over MEMORY_LIMIT', async () => {
       const lowerImportanceContent = `low-${'a'.repeat(11996)}`;
       const higherImportanceContent = `high-${'b'.repeat(11995)}`;
-      await memoryProvider.add('memory', lowerImportanceContent, 1);
-      const result = await memoryProvider.add('memory', higherImportanceContent, 90);
+      await memoryProvider.add('memory', lowerImportanceContent, 25);
+      const result = await memoryProvider.add('memory', higherImportanceContent, 100);
       assert.equal(result.ok, true);
       const records = new MemoryStore().list('global', undefined, 'all');
       assert.equal(records.find((record) => record.content === lowerImportanceContent)?.status, 'archived');

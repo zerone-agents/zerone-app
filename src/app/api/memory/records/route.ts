@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { MemoryConflictError, MemoryStore, type MemoryScope, type MemoryStatus } from '@/lib/memory/store';
+import { isMemoryImportance } from '@/lib/memory/importance';
 
 const store = new MemoryStore();
 
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json() as { scope?: MemoryScope; workingDirectory?: string; content?: string; importance?: number };
-    if (!body.scope || !['global', 'user', 'workspace'].includes(body.scope) || typeof body.content !== 'string') {
+    if (!body.scope || !['global', 'user', 'workspace'].includes(body.scope) || typeof body.content !== 'string' || !isMemoryImportance(body.importance)) {
       return NextResponse.json({ error: 'scope and content are required' }, { status: 400 });
     }
     const workspaceId = body.scope === 'workspace'
@@ -41,7 +42,7 @@ export async function POST(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     const body = await request.json() as { id?: string; expectedRevision?: number; content?: string; importance?: number; status?: 'active' | 'archived' };
-    if (!body.id || typeof body.expectedRevision !== 'number' || !Number.isInteger(body.expectedRevision) || (body.status !== undefined && !['active', 'archived'].includes(body.status))) return NextResponse.json({ error: 'id and expectedRevision are required' }, { status: 400 });
+    if (!body.id || typeof body.expectedRevision !== 'number' || !Number.isInteger(body.expectedRevision) || (body.importance !== undefined && !isMemoryImportance(body.importance)) || (body.status !== undefined && !['active', 'archived'].includes(body.status))) return NextResponse.json({ error: 'id and expectedRevision are required' }, { status: 400 });
     const current = store.get(body.id);
     if (!current) return NextResponse.json({ error: 'record not found' }, { status: 404 });
     const record = store.update(body.id, body.expectedRevision, { content: body.content, importance: body.importance, status: body.status }, { actor: 'ui', workspaceId: current.workspaceId ?? undefined });

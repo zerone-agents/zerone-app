@@ -4,6 +4,7 @@ import type {
   ToolCallRecord,
 } from './dream-types';
 import { buildDreamingSystemPrompt, buildDreamingUserPrompt } from './dream-prompt';
+import { formatMemoryImportanceProjection } from '@/lib/memory/importance';
 import type { FileMemoryProvider } from '../memory/file-provider';
 import type { QueryResult } from '@zerone-agent/open-agent-sdk';
 import type { MemoryEntry } from '../memory/types';
@@ -79,7 +80,7 @@ export class DreamEngine {
       .filter((group) => group.entries.length > 0)
       .map((group) => [
         `### ${group.workDir}`,
-        ...group.entries.map((entry) => `- ${entry.content}`),
+        group.entries.map((entry) => `${entry.content} ${formatMemoryImportanceProjection(entry.importance ?? 50)}`).join('\n\n---\n\n'),
       ].join('\n'))
       .join('\n\n');
     const workspaceStats = workspaceGroups.map((group) => {
@@ -92,8 +93,8 @@ export class DreamEngine {
       };
     });
 
-    const memorySnapshot = memoryEntries.map((e) => `- ${e.content}`).join('\n');
-    const userSnapshot = userEntries.map((e) => `- ${e.content}`).join('\n');
+    const memorySnapshot = memoryEntries.map((e) => `${e.content} ${formatMemoryImportanceProjection(e.importance ?? 50)}`).join('\n\n---\n\n');
+    const userSnapshot = userEntries.map((e) => `${e.content} ${formatMemoryImportanceProjection(e.importance ?? 50)}`).join('\n\n---\n\n');
     const recentMessagesText = recentMessages
       .map((m) => `[${m.role}]: ${m.content}`)
       .join('\n');

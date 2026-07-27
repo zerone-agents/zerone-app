@@ -40,7 +40,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [sessionPermissionProfile, setSessionPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>('default');
   const [sessionAgentId, setSessionAgentId] = useState<string | undefined>(undefined);
   const [isUserBound, setIsUserBound] = useState<boolean>(false);
-  const { setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth, fileTreeOverlayVisible, setFileTreeOverlayVisible, fileTreeOverlayLocked, setFileTreeOverlayLocked, workingDirectory, workspaceDirectory, resolveBaseDir } = usePanel();
+  const { setWorkingDirectory, setWorkspaceDirectory, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth, fileTreeOverlayVisible, setFileTreeOverlayVisible, fileTreeOverlayLocked, setFileTreeOverlayLocked, workingDirectory, workspaceDirectory, resolveBaseDir } = usePanel();
   const { t } = useTranslation();
 
   const [fileTreeCurrentWidth, setFileTreeCurrentWidth] = useState(() => {
@@ -150,7 +150,6 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       setPanelIsUserBound(cached.sessionInfo.isUserBound);
       setWorkingDirectory(cached.sessionInfo.workingDirectory);
       setWorkspaceDirectory(cached.sessionInfo.workspaceDirectory);
-      setExtraDirectories(cached.sessionInfo.extraDirectories);
       setSessionId(id);
       setPanelSessionTitle(cached.sessionInfo.title || t('chat.newConversation'));
       setLoading(false);
@@ -158,7 +157,6 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     } else {
       setWorkingDirectory('');
       setWorkspaceDirectory('');
-      setExtraDirectories([]);
       setSessionModel('');
       setSessionModelSelectionId('');
       setSessionModelDisplayName('');
@@ -214,7 +212,6 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
           setSessionProviderId(s.provider_id || '');
           setSessionPermissionProfile(s.permission_profile || 'default');
           setSessionAgentId(s.agent_id || undefined);
-          setExtraDirectories(s.extra_directories || []);
 
           sessionInfo = {
             title,
@@ -226,7 +223,6 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
             workingDirectory: s.working_directory || '',
             permissionProfile: s.permission_profile || 'default',
             agentId: s.agent_id || '',
-            extraDirectories: s.extra_directories || [],
             isUserBound: userBound,
           };
         }
@@ -257,7 +253,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     revalidate();
 
     return () => { cancelled = true; };
-  }, [id, setWorkingDirectory, setWorkspaceDirectory, setExtraDirectories, setSessionId, setPanelSessionTitle, setPanelIsUserBound, applyMessages, t]);
+  }, [id, setWorkingDirectory, setWorkspaceDirectory, setSessionId, setPanelSessionTitle, setPanelIsUserBound, applyMessages, t]);
 
   if (error) {
     return (

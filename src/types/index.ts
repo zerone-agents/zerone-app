@@ -150,7 +150,6 @@ export interface ChatSession {
   runtime_error: string;
   permission_profile?: 'default' | 'relaxed' | 'full_access';
   agent_id?: string;
-  extra_directories?: string[];
   workspace_directory: string; // Auto-created workspace directory (~/.zerone/workspace/{sessionId})
   is_user_bound: boolean; // Whether user has bound a project directory
   pinned?: boolean;

@@ -5,6 +5,7 @@ export interface MemoryEntry {
   target: MemoryTarget;
   agentName: string;
   content: string;
+  importance?: number;
   revision: number;
   createdAt: string;
   updatedAt: string;

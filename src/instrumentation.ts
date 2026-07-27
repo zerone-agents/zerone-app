@@ -12,12 +12,9 @@ export async function register(): Promise<void> {
   // Cron runtime (SQLite + SDK native dependencies) out of the Edge graph.
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { getCronRuntime } = await import('@/lib/cron/cron-runtime');
-    try {
-      await getCronRuntime().start();
-    } catch (err) {
+    void getCronRuntime().start().catch((err) => {
       console.error('[instrumentation] Failed to start Cron runtime:', err instanceof Error ? err.message : err);
-      throw err;
-    }
+    });
 
     try {
       const {
@@ -27,7 +24,12 @@ export async function register(): Promise<void> {
       } = await import('@/lib/agent-client');
       initMemorySummaryScheduler();
       initDreamScheduler();
-      await reconcileBackgroundMaintenanceAfterStartup();
+      const timer = setTimeout(() => {
+        void reconcileBackgroundMaintenanceAfterStartup().catch((err) => {
+          console.error('[instrumentation] Failed to reconcile memory maintenance after startup:', err instanceof Error ? err.message : err);
+        });
+      }, 0);
+      timer.unref?.();
     } catch (err) {
       console.error('[instrumentation] Failed to start memory schedulers:', err instanceof Error ? err.message : err);
       throw err;

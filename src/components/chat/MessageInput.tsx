@@ -21,7 +21,7 @@ import { AgentSelectorDropdown } from './AgentSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
 import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
-import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, RestoreFilesBridge, FileAttachmentsCapsules, SkillBadge, DirectoryCapsules } from './MessageInputParts';
+import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, RestoreFilesBridge, FileAttachmentsCapsules, SkillBadge, DirectoryCapsule } from './MessageInputParts';
 import {
   Tooltip,
   TooltipContent,
@@ -58,9 +58,6 @@ export function MessageInput(props: MessageInputProps) {
     permissionProfile,
     onPermissionChange,
     onAgentChange,
-    extraDirectories,
-    onExtraDirectoriesChange,
-    workingDirectory,
     sessionId,
   } = props;
 
@@ -142,16 +139,7 @@ export function MessageInput(props: MessageInputProps) {
             )}
             {/* File attachment capsules */}
             <FileAttachmentsCapsules />
-            {/* Directory capsules */}
-            <DirectoryCapsules
-              workingDirectory={workingDirectory || ''}
-              extraDirectories={extraDirectories || []}
-              onRemove={(dir) => {
-                const updated = (extraDirectories || []).filter(d => d !== dir);
-                onExtraDirectoriesChange?.(updated);
-              }}
-              locked={!!sessionId}
-            />
+            {!sessionId && <DirectoryCapsule workingDirectory={props.workingDirectory || ''} />}
             <PromptInputTextarea
               ref={textareaRef}
               placeholder={t('chat.inputPlaceholder')}
@@ -171,6 +159,7 @@ export function MessageInput(props: MessageInputProps) {
                   <div className="relative flex flex-col items-center">
                     <FolderButton
                       onClick={onOpenFolder}
+                      showTooltip={!props.workingDirectory}
                       highlight={highlightFolder}
                       disabled={folderLocked}
                       disabledTooltip={folderLocked ? '工作空间已锁定' : undefined}

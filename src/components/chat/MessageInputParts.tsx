@@ -94,13 +94,13 @@ export function AttachFileButton({ disabled, disabledTooltip }: { disabled?: boo
 /**
  * Folder button that opens folder picker dialog
  */
-export function FolderButton({ onClick, highlight, disabled, disabledTooltip }: { onClick: () => void; highlight?: boolean; disabled?: boolean; disabledTooltip?: string }) {
+export function FolderButton({ onClick, highlight, disabled, disabledTooltip, showTooltip = true }: { onClick: () => void; highlight?: boolean; disabled?: boolean; disabledTooltip?: string; showTooltip?: boolean }) {
   const { t } = useTranslation();
 
   const btn = (
     <PromptInputButton
       onClick={disabled ? undefined : onClick}
-      tooltip={disabled ? undefined : t('chatList.addProjectFolder')}
+      tooltip={disabled || !showTooltip ? undefined : t('chatList.addProjectFolder')}
       className={cn(
         disabled && 'opacity-50 cursor-not-allowed',
         highlight && 'ring-1 ring-destructive/60 bg-destructive/5',
@@ -275,82 +275,21 @@ export function SkillCard({ name }: { name: string }) {
   );
 }
 
-export function DirectoryCapsules({
-  workingDirectory,
-  extraDirectories,
-  onRemove,
-  locked,
-}: {
-  workingDirectory: string;
-  extraDirectories: string[];
-  onRemove: (dir: string) => void;
-  locked?: boolean;
-}) {
-  const dirLabel = (p: string) => {
-    const parts = p.replace(/\\/g, '/').split('/');
-    return parts[parts.length - 1] || p;
-  };
+/** Displays the project directory bound to a new chat before its first message. */
+export function DirectoryCapsule({ workingDirectory }: { workingDirectory: string }) {
+  if (!workingDirectory) return null;
 
-  if (!workingDirectory && extraDirectories.length === 0) return null;
-  if (locked) {
-    if (extraDirectories.length === 0) return null;
-    return (
-      <div className="flex w-full flex-wrap items-center gap-1.5 px-3 pt-2 pb-0 order-first">
-        {extraDirectories.map((dir) => (
-          <span
-            key={dir}
-            className="inline-flex items-center gap-1.5 rounded-full bg-status-warning-muted text-status-warning-foreground pl-2 pr-1 py-0.5 text-xs font-medium border border-status-warning-border"
-          >
-            <FolderOpen size={12} />
-            <span className="max-w-[200px] truncate text-[11px]" title={dir}>
-              {dirLabel(dir)}
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => onRemove(dir)}
-              className="ml-0.5 h-auto w-auto rounded-full p-0.5 hover:bg-status-warning-border"
-            >
-              <X size={12} />
-            </Button>
-          </span>
-        ))}
-      </div>
-    );
-  }
+  const label = workingDirectory.replace(/\\/g, '/').split('/').filter(Boolean).pop() || workingDirectory;
 
   return (
     <div className="flex w-full flex-wrap items-center gap-1.5 px-3 pt-2 pb-0 order-first">
-      {workingDirectory && (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-status-info-muted text-status-info-foreground pl-2 pr-2 py-0.5 text-xs font-medium border border-status-info-border">
-          <FolderOpen size={12} />
-          <span className="max-w-[200px] truncate text-[11px]" title={workingDirectory}>
-            {dirLabel(workingDirectory)}
-          </span>
-          <Lock size={10} className="opacity-50" />
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-status-info-muted text-status-info-foreground pl-2 pr-2 py-0.5 text-xs font-medium border border-status-info-border">
+        <FolderOpen size={12} />
+        <span className="max-w-[200px] truncate text-[11px]" title={workingDirectory}>
+          {label}
         </span>
-      )}
-      {extraDirectories.map((dir) => (
-        <span
-          key={dir}
-          className="inline-flex items-center gap-1.5 rounded-full bg-status-warning-muted text-status-warning-foreground pl-2 pr-1 py-0.5 text-xs font-medium border border-status-warning-border"
-        >
-          <FolderOpen size={12} />
-          <span className="max-w-[200px] truncate text-[11px]" title={dir}>
-            {dirLabel(dir)}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={() => onRemove(dir)}
-            className="ml-0.5 h-auto w-auto rounded-full p-0.5 hover:bg-status-warning-border"
-          >
-            <X size={12} />
-          </Button>
-        </span>
-      ))}
+        <Lock size={10} className="opacity-50" />
+      </span>
     </div>
   );
 }

@@ -35,7 +35,6 @@ function toSyncSessionPayload(session: ChatSession, messages: Message[]): SyncSe
     agent_id: session.agent_id ?? '',
     permission_profile: session.permission_profile ?? 'default',
     hidden: session.hidden === 1,
-    extra_directories: JSON.stringify(session.extra_directories ?? []),
     is_user_bound: session.is_user_bound,
     messages: messages.map(toSyncMessagePayload),
   };

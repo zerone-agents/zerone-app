@@ -57,7 +57,6 @@ function runMigrations(db: Database.Database): void {
       permission_profile TEXT NOT NULL DEFAULT 'default',
       agent_id TEXT NOT NULL DEFAULT '',
       hidden INTEGER NOT NULL DEFAULT 0,
-      extra_directories TEXT NOT NULL DEFAULT '[]',
       workspace_directory TEXT NOT NULL DEFAULT '',
       is_user_bound INTEGER NOT NULL DEFAULT 0,
       pinned INTEGER NOT NULL DEFAULT 0
@@ -454,7 +453,7 @@ function runMigrations(db: Database.Database): void {
       scope TEXT NOT NULL CHECK(scope IN ('global', 'user', 'workspace')),
       workspace_id TEXT,
       content TEXT NOT NULL,
-      importance INTEGER NOT NULL DEFAULT 50 CHECK(importance BETWEEN 0 AND 100),
+      importance INTEGER NOT NULL DEFAULT 50 CHECK(importance IN (25, 50, 75, 100)),
       status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'archived', 'deleted')),
       revision INTEGER NOT NULL DEFAULT 1,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -548,7 +547,23 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');
   addColumnIfMissing(db, 'memory_audit_events', "scope TEXT NOT NULL DEFAULT 'global'");
+  db.prepare(`UPDATE memory_records
+    SET importance = CASE
+      WHEN importance <= 37 THEN 25
+      WHEN importance <= 62 THEN 50
+      WHEN importance <= 87 THEN 75
+      ELSE 100
+    END
+    WHERE importance NOT IN (25, 50, 75, 100)`).run();
+  dropLegacyExtraDirectoriesColumn(db);
   ensureCronExecutionContract(db);
+}
+
+function dropLegacyExtraDirectoriesColumn(db: Database.Database): void {
+  const columns = db.prepare('PRAGMA table_info(chat_sessions)').all() as Array<{ name: string }>;
+  if (columns.some((column) => column.name === 'extra_directories')) {
+    db.exec('ALTER TABLE chat_sessions DROP COLUMN extra_directories');
+  }
 }
 
 function addColumnIfMissing(db: Database.Database, table: string, definition: string): void {

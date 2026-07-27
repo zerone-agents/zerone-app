@@ -202,11 +202,6 @@ export function updateSessionPermissionProfile(id: string, profile: string): voi
   db.prepare('UPDATE chat_sessions SET permission_profile = ? WHERE id = ?').run(profile, id);
 }
 
-export function updateSessionExtraDirectories(id: string, directories: string[]): void {
-  const db = getDb();
-  db.prepare('UPDATE chat_sessions SET extra_directories = ? WHERE id = ?').run(JSON.stringify(directories), id);
-}
-
 export function updateSessionPinned(id: string, pinned: boolean): void {
   const db = getDb();
   db.prepare('UPDATE chat_sessions SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, id);

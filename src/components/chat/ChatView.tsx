@@ -48,7 +48,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, modelName, modelSelectionId, modelDisplayName, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
-  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, extraDirectories, setExtraDirectories, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
+  const { setStreamingSessionId, workingDirectory, setWorkingDirectory, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
   const { t } = useTranslation();
@@ -57,33 +57,6 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const searchParams = useSearchParams();
 
   const prefill = searchParams.get('prefill') || undefined;
-  const dirChangeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const persistAndNotifyExtraDirs = useCallback((dirs: string[]) => {
-    setExtraDirectories(dirs);
-    if (!sessionId) return;
-    fetch(`/api/chat/sessions/${sessionId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ extra_directories: dirs }),
-    }).catch(() => { /* silent */ });
-
-    if (dirChangeTimerRef.current) {
-      clearTimeout(dirChangeTimerRef.current);
-    }
-    dirChangeTimerRef.current = setTimeout(() => {
-      const lines = dirs.length > 0
-        ? dirs.map(d => `- ${d}`).join('\n')
-        : '(none)';
-      const notice = `[System: Your additional working directories have been updated. Current additional directories:\n${lines}\nPlease use these paths for any file operations going forward.]`;
-      fetch('/api/chat/system-notice', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId, content: notice }),
-      }).catch(() => { /* silent */ });
-      dirChangeTimerRef.current = null;
-    }, 3000);
-  }, [sessionId, setExtraDirectories]);
   const [messages, setMessages] = useState<Message[]>(initialMessages);
   const [permissionProfile, setPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>(initialPermissionProfile || 'default');
 
@@ -152,14 +125,12 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
             window.dispatchEvent(new Event('refresh-file-tree'));
             window.dispatchEvent(new CustomEvent('session-updated'));
           }).catch(() => { /* silent */ });
-        } else if (!extraDirectories.includes(picked) && picked !== workingDirectory) {
-          persistAndNotifyExtraDirs([...extraDirectories, picked]);
         }
       }
     } else {
       setFolderPickerOpen(true);
     }
-  }, [isElectron, openNativePicker, t, localIsUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory, setPanelIsUserBound]);
+  }, [isElectron, openNativePicker, t, localIsUserBound, sessionId, setWorkingDirectory, setPanelIsUserBound]);
 
   const handleFolderPickerSelect = useCallback((picked: string) => {
     if (!localIsUserBound) {
@@ -175,11 +146,9 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         window.dispatchEvent(new Event('refresh-file-tree'));
         window.dispatchEvent(new CustomEvent('session-updated'));
       }).catch(() => { /* silent */ });
-    } else if (!extraDirectories.includes(picked) && picked !== workingDirectory) {
-      persistAndNotifyExtraDirs([...extraDirectories, picked]);
     }
     setFolderPickerOpen(false);
-  }, [localIsUserBound, workingDirectory, extraDirectories, persistAndNotifyExtraDirs, sessionId, setWorkingDirectory, setPanelIsUserBound]);
+  }, [localIsUserBound, sessionId, setWorkingDirectory, setPanelIsUserBound]);
 
   const handleModeChange = useCallback((newMode: string) => {
     setMode(newMode);
@@ -346,14 +315,6 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     [sessionId, setPendingApprovalSessionId]
   );
 
-  useEffect(() => {
-    return () => {
-      if (dirChangeTimerRef.current) {
-        clearTimeout(dirChangeTimerRef.current);
-      }
-    };
-  }, []);
-
   return (
     <>
       <MessageList
@@ -421,8 +382,6 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
           setCurrentAgentId(id ?? undefined);
           window.dispatchEvent(new CustomEvent('session-updated'));
         }}
-        extraDirectories={extraDirectories}
-        onExtraDirectoriesChange={persistAndNotifyExtraDirs}
         messages={messages}
         streamSnapshot={streamSnapshot}
         onLocalUserMessage={(msg) => setMessages((prev) => [...prev, msg])}

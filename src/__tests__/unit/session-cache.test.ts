@@ -35,7 +35,6 @@ function makeCachedSession(overrides: Partial<CachedSession> = {}): CachedSessio
       workingDirectory: '/tmp',
       permissionProfile: 'default',
       agentId: '',
-      extraDirectories: [],
       isUserBound: false,
     },
     cachedAt: Date.now(),

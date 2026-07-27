@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getDb } from '@/lib/db';
+import { formatMemoryImportanceProjection } from './importance';
 
 function memoriesDir(): string {
   return process.env.ZERONE_MEMORIES_DIR || path.join(os.homedir(), '.zerone', 'memories');
@@ -11,19 +12,19 @@ export function workspaceProjectionPath(workspaceId: string): string {
   return path.join(memoriesDir(), '.workspaces', `${workspaceId}.md`);
 }
 
-function scopedContent(scope: 'global' | 'user', title: string): string {
-  const rows = getDb().prepare(`SELECT content FROM memory_records WHERE scope = ? AND status = 'active'
-    ORDER BY importance DESC, updated_at DESC, id ASC`).all(scope) as Array<{ content: string }>;
-  return `${title}\n\n${rows.map((row) => `- ${row.content}`).join('\n')}\n`;
+function scopedContent(scope: 'global' | 'user', title: string, locale: 'en' | 'zh'): string {
+  const rows = getDb().prepare(`SELECT content, importance FROM memory_records WHERE scope = ? AND status = 'active'
+    ORDER BY importance DESC, updated_at DESC, id ASC`).all(scope) as Array<{ content: string; importance: number }>;
+  return `${title}\n\n${rows.map((row) => `${row.content} ${formatMemoryImportanceProjection(row.importance, locale)}`).join('\n\n---\n\n')}\n`;
 }
 
-export function memoryProjectionContent(scope: 'global' | 'user' | 'workspace', workspaceId?: string): string {
-  if (scope === 'global') return scopedContent('global', '# Global Memory');
-  if (scope === 'user') return scopedContent('user', '# User Profile');
+export function memoryProjectionContent(scope: 'global' | 'user' | 'workspace', workspaceId?: string, locale: 'en' | 'zh' = 'en'): string {
+  if (scope === 'global') return scopedContent('global', '# Global Memory', locale);
+  if (scope === 'user') return scopedContent('user', '# User Profile', locale);
   if (!workspaceId) throw new Error('workspaceId is required for workspace projection.');
-  const rows = getDb().prepare(`SELECT content FROM memory_records WHERE scope = 'workspace' AND workspace_id = ? AND status = 'active'
-    ORDER BY importance DESC, updated_at DESC, id ASC`).all(workspaceId) as Array<{ content: string }>;
-  return `# Workspace Memory\n\n${rows.map((row) => `- ${row.content}`).join('\n')}\n`;
+  const rows = getDb().prepare(`SELECT content, importance FROM memory_records WHERE scope = 'workspace' AND workspace_id = ? AND status = 'active'
+    ORDER BY importance DESC, updated_at DESC, id ASC`).all(workspaceId) as Array<{ content: string; importance: number }>;
+  return `# Workspace Memory\n\n${rows.map((row) => `${row.content} ${formatMemoryImportanceProjection(row.importance, locale)}`).join('\n\n---\n\n')}\n`;
 }
 
 export function projectMemoryMarkdown(): void {
