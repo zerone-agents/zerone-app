@@ -4,6 +4,7 @@ import path from 'node:path';
 import { getDb } from '@/lib/db';
 import { MEMORY_AUDIT_EVENT_LIMIT, MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
 import { scheduleMemoryProjection } from './projection';
+import { formatMemoryImportanceProjection, isMemoryImportance } from './importance';
 
 export type MemoryScope = 'global' | 'user' | 'workspace';
 export type MemoryStatus = 'active' | 'archived' | 'deleted';
@@ -143,7 +144,7 @@ export class MemoryStore {
     if (input.scope !== 'workspace' && input.workspaceId) throw new Error('Only workspace memory can have workspaceId.');
     const id = crypto.randomUUID();
     const importance = input.importance ?? 50;
-    if (!Number.isInteger(importance) || importance < 0 || importance > 100) throw new Error('importance must be an integer from 0 to 100.');
+    if (!isMemoryImportance(importance)) throw new Error('importance must be one of: 25, 50, 75, 100.');
     if (content.length > this.limitFor(input.scope)) throw new Error(`Memory content exceeds the ${this.limitFor(input.scope)} character scope budget.`);
     const db = getDb();
     db.transaction(() => {
@@ -167,7 +168,7 @@ export class MemoryStore {
       if (!content) throw new Error('Memory content cannot be empty.');
       if (content.length > this.limitFor(current.scope)) throw new Error(`Memory content exceeds the ${this.limitFor(current.scope)} character scope budget.`);
       const importance = patch.importance ?? current.importance;
-      if (!Number.isInteger(importance) || importance < 0 || importance > 100) throw new Error('importance must be an integer from 0 to 100.');
+      if (!isMemoryImportance(importance)) throw new Error('importance must be one of: 25, 50, 75, 100.');
       const status = patch.status ?? current.status;
       const revision = current.revision + 1;
       db.prepare(`UPDATE memory_records SET content = ?, importance = ?, status = ?, revision = ?, updated_at = datetime('now')
@@ -296,7 +297,7 @@ export class MemoryStore {
         selected.push(record);
         used += record.content.length;
       }
-      return `# ${title}\n\n${selected.map((r) => `- ${r.content}`).join('\n') || '(empty)'}`;
+      return `# ${title}\n\n${selected.map((r) => `${r.content} ${formatMemoryImportanceProjection(r.importance)}`).join('\n\n---\n\n') || '(empty)'}`;
     }).join('\n\n');
   }
 

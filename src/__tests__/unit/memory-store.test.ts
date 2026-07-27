@@ -35,16 +35,27 @@ describe('MemoryStore', () => {
   it('creates Memory tool records with the requested importance', async () => {
     const tool = createMemoryTool(new FileMemoryProvider());
     await tool.call(
-      { action: 'add', target: 'memory', content: '优先保留这条记忆', importance: 87 },
+      { action: 'add', target: 'memory', content: '优先保留这条记忆', importance: 'high' },
       { cwd: tempDir, agentId: 'test-agent' },
     );
-    assert.equal(new MemoryStore().list('global')[0]?.importance, 87);
+    assert.equal(new MemoryStore().list('global')[0]?.importance, 75);
+  });
+
+  it('requires an importance level for Memory additions', async () => {
+    const tool = createMemoryTool(new FileMemoryProvider());
+    const result = await tool.call(
+      { action: 'add', target: 'memory', content: '缺少重要度' },
+      { cwd: tempDir, agentId: 'test-agent' },
+    );
+
+    assert.equal(result.is_error, true);
+    assert.equal(result.content, 'add 必须提供 importance。');
   });
 
   it('returns a structured tool error when workspace memory is unavailable', async () => {
     const tool = createMemoryTool(new FileMemoryProvider());
     const result = await tool.call(
-      { action: 'add', target: 'workspace', content: '不应写入任何工作区' },
+      { action: 'add', target: 'workspace', content: '不应写入任何工作区', importance: 'low' },
       { cwd: tempDir, agentId: 'test-agent' },
     );
     assert.equal(result.content, '当前会话没有关联工作区目录，无法操作工作区记忆。');
@@ -66,7 +77,7 @@ describe('MemoryStore', () => {
         target: 'workspace',
         working_directory: secondPath,
         content: '仅属于 workspace-b',
-        importance: 75,
+        importance: 'high',
       },
       { cwd: tempDir, agentId: 'dreaming-agent' },
     );
@@ -145,7 +156,7 @@ describe('MemoryStore', () => {
     const snapshot = store.renderSnapshot();
 
     assert.match(snapshot, /^# Global Memory/m);
-    assert.match(snapshot, /- Use TypeScript/);
+    assert.match(snapshot, /Use TypeScript \(Importance: Medium\)/);
     assert.doesNotMatch(snapshot, /id=/);
     assert.doesNotMatch(snapshot, /revision=/);
     assert.doesNotMatch(snapshot, /<memories>/);
@@ -153,8 +164,8 @@ describe('MemoryStore', () => {
 
   it('archives lower-importance records before exceeding a scope budget', () => {
     const store = new MemoryStore();
-    const first = store.create({ scope: 'user', content: 'a'.repeat(900), importance: 1 }, { actor: 'ui' });
-    store.create({ scope: 'user', content: 'b'.repeat(900), importance: 90 }, { actor: 'ui' });
+    const first = store.create({ scope: 'user', content: 'a'.repeat(900), importance: 25 }, { actor: 'ui' });
+    store.create({ scope: 'user', content: 'b'.repeat(900), importance: 100 }, { actor: 'ui' });
     assert.equal(store.get(first.id)?.status, 'archived');
   });
 

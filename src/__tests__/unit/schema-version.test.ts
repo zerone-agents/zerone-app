@@ -45,4 +45,16 @@ describe('initDb schema stamp', () => {
     assert.equal(getSchemaVersion(db), CANONICAL_SCHEMA_VERSION);
     db.close();
   });
+
+  it('removes the legacy additional-directories column', () => {
+    const db = new Database(':memory:');
+    initDb(db);
+    db.exec("ALTER TABLE chat_sessions ADD COLUMN extra_directories TEXT NOT NULL DEFAULT '[]'");
+
+    initDb(db);
+
+    const columns = db.prepare('PRAGMA table_info(chat_sessions)').all() as Array<{ name: string }>;
+    assert.equal(columns.some((column) => column.name === 'extra_directories'), false);
+    db.close();
+  });
 });

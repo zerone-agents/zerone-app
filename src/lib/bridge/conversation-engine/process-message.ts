@@ -135,12 +135,7 @@ export async function processMessage(options: ProcessMessageOptions): Promise<Co
       model: effectiveModel,
       modelSelectionId: session?.model_selection_id || undefined,
       appendSystemPrompt: (() => {
-        let prompt = session?.system_prompt || '';
-        const extraDirs = session?.extra_directories;
-        if (Array.isArray(extraDirs) && extraDirs.length > 0) {
-          const dirsList = extraDirs.map((d: string) => `- ${d}`).join('\n');
-          prompt += `\n\nAdditional working directories (accessible alongside the primary working directory):\n${dirsList}`;
-        }
+        const prompt = session?.system_prompt || '';
         return prompt || undefined;
       })(),
       workingDirectory: effectiveCwd,

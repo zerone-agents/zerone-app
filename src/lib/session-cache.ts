@@ -10,7 +10,6 @@ export interface CachedSessionInfo {
   workingDirectory: string;
   permissionProfile: 'default' | 'relaxed' | 'full_access';
   agentId: string;
-  extraDirectories: string[];
   isUserBound: boolean;
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useSyncExternalStore } from "react";
-import { type Icon, Archive, Gear, Plug, Info } from "@/components/ui/icon";
+import { type Icon, Archive, BatteryWarning, Gear, Plug, Info } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { GeneralSection } from "./GeneralSection";
@@ -10,6 +10,7 @@ import { AboutSection } from "./AboutSection";
 import { ArchiveSection } from "./ArchiveSection";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
+import { useAppActivityKeepaliveBatteryWarning } from "@/hooks/useAppActivityKeepaliveBatteryWarning";
 
 type Section = "general" | "providers" | "archive" | "about";
 
@@ -50,6 +51,7 @@ export function SettingsLayout() {
   const activeSection = overrideSection ?? hashSection;
 
   const { t } = useTranslation();
+  const showBatteryWarning = useAppActivityKeepaliveBatteryWarning();
 
   const settingsLabelKeys: Record<string, TranslationKey> = {
     'General': 'settings.general',
@@ -91,6 +93,9 @@ export function SettingsLayout() {
             >
               <item.icon size={16} className="shrink-0" />
               {t(settingsLabelKeys[item.label])}
+              {item.id === "general" && showBatteryWarning && (
+                <BatteryWarning size={14} className="ml-auto shrink-0 text-status-warning-foreground" />
+              )}
             </Button>
           ))}
         </nav>

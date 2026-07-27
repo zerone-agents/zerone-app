@@ -25,7 +25,7 @@ import { bootstrapDefaultProvider } from '@/lib/provider-catalog-client';
 export default function NewChatPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { setPendingApprovalSessionId } = usePanel();
+  const { setPendingApprovalSessionId, setWorkingDirectory } = usePanel();
   const { t } = useTranslation();
   const { agents } = useRemoteAgents();
   const { activationStates } = useAgentActivationStates();
@@ -100,13 +100,16 @@ export default function NewChatPage() {
   useEffect(() => {
     const handler = (e: Event) => {
       const path = (e as CustomEvent).detail?.path;
-      if (path) setWorkingDir(path);
+      if (path) {
+        setWorkingDir(path);
+        setWorkingDirectory(path);
+      }
     };
     window.addEventListener('project-directory-changed', handler);
     return () => {
       window.removeEventListener('project-directory-changed', handler);
     };
-  }, []);
+  }, [setWorkingDirectory]);
 
   // Load recent projects for empty state
   useEffect(() => {
@@ -138,26 +141,29 @@ export default function NewChatPage() {
       const path = await openNativePicker({ title: t('folderPicker.title') });
       if (path) {
         setWorkingDir(path);
+        setWorkingDirectory(path);
         setFolderHighlight(false);
         localStorage.setItem('zerone:last-working-directory', path);
       }
     } else {
       setFolderPickerOpen(true);
     }
-  }, [isElectron, openNativePicker, t]);
+  }, [isElectron, openNativePicker, setWorkingDirectory, t]);
 
   const handleFolderPickerSelect = useCallback((path: string) => {
     setWorkingDir(path);
+    setWorkingDirectory(path);
     setFolderHighlight(false);
     localStorage.setItem('zerone:last-working-directory', path);
     setFolderPickerOpen(false);
-  }, []);
+  }, [setWorkingDirectory]);
 
   const handleSelectProject = useCallback((path: string) => {
     setWorkingDir(path);
+    setWorkingDirectory(path);
     setFolderHighlight(false);
     localStorage.setItem('zerone:last-working-directory', path);
-  }, []);
+  }, [setWorkingDirectory]);
 
   // Handle quick task selection - switch agent and prefill input
   const handleSelectQuickTask = useCallback((task: QuickTask) => {

@@ -42,8 +42,6 @@ export interface UseMessageInputProps {
   onEffortChange?: (effort: string | undefined) => void;
   agentId?: string;
   onAgentChange?: (agentId: string | null) => void;
-  extraDirectories?: string[];
-  onExtraDirectoriesChange?: (dirs: string[]) => void;
   messages?: Message[];
   streamSnapshot?: SessionStreamSnapshot | null;
   onLocalUserMessage?: (message: Message) => void;

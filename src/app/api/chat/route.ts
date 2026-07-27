@@ -74,12 +74,6 @@ export async function POST(request: NextRequest) {
       finalSystemPrompt = (cliToolsCtx || '');
     } catch { /* CLI tools context injection failed — don't block chat */ }
 
-    const extraDirs = session.extra_directories;
-    if (Array.isArray(extraDirs) && extraDirs.length > 0) {
-      const dirsList = extraDirs.map(d => `- ${d}`).join('\n');
-      finalSystemPrompt += `\n\nAdditional working directories (accessible alongside the primary working directory):\n${dirsList}`;
-    }
-
     let finalPrompt = content;
     if (userPromptAppend) {
       finalPrompt = userPromptAppend + '\n\n' + content;

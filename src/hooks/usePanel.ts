@@ -17,8 +17,6 @@ export interface PanelContextValue {
   setWorkingDirectory: (dir: string) => void;
   workspaceDirectory: string;
   setWorkspaceDirectory: (dir: string) => void;
-  extraDirectories: string[];
-  setExtraDirectories: (dirs: string[]) => void;
   sessionId: string;
   setSessionId: (id: string) => void;
   sessionTitle: string;

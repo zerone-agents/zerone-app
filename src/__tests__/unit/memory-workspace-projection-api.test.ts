@@ -30,7 +30,7 @@ describe('workspace memory projection API', () => {
     const workDir = path.join(dataDir, 'project');
     const store = new MemoryStore();
     const workspaceId = store.ensureWorkspace(workDir);
-    store.create({ scope: 'workspace', workspaceId, content: 'Run pnpm test', importance: 80 }, { actor: 'ui', workspaceId });
+    store.create({ scope: 'workspace', workspaceId, content: 'Run pnpm test', importance: 75 }, { actor: 'ui', workspaceId });
 
     const { NextRequest } = await import('next/server');
     const response = await GET(new NextRequest(`http://localhost/api/memory/projection?workingDirectory=${encodeURIComponent(workDir)}`));
@@ -39,6 +39,7 @@ describe('workspace memory projection API', () => {
     assert.equal(response.status, 200);
     assert.ok(body.workspacePath?.endsWith('.md'));
     assert.match(fs.readFileSync(body.workspacePath!, 'utf8'), /Run pnpm test/);
+    assert.match(fs.readFileSync(body.workspacePath!, 'utf8'), /\(Importance: High\)/);
   });
 
   it('returns global and user Markdown projections for the memory page', async () => {
@@ -49,7 +50,32 @@ describe('workspace memory projection API', () => {
 
     const globalResponse = await GET(new NextRequest('http://localhost/api/memory/projection?scope=global'));
     const userResponse = await GET(new NextRequest('http://localhost/api/memory/projection?scope=user'));
-    assert.match((await globalResponse.json() as { content: string }).content, /Global fact/);
+    assert.match((await globalResponse.json() as { content: string }).content, /Global fact \(Importance: Medium\)/);
     assert.match((await userResponse.json() as { content: string }).content, /User preference/);
+  });
+
+  it('separates projected records with a horizontal rule instead of list markers', async () => {
+    const store = new MemoryStore();
+    store.create({ scope: 'global', content: 'First fact', importance: 50 }, { actor: 'ui' });
+    store.create({ scope: 'global', content: 'Second fact', importance: 50 }, { actor: 'ui' });
+    const { NextRequest } = await import('next/server');
+
+    const response = await GET(new NextRequest('http://localhost/api/memory/projection?scope=global'));
+    const content = (await response.json() as { content: string }).content;
+
+    assert.match(content, /First fact \(Importance: Medium\)/);
+    assert.match(content, /Second fact \(Importance: Medium\)/);
+    assert.match(content, /\n\n---\n\n/);
+    assert.doesNotMatch(content, /- First fact/);
+  });
+
+  it('localizes importance labels in page projections', async () => {
+    const store = new MemoryStore();
+    store.create({ scope: 'global', content: '偏好中文', importance: 75 }, { actor: 'ui' });
+    const { NextRequest } = await import('next/server');
+
+    const response = await GET(new NextRequest('http://localhost/api/memory/projection?scope=global&locale=zh'));
+
+    assert.match((await response.json() as { content: string }).content, /偏好中文 （重要度：高）/);
   });
 });

@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -13,6 +12,7 @@ import { MarkdownContent } from '@/components/ui/markdown-content';
 import { useMemoryRecords, type MemoryRecordView } from '@/hooks/useMemoryRecords';
 import { useMemoryFootprintsUnread } from '@/hooks/useMemoryFootprintsUnread';
 import { useTranslation } from '@/hooks/useTranslation';
+import { MEMORY_IMPORTANCE_VALUES, memoryImportanceLevel, normalizeMemoryImportance, type MemoryImportance } from '@/lib/memory/importance';
 import { MemoryAuditList } from './MemoryAuditList';
 import { shouldShowMemoryInitialLoader } from './memory-list-state';
 
@@ -36,6 +36,20 @@ function ImportanceHelp() {
       {t('memory.importanceHelp')}
     </TooltipContent>
   </Tooltip>;
+}
+
+function ImportanceSelect({ value, onChange }: { value: number; onChange: (value: MemoryImportance) => void }) {
+  const { t } = useTranslation();
+  return <Select value={String(normalizeMemoryImportance(value))} onValueChange={(next) => onChange(Number(next) as MemoryImportance)}>
+    <SelectTrigger className="w-32" aria-label={t('memory.importanceLabel')}>
+      <SelectValue />
+    </SelectTrigger>
+    <SelectContent>
+      {MEMORY_IMPORTANCE_VALUES.map((importance) => <SelectItem key={importance} value={String(importance)}>
+        {t(`memory.importance.${memoryImportanceLevel(importance)}`)}
+      </SelectItem>)}
+    </SelectContent>
+  </Select>;
 }
 
 function MemoryActionButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
@@ -68,49 +82,49 @@ function RecordList({ scope, workingDirectory }: { scope: MemoryScope; workingDi
   const { t } = useTranslation();
   const { records, loading, saving, error, load, create, update, setStatus, remove, purge } = useMemoryRecords(scope, workingDirectory);
   const [newContent, setNewContent] = useState('');
-  const [newImportance, setNewImportance] = useState('50');
+  const [newImportance, setNewImportance] = useState<MemoryImportance>(50);
   const [editing, setEditing] = useState<MemoryRecordView | null>(null);
 
   useEffect(() => { void load(); }, [load]);
 
   const saveNew = async () => {
     if (!newContent.trim()) return;
-    const result = await create(newContent, Number(newImportance));
-    if (result) { setNewContent(''); setNewImportance('50'); }
+    const result = await create(newContent, newImportance);
+    if (result) { setNewContent(''); setNewImportance(50); }
   };
 
   return <div className="space-y-3 overflow-auto pr-1">
     <div className="rounded-md border p-3 space-y-2">
-      <Textarea value={newContent} onChange={(event) => setNewContent(event.target.value)} placeholder="新增一条独立记忆" />
+      <Textarea value={newContent} onChange={(event) => setNewContent(event.target.value)} placeholder={t('memory.newPlaceholder')} />
       <div className="flex gap-2 items-center">
-        <Input className="w-24" type="number" min="0" max="100" value={newImportance} onChange={(event) => setNewImportance(event.target.value)} aria-label="Importance" />
+        <ImportanceSelect value={newImportance} onChange={setNewImportance} />
         <ImportanceHelp />
-        <Button size="sm" disabled={saving || !newContent.trim()} onClick={() => void saveNew()}>新增</Button>
+        <Button size="sm" disabled={saving || !newContent.trim()} onClick={() => void saveNew()}>{t('memory.add')}</Button>
       </div>
     </div>
     {shouldShowMemoryInitialLoader(loading, records.length) && <div className="flex justify-center py-8"><SpinnerGap className="animate-spin" /></div>}
-    {!loading && records.length === 0 && <p className="text-sm text-muted-foreground italic py-8">暂无记忆</p>}
+    {!loading && records.length === 0 && <p className="text-sm text-muted-foreground italic py-8">{t('memory.empty')}</p>}
     {records.map((record) => <div key={record.id} className="rounded-md border p-3">
       {editing?.id === record.id && record.status !== 'deleted' ? <div className="space-y-2">
         <Textarea value={editing.content} onChange={(event) => setEditing({ ...editing, content: event.target.value })} />
         <div className="flex items-center gap-2">
-          <Input className="w-24" type="number" min="0" max="100" value={editing.importance} onChange={(event) => setEditing({ ...editing, importance: Number(event.target.value) })} aria-label="Importance" />
+          <ImportanceSelect value={editing.importance} onChange={(importance) => setEditing({ ...editing, importance })} />
           <ImportanceHelp />
-          <Button size="sm" disabled={saving} onClick={async () => { const result = await update(record.id, record.revision, editing.content, editing.importance); if (result) setEditing(null); }}>保存</Button>
-          <Button variant="ghost" size="sm" onClick={() => setEditing(null)}>取消</Button>
+          <Button size="sm" disabled={saving} onClick={async () => { const result = await update(record.id, record.revision, editing.content, editing.importance); if (result) setEditing(null); }}>{t('memory.save')}</Button>
+          <Button variant="ghost" size="sm" onClick={() => setEditing(null)}>{t('memory.cancel')}</Button>
         </div>
       </div> : <>
         <div className="flex min-w-0 items-center gap-3">
           <div className="min-w-0 flex-1">
             <TruncatedMemoryContent content={record.content} />
-            <p className="text-xs text-muted-foreground">重要度 {record.importance} · {t(MEMORY_STATUS_KEYS[record.status])}</p>
+            <p className="text-xs text-muted-foreground">{t(`memory.importance.${memoryImportanceLevel(record.importance)}`)} · {t(MEMORY_STATUS_KEYS[record.status])}</p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {record.status !== 'deleted' && <MemoryActionButton label="编辑" onClick={() => setEditing(record)}><PencilSimple size={16} /></MemoryActionButton>}
-            {record.status === 'active' && <MemoryActionButton label="归档" disabled={saving} onClick={() => void setStatus(record.id, record.revision, 'archived')}><Archive size={16} /></MemoryActionButton>}
-            {record.status === 'archived' && <MemoryActionButton label="恢复" disabled={saving} onClick={() => void setStatus(record.id, record.revision, 'active')}><ArrowClockwise size={16} /></MemoryActionButton>}
-            {record.status !== 'deleted' && <MemoryActionButton label="删除" disabled={saving} onClick={() => void remove(record.id, record.revision)}><Trash size={16} /></MemoryActionButton>}
-            {record.status === 'deleted' && <MemoryActionButton label="清除内容" disabled={saving} onClick={() => void purge(record.id, record.revision)}><Trash size={16} /></MemoryActionButton>}
+            {record.status !== 'deleted' && <MemoryActionButton label={t('memory.edit')} onClick={() => setEditing(record)}><PencilSimple size={16} /></MemoryActionButton>}
+            {record.status === 'active' && <MemoryActionButton label={t('memory.archive')} disabled={saving} onClick={() => void setStatus(record.id, record.revision, 'archived')}><Archive size={16} /></MemoryActionButton>}
+            {record.status === 'archived' && <MemoryActionButton label={t('memory.restore')} disabled={saving} onClick={() => void setStatus(record.id, record.revision, 'active')}><ArrowClockwise size={16} /></MemoryActionButton>}
+            {record.status !== 'deleted' && <MemoryActionButton label={t('memory.delete')} disabled={saving} onClick={() => void remove(record.id, record.revision)}><Trash size={16} /></MemoryActionButton>}
+            {record.status === 'deleted' && <MemoryActionButton label={t('memory.purge')} disabled={saving} onClick={() => void purge(record.id, record.revision)}><Trash size={16} /></MemoryActionButton>}
           </div>
         </div>
       </>}
@@ -120,6 +134,7 @@ function RecordList({ scope, workingDirectory }: { scope: MemoryScope; workingDi
 }
 
 function MemoryProjectionView({ scope, workingDirectory }: { scope: MemoryScope; workingDirectory?: string }) {
+  const { locale } = useTranslation();
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -136,7 +151,7 @@ function MemoryProjectionView({ scope, workingDirectory }: { scope: MemoryScope;
       setError(null);
       try {
         const workspace = scope === 'workspace' ? `&workingDirectory=${encodeURIComponent(workingDirectory!)}` : '';
-        const response = await fetch(`/api/memory/projection?scope=${scope}${workspace}`, { signal: controller.signal });
+        const response = await fetch(`/api/memory/projection?scope=${scope}&locale=${locale}${workspace}`, { signal: controller.signal });
         const body = await response.json();
         if (!response.ok) throw new Error(body.error ?? 'Failed to load memory projection');
         setContent(body.content ?? '');
@@ -147,7 +162,7 @@ function MemoryProjectionView({ scope, workingDirectory }: { scope: MemoryScope;
       }
     })();
     return () => controller.abort();
-  }, [scope, workingDirectory]);
+  }, [scope, workingDirectory, locale]);
 
   if (loading) return <div className="flex justify-center py-8"><SpinnerGap className="animate-spin" /></div>;
   if (error) return <p className="text-sm text-destructive">{error}</p>;

@@ -75,6 +75,51 @@ test('rejects an unknown session status', async () => {
   assert.equal(getSession(session.id)?.status, 'active');
 });
 
+test('allows binding a primary working directory once, but rejects replacing it', async () => {
+  const { PATCH } = await import('../../app/api/chat/sessions/[id]/route');
+  const session = createSession('Working directory session');
+
+  const firstDirectory = path.join(tmpDir, 'first-project');
+  const secondDirectory = path.join(tmpDir, 'second-project');
+  const firstResponse = await PATCH(
+    makeRequest(`http://localhost/api/chat/sessions/${session.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ working_directory: firstDirectory }),
+    }),
+    { params: Promise.resolve({ id: session.id }) },
+  );
+
+  assert.equal(firstResponse.status, 200);
+  assert.equal(getSession(session.id)?.working_directory, firstDirectory);
+  assert.equal(getSession(session.id)?.is_user_bound, true);
+
+  const secondResponse = await PATCH(
+    makeRequest(`http://localhost/api/chat/sessions/${session.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ working_directory: secondDirectory }),
+    }),
+    { params: Promise.resolve({ id: session.id }) },
+  );
+
+  assert.equal(secondResponse.status, 409);
+  assert.equal(getSession(session.id)?.working_directory, firstDirectory);
+});
+
+test('rejects additional working directories', async () => {
+  const { PATCH } = await import('../../app/api/chat/sessions/[id]/route');
+  const session = createSession('Working directory session');
+
+  const response = await PATCH(
+    makeRequest(`http://localhost/api/chat/sessions/${session.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ extra_directories: [path.join(tmpDir, 'other-project')] }),
+    }),
+    { params: Promise.resolve({ id: session.id }) },
+  );
+
+  assert.equal(response.status, 400);
+});
+
 test('permanently deletes an archived session through the route', async () => {
   const { DELETE } = await import('../../app/api/chat/sessions/[id]/route');
   const session = createSession('Archived');

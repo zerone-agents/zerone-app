@@ -96,7 +96,7 @@ afterEach(async () => {
 });
 
 describe('Cron runtime', () => {
-  it('waits for the runtime to initialize when instrumentation registers the service process', async () => {
+  it('does not wait for Cron initialization before instrumentation finishes registering', async () => {
     const previousPort = process.env.ZERONE_WS_PORT;
     const previousRuntime = process.env.NEXT_RUNTIME;
     process.env.ZERONE_WS_PORT = '0';
@@ -116,9 +116,9 @@ describe('Cron runtime', () => {
       let settled = false;
       const registration = register().then(() => { settled = true; });
       await startCalled;
-      await Promise.resolve();
+      await new Promise((resolve) => setImmediate(resolve));
 
-      assert.equal(settled, false);
+      assert.equal(settled, true);
       const release = releaseStart as (() => void) | null;
       assert.ok(release);
       release();

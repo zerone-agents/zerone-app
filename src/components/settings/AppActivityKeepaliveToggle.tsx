@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Switch } from "@/components/ui/switch";
 import { FieldRow } from "@/components/patterns/FieldRow";
 import { useTranslation } from "@/hooks/useTranslation";
-import { Warning } from "@/components/ui/icon";
+import { BatteryWarning } from "@/components/ui/icon";
+import { APP_ACTIVITY_KEEPALIVE_CHANGED_EVENT } from "@/hooks/useAppActivityKeepaliveBatteryWarning";
 
 export function AppActivityKeepaliveToggle() {
   const { t } = useTranslation();
@@ -40,6 +41,7 @@ export function AppActivityKeepaliveToggle() {
 
     await window.electronAPI?.power?.setApplicationActivityKeepalive(checked);
     setEnabled(checked);
+    window.dispatchEvent(new Event(APP_ACTIVITY_KEEPALIVE_CHANGED_EVENT));
     if (checked) void refreshPowerSource();
   }, [refreshPowerSource]);
 
@@ -54,7 +56,7 @@ export function AppActivityKeepaliveToggle() {
       </FieldRow>
       {enabled && onBatteryPower && (
         <div className="mt-2 flex items-center gap-1 rounded-lg border border-status-warning-border bg-status-warning-muted px-3 py-1.5 text-[13px] text-status-warning-foreground">
-          <Warning size={14} className="mt-px shrink-0" />
+          <BatteryWarning size={15} className="mt-px shrink-0" />
           <span>{t("settings.appActivityKeepaliveBatteryWarning")}</span>
         </div>
       )}

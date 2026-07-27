@@ -22,7 +22,6 @@ export interface SyncSessionPayload {
   agent_id: string;
   permission_profile: string;
   hidden: boolean;
-  extra_directories: string;
   is_user_bound: boolean;
   messages: SyncMessagePayload[];
 }

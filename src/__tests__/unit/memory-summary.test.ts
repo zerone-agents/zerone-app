@@ -272,6 +272,7 @@ describe('MemorySummary', () => {
             action: 'add',
             target: 'workspace',
             content: '用户打招呼，助手回应',
+            importance: 'medium',
           });
         }
         return {

@@ -69,7 +69,6 @@ test('pushes the stable model selection ID for a duplicate model alias', async (
       agent_id: '',
       permission_profile: 'default',
       hidden: false,
-      extra_directories: '[]',
       is_user_bound: false,
       messages: [],
     }],

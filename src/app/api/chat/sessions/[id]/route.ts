@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getSession, updateSessionWorkingDirectory, restoreSessionWorkspace, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionModelSelectionId, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionExtraDirectories, updateSessionPinned, updateSessionAgentId, updateSessionStatus, updateSessionHidden, ensureCronPromptMessage } from '@/lib/db';
+import { getSession, updateSessionWorkingDirectory, restoreSessionWorkspace, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionModelSelectionId, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionPinned, updateSessionAgentId, updateSessionStatus, updateSessionHidden, ensureCronPromptMessage } from '@/lib/db';
 import { autoApprovePendingForSession } from '@/lib/bridge/permission-broker';
 import { purgeArchivedSession } from '@/lib/session-purge';
 
@@ -33,6 +33,12 @@ export async function PATCH(
 
     const body = await request.json();
 
+    if (body.working_directory && session.is_user_bound) {
+      return Response.json(
+        { error: 'The primary working directory cannot be changed after it has been bound to a session' },
+        { status: 409 },
+      );
+    }
     if (body.working_directory) {
       updateSessionWorkingDirectory(id, body.working_directory);
     }
@@ -73,10 +79,7 @@ export async function PATCH(
       clearSessionMessages(id);
     }
     if (body.extra_directories !== undefined) {
-      if (!Array.isArray(body.extra_directories)) {
-        return Response.json({ error: 'extra_directories must be an array of strings' }, { status: 400 });
-      }
-      updateSessionExtraDirectories(id, body.extra_directories);
+      return Response.json({ error: 'Additional working directories are not supported' }, { status: 400 });
     }
     if (body.pinned !== undefined) {
       updateSessionPinned(id, !!body.pinned);
