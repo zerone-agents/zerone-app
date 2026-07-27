@@ -135,7 +135,7 @@ export async function processMessage(options: ProcessMessageOptions): Promise<Co
       model: effectiveModel,
       modelSelectionId: session?.model_selection_id || undefined,
       appendSystemPrompt: (() => {
-        let prompt = session?.system_prompt || '';
+        const prompt = session?.system_prompt || '';
         return prompt || undefined;
       })(),
       workingDirectory: effectiveCwd,
