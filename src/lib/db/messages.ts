@@ -1,7 +1,6 @@
 import crypto from 'crypto';
 import { getDb } from './connection';
 import { extractCleanText } from './utils';
-import { updateSessionTimestamp } from './sessions';
 import type { Message, TokenUsage } from '@/types';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
@@ -67,7 +66,9 @@ export function addMessage(
       ).run(id, cleanText, sessionId, role, now);
     }
 
-    db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(now, sessionId);
+    if (role === 'user' || role === 'assistant') {
+      db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(now, sessionId);
+    }
   });
 
   writeMessage();
@@ -83,8 +84,6 @@ export function addSystemNotice(sessionId: string, content: string): Message {
   db.prepare(
     'INSERT INTO messages (id, session_id, role, content, created_at, hidden) VALUES (?, ?, ?, ?, ?, ?)'
   ).run(id, sessionId, 'user', content, now, 1);
-
-  updateSessionTimestamp(sessionId);
 
   return db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Message;
 }

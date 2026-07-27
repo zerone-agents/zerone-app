@@ -33,6 +33,7 @@ export function generateProviderId(data: {
 export function parseSession(row: Record<string, unknown>): ChatSession {
   const s = { ...row } as unknown as ChatSession;
   s.model_selection_id = typeof row.model_selection_id === 'string' ? row.model_selection_id : '';
+  s.effort = typeof row.effort === 'string' ? row.effort : '';
   if (typeof s.is_user_bound === 'number') {
     s.is_user_bound = s.is_user_bound === 1;
   }

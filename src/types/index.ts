@@ -134,6 +134,8 @@ export interface ChatSession {
   updated_at: string;
   model: string;
   model_selection_id: string;
+  /** Session-scoped reasoning effort. Empty when the selected model does not support it. */
+  effort?: string;
   system_prompt: string;
   working_directory: string;
   sdk_session_id: string; // Agent SDK session ID for resume
@@ -329,8 +331,8 @@ export interface ProviderModelEntry {
   label: string;
   contextWindow?: number;
   description?: string;
-  supportsEffort?: boolean;
-  supportedEffortLevels?: string[];
+  /** Reasoning effort levels supported by this model. Absent when unsupported. */
+  efforts?: string[];
   supportsAdaptiveThinking?: boolean;
   capabilities?: Record<string, unknown>;
   variants?: Record<string, unknown>;
@@ -459,6 +461,7 @@ export interface CreateSessionRequest {
   title?: string;
   model?: string;
   model_selection_id?: string;
+  effort?: string;
   system_prompt?: string;
   working_directory?: string;
   mode?: string;

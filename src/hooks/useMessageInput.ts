@@ -41,6 +41,7 @@ export interface UseMessageInputProps {
   onDraftSave?: (text: string) => void;
   effort?: string;
   onEffortChange?: (effort: string | undefined) => void;
+  onEffortSupportChange?: (supported: boolean) => void;
   agentId?: string;
   onAgentChange?: (agentId: string | null) => void;
   messages?: Message[];
@@ -78,7 +79,7 @@ export interface UseMessageInputReturn {
   showEffortSelector: boolean;
   selectedEffort: string;
   setSelectedEffort: (value: string) => void;
-  supportedEffortLevels: string[] | undefined;
+  supportedEfforts: string[] | undefined;
 }
 
 export function useMessageInput(props: UseMessageInputProps): UseMessageInputReturn {
@@ -100,6 +101,7 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     onDraftSave,
     effort: effortProp,
     onEffortChange,
+    onEffortSupportChange,
     agentId,
     messages,
     streamSnapshot,
@@ -386,14 +388,35 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     [popover, skillsPopover, cliBadge, inputValue, removeCliBadge]
   );
 
-  const currentModelMeta = currentModelOption as (typeof currentModelOption & { supportsEffort?: boolean; supportedEffortLevels?: string[] }) | undefined;
-  const showEffortSelector = currentModelMeta?.supportsEffort === true;
+  const supportedEfforts = currentModelOption?.efforts;
+  const showEffortSelector = Boolean(supportedEfforts?.length);
   const [localEffort, setLocalEffort] = useState<string>('high');
-  const selectedEffort = effortProp ?? localEffort;
+  const selectedEffort = supportedEfforts?.includes(effortProp ?? localEffort)
+    ? (effortProp ?? localEffort)
+    : (supportedEfforts?.[0] ?? localEffort);
   const setSelectedEffort = useCallback((v: string) => {
     setLocalEffort(v);
     onEffortChange?.(v);
   }, [onEffortChange]);
+
+  // Keep the saved value valid only when the selected model supports effort.
+  // For an unsupported model, retain the session value so switching back to a
+  // supporting model restores the user's previous choice.
+  useEffect(() => {
+    // Provider models load asynchronously. Until the selected model has been
+    // resolved, preserve the session's saved effort instead of treating the
+    // temporary absence of metadata as unsupported.
+    if (!currentModelOption || !currentModelOption.efforts?.length) return;
+    const modelEfforts = currentModelOption.efforts;
+    const nextEffort = modelEfforts?.includes(effortProp ?? localEffort)
+      ? (effortProp ?? localEffort)
+      : modelEfforts?.[0];
+    if (nextEffort !== effortProp) onEffortChange?.(nextEffort);
+  }, [currentModelOption, effortProp, localEffort, onEffortChange]);
+
+  useEffect(() => {
+    onEffortSupportChange?.(Boolean(currentModelOption?.efforts?.length));
+  }, [currentModelOption, onEffortSupportChange]);
 
   const currentModelValue = modelName || '';
   const chatStatus: ChatStatus = isStreaming ? 'streaming' : 'ready';
@@ -427,6 +450,6 @@ export function useMessageInput(props: UseMessageInputProps): UseMessageInputRet
     showEffortSelector,
     selectedEffort,
     setSelectedEffort,
-    supportedEffortLevels: currentModelMeta?.supportedEffortLevels,
+    supportedEfforts,
   };
 }

@@ -20,6 +20,8 @@ export interface CatalogModel {
   selectionId?: string;
   displayName: string;
   contextWindow?: number;
+  /** Reasoning effort levels supported by this model. Omitted when unsupported. */
+  efforts?: string[];
 }
 
 // ── Vendor preset definition ────────────────────────────────────

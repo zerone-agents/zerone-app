@@ -15,19 +15,19 @@ import {
 interface EffortSelectorDropdownProps {
   selectedEffort: string;
   onEffortChange: (effort: string) => void;
-  supportedEffortLevels?: string[];
+  supportedEfforts: string[];
 }
 
 export function EffortSelectorDropdown({
   selectedEffort,
   onEffortChange,
-  supportedEffortLevels,
+  supportedEfforts,
 }: EffortSelectorDropdownProps) {
   const { t } = useTranslation();
   const effortMenuRef = useRef<HTMLDivElement>(null);
   const [effortMenuOpen, setEffortMenuOpen] = useState(false);
 
-  const levels = supportedEffortLevels || ['low', 'medium', 'high', 'max'];
+  const levels = supportedEfforts;
 
   // Close effort menu on outside click
   useEffect(() => {

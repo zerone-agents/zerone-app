@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getSession, updateSessionWorkingDirectory, restoreSessionWorkspace, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionModelSelectionId, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionPinned, updateSessionAgentId, updateSessionStatus, updateSessionHidden, ensureCronPromptMessage } from '@/lib/db';
+import { getSession, updateSessionWorkingDirectory, restoreSessionWorkspace, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionModelSelectionId, updateSessionEffort, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionPinned, updateSessionAgentId, updateSessionStatus, updateSessionHidden, ensureCronPromptMessage } from '@/lib/db';
 import { autoApprovePendingForSession } from '@/lib/bridge/permission-broker';
 import { purgeArchivedSession } from '@/lib/session-purge';
 
@@ -53,6 +53,14 @@ export async function PATCH(
     }
     if (body.model_selection_id !== undefined) {
       updateSessionModelSelectionId(id, body.model_selection_id);
+    }
+    if (body.effort !== undefined) {
+      if (typeof body.effort !== 'string') {
+        return Response.json({ error: 'effort must be a string' }, { status: 400 });
+      }
+      if (body.effort !== (session.effort || '')) {
+        updateSessionEffort(id, body.effort);
+      }
     }
     if (body.provider_id !== undefined) {
       updateSessionProviderId(id, body.provider_id);
