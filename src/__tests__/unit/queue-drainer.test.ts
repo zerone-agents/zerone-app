@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clearQueue, enqueueMessage, peekMessage } from '../../lib/message-queue';
+import { clearQueue, enqueueMessage, peekMessage, steerMessage } from '../../lib/message-queue';
 import {
   RUNTIME_POLL_INTERVAL_MS,
   initQueueDrainer,
@@ -100,6 +100,76 @@ test('drains after recovering a stale client stream when the backend is idle', a
 
   assert.equal(sends, 1);
   assert.equal(peekMessage(sessionId), null);
+
+  unregisterSendFn(sessionId);
+  clearQueue(sessionId);
+  clearSessionStreamStore();
+  globalThis.fetch = originalFetch;
+});
+
+test('drains a steered message after the DB runtime lock is released', async () => {
+  const sessionId = 'queue-steer-handoff';
+  const originalFetch = globalThis.fetch;
+  let sends = 0;
+
+  globalThis.fetch = async () => new Response(JSON.stringify({ active: true, dbActive: false }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+  clearSessionStreamStore();
+  const id = enqueueMessage(sessionId, { content: 'insert next' });
+  steerMessage(sessionId, id);
+  registerSendFn(sessionId, async () => {
+    sends += 1;
+    return true;
+  });
+
+  tryDrainNow(sessionId);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  assert.equal(sends, 1);
+  assert.equal(peekMessage(sessionId), null);
+
+  unregisterSendFn(sessionId);
+  clearQueue(sessionId);
+  clearSessionStreamStore();
+  globalThis.fetch = originalFetch;
+});
+
+test('sends the promoted queue head when steering changes order during an active drain', async () => {
+  const sessionId = 'queue-steer-reorder';
+  const originalFetch = globalThis.fetch;
+  const sent: string[] = [];
+  let statusChecks = 0;
+
+  globalThis.fetch = async () => {
+    statusChecks += 1;
+    return new Response(JSON.stringify({ active: statusChecks === 1 }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+  clearSessionStreamStore();
+  Object.defineProperty(globalThis, 'window', { value: {}, configurable: true });
+  initQueueDrainer();
+  setSessionSnapshot(sessionId, 1, activeSnapshot(sessionId));
+  enqueueMessage(sessionId, { content: 'ordinary first' });
+  const promotedId = enqueueMessage(sessionId, { content: 'promoted second' });
+  registerSendFn(sessionId, async (content) => {
+    sent.push(content);
+    return true;
+  });
+
+  tryDrainNow(sessionId);
+  for (let attempt = 0; statusChecks === 0 && attempt < 20; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  steerMessage(sessionId, promotedId);
+  setSessionSnapshot(sessionId, 2, { ...activeSnapshot(sessionId), phase: 'stopped', completedAt: 2 });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+
+  assert.deepEqual(sent, ['promoted second']);
+  assert.equal(peekMessage(sessionId)?.content, 'ordinary first');
 
   unregisterSendFn(sessionId);
   clearQueue(sessionId);

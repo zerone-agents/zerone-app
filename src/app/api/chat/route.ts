@@ -111,10 +111,16 @@ export async function POST(request: NextRequest) {
         agent: session.agent_id || undefined,
         agentId: session.agent_id || undefined,
         onRuntimeStatusChange: (status: string) => {
-          try { setSessionRuntimeStatus(sessionId, status); } catch { /* best effort */ }
+          try {
+            // Do not overwrite a cross-worker Steer request while the Agent is
+            // still progressing toward its next safe interruption boundary.
+            if (getSession(sessionId)?.runtime_status !== 'steering') {
+              setSessionRuntimeStatus(sessionId, status);
+            }
+          } catch { /* best effort */ }
         },
         onSafeBoundary: () => {
-          const interrupted = registry.interruptAtSteerBoundary(sessionId);
+          const interrupted = getSession(sessionId)?.runtime_status === 'steering';
           if (interrupted) {
             // The SDK generator is paused after persisting this turn's state,
             // so the next steering message can safely acquire the runtime now.
