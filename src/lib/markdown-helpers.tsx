@@ -2,17 +2,26 @@ import type { ComponentType, ReactNode } from "react";
 
 const PROTOCOL_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 const IMAGE_RE = /(!\[[^\]]*\]\()((?!https?:\/\/|data:|\/)[^)]+)(\))/g;
+const HTML_IMAGE_SRC_RE = /(<img\b[^>]*\bsrc=(['"]))((?!https?:\/\/|data:|\/)[^'"]+)(\2)/gi;
+
+function resolveImagePath(src: string, basePath: string, baseDir: string | undefined, timestamp: number): string {
+  const resolved = basePath.endsWith('/')
+    ? basePath + src.replace(/^\.\//, '')
+    : basePath + '/' + src.replace(/^\.\//, '');
+  const baseDirParam = baseDir ? `&baseDir=${encodeURIComponent(baseDir)}` : '';
+  return `/api/files/raw?path=${encodeURIComponent(resolved)}${baseDirParam}&_t=${timestamp}`;
+}
 
 export function resolveRelativeImagePaths(md: string, basePath: string, baseDir?: string): string {
   if (!basePath) return md;
   const t = Date.now();
-  return md.replace(IMAGE_RE, (_match, prefix: string, src: string, suffix: string) => {
-    const resolved = basePath.endsWith('/')
-      ? basePath + src.replace(/^\.\//, '')
-      : basePath + '/' + src.replace(/^\.\//, '');
-    const baseDirParam = baseDir ? `&baseDir=${encodeURIComponent(baseDir)}` : '';
-    return `${prefix}/api/files/raw?path=${encodeURIComponent(resolved)}${baseDirParam}&_t=${t}${suffix}`;
-  });
+  return md
+    .replace(IMAGE_RE, (_match, prefix: string, src: string, suffix: string) =>
+      `${prefix}${resolveImagePath(src, basePath, baseDir, t)}${suffix}`
+    )
+    .replace(HTML_IMAGE_SRC_RE, (_match, prefix: string, _quote: string, src: string, suffix: string) =>
+      `${prefix}${resolveImagePath(src, basePath, baseDir, t)}${suffix}`
+    );
 }
 
 export function isExternalUrl(href: string | undefined): boolean {

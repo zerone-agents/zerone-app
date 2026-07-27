@@ -26,7 +26,7 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
   const { t } = useTranslation();
 
   return (
-    <div className="group/header flex items-center gap-2 px-2 py-1.5 bg-muted/40 shrink-0 h-auto">
+    <div className="group/header flex items-center gap-2 px-2 py-1.5 bg-primary/5 shrink-0 h-auto">
       <span
         className="flex items-center gap-2 min-w-0 cursor-pointer rounded"
         onClick={() => {
@@ -42,8 +42,8 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
         }}
         title={t('fileTree.openFolder')}
       >
-        <FolderOpen size={14} className="text-muted-foreground shrink-0" />
-        <span className="text-[13px] font-medium truncate font-mono">
+        <FolderOpen size={14} className="text-primary/80 shrink-0" />
+        <span className="text-[13px] font-medium truncate font-mono text-primary/80">
           {label}
         </span>
       </span>

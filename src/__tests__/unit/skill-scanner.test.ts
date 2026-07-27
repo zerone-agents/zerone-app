@@ -58,6 +58,23 @@ describe('scanSkillsDir', () => {
     assert.equal(result.length, 0);
   });
 
+  it('includes a symlink to a skill directory', () => {
+    cleanup();
+    const targetRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-target-'));
+    const targetDir = path.join(targetRoot, 'skill-target');
+    const symlinkDir = path.join(tmpDir, 'linked-skill');
+    try {
+      fs.mkdirSync(targetDir);
+      fs.writeFileSync(path.join(targetDir, 'SKILL.md'), '---\nname: linked-skill\n---\nContent');
+      fs.symlinkSync(targetDir, symlinkDir, 'dir');
+
+      const result = scanSkillsDir(tmpDir, 'global');
+      assert.deepEqual(result.map((skill) => skill.name), ['linked-skill']);
+    } finally {
+      fs.rmSync(targetRoot, { recursive: true, force: true });
+    }
+  });
+
   it('skips dot-prefixed directories', () => {
     cleanup();
     const dotDir = path.join(tmpDir, '.hidden');

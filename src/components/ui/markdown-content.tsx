@@ -13,6 +13,15 @@ function normalizeListBlankLines(md: string): string {
     .join('');
 }
 
+function normalizeShieldsBadgeLines(md: string): string {
+  const parts = md.split(/(```[\s\S]*?```)/g);
+  const badge = String.raw`\[!\[[^\]]*\]\(https:\/\/img\.shields\.io\/[^)]+\)\]\([^)]*\)`;
+  const consecutiveBadges = new RegExp(`(${badge})\\r?\\n(?=${badge})`, 'g');
+  return parts
+    .map((part, i) => (i % 2 === 0 ? part.replace(consecutiveBadges, '$1 ') : part))
+    .join('');
+}
+
 const HTML_TAG_RE = /<([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>/g;
 const KNOWN_HTML = new Set([
   'a', 'abbr', 'b', 'br', 'code', 'del', 'details', 'div', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
@@ -58,7 +67,7 @@ export function MarkdownContent({
   const { resolvedTheme } = useTheme();
   const isSimple = variant === 'simple';
   const raw = typeof children === 'string' ? children : '';
-  const content = normalizeListBlankLines(raw);
+  const content = normalizeShieldsBadgeLines(normalizeListBlankLines(raw));
   const frontmatter = extractFrontmatter(content);
   const body = frontmatter ? frontmatter.body : content;
   const safeBody = escapeHtmlTags(body, isSimple);

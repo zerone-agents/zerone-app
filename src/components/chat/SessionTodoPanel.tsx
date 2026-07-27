@@ -110,19 +110,18 @@ export function SessionTodoPanel() {
     <Collapsible
       open={!collapsed}
       onOpenChange={handleOpenChange}
-      className="border-t border-border/40"
     >
       <CollapsibleTrigger asChild>
-        <div className="flex items-center gap-1.5 px-2 py-1.5 cursor-pointer select-none font-mono bg-muted/40 hover:bg-muted/50 text-[13px] text-muted-foreground">
+        <div className="flex items-center gap-1.5 px-2 py-1.5 cursor-pointer select-none font-mono bg-primary/5 hover:bg-primary/10 text-[13px] text-primary/80">
           <CaretDown
             size={13}
             weight="fill"
             className={cn(
-              'shrink-0 transition-transform duration-200',
+              'shrink-0 transition-transform duration-200 text-primary/80',
               collapsed && '-rotate-90'
             )}
           />
-          <span className="flex-1 font-medium text-foreground">
+          <span className="flex-1 font-medium text-primary/80">
             {t('todos.title')}
           </span>
           <span>{completed}/{tasks.length}</span>

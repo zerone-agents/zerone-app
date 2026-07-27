@@ -36,7 +36,6 @@ export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill
   const zeroneDisk = scanSkillsDir(getZeroneSkillsDir(), 'zerone');
   const globalDisk = scanSkillsDir(getGlobalSkillsDir(), 'global');
   const cloudRecords = getAllCloudSkills();
-  const cloudSkillNames = new Set(cloudRecords.map((r) => r.skillName));
 
   const dbSkillMap = agentId
     ? new Map(getAgentSkills(agentId).map((s) => [s.skillName, s.enabled]))
@@ -45,9 +44,7 @@ export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill
   const skillMap = new Map<string, { name: string; description: string; source: ResolvedSkill['source']; diskSkill?: SkillFile }>();
 
   for (const skill of zeroneDisk) {
-    if (cloudSkillNames.has(skill.name)) {
-      skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'zerone', diskSkill: skill });
-    }
+    skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'zerone', diskSkill: skill });
   }
 
   for (const skill of globalDisk) {

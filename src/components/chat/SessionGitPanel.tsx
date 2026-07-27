@@ -86,16 +86,15 @@ export function SessionGitPanel() {
     <Collapsible
       open={!collapsed}
       onOpenChange={handleOpenChange}
-      className="border-t border-border/40"
     >
       <CollapsibleTrigger asChild>
-        <div className="flex items-center gap-1.5 px-2 py-1.5 cursor-pointer select-none font-mono bg-muted/40 hover:bg-muted/50 text-[13px] text-muted-foreground">
+        <div className="flex items-center gap-1.5 px-2 py-1.5 cursor-pointer select-none font-mono bg-primary/5 hover:bg-primary/10 text-[13px] text-primary/80">
           <GitBranch
             size={13}
             weight="bold"
-            className="shrink-0 text-muted-foreground"
+            className="shrink-0 text-primary/80"
           />
-          <span className="flex-1 truncate font-medium text-foreground">
+          <span className="flex-1 truncate font-medium text-primary/80">
             {branchLabel}
           </span>
           <span

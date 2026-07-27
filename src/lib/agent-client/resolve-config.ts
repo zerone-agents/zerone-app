@@ -17,9 +17,11 @@ import type { TelegramNotifyOptions } from '../telegram-bot';
 
 const SUBAGENT_DISALLOWED_TOOLS = ['Memory', 'MemorySearch', 'SessionSearch'];
 
-function resolveAllowedSkills(agentId: string): string[] {
-  const enabledSkillNames = resolveSkills({ agentId, enabledOnly: true }).map((skill) => skill.name);
-  return toAllowedSkills(enabledSkillNames);
+export function resolveAllowedSkills(agentId: string, cwd?: string): string[] {
+  const allowedSkillNames = resolveSkills({ agentId, cwd }).filter(
+    (skill) => skill.enabled || skill.source === 'project',
+  ).map((skill) => skill.name);
+  return toAllowedSkills(allowedSkillNames);
 }
 
 export interface ResolvedAgentConfig {
@@ -57,7 +59,7 @@ export function resolvePermissionRuntimeConfig(
   };
 }
 
-function resolveDbSubagentDefs(subagentIds: string[]): Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> | undefined {
+function resolveDbSubagentDefs(subagentIds: string[], cwd?: string): Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> | undefined {
   const defs: Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }> = {};
   for (const subId of subagentIds) {
     let sub: { id: string; config: unknown } | null | undefined;
@@ -77,7 +79,7 @@ function resolveDbSubagentDefs(subagentIds: string[]): Record<string, { descript
       description: desc?.en || desc?.zh || sub.id,
       prompt: String(cfg.systemPrompt ?? ''),
       ...(Array.isArray(cfg.allowedTools) && (cfg.allowedTools as string[]).length > 0 ? { tools: cfg.allowedTools as string[] } : {}),
-      skills: resolveAllowedSkills(sub.id),
+      skills: resolveAllowedSkills(sub.id, cwd),
       ...(cfg.maxTurns ? { maxTurns: Number(cfg.maxTurns) } : {}),
     };
   }
@@ -87,6 +89,7 @@ function resolveDbSubagentDefs(subagentIds: string[]): Record<string, { descript
 export function resolveAgentConfig(
   agentId: string | undefined,
   remoteAgentConfig: AgentStreamOptions['remoteAgentConfig'],
+  cwd?: string,
 ): AgentStreamOptions['remoteAgentConfig'] | undefined {
   if (remoteAgentConfig) return remoteAgentConfig;
   if (!agentId) return undefined;
@@ -108,7 +111,7 @@ export function resolveAgentConfig(
     maxTurns: Number(cfg.maxTurns ?? 50),
     defaultSkills,
     ...(Array.isArray(dbConfig.subagents) && dbConfig.subagents.length > 0
-      ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents) }
+      ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents, cwd) }
       : {}),
   };
 }
@@ -134,8 +137,6 @@ export async function resolveAgentStreamConfig(
     agentId,
   } = options;
 
-  const resolvedRemoteConfig = resolveAgentConfig(agentId, options.remoteAgentConfig);
-
   const resolved = resolveForAgentRuntime(options.provider, {
     providerId: options.providerId,
     sessionProviderId: options.sessionProviderId,
@@ -153,6 +154,12 @@ export async function resolveAgentStreamConfig(
   const resolvedWorkingDirectory = resolveWorkingDirectory([
     { path: workingDirectory, source: 'requested' },
   ]);
+
+  const resolvedRemoteConfig = resolveAgentConfig(
+    agentId,
+    options.remoteAgentConfig,
+    resolvedWorkingDirectory.path,
+  );
 
   if (workingDirectory && resolvedWorkingDirectory.source !== 'requested') {
     console.warn(
@@ -235,7 +242,7 @@ export async function resolveAgentStreamConfig(
   }
 
   if (agentId) {
-    agentOptions.allowedSkills = resolveAllowedSkills(agentId);
+    agentOptions.allowedSkills = resolveAllowedSkills(agentId, resolvedWorkingDirectory.path);
     console.log('[agent-client] skill-resolve:', {
       allowedSkills: agentOptions.allowedSkills,
     });
