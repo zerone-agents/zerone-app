@@ -1,6 +1,6 @@
 "use client";
 
-import { Lightning, HardDrives, Brain } from "@/components/ui/icon";
+import { Lightning, Brain, Wrench, Terminal, LinkSimple, GearSix, Plug } from "@/components/ui/icon";
 
 export interface NavIconProps {
   size?: number;
@@ -49,34 +49,15 @@ export function AgentIcon({ size = 24, weight = "regular", className }: NavIconP
 
 /* ─── Tools — wrench ──────────────────────────────────────── */
 export function ToolIcon({ size = 24, weight = "regular", className }: NavIconProps) {
-  const f = weight === "fill";
-  const sw = f ? 2.5 : 1.5;
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className}>
-      <path
-        d="M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z"
-        stroke="currentColor"
-        strokeWidth={sw}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <Wrench size={size} weight={weight} className={className} />
   );
 }
 
 /* ─── Settings — slider controls ───────────────────────────── */
 export function SettingsIcon({ size = 24, weight = "regular", className }: NavIconProps) {
-  const f = weight === "fill";
-  const sw = f ? 2.5 : 1.5;
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className}>
-      <line x1="4" y1="6" x2="20" y2="6" stroke="currentColor" strokeWidth={sw} {...sl} />
-      <line x1="4" y1="12" x2="20" y2="12" stroke="currentColor" strokeWidth={sw} {...sl} />
-      <line x1="4" y1="18" x2="20" y2="18" stroke="currentColor" strokeWidth={sw} {...sl} />
-      <circle cx="8" cy="6" r="2" fill={f ? "currentColor" : "none"} stroke="currentColor" strokeWidth={sw} />
-      <circle cx="16" cy="12" r="2" fill={f ? "currentColor" : "none"} stroke="currentColor" strokeWidth={sw} />
-      <circle cx="10" cy="18" r="2" fill={f ? "currentColor" : "none"} stroke="currentColor" strokeWidth={sw} />
-    </svg>
+    <GearSix size={size} weight={weight} className={className} />
   );
 }
 
@@ -85,7 +66,7 @@ export function SkillIcon({ size = 24, weight = "regular", className }: NavIconP
   return (
     <Lightning
       size={size}
-      weight={weight === "fill" ? "bold" : "regular"}
+      weight={weight}
       className={className}
     />
   );
@@ -104,12 +85,12 @@ export function GalleryIcon({ size = 24, weight = "regular", className }: NavIco
   );
 }
 
-/* ─── MCP — hard drives (Phosphor HardDrives) ─────────────── */
+/* ─── MCP — plug ──────────────────────────────────────────── */
 export function McpIcon({ size = 24, weight = "regular", className }: NavIconProps) {
   return (
-    <HardDrives
+    <Plug
       size={size}
-      weight={weight === "fill" ? "bold" : "regular"}
+      weight={weight}
       className={className}
     />
   );
@@ -117,38 +98,15 @@ export function McpIcon({ size = 24, weight = "regular", className }: NavIconPro
 
 /* ─── CLI — terminal prompt ────────────────────────────────── */
 export function CliIcon({ size = 24, weight = "regular", className }: NavIconProps) {
-  const f = weight === "fill";
-  const sw = f ? 2.5 : 1.5;
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className}>
-      <rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" strokeWidth={sw} />
-      <path d="M8 9l3 3-3 3" stroke="currentColor" strokeWidth={sw} {...sl} />
-      <line x1="13" y1="15" x2="17" y2="15" stroke="currentColor" strokeWidth={sw} {...sl} />
-    </svg>
+    <Terminal size={size} weight={weight} className={className} />
   );
 }
 
 /* ─── Bridge — chain link / connection ─────────────────────── */
 export function BridgeIcon({ size = 24, weight = "regular", className }: NavIconProps) {
-  const f = weight === "fill";
-  const sw = f ? 2.5 : 1.5;
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className}>
-      <path
-        d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={sw}
-        {...sl}
-      />
-      <path
-        d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={sw}
-        {...sl}
-      />
-    </svg>
+    <LinkSimple size={size} weight={weight} className={className} />
   );
 }
 
@@ -181,7 +139,7 @@ export function MemoryIcon({ size = 24, weight = "regular", className }: NavIcon
   return (
     <Brain
       size={size}
-      weight={weight === "fill" ? "bold" : "regular"}
+      weight={weight}
       className={className}
     />
   );
