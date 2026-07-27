@@ -533,6 +533,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                   .map((block) => block.id),
               );
               if (pendingToolUseIds.size === 0 && onSafeBoundary?.('assistant_complete')) {
+                abortController?.abort(new Error('Steered by queued user message'));
                 break streamLoop;
               }
               break;
@@ -547,6 +548,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 (message as import('@zerone-agent/open-agent-sdk').SDKToolResultMessage).result.tool_use_id,
               );
               if (pendingToolUseIds.size === 0 && onSafeBoundary?.('tool_results_complete')) {
+                abortController?.abort(new Error('Steered by queued user message'));
                 break streamLoop;
               }
               break;

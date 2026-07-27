@@ -62,8 +62,16 @@ async function waitForBackendIdle(sessionId: string): Promise<boolean> {
         `/api/chat/sessions/${encodeURIComponent(sessionId)}/stream-status`,
       );
       if (response.ok) {
-        const status = await response.json() as { active?: boolean };
+        const status = await response.json() as { active?: boolean; dbActive?: boolean };
         if (!status.active) return true;
+        // A Steer boundary abort releases the DB runtime lock synchronously,
+        // while the in-memory registry may still be winding down the old
+        // reader. The released lock is the authoritative hand-off signal for
+        // the promoted message; otherwise this queue can wait forever on the
+        // old registry state.
+        if (peekMessage(sessionId)?.steerOrder !== undefined && status.dbActive === false) {
+          return true;
+        }
       }
     } catch {
       // Retry while this session still has a mounted sender and queued work.
@@ -86,7 +94,10 @@ async function drainSession(sessionId: string): Promise<void> {
     if (isStreamActive(sessionId)) recoverStaleStream(sessionId);
     const current = peekMessage(sessionId);
     const fn = sendFns.get(sessionId);
-    if (!current || current.id !== next.id || !fn) return;
+    // The queue may have been reordered while this drain was waiting for the
+    // old stream. Always send the current head: rejecting it here loses the
+    // queue notification because this session is already marked as draining.
+    if (!current || !fn) return;
 
     const started = await fn(
       current.content,

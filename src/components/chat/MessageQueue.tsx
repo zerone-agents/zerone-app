@@ -30,7 +30,10 @@ export function MessageQueue({ queue, onCancel, onSteer, inline }: MessageQueueP
           {queue.map((msg) => (
             <li
               key={msg.id}
-              className="flex items-center gap-3 px-2 py-0.5 text-sm"
+              className={cn(
+                'flex items-center gap-3 px-2 py-0.5 text-sm',
+                msg.steerOrder !== undefined && 'bg-primary/15',
+              )}
             >
               <Hourglass
                 size={ICON_SIZE.md}
@@ -47,11 +50,15 @@ export function MessageQueue({ queue, onCancel, onSteer, inline }: MessageQueueP
               </span>
               <Button
                 type="button"
-                variant={msg.steerOrder !== undefined ? 'secondary' : 'ghost'}
+                variant="ghost"
                 size="sm"
                 disabled={msg.steerOrder !== undefined}
                 onClick={() => onSteer(msg.id)}
-                className="shrink-0"
+                className={cn(
+                  'shrink-0',
+                  msg.steerOrder !== undefined
+                    && 'bg-transparent text-primary hover:bg-transparent disabled:opacity-100',
+                )}
                 aria-label={t('chat.queue.steer')}
               >
                 <ArrowBendDownRight size={ICON_SIZE.sm} />
