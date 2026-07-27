@@ -30,6 +30,24 @@ function hasClass(node, cls) {
 	if (Array.isArray(cn)) return cn.some((c) => String(c).includes(cls));
 	return false;
 }
+const countStreamAnimatedChars = (tree) => {
+	let count = 0;
+	const shouldSkip = (node) => {
+		return SKIP_TAGS.has(node.tagName) || hasClass(node, "katex");
+	};
+	const countText = (node) => {
+		for (const child of node.children) if (child.type === "text") for (const _char of child.value) count += 1;
+		else if (child.type === "element" && !shouldSkip(child)) countText(child);
+	};
+	visit(tree, "element", ((node) => {
+		if (shouldSkip(node)) return "skip";
+		if (BLOCK_TAGS.has(node.tagName)) {
+			countText(node);
+			return "skip";
+		}
+	}));
+	return count;
+};
 const rehypeStreamAnimated = (options = {}) => {
 	const { births, fadeDuration = 150, granularity = "char", nowMs, revealed = false, runtime } = options;
 	const resolvedRuntime = revealed ? void 0 : runtime ?? (Array.isArray(births) && typeof nowMs === "number" ? {
@@ -109,6 +127,6 @@ const rehypeStreamAnimated = (options = {}) => {
 	};
 };
 //#endregion
-export { rehypeStreamAnimated };
+export { countStreamAnimatedChars, rehypeStreamAnimated };
 
 //# sourceMappingURL=rehypeStreamAnimated.mjs.map

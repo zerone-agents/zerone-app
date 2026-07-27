@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, memo, useMemo, useState } from 'react';
+import { Fragment, memo, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   Message as AIMessage,
@@ -54,13 +54,27 @@ function StreamingMessageImpl({
   // LobeUI needs the text present at this component's first streaming render as
   // its animation baseline. On a resumed session this is the accumulated text;
   // on a new response it is normally empty, so every incoming token animates.
-  const [initialTextContentByBlock] = useState(() => new Map(
-    isStreaming
-      ? streamingBlocks
-        .filter((block): block is StreamingBlock & { type: 'text' } => block.type === 'text')
-        .map(block => [block.id, block.content.trim()])
-      : [],
-  ));
+  // The component can mount with an empty reconnecting snapshot. Capture each
+  // text block when it first arrives instead of freezing an empty baseline;
+  // LobeUI then renders the restored snapshot immediately and only animates
+  // content appended afterwards.
+  const [initialTextContentByBlock, setInitialTextContentByBlock] = useState(
+    () => new Map<string, string>(),
+  );
+  useLayoutEffect(() => {
+    if (!isStreaming) return;
+
+    const next = new Map(initialTextContentByBlock);
+    for (const block of streamingBlocks) {
+      if (block.type === 'text' && !next.has(block.id)) {
+        next.set(block.id, block.content.trim());
+      }
+    }
+    // This must run before paint so a resumed snapshot cannot render one
+    // intermediate animated frame before its baseline is captured.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (next.size !== initialTextContentByBlock.size) setInitialTextContentByBlock(next);
+  }, [initialTextContentByBlock, isStreaming, streamingBlocks]);
 
   const getToolStatus = (toolId: string): 'running' | 'success' | 'error' | 'denied' => {
     const hasResult = streamingBlocks.some(
