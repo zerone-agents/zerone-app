@@ -49,6 +49,19 @@ test('redacts sensitive values and keeps an error stack', () => {
   assert.match(entry.error.stack, /~\/project\/index\.ts/);
 });
 
+test('normalizes noisy console output before persisting it', () => {
+  const dataDir = createTempDir();
+  const logger = createDiagnosticLogger({ dataDir, source: 'server' });
+
+  logger.warn('console.warn', { args: ['\u001B[33mWarning:\u001B[0m first line\nsecond line', 'x'.repeat(2_100)] });
+
+  const entry = JSON.parse(fs.readFileSync(path.join(dataDir, 'logs', 'server', 'diagnostic.log'), 'utf8'));
+  assert.equal(entry.metadata.args[0], 'Warning: first line second line');
+  assert.doesNotMatch(entry.metadata.args[0], /\u001B\[/);
+  assert.match(entry.metadata.args[1], /… \[truncated\]$/);
+  assert.ok(entry.metadata.args[1].length <= 2_000);
+});
+
 test('rotates within the configured file count', () => {
   const dataDir = createTempDir();
   const logger = createDiagnosticLogger({ dataDir, source: 'system', maxFileBytes: 80, maxFiles: 3 });

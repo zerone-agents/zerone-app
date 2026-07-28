@@ -17,6 +17,7 @@ type Metadata = Record<string, unknown>;
 
 const DEFAULT_MAX_FILE_BYTES = 5 * 1024 * 1024;
 const DEFAULT_MAX_FILES = 7;
+const MAX_TEXT_LENGTH = 2_000;
 
 function defaultDataDir(): string {
   return process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone');
@@ -24,13 +25,20 @@ function defaultDataDir(): string {
 
 function redactString(value: string, homeDir: string): string {
   const escapedHomeDir = homeDir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return value
+  const redacted = value
     .replace(new RegExp(escapedHomeDir, 'g'), '~')
     .replace(/\b(sk-[a-zA-Z0-9_-]{8})[a-zA-Z0-9_-]+/g, '$1***')
     .replace(/\b(anthropic-[a-zA-Z0-9_-]{4})[a-zA-Z0-9_-]+/g, '$1***')
     .replace(/\b(key-[a-zA-Z0-9_-]{4})[a-zA-Z0-9_-]+/g, '$1***')
     .replace(/(Bearer\s+)[a-zA-Z0-9_.-]{12,}/gi, '$1***')
     .replace(/\b[a-f0-9]{32,}\b/gi, (match) => `${match.slice(0, 8)}***`);
+  const normalized = redacted
+    .replace(/\u001B\[[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return normalized.length <= MAX_TEXT_LENGTH
+    ? normalized
+    : `${normalized.slice(0, MAX_TEXT_LENGTH - 14)}… [truncated]`;
 }
 
 function redactValue(value: unknown, homeDir: string, key?: string): unknown {
