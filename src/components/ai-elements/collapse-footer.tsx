@@ -34,7 +34,7 @@ export const CollapseFooter = ({
       const rect = container.getBoundingClientRect();
       const composerTop = composer?.getBoundingClientRect().top;
       setFloatingStyle({
-        bottom: composerTop ? Math.max(window.innerHeight - composerTop - 8, -8) : -8,
+        bottom: composerTop ? Math.max(window.innerHeight - composerTop + 16, 16) : 16,
         left: Math.max(rect.left, 8),
         width: Math.min(rect.width, window.innerWidth - 16),
       });

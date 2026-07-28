@@ -5,6 +5,7 @@ export interface CachedSessionInfo {
   model: string;
   modelSelectionId?: string;
   modelDisplayName?: string;
+  effort?: string;
   providerId: string;
   workspaceDirectory: string;
   workingDirectory: string;

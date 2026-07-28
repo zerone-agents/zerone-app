@@ -90,12 +90,12 @@ export function MessageInput(props: MessageInputProps) {
     showEffortSelector,
     selectedEffort,
     setSelectedEffort,
-    supportedEffortLevels,
+    supportedEfforts,
   } = useMessageInput(props);
   const compactConfirmRef = useRef<HTMLButtonElement>(null);
 
   return (
-    <div data-chat-composer className="bg-background/80 backdrop-blur-lg px-8 pt-3 pb-3">
+    <div data-chat-composer className="relative z-30 bg-background/80 backdrop-blur-lg px-8 pt-1 pb-3">
       <div className="mx-auto">
         {props.queuedMessages && props.queuedMessages.length > 0 && (
           <MessageQueue
@@ -223,7 +223,7 @@ export function MessageInput(props: MessageInputProps) {
                   <EffortSelectorDropdown
                     selectedEffort={selectedEffort}
                     onEffortChange={setSelectedEffort}
-                    supportedEffortLevels={supportedEffortLevels}
+                    supportedEfforts={supportedEfforts!}
                   />
                 )}
 

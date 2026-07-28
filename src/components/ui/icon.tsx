@@ -60,6 +60,7 @@ export {
   Image,
   Info,
   Lightning,
+  LinkSimple,
   List,
   ListMagnifyingGlass,
   Lock,

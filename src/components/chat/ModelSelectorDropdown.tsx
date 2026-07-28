@@ -34,8 +34,6 @@ interface ModelOption {
   value: string;
   selectionId: string;
   label: string;
-  supportsEffort?: boolean;
-  supportedEffortLevels?: string[];
 }
 
 interface ModelSelectorDropdownProps {

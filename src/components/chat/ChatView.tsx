@@ -40,6 +40,7 @@ interface ChatViewProps {
   modelName?: string;
   modelSelectionId?: string;
   modelDisplayName?: string;
+  initialEffort?: string;
   providerId?: string;
   initialPermissionProfile?: 'default' | 'relaxed' | 'full_access';
   agentId?: string;
@@ -47,7 +48,7 @@ interface ChatViewProps {
   showFolderPicker?: boolean;
 }
 
-export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, modelName, modelSelectionId, modelDisplayName, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
+export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, modelName, modelSelectionId, modelDisplayName, initialEffort, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
   const { setStreamingSessionId, workingDirectory, setWorkingDirectory, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
@@ -68,13 +69,20 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const [currentModelSelectionId, setCurrentModelSelectionId] = useState(modelSelectionId || '');
   const [currentModelDisplayName, setCurrentModelDisplayName] = useState(modelDisplayName || '');
   const [currentProviderId, setCurrentProviderId] = useState(() => providerId || (typeof window !== 'undefined' ? localStorage.getItem('zerone:last-provider-id') : null) || '');
-  const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
+  const [selectedEffort, setSelectedEffort] = useState<string | undefined>(initialEffort || undefined);
+  const selectedEffortRef = useRef<string | undefined>(initialEffort || undefined);
+  const [modelSupportsEffort, setModelSupportsEffort] = useState(false);
   const [currentAgentId, setCurrentAgentId] = useState<string | undefined>(agentId);
 
   // Sync model/provider when session data loads
   useEffect(() => { if (modelName) setCurrentModel(modelName); }, [modelName]);
   useEffect(() => { setCurrentModelSelectionId(modelSelectionId || ''); }, [modelSelectionId]);
   useEffect(() => { setCurrentModelDisplayName(modelDisplayName || ''); }, [modelDisplayName]);
+  useEffect(() => {
+    const effort = initialEffort || undefined;
+    selectedEffortRef.current = effort;
+    setSelectedEffort(effort);
+  }, [initialEffort]);
   useEffect(() => { if (providerId) setCurrentProviderId(providerId); }, [providerId]);
 
   useEffect(() => { if (initialPermissionProfile) setPermissionProfile(initialPermissionProfile); }, [initialPermissionProfile]);
@@ -173,6 +181,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     setCurrentProviderId(newProviderId);
     setCurrentModel(model);
     setCurrentModelSelectionId(selectionId);
+    setModelSupportsEffort(false);
     fetch(`/api/chat/sessions/${sessionId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -185,6 +194,17 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     updateCachedSessionModelDisplayName(sessionId, displayName);
   }, [sessionId]);
 
+  const handleEffortChange = useCallback((effort: string | undefined) => {
+    if (selectedEffortRef.current === effort) return;
+    selectedEffortRef.current = effort;
+    setSelectedEffort(effort);
+    fetch(`/api/chat/sessions/${sessionId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ effort: effort ?? '' }),
+    }).catch(() => { /* keep the local choice if persistence is temporarily unavailable */ });
+  }, [sessionId]);
+
   // ── Extracted hooks ──
 
   const { sendMessage, sendMessageRef, initMetaRef } = useChatSendMessage({
@@ -192,7 +212,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     mode,
     currentModel,
     currentProviderId,
-    selectedEffort,
+    selectedEffort: modelSupportsEffort ? selectedEffort : undefined,
     handleModeChange,
     pendingImageNoticesRef,
     setMessages,
@@ -366,7 +386,8 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         onModelDisplayNameResolved={handleModelDisplayNameResolved}
         workingDirectory={workingDirectory}
         effort={selectedEffort}
-        onEffortChange={setSelectedEffort}
+        onEffortChange={handleEffortChange}
+        onEffortSupportChange={setModelSupportsEffort}
         sdkInitMeta={initMetaRef.current}
         prefill={prefill}
         initialDraft={draft}

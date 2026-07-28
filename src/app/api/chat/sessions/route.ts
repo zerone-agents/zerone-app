@@ -50,6 +50,7 @@ export async function POST(request: NextRequest) {
       body.agent_id,
       body.hidden,
       body.model_selection_id,
+      body.effort,
     );
     const response: SessionResponse = { session };
     return Response.json(response, { status: 201 });

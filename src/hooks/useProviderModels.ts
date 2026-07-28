@@ -10,6 +10,28 @@ export const DEFAULT_MODEL_OPTIONS = [
   { value: 'haiku', label: 'Haiku 4.5' },
 ];
 
+interface ProviderModelsCache {
+  providerGroups: ProviderModelGroup[];
+  defaultProviderId: string;
+  globalDefaultModel?: string;
+  globalDefaultProvider?: string;
+  globalDefaultSelectionId?: string;
+}
+
+// This client-side cache prevents capability controls (such as effort) from
+// disappearing while a different chat session mounts and refetches the same
+// locally cached provider catalog.
+let providerModelsCache: ProviderModelsCache | null = null;
+
+function updateProviderModelsCache(update: Partial<ProviderModelsCache>): void {
+  providerModelsCache = {
+    providerGroups: [],
+    defaultProviderId: '',
+    ...providerModelsCache,
+    ...update,
+  };
+}
+
 export interface UseProviderModelsReturn {
   providerGroups: ProviderModelGroup[];
   currentProviderIdValue: string;
@@ -28,11 +50,11 @@ export function useProviderModels(
   modelName?: string,
   modelSelectionId?: string,
 ): UseProviderModelsReturn {
-  const [providerGroups, setProviderGroups] = useState<ProviderModelGroup[]>([]);
-  const [defaultProviderId, setDefaultProviderId] = useState<string>('');
-  const [globalDefaultModel, setGlobalDefaultModel] = useState<string | undefined>();
-  const [globalDefaultProvider, setGlobalDefaultProvider] = useState<string | undefined>();
-  const [globalDefaultSelectionId, setGlobalDefaultSelectionId] = useState<string | undefined>();
+  const [providerGroups, setProviderGroups] = useState<ProviderModelGroup[]>(() => providerModelsCache?.providerGroups ?? []);
+  const [defaultProviderId, setDefaultProviderId] = useState<string>(() => providerModelsCache?.defaultProviderId ?? '');
+  const [globalDefaultModel, setGlobalDefaultModel] = useState<string | undefined>(() => providerModelsCache?.globalDefaultModel);
+  const [globalDefaultProvider, setGlobalDefaultProvider] = useState<string | undefined>(() => providerModelsCache?.globalDefaultProvider);
+  const [globalDefaultSelectionId, setGlobalDefaultSelectionId] = useState<string | undefined>(() => providerModelsCache?.globalDefaultSelectionId);
   const providerVersion = useProviderVersion();
 
   const syncCatalog = useCallback(async () => {
@@ -47,25 +69,31 @@ export function useProviderModels(
     fetch('/api/providers/models')
       .then((r) => r.json())
       .then((data) => {
-        if (data.groups && data.groups.length > 0) {
-          setProviderGroups(data.groups);
-        } else {
-          setProviderGroups([]);
-        }
-        setDefaultProviderId(data.default_provider_id || '');
+        const groups = data.groups && data.groups.length > 0 ? data.groups : [];
+        const defaultId = data.default_provider_id || '';
+        setProviderGroups(groups);
+        setDefaultProviderId(defaultId);
+        updateProviderModelsCache({ providerGroups: groups, defaultProviderId: defaultId });
       })
       .catch(() => {
-        setProviderGroups([]);
-        setDefaultProviderId('');
+        // Keep a previously loaded catalog available during a transient fetch failure.
+        if (!providerModelsCache) {
+          setProviderGroups([]);
+          setDefaultProviderId('');
+        }
       });
 
     // Fetch global default model
     fetch('/api/providers/options?providerId=__global__')
       .then(r => r.ok ? r.json() : null)
       .then(data => {
-        setGlobalDefaultModel(data?.options?.default_model || undefined);
-        setGlobalDefaultProvider(data?.options?.default_model_provider || undefined);
-        setGlobalDefaultSelectionId(data?.options?.default_model_selection_id || undefined);
+        const globalDefaultModel = data?.options?.default_model || undefined;
+        const globalDefaultProvider = data?.options?.default_model_provider || undefined;
+        const globalDefaultSelectionId = data?.options?.default_model_selection_id || undefined;
+        setGlobalDefaultModel(globalDefaultModel);
+        setGlobalDefaultProvider(globalDefaultProvider);
+        setGlobalDefaultSelectionId(globalDefaultSelectionId);
+        updateProviderModelsCache({ globalDefaultModel, globalDefaultProvider, globalDefaultSelectionId });
       })
       .catch(() => {});
   }, []);

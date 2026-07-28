@@ -12,6 +12,7 @@ import {
   createSession,
   getDb,
   getSession,
+  updateSessionEffort,
   updateSessionModelSelectionId,
 } from '../../lib/db';
 
@@ -114,7 +115,7 @@ test('adds model_selection_id to an existing database', () => {
   assert.equal(getSession(legacySession.id)?.model_selection_id, '');
 });
 
-test('updating a model selection ID updates the session timestamp for sync', () => {
+test('updating a model selection ID does not refresh the message activity timestamp', () => {
   const session = createSession('Selection timestamp');
   getDb().prepare("UPDATE chat_sessions SET updated_at = '2000-01-01 00:00:00' WHERE id = ?").run(session.id);
 
@@ -122,5 +123,41 @@ test('updating a model selection ID updates the session timestamp for sync', () 
 
   const updated = getSession(session.id);
   assert.equal(updated?.model_selection_id, 'kimi-k3-2');
-  assert.notEqual(updated?.updated_at, '2000-01-01 00:00:00');
+  assert.equal(updated?.updated_at, '2000-01-01 00:00:00');
+});
+
+test('persists effort on a session and clears it when unsupported', async () => {
+  const sessionsRoute = await import('../../app/api/chat/sessions/route');
+  const sessionRoute = await import('../../app/api/chat/sessions/[id]/route');
+  const createResponse = await sessionsRoute.POST(
+    makeRequest('http://localhost/api/chat/sessions', {
+      method: 'POST',
+      body: JSON.stringify({ title: 'Effort session', effort: 'high' }),
+    }),
+  );
+  const created = await createResponse.json() as { session: { id: string; effort: string } };
+  assert.equal(created.session.effort, 'high');
+
+  const patchResponse = await sessionRoute.PATCH(
+    makeRequest(`http://localhost/api/chat/sessions/${created.session.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ effort: '' }),
+    }),
+    { params: Promise.resolve({ id: created.session.id }) },
+  );
+  const patched = await patchResponse.json() as { session: { effort: string } };
+  assert.equal(patchResponse.status, 200);
+  assert.equal(patched.session.effort, '');
+
+  updateSessionEffort(created.session.id, 'low');
+  assert.equal(getSession(created.session.id)?.effort, 'low');
+});
+
+test('does not refresh the session timestamp when effort is unchanged', () => {
+  const session = createSession('Stable effort', undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, 'high');
+  getDb().prepare("UPDATE chat_sessions SET updated_at = '2000-01-01 00:00:00' WHERE id = ?").run(session.id);
+
+  updateSessionEffort(session.id, 'high');
+
+  assert.equal(getSession(session.id)?.updated_at, '2000-01-01 00:00:00');
 });

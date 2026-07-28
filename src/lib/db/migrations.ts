@@ -42,6 +42,7 @@ function runMigrations(db: Database.Database): void {
       updated_at TEXT NOT NULL DEFAULT (datetime('now')),
       model TEXT NOT NULL DEFAULT '',
       model_selection_id TEXT NOT NULL DEFAULT '',
+      effort TEXT NOT NULL DEFAULT '',
       system_prompt TEXT NOT NULL DEFAULT '',
       working_directory TEXT NOT NULL DEFAULT '',
       sdk_session_id TEXT NOT NULL DEFAULT '',
@@ -543,6 +544,8 @@ function runMigrations(db: Database.Database): void {
       throw error;
     }
   }
+
+  addColumnIfMissing(db, 'chat_sessions', "effort TEXT NOT NULL DEFAULT ''");
 
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');

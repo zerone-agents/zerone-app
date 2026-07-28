@@ -172,23 +172,24 @@ describe('Effort selector visibility logic', () => {
   interface ModelMeta {
     value: string;
     label: string;
-    supportsEffort?: boolean;
-    supportedEffortLevels?: string[];
+    efforts?: string[];
   }
 
-  it('visible when model has supportsEffort=true', () => {
-    const meta: ModelMeta = { value: 'opus', label: 'Opus', supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high'] };
-    assert.equal(meta.supportsEffort === true, true);
+  it('visible when the catalog model provides effort levels', () => {
+    const meta: ModelMeta = { value: 'k3', label: 'Kimi K3', efforts: ['low', 'high'] };
+    assert.equal(Boolean(meta.efforts?.length), true);
   });
 
-  it('hidden when model does not have supportsEffort', () => {
+  it('hidden when the catalog omits efforts', () => {
     const meta: ModelMeta = { value: 'sonnet', label: 'Sonnet' };
-    assert.equal(meta.supportsEffort === true, false);
+    assert.equal(Boolean(meta.efforts?.length), false);
   });
 
-  it('hidden when supportsEffort is false', () => {
-    const meta: ModelMeta = { value: 'haiku', label: 'Haiku', supportsEffort: false };
-    assert.equal(meta.supportsEffort === true, false);
+  it('selects the first supported value when the previous effort is invalid', () => {
+    const efforts = ['low', 'high'];
+    const previousEffort = 'medium';
+    const selectedEffort = efforts.includes(previousEffort) ? previousEffort : efforts[0];
+    assert.equal(selectedEffort, 'low');
   });
 
   it('effort prop takes precedence over local state', () => {

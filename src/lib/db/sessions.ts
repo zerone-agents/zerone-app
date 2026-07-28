@@ -61,6 +61,7 @@ export function createSession(
   agentId?: string,
   hidden?: boolean,
   modelSelectionId?: string,
+  effort?: string,
 ): ChatSession {
   const db = getDb();
   const id = crypto.randomBytes(16).toString('hex');
@@ -82,8 +83,8 @@ export function createSession(
   const sdkCwd = hidden && !wd ? workspaceDir : wd;
 
   db.prepare(
-    'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, model_selection_id, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile, agent_id, hidden, workspace_directory, is_user_bound) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(id, title || 'New Chat', now, now, model || '', modelSelectionId || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', sdkCwd, providerId || '', permissionProfile || 'default', agentId || '', hidden ? 1 : 0, workspaceDir, isUserBound);
+    'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, model_selection_id, effort, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile, agent_id, hidden, workspace_directory, is_user_bound) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).run(id, title || 'New Chat', now, now, model || '', modelSelectionId || '', effort || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', sdkCwd, providerId || '', permissionProfile || 'default', agentId || '', hidden ? 1 : 0, workspaceDir, isUserBound);
 
   return getSession(id)!;
 }
@@ -144,15 +145,17 @@ export function updateSdkSessionId(id: string, sdkSessionId: string): void {
 }
 
 export function updateSessionModel(id: string, model: string): void {
-  const db = getDb();
-  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
-  db.prepare('UPDATE chat_sessions SET model = ?, updated_at = ? WHERE id = ?').run(model, now, id);
+  getDb().prepare('UPDATE chat_sessions SET model = ? WHERE id = ?').run(model, id);
 }
 
 export function updateSessionModelSelectionId(id: string, selectionId: string): void {
-  const db = getDb();
-  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
-  db.prepare('UPDATE chat_sessions SET model_selection_id = ?, updated_at = ? WHERE id = ?').run(selectionId, now, id);
+  getDb().prepare('UPDATE chat_sessions SET model_selection_id = ? WHERE id = ?').run(selectionId, id);
+}
+
+export function updateSessionEffort(id: string, effort?: string): void {
+  getDb().prepare(
+    'UPDATE chat_sessions SET effort = ? WHERE id = ? AND effort <> ?'
+  ).run(effort || '', id, effort || '');
 }
 
 export function updateSessionProvider(id: string, providerName: string): void {
@@ -161,9 +164,7 @@ export function updateSessionProvider(id: string, providerName: string): void {
 }
 
 export function updateSessionProviderId(id: string, providerId: string): void {
-  const db = getDb();
-  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
-  db.prepare('UPDATE chat_sessions SET provider_id = ?, updated_at = ? WHERE id = ?').run(providerId, now, id);
+  getDb().prepare('UPDATE chat_sessions SET provider_id = ? WHERE id = ?').run(providerId, id);
 }
 
 export function getDefaultProviderId(): string | undefined {

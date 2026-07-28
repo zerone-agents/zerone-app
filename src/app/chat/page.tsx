@@ -248,6 +248,7 @@ export default function NewChatPage() {
           model: currentModel,
           provider_id: currentProviderId,
           model_selection_id: currentModelSelectionId || currentModel,
+          effort: selectedEffort || '',
           agent_id: resolvedAgentId || '',
         };
         // Only include working_directory if user has selected one
@@ -327,7 +328,7 @@ export default function NewChatPage() {
         abortControllerRef.current = null;
       }
     },
-    [isStreaming, router, workingDir, mode, currentModel, currentModelSelectionId, currentProviderId, permissionProfile, resolvedAgentId, setPendingApprovalSessionId, t, hasProvider, modelReady]
+    [isStreaming, router, workingDir, mode, currentModel, currentModelSelectionId, currentProviderId, selectedEffort, permissionProfile, resolvedAgentId, setPendingApprovalSessionId, t, hasProvider, modelReady]
   );
 
   return (
