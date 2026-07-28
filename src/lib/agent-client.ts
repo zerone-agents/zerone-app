@@ -415,40 +415,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           conversationHistory,
           workingDirectory: resolvedWorkingDirectory.path,
         });
-        console.log('[agent-client] Final prompt type:', typeof finalPrompt);
-        if (Array.isArray(finalPrompt)) {
-          for (const [i, block] of finalPrompt.entries()) {
-            if (block.type === 'text') {
-              console.log(`[agent-client] Final prompt block[${i}] (text):`, block.text);
-            } else {
-              console.log(`[agent-client] Final prompt block[${i}] (${block.type}):`, JSON.stringify(block).slice(0, 200));
-            }
-          }
-        } else {
-          console.log('[agent-client] Final prompt (full):', finalPrompt);
-        }
-
         if (shouldResume) {
           agentOptions.resume = options.sdkSessionId;
-          console.log('[agent-client] Resuming session:', options.sdkSessionId);
         }
 
-        const logAgentOptions = () => ({
-          cwd: agentOptions.cwd,
-          apiKey: agentOptions.apiKey ? '***' : undefined,
-          baseURL: agentOptions.baseURL,
-          apiType: agentOptions.apiType,
-          model: agentOptions.model,
-          contextWindow: agentOptions.contextWindow,
-          appendSystemPrompt: !!agentOptions.appendSystemPrompt,
-          thinking: agentOptions.thinking,
-          effort: agentOptions.effort,
-          settingSources: agentOptions.settingSources,
-          mcpServers: agentOptions.mcpServers ? Object.keys(agentOptions.mcpServers) : [],
-        });
-
-        console.log('[agent-client] Final agent options:', logAgentOptions());
-        console.log('[agent-client] Creating agent...');
         sdkAgent = createAgent(agentOptions);
         const pendingMcpStatus = Object.keys(agentOptions.mcpServers || {}).map((name) => ({
           name,
@@ -465,7 +435,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         askUserContextALS.enterWith({ sessionId, controller });
 
         // ── Step 5: Stream conversation ──
-        console.log('[agent-client] Starting query with final prompt...');
         const conversation = sdkAgent.query(
           finalPrompt as unknown as string,
         );

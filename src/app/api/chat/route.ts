@@ -28,11 +28,6 @@ export async function POST(request: NextRequest) {
     const { content, model, files, toolTimeout, provider_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
     const effectiveThinking = thinking ?? { type: 'adaptive' };
 
-    console.log('[chat API] content length:', content.length, 'first 200 chars:', content.slice(0, 200));
-    console.log('[chat API] userPromptAppend:', userPromptAppend ? `${userPromptAppend.length} chars` : 'none');
-    console.log('[chat API] thinking:', effectiveThinking);
-    console.log('[chat API] effort:', effort);
-
     const telegramNotifyOpts = {
       sessionId,
       sessionTitle: session.title !== 'New Chat' ? session.title : content.slice(0, 50),
