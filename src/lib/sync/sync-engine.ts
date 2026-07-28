@@ -3,10 +3,12 @@ import type { SyncPushRequest, SyncPushResponse, SyncSessionPayload, SyncMessage
 import { getSessionsUpdatedAfter } from '@/lib/db/sessions';
 import { getMessagesBySessionForSync } from '@/lib/db/messages';
 import { getSetting, setSetting } from '@/lib/db/settings';
+import { createDiagnosticLogger } from '@/lib/diagnostic-log';
 import { toConsoleSyncContent } from './content-transformer';
 
 const SYNC_LAST_AT_KEY = 'sync_last_at';
 const BATCH_SIZE = 50;
+const diagnosticLog = createDiagnosticLogger({ source: 'server' });
 
 function toSyncMessagePayload(msg: Message): SyncMessagePayload {
   return {
@@ -77,7 +79,6 @@ export async function syncOnce(token: string, apiUrl: string): Promise<{ success
   const sessions = getSessionsUpdatedAfter(lastSyncAt);
 
   if (sessions.length === 0) {
-    console.log(`[sync] No sessions updated since ${lastSyncAt}, skip`);
     return { success: true, stopped: false };
   }
 
@@ -95,7 +96,6 @@ export async function syncOnce(token: string, apiUrl: string): Promise<{ success
     }
 
     const result = await pushBatch(apiUrl, token, payload);
-    console.log('[Message-Sync-Result]', result);
 
     if (!result) {
       return { success: false, stopped: false };
@@ -113,7 +113,10 @@ export async function syncOnce(token: string, apiUrl: string): Promise<{ success
   if (!stopped) {
     const now = new Date().toISOString().replace('T', ' ').split('.')[0];
     setSetting(SYNC_LAST_AT_KEY, now);
-    console.log(`[sync] Completed: ${totalSyncedSessions} sessions, ${totalSyncedMessages} messages synced`);
+    diagnosticLog.info('sync-completed', {
+      sessions: totalSyncedSessions,
+      messages: totalSyncedMessages,
+    });
   }
 
   return { success: !stopped, stopped };

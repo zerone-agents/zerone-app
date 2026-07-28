@@ -36,9 +36,7 @@ function isHardwareAccelerationEnabled(): boolean {
 }
 
 function logGpuDiagnostic(event: string, details: Record<string, unknown> = {}): void {
-  const entry = JSON.stringify({ timestamp: new Date().toISOString(), event, hardwareAccelerationEnabled, ...details });
   systemDiagnosticLog.info(`gpu.${event}`, { hardwareAccelerationEnabled, ...details });
-  console.log(`[gpu] ${entry}`);
 }
 
 function logPowerDiagnostic(event: string, details: Record<string, unknown> = {}): void {
@@ -347,11 +345,11 @@ async function stopActiveChatSessionsForQuit(): Promise<void> {
 function setApplicationActivityKeepalive(enabled: boolean): void {
   if (enabled && appActivityKeepaliveBlockerId === null) {
     appActivityKeepaliveBlockerId = powerSaveBlocker.start('prevent-app-suspension');
-    console.log('[power] application activity keepalive started');
+    systemDiagnosticLog.info('app-activity-keepalive-started');
   } else if (!enabled && appActivityKeepaliveBlockerId !== null) {
     powerSaveBlocker.stop(appActivityKeepaliveBlockerId);
     appActivityKeepaliveBlockerId = null;
-    console.log('[power] application activity keepalive stopped');
+    systemDiagnosticLog.info('app-activity-keepalive-stopped');
   }
 }
 
@@ -568,7 +566,6 @@ function loadUserShellEnv(): Record<string, string> {
         env[key] = value;
       }
     }
-    console.log(`Loaded ${Object.keys(env).length} env vars from user shell`);
     return env;
   } catch (err) {
     console.warn('Failed to load user shell env:', err);
@@ -840,7 +837,6 @@ function restoreMainWindowSize(window: BrowserWindow): void {
   } else {
     window.setSize(bounds.width, bounds.height);
   }
-  console.log('[main] restored main window bounds:', bounds);
 }
 
 function createWindow(url?: string) {
@@ -1661,13 +1657,7 @@ app.whenReady().then(async () => {
   registerGlobalShortcut(storedShortcut);
 
   // --- Authentication check ---
-  console.log('[main] Checking authentication...');
   trySilentAuth().then((authResult) => {
-    if (authResult.success) {
-      console.log('[main] Authentication restored, user:', authResult.user?.username);
-    } else {
-      console.log('[main] No authentication, reason:', authResult.reason);
-    }
     // Notify renderer that auth initialization is complete
     mainWindow?.webContents.send('auth:initialized', authResult.success);
   }).catch((err) => {
@@ -1681,12 +1671,10 @@ app.whenReady().then(async () => {
 
     if (isDev) {
       port = 3000;
-      console.log(`Dev mode: connecting to http://127.0.0.1:${port}`);
       serverPort = port;
       await syncApplicationActivityKeepalive();
       if (!isAutoStartMode) {
         createWindow(`http://127.0.0.1:${port}`);
-        console.log('[main] createWindow returned, mainWindow exists:', !!mainWindow);
       }
     } else {
       port = await getPort();
