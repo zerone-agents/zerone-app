@@ -1,4 +1,5 @@
 import { getWebSocketServer } from '@/lib/ws-server';
+import { createDiagnosticLogger, installDiagnosticConsoleLogger } from '@/lib/diagnostic-log';
 
 /**
  * Next.js instrumentation hook.
@@ -8,6 +9,10 @@ import { getWebSocketServer } from '@/lib/ws-server';
  * still serves Next.js pages and API routes as usual.
  */
 export async function register(): Promise<void> {
+  installDiagnosticConsoleLogger('server');
+  const diagnosticLog = createDiagnosticLogger({ source: 'server' });
+  diagnosticLog.info('server-starting', { runtime: process.env.NEXT_RUNTIME, port: process.env.PORT });
+
   // Instrumentation is evaluated for both Node.js and Edge bundles. Keep the
   // Cron runtime (SQLite + SDK native dependencies) out of the Edge graph.
   if (process.env.NEXT_RUNTIME === 'nodejs') {
@@ -49,6 +54,7 @@ export async function register(): Promise<void> {
 
   try {
     getWebSocketServer(port);
+    diagnosticLog.info('websocket-server-listening', { port });
     console.log(`[instrumentation] WebSocket server listening on ws://127.0.0.1:${port}`);
   } catch (err) {
     console.error('[instrumentation] Failed to start WebSocket server:', err instanceof Error ? err.message : err);

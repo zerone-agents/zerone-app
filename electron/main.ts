@@ -15,14 +15,16 @@ import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloa
 import { AutoStartManager } from './auto-start';
 import { isWindowForeground } from './window-foreground';
 import { DEFAULT_MAIN_WINDOW_SIZE, isWindowBoundsVisible, normalizeWindowSize, type WindowBounds, type WindowSize } from './window-size';
+import { createDiagnosticLogger, installDiagnosticConsoleLogger } from '../src/lib/diagnostic-log';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
 }
 
 const hardwareAccelerationConfigPath = path.join(app.getPath('userData'), 'hardware-acceleration.json');
-const gpuDiagnosticsLogPath = path.join(app.getPath('userData'), 'gpu-diagnostics.log');
-const powerDiagnosticsLogPath = path.join(app.getPath('userData'), 'power-diagnostics.log');
+const mainDiagnosticLog = createDiagnosticLogger({ source: 'main' });
+const systemDiagnosticLog = createDiagnosticLogger({ source: 'system' });
+installDiagnosticConsoleLogger('main');
 
 function isHardwareAccelerationEnabled(): boolean {
   try {
@@ -35,12 +37,8 @@ function isHardwareAccelerationEnabled(): boolean {
 
 function logGpuDiagnostic(event: string, details: Record<string, unknown> = {}): void {
   const entry = JSON.stringify({ timestamp: new Date().toISOString(), event, hardwareAccelerationEnabled, ...details });
+  systemDiagnosticLog.info(`gpu.${event}`, { hardwareAccelerationEnabled, ...details });
   console.log(`[gpu] ${entry}`);
-  try {
-    fs.appendFileSync(gpuDiagnosticsLogPath, `${entry}\n`, 'utf-8');
-  } catch {
-    // Diagnostics must never affect application startup or recovery.
-  }
 }
 
 function logPowerDiagnostic(event: string, details: Record<string, unknown> = {}): void {
@@ -53,12 +51,13 @@ function logPowerDiagnostic(event: string, details: Record<string, unknown> = {}
     idleState: powerMonitor.getSystemIdleState(60),
     ...details,
   });
+  systemDiagnosticLog.info(`power.${event}`, {
+    appActivityKeepaliveEnabled: appActivityKeepaliveBlockerId !== null,
+    onBatteryPower: powerMonitor.isOnBatteryPower(),
+    idleState: powerMonitor.getSystemIdleState(60),
+    ...details,
+  });
   console.log(`[power] ${entry}`);
-  try {
-    fs.appendFileSync(powerDiagnosticsLogPath, `${entry}\n`, 'utf-8');
-  } catch {
-    // Diagnostics must never affect background automation.
-  }
 }
 
 const hardwareAccelerationEnabled = isHardwareAccelerationEnabled();
@@ -682,6 +681,7 @@ function startServer(port: number, wsPort: number): Electron.UtilityProcess {
   serverErrors = [];
   serverExited = false;
   serverExitCode = null;
+  mainDiagnosticLog.info('server-starting', { port, wsPort });
 
   const home = os.homedir();
   const constructedPath = getExpandedShellPath();
@@ -725,6 +725,7 @@ function startServer(port: number, wsPort: number): Electron.UtilityProcess {
   });
 
   child.on('exit', (code) => {
+    mainDiagnosticLog.info('server-exited', { code });
     console.log(`Server process exited with code ${code}`);
     serverExited = true;
     serverExitCode = code;
@@ -1128,6 +1129,7 @@ app.on('open-url', (event, url) => {
 // ── App ready ──
 
 app.whenReady().then(async () => {
+  mainDiagnosticLog.info('app-ready', { appVersion: app.getVersion(), platform: process.platform });
   logGpuDiagnostic('startup', {
     appVersion: app.getVersion(),
     platform: process.platform,
