@@ -1157,10 +1157,6 @@ export interface CliToolExamplePrompt {
   promptEn: string;
 }
 
-export interface CliToolBundledConfig {
-  versionJsonUrl: string;
-}
-
 export interface CliToolDefinition {
   id: string;
   name: string;
@@ -1177,7 +1173,6 @@ export interface CliToolDefinition {
   homepage?: string;
   repoUrl?: string;
   officialDocsUrl?: string;
-  bundled?: CliToolBundledConfig;
 }
 
 export interface CliToolRuntimeInfo {

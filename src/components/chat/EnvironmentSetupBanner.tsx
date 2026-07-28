@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { Code, GitBranch, Terminal, Warning } from '@/components/ui/icon';
+import { Code, File, GitBranch, Terminal, Warning } from '@/components/ui/icon';
 import type { TranslationKey } from '@/i18n';
 import { CDN } from '@/lib/cdn';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -10,7 +10,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 type Platform = 'macos' | 'windows';
 
 interface SetupItem {
-  id: 'homebrew' | 'git' | 'node' | 'python';
+  id: 'homebrew' | 'git' | 'node' | 'python' | 'officecli';
   tone: 'warning' | 'info';
   labelKey: TranslationKey;
   detailKey: TranslationKey;
@@ -27,12 +27,14 @@ const MACOS_ITEMS: SetupItem[] = [
   { id: 'git', tone: 'warning', labelKey: 'chat.setup.git', detailKey: 'chat.setup.git.required', installPromptKey: 'chat.setup.git.installPrompt', windowsInstallPromptKey: 'chat.setup.git.windowsInstallPrompt' },
   { id: 'node', tone: 'info', labelKey: 'chat.setup.node', detailKey: 'chat.setup.node.recommended', installPromptKey: 'chat.setup.node.installPrompt' },
   { id: 'python', tone: 'info', labelKey: 'chat.setup.python', detailKey: 'chat.setup.python.recommended', installPromptKey: 'chat.setup.python.installPrompt' },
+  { id: 'officecli', tone: 'info', labelKey: 'chat.setup.officecli', detailKey: 'chat.setup.officecli.recommended', installPromptKey: 'chat.setup.officecli.installPrompt', windowsInstallPromptKey: 'chat.setup.officecli.windowsInstallPrompt' },
 ];
 
 const WINDOWS_ITEMS: SetupItem[] = [
   { id: 'git', tone: 'warning', labelKey: 'chat.setup.git', detailKey: 'chat.setup.git.required', installPromptKey: 'chat.setup.git.installPrompt' },
   { id: 'node', tone: 'info', labelKey: 'chat.setup.node', detailKey: 'chat.setup.node.recommended', installPromptKey: 'chat.setup.node.installPrompt' },
   { id: 'python', tone: 'info', labelKey: 'chat.setup.python', detailKey: 'chat.setup.python.recommended', installPromptKey: 'chat.setup.python.installPrompt' },
+  { id: 'officecli', tone: 'info', labelKey: 'chat.setup.officecli', detailKey: 'chat.setup.officecli.recommended', installPromptKey: 'chat.setup.officecli.installPrompt', windowsInstallPromptKey: 'chat.setup.officecli.windowsInstallPrompt' },
 ];
 
 const ITEM_ICONS = {
@@ -40,9 +42,10 @@ const ITEM_ICONS = {
   git: GitBranch,
   node: Terminal,
   python: Code,
+  officecli: File,
 };
 
-/** Visual-only prerequisite checklist. Runtime checks and installation actions come later. */
+/** Shows suggested agent capabilities; installation is delegated to the chat agent. */
 export function EnvironmentSetupBanner({ onInstall }: EnvironmentSetupBannerProps) {
   const { t } = useTranslation();
   const [platform, setPlatform] = useState<Platform>('macos');
@@ -54,7 +57,7 @@ export function EnvironmentSetupBanner({ onInstall }: EnvironmentSetupBannerProp
   const items = platform === 'windows' ? WINDOWS_ITEMS : MACOS_ITEMS;
 
   return (
-    <section className="mt-5 w-full max-w-2xl text-left" aria-label={t('chat.setup.title')}>
+    <section className="mt-9 w-full max-w-2xl text-left" aria-label={t('chat.setup.title')}>
       <div className="mb-2 flex items-center gap-2 px-1 text-xs text-muted-foreground">
         <Warning size={14} className="text-status-warning-foreground" />
         <span>{t('chat.setup.title')}</span>

@@ -174,8 +174,9 @@ export default function NewChatPage() {
   }, [setSelectedAgentId]);
 
   const handleInstallTool = useCallback((prompt: string) => {
+    setSelectedAgentId('general');
     window.dispatchEvent(new CustomEvent('restore-input', { detail: prompt }));
-  }, []);
+  }, [setSelectedAgentId]);
 
   const stopStreaming = useCallback(() => {
     abortControllerRef.current?.abort();

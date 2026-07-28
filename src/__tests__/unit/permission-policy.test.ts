@@ -54,7 +54,6 @@ describe('permission-policy', () => {
     });
 
     it('returns "medium" for Bash with mapped commands', () => {
-      assert.equal(getRiskLevel('Bash', { command: 'officecli create docx test.docx' }), 'medium');
       assert.equal(getRiskLevel('Bash', { command: 'git status' }), 'medium');
       assert.equal(getRiskLevel('Bash', { command: 'python script.py' }), 'medium');
       assert.equal(getRiskLevel('Bash', { command: 'python3 -m pip install' }), 'medium');
