@@ -979,7 +979,6 @@ function createWindow(url?: string) {
   }
 
   mainWindow.on('close', (e) => {
-    process.stderr.write('[main] mainWindow close event, forceQuit:' + forceQuit + ' isQuitting:' + isQuitting + '\n');
     saveMainWindowSize(mainWindow!);
     if (forceQuit) {
       return; // allow close
@@ -996,7 +995,7 @@ function createWindow(url?: string) {
       clearTimeout(mainWindowSizeSaveTimer);
       mainWindowSizeSaveTimer = null;
     }
-    process.stderr.write('[main] mainWindow closed event (should not reach here if close prevented)\n');
+    if (!forceQuit) mainDiagnosticLog.warn('main-window-closed-unexpectedly');
     mainWindow = null;
   });
 }
@@ -1806,9 +1805,9 @@ app.on('activate', async () => {
 app.on('before-quit', async (e) => {
   if (isQuitting) return;
 
-  process.stderr.write('[main] before-quit fired, isQuitting: ' + isQuitting + ' forceQuit: ' + forceQuit + '\n');
-
   if (forceQuit) return;
+
+  mainDiagnosticLog.info('app-quit-requested');
 
   e.preventDefault();
   isQuitting = true;
