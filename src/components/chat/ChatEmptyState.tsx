@@ -1,6 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
+import { EnvironmentSetupBanner } from '@/components/chat/EnvironmentSetupBanner';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useRouter } from 'next/navigation';
 
@@ -10,18 +11,20 @@ interface ChatEmptyStateProps {
   onSelectFolder: () => void;
   recentProjects?: string[];
   onSelectProject?: (path: string) => void;
+  onInstallTool: (prompt: string) => void;
 }
 
 export function ChatEmptyState({
   hasDirectory,
   hasProvider,
+  onInstallTool,
 }: ChatEmptyStateProps) {
   const { t } = useTranslation();
   const router = useRouter();
 
   if (hasDirectory && hasProvider) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-end pb-2 px-4">
+      <div className="flex flex-1 flex-col items-center justify-center px-4">
         {/* Title */}
         <h1 className="text-2xl font-semibold text-foreground mb-2">
           {t('chat.empty.welcome')}
@@ -31,6 +34,7 @@ export function ChatEmptyState({
         <p className="text-muted-foreground text-sm text-center max-w-md mb-2">
           {t('chat.empty.subtitle')}
         </p>
+        <EnvironmentSetupBanner onInstall={onInstallTool} />
       </div>
     );
   }
@@ -55,13 +59,14 @@ export function ChatEmptyState({
   }
 
   return (
-    <div className="flex flex-1 flex-col items-center justify-end pb-2 px-4">
+    <div className="flex flex-1 flex-col items-center justify-center px-4">
       <h1 className="text-2xl font-semibold text-foreground mb-2">
         {t('chat.empty.welcome')}
       </h1>
       <p className="text-muted-foreground text-sm text-center max-w-md mb-2">
         {t('chat.empty.subtitle')}
       </p>
+      <EnvironmentSetupBanner onInstall={onInstallTool} />
     </div>
   );
 }
