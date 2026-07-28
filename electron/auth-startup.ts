@@ -10,12 +10,9 @@ export interface AuthStartupResult {
 }
 
 export async function trySilentAuth(): Promise<AuthStartupResult> {
-  console.log('[auth] Trying silent auth recovery...');
-
   const tokens = await auth.loadTokens();
 
   if (!tokens) {
-    console.log('[auth] No tokens found, skipping network check');
     return { success: false, reason: 'no_token' };
   }
 
@@ -27,32 +24,26 @@ export async function trySilentAuth(): Promise<AuthStartupResult> {
     return { success: false, reason: 'network_error' };
   }
 
-  console.log('[auth] Network OK, checking tokens...');
-
   if (!(await auth.isTokenExpired())) {
-    console.log('[auth] Found tokens, validating...');
     const validationResult = await auth.validateToken();
     if (validationResult.valid && validationResult.user) {
       auth.setCachedUserInfo(validationResult.user);
-      console.log('[auth] Token validated, user:', validationResult.user.username);
       return { success: true, user: validationResult.user };
     }
   }
 
   if (await auth.isTokenExpired()) {
-    console.log('[auth] Token expired, attempting refresh...');
     const refreshResult = await auth.refreshAccessToken();
     if (refreshResult.success && refreshResult.user) {
       auth.setCachedUserInfo(refreshResult.user);
-      console.log('[auth] Token refreshed, user:', refreshResult.user.username);
       return { success: true, user: refreshResult.user };
     }
-    console.log('[auth] Token refresh failed');
+    console.warn('[auth] Token refresh failed');
     showNotification('auth.tokenExpired');
     return { success: false, reason: 'token_expired' };
   }
 
-  console.log('[auth] Token validation failed');
+  console.warn('[auth] Token validation failed');
   return { success: false, reason: 'no_token' };
 }
 

@@ -46,7 +46,6 @@ export class CronScheduler {
 
     this.stopped = false;
 
-    console.log('[cron] CronScheduler started');
     await this.prepareLatestMissedTriggers(Date.now());
     await this.runCheck();
     this.scheduleNextCheck();
@@ -62,7 +61,6 @@ export class CronScheduler {
     await this.checkPromise;
     this.nextFireAt.clear();
     this.inFlight.clear();
-    console.log('[cron] CronScheduler stopped');
   }
 
   async suspendForSystemSleep(): Promise<void> {

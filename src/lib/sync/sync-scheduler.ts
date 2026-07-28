@@ -1,6 +1,8 @@
 import { syncOnce } from './sync-engine';
+import { createDiagnosticLogger } from '@/lib/diagnostic-log';
 
 const SYNC_INTERVAL = 5 * 60 * 1000; // 5 minutes
+const diagnosticLog = createDiagnosticLogger({ source: 'server' });
 
 interface SyncConfig {
   token: string;
@@ -49,7 +51,7 @@ export function startSyncScheduler(token: string, apiUrl: string): void {
     });
   }, SYNC_INTERVAL);
 
-  console.log('[sync-scheduler] Started');
+  diagnosticLog.info('sync-scheduler-started');
 }
 
 export function stopSyncScheduler(): void {
@@ -62,7 +64,7 @@ export function stopSyncScheduler(): void {
   }
   state.isRunning = false;
   state.config = null;
-  console.log('[sync-scheduler] Stopped');
+  diagnosticLog.info('sync-scheduler-stopped');
 }
 
 export async function syncNow(token: string, apiUrl: string): Promise<void> {

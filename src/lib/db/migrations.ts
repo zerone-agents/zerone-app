@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { createDiagnosticLogger } from '../diagnostic-log';
 import { extractCleanText } from './utils';
 import { setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './schema-version';
 
@@ -658,7 +659,11 @@ function ensureFtsIntegrity(db: Database.Database): void {
   const nullContentCount = (db.prepare("SELECT COUNT(*) AS cnt FROM message_texts WHERE clean_text IS NULL").get() as { cnt: number }).cnt;
   if (msgCount === ftsCount && nullContentCount === 0) return;
 
-  console.log(`[db] FTS integrity: messages=${msgCount}, message_texts=${ftsCount}, null_content=${nullContentCount} — rebuilding (DROP+CREATE)...`);
+  diagnosticLog.warn('fts-index-rebuilding', {
+    messages: msgCount,
+    indexedMessages: ftsCount,
+    nullContent: nullContentCount,
+  });
 
   const rows = db.prepare('SELECT id, session_id, role, content, created_at FROM messages ORDER BY created_at ASC').all() as { id: string; session_id: string; role: string; content: string; created_at: string }[];
 
@@ -683,5 +688,6 @@ function ensureFtsIntegrity(db: Database.Database): void {
     }
   });
   backfill();
-  console.log(`[db] FTS backfill complete: ${rows.length} rows processed`);
+  diagnosticLog.info('fts-index-rebuilt', { rowsProcessed: rows.length });
 }
+const diagnosticLog = createDiagnosticLogger({ source: 'server' });

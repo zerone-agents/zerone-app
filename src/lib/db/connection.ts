@@ -5,6 +5,7 @@ import os from 'os';
 import { initDb } from './migrations';
 import { resetStaleRuntimeState } from './locks';
 import { shouldResetStaleRuntimeState } from './runtime-startup';
+import { createDiagnosticLogger } from '../diagnostic-log';
 
 function getDbPath(): string {
   const dataDir = process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone');
@@ -14,6 +15,7 @@ function getDbPath(): string {
 let db: Database.Database | null = null;
 let dbPath: string | null = null;
 const RESET_PATHS_KEY = '__zerone_reset_runtime_db_paths__' as const;
+const diagnosticLog = createDiagnosticLogger({ source: 'server' });
 
 function getResetRuntimeDbPaths(): Set<string> {
   const globalState = globalThis as Record<string, unknown>;
@@ -40,7 +42,6 @@ export function getDb(): Database.Database {
     db.pragma('synchronous = NORMAL');
     db.pragma('foreign_keys = ON');
     db.pragma('busy_timeout = 5000');
-    console.log(`[db] Opening database at ${dbPath}`);
     initDb(db);
 
     // Server process startup: any non-idle runtime state from a previous
@@ -63,7 +64,7 @@ export function closeDb(): void {
   if (db) {
     try {
       db.close();
-      console.log('[db] Database closed gracefully');
+      diagnosticLog.info('database-closed');
     } catch (err) {
       console.warn('[db] Error closing database:', err);
     }
@@ -75,10 +76,9 @@ export function closeDb(): void {
 function registerShutdownHandlers(): void {
   let shuttingDown = false;
 
-  const shutdown = (signal: string) => {
+  const shutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;
-    console.log(`[db] Received ${signal}, closing database...`);
     try {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const { closeAllConversations } = require('../conversation-registry');
@@ -89,18 +89,18 @@ function registerShutdownHandlers(): void {
     closeDb();
   };
 
-  process.on('exit', () => shutdown('exit'));
+  process.on('exit', shutdown);
   process.on('SIGTERM', () => {
-    shutdown('SIGTERM');
+    shutdown();
     process.exit(0);
   });
   process.on('SIGINT', () => {
-    shutdown('SIGINT');
+    shutdown();
     process.exit(0);
   });
   if (process.platform === 'win32') {
     process.on('SIGHUP', () => {
-      shutdown('SIGHUP');
+      shutdown();
       process.exit(0);
     });
   }

@@ -41,19 +41,12 @@ export function getZeroneProjectMcpPath(projectDir: string): string {
 
 function readJsonFile(filePath: string, label: 'settings' | 'project'): RawConfigRead {
   const exists = fs.existsSync(filePath);
-  console.log(`[mcp-config] ${label} path`, { path: filePath, exists });
   if (!exists) {
     return { path: filePath, exists, parsed: false, data: {} };
   }
 
   try {
     const data = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Record<string, unknown>;
-    const serverNames = Object.keys((data.mcpServers || {}) as Record<string, unknown>);
-    console.log(`[mcp-config] ${label} parsed`, {
-      path: filePath,
-      serverCount: serverNames.length,
-      serverNames,
-    });
     return { path: filePath, exists, parsed: true, data };
   } catch (error) {
     console.warn(`[mcp-config] ${label} parse failed`, {
@@ -88,19 +81,7 @@ function isValidServer(name: string, server: MCPServerConfig): boolean {
   return false;
 }
 
-function logServerShape(name: string, source: McpSource, server: MCPServerConfig): void {
-  console.log('[mcp-config] server shape', {
-    name,
-    source,
-    transport: getServerTransport(server),
-    envKeys: Object.keys(server.env || {}),
-    headerKeys: Object.keys(server.headers || {}),
-    enabled: server.enabled !== false,
-  });
-}
-
 function resolveEnvPlaceholders(
-  name: string,
   server: MCPServerConfig,
   resolveSetting?: (key: string) => string | undefined,
 ): MCPServerConfig {
@@ -110,7 +91,6 @@ function resolveEnvPlaceholders(
   for (const [envKey, value] of Object.entries(server.env)) {
     if (typeof value === 'string' && value.startsWith('${') && value.endsWith('}')) {
       const settingKey = value.slice(2, -1);
-      console.log('[mcp-config] resolving env placeholder', { server: name, envKey, settingKey });
       env[envKey] = resolveSetting?.(settingKey) || '';
     } else {
       env[envKey] = value;
@@ -135,26 +115,17 @@ export function loadMcpConfig(options: LoadMcpConfigOptions): LoadedMcpConfig {
   for (const [name, server] of Object.entries(settingsServers)) {
     merged[name] = server;
     sources[name] = 'settings';
-    logServerShape(name, 'settings', server);
   }
 
   for (const [name, server] of Object.entries(projectServers)) {
-    if (merged[name]) {
-      console.log('[mcp-config] project overrides settings server', { name });
-    }
     const override = settingsOverrides[name];
     const mergedServer = override?.enabled !== undefined ? { ...server, enabled: override.enabled } : server;
-    if (override?.enabled !== undefined) {
-      console.log('[mcp-config] project override applied', { name, enabled: override.enabled });
-    }
     merged[name] = mergedServer;
     sources[name] = 'project';
-    logServerShape(name, 'project', mergedServer);
   }
 
   for (const [name, server] of Object.entries(merged)) {
     if (server.enabled === false) {
-      console.log('[mcp-config] disabled server filtered', { name, source: sources[name] });
       delete merged[name];
       delete sources[name];
       continue;
@@ -164,15 +135,8 @@ export function loadMcpConfig(options: LoadMcpConfigOptions): LoadedMcpConfig {
       delete sources[name];
       continue;
     }
-    merged[name] = resolveEnvPlaceholders(name, server, options.resolveSetting);
+    merged[name] = resolveEnvPlaceholders(server, options.resolveSetting);
   }
-
-  console.log('[mcp-config] merge result', {
-    settingsPath,
-    projectPath,
-    serverCount: Object.keys(merged).length,
-    servers: Object.entries(sources).map(([name, source]) => ({ name, source })),
-  });
 
   return {
     settingsPath,
@@ -188,12 +152,6 @@ export function toSdkMcpConfig(
   const result: Record<string, SdkMcpServerConfig> = {};
   for (const [name, config] of Object.entries(servers)) {
     const transport = config.type || 'stdio';
-    console.log('[mcp-load] converting server', {
-      name,
-      transport,
-      envKeys: Object.keys(config.env || {}),
-      headerKeys: Object.keys(config.headers || {}),
-    });
 
     switch (transport) {
       case 'sse': {
@@ -212,7 +170,6 @@ export function toSdkMcpConfig(
           sseConfig.retryPolicy = config.retryPolicy;
         }
         result[name] = sseConfig;
-        console.log('[mcp-load] server converted', { name, transport });
         break;
       }
 
@@ -232,7 +189,6 @@ export function toSdkMcpConfig(
           httpConfig.retryPolicy = config.retryPolicy;
         }
         result[name] = httpConfig;
-        console.log('[mcp-load] server converted', { name, transport });
         break;
       }
 
@@ -250,7 +206,6 @@ export function toSdkMcpConfig(
           stdioConfig.retryPolicy = config.retryPolicy;
         }
         result[name] = stdioConfig;
-        console.log('[mcp-load] server converted', { name, transport });
         break;
       }
 
@@ -259,10 +214,6 @@ export function toSdkMcpConfig(
     }
   }
 
-  console.log('[mcp-load] final sdk servers', {
-    serverCount: Object.keys(result).length,
-    serverNames: Object.keys(result),
-  });
   return result;
 }
 

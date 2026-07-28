@@ -10,7 +10,6 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: 'agents must be an array' }, { status: 400 });
     }
     saveAgentConfigs(agents);
-    console.log('[agents/persist-configs] Saved', agents.length, 'agent configs');
     return Response.json({ success: true, count: agents.length });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Internal error';

@@ -6,7 +6,7 @@ import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
 import { resolveSkills, toAllowedSkills } from '../skill-resolver';
-import { buildMcpSystemPromptBlock, getZeroneProjectMcpPath, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
+import { buildMcpSystemPromptBlock, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
 import type { FileMemoryProvider } from '../memory/file-provider';
@@ -70,7 +70,6 @@ function resolveDbSubagentDefs(subagentIds: string[], cwd?: string): Record<stri
       continue;
     }
     if (!sub) {
-      console.warn(`[agent-client] Sub-agent "${subId}" not found in DB — skipping`);
       continue;
     }
     const cfg = sub.config as Record<string, unknown>;
@@ -141,16 +140,6 @@ export async function resolveAgentStreamConfig(
     providerId: options.providerId,
     sessionProviderId: options.sessionProviderId,
   });
-  console.log('[agent-client] Resolved provider:', {
-    hasProvider: !!resolved.provider,
-    providerId: resolved.provider?.id,
-    apiKey: resolved.provider?.api_key ? '***' : undefined,
-    baseURL: resolved.provider?.base_url,
-    protocol: resolved.protocol,
-    apiType: resolved.apiType,
-    hasCredentials: resolved.hasCredentials,
-  });
-
   const resolvedWorkingDirectory = resolveWorkingDirectory([
     { path: workingDirectory, source: 'requested' },
   ]);
@@ -218,15 +207,6 @@ export async function resolveAgentStreamConfig(
   ];
 
   const remoteCfg = resolvedRemoteConfig;
-  console.log('[agent-client] remoteCfg status:', {
-    hasRemoteCfg: !!remoteCfg,
-    systemPrompt: remoteCfg?.systemPrompt?.slice(0, 100),
-    maxTurns: remoteCfg?.maxTurns,
-    allowedTools: remoteCfg?.allowedTools,
-    defaultSkills: remoteCfg?.defaultSkills,
-    hasSubagentDefs: !!remoteCfg?.subagentDefs,
-    subagentKeys: remoteCfg?.subagentDefs ? Object.keys(remoteCfg.subagentDefs) : [],
-  });
   if (remoteCfg) {
     agentOptions.systemPrompt = remoteCfg.systemPrompt;
     agentOptions.maxTurns = remoteCfg.maxTurns;
@@ -243,16 +223,8 @@ export async function resolveAgentStreamConfig(
 
   if (agentId) {
     agentOptions.allowedSkills = resolveAllowedSkills(agentId, resolvedWorkingDirectory.path);
-    console.log('[agent-client] skill-resolve:', {
-      allowedSkills: agentOptions.allowedSkills,
-    });
   }
 
-  console.log('[mcp-load] context', {
-    cwd: resolvedWorkingDirectory.path,
-    settingsPath: path.join(os.homedir(), '.zerone', 'settings.json'),
-    projectPath: getZeroneProjectMcpPath(resolvedWorkingDirectory.path),
-  });
   const loadedMcp = loadMcpConfig({
     projectDir: resolvedWorkingDirectory.path,
     resolveSetting: getSetting,
@@ -261,10 +233,6 @@ export async function resolveAgentStreamConfig(
   if (Object.keys(sdkMcpServers).length > 0) {
     agentOptions.mcpServers = sdkMcpServers;
   }
-  console.log('[mcp-load] enabled servers for agent', {
-    serverNames: Object.keys(sdkMcpServers),
-  });
-
   const mcpPromptBlock = buildMcpSystemPromptBlock(loadedMcp);
 
   const skillDirsBlock = [
@@ -283,13 +251,6 @@ export async function resolveAgentStreamConfig(
   agentOptions.appendSystemPrompt = [appendSystemPrompt, memorySnapshot, mcpPromptBlock, skillDirsBlock]
     .filter((part): part is string => !!part)
     .join('\n\n') || undefined;
-  console.log('[mcp-load] system prompt injection', {
-    injected: !!mcpPromptBlock,
-    serverCount: Object.keys(loadedMcp.servers).length,
-    blockLength: mcpPromptBlock?.length || 0,
-  });
-
-  console.log('[agent-client] Before setting thinking:', { thinking, hasThinking: !!thinking });
   if (thinking) {
     if (typeof thinking === 'object' && thinking.type === 'adaptive') {
       agentOptions.thinking = resolved.apiType === 'anthropic-messages'
@@ -298,7 +259,6 @@ export async function resolveAgentStreamConfig(
     } else {
       agentOptions.thinking = thinking;
     }
-    console.log('[agent-client] Set thinking:', agentOptions.thinking);
   }
   agentOptions.effort = effort || 'medium';
   if (outputFormat) {

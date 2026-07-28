@@ -303,7 +303,6 @@ export async function checkNetworkConnectivity(): Promise<boolean> {
       }, config.networkTimeoutMs);
     });
 
-    console.log(`[auth] Network check OK: ${host}:${port}`);
     return true;
   } catch (err) {
     console.error('[auth] Network check failed:', err instanceof Error ? err.message : String(err));

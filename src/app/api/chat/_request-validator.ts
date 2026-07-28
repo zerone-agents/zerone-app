@@ -52,8 +52,6 @@ export async function validateChatRequestAsync(
       }),
     };
   }
-  console.log('[chat API] session agent_id:', session.agent_id || 'NONE', 'model:', session.model, 'provider_id:', session.provider_id);
-
   const lockId = crypto.randomBytes(8).toString('hex');
   const lockAcquired = acquireSessionLock(session_id, lockId, `chat-${process.pid}`, 600);
   if (!lockAcquired) {

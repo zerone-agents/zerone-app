@@ -15,14 +15,16 @@ import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloa
 import { AutoStartManager } from './auto-start';
 import { isWindowForeground } from './window-foreground';
 import { DEFAULT_MAIN_WINDOW_SIZE, isWindowBoundsVisible, normalizeWindowSize, type WindowBounds, type WindowSize } from './window-size';
+import { createDiagnosticLogger, installDiagnosticConsoleLogger } from '../src/lib/diagnostic-log';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
 }
 
 const hardwareAccelerationConfigPath = path.join(app.getPath('userData'), 'hardware-acceleration.json');
-const gpuDiagnosticsLogPath = path.join(app.getPath('userData'), 'gpu-diagnostics.log');
-const powerDiagnosticsLogPath = path.join(app.getPath('userData'), 'power-diagnostics.log');
+const mainDiagnosticLog = createDiagnosticLogger({ source: 'main' });
+const systemDiagnosticLog = createDiagnosticLogger({ source: 'system' });
+installDiagnosticConsoleLogger('main');
 
 function isHardwareAccelerationEnabled(): boolean {
   try {
@@ -34,13 +36,7 @@ function isHardwareAccelerationEnabled(): boolean {
 }
 
 function logGpuDiagnostic(event: string, details: Record<string, unknown> = {}): void {
-  const entry = JSON.stringify({ timestamp: new Date().toISOString(), event, hardwareAccelerationEnabled, ...details });
-  console.log(`[gpu] ${entry}`);
-  try {
-    fs.appendFileSync(gpuDiagnosticsLogPath, `${entry}\n`, 'utf-8');
-  } catch {
-    // Diagnostics must never affect application startup or recovery.
-  }
+  systemDiagnosticLog.info(`gpu.${event}`, { hardwareAccelerationEnabled, ...details });
 }
 
 function logPowerDiagnostic(event: string, details: Record<string, unknown> = {}): void {
@@ -53,12 +49,13 @@ function logPowerDiagnostic(event: string, details: Record<string, unknown> = {}
     idleState: powerMonitor.getSystemIdleState(60),
     ...details,
   });
+  systemDiagnosticLog.info(`power.${event}`, {
+    appActivityKeepaliveEnabled: appActivityKeepaliveBlockerId !== null,
+    onBatteryPower: powerMonitor.isOnBatteryPower(),
+    idleState: powerMonitor.getSystemIdleState(60),
+    ...details,
+  });
   console.log(`[power] ${entry}`);
-  try {
-    fs.appendFileSync(powerDiagnosticsLogPath, `${entry}\n`, 'utf-8');
-  } catch {
-    // Diagnostics must never affect background automation.
-  }
 }
 
 const hardwareAccelerationEnabled = isHardwareAccelerationEnabled();
@@ -348,11 +345,11 @@ async function stopActiveChatSessionsForQuit(): Promise<void> {
 function setApplicationActivityKeepalive(enabled: boolean): void {
   if (enabled && appActivityKeepaliveBlockerId === null) {
     appActivityKeepaliveBlockerId = powerSaveBlocker.start('prevent-app-suspension');
-    console.log('[power] application activity keepalive started');
+    systemDiagnosticLog.info('app-activity-keepalive-started');
   } else if (!enabled && appActivityKeepaliveBlockerId !== null) {
     powerSaveBlocker.stop(appActivityKeepaliveBlockerId);
     appActivityKeepaliveBlockerId = null;
-    console.log('[power] application activity keepalive stopped');
+    systemDiagnosticLog.info('app-activity-keepalive-stopped');
   }
 }
 
@@ -569,7 +566,6 @@ function loadUserShellEnv(): Record<string, string> {
         env[key] = value;
       }
     }
-    console.log(`Loaded ${Object.keys(env).length} env vars from user shell`);
     return env;
   } catch (err) {
     console.warn('Failed to load user shell env:', err);
@@ -682,6 +678,7 @@ function startServer(port: number, wsPort: number): Electron.UtilityProcess {
   serverErrors = [];
   serverExited = false;
   serverExitCode = null;
+  mainDiagnosticLog.info('server-starting', { port, wsPort });
 
   const home = os.homedir();
   const constructedPath = getExpandedShellPath();
@@ -725,6 +722,7 @@ function startServer(port: number, wsPort: number): Electron.UtilityProcess {
   });
 
   child.on('exit', (code) => {
+    mainDiagnosticLog.info('server-exited', { code });
     console.log(`Server process exited with code ${code}`);
     serverExited = true;
     serverExitCode = code;
@@ -839,7 +837,6 @@ function restoreMainWindowSize(window: BrowserWindow): void {
   } else {
     window.setSize(bounds.width, bounds.height);
   }
-  console.log('[main] restored main window bounds:', bounds);
 }
 
 function createWindow(url?: string) {
@@ -978,7 +975,6 @@ function createWindow(url?: string) {
   }
 
   mainWindow.on('close', (e) => {
-    process.stderr.write('[main] mainWindow close event, forceQuit:' + forceQuit + ' isQuitting:' + isQuitting + '\n');
     saveMainWindowSize(mainWindow!);
     if (forceQuit) {
       return; // allow close
@@ -995,7 +991,7 @@ function createWindow(url?: string) {
       clearTimeout(mainWindowSizeSaveTimer);
       mainWindowSizeSaveTimer = null;
     }
-    process.stderr.write('[main] mainWindow closed event (should not reach here if close prevented)\n');
+    if (!forceQuit) mainDiagnosticLog.warn('main-window-closed-unexpectedly');
     mainWindow = null;
   });
 }
@@ -1128,6 +1124,7 @@ app.on('open-url', (event, url) => {
 // ── App ready ──
 
 app.whenReady().then(async () => {
+  mainDiagnosticLog.info('app-ready', { appVersion: app.getVersion(), platform: process.platform });
   logGpuDiagnostic('startup', {
     appVersion: app.getVersion(),
     platform: process.platform,
@@ -1600,7 +1597,7 @@ app.whenReady().then(async () => {
     activeStreamSessions.add(sessionId);
     if (powerBlockerId === null) {
       powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
-      console.log('[power] prevent-app-suspension started for', sessionId);
+      systemDiagnosticLog.info('stream-power-blocker-started', { sessionId });
     }
   });
 
@@ -1609,7 +1606,7 @@ app.whenReady().then(async () => {
     if (activeStreamSessions.size === 0 && powerBlockerId !== null) {
       powerSaveBlocker.stop(powerBlockerId);
       powerBlockerId = null;
-      console.log('[power] prevent-app-suspension stopped');
+      systemDiagnosticLog.info('stream-power-blocker-stopped', { sessionId });
     }
   });
 
@@ -1658,13 +1655,7 @@ app.whenReady().then(async () => {
   registerGlobalShortcut(storedShortcut);
 
   // --- Authentication check ---
-  console.log('[main] Checking authentication...');
   trySilentAuth().then((authResult) => {
-    if (authResult.success) {
-      console.log('[main] Authentication restored, user:', authResult.user?.username);
-    } else {
-      console.log('[main] No authentication, reason:', authResult.reason);
-    }
     // Notify renderer that auth initialization is complete
     mainWindow?.webContents.send('auth:initialized', authResult.success);
   }).catch((err) => {
@@ -1678,12 +1669,10 @@ app.whenReady().then(async () => {
 
     if (isDev) {
       port = 3000;
-      console.log(`Dev mode: connecting to http://127.0.0.1:${port}`);
       serverPort = port;
       await syncApplicationActivityKeepalive();
       if (!isAutoStartMode) {
         createWindow(`http://127.0.0.1:${port}`);
-        console.log('[main] createWindow returned, mainWindow exists:', !!mainWindow);
       }
     } else {
       port = await getPort();
@@ -1802,9 +1791,9 @@ app.on('activate', async () => {
 app.on('before-quit', async (e) => {
   if (isQuitting) return;
 
-  process.stderr.write('[main] before-quit fired, isQuitting: ' + isQuitting + ' forceQuit: ' + forceQuit + '\n');
-
   if (forceQuit) return;
+
+  mainDiagnosticLog.info('app-quit-requested');
 
   e.preventDefault();
   isQuitting = true;

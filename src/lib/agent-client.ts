@@ -19,6 +19,7 @@ import { registerPendingQuestion, rejectPendingQuestion, rejectPendingQuestionsF
 import { resolveForAgentRuntime } from './provider-resolver';
 import { notifyPermissionRequest } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
+import { createDiagnosticLogger } from './diagnostic-log';
 import { DreamScheduler, DEFAULT_GLOBAL_DREAM_PROMPT } from './dreaming';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
@@ -124,6 +125,7 @@ let dreamScheduler: DreamScheduler | null = null;
 
 export function initDreamScheduler(): void {
   if (dreamScheduler) return;
+  const diagnosticLog = createDiagnosticLogger({ source: 'server' });
 
   dreamScheduler = new DreamScheduler({
     schedule: '0 3 * * *',
@@ -181,7 +183,7 @@ export function initDreamScheduler(): void {
       });
     },
     onComplete: (result) => {
-      console.log('[dream-scheduler] Dreaming 完成', {
+      diagnosticLog.info('dreaming-completed', {
         agentId: result.agentId,
         toolCallCount: result.summary.toolCallCount,
         totalEntries: result.summary.totalEntries,
@@ -193,7 +195,6 @@ export function initDreamScheduler(): void {
   });
 
   dreamScheduler.start();
-  console.log('[dream-scheduler] 已启动');
 }
 
 export function stopDreamScheduler(): void {
@@ -415,40 +416,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           conversationHistory,
           workingDirectory: resolvedWorkingDirectory.path,
         });
-        console.log('[agent-client] Final prompt type:', typeof finalPrompt);
-        if (Array.isArray(finalPrompt)) {
-          for (const [i, block] of finalPrompt.entries()) {
-            if (block.type === 'text') {
-              console.log(`[agent-client] Final prompt block[${i}] (text):`, block.text);
-            } else {
-              console.log(`[agent-client] Final prompt block[${i}] (${block.type}):`, JSON.stringify(block).slice(0, 200));
-            }
-          }
-        } else {
-          console.log('[agent-client] Final prompt (full):', finalPrompt);
-        }
-
         if (shouldResume) {
           agentOptions.resume = options.sdkSessionId;
-          console.log('[agent-client] Resuming session:', options.sdkSessionId);
         }
 
-        const logAgentOptions = () => ({
-          cwd: agentOptions.cwd,
-          apiKey: agentOptions.apiKey ? '***' : undefined,
-          baseURL: agentOptions.baseURL,
-          apiType: agentOptions.apiType,
-          model: agentOptions.model,
-          contextWindow: agentOptions.contextWindow,
-          appendSystemPrompt: !!agentOptions.appendSystemPrompt,
-          thinking: agentOptions.thinking,
-          effort: agentOptions.effort,
-          settingSources: agentOptions.settingSources,
-          mcpServers: agentOptions.mcpServers ? Object.keys(agentOptions.mcpServers) : [],
-        });
-
-        console.log('[agent-client] Final agent options:', logAgentOptions());
-        console.log('[agent-client] Creating agent...');
         sdkAgent = createAgent(agentOptions);
         const pendingMcpStatus = Object.keys(agentOptions.mcpServers || {}).map((name) => ({
           name,
@@ -465,7 +436,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         askUserContextALS.enterWith({ sessionId, controller });
 
         // ── Step 5: Stream conversation ──
-        console.log('[agent-client] Starting query with final prompt...');
         const conversation = sdkAgent.query(
           finalPrompt as unknown as string,
         );
@@ -508,7 +478,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 sdkUserIdCaptured = true;
                 try {
                   updateMessageSdkId(currentUserMessageId, userMsg.uuid);
-                  console.log('[agent-client] Captured sdk_message_id', { dbMessageId: currentUserMessageId, sdkUuid: userMsg.uuid });
                 } catch (e) {
                   console.warn('[agent-client] Failed to persist sdk_message_id', e);
                 }

@@ -105,7 +105,6 @@ function handleSubscribe(ws: WebSocket, sessionId: string, sinceSeq = 0): void {
   const registry = getStreamRegistry();
   const initialSnapshot = registry.getSnapshot(sessionId);
   if (!initialSnapshot) {
-    console.warn('[stream-trace] ws server subscribe missing runtime', { sessionId, sinceSeq });
     return;
   }
   let snapshotTimer: ReturnType<typeof setTimeout> | null = null;

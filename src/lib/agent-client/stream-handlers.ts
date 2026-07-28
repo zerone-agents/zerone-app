@@ -216,7 +216,6 @@ export function systemHandler(
   message: unknown,
   ctx: StreamContext,
 ): void {
-  console.log('[agent-client] system message:', message);
   const sysMsg = message as {
     type: 'system';
     subtype?: string;
@@ -249,11 +248,6 @@ export function systemHandler(
         status: link?.status === 'error' ? 'failed' : (link?.status || (toolCount > 0 ? 'connected' : 'pending')),
         toolCount,
       };
-    });
-    console.log('[agent-client] system init mcp tools', {
-      toolCount: mcpToolNames.length,
-      toolNames: mcpToolNames,
-      statuses: mcpStatus,
     });
     setCachedMcpStatus(ctx.providerId, mcpStatus);
     ctx.enqueue({
@@ -334,17 +328,6 @@ export function systemHandler(
 }
 
 export function resultHandler(msg: SDKResultMessage, ctx: StreamContext): void {
-  console.log('[agent-client] Received result (fields):', {
-    subtype: msg.subtype,
-    is_error: msg.is_error,
-    num_turns: msg.num_turns,
-    hasResult: !!msg.result,
-    resultPreview: msg.result?.slice(0, 100),
-    resultKeys: Object.keys(msg),
-    usage: msg.usage,
-    model_usage: msg.model_usage,
-    errors: msg.errors,
-  });
   ctx.enqueue({
     type: 'result',
     data: JSON.stringify({
