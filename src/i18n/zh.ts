@@ -11,6 +11,10 @@ const zh: Record<TranslationKey, string> = {
   'nav.memory': '记忆',
   'nav.collapseSidebar': '收起',
   'nav.expandSidebar': '展开',
+  'nav.toggleSidebar': '切换侧边栏',
+
+  // ── 对话 ─────────────────────────────────────────────────────
+  'chat.rename': '重命名会话',
 
   // ── 智能体页面 ──────────────────────────────────────────────
   'agents.title': '中小企业智能业务专家',

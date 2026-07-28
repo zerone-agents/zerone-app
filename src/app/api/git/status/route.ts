@@ -37,6 +37,7 @@ export async function GET(request: NextRequest) {
   const result: GitStatusResponse = {
     isRepo: false,
     branch: null,
+    localBranches: [],
     detached: false,
     dirty: false,
     changedFiles: [],
@@ -56,6 +57,13 @@ export async function GET(request: NextRequest) {
   }
 
   result.isRepo = true;
+
+  try {
+    const branches = await git.branchLocal();
+    result.localBranches = Object.keys(branches.branches);
+  } catch {
+    // ignore
+  }
 
   let upstreamRef: string | null = null;
 
@@ -106,9 +114,12 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const log = upstreamRef
+    let log = upstreamRef
       ? await git.log([`${upstreamRef}..HEAD`])
       : await git.log({ maxCount: 3 });
+    if (upstreamRef && (log.all?.length ?? 0) === 0) {
+      log = await git.log({ maxCount: 3 });
+    }
     result.recentCommits = (log.all ?? []).slice(0, 3).map((c) => ({
       hash: (c.hash ?? '').slice(0, 7),
       subject: c.message ?? '',

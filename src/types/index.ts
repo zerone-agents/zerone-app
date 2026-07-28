@@ -612,6 +612,7 @@ export interface GitChangedFile {
 export interface GitStatusResponse {
   isRepo: boolean;
   branch: string | null;
+  localBranches: string[];
   detached: boolean;
   dirty: boolean;
   changedFiles: GitChangedFile[];

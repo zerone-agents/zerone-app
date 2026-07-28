@@ -14,6 +14,10 @@ const en = {
   'nav.memory': 'Memory',
   'nav.collapseSidebar': 'Collapse',
   'nav.expandSidebar': 'Expand',
+  'nav.toggleSidebar': 'Toggle sidebar',
+
+  // ── Chat ────────────────────────────────────────────────────
+  'chat.rename': 'Rename chat',
 
   // ── Agents Page ──────────────────────────────────────────────
   'agents.title': 'SME Intelligent Business Experts',
