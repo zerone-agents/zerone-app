@@ -17,9 +17,11 @@ export async function register(): Promise<void> {
   diagnosticLog.info('server-starting', { runtime: process.env.NEXT_RUNTIME, port: process.env.PORT });
 
   const { getCronRuntime } = await import('@/lib/cron/cron-runtime');
-  void getCronRuntime().start().catch((err) => {
-    console.error('[instrumentation] Failed to start Cron runtime:', err instanceof Error ? err.message : err);
-  });
+  void getCronRuntime().start()
+    .then(() => diagnosticLog.info('cron-scheduler-started'))
+    .catch((err) => {
+      console.error('[instrumentation] Failed to start Cron runtime:', err instanceof Error ? err.message : err);
+    });
 
   try {
     const {
@@ -28,7 +30,9 @@ export async function register(): Promise<void> {
       reconcileBackgroundMaintenanceAfterStartup,
     } = await import('@/lib/agent-client');
     initMemorySummaryScheduler();
+    diagnosticLog.info('memory-summary-scheduler-started');
     initDreamScheduler();
+    diagnosticLog.info('dream-scheduler-started');
     const timer = setTimeout(() => {
       void reconcileBackgroundMaintenanceAfterStartup().catch((err) => {
         console.error('[instrumentation] Failed to reconcile memory maintenance after startup:', err instanceof Error ? err.message : err);
@@ -54,7 +58,6 @@ export async function register(): Promise<void> {
   try {
     getWebSocketServer(port);
     diagnosticLog.info('websocket-server-listening', { port });
-    console.log(`[instrumentation] WebSocket server listening on ws://127.0.0.1:${port}`);
   } catch (err) {
     console.error('[instrumentation] Failed to start WebSocket server:', err instanceof Error ? err.message : err);
   }

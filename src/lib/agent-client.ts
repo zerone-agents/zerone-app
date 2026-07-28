@@ -19,6 +19,7 @@ import { registerPendingQuestion, rejectPendingQuestion, rejectPendingQuestionsF
 import { resolveForAgentRuntime } from './provider-resolver';
 import { notifyPermissionRequest } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
+import { createDiagnosticLogger } from './diagnostic-log';
 import { DreamScheduler, DEFAULT_GLOBAL_DREAM_PROMPT } from './dreaming';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
@@ -124,6 +125,7 @@ let dreamScheduler: DreamScheduler | null = null;
 
 export function initDreamScheduler(): void {
   if (dreamScheduler) return;
+  const diagnosticLog = createDiagnosticLogger({ source: 'server' });
 
   dreamScheduler = new DreamScheduler({
     schedule: '0 3 * * *',
@@ -181,7 +183,7 @@ export function initDreamScheduler(): void {
       });
     },
     onComplete: (result) => {
-      console.log('[dream-scheduler] Dreaming 完成', {
+      diagnosticLog.info('dreaming-completed', {
         agentId: result.agentId,
         toolCallCount: result.summary.toolCallCount,
         totalEntries: result.summary.totalEntries,
@@ -193,7 +195,6 @@ export function initDreamScheduler(): void {
   });
 
   dreamScheduler.start();
-  console.log('[dream-scheduler] 已启动');
 }
 
 export function stopDreamScheduler(): void {

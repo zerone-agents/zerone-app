@@ -93,7 +93,6 @@ export class MemorySummary {
     this.timer = setInterval(() => {
       void this.tick();
     }, this.config.intervalMs);
-    console.log(TAG, 'started', { intervalMs: this.config.intervalMs, inactivityThresholdMs: this.config.inactivityThresholdMs });
   }
 
   async reconcileAfterStartup(): Promise<void> {
@@ -139,7 +138,6 @@ export class MemorySummary {
     const controller = new AbortController();
     this.activeController = controller;
     try {
-    console.log(TAG, 'tick');
     const now = Date.now();
     const sessions = this.config.getSessions();
 
@@ -210,12 +208,6 @@ export class MemorySummary {
         const systemPrompt = buildSystemPrompt(workspaceSnapshot);
         const userPrompt = buildUserPrompt(workDir, transcript);
 
-        console.log(TAG, 'prompt', {
-          sessionId: session.id,
-          systemPrompt: systemPrompt.slice(0, 2000),
-          userPrompt: userPrompt.slice(0, 2000),
-        });
-
         const result = await this.callAgentWithRetry(systemPrompt, userPrompt, abortSignal);
         if (!result) {
           await this.auditLogger.save({
@@ -251,17 +243,6 @@ export class MemorySummary {
             message: call.output,
           })),
           durationMs: Date.now() - startTime,
-        });
-        console.log(TAG, 'summarized', {
-          sessionId: session.id,
-          text: result.text?.slice(0, 200),
-          toolCalls,
-          messages: result.messages?.map((m) => ({
-            type: m.type,
-            role: (m.message as { role?: string }).role,
-            content: typeof m.message.content === 'string' ? m.message.content.slice(0, 500) : JSON.stringify(m.message.content).slice(0, 500),
-          })),
-          upToTime,
         });
       } finally {
         this.config.memoryProvider.setWorkspaceDir(undefined);
@@ -349,7 +330,6 @@ function createSummaryAuditLogger() {
         counter++;
       }
       fs.writeFileSync(filePath, JSON.stringify(record, null, 2), 'utf-8');
-      console.log('[SummaryAudit] 日志已保存:', filePath);
 
       const cutoff = Date.now() - AUDIT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
       for (const file of fs.readdirSync(logDir)) {

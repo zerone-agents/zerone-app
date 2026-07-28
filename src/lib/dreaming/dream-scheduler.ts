@@ -26,7 +26,6 @@ export class DreamScheduler {
 
   start(): void {
     if (this.timer) {
-      console.log(TAG, '调度器已在运行');
       return;
     }
 
@@ -34,7 +33,6 @@ export class DreamScheduler {
     this.startHealthCheck();
 
     if (this.shouldCompensateLatestMissedRun()) {
-      console.log(TAG, '检测到启动前错过的 Dreaming，补跑最近一次');
       this.runAll().catch((err) => {
         console.error(TAG, '休眠补偿运行失败:', err);
       });
@@ -71,26 +69,20 @@ export class DreamScheduler {
     if (!this.systemSleeping) return;
     this.systemSleeping = false;
     if (this.shouldCompensateLatestMissedRun()) {
-      console.log(TAG, '检测到睡眠期间错过的 Dreaming，补跑最近一次');
       void this.runAll();
     }
     this.scheduleNext();
   }
 
   async runAll(): Promise<void> {
-    const now = new Date();
     if (this.systemSleeping) return;
-    const isRunning = this.isRunning;
-    console.log(TAG, `[${now.toISOString()}] 运行状态检查: isRunning=${isRunning}`);
-    if (isRunning) {
-      console.log(TAG, `[${now.toISOString()}] 运行状态检查结果: 已有运行中，跳过本次`);
+    if (this.isRunning) {
       return;
     }
 
     this.isRunning = true;
     const controller = new AbortController();
     this.activeController = controller;
-    console.log(TAG, `开始全局 Dreaming... 当前时间: ${new Date().toISOString()}`);
 
     try {
       const engine = new DreamEngine({
@@ -107,7 +99,6 @@ export class DreamScheduler {
       if (result) {
         this.config.onComplete?.(result);
         this.saveLastRun();
-        console.log(TAG, '全局 Dreaming 完成');
       } else {
         const error = new Error('Dreaming Agent 调用失败，未生成结果。');
         console.warn(TAG, '全局 Dreaming 未完成，不更新 last-run');
@@ -126,17 +117,10 @@ export class DreamScheduler {
   private scheduleNext(): void {
     const now = new Date();
     const next3am = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 3, 0, 0);
-    const isPast = next3am <= now;
-    console.log(TAG, `[${now.toISOString()}] 时间检查: 目标=${next3am.toISOString()}, 当前>=目标=${isPast}`);
-    if (isPast) {
+    if (next3am <= now) {
       next3am.setDate(next3am.getDate() + 1);
-      console.log(TAG, `[${now.toISOString()}] 时间检查结果: 已过，调整到明天 ${next3am.toISOString()}`);
-    } else {
-      console.log(TAG, `[${now.toISOString()}] 时间检查结果: 未过，今天执行`);
     }
     const delay = next3am.getTime() - now.getTime();
-
-    console.log(TAG, `[${now.toISOString()}] 下次运行时间: ${next3am.toISOString()}，距离 ${Math.round(delay / 1000 / 60)} 分钟`);
 
     this.timer = setTimeout(() => {
       this.runAll().catch((err) => {
@@ -154,7 +138,6 @@ export class DreamScheduler {
     this.healthCheckTimer = setInterval(() => {
       if (!this.shouldCompensateLatestMissedRun()) return;
 
-      console.log(TAG, '检测到错过最近一次凌晨 3 点的 Dreaming，执行补偿');
       void this.runAll();
     }, DREAM_HEALTH_CHECK_INTERVAL_MS);
     this.healthCheckTimer.unref?.();
