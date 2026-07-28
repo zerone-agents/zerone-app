@@ -9,14 +9,7 @@ import {
   persistActivation,
 } from '@/lib/agent-activation';
 import type { ActivateProgress } from '@/lib/agent-activation';
-export type AgentInitStatus = 'idle' | 'loading' | 'activating' | 'installing-tools' | 'done' | 'error';
-
-export interface ToolInstallProgress {
-  toolId?: string;
-  status: 'checking' | 'downloading' | 'installing' | 'verifying' | 'done' | 'skipped' | 'error' | 'result';
-  percent?: number;
-  error?: string;
-}
+export type AgentInitStatus = 'idle' | 'loading' | 'activating' | 'done' | 'error';
 
 export interface AgentInitState {
   status: AgentInitStatus;
@@ -24,7 +17,6 @@ export interface AgentInitState {
   completedCount: number;
   totalCount: number;
   error: string | null;
-  toolInstallProgress: ToolInstallProgress | null;
 }
 
 export function useAgentInit() {
@@ -34,7 +26,6 @@ export function useAgentInit() {
     completedCount: 0,
     totalCount: 0,
     error: null,
-    toolInstallProgress: null,
   });
   const initializedRef = useRef(false);
   const [trigger, setTrigger] = useState(0);
@@ -81,58 +72,6 @@ export function useAgentInit() {
           }
         }
 
-        try {
-          setState((prev) => ({
-            ...prev,
-            status: 'installing-tools',
-            toolInstallProgress: { status: 'checking' },
-          }));
-
-          const res = await fetch('/api/cli-tools/install-bundled', { method: 'POST' });
-          if (!res.ok || !res.body) {
-            throw new Error('Install request failed');
-          }
-
-          const reader = res.body.getReader();
-          const decoder = new TextDecoder();
-          let buffer = '';
-
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed.startsWith('data: ')) continue;
-              try {
-                const event = JSON.parse(trimmed.slice(6));
-                setState((prev) => ({
-                  ...prev,
-                  toolInstallProgress: {
-                    toolId: event.toolId,
-                    status: event.status,
-                    percent: event.percent,
-                    error: event.error,
-                  },
-                }));
-              } catch {
-                // skip malformed event
-              }
-            }
-          }
-
-          setState((prev) => ({
-            ...prev,
-            toolInstallProgress: { status: 'done', percent: 100 },
-          }));
-        } catch {
-          // Non-critical: bundled tool installation failure should not block startup
-        }
-
         setState((prev) => ({ ...prev, status: 'done' }));
       } catch {
         setState((prev) => ({
@@ -154,7 +93,6 @@ export function useAgentInit() {
       completedCount: 0,
       totalCount: 0,
       error: null,
-      toolInstallProgress: null,
     });
     setTrigger((t) => t + 1);
   }, []);

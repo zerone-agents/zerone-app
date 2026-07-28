@@ -3,7 +3,6 @@ import { spawn } from 'child_process';
 import { CLI_TOOLS_CATALOG } from '@/lib/cli-tools-catalog';
 import { invalidateDetectCache } from '@/lib/cli-tools-detect';
 import { getExpandedPath } from '@/lib/platform';
-import { isBundledTool, ensureBundledTool } from '@/lib/cli-tools-installer';
 
 export async function POST(
   request: Request,
@@ -13,22 +12,6 @@ export async function POST(
   const tool = CLI_TOOLS_CATALOG.find(t => t.id === id);
   if (!tool) {
     return NextResponse.json({ error: 'Tool not found' }, { status: 404 });
-  }
-
-  if (isBundledTool(tool)) {
-    try {
-      const result = await ensureBundledTool(tool);
-      if (result.installed) {
-        invalidateDetectCache();
-        return NextResponse.json({ success: true, version: result.version });
-      }
-      return NextResponse.json({ error: 'Installation failed' }, { status: 500 });
-    } catch (error) {
-      return NextResponse.json(
-        { error: error instanceof Error ? error.message : 'Install failed' },
-        { status: 500 }
-      );
-    }
   }
 
   try {

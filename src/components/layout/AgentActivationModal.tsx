@@ -21,19 +21,11 @@ export function AgentActivationModal({ state, onRetry }: AgentActivationModalPro
   const agent = state.agent;
   const branding = agent ? getAgentVisualBranding(agent.id, agent.config) : null;
 
-  const pct = state.status === 'installing-tools'
-    ? (state.toolInstallProgress?.percent ?? 0)
-    : state.totalCount > 0
+  const pct = state.totalCount > 0
       ? Math.round((state.completedCount / state.totalCount) * 100)
       : 0;
 
-  const progressLabel = state.status === 'installing-tools' && state.toolInstallProgress
-    ? state.toolInstallProgress.status === 'done'
-      ? t('agents.init.toolReady')
-      : state.toolInstallProgress.toolId
-        ? `${state.toolInstallProgress.toolId}: ${state.toolInstallProgress.status}`
-        : state.toolInstallProgress.status
-    : state.status === 'activating'
+  const progressLabel = state.status === 'activating'
       ? `${state.completedCount}/${state.totalCount}`
       : '';
 
@@ -65,9 +57,7 @@ export function AgentActivationModal({ state, onRetry }: AgentActivationModalPro
               : t('agents.init.title')}
           </DialogTitle>
           <DialogDescription>
-            {state.status === 'installing-tools'
-              ? t('agents.init.installingTools')
-              : state.status === 'loading'
+            {state.status === 'loading'
                 ? t('agents.init.desc')
                 : state.status === 'activating'
                   ? t('agents.downloadingSkills', {
@@ -80,7 +70,7 @@ export function AgentActivationModal({ state, onRetry }: AgentActivationModalPro
           </DialogDescription>
         </DialogHeader>
 
-        {(state.status === 'loading' || state.status === 'activating' || state.status === 'installing-tools') && (
+        {(state.status === 'loading' || state.status === 'activating') && (
           <div className="mt-4">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-xs text-muted-foreground">

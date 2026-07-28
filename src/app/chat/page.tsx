@@ -173,6 +173,11 @@ export default function NewChatPage() {
     setPrefillContent(task.prompt);
   }, [setSelectedAgentId]);
 
+  const handleInstallTool = useCallback((prompt: string) => {
+    setSelectedAgentId('general');
+    window.dispatchEvent(new CustomEvent('restore-input', { detail: prompt }));
+  }, [setSelectedAgentId]);
+
   const stopStreaming = useCallback(() => {
     abortControllerRef.current?.abort();
     abortControllerRef.current = null;
@@ -340,6 +345,7 @@ export default function NewChatPage() {
           onSelectFolder={handleSelectFolder}
           recentProjects={recentProjects}
           onSelectProject={handleSelectProject}
+          onInstallTool={handleInstallTool}
         />
       ) : (
         <MessageList
@@ -372,6 +378,19 @@ export default function NewChatPage() {
         }))}
       />
 
+      {/* Keep quick tasks above the composer so the input aligns with session chat pages. */}
+      {messages.length === 0 && !isStreaming && showQuickTasks && (quickTasksLoading || quickTasks.length > 0) && (
+        <div className="px-8 pb-2 min-h-[200px]">
+          {!quickTasksLoading && (
+            <QuickTasksSection
+              tasks={quickTasks}
+              onSelectTask={handleSelectQuickTask}
+              onRefresh={refreshQuickTasks}
+            />
+          )}
+        </div>
+      )}
+
       <MessageInput
         onSend={sendFirstMessage}
         onStop={stopStreaming}
@@ -401,28 +420,11 @@ export default function NewChatPage() {
         messages={messages}
         onRollback={() => {}}
       />
-      
-      {/* Quick tasks section - reserve space to avoid layout shift */}
-      {messages.length === 0 && !isStreaming && showQuickTasks && (
-        <div className="px-8 pb-2 min-h-[200px]">
-          {!quickTasksLoading && (
-            <QuickTasksSection
-              tasks={quickTasks}
-              onSelectTask={handleSelectQuickTask}
-              onRefresh={refreshQuickTasks}
-            />
-          )}
-        </div>
-      )}
-      
-      {/* AI Disclaimer - always visible on newchat page */}
+
       {messages.length === 0 && !isStreaming && (
-        <>
-          <div className="h-[10vh]" />
-          <p className="text-center text-xs text-muted-foreground py-1 pb-4">
-            {t('messageInput.aiDisclaimer')}
-          </p>
-        </>
+        <p className="text-center text-xs text-muted-foreground pt-0 pb-2 shrink-0">
+          {t('messageInput.aiDisclaimer')}
+        </p>
       )}
       
       <FolderPicker
