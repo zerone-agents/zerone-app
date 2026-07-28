@@ -5,24 +5,25 @@ import { getStreamRegistry } from '@/lib/stream-registry';
 
 const originalShutdownToken = process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
 const originalNodeEnv = process.env.NODE_ENV;
+const env = process.env as Record<string, string | undefined>;
 
 describe('chat shutdown API', () => {
   beforeEach(() => {
-    process.env.ZERONE_CRON_SHUTDOWN_TOKEN = 'test-shutdown-token';
+    env.ZERONE_CRON_SHUTDOWN_TOKEN = 'test-shutdown-token';
     getStreamRegistry().dispose();
   });
 
   afterEach(() => {
     getStreamRegistry().dispose();
     if (originalShutdownToken === undefined) {
-      delete process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
+      delete env.ZERONE_CRON_SHUTDOWN_TOKEN;
     } else {
-      process.env.ZERONE_CRON_SHUTDOWN_TOKEN = originalShutdownToken;
+      env.ZERONE_CRON_SHUTDOWN_TOKEN = originalShutdownToken;
     }
     if (originalNodeEnv === undefined) {
-      delete process.env.NODE_ENV;
+      delete env.NODE_ENV;
     } else {
-      process.env.NODE_ENV = originalNodeEnv;
+      env.NODE_ENV = originalNodeEnv;
     }
   });
 
@@ -35,7 +36,7 @@ describe('chat shutdown API', () => {
   });
 
   it('allows an unauthenticated loopback shutdown request in development', async () => {
-    process.env.NODE_ENV = 'development';
+    env.NODE_ENV = 'development';
     const { POST } = await import('@/app/api/chat/shutdown/route');
 
     const response = await POST(new Request('http://127.0.0.1:3000/api/chat/shutdown', {
