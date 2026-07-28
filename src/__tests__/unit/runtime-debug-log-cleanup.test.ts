@@ -21,6 +21,8 @@ const removedMarkers = [
   '[collectStreamResponse] sessionId:',
   'Captured sdk_message_id',
   '[agent-client] system message:',
+  '[agent-client] system init mcp tools',
+  '[agent-client] Received result (fields):',
   '[mcp-config] merge result',
   '[mcp-load] final sdk servers',
   '[mcp-load] cached runtime status',
