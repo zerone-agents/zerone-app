@@ -111,6 +111,13 @@ const terminalManager = new TerminalManager();
 
 const isDev = !app.isPackaged;
 
+// Next.js/Turbopack intentionally uses dynamic evaluation in development for
+// fast refresh. Keep Electron's development-only diagnostic from obscuring
+// real warnings; packaged builds retain the production CSP from next.config.ts.
+if (isDev) {
+  process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
+}
+
 const autoStartManager = new AutoStartManager();
 const isAutoStartMode = autoStartManager.isAutoStartLaunch();
 

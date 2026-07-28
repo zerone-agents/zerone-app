@@ -162,6 +162,8 @@ function patchLobehubStreamAnimation() {
   }
 
   for (const relativePath of [
+    'es/Image/components/usePreview.mjs',
+    'es/Image/components/usePreviewGroup.mjs',
     'es/Markdown/Markdown.mjs',
     'es/Markdown/type.d.mts',
     'es/Markdown/SyntaxMarkdown/StreamdownRender.mjs',

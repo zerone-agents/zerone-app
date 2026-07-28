@@ -23,6 +23,7 @@ function normalizeShieldsBadgeLines(md: string): string {
 }
 
 const HTML_TAG_RE = /<([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>/g;
+const HTML_EVENT_HANDLER_ATTR_RE = /\s+on[a-z][\w:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?/gi;
 const KNOWN_HTML = new Set([
   'a', 'abbr', 'b', 'br', 'code', 'del', 'details', 'div', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
   'hr', 'i', 'img', 'ins', 'kbd', 'li', 'mark', 'ol', 'p', 'pre', 's', 'samp', 'small', 'span',
@@ -33,11 +34,14 @@ function escapeHtmlTags(md: string, escapeAll: boolean): string {
   const segments = md.split(/(```[\s\S]*?```|`[^`]+`)/g);
   return segments.map((seg, i) => {
     if (i % 2 === 1) return seg;
-    return seg.replace(HTML_TAG_RE, (match, tag) =>
-      escapeAll || !KNOWN_HTML.has(tag.toLowerCase())
-        ? match.replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        : match
-    );
+    return seg.replace(HTML_TAG_RE, (match, tag) => {
+      // React event props must be functions. Markdown HTML attributes such as
+      // `onClick="..."` are strings, so never pass them to the renderer.
+      const safeMatch = match.replace(HTML_EVENT_HANDLER_ATTR_RE, '');
+      return escapeAll || !KNOWN_HTML.has(tag.toLowerCase())
+        ? safeMatch.replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        : safeMatch;
+    });
   }).join('');
 }
 
