@@ -456,6 +456,13 @@ export class StreamRegistry {
     };
   }
 
+  /** Return active session ids so application shutdown can interrupt them as a group. */
+  getActiveSessionIds(): string[] {
+    return [...this.states.values()]
+      .filter((state) => state.snapshot.phase === 'active')
+      .map((state) => state.sessionId);
+  }
+
   /** Get the current snapshot for a session (or null if unknown). */
   getSnapshot(sessionId: string): SessionStreamSnapshot | null {
     const state = this.states.get(sessionId);

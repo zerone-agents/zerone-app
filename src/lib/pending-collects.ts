@@ -8,6 +8,14 @@ export function getPendingCollect(sessionId: string): Promise<void> | undefined 
   return pendingCollects.get(sessionId);
 }
 
+/** Snapshot the collectors that were active when shutdown began. */
+export function getPendingCollects(sessionIds: readonly string[]): Promise<void>[] {
+  return sessionIds.flatMap((sessionId) => {
+    const pending = pendingCollects.get(sessionId);
+    return pending ? [pending] : [];
+  });
+}
+
 export function deletePendingCollect(sessionId: string): void {
   pendingCollects.delete(sessionId);
 }
