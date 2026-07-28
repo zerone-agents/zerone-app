@@ -316,7 +316,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
           selectionId: model.selectionId || model.modelId,
           label: model.displayName || model.modelId,
           contextWindow: model.contextWindow ?? undefined,
-          efforts: model.efforts,
+          ...(model.efforts ? { efforts: model.efforts } : {}),
         })),
         ...dbModels
           .filter((model) => !catalogModelIds.has(model.model_id))
