@@ -12,7 +12,6 @@ type CronTaskRow = {
   created_at: number;
   last_fired_at: number | null;
   recurring: number;
-  permanent: number;
   agent_id: string | null;
   model_id: string | null;
   model_selection_id: string | null;
@@ -32,7 +31,6 @@ function ensureTable(): void {
       created_at INTEGER NOT NULL,
       last_fired_at INTEGER,
       recurring INTEGER NOT NULL DEFAULT 1,
-      permanent INTEGER NOT NULL DEFAULT 0,
       agent_id TEXT
     )
   `);
@@ -76,7 +74,7 @@ export class SqliteCronStorage implements CronStorage {
     ensureTable();
     const rows = db
       .prepare(
-        `SELECT id, name, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id, model_id, model_selection_id, provider_id, enabled, validation_error, next_run_at
+        `SELECT id, name, cron, prompt, created_at, last_fired_at, recurring, agent_id, model_id, model_selection_id, provider_id, enabled, validation_error, next_run_at
          FROM cron_tasks
          ORDER BY created_at ASC`
       )
@@ -90,7 +88,6 @@ export class SqliteCronStorage implements CronStorage {
       createdAt: row.created_at,
       lastFiredAt: row.last_fired_at ?? undefined,
       recurring: row.recurring === 1,
-      permanent: row.permanent === 1,
       agentId: row.agent_id ?? undefined,
       model: row.model_id ?? undefined,
       modelSelectionId: row.model_selection_id ?? undefined,
@@ -105,8 +102,8 @@ export class SqliteCronStorage implements CronStorage {
     const db = getDb();
     ensureTable();
     const insert = db.prepare(`
-      INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id, model_id, model_selection_id, provider_id, enabled, validation_error, next_run_at)
-      VALUES (@id, @name, @cron, @prompt, @createdAt, @lastFiredAt, @recurring, @permanent, @agentId, @model, @modelSelectionId, @providerId, @enabled, @validationError, @nextRunAt)
+      INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, recurring, agent_id, model_id, model_selection_id, provider_id, enabled, validation_error, next_run_at)
+      VALUES (@id, @name, @cron, @prompt, @createdAt, @lastFiredAt, @recurring, @agentId, @model, @modelSelectionId, @providerId, @enabled, @validationError, @nextRunAt)
     `);
 
     const saveTasks = db.transaction((nextTasks: CronTask[]) => {
@@ -120,7 +117,6 @@ export class SqliteCronStorage implements CronStorage {
           createdAt: task.createdAt,
           lastFiredAt: task.lastFiredAt ?? null,
           recurring: task.recurring ? 1 : 0,
-          permanent: task.permanent ? 1 : 0,
           agentId: task.agentId ?? null,
           model: (task as CronTask & { model?: string }).model ?? null,
           modelSelectionId: (task as CronTaskWithName).modelSelectionId ?? null,
@@ -143,8 +139,8 @@ export class SqliteCronStorage implements CronStorage {
 
     db
       .prepare(
-        `INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, recurring, permanent, agent_id, model_id, model_selection_id, provider_id, enabled)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, recurring, agent_id, model_id, model_selection_id, provider_id, enabled)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -154,7 +150,6 @@ export class SqliteCronStorage implements CronStorage {
         createdAt,
         task.lastFiredAt ?? null,
         task.recurring ? 1 : 0,
-        task.permanent ? 1 : 0,
         task.agentId ?? null,
         (task as CronTask & { model?: string }).model ?? null,
         (task as CronTaskWithName).modelSelectionId ?? null,
@@ -170,9 +165,11 @@ export class SqliteCronStorage implements CronStorage {
 
     const db = getDb();
     ensureTable();
+    const removeExecutions = db.prepare('DELETE FROM cron_executions WHERE cron_task_id = ?');
     const removeTask = db.prepare('DELETE FROM cron_tasks WHERE id = ?');
     const removeTasks = db.transaction((taskIds: string[]) => {
       for (const id of taskIds) {
+        removeExecutions.run(id);
         removeTask.run(id);
       }
     });

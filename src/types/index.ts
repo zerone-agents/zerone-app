@@ -1199,7 +1199,6 @@ export interface CronTask {
   createdAt: number;
   lastFiredAt?: number;
   recurring: boolean;
-  permanent?: boolean;
   agentId?: string;
   model?: string;
   modelSelectionId?: string;

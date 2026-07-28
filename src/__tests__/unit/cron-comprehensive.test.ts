@@ -235,7 +235,7 @@ async function checkNow(scheduler: InstanceType<typeof CronScheduler>, now: numb
 }
 
 function mkTask(o: Partial<CronTaskLike> = {}): CronTaskLike {
-  return { id: '00000000-task', cron: '* * * * *', prompt: 'p', createdAt: 0, recurring: true, permanent: false, ...o };
+  return { id: '00000000-task', cron: '* * * * *', prompt: 'p', createdAt: 0, recurring: true, ...o };
 }
 
 describe('CronScheduler', () => {
@@ -270,25 +270,14 @@ describe('CronScheduler', () => {
     assert.equal(st.removeCalls.length, 1);
   });
 
-  it('removes aged non-permanent recurring task', async () => {
+  it('keeps recurring tasks after seven days', async () => {
     const now = Date.UTC(2026, 0, 8, 12, 0, 0);
     const past = now - 7 * 24 * 60 * 60 * 1000 - 1;
-    const st = new MockStorage([mkTask({ id: '00000000-aged', createdAt: past, recurring: true, permanent: false })]);
+    const st = new MockStorage([mkTask({ id: '00000000-aged', createdAt: past, recurring: true })]);
     const fired: string[] = [];
     const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
     assert.deepEqual(fired, ['00000000-aged']);
-    assert.equal(st.removeCalls.length, 1);
-  });
-
-  it('keeps permanent recurring task even when aged', async () => {
-    const now = Date.UTC(2026, 0, 8, 12, 0, 0);
-    const past = now - 7 * 24 * 60 * 60 * 1000 - 1;
-    const st = new MockStorage([mkTask({ id: '00000000-perm', createdAt: past, recurring: true, permanent: true })]);
-    const fired: string[] = [];
-    const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
-    await checkNow(sched, now);
-    assert.deepEqual(fired, ['00000000-perm']);
     assert.equal(st.markFiredCalls.length, 1);
     assert.equal(st.removeCalls.length, 0);
   });
@@ -376,7 +365,7 @@ describe('SqliteCronStorage CRUD', () => {
     process.env.ZERONE_DATA_DIR = tmpDir;
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
-    await s.add({ cron: '*/5 * * * *', prompt: 'test', recurring: true, permanent: false });
+    await s.add({ cron: '*/5 * * * *', prompt: 'test', recurring: true });
     const tasks = await s.load();
     assert.equal(tasks.length, 1);
     assert.equal(tasks[0].cron, '*/5 * * * *');
@@ -388,8 +377,8 @@ describe('SqliteCronStorage CRUD', () => {
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
     await s.save([
-      { id: 'b', cron: '0 10 * * *', prompt: 'newer', createdAt: 300, lastFiredAt: undefined, recurring: true, permanent: false },
-      { id: 'a', cron: '0 9 * * *', prompt: 'older', createdAt: 100, lastFiredAt: 150, recurring: false, permanent: true },
+      { id: 'b', cron: '0 10 * * *', prompt: 'newer', createdAt: 300, lastFiredAt: undefined, recurring: true },
+      { id: 'a', cron: '0 9 * * *', prompt: 'older', createdAt: 100, lastFiredAt: 150, recurring: false },
     ]);
     const tasks = await s.load();
     assert.deepEqual(tasks.map((t: { id: string }) => t.id), ['a', 'b']);
@@ -452,7 +441,7 @@ describe('SqliteCronStorage CRUD', () => {
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
     await s.add({ cron: '* * * * *', prompt: 'old', recurring: true });
-    await s.save([{ id: 'n1', cron: '0 0 * * *', prompt: 'new', createdAt: Date.now(), lastFiredAt: undefined, recurring: false, permanent: true }]);
+    await s.save([{ id: 'n1', cron: '0 0 * * *', prompt: 'new', createdAt: Date.now(), lastFiredAt: undefined, recurring: false }]);
     const tasks = await s.load();
     assert.equal(tasks.length, 1);
     assert.equal(tasks[0].prompt, 'new');

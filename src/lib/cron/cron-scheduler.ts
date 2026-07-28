@@ -1,6 +1,5 @@
 import {
   DEFAULT_CRON_JITTER_CONFIG,
-  isRecurringTaskAged,
   jitteredNextCronRunMs,
   oneShotJitteredNextCronRunMs,
 } from '@zerone-agent/open-agent-sdk';
@@ -199,13 +198,7 @@ export class CronScheduler {
       const scheduledFireTime = next;
       await this.options.onDue(task, scheduledFireTime);
 
-      const aged = isRecurringTaskAged(
-        task,
-        now,
-        DEFAULT_CRON_JITTER_CONFIG.recurringMaxAgeMs
-      );
-
-      if (task.recurring && !aged) {
+      if (task.recurring) {
         const newNext =
           jitteredNextCronRunMs(
             task.cron,

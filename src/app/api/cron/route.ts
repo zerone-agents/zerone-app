@@ -12,7 +12,7 @@ export async function GET() {
 // POST /api/cron — create a task
 export async function POST(request: Request) {
   const body = await request.json();
-  const { cron, prompt, recurring, permanent, agentId, name, model, modelSelectionId, providerId } = body;
+  const { cron, prompt, recurring, agentId, name, model, modelSelectionId, providerId } = body;
 
   if (typeof cron !== 'string' || typeof prompt !== 'string' || typeof recurring !== 'boolean') {
     return NextResponse.json({ error: 'cron, prompt, recurring required' }, { status: 400 });
@@ -28,7 +28,6 @@ export async function POST(request: Request) {
     cron,
     prompt,
     recurring,
-    permanent,
     agentId,
     model,
     modelSelectionId,

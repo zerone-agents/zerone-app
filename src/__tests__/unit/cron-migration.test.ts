@@ -92,7 +92,7 @@ describe('SqliteCronStorage migration', () => {
         createdAt: 300,
         lastFiredAt: undefined,
         recurring: true,
-        permanent: false,
+
         agentId: 'finance',
         model: 'k3',
         modelSelectionId: 'k3-preview',
@@ -105,7 +105,7 @@ describe('SqliteCronStorage migration', () => {
         createdAt: 100,
         lastFiredAt: 150,
         recurring: false,
-        permanent: true,
+
         agentId: 'legal',
       },
     ]);
@@ -172,7 +172,7 @@ function createTask(overrides: Partial<CronTask> = {}): CronTask {
     prompt: 'prompt',
     createdAt: 0,
     recurring: true,
-    permanent: false,
+
     ...overrides,
   };
 }

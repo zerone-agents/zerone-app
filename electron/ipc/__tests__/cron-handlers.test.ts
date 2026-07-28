@@ -55,7 +55,7 @@ describe('registerCronIpcHandlers', () => {
       cron: '*/10 * * * *',
       prompt: 'create a report',
       recurring: true,
-      permanent: false,
+
     };
     const storage = createStorage({ addResult: 'new-task-id' });
     const { registerCronIpcHandlers } = require('../cron-handlers') as typeof import('../cron-handlers');
@@ -72,7 +72,7 @@ describe('registerCronIpcHandlers', () => {
       cron: '0 8 * * *',
       prompt: 'daily news',
       recurring: true,
-      permanent: false,
+
     };
     const storage = createStorage({ addResult: 'recurring-id' });
     const { registerCronIpcHandlers } = require('../cron-handlers') as typeof import('../cron-handlers');
@@ -90,7 +90,7 @@ describe('registerCronIpcHandlers', () => {
       cron: '40 8 17 4 *',
       prompt: 'single reminder',
       recurring: false,
-      permanent: false,
+
     };
     const storage = createStorage({ addResult: 'oneshot-id' });
     const { registerCronIpcHandlers } = require('../cron-handlers') as typeof import('../cron-handlers');
@@ -180,7 +180,7 @@ function task(overrides: Partial<CronTask> = {}): CronTask {
     prompt: 'prompt',
     createdAt: 1,
     recurring: true,
-    permanent: false,
+
     ...overrides,
   };
 }
