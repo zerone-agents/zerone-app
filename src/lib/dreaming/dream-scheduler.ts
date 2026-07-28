@@ -7,6 +7,7 @@ import { getSetting, setSetting } from '@/lib/db';
 
 const TAG = '[dream-scheduler]';
 const DREAM_LAST_RUN_SETTING = 'dream_last_run_at';
+const DREAM_HEALTH_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const SYSTEM_SLEEP_INTERRUPTED_REASON = 'Dreaming interrupted because the system is sleeping';
 
 function defaultLegacyLastRunFile(): string {
@@ -15,6 +16,7 @@ function defaultLegacyLastRunFile(): string {
 
 export class DreamScheduler {
   private timer: NodeJS.Timeout | null = null;
+  private healthCheckTimer: NodeJS.Timeout | null = null;
   private isRunning = false;
   private systemSleeping = false;
   private activeController: AbortController | null = null;
@@ -29,6 +31,7 @@ export class DreamScheduler {
     }
 
     this.scheduleNext();
+    this.startHealthCheck();
 
     if (this.shouldCompensateLatestMissedRun()) {
       console.log(TAG, '检测到启动前错过的 Dreaming，补跑最近一次');
@@ -43,6 +46,10 @@ export class DreamScheduler {
       clearTimeout(this.timer);
       clearInterval(this.timer);
       this.timer = null;
+    }
+    if (this.healthCheckTimer) {
+      clearInterval(this.healthCheckTimer);
+      this.healthCheckTimer = null;
     }
     this.isRunning = false;
     this.activeController?.abort(new Error('Dreaming scheduler stopped'));
@@ -141,6 +148,16 @@ export class DreamScheduler {
         });
       }, 24 * 60 * 60 * 1000);
     }, delay);
+  }
+
+  private startHealthCheck(): void {
+    this.healthCheckTimer = setInterval(() => {
+      if (!this.shouldCompensateLatestMissedRun()) return;
+
+      console.log(TAG, '检测到错过最近一次凌晨 3 点的 Dreaming，执行补偿');
+      void this.runAll();
+    }, DREAM_HEALTH_CHECK_INTERVAL_MS);
+    this.healthCheckTimer.unref?.();
   }
 
   private shouldCompensateLatestMissedRun(now = new Date()): boolean {

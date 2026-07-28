@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import os from 'os';
 import type { QueryResult } from '@zerone-agent/open-agent-sdk';
-import { deleteSetting, getSetting } from '@/lib/db';
+import { deleteSetting, getSetting, setSetting } from '@/lib/db';
 import { formatAuditLocalDate } from '../../lib/dreaming/dream-engine';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -264,6 +264,37 @@ describe('DreamScheduler (single-instance global)', () => {
     assert.equal(getSetting('dream_last_run_at'), String(timestamp));
     assert.equal(fs.existsSync(legacyLastRunFile), false);
     scheduler.stop();
+  });
+
+  it('starts a six-hour health check and compensates a missed 3am run', () => {
+    const now = new Date(2026, 6, 28, 12, 0, 0);
+    const latestScheduledRun = new Date(2026, 6, 28, 3, 0, 0);
+    const scheduler = new DreamScheduler({
+      schedule: '0 3 * * *',
+      memoriesDir,
+      legacyLastRunFile: path.join(memoriesDir, 'health-check-last-run.json'),
+      memoryProvider: createMockProvider() as never,
+      callAgent: () => Promise.resolve(emptyQueryResult()),
+      systemPrompt: '',
+      getRecentMessages: () => Promise.resolve([]),
+    });
+    const internals = scheduler as unknown as {
+      healthCheckTimer: NodeJS.Timeout | null;
+      shouldCompensateLatestMissedRun(now: Date): boolean;
+    };
+
+    setSetting('dream_last_run_at', String(latestScheduledRun.getTime()));
+    assert.equal(internals.shouldCompensateLatestMissedRun(now), false);
+
+    setSetting('dream_last_run_at', String(latestScheduledRun.getTime() - 1));
+    assert.equal(internals.shouldCompensateLatestMissedRun(now), true);
+
+    setSetting('dream_last_run_at', String(Date.now()));
+    scheduler.start();
+    assert.notEqual(internals.healthCheckTimer, null);
+    scheduler.stop();
+    assert.equal(internals.healthCheckTimer, null);
+    deleteSetting('dream_last_run_at');
   });
 
   it('reports each workspace with its own capacity and path', async () => {
