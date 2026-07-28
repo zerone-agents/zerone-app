@@ -143,8 +143,7 @@ describe('Cron runtime', () => {
       cron: '* * * * *',
       prompt: 'run',
       createdAt: Date.UTC(2026, 0, 1, 12, 0, 0),
-      recurring: true,
-      permanent: true,
+
     }]);
     const submitted: Array<{ taskId: string; scheduledFireTime: number }> = [];
     const scheduler = new CronScheduler({
@@ -168,8 +167,7 @@ describe('Cron runtime', () => {
       cron: '0 0 * * *',
       prompt: 'run later',
       createdAt: now,
-      recurring: true,
-      permanent: true,
+
     }]);
     const scheduler = new CronScheduler({ storage, onDue: async () => {} });
 
@@ -181,25 +179,23 @@ describe('Cron runtime', () => {
     assert.ok((storage.setNextRunAtCalls[0]?.nextRunAt ?? 0) > now);
   });
 
-  it('publishes recurring reschedules and expired removals', async () => {
+  it('publishes reschedules regardless of task age', async () => {
     const now = Date.UTC(2026, 0, 8, 12, 0, 0);
-    const recurring = {
-      id: '00000000-recurring',
+    const scheduled = {
+      id: '00000000-scheduled',
       cron: '* * * * *',
       prompt: 'keep running',
       createdAt: now - 120_000,
-      recurring: true,
-      permanent: true,
+
     } satisfies CronTask;
-    const expired = {
-      id: '00000000-expired',
+    const aged = {
+      id: '00000000-aged',
       cron: '* * * * *',
-      prompt: 'expire',
+      prompt: 'keep running after seven days',
       createdAt: now - 8 * 24 * 60 * 60 * 1000,
-      recurring: true,
-      permanent: false,
+
     } satisfies CronTask;
-    const storage = new MockCronStorage([recurring, expired]);
+    const storage = new MockCronStorage([scheduled, aged]);
     const changed: CronTask[] = [];
     const scheduler = new CronScheduler({
       storage,
@@ -209,13 +205,17 @@ describe('Cron runtime', () => {
 
     await checkNow(scheduler, now);
 
-    const recurringDelta = changed.find((task) => task.id === recurring.id) as
+    const scheduledDelta = changed.find((task) => task.id === scheduled.id) as
       | (CronTask & { nextRunAt?: number | null })
       | undefined;
-    assert.equal(recurringDelta?.lastFiredAt, now);
-    assert.equal(typeof recurringDelta?.nextRunAt, 'number');
-    assert.equal(changed.some((task) => task.id === expired.id), true);
-    assert.equal(storage.tasks.some((task) => task.id === expired.id), false);
+    assert.equal(scheduledDelta?.lastFiredAt, now);
+    assert.equal(typeof scheduledDelta?.nextRunAt, 'number');
+    const agedDelta = changed.find((task) => task.id === aged.id) as
+      | (CronTask & { nextRunAt?: number | null })
+      | undefined;
+    assert.equal(agedDelta?.lastFiredAt, now);
+    assert.equal(typeof agedDelta?.nextRunAt, 'number');
+    assert.equal(storage.tasks.some((task) => task.id === aged.id), true);
   });
 
   it('recovers active executions and disables invalid persisted tasks on startup', async () => {
@@ -223,8 +223,7 @@ describe('Cron runtime', () => {
     const taskId = await runtime.storage.add({
       cron: 'not a cron',
       prompt: 'invalid task',
-      recurring: true,
-      permanent: true,
+
     });
     const executionId = createCronExecution(taskId, null, 'active task');
 
@@ -263,8 +262,7 @@ describe('Cron runtime', () => {
       const taskId = await runtime.storage.add({
         cron: '* * * * *',
         prompt: 'publish me',
-        recurring: true,
-        permanent: true,
+
       });
       const task = (await runtime.storage.load()).find((candidate) => candidate.id === taskId)!;
 
@@ -295,8 +293,7 @@ describe('Cron runtime', () => {
     const taskId = await runtime.storage.add({
       cron: '0 0 * * *',
       prompt: 'run after restart',
-      recurring: true,
-      permanent: true,
+
     });
     const task = (await runtime.storage.load()).find((candidate) => candidate.id === taskId)!;
 
@@ -331,8 +328,7 @@ describe('Cron runtime', () => {
     const taskId = await runtime.storage.add({
       cron: '0 0 * * *',
       prompt: 'keep running until shutdown',
-      recurring: true,
-      permanent: true,
+
     });
     const task = (await runtime.storage.load()).find((candidate) => candidate.id === taskId)!;
     const internals = runtime as unknown as {

@@ -54,8 +54,7 @@ describe('registerCronIpcHandlers', () => {
     const params = {
       cron: '*/10 * * * *',
       prompt: 'create a report',
-      recurring: true,
-      permanent: false,
+
     };
     const storage = createStorage({ addResult: 'new-task-id' });
     const { registerCronIpcHandlers } = require('../cron-handlers') as typeof import('../cron-handlers');
@@ -65,42 +64,6 @@ describe('registerCronIpcHandlers', () => {
     const result = await handlers.get('cron:create')?.({}, params);
     assert.equal(result, 'new-task-id');
     assert.deepEqual(storage.calls.add, [params]);
-  });
-
-  it('cron:create for recurring task preserves recurring flag', async () => {
-    const params = {
-      cron: '0 8 * * *',
-      prompt: 'daily news',
-      recurring: true,
-      permanent: false,
-    };
-    const storage = createStorage({ addResult: 'recurring-id' });
-    const { registerCronIpcHandlers } = require('../cron-handlers') as typeof import('../cron-handlers');
-
-    registerCronIpcHandlers(storage);
-
-    const result = await handlers.get('cron:create')?.({}, params);
-    assert.equal(result, 'recurring-id');
-    assert.deepEqual(storage.calls.add, [params]);
-    assert.equal(storage.calls.add[0]?.recurring, true);
-  });
-
-  it('cron:create for one-shot task preserves recurring=false', async () => {
-    const params = {
-      cron: '40 8 17 4 *',
-      prompt: 'single reminder',
-      recurring: false,
-      permanent: false,
-    };
-    const storage = createStorage({ addResult: 'oneshot-id' });
-    const { registerCronIpcHandlers } = require('../cron-handlers') as typeof import('../cron-handlers');
-
-    registerCronIpcHandlers(storage);
-
-    const result = await handlers.get('cron:create')?.({}, params);
-    assert.equal(result, 'oneshot-id');
-    assert.deepEqual(storage.calls.add, [params]);
-    assert.equal(storage.calls.add[0]?.recurring, false);
   });
 
   it('cron:delete calls storage.remove with the task ID', async () => {
@@ -113,24 +76,14 @@ describe('registerCronIpcHandlers', () => {
     assert.deepEqual(storage.calls.remove, [['task-to-delete']]);
   });
 
-  it('cron:delete removes a recurring task', async () => {
+  it('cron:delete removes a task', async () => {
     const storage = createStorage();
     const { registerCronIpcHandlers } = require('../cron-handlers') as typeof import('../cron-handlers');
 
     registerCronIpcHandlers(storage);
 
-    await handlers.get('cron:delete')?.({}, 'recurring-task');
-    assert.deepEqual(storage.calls.remove, [['recurring-task']]);
-  });
-
-  it('cron:delete removes a one-shot task', async () => {
-    const storage = createStorage();
-    const { registerCronIpcHandlers } = require('../cron-handlers') as typeof import('../cron-handlers');
-
-    registerCronIpcHandlers(storage);
-
-    await handlers.get('cron:delete')?.({}, 'oneshot-task');
-    assert.deepEqual(storage.calls.remove, [['oneshot-task']]);
+    await handlers.get('cron:delete')?.({}, 'scheduled-task');
+    assert.deepEqual(storage.calls.remove, [['scheduled-task']]);
   });
 });
 
@@ -179,8 +132,7 @@ function task(overrides: Partial<CronTask> = {}): CronTask {
     cron: '* * * * *',
     prompt: 'prompt',
     createdAt: 1,
-    recurring: true,
-    permanent: false,
+
     ...overrides,
   };
 }

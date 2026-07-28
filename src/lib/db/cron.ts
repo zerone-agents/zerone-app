@@ -233,7 +233,7 @@ export function archiveCronTaskExecutions(cronTaskId: string): void {
 }
 
 export function getCronUnreadCounts(): { total: number; taskIds: string[] } {
-  const rows = getDb().prepare("SELECT e.cron_task_id FROM cron_executions e LEFT JOIN chat_sessions s ON s.id = e.session_id WHERE (e.session_id IS NULL OR s.status = 'active') AND e.read_at IS NULL AND e.status IN ('succeeded', 'failed', 'interrupted', 'timeout')").all() as Array<{ cron_task_id: string }>;
+  const rows = getDb().prepare("SELECT e.cron_task_id FROM cron_executions e INNER JOIN cron_tasks t ON t.id = e.cron_task_id LEFT JOIN chat_sessions s ON s.id = e.session_id WHERE (e.session_id IS NULL OR s.status = 'active') AND e.read_at IS NULL AND e.status IN ('succeeded', 'failed', 'interrupted', 'timeout')").all() as Array<{ cron_task_id: string }>;
   return { total: rows.length, taskIds: [...new Set(rows.map((row) => row.cron_task_id))] };
 }
 

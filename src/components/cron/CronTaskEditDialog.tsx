@@ -43,23 +43,13 @@ interface CronTaskEditDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   task: CronTask | null;
-  onSubmit: (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; recurring?: boolean; model?: string; modelSelectionId?: string; providerId?: string }) => Promise<void>;
-}
-
-function isOneshot(cron: string): boolean {
-  return cron.startsWith('@once');
+  onSubmit: (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; model?: string; modelSelectionId?: string; providerId?: string }) => Promise<void>;
 }
 
 function extractTitle(prompt: string): string {
   const firstLine = prompt.split('\n')[0];
   if (firstLine.length <= 30) return firstLine;
   return firstLine.slice(0, 30) + '…';
-}
-
-function buildDefaultDateTime(): string {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
 }
 
 export function CronTaskEditDialog({
@@ -92,10 +82,7 @@ export function CronTaskEditDialog({
   useEffect(() => {
     if (!open || !task) return;
     setName(task.name || extractTitle(task.prompt));
-    const schedule = task.cron === '@once'
-      ? `@once:${buildDefaultDateTime()}`
-      : task.cron;
-    setScheduleValue(schedule);
+    setScheduleValue(task.cron);
     setPrompt(task.prompt);
     setAgentId(task.agentId ?? agents[0]?.id ?? '');
     setSubmitting(false);
@@ -149,12 +136,10 @@ export function CronTaskEditDialog({
 
     setSubmitting(true);
     try {
-      const isOneTime = isOneshot(scheduleValue);
       await onSubmit(task.id, {
         name: name.trim(),
         prompt: prompt.trim(),
-        cron: isOneTime ? '@once' : scheduleValue,
-        recurring: !isOneTime,
+        cron: scheduleValue,
         agentId: agentId || undefined,
         providerId: selectedProviderId || undefined,
         model: selectedModel || undefined,

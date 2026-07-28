@@ -51,14 +51,14 @@ function seedCronTask(id: string, prompt: string) {
       prompt TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       last_fired_at INTEGER,
-      recurring INTEGER NOT NULL DEFAULT 1,
-      permanent INTEGER NOT NULL DEFAULT 0,
       agent_id TEXT,
       name TEXT,
       enabled INTEGER NOT NULL DEFAULT 1,
       model_id TEXT,
       model_selection_id TEXT,
-      provider_id TEXT
+      provider_id TEXT,
+      validation_error TEXT,
+      next_run_at INTEGER
     )
   `);
   const columns = db.prepare('PRAGMA table_info(cron_tasks)').all() as Array<{ name: string }>;
@@ -68,8 +68,8 @@ function seedCronTask(id: string, prompt: string) {
   const existing = db.prepare('SELECT id FROM cron_tasks WHERE id = ?').get(id);
   if (!existing) {
     db.prepare(
-      'INSERT INTO cron_tasks (id, cron, prompt, created_at, recurring, permanent) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(id, '* * * * *', prompt, Date.now(), 1, 0);
+      'INSERT INTO cron_tasks (id, cron, prompt, created_at) VALUES (?, ?, ?, ?)'
+    ).run(id, '* * * * *', prompt, Date.now());
   }
 }
 
@@ -150,8 +150,6 @@ describe('cron execution API routes', () => {
         body: JSON.stringify({
           cron: '0 0 * * *',
           prompt: 'Run nightly',
-          recurring: true,
-          permanent: true,
         }),
       }),
     );
@@ -163,6 +161,57 @@ describe('cron execution API routes', () => {
     assert.equal(tasks.length, 1);
     assert.equal(typeof tasks[0]?.nextRunAt, 'number');
     assert.ok((tasks[0]?.nextRunAt ?? 0) > Date.now());
+  });
+
+  it('rejects the removed recurring field', async () => {
+    const route = await import('../../app/api/cron/route');
+
+    const response = await route.POST(
+      makeRequest('http://localhost/api/cron', {
+        method: 'POST',
+        body: JSON.stringify({ cron: '0 0 * * *', prompt: 'Run nightly', recurring: true }),
+      }),
+    );
+
+    assert.equal(response.status, 400);
+    assert.deepEqual(await readJson(response), { error: 'recurring is no longer supported' });
+  });
+
+  it('deletes executions so removed tasks no longer contribute unread markers', async () => {
+    const cronRoute = await import('../../app/api/cron/route');
+    const executionsRoute = await import('../../app/api/cron/executions/route');
+    seedCronTask('cron-task-delete-unread', 'Clear unread results');
+    getDb().prepare(
+      `INSERT INTO cron_executions (id, cron_task_id, prompt, status, completed_at, read_at)
+       VALUES (?, ?, ?, 'succeeded', datetime('now'), NULL)`,
+    ).run('cron-execution-unread', 'cron-task-delete-unread', 'Clear unread results');
+
+    const before = await executionsRoute.GET(makeRequest('http://localhost/api/cron/executions?unread=true'));
+    assert.deepEqual(await readJson(before), { total: 1, taskIds: ['cron-task-delete-unread'] });
+
+    const deleted = await cronRoute.DELETE(
+      makeRequest('http://localhost/api/cron?id=cron-task-delete-unread', { method: 'DELETE' }),
+    );
+    assert.equal(deleted.status, 200);
+    assert.equal(
+      (getDb().prepare('SELECT COUNT(*) AS count FROM cron_executions WHERE cron_task_id = ?')
+        .get('cron-task-delete-unread') as { count: number }).count,
+      0,
+    );
+
+    const after = await executionsRoute.GET(makeRequest('http://localhost/api/cron/executions?unread=true'));
+    assert.deepEqual(await readJson(after), { total: 0, taskIds: [] });
+  });
+
+  it('does not count unread executions for tasks that no longer exist', async () => {
+    const executionsRoute = await import('../../app/api/cron/executions/route');
+    getDb().prepare(
+      `INSERT INTO cron_executions (id, cron_task_id, prompt, status, completed_at, read_at)
+       VALUES (?, ?, ?, 'succeeded', datetime('now'), NULL)`,
+    ).run('orphaned-cron-execution', 'deleted-cron-task', 'Old result');
+
+    const response = await executionsRoute.GET(makeRequest('http://localhost/api/cron/executions?unread=true'));
+    assert.deepEqual(await readJson(response), { total: 0, taskIds: [] });
   });
 
   it('rejects an invalid cron expression on PATCH without modifying the task', async () => {
@@ -231,22 +280,19 @@ describe('cron execution API routes', () => {
         body: JSON.stringify({
           id: 'cron-task-valid-patch',
           cron: '0 0 * * *',
-          recurring: true,
         }),
       }),
     );
 
     assert.equal(response.status, 200);
     const row = getDb().prepare(
-      'SELECT cron, recurring, next_run_at, validation_error FROM cron_tasks WHERE id = ?'
+      'SELECT cron, next_run_at, validation_error FROM cron_tasks WHERE id = ?'
     ).get('cron-task-valid-patch') as {
       cron: string;
-      recurring: number;
       next_run_at: number | null;
       validation_error: string | null;
     };
     assert.equal(row.cron, '0 0 * * *');
-    assert.equal(row.recurring, 1);
     assert.equal(typeof row.next_run_at, 'number');
     assert.notEqual(row.next_run_at, 123);
     assert.equal(row.validation_error, null);

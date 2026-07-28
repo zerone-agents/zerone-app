@@ -234,6 +234,7 @@ export const FileTreeFile = ({
 }: FileTreeFileProps) => {
   const { selectedPath, onSelect, onAdd } = useContext(FileTreeContext);
   const isSelected = selectedPath === path;
+  const [isNameTruncated, setIsNameTruncated] = useState(false);
 
   const handleClick = useCallback(() => {
     onSelect?.(path);
@@ -266,9 +267,8 @@ export const FileTreeFile = ({
     [name],
   );
 
-  return (
-    <FileTreeFileContext.Provider value={fileContextValue}>
-      <div
+  const fileRow = (
+    <div
         className={cn(
           "group/file flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted/50 min-w-0",
           isSelected && "bg-muted",
@@ -286,7 +286,13 @@ export const FileTreeFile = ({
             <FileTreeIcon>
               {icon ?? renderFileIcon({ size: 16, className: "text-muted-foreground" })}
             </FileTreeIcon>
-            <FileTreeName title={name} className="flex-1">{name}</FileTreeName>
+            <FileTreeName
+              title={name}
+              className="flex-1"
+              onTruncationChange={setIsNameTruncated}
+            >
+              {name}
+            </FileTreeName>
             {onAdd && (
               <button
                 type="button"
@@ -299,7 +305,21 @@ export const FileTreeFile = ({
             )}
           </>
         )}
-      </div>
+    </div>
+  );
+
+  return (
+    <FileTreeFileContext.Provider value={fileContextValue}>
+      {children ? fileRow : (
+        <Tooltip>
+          <TooltipTrigger asChild>{fileRow}</TooltipTrigger>
+          {isNameTruncated && (
+            <TooltipContent side="left" className="max-w-xs">
+              {name}
+            </TooltipContent>
+          )}
+        </Tooltip>
+      )}
     </FileTreeFileContext.Provider>
   );
 };
@@ -318,12 +338,14 @@ export const FileTreeIcon = ({
 
 export type FileTreeNameProps = HTMLAttributes<HTMLSpanElement> & {
   title?: string;
+  onTruncationChange?: (isTruncated: boolean) => void;
 };
 
 export const FileTreeName = ({
   className,
   children,
   title: titleProp,
+  onTruncationChange,
   ...props
 }: FileTreeNameProps) => {
   const ref = useRef<HTMLSpanElement>(null);
@@ -331,12 +353,15 @@ export const FileTreeName = ({
 
   const handleMouseEnter = () => {
     if (ref.current) {
-      setIsTruncated(ref.current.scrollWidth > ref.current.clientWidth);
+      const truncated = ref.current.scrollWidth > ref.current.clientWidth;
+      setIsTruncated(truncated);
+      onTruncationChange?.(truncated);
     }
   };
 
   const handleMouseLeave = () => {
     setIsTruncated(false);
+    onTruncationChange?.(false);
   };
 
   const title = titleProp ?? (typeof children === "string" ? children : undefined);
@@ -353,11 +378,11 @@ export const FileTreeName = ({
     </span>
   );
 
-  if (isTruncated && title) {
+  if (!onTruncationChange && isTruncated && title) {
     return (
       <Tooltip>
         <TooltipTrigger asChild>{content}</TooltipTrigger>
-        <TooltipContent side="bottom" className="max-w-xs">
+        <TooltipContent side="left" className="max-w-xs">
           {title}
         </TooltipContent>
       </Tooltip>

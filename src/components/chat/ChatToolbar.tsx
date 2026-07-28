@@ -138,14 +138,20 @@ export function ChatToolbar() {
               <h2 className="text-sm font-medium text-foreground/80 truncate pl-2">
                 {sessionTitle}
               </h2>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  onClick={handleStartEditTitle}
-                  className="shrink-0 text-muted-foreground hover:text-foreground h-7 w-7"
-                >
-                  <PencilSimple size={16} />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={handleStartEditTitle}
+                    className="shrink-0 text-muted-foreground hover:text-foreground h-7 w-7"
+                    aria-label={t('chat.rename')}
+                  >
+                    <PencilSimple size={16} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{t('chat.rename')}</TooltipContent>
+              </Tooltip>
             </div>
           )
         )}
@@ -194,57 +200,67 @@ export function ChatToolbar() {
         {canShowMemory && (() => {
           const isMemoryPreviewOpen = previewOpen && !!previewFile && /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(previewFile);
           return (
-            <Button
-              variant={isMemoryPreviewOpen ? 'secondary' : 'ghost'}
-              size="icon-sm"
-              className={isMemoryPreviewOpen ? '' : 'text-muted-foreground hover:text-foreground'}
-              onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
-              onClick={async () => {
-                if (!workingDirectory) return;
-                if (isMemoryPreviewOpen) {
-                  setPreviewOpen(false);
-                  return;
-                }
-                if (fileTreeOverlayVisible) {
-                  setFileTreeOverlayVisible(false);
-                  setFileTreeOverlayLocked(false);
-                }
-                try {
-                  const res = await fetch(`/api/memory/projection?workingDirectory=${encodeURIComponent(workingDirectory)}`);
-                  const data = await res.json();
-                  if (res.ok && data.workspacePath) {
-                    setPreviewFile(data.workspacePath);
-                    setPreviewOpen(true);
-                  }
-                } catch { /* silent */ }
-              }}
-            >
-              <Brain size={16} />
-              <span className="sr-only">{t('fileTree.workspaceMemory')}</span>
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant={isMemoryPreviewOpen ? 'secondary' : 'ghost'}
+                  size="icon-sm"
+                  className={isMemoryPreviewOpen ? '' : 'text-muted-foreground hover:text-foreground'}
+                  onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
+                  onClick={async () => {
+                    if (!workingDirectory) return;
+                    if (isMemoryPreviewOpen) {
+                      setPreviewOpen(false);
+                      return;
+                    }
+                    if (fileTreeOverlayVisible) {
+                      setFileTreeOverlayVisible(false);
+                      setFileTreeOverlayLocked(false);
+                    }
+                    try {
+                      const res = await fetch(`/api/memory/projection?workingDirectory=${encodeURIComponent(workingDirectory)}`);
+                      const data = await res.json();
+                      if (res.ok && data.workspacePath) {
+                        setPreviewFile(data.workspacePath);
+                        setPreviewOpen(true);
+                      }
+                    } catch { /* silent */ }
+                  }}
+                >
+                  <Brain size={16} />
+                  <span className="sr-only">{t('fileTree.workspaceMemory')}</span>
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{t('fileTree.workspaceMemory')}</TooltipContent>
+            </Tooltip>
           );
         })()}
 
-        <Button
-          variant={fileTreeOpen ? 'secondary' : 'ghost'}
-          size="icon-sm"
-          className={fileTreeOpen ? '' : 'text-muted-foreground hover:text-foreground'}
-          onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
-          onClick={() => {
-            if (fileTreeOverlayVisible && !fileTreeOpen) {
-              setFileTreeOpen(true);
-            } else {
-              if (!fileTreeOpen) {
-                setFileTreeOverlayVisible(false);
-                setFileTreeOverlayLocked(false);
-              }
-              setFileTreeOpen(!fileTreeOpen);
-            }
-          }}
-        >
-          <TreeStructure size={16} />
-          <span className="sr-only">{t('topBar.fileTree')}</span>
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant={fileTreeOpen ? 'secondary' : 'ghost'}
+              size="icon-sm"
+              className={fileTreeOpen ? '' : 'text-muted-foreground hover:text-foreground'}
+              onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
+              onClick={() => {
+                if (fileTreeOverlayVisible && !fileTreeOpen) {
+                  setFileTreeOpen(true);
+                } else {
+                  if (!fileTreeOpen) {
+                    setFileTreeOverlayVisible(false);
+                    setFileTreeOverlayLocked(false);
+                  }
+                  setFileTreeOpen(!fileTreeOpen);
+                }
+              }}
+            >
+              <TreeStructure size={16} />
+              <span className="sr-only">{t('topBar.fileTree')}</span>
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{t('topBar.fileTree')}</TooltipContent>
+        </Tooltip>
 
         <WindowControls />
       </div>

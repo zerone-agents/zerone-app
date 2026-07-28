@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback, useState } from "react";
 import {
   Archive,
   Bell,
+  Folder,
+  GitBranch,
   PushPin,
   PushPinSlash,
 } from "@/components/ui/icon";
@@ -45,20 +48,41 @@ export function SessionListItem({
   onNavigate,
 }: SessionListItemProps) {
   const isPinned = !!session.pinned;
+  const workspaceName = session.working_directory?.split(/[\\/]/).filter(Boolean).pop();
+  const [branch, setBranch] = useState<string | null>(null);
+  const [branchLoaded, setBranchLoaded] = useState(false);
+
+  const loadBranch = useCallback(async () => {
+    if (!session.working_directory || branchLoaded) return;
+    setBranchLoaded(true);
+    try {
+      const response = await fetch(`/api/git/status?dir=${encodeURIComponent(session.working_directory)}`);
+      if (!response.ok) return;
+      const status = await response.json() as { isRepo?: boolean; detached?: boolean; branch?: string | null };
+      if (status.isRepo && !status.detached && status.branch) {
+        setBranch(status.branch);
+      }
+    } catch {
+      // A workspace does not need to be a Git repository.
+    }
+  }, [branchLoaded, session.working_directory]);
+
   return (
     <div className="group relative">
-      <Link
-        href={`/chat/${session.id}`}
-        onClick={() => {
-          onNavigate?.(session.id);
-        }}
-        className={cn(
-          "flex items-center gap-1 rounded-md px-2 py-1.5 transition-all duration-150 min-w-0",
-          isActive
-            ? "bg-primary/10 text-primary font-medium"
-            : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
-        )}
-      >
+      <Tooltip onOpenChange={(open) => { if (open) void loadBranch(); }}>
+        <TooltipTrigger asChild>
+          <Link
+            href={`/chat/${session.id}`}
+            onClick={() => {
+              onNavigate?.(session.id);
+            }}
+            className={cn(
+              "flex items-center gap-1 rounded-md px-2 py-1.5 transition-all duration-150 min-w-0",
+              isActive
+                ? "bg-primary/10 text-primary font-medium"
+                : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+            )}
+          >
         {/* Left indicator */}
         <span
           className={cn(
@@ -82,11 +106,11 @@ export function SessionListItem({
         </span>
 
         {/* Title */}
-        <div className="flex-1 min-w-0">
-          <span className="line-clamp-1 text-[13px] font-medium leading-tight break-all">
-            {session.title}
-          </span>
-        </div>
+            <div className="flex-1 min-w-0">
+              <span className="line-clamp-1 text-[13px] font-medium leading-tight break-all">
+                {session.title}
+              </span>
+            </div>
 
         {/* Right: timestamp + pin + delete */}
         <div className="relative w-[56px] h-4 shrink-0">
@@ -125,7 +149,26 @@ export function SessionListItem({
             </div>
           </>
         </div>
-      </Link>
+          </Link>
+        </TooltipTrigger>
+        <TooltipContent side="right" className="max-w-sm p-3">
+          <div className="space-y-2">
+            <p className="font-medium text-foreground break-words">{session.title}</p>
+            {workspaceName && (
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <Folder size={16} className="shrink-0" />
+                <span className="break-all">{workspaceName}</span>
+              </div>
+            )}
+            {branch && (
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <GitBranch size={16} className="shrink-0" />
+                <span className="break-all">{branch}</span>
+              </div>
+            )}
+          </div>
+        </TooltipContent>
+      </Tooltip>
     </div>
   );
 }

@@ -12,13 +12,17 @@ export async function GET() {
 // POST /api/cron — create a task
 export async function POST(request: Request) {
   const body = await request.json();
-  const { cron, prompt, recurring, permanent, agentId, name, model, modelSelectionId, providerId } = body;
+  const { cron, prompt, agentId, name, model, modelSelectionId, providerId } = body;
 
-  if (typeof cron !== 'string' || typeof prompt !== 'string' || typeof recurring !== 'boolean') {
-    return NextResponse.json({ error: 'cron, prompt, recurring required' }, { status: 400 });
+  if (Object.prototype.hasOwnProperty.call(body, 'recurring')) {
+    return NextResponse.json({ error: 'recurring is no longer supported' }, { status: 400 });
   }
 
-  const validationError = validateCronTaskSchedule(cron, recurring);
+  if (typeof cron !== 'string' || typeof prompt !== 'string') {
+    return NextResponse.json({ error: 'cron and prompt required' }, { status: 400 });
+  }
+
+  const validationError = validateCronTaskSchedule(cron);
   if (validationError) {
     return NextResponse.json({ error: validationError }, { status: 400 });
   }
@@ -27,29 +31,30 @@ export async function POST(request: Request) {
     name,
     cron,
     prompt,
-    recurring,
-    permanent,
     agentId,
     model,
     modelSelectionId,
     providerId,
   });
 
-  console.log('[cron] API POST /api/cron — created task', id, cron, recurring ? 'recurring' : 'one-shot', agentId ? `for agent: ${agentId}` : '');
+  console.log('[cron] API POST /api/cron — created task', id, cron, agentId ? `for agent: ${agentId}` : '');
   return NextResponse.json({ id });
 }
 
 export async function PATCH(request: Request) {
   const body = await request.json();
-  const { id, name, prompt, enabled, cron, agentId, recurring, model, modelSelectionId, providerId } = body;
+  const { id, name, prompt, enabled, cron, agentId, model, modelSelectionId, providerId } = body;
 
   if (!id) {
     return NextResponse.json({ error: 'id is required' }, { status: 400 });
   }
 
+  if (Object.prototype.hasOwnProperty.call(body, 'recurring')) {
+    return NextResponse.json({ error: 'recurring is no longer supported' }, { status: 400 });
+  }
+
   const hasScheduleOrTaskUpdate = [
     'cron',
-    'recurring',
     'name',
     'prompt',
     'agentId',
@@ -68,8 +73,7 @@ export async function PATCH(request: Request) {
   let clearValidationError = false;
   if (currentTask) {
     const effectiveCron = typeof cron === 'string' ? cron : currentTask.cron;
-    const effectiveRecurring = typeof recurring === 'boolean' ? recurring : currentTask.recurring;
-    const validationError = validateCronTaskSchedule(effectiveCron, effectiveRecurring);
+    const validationError = validateCronTaskSchedule(effectiveCron);
     if (validationError) {
       return NextResponse.json({ error: validationError }, { status: 400 });
     }
@@ -80,7 +84,7 @@ export async function PATCH(request: Request) {
     await getCronService().toggleTask(id, enabled);
     console.log('[cron] API PATCH — toggled task', id, enabled ? 'enabled' : 'disabled');
   } else {
-    await getCronService().updateTask(id, { name, prompt, cron, agentId, recurring, model, modelSelectionId, providerId });
+    await getCronService().updateTask(id, { name, prompt, cron, agentId, model, modelSelectionId, providerId });
     console.log('[cron] API PATCH — updated task', id);
   }
   if (clearValidationError) setCronTaskValidationError(id, null);

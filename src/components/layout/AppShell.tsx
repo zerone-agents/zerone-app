@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { TooltipProvider } from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { NavRail } from "./NavRail";
 import { PanelContext, StreamingContext } from "@/hooks/usePanel";
 import { SidebarSimple, NotePencil } from "@/components/ui/icon";
@@ -16,6 +16,7 @@ import { useCronHandler } from "./use-cron-handler";
 import { useSessionNotifications } from "@/hooks/useSessionNotifications";
 import { SessionNotification } from "./SessionNotification";
 import { AntdProvider } from './AntdProvider';
+import { useTranslation } from "@/hooks/useTranslation";
 
 
 const getPreviewOpenKey = (sid: string) => `zerone:preview-open:${sid}`;
@@ -24,6 +25,7 @@ const getPreviewFileKey = (sid: string) => `zerone:preview-file:${sid}`;
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { t } = useTranslation();
 
   const [platform] = useState(() => {
     if (typeof window === 'undefined') return '';
@@ -332,14 +334,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="fixed top-[6px] z-50 flex items-center"
               style={{ left: isMac ? 82 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
             >
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="text-muted-foreground hover:text-foreground"
-                onClick={() => { setChatListOpen(false); setSidebarOverlayLocked(true); }}
-              >
-                <SidebarSimple size={16} />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="text-muted-foreground hover:text-foreground"
+                    onClick={() => { setChatListOpen(false); setSidebarOverlayLocked(true); }}
+                    aria-label={t('nav.toggleSidebar')}
+                  >
+                    <SidebarSimple size={16} />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{t('nav.toggleSidebar')}</TooltipContent>
+              </Tooltip>
             </div>
           ) : null}
           {!chatListOpen && (
@@ -349,25 +357,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 style={{ left: isMac ? 82 : 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
                 onMouseEnter={() => { if (!sidebarOverlayLocked) setSidebarOverlayVisible(true); }}
               >
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="pointer-events-auto text-muted-foreground hover:text-foreground"
-                  onClick={() => setChatListOpen(true)}
-                >
-                  <SidebarSimple size={16} />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  className="pointer-events-auto text-muted-foreground hover:text-foreground"
-                  onClick={() => {
-                    router.push("/chat");
-                    router.refresh();
-                  }}
-                >
-                  <NotePencil size={16} />
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="pointer-events-auto text-muted-foreground hover:text-foreground"
+                      onClick={() => setChatListOpen(true)}
+                      aria-label={t('nav.toggleSidebar')}
+                    >
+                      <SidebarSimple size={16} />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">{t('nav.toggleSidebar')}</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      className="pointer-events-auto text-muted-foreground hover:text-foreground"
+                      onClick={() => {
+                        router.push("/chat");
+                        router.refresh();
+                      }}
+                      aria-label={t('chat.newConversation')}
+                    >
+                      <NotePencil size={16} />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">{t('chat.newConversation')}</TooltipContent>
+                </Tooltip>
               </div>
               <div
                 className="pointer-events-auto fixed left-0 top-11 bottom-0 z-30"

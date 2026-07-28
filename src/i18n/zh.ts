@@ -11,6 +11,10 @@ const zh: Record<TranslationKey, string> = {
   'nav.memory': '记忆',
   'nav.collapseSidebar': '收起',
   'nav.expandSidebar': '展开',
+  'nav.toggleSidebar': '切换侧边栏',
+
+  // ── 对话 ─────────────────────────────────────────────────────
+  'chat.rename': '重命名会话',
 
   // ── 智能体页面 ──────────────────────────────────────────────
   'agents.title': '中小企业智能业务专家',
@@ -933,8 +937,6 @@ const zh: Record<TranslationKey, string> = {
   'cron.createTitle': '创建任务',
   'cron.createTask': '创建任务',
   'cron.frequency': '执行频率',
-  'cron.recurring': '循环任务',
-  'cron.oneShot': '一次性任务',
   'cron.cronExpression': 'Cron 表达式',
   'cron.quickPresets': '常用快捷选择',
   'cron.prompt': '执行内容',
@@ -949,8 +951,6 @@ const zh: Record<TranslationKey, string> = {
   'cron.promptRequired': '请输入执行内容',
   'cron.emptyTitle': '暂无定时任务',
   'cron.emptyHint': '点击 + 创建定时任务，或在对话中通过 AI 创建。',
-  'cron.recurringTasks': '循环任务',
-  'cron.oneShotTasks': '一次性任务',
   'cron.lastFired': '上次触发',
   'cron.notYetFired': '尚未触发',
   'cron.backToList': '返回列表',
@@ -1012,7 +1012,6 @@ const zh: Record<TranslationKey, string> = {
   'cron.taskNamePlaceholder': '给任务起个名字',
   'cron.taskNameRequired': '请输入任务名称',
   'cron.scheduleType': '调度',
-  'cron.schedule.oneshot': '单次',
   'cron.schedule.recurring': '重复',
   'cron.schedule.interval': '间隔',
   'cron.every': '每隔',

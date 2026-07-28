@@ -12,7 +12,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
 
-type ScheduleMode = 'oneshot' | 'recurring' | 'interval';
+type ScheduleMode = 'recurring' | 'interval';
 
 interface CronSchedulePickerProps {
   value: string;
@@ -29,10 +29,6 @@ const WEEK_DAY_KEYS = [
   'cron.dayShort.0',
 ] as const;
 
-function buildOneshotCron(dateTime: string): string {
-  return `@once:${dateTime}`;
-}
-
 function buildIntervalCron(count: number, unit: 'minute' | 'hour'): string {
   if (unit === 'minute') return `*/${count} * * * *`;
   return `0 */${count} * * *`;
@@ -46,34 +42,16 @@ function buildRecurringCron(hour: number, minute: number, days: number[]): strin
 
 function parseCronToState(cron: string): {
   mode: ScheduleMode;
-  oneshotDateTime: string;
   intervalCount: number;
   intervalUnit: 'minute' | 'hour';
   hour: number;
   minute: number;
   selectedDays: number[];
 } {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const defaultDateTime = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-
-  if (cron.startsWith('@once:')) {
-    return {
-      mode: 'oneshot',
-      oneshotDateTime: cron.slice(6),
-      intervalCount: 5,
-      intervalUnit: 'minute',
-      hour: 9,
-      minute: 0,
-      selectedDays: [1, 2, 3, 4, 5],
-    };
-  }
-
   const parts = cron.trim().split(/\s+/);
   if (parts.length !== 5) {
     return {
-      mode: 'oneshot',
-      oneshotDateTime: defaultDateTime,
+      mode: 'recurring',
       intervalCount: 5,
       intervalUnit: 'minute',
       hour: 9,
@@ -89,7 +67,6 @@ function parseCronToState(cron: string): {
     if (intervalMinMatch) {
       return {
         mode: 'interval',
-        oneshotDateTime: defaultDateTime,
         intervalCount: parseInt(intervalMinMatch[1]!, 10),
         intervalUnit: 'minute',
         hour: 9,
@@ -101,7 +78,6 @@ function parseCronToState(cron: string): {
     if (intervalHourMatch && /^\d+$/.test(m)) {
       return {
         mode: 'interval',
-        oneshotDateTime: defaultDateTime,
         intervalCount: parseInt(intervalHourMatch[1]!, 10),
         intervalUnit: 'hour',
         hour: 9,
@@ -116,7 +92,6 @@ function parseCronToState(cron: string): {
     if (dow === '1-5') {
       return {
         mode: 'recurring',
-        oneshotDateTime: defaultDateTime,
         intervalCount: 5,
         intervalUnit: 'minute',
         hour: parseInt(h, 10),
@@ -127,7 +102,6 @@ function parseCronToState(cron: string): {
     if (days.length > 0) {
       return {
         mode: 'recurring',
-        oneshotDateTime: defaultDateTime,
         intervalCount: 5,
         intervalUnit: 'minute',
         hour: parseInt(h, 10),
@@ -138,8 +112,7 @@ function parseCronToState(cron: string): {
   }
 
   return {
-    mode: 'oneshot',
-    oneshotDateTime: defaultDateTime,
+    mode: 'recurring',
     intervalCount: 5,
     intervalUnit: 'minute',
     hour: 9,
@@ -156,9 +129,6 @@ export function CronSchedulePicker({ value, onChange }: CronSchedulePickerProps)
 
   const handleModeChange = (newMode: ScheduleMode) => {
     switch (newMode) {
-      case 'oneshot':
-        onChange(buildOneshotCron(state.oneshotDateTime));
-        break;
       case 'interval':
         onChange(buildIntervalCron(state.intervalCount, state.intervalUnit));
         break;
@@ -181,7 +151,7 @@ export function CronSchedulePicker({ value, onChange }: CronSchedulePickerProps)
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium text-muted-foreground">{t('cron.scheduleType')}</span>
         <div className="inline-flex h-7 items-center rounded-md bg-muted p-0.5">
-          {(['oneshot', 'recurring', 'interval'] as ScheduleMode[]).map((m) => (
+          {(['recurring', 'interval'] as ScheduleMode[]).map((m) => (
             <button
               type="button"
               key={m}
@@ -193,24 +163,11 @@ export function CronSchedulePicker({ value, onChange }: CronSchedulePickerProps)
                   : 'text-muted-foreground hover:text-foreground'
               )}
             >
-              {m === 'oneshot'
-                ? t('cron.schedule.oneshot')
-                : m === 'recurring'
-                  ? t('cron.schedule.recurring')
-                  : t('cron.schedule.interval')}
+              {m === 'recurring' ? t('cron.schedule.recurring') : t('cron.schedule.interval')}
             </button>
           ))}
         </div>
       </div>
-
-      {mode === 'oneshot' && (
-        <Input
-          type="datetime-local"
-          value={state.oneshotDateTime}
-          onChange={(e) => onChange(buildOneshotCron(e.target.value))}
-          className="h-8 text-sm"
-        />
-      )}
 
       {mode === 'interval' && (
         <div className="flex items-center gap-2">

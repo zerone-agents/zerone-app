@@ -612,6 +612,7 @@ export interface GitChangedFile {
 export interface GitStatusResponse {
   isRepo: boolean;
   branch: string | null;
+  localBranches: string[];
   detached: boolean;
   dirty: boolean;
   changedFiles: GitChangedFile[];
@@ -1198,8 +1199,6 @@ export interface CronTask {
   prompt: string;
   createdAt: number;
   lastFiredAt?: number;
-  recurring: boolean;
-  permanent?: boolean;
   agentId?: string;
   model?: string;
   modelSelectionId?: string;

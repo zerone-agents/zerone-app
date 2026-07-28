@@ -14,6 +14,10 @@ const en = {
   'nav.memory': 'Memory',
   'nav.collapseSidebar': 'Collapse',
   'nav.expandSidebar': 'Expand',
+  'nav.toggleSidebar': 'Toggle sidebar',
+
+  // ── Chat ────────────────────────────────────────────────────
+  'chat.rename': 'Rename chat',
 
   // ── Agents Page ──────────────────────────────────────────────
   'agents.title': 'SME Intelligent Business Experts',
@@ -936,8 +940,6 @@ const en = {
   'cron.createTitle': 'Create Task',
   'cron.createTask': 'Create Task',
   'cron.frequency': 'Frequency',
-  'cron.recurring': 'Recurring',
-  'cron.oneShot': 'One-shot',
   'cron.cronExpression': 'Cron Expression',
   'cron.quickPresets': 'Quick Presets',
   'cron.prompt': 'Prompt',
@@ -952,8 +954,6 @@ const en = {
   'cron.promptRequired': 'Prompt is required',
   'cron.emptyTitle': 'No scheduled tasks',
   'cron.emptyHint': 'Click + to create a task, or ask AI to create one in chat.',
-  'cron.recurringTasks': 'Recurring',
-  'cron.oneShotTasks': 'One-shot',
   'cron.lastFired': 'Last fired',
   'cron.notYetFired': 'Not yet triggered',
   'cron.backToList': 'Back to list',
@@ -1015,7 +1015,6 @@ const en = {
   'cron.taskNamePlaceholder': 'Give this task a name',
   'cron.taskNameRequired': 'Task name is required',
   'cron.scheduleType': 'Schedule',
-  'cron.schedule.oneshot': 'One-shot',
   'cron.schedule.recurring': 'Recurring',
   'cron.schedule.interval': 'Interval',
   'cron.every': 'Every',

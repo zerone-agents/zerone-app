@@ -1,8 +1,6 @@
 import {
   DEFAULT_CRON_JITTER_CONFIG,
-  isRecurringTaskAged,
   jitteredNextCronRunMs,
-  oneShotJitteredNextCronRunMs,
 } from '@zerone-agent/open-agent-sdk';
 import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
 
@@ -197,41 +195,22 @@ export class CronScheduler {
       const scheduledFireTime = next;
       await this.options.onDue(task, scheduledFireTime);
 
-      const aged = isRecurringTaskAged(
-        task,
-        now,
-        DEFAULT_CRON_JITTER_CONFIG.recurringMaxAgeMs
-      );
-
-      if (task.recurring && !aged) {
-        const newNext =
-          jitteredNextCronRunMs(
-            task.cron,
-            now,
-            task.id,
-            DEFAULT_CRON_JITTER_CONFIG
-          ) ?? Infinity;
-        this.nextFireAt.set(task.id, newNext);
-        await this.options.storage.markFired([task.id], now);
-        await this.persistNextRunAt(task, newNext);
-        await this.notifyTaskChanged({
-          ...task,
-          lastFiredAt: now,
-          nextRunAt: this.persistedNextRunAt(newNext),
-        });
-        console.log('[cron] Scheduler: rescheduling recurring task', task.id);
-      } else if (task.cron === '@once') {
-        this.nextFireAt.delete(task.id);
-        await this.options.storage.markFired([task.id], now);
-        await this.persistNextRunAt(task, null);
-        await this.notifyTaskChanged({ ...task, lastFiredAt: now, nextRunAt: null });
-        console.log('[cron] Scheduler: @once task executed, keeping for display', task.id);
-      } else {
-        this.nextFireAt.delete(task.id);
-        await this.options.storage.remove([task.id]);
-        await this.notifyTaskChanged({ ...task, nextRunAt: null });
-        console.log('[cron] Scheduler: removing expired task', task.id);
-      }
+      const newNext =
+        jitteredNextCronRunMs(
+          task.cron,
+          now,
+          task.id,
+          DEFAULT_CRON_JITTER_CONFIG
+        ) ?? Infinity;
+      this.nextFireAt.set(task.id, newNext);
+      await this.options.storage.markFired([task.id], now);
+      await this.persistNextRunAt(task, newNext);
+      await this.notifyTaskChanged({
+        ...task,
+        lastFiredAt: now,
+        nextRunAt: this.persistedNextRunAt(newNext),
+      });
+      console.log('[cron] Scheduler: rescheduling task', task.id);
     } catch (error) {
       console.error('[cron] Scheduler: submission failed for task', task.id, error);
       const retryAt = now + 30_000;
@@ -249,55 +228,30 @@ export class CronScheduler {
       const next = this.nextFireAt.get(task.id);
       if (next === undefined || next > now) continue;
 
-      if (task.recurring) {
-        let latestMissed = next;
-        let candidate = next;
-        // A long sleep may span many intervals. Keep only the most recent
-        // scheduled occurrence; process() will submit it exactly once.
-        for (let count = 0; count < 10_000; count++) {
-          const following = jitteredNextCronRunMs(
-            task.cron,
-            candidate,
-            task.id,
-            DEFAULT_CRON_JITTER_CONFIG,
-          ) ?? Infinity;
-          if (following > now) break;
-          latestMissed = following;
-          candidate = following;
-        }
-        this.nextFireAt.set(task.id, latestMissed);
+      let latestMissed = next;
+      let candidate = next;
+      // A long sleep may span many intervals. Keep only the most recent
+      // scheduled occurrence; process() will submit it exactly once.
+      for (let count = 0; count < 10_000; count++) {
+        const following = jitteredNextCronRunMs(
+          task.cron,
+          candidate,
+          task.id,
+          DEFAULT_CRON_JITTER_CONFIG,
+        ) ?? Infinity;
+        if (following > now) break;
+        latestMissed = following;
+        candidate = following;
       }
+      this.nextFireAt.set(task.id, latestMissed);
     }
   }
 
   private computeNextFireAt(task: CronTask): number {
-    if (task.recurring) {
-      const next =
-        jitteredNextCronRunMs(
-          task.cron,
-          task.lastFiredAt ?? task.createdAt,
-          task.id,
-          DEFAULT_CRON_JITTER_CONFIG
-        ) ?? Infinity;
-      if (next === Infinity) {
-        console.error(
-          '[cron] Scheduler: invalid or unsupported cron expression for task',
-          task.id,
-          task.cron
-        );
-      }
-      return next;
-    }
-
-    if (task.cron === '@once') {
-      if (task.lastFiredAt) return Infinity;
-      return task.createdAt;
-    }
-
     const next =
-      oneShotJitteredNextCronRunMs(
+      jitteredNextCronRunMs(
         task.cron,
-        task.createdAt,
+        task.lastFiredAt ?? task.createdAt,
         task.id,
         DEFAULT_CRON_JITTER_CONFIG
       ) ?? Infinity;

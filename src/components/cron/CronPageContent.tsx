@@ -64,7 +64,7 @@ export function CronPageContent() {
     }
   };
 
-  const handleEditSubmit = async (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; recurring?: boolean }) => {
+  const handleEditSubmit = async (id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string }) => {
     await cronClient.update(id, updates);
     await load();
   };

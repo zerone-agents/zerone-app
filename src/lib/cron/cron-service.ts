@@ -58,7 +58,6 @@ export class CronService {
     prompt?: string;
     cron?: string;
     agentId?: string;
-    recurring?: boolean;
     model?: string;
     modelSelectionId?: string;
     providerId?: string;

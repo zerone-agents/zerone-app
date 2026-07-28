@@ -46,10 +46,6 @@ interface CronTaskCreateDialogProps {
   onSubmit: (params: CreateCronTaskParams) => Promise<void>;
 }
 
-function isOneshot(cron: string): boolean {
-  return cron.startsWith('@once');
-}
-
 export function CronTaskCreateDialog({
   open,
   onOpenChange,
@@ -63,12 +59,8 @@ export function CronTaskCreateDialog({
   const activatedAgents = agents.filter(a => a.enabled && activationStates[a.id]);
   const activatedDefaultAgent = getActivatedDefaultAgent(agents, activationStates);
 
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const defaultDateTime = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
-
   const [name, setName] = useState('');
-  const [scheduleValue, setScheduleValue] = useState('@once:' + defaultDateTime);
+  const [scheduleValue, setScheduleValue] = useState('0 9 * * 1-5');
   const [prompt, setPrompt] = useState('');
   const [agentId, setAgentId] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
@@ -83,11 +75,8 @@ export function CronTaskCreateDialog({
 
   useEffect(() => {
     if (!open) return;
-    const n = new Date();
-    const p = (v: number) => String(v).padStart(2, '0');
-    const dt = `${n.getFullYear()}-${p(n.getMonth() + 1)}-${p(n.getDate())}T${p(n.getHours())}:${p(n.getMinutes())}`;
     setName('');
-    setScheduleValue('@once:' + dt);
+    setScheduleValue('0 9 * * 1-5');
     setPrompt('');
     setAgentId(activatedDefaultAgent?.id ?? activatedAgents[0]?.id ?? '');
     setSubmitting(false);
@@ -141,12 +130,10 @@ export function CronTaskCreateDialog({
 
     setSubmitting(true);
     try {
-      const isOneTime = isOneshot(scheduleValue);
       const params: CreateCronTaskParams = {
         name: name.trim(),
-        cron: isOneTime ? '@once' : scheduleValue,
+        cron: scheduleValue,
         prompt: prompt.trim(),
-        recurring: !isOneTime,
         agentId: agentId || undefined,
       };
       if (selectedProviderId && selectedModel) {
