@@ -22,6 +22,11 @@ interface EnvironmentSetupBannerProps {
   onInstall: (prompt: string) => void;
 }
 
+interface EnvironmentSetupStatus {
+  platform: Platform;
+  tools: Record<SetupItem['id'], boolean>;
+}
+
 const MACOS_ITEMS: SetupItem[] = [
   { id: 'homebrew', tone: 'warning', labelKey: 'chat.setup.homebrew', detailKey: 'chat.setup.homebrew.required', installPromptKey: 'chat.setup.homebrew.installPrompt' },
   { id: 'git', tone: 'warning', labelKey: 'chat.setup.git', detailKey: 'chat.setup.git.required', installPromptKey: 'chat.setup.git.installPrompt', windowsInstallPromptKey: 'chat.setup.git.windowsInstallPrompt' },
@@ -48,13 +53,26 @@ const ITEM_ICONS = {
 /** Shows suggested agent capabilities; installation is delegated to the chat agent. */
 export function EnvironmentSetupBanner({ onInstall }: EnvironmentSetupBannerProps) {
   const { t } = useTranslation();
-  const [platform, setPlatform] = useState<Platform>('macos');
+  const [setupStatus, setSetupStatus] = useState<EnvironmentSetupStatus | null>(null);
 
   useEffect(() => {
-    if (navigator.userAgent.includes('Windows')) setPlatform('windows');
+    const controller = new AbortController();
+
+    fetch('/api/environment/setup-status', { signal: controller.signal })
+      .then((res) => res.ok ? res.json() : null)
+      .then((data: EnvironmentSetupStatus | null) => setSetupStatus(data))
+      .catch(() => {});
+
+    return () => controller.abort();
   }, []);
 
-  const items = platform === 'windows' ? WINDOWS_ITEMS : MACOS_ITEMS;
+  if (!setupStatus) return null;
+
+  const { platform } = setupStatus;
+  const items = (platform === 'windows' ? WINDOWS_ITEMS : MACOS_ITEMS)
+    .filter(({ id }) => !setupStatus.tools[id]);
+
+  if (items.length === 0) return null;
 
   return (
     <section className="mt-9 w-full max-w-2xl text-left" aria-label={t('chat.setup.title')}>
