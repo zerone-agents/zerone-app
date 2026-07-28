@@ -1598,7 +1598,6 @@ app.whenReady().then(async () => {
     if (powerBlockerId === null) {
       powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
       systemDiagnosticLog.info('stream-power-blocker-started', { sessionId });
-      console.log('[power] prevent-app-suspension started for', sessionId);
     }
   });
 
@@ -1608,7 +1607,6 @@ app.whenReady().then(async () => {
       powerSaveBlocker.stop(powerBlockerId);
       powerBlockerId = null;
       systemDiagnosticLog.info('stream-power-blocker-stopped', { sessionId });
-      console.log('[power] prevent-app-suspension stopped for', sessionId);
     }
   });
 

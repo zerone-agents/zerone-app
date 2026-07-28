@@ -478,7 +478,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
                 sdkUserIdCaptured = true;
                 try {
                   updateMessageSdkId(currentUserMessageId, userMsg.uuid);
-                  console.log('[agent-client] Captured sdk_message_id', { dbMessageId: currentUserMessageId, sdkUuid: userMsg.uuid });
                 } catch (e) {
                   console.warn('[agent-client] Failed to persist sdk_message_id', e);
                 }

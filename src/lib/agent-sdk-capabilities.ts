@@ -88,14 +88,6 @@ export function setCachedMcpStatus(
 ): void {
   const safeServers = servers ?? [];
   mcpStatusCache.set(providerId ?? '', safeServers);
-  for (const server of safeServers) {
-    console.log('[mcp-load] cached runtime status', {
-      providerId: providerId || '',
-      name: server.name,
-      status: server.status,
-      toolCount: server.toolCount ?? 0,
-    });
-  }
 }
 
 // ── Plugin cache ──────────────────────────────────────────────────────────────
@@ -136,11 +128,6 @@ export async function refreshMcpStatus(
   providerId?: string,
 ): Promise<McpServerStatus[]> {
   const servers = getCachedMcpStatus(providerId);
-  console.log('[mcp-load] refresh runtime status', {
-    sessionId: _sessionId || '',
-    providerId: providerId || '',
-    serverCount: servers.length,
-  });
   return servers;
 }
 

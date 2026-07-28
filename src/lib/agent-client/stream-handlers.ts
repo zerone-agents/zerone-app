@@ -216,7 +216,6 @@ export function systemHandler(
   message: unknown,
   ctx: StreamContext,
 ): void {
-  console.log('[agent-client] system message:', message);
   const sysMsg = message as {
     type: 'system';
     subtype?: string;
