@@ -118,8 +118,6 @@ function renderCard(task: CronTask): string {
   const t = (key: string, params?: Record<string, string | number>) => {
     const labels: Record<string, string> = {
       'cron.nextRun': 'Next run',
-      'cron.recurring': 'Recurring',
-      'cron.oneShot': 'One-shot',
       'cron.dateFormat': '{y}-{m}-{d} {h}:{min}',
     };
     let value = labels[key] ?? key;
@@ -149,7 +147,7 @@ describe('cronClient HTTP/WebSocket client', () => {
   describe('list()', () => {
     it('fetches GET /api/cron and returns task array', async () => {
       const tasks = [
-        { id: 't1', cron: '*/5 * * * *', prompt: 'hello', createdAt: 1704067200000, recurring: true },
+        { id: 't1', cron: '*/5 * * * *', prompt: 'hello', createdAt: 1704067200000 },
       ];
       mockFetchWith(new Map([
         ['/api/cron', () => new Response(JSON.stringify(tasks), { headers: { 'Content-Type': 'application/json' } })],
@@ -171,7 +169,7 @@ describe('cronClient HTTP/WebSocket client', () => {
       ]));
       const cronClient = await freshImport();
 
-      const id = await cronClient.create({ cron: '0 * * * *', prompt: 'hourly', recurring: true });
+      const id = await cronClient.create({ cron: '0 * * * *', prompt: 'hourly' });
       assert.equal(id, 'new-id');
       assert.ok(receivedBody);
       assert.equal((receivedBody as Record<string, unknown>).cron, '0 * * * *');
@@ -224,7 +222,7 @@ describe('cronClient HTTP/WebSocket client', () => {
 
         ws.emit({
           type: 'cron.task.changed',
-          payload: { id: 'task-1', cron: '* * * * *', prompt: 'run', createdAt: 1, recurring: true },
+          payload: { id: 'task-1', cron: '* * * * *', prompt: 'run', createdAt: 1 },
         });
 
         assert.equal(reloadCalls, 1);
@@ -328,7 +326,6 @@ describe('CronTaskCard server snapshot fields', () => {
       cron: 'not client parseable',
       prompt: 'prepare report',
       createdAt: 1,
-      recurring: true,
       nextRunAt: 1_789_876_543_210,
     });
 
@@ -342,7 +339,6 @@ describe('CronTaskCard server snapshot fields', () => {
       cron: 'bad expression',
       prompt: 'prepare report',
       createdAt: 1,
-      recurring: true,
       enabled: true,
       nextRunAt: 1_789_876_543_210,
       validationError: 'Invalid cron expression',

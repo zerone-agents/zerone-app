@@ -29,7 +29,6 @@ describe('CronService', () => {
       cron: '* * * * *',
       prompt: 'run',
       createdAt: 1,
-      recurring: true,
     };
     const runtime = {
       start: async () => undefined,
@@ -52,7 +51,7 @@ describe('CronService', () => {
 
     try {
       const service = new CronService(runtime);
-      await service.createTask({ cron: task.cron, prompt: task.prompt, recurring: true });
+      await service.createTask({ cron: task.cron, prompt: task.prompt });
 
       assert.deepEqual(JSON.parse(sent[0]), {
         type: 'cron.task.changed',

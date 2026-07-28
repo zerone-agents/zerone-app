@@ -400,7 +400,6 @@ function runMigrations(db: Database.Database): void {
       prompt TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       last_fired_at INTEGER,
-      recurring INTEGER NOT NULL DEFAULT 1,
       agent_id TEXT,
       name TEXT,
       enabled INTEGER NOT NULL DEFAULT 1,

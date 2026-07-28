@@ -11,7 +11,6 @@ type CronTaskRow = {
   prompt: string;
   created_at: number;
   last_fired_at: number | null;
-  recurring: number;
   agent_id: string | null;
   model_id: string | null;
   model_selection_id: string | null;
@@ -30,7 +29,6 @@ function ensureTable(): void {
       prompt TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       last_fired_at INTEGER,
-      recurring INTEGER NOT NULL DEFAULT 1,
       agent_id TEXT
     )
   `);
@@ -66,6 +64,16 @@ function ensureTable(): void {
   try {
     db.exec('ALTER TABLE cron_tasks ADD COLUMN next_run_at INTEGER');
   } catch { }
+
+  // Legacy one-shot tasks used recurring=0. Cron is now recurring-only, so
+  // remove those rows instead of reinterpreting their date-shaped cron as an
+  // annual task after upgrade.
+  try {
+    db.exec('DELETE FROM cron_executions WHERE cron_task_id IN (SELECT id FROM cron_tasks WHERE recurring = 0)');
+  } catch { }
+  try {
+    db.exec('DELETE FROM cron_tasks WHERE recurring = 0');
+  } catch { }
 }
 
 export class SqliteCronStorage implements CronStorage {
@@ -74,7 +82,7 @@ export class SqliteCronStorage implements CronStorage {
     ensureTable();
     const rows = db
       .prepare(
-        `SELECT id, name, cron, prompt, created_at, last_fired_at, recurring, agent_id, model_id, model_selection_id, provider_id, enabled, validation_error, next_run_at
+        `SELECT id, name, cron, prompt, created_at, last_fired_at, agent_id, model_id, model_selection_id, provider_id, enabled, validation_error, next_run_at
          FROM cron_tasks
          ORDER BY created_at ASC`
       )
@@ -87,7 +95,6 @@ export class SqliteCronStorage implements CronStorage {
       prompt: row.prompt,
       createdAt: row.created_at,
       lastFiredAt: row.last_fired_at ?? undefined,
-      recurring: row.recurring === 1,
       agentId: row.agent_id ?? undefined,
       model: row.model_id ?? undefined,
       modelSelectionId: row.model_selection_id ?? undefined,
@@ -102,8 +109,8 @@ export class SqliteCronStorage implements CronStorage {
     const db = getDb();
     ensureTable();
     const insert = db.prepare(`
-      INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, recurring, agent_id, model_id, model_selection_id, provider_id, enabled, validation_error, next_run_at)
-      VALUES (@id, @name, @cron, @prompt, @createdAt, @lastFiredAt, @recurring, @agentId, @model, @modelSelectionId, @providerId, @enabled, @validationError, @nextRunAt)
+      INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, agent_id, model_id, model_selection_id, provider_id, enabled, validation_error, next_run_at)
+      VALUES (@id, @name, @cron, @prompt, @createdAt, @lastFiredAt, @agentId, @model, @modelSelectionId, @providerId, @enabled, @validationError, @nextRunAt)
     `);
 
     const saveTasks = db.transaction((nextTasks: CronTask[]) => {
@@ -116,7 +123,6 @@ export class SqliteCronStorage implements CronStorage {
           prompt: task.prompt,
           createdAt: task.createdAt,
           lastFiredAt: task.lastFiredAt ?? null,
-          recurring: task.recurring ? 1 : 0,
           agentId: task.agentId ?? null,
           model: (task as CronTask & { model?: string }).model ?? null,
           modelSelectionId: (task as CronTaskWithName).modelSelectionId ?? null,
@@ -139,8 +145,8 @@ export class SqliteCronStorage implements CronStorage {
 
     db
       .prepare(
-        `INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, recurring, agent_id, model_id, model_selection_id, provider_id, enabled)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO cron_tasks (id, name, cron, prompt, created_at, last_fired_at, agent_id, model_id, model_selection_id, provider_id, enabled)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         id,
@@ -149,7 +155,6 @@ export class SqliteCronStorage implements CronStorage {
         task.prompt,
         createdAt,
         task.lastFiredAt ?? null,
-        task.recurring ? 1 : 0,
         task.agentId ?? null,
         (task as CronTask & { model?: string }).model ?? null,
         (task as CronTaskWithName).modelSelectionId ?? null,
@@ -206,7 +211,7 @@ export class SqliteCronStorage implements CronStorage {
     db.prepare('UPDATE cron_tasks SET enabled = ? WHERE id = ?').run(enabled ? 1 : 0, id);
   }
 
-  async update(id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; recurring?: boolean; model?: string; modelSelectionId?: string; providerId?: string }): Promise<void> {
+  async update(id: string, updates: { name?: string; prompt?: string; cron?: string; agentId?: string; model?: string; modelSelectionId?: string; providerId?: string }): Promise<void> {
     const db = getDb();
     ensureTable();
 
@@ -228,10 +233,6 @@ export class SqliteCronStorage implements CronStorage {
     if (updates.agentId !== undefined) {
       fields.push('agent_id = ?');
       values.push(updates.agentId ?? null);
-    }
-    if (updates.recurring !== undefined) {
-      fields.push('recurring = ?');
-      values.push(updates.recurring ? 1 : 0);
     }
     if (updates.model !== undefined) {
       fields.push('model_id = ?');

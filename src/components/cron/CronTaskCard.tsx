@@ -67,9 +67,6 @@ export function CronTaskCard({ task, onDelete, onViewHistory, onEdit, onFireNow,
           <div className="flex items-center gap-2 min-w-0 flex-1">
             <span className="text-sm font-medium truncate">{title}</span>
             {hasUnread && <span className="h-2 w-2 shrink-0 rounded-full bg-status-warning" aria-label="Unread Cron executions" />}
-            <Badge variant="outline" className="text-[10px] shrink-0 px-1.5 py-0">
-              {task.recurring ? t('cron.recurring') : t('cron.oneShot')}
-            </Badge>
             {agent && (
               <Badge
                 className="text-[10px] shrink-0 px-1.5 py-0"

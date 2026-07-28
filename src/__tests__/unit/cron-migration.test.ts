@@ -54,13 +54,12 @@ afterEach(() => {
 });
 
 describe('CronScheduler migration', () => {
-  it('fires due recurring tasks and reschedules them', async () => {
+  it('fires due tasks and reschedules them', async () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const storage = new MockCronStorage([
       createTask({
         id: '00000000-due',
         createdAt: now - 120_000,
-        recurring: true,
       }),
     ]);
     const fired: string[] = [];
@@ -91,7 +90,6 @@ describe('SqliteCronStorage migration', () => {
         prompt: 'newer',
         createdAt: 300,
         lastFiredAt: undefined,
-        recurring: true,
 
         agentId: 'finance',
         model: 'k3',
@@ -104,7 +102,6 @@ describe('SqliteCronStorage migration', () => {
         prompt: 'older',
         createdAt: 100,
         lastFiredAt: 150,
-        recurring: false,
 
         agentId: 'legal',
       },
@@ -122,6 +119,23 @@ describe('SqliteCronStorage migration', () => {
     assert.equal((tasks[1] as CronTask & { modelSelectionId?: string }).modelSelectionId, 'k3-preview');
     assert.equal(columns.some((column) => column.name === 'agent_id'), true);
     assert.equal(columns.some((column) => column.name === 'model_selection_id'), true);
+  });
+
+  it('removes legacy one-shot tasks instead of rescheduling them', async () => {
+    process.env.ZERONE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-cron-storage-'));
+    const db = getDb();
+    db.exec('ALTER TABLE cron_tasks ADD COLUMN recurring INTEGER NOT NULL DEFAULT 1');
+    db.prepare(
+      'INSERT INTO cron_tasks (id, cron, prompt, created_at, recurring) VALUES (?, ?, ?, ?, ?)',
+    ).run('legacy-one-shot', '0 9 1 1 *', 'old reminder', 100, 0);
+
+    const tasks = await new SqliteCronStorage().load();
+
+    assert.deepEqual(tasks, []);
+    assert.equal(
+      (db.prepare('SELECT COUNT(*) AS count FROM cron_tasks WHERE id = ?').get('legacy-one-shot') as { count: number }).count,
+      0,
+    );
   });
 });
 
@@ -171,7 +185,6 @@ function createTask(overrides: Partial<CronTask> = {}): CronTask {
     cron: '* * * * *',
     prompt: 'prompt',
     createdAt: 0,
-    recurring: true,
 
     ...overrides,
   };

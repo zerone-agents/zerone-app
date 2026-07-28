@@ -40,7 +40,7 @@ const sharedMemoryEvents = new EventEmitter();
 
 const summaryMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'summary', events: sharedMemoryEvents });
 const dreamingMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'dreaming', events: sharedMemoryEvents });
-initCronTools(new SqliteCronStorage(), {});
+initCronTools(new SqliteCronStorage());
 
 const summaryMemoryTool = createMemoryTool(summaryMemoryProvider, { allowedTargets: ['workspace'] as MemoryTarget[] });
 const summaryMemorySearchTool = createMemorySearchTool(summaryMemoryProvider);

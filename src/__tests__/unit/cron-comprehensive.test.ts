@@ -235,11 +235,11 @@ async function checkNow(scheduler: InstanceType<typeof CronScheduler>, now: numb
 }
 
 function mkTask(o: Partial<CronTaskLike> = {}): CronTaskLike {
-  return { id: '00000000-task', cron: '* * * * *', prompt: 'p', createdAt: 0, recurring: true, ...o };
+  return { id: '00000000-task', cron: '* * * * *', prompt: 'p', createdAt: 0, ...o };
 }
 
 describe('CronScheduler', () => {
-  it('fires due recurring task and reschedules', async () => {
+  it('fires due tasks and reschedules them', async () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const st = new MockStorage([mkTask({ id: '00000000-due', createdAt: now - 120_000 })]);
     const fired: string[] = [];
@@ -259,21 +259,22 @@ describe('CronScheduler', () => {
     assert.deepEqual(fired, []);
   });
 
-  it('removes one-shot task after firing', async () => {
+  it('reschedules every task after firing', async () => {
     const now = Date.UTC(2026, 0, 1, 12, 0, 0);
     const past = now - 120_000;
-    const st = new MockStorage([mkTask({ id: '00000000-os', createdAt: past, recurring: false, cron: '* * * * *' })]);
+    const st = new MockStorage([mkTask({ id: '00000000-repeat', createdAt: past, cron: '* * * * *' })]);
     const fired: string[] = [];
     const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
-    assert.deepEqual(fired, ['00000000-os']);
-    assert.equal(st.removeCalls.length, 1);
+    assert.deepEqual(fired, ['00000000-repeat']);
+    assert.equal(st.markFiredCalls.length, 1);
+    assert.equal(st.removeCalls.length, 0);
   });
 
-  it('keeps recurring tasks after seven days', async () => {
+  it('keeps tasks after seven days', async () => {
     const now = Date.UTC(2026, 0, 8, 12, 0, 0);
     const past = now - 7 * 24 * 60 * 60 * 1000 - 1;
-    const st = new MockStorage([mkTask({ id: '00000000-aged', createdAt: past, recurring: true })]);
+    const st = new MockStorage([mkTask({ id: '00000000-aged', createdAt: past })]);
     const fired: string[] = [];
     const sched = new CronScheduler({ storage: st, onDue: async (t: CronTaskLike) => { fired.push(t.id); } });
     await checkNow(sched, now);
@@ -365,7 +366,7 @@ describe('SqliteCronStorage CRUD', () => {
     process.env.ZERONE_DATA_DIR = tmpDir;
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
-    await s.add({ cron: '*/5 * * * *', prompt: 'test', recurring: true });
+    await s.add({ cron: '*/5 * * * *', prompt: 'test' });
     const tasks = await s.load();
     assert.equal(tasks.length, 1);
     assert.equal(tasks[0].cron, '*/5 * * * *');
@@ -377,8 +378,8 @@ describe('SqliteCronStorage CRUD', () => {
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
     await s.save([
-      { id: 'b', cron: '0 10 * * *', prompt: 'newer', createdAt: 300, lastFiredAt: undefined, recurring: true },
-      { id: 'a', cron: '0 9 * * *', prompt: 'older', createdAt: 100, lastFiredAt: 150, recurring: false },
+      { id: 'b', cron: '0 10 * * *', prompt: 'newer', createdAt: 300, lastFiredAt: undefined },
+      { id: 'a', cron: '0 9 * * *', prompt: 'older', createdAt: 100, lastFiredAt: 150 },
     ]);
     const tasks = await s.load();
     assert.deepEqual(tasks.map((t: { id: string }) => t.id), ['a', 'b']);
@@ -389,8 +390,8 @@ describe('SqliteCronStorage CRUD', () => {
     process.env.ZERONE_DATA_DIR = tmpDir;
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
-    const id1 = await s.add({ cron: '* * * * *', prompt: '1', recurring: true });
-    const id2 = await s.add({ cron: '* * * * *', prompt: '2', recurring: true });
+    const id1 = await s.add({ cron: '* * * * *', prompt: '1' });
+    const id2 = await s.add({ cron: '* * * * *', prompt: '2' });
     await s.remove([id1]);
     const tasks = await s.load();
     assert.equal(tasks.length, 1);
@@ -402,7 +403,7 @@ describe('SqliteCronStorage CRUD', () => {
     process.env.ZERONE_DATA_DIR = tmpDir;
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
-    const id = await s.add({ cron: '* * * * *', prompt: 'p', recurring: true });
+    const id = await s.add({ cron: '* * * * *', prompt: 'p' });
     await s.markFired([id], 999);
     const tasks = await s.load();
     assert.equal(tasks[0].lastFiredAt, 999);
@@ -414,7 +415,7 @@ describe('SqliteCronStorage CRUD', () => {
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const { getDb } = require('../../lib/db') as typeof import('../../lib/db');
     const s = new SqliteCronStorage();
-    const id = await s.add({ cron: '* * * * *', prompt: 'p', recurring: true });
+    const id = await s.add({ cron: '* * * * *', prompt: 'p' });
     getDb().prepare(
       'UPDATE cron_tasks SET next_run_at = ?, validation_error = ? WHERE id = ?'
     ).run(1_789_876_543_210, 'Invalid cron expression', id);
@@ -430,7 +431,7 @@ describe('SqliteCronStorage CRUD', () => {
     process.env.ZERONE_DATA_DIR = tmpDir;
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
-    await s.add({ cron: '0 9 * * *', prompt: 'p', recurring: true, agentId: 'finance' });
+    await s.add({ cron: '0 9 * * *', prompt: 'p', agentId: 'finance' });
     const tasks = await s.load();
     assert.equal(tasks[0].agentId, 'finance');
   });
@@ -440,8 +441,8 @@ describe('SqliteCronStorage CRUD', () => {
     process.env.ZERONE_DATA_DIR = tmpDir;
     const { SqliteCronStorage } = require('../../lib/cron/cron-storage');
     const s = new SqliteCronStorage();
-    await s.add({ cron: '* * * * *', prompt: 'old', recurring: true });
-    await s.save([{ id: 'n1', cron: '0 0 * * *', prompt: 'new', createdAt: Date.now(), lastFiredAt: undefined, recurring: false }]);
+    await s.add({ cron: '* * * * *', prompt: 'old' });
+    await s.save([{ id: 'n1', cron: '0 0 * * *', prompt: 'new', createdAt: Date.now(), lastFiredAt: undefined }]);
     const tasks = await s.load();
     assert.equal(tasks.length, 1);
     assert.equal(tasks[0].prompt, 'new');

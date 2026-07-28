@@ -46,7 +46,6 @@ const task: CronTask = {
   cron: '* * * * *',
   prompt: 'run',
   createdAt: 0,
-  recurring: true,
 };
 
 function deferredExecutor(): CronHeadlessExecutor & {

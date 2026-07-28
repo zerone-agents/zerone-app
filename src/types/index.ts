@@ -1199,7 +1199,6 @@ export interface CronTask {
   prompt: string;
   createdAt: number;
   lastFiredAt?: number;
-  recurring: boolean;
   agentId?: string;
   model?: string;
   modelSelectionId?: string;
