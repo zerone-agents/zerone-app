@@ -309,6 +309,42 @@ async function postCronPowerAction(action: 'suspend' | 'resume'): Promise<void> 
   });
 }
 
+async function stopActiveChatSessionsForQuit(): Promise<void> {
+  if (!serverPort) return;
+
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const http = require('http');
+    await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        resolve();
+      };
+      const timeout = setTimeout(() => {
+        req.destroy();
+        finish();
+      }, 5_000);
+      const req = http.request({
+        hostname: '127.0.0.1',
+        port: serverPort,
+        path: '/api/chat/shutdown',
+        method: 'POST',
+        headers: { Authorization: `Bearer ${cronShutdownToken}` },
+      }, (res: { resume: () => void; on: (event: string, callback: () => void) => void }) => {
+        res.resume();
+        res.on('end', finish);
+      });
+      req.on('error', finish);
+      req.end();
+    });
+  } catch {
+    // The local server can already be unavailable; application quit must proceed.
+  }
+}
+
 function setApplicationActivityKeepalive(enabled: boolean): void {
   if (enabled && appActivityKeepaliveBlockerId === null) {
     appActivityKeepaliveBlockerId = powerSaveBlocker.start('prevent-app-suspension');
@@ -1774,6 +1810,7 @@ app.on('before-quit', async (e) => {
   isQuitting = true;
   forceQuit = true;
   globalShortcut.unregisterAll();
+  await stopActiveChatSessionsForQuit();
   terminalManager.killAll();
 
   destroyTray();
