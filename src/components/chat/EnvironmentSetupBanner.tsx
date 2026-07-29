@@ -37,7 +37,7 @@ const MACOS_ITEMS: SetupItem[] = [
 ];
 
 const WINDOWS_ITEMS: SetupItem[] = [
-  { id: 'git', tone: 'warning', labelKey: 'chat.setup.git', detailKey: 'chat.setup.git.required', installPromptKey: 'chat.setup.git.installPrompt' },
+  { id: 'git', tone: 'warning', labelKey: 'chat.setup.git', detailKey: 'chat.setup.git.required', installPromptKey: 'chat.setup.git.installPrompt', windowsInstallPromptKey: 'chat.setup.git.windowsInstallPrompt' },
   { id: 'node', tone: 'info', labelKey: 'chat.setup.node', detailKey: 'chat.setup.node.recommended', installPromptKey: 'chat.setup.node.installPrompt' },
   { id: 'python', tone: 'info', labelKey: 'chat.setup.python', detailKey: 'chat.setup.python.recommended', installPromptKey: 'chat.setup.python.installPrompt' },
   { id: 'officecli', tone: 'info', labelKey: 'chat.setup.officecli', detailKey: 'chat.setup.officecli.recommended', installPromptKey: 'chat.setup.officecli.installPrompt', windowsInstallPromptKey: 'chat.setup.officecli.windowsInstallPrompt' },
@@ -111,7 +111,11 @@ export function EnvironmentSetupBanner({ onInstall, onVisibilityChange }: Enviro
                 className="shrink-0"
                 onClick={() => onInstall(t(isWindows && windowsInstallPromptKey ? windowsInstallPromptKey : installPromptKey, {
                   platform: t(platform === 'windows' ? 'chat.setup.platform.windows' : 'chat.setup.platform.macos'),
-                  downloadUrl: `${CDN.APPS}/Git-2.54.0-64-bit.exe`,
+                  downloadUrl: id === 'officecli'
+                    ? 'https://zerone-agent.oss-cn-hangzhou.aliyuncs.com/apps/officecli-win-x64.exe'
+                    : `${CDN.APPS}/Git-2.54.0-64-bit.exe`,
+                  installDir: '%USERPROFILE%\\.zerone\\bin',
+                  installPath: '%USERPROFILE%\\.zerone\\bin\\officecli.exe',
                 }))}
               >
                 {t('chat.setup.install')}

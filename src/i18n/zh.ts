@@ -883,7 +883,7 @@ const zh: Record<TranslationKey, string> = {
   'chat.setup.officecli': 'officecli',
   'chat.setup.officecli.recommended': '为 Agent 提供原生的 Office 文档工作流，用于创建、编辑和分析 Word、Excel 与 PowerPoint 文件',
   'chat.setup.officecli.installPrompt': '请使用 officecli Skill 在此 macOS 电脑上自主安装 officecli。先检查是否已可用；如需安装，请遵循 Skill 的安装指引并验证结果。仅在需要权限、确认操作或其他你无法执行的步骤时请求我介入。',
-  'chat.setup.officecli.windowsInstallPrompt': '请在此 Windows 电脑上自主安装 officecli。先检查 `officecli --version` 是否已可用；如需安装，请创建 `%USERPROFILE%\\.zerone\\bin`，然后直接从 `https://zerone-agent.oss-cn-hangzhou.aliyuncs.com/apps/officecli-win-x64.exe` 下载到 `%USERPROFILE%\\.zerone\\bin\\officecli.exe`。完成后执行 `officecli --version` 验证，并确保后续 Agent 任务可使用。仅在需要权限、确认操作或其他你无法执行的步骤时请求我介入。',
+  'chat.setup.officecli.windowsInstallPrompt': '请在此 Windows 电脑上自主安装 officecli。先检查 `officecli --version` 是否已可用；如需安装，请创建 `{installDir}`，然后直接从 `{downloadUrl}` 下载到 `{installPath}`。完成后执行 `officecli --version` 验证，并确保后续 Agent 任务可使用。仅在需要权限、确认操作或其他你无法执行的步骤时请求我介入。',
   'chat.setup.homebrew': 'Homebrew',
   'chat.setup.homebrew.required': '让 Agent 安装所需工具，解锁更多技能、自动化能力和日常工作流',
   'chat.setup.git': 'Git',
