@@ -20,10 +20,11 @@ interface SetupItem {
 
 interface EnvironmentSetupBannerProps {
   onInstall: (prompt: string) => void;
+  onVisibilityChange?: (visible: boolean) => void;
 }
 
 interface EnvironmentSetupStatus {
-  platform: Platform;
+  platform: Platform | null;
   tools: Record<SetupItem['id'], boolean>;
 }
 
@@ -51,9 +52,9 @@ const ITEM_ICONS = {
 };
 
 /** Shows suggested agent capabilities; installation is delegated to the chat agent. */
-export function EnvironmentSetupBanner({ onInstall }: EnvironmentSetupBannerProps) {
+export function EnvironmentSetupBanner({ onInstall, onVisibilityChange }: EnvironmentSetupBannerProps) {
   const { t } = useTranslation();
-  const [setupStatus, setSetupStatus] = useState<EnvironmentSetupStatus | null>(null);
+  const [setupStatus, setSetupStatus] = useState<EnvironmentSetupStatus | null | undefined>(undefined);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -61,18 +62,23 @@ export function EnvironmentSetupBanner({ onInstall }: EnvironmentSetupBannerProp
     fetch('/api/environment/setup-status', { signal: controller.signal })
       .then((res) => res.ok ? res.json() : null)
       .then((data: EnvironmentSetupStatus | null) => setSetupStatus(data))
-      .catch(() => {});
+      .catch(() => setSetupStatus(null));
 
     return () => controller.abort();
   }, []);
 
-  if (!setupStatus) return null;
+  const items = setupStatus?.platform
+    ? (setupStatus.platform === 'windows' ? WINDOWS_ITEMS : MACOS_ITEMS)
+      .filter(({ id }) => !setupStatus.tools[id])
+    : [];
+
+  useEffect(() => {
+    if (setupStatus !== undefined) onVisibilityChange?.(items.length > 0);
+  }, [items.length, onVisibilityChange, setupStatus]);
+
+  if (!setupStatus?.platform || items.length === 0) return null;
 
   const { platform } = setupStatus;
-  const items = (platform === 'windows' ? WINDOWS_ITEMS : MACOS_ITEMS)
-    .filter(({ id }) => !setupStatus.tools[id]);
-
-  if (items.length === 0) return null;
 
   return (
     <section className="mt-9 w-full max-w-2xl text-left" aria-label={t('chat.setup.title')}>

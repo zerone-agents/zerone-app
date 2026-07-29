@@ -432,6 +432,7 @@ const en = {
   'mcp.envVars': 'Environment Variables (JSON)',
   'mcp.formTab': 'Form',
   'mcp.jsonEditTab': 'JSON',
+  'mcp.serverMapRequired': 'Use a server name as the top-level key, for example { "my-server": { "type": "http", "url": "…" } }.',
   'mcp.saveChanges': 'Save Changes',
 
   // ── Folder picker ───────────────────────────────────────────
@@ -884,7 +885,7 @@ const en = {
   'chat.setup.python.installPrompt': 'Autonomously install a supported Python 3 release on this {platform} environment. First check the existing Python and pip setup. If installation is needed, use a trusted platform-appropriate method, verify Python and pip are available, and ensure future agent tasks can use them. Only ask me to intervene when necessary.',
   'chat.setup.officecli': 'officecli',
   'chat.setup.officecli.recommended': 'Gives agents an agent-native workflow to create, edit, and analyze Word, Excel, and PowerPoint files',
-  'chat.setup.officecli.installPrompt': 'Use the officecli Skill to autonomously install officecli on this macOS or Linux environment. First check whether it is already available, follow the Skill\'s installation guidance when needed, and verify the result. Only ask me to intervene for a permission, confirmation, or other step you cannot perform.',
+  'chat.setup.officecli.installPrompt': 'Use the officecli Skill to autonomously install officecli on this macOS computer. First check whether it is already available, follow the Skill\'s installation guidance when needed, and verify the result. Only ask me to intervene for a permission, confirmation, or other step you cannot perform.',
   'chat.setup.officecli.windowsInstallPrompt': 'Use the officecli Skill to help install officecli on this Windows computer. First check whether it is already available, follow the Skill\'s installation guidance when needed, and verify the result. Only ask me to intervene for a permission, confirmation, or other step you cannot perform.',
   'chat.setup.homebrew': 'Homebrew',
   'chat.setup.homebrew.required': 'Lets agents install the tools they need, unlocking more skills, automations, and everyday workflows',

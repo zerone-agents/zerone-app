@@ -28,14 +28,16 @@ export default function NewChatPage() {
   const { setPendingApprovalSessionId, setWorkingDirectory } = usePanel();
   const { t } = useTranslation();
   const { agents } = useRemoteAgents();
-  const { activationStates } = useAgentActivationStates();
+  const { activationStates, loading: activationStatesLoading } = useAgentActivationStates();
   const activeAgentIds = useMemo(() => {
+    // Do not hide scenes while the activation-state request is still in flight.
+    if (activationStatesLoading) return undefined;
     const s = new Set<string>();
     for (const a of agents) {
       if (a.enabled && activationStates[a.id]) s.add(a.id);
     }
     return s;
-  }, [agents, activationStates]);
+  }, [agents, activationStates, activationStatesLoading]);
   const { tasks: quickTasks, loading: quickTasksLoading, refresh: refreshQuickTasks } = useQuickTasks(activeAgentIds);
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const providerVersion = useProviderVersion();
@@ -94,6 +96,8 @@ export default function NewChatPage() {
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
   // Quick tasks state
   const [showQuickTasks] = useState(true);
+  // Keep scenes hidden until the installation guidance confirms it has nothing to show.
+  const [isEnvironmentSetupVisible, setIsEnvironmentSetupVisible] = useState(true);
   const [prefillContent, setPrefillContent] = useState<string | undefined>(undefined);
 
   // workingDir is only set when user explicitly picks a project folder
@@ -346,6 +350,7 @@ export default function NewChatPage() {
           recentProjects={recentProjects}
           onSelectProject={handleSelectProject}
           onInstallTool={handleInstallTool}
+          onEnvironmentSetupVisibilityChange={setIsEnvironmentSetupVisible}
         />
       ) : (
         <MessageList
@@ -379,8 +384,8 @@ export default function NewChatPage() {
       />
 
       {/* Keep quick tasks above the composer so the input aligns with session chat pages. */}
-      {messages.length === 0 && !isStreaming && showQuickTasks && (quickTasksLoading || quickTasks.length > 0) && (
-        <div className="px-8 pb-2 min-h-[200px]">
+      {messages.length === 0 && !isStreaming && !isEnvironmentSetupVisible && showQuickTasks && (quickTasksLoading || quickTasks.length > 0) && (
+        <div className="relative z-10 mx-auto w-full max-w-5xl -translate-y-40 px-8 pb-2 min-h-[200px]">
           {!quickTasksLoading && (
             <QuickTasksSection
               tasks={quickTasks}

@@ -3,6 +3,10 @@
 import type { RemoteScene } from '@/types';
 import { ipcFetch } from '@/lib/ipc-fetch';
 
+export function shouldSyncScenes(scenes: RemoteScene[]): boolean {
+  return scenes.length > 0;
+}
+
 /**
  * Orchestrate scenes catalog sync from the client side.
  *
@@ -35,6 +39,11 @@ export async function syncScenesRemotely(): Promise<boolean> {
     }
   } catch (err) {
     console.warn('[scenes-sync] remote fetch failed', err);
+    return false;
+  }
+
+  if (!remoteScenes || !shouldSyncScenes(remoteScenes)) {
+    console.warn('[scenes-sync] remote returned no scenes; preserving cached scenes');
     return false;
   }
 

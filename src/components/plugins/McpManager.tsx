@@ -9,6 +9,7 @@ import { useTheme } from "@/components/layout/ThemeProvider";
 import { EditView } from "@/components/layout/panels/EditView";
 import { McpServerList } from "@/components/plugins/McpServerList";
 import { McpServerEditor } from "@/components/plugins/McpServerEditor";
+import { parseMcpServerMap } from '@/lib/mcp-server-map';
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 import type { MCPServer } from "@/types";
@@ -62,11 +63,15 @@ export function McpManager() {
 
   function handleJsonEditorSave() {
     try {
-      JSON.parse(jsonText);
+      const parsed = parseMcpServerMap(jsonText);
       setJsonError(null);
-      handleJsonSave(jsonText);
+      handleJsonSave(parsed);
     } catch (e) {
-      setJsonError(e instanceof Error ? e.message : 'Invalid JSON');
+      setJsonError(
+        e instanceof Error && e.message.includes('map server names')
+          ? t('mcp.serverMapRequired')
+          : e instanceof Error ? e.message : 'Invalid JSON',
+      );
     }
   }
   const fetchServers = useCallback(async () => {
@@ -194,9 +199,8 @@ export function McpManager() {
     }
   }
 
-  async function handleJsonSave(jsonStr: string) {
+  async function handleJsonSave(parsed: Record<string, MCPServer>) {
     try {
-      const parsed = JSON.parse(jsonStr) as Record<string, MCPServer>;
       const settingsServers: Record<string, MCPServerWithSource> = {};
       for (const [name, server] of Object.entries(parsed)) {
         settingsServers[name] = { ...server, _source: 'settings.json' };

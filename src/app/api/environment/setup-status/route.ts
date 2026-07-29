@@ -25,6 +25,13 @@ async function isAvailable(binaries: string[]): Promise<boolean> {
 }
 
 export async function GET() {
+  if (!isMac && !isWindows) {
+    return Response.json({
+      platform: null,
+      tools: { homebrew: true, git: true, node: true, python: true, officecli: true },
+    });
+  }
+
   const platform = isWindows ? 'windows' : 'macos';
   const [homebrew, git, node, python, officecli] = await Promise.all([
     isMac ? isAvailable(['brew']) : Promise.resolve(true),

@@ -38,8 +38,8 @@ export function QuickTaskCard({ task, onClick }: QuickTaskCardProps) {
           {task.iconUrl ? (
             <Image src={task.iconUrl} alt="" width={14} height={14} className="w-3.5 h-3.5 object-contain" />
           ) : (
-            <span className="w-3.5 h-3.5" style={{ color: task.iconColor }}>
-              <AgentIconComp size="100%" weight="regular" />
+            <span className="flex size-3.5 items-center justify-center" style={{ color: task.iconColor }}>
+              <AgentIconComp size={14} weight="regular" className="block" />
             </span>
           )}
         </span>
