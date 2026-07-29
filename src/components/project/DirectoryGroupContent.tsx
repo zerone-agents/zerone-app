@@ -1,8 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect, useRef } from "react";
-import { ArrowsClockwise } from "@/components/ui/icon";
-import { Link } from "@phosphor-icons/react";
+import { ArrowsClockwise, LinkSimple } from "@/components/ui/icon";
 
 import {
   FileTree as AIFileTree,
@@ -45,7 +44,7 @@ function RenderTreeNodes({ nodes, searchQuery }: { nodes: FileTreeNode[]; search
               key={node.path}
               path={node.path}
               name={node.name}
-              icon={node.isSymlink ? <Link size={16} className="text-foreground/60" weight="duotone" /> : undefined}
+              icon={node.isSymlink ? <LinkSimple size={16} className="text-foreground/60" weight="duotone" /> : undefined}
             >
               {node.children && node.children.length > 0 && (
                 <RenderTreeNodes nodes={node.children} searchQuery={searchQuery} />

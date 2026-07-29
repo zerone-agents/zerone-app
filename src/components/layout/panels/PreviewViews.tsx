@@ -24,10 +24,12 @@ type MarkdownImageProps = ImgHTMLAttributes<HTMLImageElement> & {
   node?: unknown;
 };
 
-function MarkdownPreviewImage({ alt, node: _node, src, ...props }: MarkdownImageProps) {
+function MarkdownPreviewImage({ alt, node, src, ...props }: MarkdownImageProps) {
+  void node;
   if (typeof src !== 'string') return null;
 
   if (src.startsWith('https://img.shields.io/')) {
+    // eslint-disable-next-line @next/next/no-img-element -- Shields.io assets are externally rendered badges.
     return <img {...props} src={src} alt={alt ?? ''} className="inline-block align-middle" />;
   }
 
@@ -41,7 +43,8 @@ function containsImage(children: ReactNode): boolean {
   });
 }
 
-function MarkdownPreviewParagraph({ children, node: _node, ...props }: MarkdownParagraphProps) {
+function MarkdownPreviewParagraph({ children, node, ...props }: MarkdownParagraphProps) {
+  void node;
   // Lobe's Image component has a block-level root. Replace only paragraphs
   // containing an image, including images nested in a link, with a block container.
   if (containsImage(children)) return <div {...props}>{children}</div>;
