@@ -12,12 +12,14 @@ interface ChatEmptyStateProps {
   recentProjects?: string[];
   onSelectProject?: (path: string) => void;
   onInstallTool: (prompt: string) => void;
+  onEnvironmentSetupVisibilityChange?: (visible: boolean) => void;
 }
 
 export function ChatEmptyState({
   hasDirectory,
   hasProvider,
   onInstallTool,
+  onEnvironmentSetupVisibilityChange,
 }: ChatEmptyStateProps) {
   const { t } = useTranslation();
   const router = useRouter();
@@ -34,7 +36,7 @@ export function ChatEmptyState({
         <p className="text-muted-foreground text-sm text-center max-w-md mb-2">
           {t('chat.empty.subtitle')}
         </p>
-        <EnvironmentSetupBanner onInstall={onInstallTool} />
+        <EnvironmentSetupBanner onInstall={onInstallTool} onVisibilityChange={onEnvironmentSetupVisibilityChange} />
       </div>
     );
   }
@@ -66,7 +68,7 @@ export function ChatEmptyState({
       <p className="text-muted-foreground text-sm text-center max-w-md mb-2">
         {t('chat.empty.subtitle')}
       </p>
-      <EnvironmentSetupBanner onInstall={onInstallTool} />
+      <EnvironmentSetupBanner onInstall={onInstallTool} onVisibilityChange={onEnvironmentSetupVisibilityChange} />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { getZeroneProjectMcpPath } from '@/lib/mcp-config';
+import { isMcpServerMap } from '@/lib/mcp-server-map';
 import type {
   MCPServerConfig,
   MCPConfigResponse,
@@ -73,12 +74,19 @@ export async function PUT(
 ): Promise<NextResponse<SuccessResponse | ErrorResponse>> {
   try {
     const body = await request.json();
-    const incoming = body.mcpServers as Record<string, MCPServerConfig & { _source?: string }>;
+    const incoming = body.mcpServers as unknown;
+    if (!isMcpServerMap(incoming)) {
+      return NextResponse.json(
+        { error: 'MCP configuration must map server names to server configurations' },
+        { status: 400 },
+      );
+    }
+    const incomingServers = incoming as Record<string, MCPServerConfig & { _source?: string }>;
 
     const forSettings: Record<string, MCPServerConfig> = {};
     let forProjectOverrides: Record<string, { enabled?: boolean }> | undefined;
 
-    for (const [name, server] of Object.entries(incoming)) {
+    for (const [name, server] of Object.entries(incomingServers)) {
       const { _source, ...cleanServer } = server;
       if (_source === 'project') {
         if (cleanServer.enabled !== undefined) {

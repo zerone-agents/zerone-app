@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 
 export function useAgentActivationStates() {
   const [activationStates, setActivationStates] = useState<Record<string, boolean>>({});
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -13,7 +14,10 @@ export function useAgentActivationStates() {
         .then((data: { states: Record<string, boolean> }) => {
           if (!cancelled) setActivationStates(data.states);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
     };
     doFetch();
     const handleChanged = () => doFetch();
@@ -44,5 +48,5 @@ export function useAgentActivationStates() {
     } catch {}
   }, []);
 
-  return { activationStates, refresh, setActivation };
+  return { activationStates, loading, refresh, setActivation };
 }

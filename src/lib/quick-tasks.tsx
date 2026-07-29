@@ -88,20 +88,10 @@ export function useQuickTasks(activeAgentIds?: Set<string>) {
   useEffect(() => {
     let cancelled = false;
 
-    async function loadScenes() {
-      try {
-        // Best-effort remote sync (non-blocking on failure — we fall back to cache).
-        await syncScenesRemotely();
-      } catch {
-        // ignore — sync is best-effort
-      }
-
-      if (cancelled) return;
-
+    async function loadCachedScenes() {
       try {
         const res = await fetch('/api/scenes');
         if (!res.ok) {
-          if (!cancelled) setLoading(false);
           return;
         }
         const data = await res.json() as { scenes?: CachedScene[] };
@@ -111,12 +101,21 @@ export function useQuickTasks(activeAgentIds?: Set<string>) {
         }
       } catch {
         // Silently leave tasks empty
-      } finally {
-        if (!cancelled) setLoading(false);
       }
     }
 
-    loadScenes();
+    async function loadScenes() {
+      // Render the local cache first so a slow or failed remote sync cannot hide cards.
+      await loadCachedScenes();
+      if (!cancelled) setLoading(false);
+
+      // Only replace the cache after a successful, non-empty remote sync.
+      if (await syncScenesRemotely()) {
+        await loadCachedScenes();
+      }
+    }
+
+    void loadScenes();
     return () => { cancelled = true; };
   }, [mapScenes]);
 

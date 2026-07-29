@@ -175,7 +175,7 @@ export function McpServerEditor({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[550px] max-h-[85vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-[550px] max-h-[85vh] min-w-0 overflow-x-hidden overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditing ? `${t('mcp.editServer')}: ${initialName}` : t('mcp.addServer')}
@@ -246,7 +246,7 @@ export function McpServerEditor({
           </div>
 
           {jsonMode ? (
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <Label>Server Configuration (JSON)</Label>
               <Textarea
                 value={jsonText}
@@ -254,7 +254,8 @@ export function McpServerEditor({
                   setJsonText(e.target.value);
                   setError(null);
                 }}
-                className="font-mono text-sm min-h-[250px]"
+                wrap="soft"
+                className="min-h-[250px] min-w-0 overflow-x-hidden break-all whitespace-pre-wrap font-mono text-sm [overflow-wrap:anywhere]"
                 placeholder='{"command": "npx", "args": ["-y", "@server/name"]}'
               />
             </div>
