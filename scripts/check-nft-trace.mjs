@@ -1,0 +1,60 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
+
+const projectRoot = fs.realpathSync(process.cwd());
+const serverOutput = path.join(projectRoot, '.next', 'server');
+const docsRoot = path.join(projectRoot, 'docs') + path.sep;
+const sourceRoot = path.join(projectRoot, 'src') + path.sep;
+const maxTracedSourceFiles = 20;
+const forbiddenFiles = new Set([
+  path.join(projectRoot, 'AGENTS.md'),
+  path.join(projectRoot, 'ARCHITECTURE.md'),
+  path.join(projectRoot, 'CONTEXT.md'),
+  path.join(projectRoot, 'next.config.ts'),
+]);
+
+function collectNftManifests(directory, manifests = []) {
+  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+    const entryPath = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      collectNftManifests(entryPath, manifests);
+    } else if (entryPath.endsWith('.nft.json')) {
+      manifests.push(entryPath);
+    }
+  }
+  return manifests;
+}
+
+if (!fs.existsSync(serverOutput)) {
+  console.error('[nft-trace] Missing .next/server output. Run the production build first.');
+  process.exit(1);
+}
+
+const violations = [];
+for (const manifestPath of collectNftManifests(serverOutput)) {
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const tracedFiles = Array.isArray(manifest.files) ? manifest.files : [];
+  const absoluteFiles = tracedFiles.map((file) => path.resolve(path.dirname(manifestPath), file));
+  const forbidden = absoluteFiles.filter((file) => forbiddenFiles.has(file) || file.startsWith(docsRoot));
+  const tracedSourceFiles = absoluteFiles.filter((file) => file.startsWith(sourceRoot));
+  if (tracedSourceFiles.length > maxTracedSourceFiles) {
+    forbidden.push(...tracedSourceFiles);
+  }
+
+  if (forbidden.length > 0) {
+    violations.push({
+      manifest: path.relative(projectRoot, manifestPath),
+      files: forbidden.slice(0, 5).map((file) => path.relative(projectRoot, file)),
+    });
+  }
+}
+
+if (violations.length > 0) {
+  console.error(
+    `[nft-trace] ${violations.length} manifest(s) include repository-only files:\n${JSON.stringify(violations.slice(0, 10), null, 2)}`,
+  );
+  process.exit(1);
+}
+
+console.log('[nft-trace] Standalone manifests exclude repository-only files.');
