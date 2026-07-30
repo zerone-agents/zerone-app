@@ -15,7 +15,7 @@
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/next/dist/bin/next dev",
-    "build": "cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/next/dist/bin/next build",
+    "build": "cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/next/dist/bin/next build --webpack && npm run check:nft-trace",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
@@ -26,6 +26,7 @@
     "test": "npm run typecheck && npm run test:unit",
     "lint:brand": "node scripts/check-brand.mjs",
     "lint:colors": "! grep -rn --include='*.tsx' --include='*.ts' -E '(bg|text|border)-(green|emerald|red|orange|yellow|amber|blue)-(400|500|600|700)' src/components/ src/app/ --exclude-dir=ui --exclude-dir=ai-elements | grep -v 'lint-allow-raw-color'",
+    "check:nft-trace": "node scripts/check-nft-trace.mjs",
     "prepare": "node -e \"try{require('husky')()}catch(e){}\"",
     "postinstall": "node scripts/postinstall.mjs",
     "electron:compile": "node scripts/build-electron.mjs",
