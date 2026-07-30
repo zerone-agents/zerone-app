@@ -21,7 +21,7 @@ const contentSecurityPolicy = [
 
 const nextConfig: NextConfig = {
   output: 'standalone',
-  serverExternalPackages: ['better-sqlite3', 'discord.js', '@discordjs/ws', 'pdfjs-dist', 'sharp'],
+  serverExternalPackages: ['better-sqlite3', 'discord.js', '@discordjs/ws', 'pdfjs-dist', 'sharp', 'ws'],
   env: {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
   },
