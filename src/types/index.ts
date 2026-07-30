@@ -1111,21 +1111,17 @@ export interface AgentStreamOptions {
   effort?: 'low' | 'medium' | 'high' | 'max';
   /** Output format for structured responses */
   outputFormat?: { type: 'json_schema'; schema: Record<string, unknown> };
-  /** Custom agent definitions */
-  agents?: Record<string, { description: string; prompt?: string; tools?: string[]; disallowedTools?: string[]; skills?: string[]; maxTurns?: number }>;
-  /** Agent name for the main thread */
-  agent?: string;
+  /** Explicit Subagent definitions for delegated tasks. */
+  subAgents?: Record<string, {
+    description: string;
+    prompt?: string;
+    allowedTools?: string[];
+    disallowedTools?: string[];
+    allowedSkills?: string[];
+    maxTurns?: number;
+  }>;
   /** Agent ID — triggers agent-specific systemPrompt, tools, permissionMode, maxTurns */
   agentId?: string;
-  /** @deprecated Backend resolves agent config from DB via agentId. Kept for backward compat. */
-  remoteAgentConfig?: {
-    systemPrompt: string;
-    allowedTools: string[];
-    permissionMode: string;
-    maxTurns: number;
-    defaultSkills: string[];
-    subagentDefs?: Record<string, { description: string; prompt: string; tools?: string[]; skills?: string[]; maxTurns?: number }>;
-  };
   /** Enable file checkpointing for rewind support */
   enableFileCheckpointing?: boolean;
   /** When true, this is an auto-trigger turn (invisible to user) — skip rewind point emission */

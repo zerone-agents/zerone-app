@@ -69,11 +69,14 @@ export function initMemorySummaryScheduler(): void {
         baseURL: resolved.provider?.base_url ?? undefined,
         apiType: resolved.apiType,
         model: resolved.model,
-        maxTurns: 10,
         permissionMode: 'bypassPermissions',
-        allowedTools: context.allowedTools,
-        tools: context.tools,
-        systemPrompt,
+        customTools: context.tools,
+        agent: {
+          description: 'Workspace memory summarizer',
+          prompt: systemPrompt,
+          allowedTools: context.allowedTools,
+          maxTurns: 10,
+        },
       });
       try {
         const result = await agent.prompt(userPrompt, {
@@ -138,11 +141,14 @@ export function initDreamScheduler(): void {
         baseURL: resolved.provider?.base_url ?? undefined,
         apiType: resolved.apiType,
         model: resolved.model,
-        maxTurns: 20,
         permissionMode: 'bypassPermissions',
-        allowedTools: ['Memory', 'MemorySearch'],
-        tools: [dreamingMemoryTool, dreamingMemorySearchTool],
-        systemPrompt,
+        customTools: [dreamingMemoryTool, dreamingMemorySearchTool],
+        agent: {
+          description: 'Global memory dreaming agent',
+          prompt: systemPrompt,
+          allowedTools: ['Memory', 'MemorySearch'],
+          maxTurns: 20,
+        },
       });
       try {
         return await agent.prompt(userPrompt, {

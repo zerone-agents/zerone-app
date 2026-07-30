@@ -1,7 +1,15 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { QueryEngine } from '@zerone-agent/open-agent-sdk';
+import {
+  QueryEngine,
+  SkillRegistry,
+  resolveAgent,
+} from '@zerone-agent/open-agent-sdk';
+import type {
+  AgentDefinition,
+  AgentEnvironment,
+} from '@zerone-agent/open-agent-sdk';
 
 describe('open-agent-sdk parallel tool results', () => {
   it('emits the short tool result before a concurrent long tool finishes', async () => {
@@ -46,13 +54,26 @@ describe('open-agent-sdk parallel tool results', () => {
       },
     };
 
-    const engine = new QueryEngine({
-      cwd: process.cwd(),
-      model: 'test-model',
-      provider,
-      tools: [shortTool, longTool],
+    const definition: AgentDefinition = {
+      description: 'Parallel tool streaming test agent',
+      prompt: '',
+      allowedTools: ['short', 'long'],
       maxTurns: 5,
+    };
+    const env: AgentEnvironment = {
+      provider,
+      model: 'test-model',
       maxTokens: 100,
+      cwd: process.cwd(),
+      customTools: [shortTool, longTool],
+      mcpTools: [],
+      skillRegistry: new SkillRegistry(),
+    };
+
+    const engine = new QueryEngine({
+      env,
+      resolved: resolveAgent(env, definition),
+      maxTurns: 5,
       canUseTool: async () => ({ behavior: 'allow' as const }),
       includePartialMessages: true,
       agentId: 'test',

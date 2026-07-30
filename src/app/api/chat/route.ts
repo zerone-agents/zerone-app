@@ -103,7 +103,6 @@ export async function POST(request: NextRequest) {
         enableFileCheckpointing: enableFileCheckpointing ?? true,
         autoTrigger: !!autoTrigger,
         currentUserMessageId: userMessageId,
-        agent: session.agent_id || undefined,
         agentId: session.agent_id || undefined,
         onRuntimeStatusChange: (status: string) => {
           try {
