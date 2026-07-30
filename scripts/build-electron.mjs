@@ -1,6 +1,7 @@
 import { build } from 'esbuild';
 import fs from 'fs';
 import path from 'path';
+import { copyMissingSharpBindings } from './copy-missing-sharp-bindings.mjs';
 
 // Replace symlinks in standalone with real copies so electron-builder can package them
 function resolveStandaloneSymlinks() {
@@ -85,26 +86,7 @@ async function buildElectron() {
 function ensureSharpNativeBindings() {
   const standaloneModules = '.next/standalone/node_modules';
   const rootModules = 'node_modules';
-
-  if (!fs.existsSync(path.join(standaloneModules, '@img'))) return;
-
-  const imgDirs = fs.readdirSync(path.join(standaloneModules, '@img'));
-  for (const dir of imgDirs) {
-    const standaloneLib = path.join(standaloneModules, '@img', dir, 'lib');
-    const rootLib = path.join(rootModules, '@img', dir, 'lib');
-
-    if (!fs.existsSync(rootLib)) continue;
-
-    const rootFiles = fs.readdirSync(rootLib);
-    for (const file of rootFiles) {
-      const srcFile = path.join(rootLib, file);
-      const destFile = path.join(standaloneLib, file);
-      if (!fs.existsSync(destFile)) {
-        fs.cpSync(srcFile, destFile);
-        console.log(`[sharp] Copied missing native file: @img/${dir}/lib/${file}`);
-      }
-    }
-  }
+  copyMissingSharpBindings(rootModules, standaloneModules);
 }
 
 buildElectron().catch((err) => {
