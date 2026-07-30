@@ -23,27 +23,6 @@ export async function register(): Promise<void> {
       console.error('[instrumentation] Failed to start Cron runtime:', err instanceof Error ? err.message : err);
     });
 
-  try {
-    const {
-      initDreamScheduler,
-      initMemorySummaryScheduler,
-      reconcileBackgroundMaintenanceAfterStartup,
-    } = await import('@/lib/agent-client');
-    initMemorySummaryScheduler();
-    diagnosticLog.info('memory-summary-scheduler-started');
-    initDreamScheduler();
-    diagnosticLog.info('dream-scheduler-started');
-    const timer = setTimeout(() => {
-      void reconcileBackgroundMaintenanceAfterStartup().catch((err) => {
-        console.error('[instrumentation] Failed to reconcile memory maintenance after startup:', err instanceof Error ? err.message : err);
-      });
-    }, 0);
-    timer.unref?.();
-  } catch (err) {
-    console.error('[instrumentation] Failed to start memory schedulers:', err instanceof Error ? err.message : err);
-    throw err;
-  }
-
   const httpPort = parseInt(process.env.PORT || '3000', 10);
   const port = parseInt(
     process.env.ZERONE_WS_PORT

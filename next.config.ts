@@ -1,8 +1,5 @@
 import type { NextConfig } from "next";
-import { createRequire } from "module";
-
-const require = createRequire(import.meta.url);
-const pkg = require("./package.json");
+import pkg from "./package.json";
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -19,9 +16,33 @@ const contentSecurityPolicy = [
   "frame-ancestors 'none'",
 ].join('; ');
 
+const repositoryOnlyTraceExcludes = [
+  './release/**/*',
+  './docs/**/*',
+  './src/**/*',
+  './electron/**/*',
+  './scripts/**/*',
+  './build/**/*',
+  './AGENTS.md',
+  './ARCHITECTURE.md',
+  './CONTEXT.md',
+  './next.config.ts',
+];
+
 const nextConfig: NextConfig = {
   output: 'standalone',
-  serverExternalPackages: ['better-sqlite3', 'discord.js', '@discordjs/ws', 'pdfjs-dist', 'sharp', 'ws'],
+  serverExternalPackages: [
+    '@zerone-agent/open-agent-sdk',
+    'better-sqlite3',
+    'discord.js',
+    '@discordjs/ws',
+    'pdfjs-dist',
+    'sharp',
+    'ws',
+  ],
+  outputFileTracingExcludes: {
+    '/*': repositoryOnlyTraceExcludes,
+  },
   env: {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
   },
