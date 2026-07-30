@@ -4,9 +4,16 @@ import process from 'node:process';
 
 const projectRoot = fs.realpathSync(process.cwd());
 const serverOutput = path.join(projectRoot, '.next', 'server');
+const standaloneOutput = path.join(projectRoot, '.next', 'standalone');
 const docsRoot = path.join(projectRoot, 'docs') + path.sep;
 const sourceRoot = path.join(projectRoot, 'src') + path.sep;
 const maxTracedSourceFiles = 20;
+const requiredStandaloneFiles = [
+  'node_modules/next/dist/build/output/log.js',
+  'node_modules/next/dist/server/next.js',
+  'node_modules/ws/package.json',
+  'node_modules/@zerone-agent/open-agent-sdk/package.json',
+];
 const forbiddenFiles = new Set([
   path.join(projectRoot, 'AGENTS.md'),
   path.join(projectRoot, 'ARCHITECTURE.md'),
@@ -32,6 +39,16 @@ if (!fs.existsSync(serverOutput)) {
 }
 
 const violations = [];
+const missingRuntimeFiles = requiredStandaloneFiles.filter(
+  (file) => !fs.existsSync(path.join(standaloneOutput, file)),
+);
+if (missingRuntimeFiles.length > 0) {
+  console.error(
+    `[nft-trace] Standalone output is missing required runtime files:\n${missingRuntimeFiles.join('\n')}`,
+  );
+  process.exit(1);
+}
+
 for (const manifestPath of collectNftManifests(serverOutput)) {
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   const tracedFiles = Array.isArray(manifest.files) ? manifest.files : [];
