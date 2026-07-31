@@ -44,7 +44,6 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     );
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [archivingSession, setArchivingSession] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
     () => loadCollapsedProjects()
@@ -297,20 +296,8 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     }
   };
 
-  const isSearching = searchQuery.length > 0;
-
-  const filteredSessions = useMemo(() => {
-    let result = sessions;
-    if (searchQuery) {
-      result = result.filter(
-        (s) =>
-          s.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          (s.project_name &&
-            s.project_name.toLowerCase().includes(searchQuery.toLowerCase()))
-      );
-    }
-    return result;
-  }, [sessions, searchQuery]);
+  const isSearching = false;
+  const filteredSessions = sessions;
 
   const pinnedSessions = useMemo(
     () => filteredSessions.filter((s) => s.pinned),
@@ -386,8 +373,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   return (
     <>
         <ChatListHeader
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
+          onOpenSearch={() => window.dispatchEvent(new Event('open-global-session-search'))}
           t={t}
         />
 
@@ -440,7 +426,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
                 <>
                   {filteredSessions.length === 0 ? (
                     <p className="px-2.5 py-3 text-[11px] text-muted-foreground">
-                      {searchQuery ? "No matching threads" : t('chatList.noSessions')}
+                      {t('chatList.noSessions')}
                     </p>
                   ) : (
                     realProjectGroups.map((group) => {

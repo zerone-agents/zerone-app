@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getMessages, getSession, addMessage } from '@/lib/db';
+import { getMessages, getMessagesAround, getSession, addMessage } from '@/lib/db';
 import type { MessagesResponse } from '@/types';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
@@ -33,6 +33,19 @@ export async function GET(
     const searchParams = request.nextUrl.searchParams;
     const limitParam = searchParams.get('limit');
     const beforeParam = searchParams.get('before');
+    const aroundMessageId = searchParams.get('around');
+
+    if (aroundMessageId) {
+      const around = getMessagesAround(id, aroundMessageId);
+      if (!around) return Response.json({ error: 'Message not found' }, { status: 404 });
+      return Response.json({
+        ...around,
+        messages: around.messages.map((message) => ({
+          ...(message as Record<string, unknown>),
+          content: stripFileData(String((message as Record<string, unknown>).content ?? '')),
+        })),
+      });
+    }
 
     const limit = limitParam ? Math.min(Math.max(parseInt(limitParam, 10) || MESSAGE_PAGE_SIZE, 1), 500) : MESSAGE_PAGE_SIZE;
     const beforeRowId = beforeParam ? parseInt(beforeParam, 10) || undefined : undefined;

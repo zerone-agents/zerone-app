@@ -17,6 +17,7 @@ import { useSessionNotifications } from "@/hooks/useSessionNotifications";
 import { SessionNotification } from "./SessionNotification";
 import { AntdProvider } from './AntdProvider';
 import { useTranslation } from "@/hooks/useTranslation";
+import { GlobalSessionSearch } from "@/components/search/GlobalSessionSearch";
 
 
 const getPreviewOpenKey = (sid: string) => `zerone:preview-open:${sid}`;
@@ -414,6 +415,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           )}
 
           <Toaster />
+          <GlobalSessionSearch />
           <SessionNotification
             notification={currentNotification}
             onNavigate={handleNotificationNavigate}

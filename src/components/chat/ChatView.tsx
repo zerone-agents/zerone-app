@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
@@ -31,6 +31,10 @@ import { invalidateSessionCache, updateCachedSessionModelDisplayName } from '@/l
 import { shouldShowWebSocketReconnecting } from '@/lib/chat-websocket-status';
 import { persistSessionAgent } from '@/lib/session-agent-client';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
+import { SearchFindBar } from '@/components/search/SearchFindBar';
+import { useSessionSearchStateBroadcast } from '@/hooks/useSessionSearchStateBroadcast';
+
+interface InSessionMatch { messageId: string; rowid: number }
 
 interface ChatViewProps {
   sessionId: string;
@@ -56,9 +60,17 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const searchParams = useSearchParams();
+  const router = useRouter();
 
   const prefill = searchParams.get('prefill') || undefined;
   const [messages, setMessages] = useState<Message[]>(initialMessages);
+  const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
+  const [sessionSearchQuery, setSessionSearchQuery] = useState('');
+  const [sessionSearchMatches, setSessionSearchMatches] = useState<InSessionMatch[]>([]);
+  const [sessionSearchTotal, setSessionSearchTotal] = useState(0);
+  const [sessionSearchIndex, setSessionSearchIndex] = useState(0);
+  const sessionSearchOpenRef = useRef(false);
+  sessionSearchOpenRef.current = sessionSearchOpen;
   const [permissionProfile, setPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>(initialPermissionProfile || 'default');
 
   const [hasMore, setHasMore] = useState(initialHasMore);
@@ -74,7 +86,6 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const [modelSupportsEffort, setModelSupportsEffort] = useState(false);
   const [currentAgentId, setCurrentAgentId] = useState<string | undefined>(agentId);
 
-  // Sync model/provider when session data loads
   useEffect(() => { if (modelName) setCurrentModel(modelName); }, [modelName]);
   useEffect(() => { setCurrentModelSelectionId(modelSelectionId || ''); }, [modelSelectionId]);
   useEffect(() => { setCurrentModelDisplayName(modelDisplayName || ''); }, [modelDisplayName]);
@@ -87,7 +98,6 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
 
   useEffect(() => { if (initialPermissionProfile) setPermissionProfile(initialPermissionProfile); }, [initialPermissionProfile]);
 
-  // Restore session-scoped last-generated images from sessionStorage
   useEffect(() => { loadLastGenerated(sessionId); }, [sessionId]);
 
   // Stream snapshot from the manager — drives all streaming UI
@@ -255,6 +265,101 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
 
   useEffect(() => { setHasMore(initialHasMore); }, [initialHasMore]);
 
+  const focusSearchMessage = useCallback(async (messageId: string) => {
+    let element = document.getElementById(`msg-${messageId}`);
+    if (!element) {
+      const response = await fetch(`/api/chat/sessions/${sessionId}/messages?around=${encodeURIComponent(messageId)}`);
+      if (!response.ok) return;
+      const data = await response.json();
+      setMessages(data.messages ?? []);
+      setHasMore(Boolean(data.hasMore));
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      element = document.getElementById(`msg-${messageId}`);
+    }
+    element?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [sessionId]);
+
+  useEffect(() => {
+    const target = searchParams.get('message');
+    if (!target) return;
+    focusSearchMessage(target).finally(() => {
+      const next = new URL(window.location.href);
+      next.searchParams.delete('message');
+      router.replace(`${next.pathname}${next.search}`);
+    });
+  }, [focusSearchMessage, router, searchParams]);
+
+  useEffect(() => {
+    const toggleSearch = () => {
+      const nextOpen = !sessionSearchOpenRef.current;
+      sessionSearchOpenRef.current = nextOpen; setSessionSearchOpen(nextOpen);
+      if (!nextOpen) setSessionSearchQuery('');
+    };
+    const keydown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLocaleLowerCase() !== 'f') return;
+      if (document.body.dataset.searchSurface === 'file') return;
+      event.preventDefault(); toggleSearch();
+    };
+    const openSearch = (event: Event) => {
+      const shouldToggle = Boolean((event as CustomEvent<{ toggle?: boolean }>).detail?.toggle);
+      if (shouldToggle) {
+        toggleSearch();
+        return;
+      }
+      sessionSearchOpenRef.current = true;
+      setSessionSearchOpen(true);
+    };
+    window.addEventListener('keydown', keydown, true);
+    window.addEventListener('open-session-search', openSearch);
+    return () => {
+      window.removeEventListener('keydown', keydown, true);
+      window.removeEventListener('open-session-search', openSearch);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!sessionSearchOpen || !sessionSearchQuery.trim()) {
+      setSessionSearchMatches([]);
+      setSessionSearchTotal(0);
+      setSessionSearchIndex(0);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const response = await fetch(
+          `/api/search/sessions/${sessionId}?q=${encodeURIComponent(sessionSearchQuery.trim())}`,
+          { signal: controller.signal },
+        );
+        if (!response.ok) throw new Error('search failed');
+        const data = await response.json();
+        const nextMatches = data.results ?? [];
+        setSessionSearchMatches(nextMatches);
+        setSessionSearchTotal(data.total ?? nextMatches.length);
+        setSessionSearchIndex(0);
+        if (nextMatches[0]) focusSearchMessage(nextMatches[0].messageId);
+      } catch {
+        if (!controller.signal.aborted) {
+          setSessionSearchMatches([]);
+          setSessionSearchTotal(0);
+        }
+      }
+    }, 150);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [focusSearchMessage, sessionId, sessionSearchOpen, sessionSearchQuery]);
+
+  useSessionSearchStateBroadcast(sessionId, sessionSearchOpen);
+
+  const moveSessionSearch = useCallback((direction: 1 | -1) => {
+    if (!sessionSearchMatches.length) return;
+    const next = (sessionSearchIndex + direction + sessionSearchMatches.length) % sessionSearchMatches.length;
+    setSessionSearchIndex(next);
+    focusSearchMessage(sessionSearchMatches[next].messageId);
+  }, [focusSearchMessage, sessionSearchIndex, sessionSearchMatches]);
+
   const loadEarlierMessages = useCallback(async () => {
     if (loadingMoreRef.current || !hasMore || messages.length === 0) return;
     loadingMoreRef.current = true;
@@ -336,7 +441,24 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   );
 
   return (
-    <>
+    <div
+      className="relative flex min-h-0 flex-1 flex-col"
+      onPointerDown={() => { document.body.dataset.searchSurface = 'chat'; }}
+    >
+      {sessionSearchOpen && (
+        <SearchFindBar
+          query={sessionSearchQuery}
+          onQueryChange={setSessionSearchQuery}
+          current={sessionSearchIndex}
+          total={sessionSearchTotal}
+          onPrevious={() => moveSessionSearch(-1)}
+          onNext={() => moveSessionSearch(1)}
+          onClose={() => {
+            setSessionSearchOpen(false);
+            setSessionSearchQuery('');
+          }}
+        />
+      )}
       <MessageList
         messages={messages}
         streamingBlocks={streamingBlocks}
@@ -348,6 +470,9 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         sessionId={sessionId}
         onRollback={handleRollback}
         streamSnapshot={streamSnapshot}
+        searchMatchIds={new Set(sessionSearchMatches.map((match) => match.messageId))}
+        activeSearchMessageId={sessionSearchMatches[sessionSearchIndex]?.messageId ?? null}
+        searchQuery={sessionSearchQuery}
       />
       <PermissionPrompt
         pendingPermission={pendingPermission}
@@ -421,6 +546,6 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
           onSelect={handleFolderPickerSelect}
         />
       )}
-    </>
+    </div>
   );
 }

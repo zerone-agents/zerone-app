@@ -5,6 +5,7 @@ import {
   TreeStructure,
   PencilSimple,
   Brain,
+  MagnifyingGlass,
 } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -49,7 +50,20 @@ export function ChatToolbar() {
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [editTitle, setEditTitle] = useState('');
+  const [sessionSearchState, setSessionSearchState] = useState({ sessionId: '', open: false });
+  const isSessionSearchOpen = sessionSearchState.sessionId === sessionId && sessionSearchState.open;
   const titleInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const handleSearchState = (event: Event) => {
+      const detail = (event as CustomEvent<{ sessionId?: string; open?: boolean }>).detail;
+      if (detail?.sessionId) {
+        setSessionSearchState({ sessionId: detail.sessionId, open: Boolean(detail.open) });
+      }
+    };
+    window.addEventListener('session-search-state-changed', handleSearchState);
+    return () => window.removeEventListener('session-search-state-changed', handleSearchState);
+  }, []);
 
   const isAutoWorkspace = /[\\/]\.zerone[\\/]workspace[\\/][a-f0-9]{32}$/i.test(workingDirectory || '');
   const canShowMemory = useMemo(() => {
@@ -197,6 +211,27 @@ export function ChatToolbar() {
         className="relative z-50 flex items-center gap-2"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
+        {sessionId && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant={isSessionSearchOpen ? 'secondary' : 'ghost'}
+                size="icon-sm"
+                className={isSessionSearchOpen ? '' : 'text-muted-foreground hover:text-foreground'}
+                onClick={() => window.dispatchEvent(new CustomEvent('open-session-search', {
+                  detail: { toggle: true },
+                }))}
+                aria-label={t('search.inSession')}
+              >
+                <MagnifyingGlass size={16} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">
+              {t('search.inSessionShortcut', { shortcut: isMac ? '⌘F' : 'Ctrl+F' })}
+            </TooltipContent>
+          </Tooltip>
+        )}
+
         {canShowMemory && (() => {
           const isMemoryPreviewOpen = previewOpen && !!previewFile && /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(previewFile);
           return (
