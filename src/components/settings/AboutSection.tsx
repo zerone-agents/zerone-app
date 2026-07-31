@@ -6,9 +6,15 @@ import { Globe, Book, File, Lock, SpinnerGap } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useUpdater } from "@/hooks/useUpdater";
 
+const OFFICIAL_WEBSITE_URLS = {
+  zh: 'https://www.zerone.run/zh/app',
+  en: 'https://www.zerone.run/en/app',
+} as const;
+
 export function AboutSection() {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const { status, info, checkForUpdates } = useUpdater();
+  const officialWebsiteUrl = OFFICIAL_WEBSITE_URLS[locale];
 
   const statusText =
     status === 'checking'
@@ -62,7 +68,7 @@ export function AboutSection() {
       {/* Links Section */}
       <div className="rounded-lg border border-border/50 p-4 space-y-1">
         {([
-          { href: 'https://agent-use.zerone.life/', icon: <Globe size={16} />, label: t('settings.officialWebsite') },
+          { href: officialWebsiteUrl, icon: <Globe size={16} />, label: t('settings.officialWebsite') },
           { icon: <Book size={16} />, label: t('settings.documentation') },
           { icon: <File size={16} />, label: t('settings.serviceAgreement') },
           { icon: <Lock size={16} />, label: t('settings.privacyPolicy') },

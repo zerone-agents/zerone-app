@@ -10,7 +10,10 @@ const source = readFileSync(
 
 describe('AboutSection links', () => {
   it('keeps only the official website as an external link', () => {
-    assert.ok(source.includes("href: 'https://agent-use.zerone.life/'"));
+    assert.ok(source.includes("zh: 'https://www.zerone.run/zh/app'"));
+    assert.ok(source.includes("en: 'https://www.zerone.run/en/app'"));
+    assert.ok(source.includes('OFFICIAL_WEBSITE_URLS[locale]'));
+    assert.ok(source.includes('href: officialWebsiteUrl'));
     assert.equal(source.includes('zcnndghl2ytk.feishu.cn'), false);
     assert.ok(source.includes("'href' in item"));
   });
