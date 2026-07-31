@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { AgentDefinition } from '@zerone-agent/open-agent-sdk';
 import { buildSubagentDefinitions } from '../../lib/agent-client/resolve-config';
 
-describe('SDK 0.10 Subagent configuration', () => {
+describe('SDK Subagent configuration', () => {
   const mainDefinition: AgentDefinition = {
     description: 'Main Agent',
     prompt: 'Main prompt',
