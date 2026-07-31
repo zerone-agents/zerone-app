@@ -15,28 +15,20 @@ import { ResizeHandle } from "@/components/layout/ResizeHandle";
 import { WorkspaceMemoryEditor } from "@/components/memory/MemoryPageContent";
 import type { FilePreview as FilePreviewType, GitFileDiffResponse } from "@/types";
 import { EditView } from "./EditView";
-import {
-  RenderedView,
-  ImageView,
-  PdfView,
-  DocxView,
-  UnsupportedView,
-  isRenderable,
-} from "./PreviewViews";
+import { SearchFindBar } from "@/components/search/SearchFindBar";
+import { FileSearchButton } from "@/components/search/FileSearchButton";
+import { useFileSearch, useFileSearchShortcut } from "@/hooks/useFileSearch";
+import { RenderedView, ImageView, PdfView, DocxView, UnsupportedView, isRenderable } from "./PreviewViews";
 
 const PREVIEW_MIN_WIDTH = 280;
 const PREVIEW_WIDTH_KEY = "zerone:preview-width";
 const PREVIEW_DEFAULT_WIDTH = 480;
-/** Markdown files above this many lines render the full React element tree
- *  (one node per block), which freezes the page. Auto-fallback to source. */
 const MD_RENDER_LINE_LIMIT = 2000;
-
 export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
   const { resolvedTheme } = useTheme();
   const { workingDirectory, resolveBaseDir, previewFile, previewMode, setPreviewFile, setPreviewOpen } = usePanel();
   const { t } = useTranslation();
-  const isDark = resolvedTheme === "dark";
-  const isDiff = previewMode === "diff";
+  const isDark = resolvedTheme === "dark"; const isDiff = previewMode === "diff";
   const [preview, setPreview] = useState<FilePreviewType | null>(null);
   const [diffResponse, setDiffResponse] = useState<GitFileDiffResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -71,6 +63,8 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     filePath,
     workingDirectory: baseDir,
   });
+  const searchableText = editMode ? editContent : (preview?.type === 'text' ? preview.content ?? '' : '');
+  const fileSearch = useFileSearch(searchableText);
 
   const hasMounted = useRef(false);
   const [expanded, setExpanded] = useState(open);
@@ -184,6 +178,9 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
   useEffect(() => {
     setIsWorkspaceMemoryEditing(false);
+    fileSearch.reset();
+    // File search intentionally resets when the current File changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath]);
 
   useEffect(() => {
@@ -195,8 +192,6 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filePath, baseDir, previewMode]);
 
-  // Auto-switch large markdown to source view to avoid freezing the renderer.
-  // User can still manually flip back to preview — banner stays as a hint.
   useEffect(() => {
     if (isWorkspaceMemory || !preview || preview.type !== 'text') return;
     if (!isRenderable(filePath)) return;
@@ -207,7 +202,6 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
       setMdAutoSource(true);
     }
   }, [preview, filePath, isWorkspaceMemory]);
-
   const handleCopyContent = async () => {
     const text = isDiff
       ? (diffResponse?.diff || '')
@@ -266,7 +260,6 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
       }).catch(() => { });
     }
   };
-
   const handleOpenInNewWindow = () => {
     if (window.electronAPI?.preview?.open) {
       window.electronAPI.preview.open(filePath, baseDir, previewMode);
@@ -298,6 +291,16 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     ? t('fileTree.workspaceMemory')
     : (filePath.split(/[\\/]/).pop() || filePath);
 
+  const openFileSearch = useCallback(() => {
+    if (fileSearch.open) {
+      fileSearch.close();
+      return;
+    }
+    fileSearch.setOpen(true);
+    if (isRenderableFile && renderedViewMode === 'preview') handleRenderedViewModeChange('source');
+  }, [fileSearch, handleRenderedViewModeChange, isRenderableFile, renderedViewMode]);
+  useFileSearchShortcut(!isDiff && preview?.type === 'text', openFileSearch);
+
 
   return (
     <div
@@ -308,6 +311,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
       <div
         className="relative flex h-full flex-1 flex-col overflow-hidden border-l border-border/40 bg-background transition-opacity duration-200"
         style={{ width, minWidth: width, opacity: contentOpacity }}
+        onPointerDown={() => { document.body.dataset.searchSurface = 'file'; }}
       >
         {/* Header */}
         <div className="flex shrink-0 items-center gap-1 pl-3 pr-2 py-1.5">
@@ -356,6 +360,9 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               {isWorkspaceMemoryEditing ? <Eye size={14} /> : <PencilSimple size={14} />}
               {isWorkspaceMemoryEditing ? t('memory.viewProjection') : t('memory.editMemory')}
             </Button>
+          )}
+          {!loading && !isDiff && !isWorkspaceMemory && preview?.type === 'text' && (
+            <FileSearchButton active={fileSearch.open} onClick={openFileSearch} />
           )}
           {!isDiff && !isWorkspaceMemory && (
             <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={handleSaveWrapper} disabled={!dirty || editSaving}>
@@ -444,7 +451,20 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
           </Button>
         </div>
 
-        <div className="shrink-0 border-b border-border/40" />
+        {!fileSearch.open && <div className="shrink-0 border-b border-border/40" />}
+
+        {fileSearch.open && (
+          <SearchFindBar
+            inline
+            query={fileSearch.query}
+            onQueryChange={fileSearch.setQuery}
+            current={fileSearch.index}
+            total={fileSearch.ranges.length}
+            onPrevious={() => fileSearch.move(-1)}
+            onNext={() => fileSearch.move(1)}
+            onClose={fileSearch.close}
+          />
+        )}
 
         {mdAutoSource && isMarkdown && (
           <div className="shrink-0 border-b border-status-warning/30 bg-status-warning/10 px-3 py-1.5 text-xs text-status-warning-foreground">
@@ -467,6 +487,8 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               isDark={isDark}
               onChange={handleContentChange}
               onSave={handleSaveWrapper}
+              searchRanges={fileSearch.open ? fileSearch.ranges : []}
+              activeSearchIndex={fileSearch.index}
             />
           ) : editLoading ? (
             <div className="flex items-center justify-center py-12">

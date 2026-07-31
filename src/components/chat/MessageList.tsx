@@ -49,6 +49,58 @@ interface MessageListProps {
   sessionId?: string;
   onRollback: (keepUpToRowid: number) => void;
   streamSnapshot?: SessionStreamSnapshot | null;
+  searchMatchIds?: Set<string>;
+  activeSearchMessageId?: string | null;
+  searchQuery?: string;
+}
+
+function applySearchHighlights(query: string, matchIds: Set<string>, activeMessageId?: string | null) {
+  const needle = query.toLocaleLowerCase();
+  const highlightedMessages: HTMLElement[] = [];
+
+  for (const messageId of matchIds) {
+    const element = document.getElementById(`msg-${messageId}`);
+    if (!element || !needle) continue;
+    highlightedMessages.push(element);
+
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const textNodes: Text[] = [];
+    let node = walker.nextNode();
+    while (node) {
+      textNodes.push(node as Text);
+      node = walker.nextNode();
+    }
+
+    for (const textNode of textNodes) {
+      const text = textNode.data;
+      const normalized = text.toLocaleLowerCase();
+      let cursor = 0;
+      let start = normalized.indexOf(needle);
+      if (start < 0) continue;
+
+      const fragment = document.createDocumentFragment();
+      while (start >= 0) {
+        fragment.append(text.slice(cursor, start));
+        const mark = document.createElement('mark');
+        mark.dataset.sessionSearchHighlight = messageId === activeMessageId ? 'current' : 'match';
+        mark.textContent = text.slice(start, start + needle.length);
+        fragment.append(mark);
+        cursor = start + needle.length;
+        start = normalized.indexOf(needle, cursor);
+      }
+      fragment.append(text.slice(cursor));
+      textNode.replaceWith(fragment);
+    }
+  }
+
+  return () => {
+    for (const element of highlightedMessages) {
+      for (const mark of element.querySelectorAll<HTMLElement>('[data-session-search-highlight]')) {
+        mark.replaceWith(document.createTextNode(mark.textContent ?? ''));
+      }
+      element.normalize();
+    }
+  };
 }
 
 export function MessageList({
@@ -62,6 +114,9 @@ export function MessageList({
   sessionId,
   onRollback,
   streamSnapshot,
+  searchMatchIds,
+  activeSearchMessageId,
+  searchQuery = '',
 }: MessageListProps) {
   const { t } = useTranslation();
   const anchorIdRef = useRef<string | null>(null);
@@ -82,7 +137,13 @@ export function MessageList({
 
       if (message.role === 'assistant') {
         return (
-          <div key={message.id} id={`msg-${message.id}`} className="group">
+          <div
+            key={message.id}
+            id={`msg-${message.id}`}
+            className={searchMatchIds?.has(message.id)
+              ? `group rounded-lg ${activeSearchMessageId === message.id ? 'ring-1 ring-primary/60 bg-primary/10' : 'bg-primary/5'}`
+              : 'group'}
+          >
             <StreamingMessage
               content={message.content}
               isStreaming={false}
@@ -100,7 +161,13 @@ export function MessageList({
       }
 
       return (
-        <div key={message.id} id={`msg-${message.id}`} className="group">
+        <div
+          key={message.id}
+          id={`msg-${message.id}`}
+          className={searchMatchIds?.has(message.id)
+            ? `group rounded-lg ${activeSearchMessageId === message.id ? 'ring-1 ring-primary/60 bg-primary/10' : 'bg-primary/5'}`
+            : 'group'}
+        >
           <MessageItem
             message={message}
             sessionId={sessionId}
@@ -111,7 +178,12 @@ export function MessageList({
       );
     });
   },
-    [messages, isStreaming, feedbackMap, sessionId, onRollback],
+    [messages, isStreaming, feedbackMap, sessionId, onRollback, searchMatchIds, activeSearchMessageId],
+  );
+
+  useEffect(
+    () => applySearchHighlights(searchQuery, searchMatchIds ?? new Set(), activeSearchMessageId),
+    [activeSearchMessageId, renderedMessages, searchMatchIds, searchQuery],
   );
 
   const handleLoadMore = () => {

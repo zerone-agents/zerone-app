@@ -18,5 +18,6 @@ export * from './cron';
 export * from './agents';
 export * from './cloud-skills';
 export * from './provider-presets';
+export * from './search';
 export * from './scenes';
 export * from './provider-presets';

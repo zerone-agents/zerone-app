@@ -54,5 +54,21 @@ export function extractCleanText(content: string): string {
         .trim();
     } catch { /* parse failure → fall through to raw content */ }
   }
-  return content;
+  return content
+    .replace(/^<!--files:[\s\S]*?-->\s*/, '')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]+\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^```[^\n]*\n?/gm, '')
+    .replace(/^```\s*$/gm, '')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/^[\t ]{0,3}(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/gm, '')
+    .replace(/[*_~]{1,3}/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }

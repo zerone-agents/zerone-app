@@ -503,6 +503,19 @@ function runMigrations(db: Database.Database): void {
       tokenize='unicode61'
     );
 
+    CREATE TABLE IF NOT EXISTS search_index_state (
+      name TEXT PRIMARY KEY,
+      version INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('ready', 'building', 'failed')),
+      processed INTEGER NOT NULL DEFAULT 0,
+      total INTEGER NOT NULL DEFAULT 0,
+      cursor_rowid INTEGER NOT NULL DEFAULT 0,
+      error TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    INSERT OR IGNORE INTO search_index_state (name, version, status)
+    VALUES ('session_messages', 1, 'ready');
+
     CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id);
     CREATE INDEX IF NOT EXISTS idx_messages_created_at ON messages(created_at);
     CREATE INDEX IF NOT EXISTS idx_sessions_updated_at ON chat_sessions(updated_at);
@@ -549,6 +562,7 @@ function runMigrations(db: Database.Database): void {
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');
   addColumnIfMissing(db, 'memory_audit_events', "scope TEXT NOT NULL DEFAULT 'global'");
+  addColumnIfMissing(db, 'search_index_state', 'cursor_rowid INTEGER NOT NULL DEFAULT 0');
   db.prepare(`UPDATE memory_records
     SET importance = CASE
       WHEN importance <= 37 THEN 25
@@ -656,36 +670,117 @@ function ensureFtsIntegrity(db: Database.Database): void {
   const ftsCount = (db.prepare('SELECT COUNT(*) AS cnt FROM message_texts').get() as { cnt: number }).cnt;
   const nullContentCount = (db.prepare("SELECT COUNT(*) AS cnt FROM message_texts WHERE clean_text IS NULL").get() as { cnt: number }).cnt;
   if (msgCount === ftsCount && nullContentCount === 0) return;
+  const existing = db.prepare(`
+    SELECT status FROM search_index_state WHERE name = 'session_messages'
+  `).get() as { status: string } | undefined;
+  if (existing?.status === 'building') {
+    scheduleFtsRebuild(db, msgCount, true);
+    return;
+  }
 
-  diagnosticLog.warn('fts-index-rebuilding', {
+  diagnosticLog.warn('fts-index-rebuild-scheduled', {
     messages: msgCount,
     indexedMessages: ftsCount,
     nullContent: nullContentCount,
   });
+  db.prepare(`
+    INSERT INTO search_index_state (name, version, status, processed, total, cursor_rowid, error, updated_at)
+    VALUES ('session_messages', 1, 'building', 0, ?, 0, NULL, datetime('now'))
+    ON CONFLICT(name) DO UPDATE SET
+      status = 'building', processed = 0, total = excluded.total, cursor_rowid = 0,
+      error = NULL, updated_at = datetime('now')
+  `).run(msgCount);
+  scheduleFtsRebuild(db, msgCount, false);
+}
 
-  const rows = db.prepare('SELECT id, session_id, role, content, created_at FROM messages ORDER BY created_at ASC').all() as { id: string; session_id: string; role: string; content: string; created_at: string }[];
+function scheduleFtsRebuild(db: Database.Database, total: number, resume: boolean): void {
+  if (!resume) {
+    db.exec('DROP TABLE IF EXISTS message_texts_rebuild');
+    db.exec(`CREATE VIRTUAL TABLE message_texts_rebuild USING fts5(
+      message_id UNINDEXED,
+      clean_text,
+      session_id UNINDEXED,
+      role UNINDEXED,
+      created_at UNINDEXED,
+      tokenize='unicode61'
+    )`);
+  }
+  const checkpoint = resume ? db.prepare(`
+    SELECT processed, cursor_rowid FROM search_index_state WHERE name = 'session_messages'
+  `).get() as { processed: number; cursor_rowid: number } | undefined : undefined;
+  let lastRowid = checkpoint?.cursor_rowid ?? 0;
+  let processed = checkpoint?.processed ?? 0;
+  const batchSize = 500;
 
-  db.exec('DROP TABLE IF EXISTS message_texts');
-  db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS message_texts USING fts5(
-    message_id UNINDEXED,
-    clean_text,
-    session_id UNINDEXED,
-    role UNINDEXED,
-    created_at UNINDEXED,
-    tokenize='unicode61'
-  )`);
+  const runBatch = () => {
+    try {
+      if (!db.open) return;
+      const rows = db.prepare(`
+        SELECT rowid, id, session_id, role, content, created_at
+        FROM messages
+        WHERE rowid > ?
+        ORDER BY rowid ASC
+        LIMIT ?
+      `).all(lastRowid, batchSize) as Array<{
+        rowid: number; id: string; session_id: string; role: string; content: string; created_at: string;
+      }>;
+      const insert = db.transaction(() => {
+        const statement = db.prepare(
+          'INSERT INTO message_texts_rebuild (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)',
+        );
+        for (const row of rows) {
+          const cleanText = extractCleanText(row.content);
+          if (cleanText) statement.run(row.id, cleanText, row.session_id, row.role, row.created_at);
+          lastRowid = row.rowid;
+          processed += 1;
+        }
+      });
+      insert();
+      db.prepare(`
+        UPDATE search_index_state
+        SET processed = ?, total = ?, cursor_rowid = ?, updated_at = datetime('now')
+        WHERE name = 'session_messages'
+      `).run(processed, total, lastRowid);
+      if (rows.length === batchSize) {
+        setImmediate(runBatch);
+        return;
+      }
 
-  const backfill = db.transaction(() => {
-    const stmt = db.prepare(
-      'INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)'
-    );
-    for (const row of rows) {
-      const cleanText = extractCleanText(row.content);
-      if (!cleanText) continue;
-      stmt.run(row.id, cleanText, row.session_id, row.role, row.created_at);
+      const finalize = db.transaction(() => {
+        // Catch messages committed after the final scanned row before switching.
+        const lateRows = db.prepare(`
+          SELECT id, session_id, role, content, created_at
+          FROM messages WHERE rowid > ? ORDER BY rowid ASC
+        `).all(lastRowid) as Array<{ id: string; session_id: string; role: string; content: string; created_at: string }>;
+        const statement = db.prepare(
+          'INSERT INTO message_texts_rebuild (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, ?, ?)',
+        );
+        for (const row of lateRows) {
+          const cleanText = extractCleanText(row.content);
+          if (cleanText) statement.run(row.id, cleanText, row.session_id, row.role, row.created_at);
+        }
+        db.exec('DROP TABLE message_texts');
+        db.exec('ALTER TABLE message_texts_rebuild RENAME TO message_texts');
+        db.prepare(`
+          UPDATE search_index_state
+          SET status = 'ready', processed = total, cursor_rowid = 0, error = NULL, updated_at = datetime('now')
+          WHERE name = 'session_messages'
+        `).run();
+      });
+      finalize();
+      diagnosticLog.info('fts-index-rebuilt', { rowsProcessed: processed });
+    } catch (error) {
+      if (!db.open) return;
+      db.prepare(`
+        UPDATE search_index_state
+        SET status = 'failed', error = ?, updated_at = datetime('now')
+        WHERE name = 'session_messages'
+      `).run(error instanceof Error ? error.message : String(error));
+      diagnosticLog.warn('fts-index-rebuild-failed', {
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
-  });
-  backfill();
-  diagnosticLog.info('fts-index-rebuilt', { rowsProcessed: rows.length });
+  };
+  setImmediate(runBatch);
 }
 const diagnosticLog = createDiagnosticLogger({ source: 'server' });

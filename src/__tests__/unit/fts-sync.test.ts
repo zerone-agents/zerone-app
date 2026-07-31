@@ -78,6 +78,11 @@ describe('extractCleanText via addMessage', () => {
     assert.equal(findFts(msg.id), 'Just a regular message');
   });
 
+  it('indexes rendered Markdown text instead of Markdown syntax', () => {
+    const msg = addMessage(sessionId, 'assistant', '# Heading\nSee [the docs](https://example.com) and `code`.');
+    assert.equal(findFts(msg.id), 'Heading\nSee the docs and code.');
+  });
+
   it('falls back to raw content for unparseable JSON', () => {
     const msg = addMessage(sessionId, 'user', '[invalid json]');
     assert.equal(findFts(msg.id), '[invalid json]');

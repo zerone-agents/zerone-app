@@ -1,33 +1,32 @@
 import { MagnifyingGlass } from "@/components/ui/icon";
-import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import type { TranslationKey } from "@/i18n";
 
 interface ChatListHeaderProps {
-  searchQuery: string;
-  onSearchChange: (value: string) => void;
+  onOpenSearch: () => void;
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
 }
 
 export function ChatListHeader({
-  searchQuery,
-  onSearchChange,
+  onOpenSearch,
   t,
 }: ChatListHeaderProps) {
   return (
     <div className="px-3 pt-1.5 pb-3">
       <div className="flex items-center gap-1.5">
-        <div className="relative flex-1">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onOpenSearch}
+          className="relative flex h-7 flex-1 items-center rounded-md border bg-transparent px-2.5 text-xs text-muted-foreground hover:bg-accent"
+        >
           <MagnifyingGlass
             size={12}
-            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+            className="mr-2 shrink-0 text-muted-foreground"
           />
-          <Input
-            placeholder={t('chatList.searchSessions')}
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            className="h-7 pl-7 text-xs"
-          />
-        </div>
+          <span className="truncate">{t('chatList.searchSessions')}</span>
+          <kbd className="ml-auto text-[10px] text-muted-foreground">⌘K</kbd>
+        </Button>
       </div>
     </div>
   );
