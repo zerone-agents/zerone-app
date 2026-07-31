@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { ToolContext } from '@zerone-agent/open-agent-sdk';
 import { MemoryConflictError, MemoryStore, workspaceIdForPath } from '../../lib/memory/store';
 import { MEMORY_AUDIT_EVENT_LIMIT } from '../../lib/memory/format';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
@@ -10,6 +11,26 @@ import { createMemoryTool } from '../../lib/memory/memory-tool';
 import { closeDb, createSession } from '../../lib/db';
 
 let tempDir = '';
+
+function createToolContext(agentId: string): ToolContext {
+  return {
+    cwd: tempDir,
+    agentId,
+    services: {
+      team: { teams: new Map(), counter: 0 },
+      messaging: {
+        send() {},
+        read() { return []; },
+        broadcast() {},
+        clear() {},
+      },
+      askUser: null,
+      toolSearch: { deferredTools: [] },
+      plan: { active: false, currentPlan: null },
+      config: new Map(),
+    },
+  };
+}
 
 describe('MemoryStore', () => {
   beforeEach(() => {
@@ -36,7 +57,7 @@ describe('MemoryStore', () => {
     const tool = createMemoryTool(new FileMemoryProvider());
     await tool.call(
       { action: 'add', target: 'memory', content: '优先保留这条记忆', importance: 'high' },
-      { cwd: tempDir, agentId: 'test-agent' },
+      createToolContext('test-agent'),
     );
     assert.equal(new MemoryStore().list('global')[0]?.importance, 75);
   });
@@ -45,7 +66,7 @@ describe('MemoryStore', () => {
     const tool = createMemoryTool(new FileMemoryProvider());
     const result = await tool.call(
       { action: 'add', target: 'memory', content: '缺少重要度' },
-      { cwd: tempDir, agentId: 'test-agent' },
+      createToolContext('test-agent'),
     );
 
     assert.equal(result.is_error, true);
@@ -56,7 +77,7 @@ describe('MemoryStore', () => {
     const tool = createMemoryTool(new FileMemoryProvider());
     const result = await tool.call(
       { action: 'add', target: 'workspace', content: '不应写入任何工作区', importance: 'low' },
-      { cwd: tempDir, agentId: 'test-agent' },
+      createToolContext('test-agent'),
     );
     assert.equal(result.content, '当前会话没有关联工作区目录，无法操作工作区记忆。');
     assert.equal(result.is_error, true);
@@ -79,7 +100,7 @@ describe('MemoryStore', () => {
         content: '仅属于 workspace-b',
         importance: 'high',
       },
-      { cwd: tempDir, agentId: 'dreaming-agent' },
+      createToolContext('dreaming-agent'),
     );
 
     assert.equal(result.is_error, false);

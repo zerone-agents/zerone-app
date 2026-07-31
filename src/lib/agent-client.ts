@@ -1,6 +1,5 @@
-import { createAgent, initCronTools, setQuestionHandler } from '@zerone-agent/open-agent-sdk';
+import { createAgent, initCronTools } from '@zerone-agent/open-agent-sdk';
 import type { Agent } from '@zerone-agent/open-agent-sdk';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { EventEmitter } from 'node:events';
 import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
 import { createMemoryTool } from './memory/memory-tool';
@@ -15,7 +14,7 @@ import { registerConversation, unregisterConversation, wasSessionInterrupted, cl
 import { setCachedMcpStatus } from './agent-sdk-capabilities';
 import { updateSdkSessionId, getAllSessions, getLatestMessage, getMessages, getMessagesAfterTime, updateMessageSdkId } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
-import { registerPendingQuestion, rejectPendingQuestion, rejectPendingQuestionsForSession } from './question-registry';
+import { rejectPendingQuestionsForSession } from './question-registry';
 import { resolveForAgentRuntime } from './provider-resolver';
 import { notifyPermissionRequest } from './telegram-bot';
 import { classifyError, formatClassifiedError } from './error-classifier';
@@ -23,6 +22,7 @@ import { createDiagnosticLogger } from './diagnostic-log';
 import { DreamScheduler, DEFAULT_GLOBAL_DREAM_PROMPT } from './dreaming';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
+import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
 import {
   assistantHandler,
   toolResultHandler,
@@ -247,78 +247,6 @@ function formatSSE(event: SSEEvent): string {
   return `data: ${JSON.stringify(event)}\n\n`;
 }
 
-// ── AskUserQuestion routing ──
-//
-// The SDK's setQuestionHandler is a module-level global singleton: the most
-// recent registration wins for ALL concurrent sessions. Previously each
-// streamChat() re-registered the handler with a closure over its own
-// ReadableStream controller, which meant the LAST session's controller was
-// used for every session — causing cross-session popups and
-// "Controller is already closed" errors once that controller's stream ended.
-//
-// Fix: register the handler ONCE. It resolves the correct session's
-// controller via AsyncLocalStorage, which propagates through the agent's
-// async query loop so each concurrent session sees its own context.
-
-interface AskUserStreamContext {
-  sessionId: string;
-  controller: ReadableStreamDefaultController<string>;
-}
-
-const askUserContextALS = new AsyncLocalStorage<AskUserStreamContext>();
-
-let askUserHandlerRegistered = false;
-
-function ensureAskUserQuestionHandler(): void {
-  if (askUserHandlerRegistered) return;
-  askUserHandlerRegistered = true;
-
-  setQuestionHandler(async (question, questionOptions, allowMultiselect) => {
-    const ctx = askUserContextALS.getStore();
-    if (!ctx) {
-      console.warn('[agent-client] AskUserQuestion invoked without an active stream context');
-      return '[Non-interactive] No active session is available to answer this question right now.';
-    }
-
-    const { sessionId, controller } = ctx;
-    const { questionId, promise } = registerPendingQuestion(question, questionOptions, sessionId);
-
-    try {
-      controller.enqueue(formatSSE({
-        type: 'user_question',
-        data: JSON.stringify({
-          questionId,
-          question,
-          options: questionOptions,
-          allow_multiselect: !!allowMultiselect,
-        }),
-      }));
-    } catch (err) {
-      console.warn(`[agent-client] Failed to send user_question SSE (id: ${questionId}):`, err);
-      rejectPendingQuestion(questionId);
-      throw new Error('Session stream is no longer active');
-    }
-
-    let answer: string;
-    try {
-      answer = await promise;
-    } finally {
-      try {
-        controller.enqueue(formatSSE({
-          type: 'question_resolved',
-          data: JSON.stringify({ questionId }),
-        }));
-      } catch (err) {
-        console.warn(`[agent-client] Failed to send question_resolved SSE (id: ${questionId}):`, err);
-      }
-    }
-    return answer;
-  });
-}
-
-// Register the global handler as soon as the module loads.
-ensureAskUserQuestionHandler();
-
 // ── streamChat ──
 
 export function streamChat(options: AgentStreamOptions): ReadableStream<string> {
@@ -373,6 +301,9 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         const config = await resolveAgentStreamConfig(options, requestMemoryProvider, enqueue);
         const { agentOptions, shouldResume, resolvedWorkingDirectory, skipPermissions, telegramOpts } = config;
         resolved = config.resolved;
+        agentOptions.toolServices = createAgentToolServices(
+          createAskUserHandler(sessionId, enqueue),
+        );
 
         // ── Step 2: Permission handler ──
         if (!skipPermissions) {
@@ -435,13 +366,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         setCachedMcpStatus(resolved.provider?.id || '', pendingMcpStatus);
         registerConversation(sessionId, sdkAgent);
 
-        // ── Step 4: Bind stream context for AskUserQuestion routing ──
-        // The global handler (registered once at module load) reads this via
-        // AsyncLocalStorage so the user_question SSE is enqueued on THIS
-        // session's controller, not whichever session registered last.
-        askUserContextALS.enterWith({ sessionId, controller });
-
-        // ── Step 5: Stream conversation ──
+        // ── Step 4: Stream conversation ──
         const conversation = sdkAgent.query(
           finalPrompt as unknown as string,
         );
