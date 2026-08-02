@@ -140,7 +140,7 @@ export function ProviderManager() {
       const customModels = group
         ? group.models
             .filter(m => !presetModelIds.has(m.value))
-            .map(m => ({ modelId: m.value, contextWindow: m.contextWindow }))
+            .map(m => ({ modelId: m.value, displayName: m.label, contextWindow: m.contextWindow, efforts: m.efforts }))
         : [];
       setEditInitialCustomModels(customModels);
       setEditingProvider(null);

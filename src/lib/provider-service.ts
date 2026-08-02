@@ -141,11 +141,11 @@ export function createFromPreset(presetKey: string, input: CreateFromPresetInput
       const entry = input.custom_models[i];
       const modelId = entry.modelId.trim();
       if (!modelId) continue;
-      const caps = entry.contextWindow ? JSON.stringify({ contextWindow: entry.contextWindow }) : '{}';
+      const caps = buildModelCapabilities(entry);
       upsertProviderModel({
         provider_id: provider.id,
         model_id: modelId,
-        display_name: modelId,
+        display_name: entry.displayName?.trim() || modelId,
         capabilities_json: caps,
         sort_order: startOrder + i,
       });
@@ -182,11 +182,11 @@ export function updateProvider(id: string, data: UpdateProviderRequest): ApiProv
     data.custom_models.forEach((entry, i) => {
       const trimmed = entry.modelId.trim();
       if (!trimmed) return;
-      const caps = entry.contextWindow ? JSON.stringify({ contextWindow: entry.contextWindow }) : '{}';
+      const caps = buildModelCapabilities(entry);
       upsertProviderModel({
         provider_id: id,
         model_id: trimmed,
-        display_name: trimmed,
+        display_name: entry.displayName?.trim() || trimmed,
         capabilities_json: caps,
         sort_order: startOrder + i,
       });
@@ -325,6 +325,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
             selectionId: model.model_id,
             label: model.display_name || model.model_id,
             contextWindow: extractContextWindow(model.capabilities_json),
+            efforts: extractEfforts(model.capabilities_json),
             capabilities: safeParseJson(model.capabilities_json),
             variants: safeParseJson(model.variants_json),
           })),
@@ -335,6 +336,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
         selectionId: model.model_id,
         label: model.display_name || model.model_id,
         contextWindow: extractContextWindow(model.capabilities_json),
+        efforts: extractEfforts(model.capabilities_json),
         capabilities: safeParseJson(model.capabilities_json),
         variants: safeParseJson(model.variants_json),
       }));
@@ -370,7 +372,7 @@ export function getAllModelGroups(): ProviderModelGroup[] {
 function seedDefaultModels(providerId: string, models: CatalogModel[]): void {
   for (let i = 0; i < models.length; i++) {
     const m = models[i];
-    const caps = m.contextWindow ? JSON.stringify({ contextWindow: m.contextWindow }) : '{}';
+    const caps = buildModelCapabilities(m);
     upsertProviderModel({
       provider_id: providerId,
       model_id: m.modelId,
@@ -379,6 +381,19 @@ function seedDefaultModels(providerId: string, models: CatalogModel[]): void {
       sort_order: i,
     });
   }
+}
+
+function buildModelCapabilities(model: { contextWindow?: number; efforts?: string[] }): string {
+  const capabilities: Record<string, unknown> = {};
+  if (model.contextWindow) capabilities.contextWindow = model.contextWindow;
+  const efforts = [...new Set(
+    (model.efforts ?? [])
+      .filter((effort): effort is string => typeof effort === 'string')
+      .map((effort) => effort.trim())
+      .filter(Boolean),
+  )];
+  if (efforts.length) capabilities.efforts = efforts;
+  return JSON.stringify(capabilities);
 }
 
 function safeParseJson(json: string | undefined | null): Record<string, unknown> {
@@ -412,6 +427,16 @@ function extractContextWindow(capabilitiesJson: string | undefined | null): numb
     if (caps && typeof caps.contextWindow === 'number') return caps.contextWindow;
   } catch { /* ignore */ }
   return undefined;
+}
+
+function extractEfforts(capabilitiesJson: string | undefined | null): string[] | undefined {
+  const efforts = safeParseJson(capabilitiesJson).efforts;
+  if (!Array.isArray(efforts)) return undefined;
+  const values = efforts
+    .filter((effort): effort is string => typeof effort === 'string')
+    .map((effort) => effort.trim())
+    .filter(Boolean);
+  return values.length > 0 ? values : undefined;
 }
 
 // ── Health Check ────────────────────────────────────────────────────

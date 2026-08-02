@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { SpinnerGap } from "@/components/ui/icon";
 import { ProviderIcon } from "./provider-icons";
+import { EffortTagEditor } from "./EffortTagEditor";
 import type { VendorPreset, AuthStyle } from "@/lib/provider-catalog";
 import type { ApiProvider, CustomModelEntry } from "@/types";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -214,7 +215,7 @@ export function PresetConnectDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {preset && (
-        <DialogContent className="max-w-[28rem]">
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[42rem]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2.5">
               <ProviderIcon iconKey={preset.iconKey} />
@@ -354,8 +355,28 @@ export function PresetConnectDialog({
               <div className="space-y-2">
                 <Label className="text-xs text-muted-foreground">{t('provider.customModels' as TranslationKey)}</Label>
                 <div className="space-y-2">
+                  {customModels.length > 0 && (
+                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_9rem_1.5rem] items-end gap-2 px-0.5">
+                      <Label className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                        {t('provider.modelId' as TranslationKey)}
+                      </Label>
+                      <Label className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                        {t('provider.displayName' as TranslationKey)}
+                      </Label>
+                      <Label className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                        {t('provider.contextWindow' as TranslationKey)}
+                      </Label>
+                      <Label className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                        {t('provider.effort' as TranslationKey)}
+                      </Label>
+                      <span aria-hidden="true" />
+                    </div>
+                  )}
                   {customModels.map((model, idx) => (
-                    <div key={idx} className="flex items-center gap-2">
+                    <div
+                      key={idx}
+                      className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_9rem_1.5rem] items-center gap-2"
+                    >
                       <Input
                         value={model.modelId}
                         onChange={(e) => {
@@ -364,9 +385,19 @@ export function PresetConnectDialog({
                           setCustomModels(next);
                         }}
                         placeholder={t('provider.customModelPlaceholder' as TranslationKey)}
-                        className="text-sm font-mono h-8 flex-1"
+                        className="h-8 min-w-0 flex-1 font-mono text-sm"
                       />
-                      <span className="text-xs text-muted-foreground whitespace-nowrap">{t('provider.contextWindow' as TranslationKey)}</span>
+                      <Input
+                        value={model.displayName ?? ''}
+                        onChange={(e) => {
+                          const next = [...customModels];
+                          next[idx] = { ...next[idx], displayName: e.target.value };
+                          setCustomModels(next);
+                        }}
+                        placeholder={t('provider.displayNamePlaceholder' as TranslationKey)}
+                        aria-label={t('provider.displayName' as TranslationKey)}
+                        className="h-8 min-w-0 flex-1 text-sm"
+                      />
                       <Input
                         value={model.contextWindow != null ? model.contextWindow.toLocaleString() : ''}
                         onChange={(e) => {
@@ -376,13 +407,22 @@ export function PresetConnectDialog({
                           setCustomModels(next);
                         }}
                         placeholder="200,000"
-                        className="text-sm h-8 w-28"
+                        className="h-8 w-full text-sm"
                         inputMode="numeric"
+                      />
+                      <EffortTagEditor
+                        efforts={model.efforts}
+                        onChange={(efforts) => {
+                          const next = [...customModels];
+                          next[idx] = { ...next[idx], efforts: efforts.length > 0 ? efforts : undefined };
+                          setCustomModels(next);
+                        }}
                       />
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon-xs"
+                        className="justify-self-center"
                         onClick={() => {
                           setCustomModels(customModels.filter((_, i) => i !== idx));
                         }}

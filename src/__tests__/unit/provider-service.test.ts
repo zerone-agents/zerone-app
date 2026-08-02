@@ -387,6 +387,27 @@ describe('ProviderService', () => {
       assert.equal(provider.preset_key, 'glm-cn');
     });
 
+    it('persists effort levels for custom models', () => {
+      const provider = createFromPreset('glm-cn', {
+        api_key: 'test-key',
+        custom_models: [{
+          modelId: 'custom-reasoning-model',
+          displayName: 'Custom Reasoning Model',
+          contextWindow: 128000,
+          efforts: ['low', 'high', 'max'],
+        }],
+      });
+      testProviderIds.push(provider.id);
+
+      const model = getAllModelGroups()
+        .find((group) => group.provider_id === provider.id)
+        ?.models.find((entry) => entry.value === 'custom-reasoning-model');
+
+      assert.equal(model?.contextWindow, 128000);
+      assert.equal(model?.label, 'Custom Reasoning Model');
+      assert.deepEqual(model?.efforts, ['low', 'high', 'max']);
+    });
+
     it('throws for unknown preset', () => {
       assert.throws(
         () => createFromPreset('unknown-preset', {}),
