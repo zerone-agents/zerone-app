@@ -10,7 +10,7 @@ test('records exceptional lifecycle diagnostics without routine console noise', 
   assert.doesNotMatch(dbConnection, /Opening database at/);
   assert.doesNotMatch(dbConnection, /Database closed gracefully/);
   assert.match(dbConnection, /diagnosticLog\.info\('database-closed'\)/);
-  assert.match(migrations, /diagnosticLog\.warn\('fts-index-rebuilding'/);
+  assert.match(migrations, /diagnosticLog\.warn\('fts-index-rebuild-scheduled'/);
   assert.match(migrations, /diagnosticLog\.info\('fts-index-rebuilt'/);
   assert.match(main, /mainDiagnosticLog\.info\('app-quit-requested'\)/);
   assert.match(main, /mainDiagnosticLog\.warn\('main-window-closed-unexpectedly'\)/);

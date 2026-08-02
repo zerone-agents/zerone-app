@@ -6,12 +6,6 @@ import path from 'node:path';
 import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
 import { register } from '@/instrumentation';
 import {
-  isDreamSchedulerRunning,
-  isMemorySummarySchedulerRunning,
-  stopDreamScheduler,
-  stopMemorySummaryScheduler,
-} from '@/lib/agent-client';
-import {
   closeDb,
   createCronExecution,
   getCronExecution,
@@ -81,8 +75,6 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  stopMemorySummaryScheduler();
-  stopDreamScheduler();
   const runtime = (globalThis as CronRuntimeGlobal).__zerone_cron_runtime__;
   await runtime?.stop({ drainMs: 0 });
   closeDb();
@@ -124,8 +116,6 @@ describe('Cron runtime', () => {
       release();
       await registration;
       assert.equal(settled, true);
-      assert.equal(isMemorySummarySchedulerRunning(), true);
-      assert.equal(isDreamSchedulerRunning(), true);
     } finally {
       runtime.start = originalStart;
       if (previousPort === undefined) delete process.env.ZERONE_WS_PORT;

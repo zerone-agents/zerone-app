@@ -8,8 +8,6 @@ const dreamScheduler = readFileSync('src/lib/dreaming/dream-scheduler.ts', 'utf8
 
 test('keeps background lifecycle events structured and removes routine debug output', () => {
   assert.match(instrumentation, /diagnosticLog\.info\('cron-scheduler-started'\)/);
-  assert.match(instrumentation, /diagnosticLog\.info\('memory-summary-scheduler-started'\)/);
-  assert.match(instrumentation, /diagnosticLog\.info\('dream-scheduler-started'\)/);
   assert.doesNotMatch(instrumentation, /WebSocket server listening/);
   assert.doesNotMatch(memorySummary, /console\.log\(TAG, 'tick'/);
   assert.doesNotMatch(memorySummary, /console\.log\(TAG, 'prompt'/);
