@@ -28,6 +28,11 @@ export function EffortSelectorDropdown({
   const [effortMenuOpen, setEffortMenuOpen] = useState(false);
 
   const levels = supportedEfforts;
+  const formatEffort = (effort: string) => {
+    const key = `messageInput.effort.${effort}` as TranslationKey;
+    const translated = t(key);
+    return translated === key ? effort : translated;
+  };
 
   // Close effort menu on outside click
   useEffect(() => {
@@ -46,7 +51,7 @@ export function EffortSelectorDropdown({
       <PromptInputButton
         onClick={() => setEffortMenuOpen((prev) => !prev)}
       >
-        <span className="text-xs">{t(`messageInput.effort.${selectedEffort}` as TranslationKey)}</span>
+        <span className="text-xs">{formatEffort(selectedEffort)}</span>
         <CaretDown size={10} className={cn("transition-transform duration-200", effortMenuOpen && "rotate-180")} />
       </PromptInputButton>
 
@@ -64,7 +69,7 @@ export function EffortSelectorDropdown({
                   }}
                   className="justify-between"
                 >
-                  <span className="text-xs">{t(`messageInput.effort.${level}` as TranslationKey)}</span>
+                  <span className="text-xs">{formatEffort(level)}</span>
                   {selectedEffort === level && <span className="text-xs">&#10003;</span>}
                 </CommandListItem>
               ))}

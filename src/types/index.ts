@@ -372,7 +372,9 @@ export interface CreateProviderRequest {
 
 export interface CustomModelEntry {
   modelId: string;
+  displayName?: string;
   contextWindow?: number;
+  efforts?: string[];
 }
 
 export interface UpdateProviderRequest {

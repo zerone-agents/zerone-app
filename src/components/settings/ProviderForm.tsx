@@ -89,7 +89,7 @@ export function ProviderForm({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[28rem] overflow-hidden">
+      <DialogContent className="overflow-hidden sm:max-w-[36rem]">
         <DialogHeader>
           <DialogTitle>
             {mode === "edit" ? t('provider.editProvider') : t('provider.addProvider')}
