@@ -1,6 +1,6 @@
 import path from 'path';
 import os from 'os';
-import type { CanUseToolResult } from '@zerone-agent/open-agent-sdk';
+import type { CanUseToolResult } from '@zerone-agent/agent-sdk';
 import { registerPendingPermission } from './permission-registry';
 import { createPermissionRequest } from './db';
 import type { PermissionRequestEvent } from '@/types';

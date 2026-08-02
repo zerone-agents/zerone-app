@@ -19,8 +19,6 @@ test('creates isolated mutable services for each Agent', () => {
   const first = createAgentToolServices();
   const second = createAgentToolServices();
 
-  first.team.counter = 3;
-  first.plan.active = true;
   first.config.set('mode', 'first');
   first.toolSearch.deferredTools.push({
     name: 'FirstOnly',
@@ -31,8 +29,6 @@ test('creates isolated mutable services for each Agent', () => {
     },
   });
 
-  assert.equal(second.team.counter, 0);
-  assert.equal(second.plan.active, false);
   assert.equal(second.config.has('mode'), false);
   assert.deepEqual(second.toolSearch.deferredTools, []);
 });

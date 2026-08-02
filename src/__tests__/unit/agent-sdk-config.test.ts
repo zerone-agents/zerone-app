@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import type { AgentDefinition } from '@zerone-agent/open-agent-sdk';
+import type { AgentDefinition } from '@zerone-agent/agent-sdk';
 import { buildSubagentDefinitions } from '../../lib/agent-client/resolve-config';
 
 describe('SDK Subagent configuration', () => {

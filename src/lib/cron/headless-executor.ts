@@ -1,4 +1,4 @@
-import type { CronTask } from '@zerone-agent/open-agent-sdk';
+import type { CronTask } from '@zerone-agent/agent-sdk';
 import { resolveProvider } from '@/lib/provider-resolver';
 import { updateCronExecution } from '@/lib/db';
 import { getStreamRegistry } from '@/lib/stream-registry';

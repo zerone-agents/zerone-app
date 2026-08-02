@@ -6,7 +6,7 @@ import type {
 import { buildDreamingSystemPrompt, buildDreamingUserPrompt } from './dream-prompt';
 import { formatMemoryImportanceProjection } from '@/lib/memory/importance';
 import type { FileMemoryProvider } from '../memory/file-provider';
-import type { QueryResult } from '@zerone-agent/open-agent-sdk';
+import type { QueryResult } from '@zerone-agent/agent-sdk';
 import type { MemoryEntry } from '../memory/types';
 import fs from 'fs';
 import path from 'path';

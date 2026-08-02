@@ -32,7 +32,7 @@ const repositoryOnlyTraceExcludes = [
 const nextConfig: NextConfig = {
   output: 'standalone',
   serverExternalPackages: [
-    '@zerone-agent/open-agent-sdk',
+    '@zerone-agent/agent-sdk',
     'better-sqlite3',
     'discord.js',
     '@discordjs/ws',

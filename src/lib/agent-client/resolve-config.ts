@@ -1,4 +1,4 @@
-import type { AgentDefinition, AgentOptions, ToolDefinition } from '@zerone-agent/open-agent-sdk';
+import type { AgentDefinition, AgentOptions, ToolDefinition } from '@zerone-agent/agent-sdk';
 import type { AgentStreamOptions, SSEEvent } from '@/types';
 import { getAgentConfig, getSetting, updateSdkSessionId } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';

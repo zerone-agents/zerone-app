@@ -4,7 +4,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import Database from 'better-sqlite3';
-import type { CronTask } from '@zerone-agent/open-agent-sdk';
+import type { CronTask } from '@zerone-agent/agent-sdk';
 import {
   claimCronExecution,
   closeDb,

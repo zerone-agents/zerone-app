@@ -1,5 +1,5 @@
-import { createAgent, initCronTools } from '@zerone-agent/open-agent-sdk';
-import type { Agent } from '@zerone-agent/open-agent-sdk';
+import { createAgent, initCronTools } from '@zerone-agent/agent-sdk';
+import type { Agent } from '@zerone-agent/agent-sdk';
 import { EventEmitter } from 'node:events';
 import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
 import { createMemoryTool } from './memory/memory-tool';
@@ -404,7 +404,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
           switch ((message as { type: string }).type) {
             case 'user': {
-              const userMsg = message as import('@zerone-agent/open-agent-sdk').SDKUserMessage;
+              const userMsg = message as import('@zerone-agent/agent-sdk').SDKUserMessage;
               if (!sdkUserIdCaptured && currentUserMessageId && userMsg.uuid) {
                 sdkUserIdCaptured = true;
                 try {
@@ -417,7 +417,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             }
 
             case 'assistant': {
-              const assistantMsg = message as import('@zerone-agent/open-agent-sdk').SDKAssistantMessage;
+              const assistantMsg = message as import('@zerone-agent/agent-sdk').SDKAssistantMessage;
               if (assistantMsg.uuid) {
                 try {
                   controller.enqueue(formatSSE({
@@ -441,11 +441,11 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
             case 'tool_result': {
               toolResultHandler(
-                message as import('@zerone-agent/open-agent-sdk').SDKToolResultMessage,
+                message as import('@zerone-agent/agent-sdk').SDKToolResultMessage,
                 streamCtx,
               );
               pendingToolUseIds.delete(
-                (message as import('@zerone-agent/open-agent-sdk').SDKToolResultMessage).result.tool_use_id,
+                (message as import('@zerone-agent/agent-sdk').SDKToolResultMessage).result.tool_use_id,
               );
               if (pendingToolUseIds.size === 0 && onSafeBoundary?.('tool_results_complete')) {
                 abortController?.abort(new Error('Steered by queued user message'));
@@ -455,12 +455,12 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             }
 
             case 'partial_message': {
-              partialMessageHandler(message as import('@zerone-agent/open-agent-sdk').SDKPartialMessage, streamCtx);
+              partialMessageHandler(message as import('@zerone-agent/agent-sdk').SDKPartialMessage, streamCtx);
               break;
             }
 
             case 'subagent': {
-              subagentHandler(message as import('@zerone-agent/open-agent-sdk').SDKSubagentMessage, streamCtx);
+              subagentHandler(message as import('@zerone-agent/agent-sdk').SDKSubagentMessage, streamCtx);
               break;
             }
 
@@ -475,7 +475,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             }
 
             case 'result': {
-              resultHandler(message as import('@zerone-agent/open-agent-sdk').SDKResultMessage, streamCtx);
+              resultHandler(message as import('@zerone-agent/agent-sdk').SDKResultMessage, streamCtx);
               break;
             }
 

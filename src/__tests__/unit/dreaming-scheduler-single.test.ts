@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import path from 'path';
 import fs from 'fs';
 import os from 'os';
-import type { QueryResult } from '@zerone-agent/open-agent-sdk';
+import type { QueryResult } from '@zerone-agent/agent-sdk';
 import { deleteSetting, getSetting, setSetting } from '@/lib/db';
 import { formatAuditLocalDate } from '../../lib/dreaming/dream-engine';
 

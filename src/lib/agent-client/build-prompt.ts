@@ -1,4 +1,4 @@
-import type { ContentBlockParam } from '@zerone-agent/open-agent-sdk';
+import type { ContentBlockParam } from '@zerone-agent/agent-sdk';
 import type { FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import fs from 'fs';

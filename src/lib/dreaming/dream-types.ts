@@ -1,4 +1,4 @@
-import type { QueryResult } from '@zerone-agent/open-agent-sdk';
+import type { QueryResult } from '@zerone-agent/agent-sdk';
 import type { MemoryStats } from '../memory/types';
 import type { FileMemoryProvider } from '../memory/file-provider';
 

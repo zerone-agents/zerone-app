@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ToolContext } from '@zerone-agent/open-agent-sdk';
+import type { ToolContext } from '@zerone-agent/agent-sdk';
 import { MemoryConflictError, MemoryStore, workspaceIdForPath } from '../../lib/memory/store';
 import { MEMORY_AUDIT_EVENT_LIMIT } from '../../lib/memory/format';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
@@ -17,16 +17,8 @@ function createToolContext(agentId: string): ToolContext {
     cwd: tempDir,
     agentId,
     services: {
-      team: { teams: new Map(), counter: 0 },
-      messaging: {
-        send() {},
-        read() { return []; },
-        broadcast() {},
-        clear() {},
-      },
       askUser: null,
       toolSearch: { deferredTools: [] },
-      plan: { active: false, currentPlan: null },
       config: new Map(),
     },
   };
@@ -195,5 +187,15 @@ describe('MemoryStore', () => {
     const record = store.create({ scope: 'global', content: 'SQLite 是唯一权威存储' }, { actor: 'ui' });
     store.update(record.id, record.revision, { status: 'archived' }, { actor: 'ui' });
     assert.equal(store.search('SQLite', ['global'])[0]?.id, record.id);
+  });
+
+  it('finds spaced natural-language terms containing a hyphen', () => {
+    const store = new MemoryStore();
+    const record = store.create({
+      scope: 'global',
+      content: '实例 ec2-china 的旧配置已经清理。',
+    }, { actor: 'ui' });
+
+    assert.equal(store.search('EC2 服务器 ec2-china', ['global'])[0]?.id, record.id);
   });
 });

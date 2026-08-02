@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getConversation } from '@/lib/conversation-registry';
-import type { PermissionMode } from '@zerone-agent/open-agent-sdk';
+import type { PermissionMode } from '@zerone-agent/agent-sdk';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
