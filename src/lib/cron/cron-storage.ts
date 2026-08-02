@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
+import type { CronStorage, CronTask } from '@zerone-agent/agent-sdk';
 import { getDb } from '@/lib/db';
 
 type CronTaskWithName = CronTask & { name?: string; modelSelectionId?: string };

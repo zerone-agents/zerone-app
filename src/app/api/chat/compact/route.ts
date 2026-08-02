@@ -7,9 +7,10 @@ import {
   loadSession,
   saveSession,
   SessionData,
-} from '@zerone-agent/open-agent-sdk';
+} from '@zerone-agent/agent-sdk';
 import { getSession, acquireSessionLock, releaseSessionLock, setSessionRuntimeStatus, addMessage } from '@/lib/db';
 import { resolveForAgentRuntime } from '@/lib/provider-resolver';
+import { getStreamRegistry } from '@/lib/stream-registry';
 import { collectStreamResponse } from '../_stream-collector';
 import type { SSEEvent } from '@/types';
 
@@ -39,7 +40,10 @@ export async function POST(request: NextRequest) {
     }
 
     if (!session.sdk_session_id) {
-      return NextResponse.json({ error: 'NO_SDK_SESSION', compacted: false }, { status: 400 });
+      return NextResponse.json(
+        { error: 'NO_SDK_SESSION', code: 'compact.noHistory', compacted: false },
+        { status: 400 },
+      );
     }
 
     lockId = crypto.randomBytes(8).toString('hex');
@@ -136,10 +140,15 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    const [streamForClient, streamForCollect] = stream.tee();
+    const registry = getStreamRegistry();
+    const { collectorStream } = registry.register(
+      sessionId,
+      () => stream,
+      { sdkSessionId: session.sdk_session_id },
+    );
 
     collectStreamResponse(
-      streamForCollect,
+      collectorStream,
       sessionId,
       {},
       () => {
@@ -150,13 +159,7 @@ export async function POST(request: NextRequest) {
       },
     );
 
-    return new Response(streamForClient, {
-      headers: {
-        'Content-Type': 'text/event-stream',
-        'Cache-Control': 'no-cache',
-        'Connection': 'keep-alive',
-      },
-    });
+    return NextResponse.json({ sessionId, started: true });
   } catch (error) {
     console.error('[compact] Failed:', error);
     if (lockId && sessionId) {

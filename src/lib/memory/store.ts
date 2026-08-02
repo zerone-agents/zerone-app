@@ -88,8 +88,10 @@ function toRecord(row: Record<string, unknown>): MemoryRecord {
   };
 }
 
-function isFtsQuerySyntaxError(error: unknown): boolean {
-  return error instanceof Error && /fts5.*(?:syntax|parser)|syntax error near/i.test(error.message);
+function isFtsQuerySyntaxError(error: unknown, query: string): boolean {
+  if (!(error instanceof Error)) return false;
+  if (/fts5.*(?:syntax|parser)|syntax error near/i.test(error.message)) return true;
+  return query.includes('-') && /no such column/i.test(error.message);
 }
 
 export class MemoryStore {
@@ -231,20 +233,25 @@ export class MemoryStore {
         ORDER BY rank LIMIT ?`).all(...params) as Record<string, unknown>[];
       ftsRecords = rows.map(toRecord);
     } catch (error) {
-      if (!isFtsQuerySyntaxError(error)) throw error;
+      if (!isFtsQuerySyntaxError(error, text)) throw error;
     }
     if (ftsRecords.length >= limit) return ftsRecords;
 
     // SQLite's default FTS tokenizer does not segment CJK text, so a query such
     // as "福特" cannot match a record containing "福特T型车". Preserve FTS ranking
     // when it finds results, then fill the remainder with literal substrings.
-    const fallbackConditions = [`scope IN (${scopePlaceholders})`, `status IN ('active', 'archived')`, 'instr(content, ?) > 0'];
+    const literalTerms = text.split(/\s+/).filter(Boolean);
+    const fallbackConditions = [
+      `scope IN (${scopePlaceholders})`,
+      `status IN ('active', 'archived')`,
+      `(${literalTerms.map(() => 'instr(lower(content), lower(?)) > 0').join(' OR ')})`,
+    ];
     const fallbackParams: Array<string | number> = [...scopes];
     if (workspaceId) {
       fallbackConditions.push("(scope != 'workspace' OR workspace_id = ?)");
       fallbackParams.push(workspaceId);
     }
-    fallbackParams.push(text, limit);
+    fallbackParams.push(...literalTerms, limit);
     const fallbackRows = db.prepare(`SELECT * FROM memory_records
       WHERE ${fallbackConditions.join(' AND ')}
       ORDER BY importance DESC, updated_at DESC, id ASC LIMIT ?`).all(...fallbackParams) as Record<string, unknown>[];

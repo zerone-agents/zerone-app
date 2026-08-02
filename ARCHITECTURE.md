@@ -1,6 +1,6 @@
 # ARCHITECTURE.md
 
-Zerone 是自闭环、本地优先的桌面 Agent 平台。Electron 40 做外壳，Next.js 16 (App Router) 做前端和 API 层，better-sqlite3 做本地持久化；`@zerone-agent/open-agent-sdk` 在应用进程内负责 Agent Loop、工具调用和会话运行时。
+Zerone 是自闭环、本地优先的桌面 Agent 平台。Electron 40 做外壳，Next.js 16 (App Router) 做前端和 API 层，better-sqlite3 做本地持久化；`@zerone-agent/agent-sdk` 在应用进程内负责 Agent Loop、工具调用和会话运行时。
 
 ## 目录结构
 
@@ -161,7 +161,7 @@ Schema 定义在 `src/lib/db.ts`，12 张表：
 | 前端框架 | Next.js 16 (App Router) + React 19 |
 | 样式 | Tailwind CSS 4 + Radix UI |
 | 数据库 | better-sqlite3 (WAL) |
-| AI 集成 | @zerone-agent/open-agent-sdk |
+| AI 集成 | @zerone-agent/agent-sdk |
 | IM 集成 | Telegram Bot API, 飞书 SDK (@larksuiteoapi/node-sdk) |
 | 代码高亮 | Shiki |
 | Markdown | react-markdown, streamdown, markdown-it |

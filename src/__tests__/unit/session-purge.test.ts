@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test } from 'node:test';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { saveSession } from '@zerone-agent/open-agent-sdk';
+import { saveSession } from '@zerone-agent/agent-sdk';
 
 import { StreamRegistry } from '../../lib/stream-registry';
 import { registerPendingPermission } from '../../lib/permission-registry';

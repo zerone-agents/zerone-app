@@ -6,7 +6,7 @@ import type {
   McpServerConfig as SdkMcpServerConfig,
   McpSseConfig,
   McpStdioConfig,
-} from '@zerone-agent/open-agent-sdk';
+} from '@zerone-agent/agent-sdk';
 import type { MCPServerConfig } from '@/types';
 
 type McpSource = 'settings' | 'project';

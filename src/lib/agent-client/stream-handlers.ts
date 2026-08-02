@@ -7,7 +7,7 @@ import type {
   SDKToolResultMessage,
   SDKRetryMessage,
   AgentOptions,
-} from '@zerone-agent/open-agent-sdk';
+} from '@zerone-agent/agent-sdk';
 import type { SSEEvent } from '@/types';
 import { setCachedMcpStatus, setCachedPlugins } from '../agent-sdk-capabilities';
 import { notifyGeneric } from '../telegram-bot';

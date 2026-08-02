@@ -1,4 +1,4 @@
-import type { ToolContext } from '@zerone-agent/open-agent-sdk';
+import type { ToolContext } from '@zerone-agent/agent-sdk';
 import type { SSEEvent } from '@/types';
 import { registerPendingQuestion, rejectPendingQuestion } from '../question-registry';
 
@@ -7,36 +7,9 @@ export type AgentToolServices = ToolContext['services'];
 export function createAgentToolServices(
   askUser: AgentToolServices['askUser'] = null,
 ): AgentToolServices {
-  const mailboxes = new Map<
-    string,
-    ReturnType<AgentToolServices['messaging']['read']>
-  >();
-
   return {
-    team: { teams: new Map(), counter: 0 },
-    messaging: {
-      send(to, message) {
-        const mailbox = mailboxes.get(to) ?? [];
-        mailbox.push(message);
-        mailboxes.set(to, mailbox);
-      },
-      read(agentName) {
-        const mailbox = mailboxes.get(agentName) ?? [];
-        mailboxes.set(agentName, []);
-        return mailbox;
-      },
-      broadcast(message) {
-        for (const [agentName, mailbox] of mailboxes) {
-          mailbox.push({ ...message, to: agentName });
-        }
-      },
-      clear() {
-        mailboxes.clear();
-      },
-    },
     askUser,
     toolSearch: { deferredTools: [] },
-    plan: { active: false, currentPlan: null },
     config: new Map(),
   };
 }

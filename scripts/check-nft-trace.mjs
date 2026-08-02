@@ -12,7 +12,7 @@ const requiredStandaloneFiles = [
   'node_modules/next/dist/build/output/log.js',
   'node_modules/next/dist/server/next.js',
   'node_modules/ws/package.json',
-  'node_modules/@zerone-agent/open-agent-sdk/package.json',
+  'node_modules/@zerone-agent/agent-sdk/package.json',
 ];
 const forbiddenFiles = new Set([
   path.join(projectRoot, 'AGENTS.md'),

@@ -1,4 +1,4 @@
-import type { CronTask } from '@zerone-agent/open-agent-sdk';
+import type { CronTask } from '@zerone-agent/agent-sdk';
 import { claimCronExecution, updateCronExecution } from '@/lib/db';
 import type { CronExecutionStatus } from '@/types';
 import { SYSTEM_SLEEP_INTERRUPTED_REASON } from './execution-reasons';

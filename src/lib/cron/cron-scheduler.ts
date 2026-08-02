@@ -1,8 +1,8 @@
 import {
   DEFAULT_CRON_JITTER_CONFIG,
   jitteredNextCronRunMs,
-} from '@zerone-agent/open-agent-sdk';
-import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
+} from '@zerone-agent/agent-sdk';
+import type { CronStorage, CronTask } from '@zerone-agent/agent-sdk';
 
 const CHECK_INTERVAL_MS = 30_000;
 

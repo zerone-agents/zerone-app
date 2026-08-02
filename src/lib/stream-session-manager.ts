@@ -245,14 +245,20 @@ function attachWebSocketStream(stream: ActiveStream, params?: StartStreamParams)
 
 function failToStart(stream: ActiveStream, error: unknown): void {
   const message = error instanceof Error ? error.message : 'Unknown error';
-  const isSessionBusy = (error as { code?: string })?.code === 'SESSION_BUSY';
+  const code = (error as { code?: string })?.code;
+  const isSessionBusy = code === 'SESSION_BUSY';
+  const errorCode = code === 'compact.noHistory'
+    ? code
+    : isSessionBusy
+      ? 'streamError.sessionBusy'
+      : 'streamError.general';
   stream.snapshot = {
     ...buildSnapshot(stream),
     phase: 'error',
     completedAt: Date.now(),
     error: message,
-    errorCode: isSessionBusy ? 'streamError.sessionBusy' : 'streamError.general',
-    errorParams: isSessionBusy ? null : { message },
+    errorCode,
+    errorParams: isSessionBusy || code === 'compact.noHistory' ? null : { message },
     finalMessageContent: null,
     statusText: undefined,
   };
@@ -292,6 +298,44 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
       throw error;
     }
     refreshChatWebSocketSubscription(stream.sessionId);
+    return true;
+  } catch (error) {
+    if (stream.abortController.signal.aborted && stream.isUserStopped) return false;
+    failToStart(stream, error);
+    return false;
+  }
+}
+
+export async function startRegisteredStream(
+  sessionId: string,
+  statusText: string,
+  startBackend: (signal: AbortSignal) => Promise<Response>,
+): Promise<boolean> {
+  const existing = getStreamsMap().get(sessionId);
+  if (existing?.snapshot.phase === 'active') {
+    existing.isUserStopped = true;
+    existing.abortController.abort();
+    cleanupTimers(existing);
+    websocketSubscriptions.get(sessionId)?.();
+  }
+
+  const stream = createLocalStream(sessionId, 'active', Date.now());
+  stream.snapshot = { ...stream.snapshot, statusText };
+  getStreamsMap().set(sessionId, stream);
+  setSessionSnapshot(sessionId, 0, stream.snapshot);
+  startPowerBlocker(sessionId);
+  resetChatWebSocketSequence(sessionId, stream.snapshot.startedAt);
+  if (typeof window !== 'undefined') attachWebSocketStream(stream);
+
+  try {
+    const response = await startBackend(stream.abortController.signal);
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({ error: response.statusText }));
+      const error = new Error(body.error || `Failed to start stream (${response.status})`);
+      if (body.code) Object.assign(error, { code: body.code });
+      throw error;
+    }
+    if (typeof window !== 'undefined') refreshChatWebSocketSubscription(sessionId);
     return true;
   } catch (error) {
     if (stream.abortController.signal.aborted && stream.isUserStopped) return false;

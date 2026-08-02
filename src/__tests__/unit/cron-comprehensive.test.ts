@@ -194,7 +194,7 @@ describe('cron-human: cronToHuman', () => {
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { CronScheduler } = require('../../lib/cron/cron-scheduler') as typeof import('../../lib/cron/cron-scheduler');
-import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
+import type { CronStorage, CronTask } from '@zerone-agent/agent-sdk';
 
 type CronTaskLike = CronTask;
 

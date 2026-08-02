@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import type { CronTask } from '@zerone-agent/open-agent-sdk';
+import type { CronTask } from '@zerone-agent/agent-sdk';
 import type { WebSocket } from 'ws';
 import {
   cleanupClient,

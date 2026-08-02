@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { revertSession } from '@zerone-agent/open-agent-sdk';
+import { revertSession } from '@zerone-agent/agent-sdk';
 import { getSession, getMessageCountAfter, getMessageSdkIdByRowid, truncateMessagesAfterPreservingSdkSession, updateSdkSessionId } from '@/lib/db';
 
 export const runtime = 'nodejs';

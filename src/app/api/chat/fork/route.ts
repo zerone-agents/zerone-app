@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
 
     if (sdkSessionId && sdkMessageId) {
       try {
-        const { forkSession } = await import('@zerone-agent/open-agent-sdk');
+        const { forkSession } = await import('@zerone-agent/agent-sdk');
         forkedId = await forkSession(
           { sessionId: sdkSessionId, messageId: sdkMessageId },
           undefined,

@@ -5,11 +5,11 @@ import {
   QueryEngine,
   SkillRegistry,
   resolveAgent,
-} from '@zerone-agent/open-agent-sdk';
+} from '@zerone-agent/agent-sdk';
 import type {
   AgentDefinition,
   AgentEnvironment,
-} from '@zerone-agent/open-agent-sdk';
+} from '@zerone-agent/agent-sdk';
 
 describe('open-agent-sdk parallel tool results', () => {
   it('emits the short tool result before a concurrent long tool finishes', async () => {

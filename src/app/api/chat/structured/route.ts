@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { query } from '@zerone-agent/open-agent-sdk';
-import type { AgentOptions, SDKMessage, SDKResultMessage } from '@zerone-agent/open-agent-sdk';
+import { query } from '@zerone-agent/agent-sdk';
+import type { AgentOptions, SDKMessage, SDKResultMessage } from '@zerone-agent/agent-sdk';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';

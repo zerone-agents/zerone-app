@@ -1,7 +1,7 @@
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import { deleteSession as deleteSdkSession } from '@zerone-agent/open-agent-sdk';
+import { deleteSession as deleteSdkSession } from '@zerone-agent/agent-sdk';
 
 import type { ChatSession } from '@/types';
 import { purgeSessionDatabase } from '@/lib/db';

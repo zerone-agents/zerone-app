@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { CronStorage, CronTask } from '@zerone-agent/open-agent-sdk';
+import type { CronStorage, CronTask } from '@zerone-agent/agent-sdk';
 import { register } from '@/instrumentation';
 import {
   closeDb,

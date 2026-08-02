@@ -1,4 +1,4 @@
-import { defineTool } from '@zerone-agent/open-agent-sdk';
+import { defineTool } from '@zerone-agent/agent-sdk';
 import type { FileMemoryProvider } from './file-provider';
 
 export function createSessionSearchTool(provider: FileMemoryProvider) {

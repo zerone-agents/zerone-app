@@ -1,4 +1,4 @@
-import type { QueryResult, ToolDefinition } from '@zerone-agent/open-agent-sdk';
+import type { QueryResult, ToolDefinition } from '@zerone-agent/agent-sdk';
 import type { ChatSession } from '@/types';
 import type { FileMemoryProvider } from './file-provider';
 import { getDb } from '@/lib/db';
