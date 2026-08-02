@@ -86,6 +86,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [fileTreeOverlayLocked, setFileTreeOverlayLocked] = useState(false);
 
   useEffect(() => {
+    const handleShortcut = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      const key = event.key.toLocaleLowerCase();
+
+      if (key === 'b') {
+        event.preventDefault();
+        setChatListOpen(!chatListOpen);
+        setSidebarOverlayVisible(false);
+        setSidebarOverlayLocked(false);
+        return;
+      }
+
+      if (key === 'n' && pathname !== '/preview') {
+        event.preventDefault();
+        router.push('/chat');
+        router.refresh();
+        return;
+      }
+
+      if (key === 't' && isSpecificChatPage) {
+        event.preventDefault();
+        setFileTreeOpen(!fileTreeOpen);
+        setFileTreeOverlayVisible(false);
+        setFileTreeOverlayLocked(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleShortcut, true);
+    return () => window.removeEventListener('keydown', handleShortcut, true);
+  }, [chatListOpen, fileTreeOpen, isSpecificChatPage, pathname, router, setChatListOpen, setFileTreeOpen]);
+
+  useEffect(() => {
     if (chatListOpen) {
       const fadeTimer = setTimeout(() => {
         setSidebarOverlayFading(true);

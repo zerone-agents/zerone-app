@@ -299,7 +299,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     fileSearch.setOpen(true);
     if (isRenderableFile && renderedViewMode === 'preview') handleRenderedViewModeChange('source');
   }, [fileSearch, handleRenderedViewModeChange, isRenderableFile, renderedViewMode]);
-  useFileSearchShortcut(!isDiff && preview?.type === 'text', openFileSearch);
+  useFileSearchShortcut(!isDiff && !isWorkspaceMemory && preview?.type === 'text', openFileSearch, isWorkspaceMemory);
 
 
   return (

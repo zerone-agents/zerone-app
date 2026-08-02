@@ -40,15 +40,20 @@ export function useFileSearch(content: string) {
   };
 }
 
-export function useFileSearchShortcut(enabled: boolean, onOpen: () => void) {
+export function useFileSearchShortcut(enabled: boolean, onOpen: () => void, blocked = false) {
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.key.toLocaleLowerCase() !== 'f') return;
-      if (document.body.dataset.searchSurface !== 'file' || !enabled) return;
+      if (document.body.dataset.searchSurface !== 'file') return;
+      if (blocked) {
+        event.preventDefault();
+        return;
+      }
+      if (!enabled) return;
       event.preventDefault();
       onOpen();
     };
     window.addEventListener('keydown', keydown, true);
     return () => window.removeEventListener('keydown', keydown, true);
-  }, [enabled, onOpen]);
+  }, [blocked, enabled, onOpen]);
 }
