@@ -21,6 +21,7 @@ import {
   syncSdkTasks,
   flushPendingTaskSyncs,
 } from '../../lib/db';
+import { shouldClearTodosOnNextTurn } from '../../lib/todo-panel-state';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-task-sync-'));
 process.env.ZERONE_DATA_DIR = tmpDir;
@@ -43,6 +44,16 @@ function taskStatuses(sessionId: string): string[] {
 }
 
 describe('syncSdkTasks', () => {
+  it('clears a non-empty completed todo list on the next turn only', () => {
+    assert.equal(shouldClearTodosOnNextTurn([]), false);
+    assert.equal(shouldClearTodosOnNextTurn([{ status: 'completed' }]), true);
+    assert.equal(shouldClearTodosOnNextTurn([
+      { status: 'completed' },
+      { status: 'pending' },
+    ]), false);
+    assert.equal(shouldClearTodosOnNextTurn([{ status: 'cancelled' }]), false);
+  });
+
   it('flushes immediately on the first call', () => {
     const session = createSession('task-sync-leading');
 

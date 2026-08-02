@@ -59,6 +59,7 @@ export {
   Hourglass,
   Image,
   Info,
+  Keyboard,
   Lightning,
   LinkSimple,
   List,

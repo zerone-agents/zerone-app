@@ -5,6 +5,7 @@ import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/component
 import { CaretDown, CheckCircle, Circle, SpinnerGap, XCircle } from '@/components/ui/icon';
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
+import { shouldClearTodosOnNextTurn, TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
 import { cn } from '@/lib/utils';
 import type { TaskItem } from '@/types';
 
@@ -97,6 +98,16 @@ export function SessionTodoPanel() {
       window.removeEventListener('tasks-updated', handler);
     };
   }, [fetchTasks, applyOptimisticTodos, sessionId]);
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent<{ sessionId?: string }>).detail;
+      if (detail?.sessionId !== sessionId) return;
+      setTasks((current) => shouldClearTodosOnNextTurn(current) ? [] : current);
+    };
+    window.addEventListener(TODO_TURN_STARTED_EVENT, handler);
+    return () => window.removeEventListener(TODO_TURN_STARTED_EVENT, handler);
+  }, [sessionId]);
 
   const handleOpenChange = (open: boolean) => {
     setCollapsed(!open);

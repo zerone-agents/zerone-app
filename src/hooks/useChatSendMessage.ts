@@ -5,6 +5,7 @@ import {
   isStreamActive,
 } from '@/lib/stream-session-manager';
 import { appendCachedMessages } from '@/lib/session-cache';
+import { TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
 import type { FileAttachment, Message, MessageContentBlock } from '@/types';
 
 interface UseChatSendMessageOptions {
@@ -121,6 +122,9 @@ export function useChatSendMessage({
         return false;
       }
 
+      window.dispatchEvent(new CustomEvent(TODO_TURN_STARTED_EVENT, {
+        detail: { sessionId },
+      }));
       if (notices) pendingImageNoticesRef.current = [];
       appendCachedMessages(sessionId, [userMessage]);
       return true;
