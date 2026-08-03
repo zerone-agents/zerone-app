@@ -3,6 +3,9 @@ import os from 'os';
 import path from 'path';
 import mammoth from 'mammoth';
 import type { FileTreeNode, FilePreview } from '@/types';
+import { isPathSafe, isRootPath } from './filesystem-path';
+
+export { isPathSafe, isRootPath } from './filesystem-path';
 
 const IGNORED_NAMES = new Set([
   '.git',
@@ -143,21 +146,6 @@ export function isHtmlFile(filePath: string): boolean {
 export function getFileLanguage(ext: string): string {
   const normalized = ext.replace(/^\./, '').toLowerCase();
   return LANGUAGE_MAP[normalized] || 'plaintext';
-}
-
-export function isPathSafe(basePath: string, targetPath: string): boolean {
-  const resolvedBase = path.resolve(basePath);
-  const resolvedTarget = path.resolve(targetPath);
-  return resolvedTarget.startsWith(resolvedBase + path.sep) || resolvedTarget === resolvedBase;
-}
-
-/**
- * Check if a path is a filesystem root (e.g., `/`, `C:\`, `D:\`).
- * Used to prevent using root as a baseDir for file browsing.
- */
-export function isRootPath(p: string): boolean {
-  const resolved = path.resolve(p);
-  return resolved === path.parse(resolved).root;
 }
 
 export async function scanDirectory(dir: string, depth: number = 3): Promise<FileTreeNode[]> {
