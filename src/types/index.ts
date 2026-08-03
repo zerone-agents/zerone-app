@@ -636,10 +636,10 @@ export interface GitFileDiffResponse {
 }
 
 // ==========================================
-// SSE Event Types (streaming chat response)
+// Agent runtime events
 // ==========================================
 
-export type SSEEventType =
+export type AgentRuntimeEventType =
   | 'text'               // text content delta
   | 'reasoning'          // thinking/reasoning content
   | 'tool_use'           // tool invocation info
@@ -662,15 +662,10 @@ export type SSEEventType =
   | 'keep_alive'         // SDK keep-alive heartbeat (resets idle timer)
   | 'stopped'            // backend force-stopped after interrupt timeout
   | 'assistant_uuid'     // SDK assistant message UUID (for fork support)
-  | 'done'               // stream complete
-  // ── Resume protocol (server → renderer meta-events) ──
-  // Emitted by the StreamRegistry's resume endpoint as the FIRST event on
-  // every subscribe, so a reconnecting renderer can restore its full state.
-  // Never produced by the agent itself.
-  | 'snapshot';
+  | 'done';              // stream complete
 
-export interface SSEEvent {
-  type: SSEEventType;
+export interface AgentRuntimeEvent {
+  type: AgentRuntimeEventType;
   data: string;
   parent_tool_use_id?: string;
   /** MultiTask 子任务索引（仅 subagent 事件携带） */
@@ -1045,7 +1040,7 @@ export interface SessionStreamSnapshot {
   lastUsage?: TokenUsage | null;
 }
 
-export interface ChatWebSocketMessage {
+export interface RuntimeWebSocketMessage {
   type: 'ping' | 'pong' | 'event' | 'snapshot' | 'unsubscribed';
   sessionId?: string;
   seq?: number;
@@ -1053,6 +1048,17 @@ export interface ChatWebSocketMessage {
   event?: Record<string, unknown>;
   snapshot?: SessionStreamSnapshot;
 }
+
+export interface FilesystemSubscriptionParams {
+  kind: 'file' | 'directory';
+  path: string;
+  baseDir?: string;
+}
+
+export type FilesystemRuntimeWebSocketEvent =
+  | { type: 'resource.subscribed'; subscriptionId: string }
+  | { type: 'resource.event'; subscriptionId: string; event: 'changed' }
+  | { type: 'resource.error'; subscriptionId: string; error: string };
 
 export type CronRuntimeWebSocketEvent =
   | { type: 'cron.task.changed'; payload: CronTask }

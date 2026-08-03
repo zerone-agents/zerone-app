@@ -7,7 +7,7 @@ import { createMemorySearchTool } from './memory/memory-search-tool';
 import { createSessionSearchTool } from './memory/session-search-tool';
 import { MemorySummary } from './memory/summary';
 import type { MemoryTarget } from './memory/types';
-import type { AgentStreamOptions, SSEEvent } from '@/types';
+import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
 import { isImageFile } from '@/types';
 import { SqliteCronStorage } from './cron/cron-storage';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
@@ -243,13 +243,9 @@ export function invalidateClientCache(): void {
   // No-op: no CLI path cache to invalidate
 }
 
-function formatSSE(event: SSEEvent): string {
-  return `data: ${JSON.stringify(event)}\n\n`;
-}
-
 // ── streamChat ──
 
-export function streamChat(options: AgentStreamOptions): ReadableStream<string> {
+export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRuntimeEvent> {
   const {
     prompt,
     sessionId,
@@ -261,7 +257,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
     currentUserMessageId,
   } = options;
 
-  return new ReadableStream<string>({
+  return new ReadableStream<AgentRuntimeEvent>({
     async start(controller) {
       let sdkAgent: Agent | null = null;
       let forceClosed = false;
@@ -272,7 +268,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         const actionLabel = event.action === 'add' ? '已记住'
           : event.action === 'replace' ? '已更新'
           : '已遗忘';
-        controller.enqueue(formatSSE({
+        controller.enqueue({
           type: 'status',
           data: JSON.stringify({
             notification: true,
@@ -282,12 +278,12 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             title: `🧠 ${actionLabel}`,
             message: `${targetLabel}：${event.summary}`,
           }),
-        }));
+        });
       };
       sharedMemoryEvents.on('memory-changed', onMemoryChanged);
 
-      const enqueue = (event: SSEEvent) => {
-        controller.enqueue(formatSSE(event));
+      const enqueue = (event: AgentRuntimeEvent) => {
+        controller.enqueue(event);
       };
 
       let resolved: (Awaited<ReturnType<typeof resolveAgentStreamConfig>>)['resolved'] | undefined;
@@ -311,21 +307,21 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
             sessionId,
             workingDir: resolvedWorkingDirectory.path,
             getPermissionProfile: options.getPermissionProfile,
-            sendSSE: (event) => {
-              controller.enqueue(formatSSE({
+            emitPermissionRequest: (event) => {
+              controller.enqueue({
                 type: 'permission_request',
                 data: JSON.stringify(event),
-              }));
+              });
             },
             abortSignal: abortController?.signal,
             onWaitingPermission: () => {
               onRuntimeStatusChange?.('waiting_permission');
             },
             onPermissionResolved: (permissionRequestId) => {
-              controller.enqueue(formatSSE({
+              controller.enqueue({
                 type: 'permission_resolved',
                 data: JSON.stringify({ permissionRequestId }),
-              }));
+              });
               onRuntimeStatusChange?.('running');
             },
             notifyPermissionRequest: (toolName, input) => {
@@ -383,7 +379,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           clearInterval(interruptCheckInterval);
           clearSessionInterrupted(sessionId);
           console.info('[agent-client] SDK did not close within 1.5s after interrupt, force-closing stream');
-          try { controller.enqueue(formatSSE({ type: 'stopped', data: '' })); } catch {}
+          try { controller.enqueue({ type: 'stopped', data: '' }); } catch {}
           try { controller.close(); } catch {}
         }, 200) : undefined;
 
@@ -420,10 +416,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
               const assistantMsg = message as import('@zerone-agent/agent-sdk').SDKAssistantMessage;
               if (assistantMsg.uuid) {
                 try {
-                  controller.enqueue(formatSSE({
+                  controller.enqueue({
                     type: 'assistant_uuid',
                     data: assistantMsg.uuid,
-                  }));
+                  });
                 } catch {}
               }
               assistantHandler(assistantMsg, streamCtx);
@@ -493,14 +489,14 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         }
 
         if (!forceClosed) {
-          controller.enqueue(formatSSE({ type: 'done', data: '' }));
+          controller.enqueue({ type: 'done', data: '' });
           controller.close();
         }
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') {
           console.info('[agent-client] Stream aborted by client (stop button)');
           if (!forceClosed) {
-            try { controller.enqueue(formatSSE({ type: 'done', data: '' })); } catch {}
+            try { controller.enqueue({ type: 'done', data: '' }); } catch {}
             try { controller.close(); } catch {}
           }
           return;
@@ -514,7 +510,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
         if (isAbort) {
           console.info('[agent-client] Stream aborted (detected via signal or message)');
           if (!forceClosed) {
-            try { controller.enqueue(formatSSE({ type: 'done', data: '' })); } catch {}
+            try { controller.enqueue({ type: 'done', data: '' }); } catch {}
             try { controller.close(); } catch {}
           }
           return;
@@ -523,7 +519,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
           clearSessionInterrupted(sessionId);
           console.info('[agent-client] Stream interrupted via interrupt API (stop button)');
           if (!forceClosed) {
-            try { controller.enqueue(formatSSE({ type: 'done', data: '' })); } catch {}
+            try { controller.enqueue({ type: 'done', data: '' }); } catch {}
             try { controller.close(); } catch {}
           }
           return;
@@ -551,7 +547,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
 
         const errorMessage = formatClassifiedError(classified);
         if (!forceClosed) {
-          controller.enqueue(formatSSE({
+          controller.enqueue({
             type: 'error',
             data: JSON.stringify({
               category: classified.category,
@@ -563,8 +559,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<string> 
               rawMessage: classified.rawMessage,
               _formattedMessage: errorMessage,
             }),
-          }));
-          controller.enqueue(formatSSE({ type: 'done', data: '' }));
+          });
+          controller.enqueue({ type: 'done', data: '' });
         }
 
         if (sessionId) {

@@ -1,10 +1,10 @@
 import type { SessionStreamSnapshot } from '@/types';
 
-import type { ChatWebSocketConnectionState } from './chat-websocket-client';
+import type { RuntimeWebSocketConnectionState } from './runtime-websocket-client';
 
 export function shouldShowWebSocketReconnecting(
   phase: SessionStreamSnapshot['phase'] | undefined,
-  connectionState: ChatWebSocketConnectionState,
+  connectionState: RuntimeWebSocketConnectionState,
 ): boolean {
   return connectionState === 'reconnecting'
     && (phase === 'active' || phase === 'reconnecting');

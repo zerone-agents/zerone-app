@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { getStreamRegistry } from '../../lib/stream-registry';
 import { registerClient, handleWebSocketMessage, cleanupClient } from '../../lib/ws-server';
 import type { WebSocket } from 'ws';
+import type { AgentRuntimeEvent } from '../../types';
 
 function createMockWebSocket(): WebSocket {
   const sent: string[] = [];
@@ -28,9 +29,9 @@ describe('stream-registry to websocket forwarding', () => {
     registerClient(ws);
 
     const { collectorStream } = registry.register('session-ws', () => {
-      return new ReadableStream<string>({
+      return new ReadableStream<AgentRuntimeEvent>({
         start(controller) {
-          controller.enqueue('data: {"type":"text","data":"hello"}\n\n');
+          controller.enqueue({ type: 'text', data: 'hello' });
           setTimeout(() => controller.close(), 10);
         },
       });
@@ -64,14 +65,14 @@ describe('stream-registry to websocket forwarding', () => {
     const registry = getStreamRegistry();
     const ws = createMockWebSocket();
     registerClient(ws);
-    let controller: ReadableStreamDefaultController<string> | undefined;
-    const { collectorStream } = registry.register('session-event-generation', () => new ReadableStream<string>({
+    let controller: ReadableStreamDefaultController<AgentRuntimeEvent> | undefined;
+    const { collectorStream } = registry.register('session-event-generation', () => new ReadableStream<AgentRuntimeEvent>({
       start(streamController) { controller = streamController; },
     }), { sdkSessionId: 'sdk-event-generation' });
     const reader = collectorStream.getReader();
 
     handleWebSocketMessage(ws, { type: 'subscribe', sessionId: 'session-event-generation' });
-    controller?.enqueue('data: {"type":"mode_changed","data":"plan"}\n\n');
+    controller?.enqueue({ type: 'mode_changed', data: 'plan' });
     await new Promise(r => setTimeout(r, 10));
 
     const sent = (ws as unknown as { _sent: string[] })._sent;
@@ -91,12 +92,12 @@ describe('stream-registry to websocket forwarding', () => {
     const ws = createMockWebSocket();
     registerClient(ws);
 
-    let firstController: ReadableStreamDefaultController<string> | undefined;
-    let secondController: ReadableStreamDefaultController<string> | undefined;
-    const first = registry.register('session-a', () => new ReadableStream<string>({
+    let firstController: ReadableStreamDefaultController<AgentRuntimeEvent> | undefined;
+    let secondController: ReadableStreamDefaultController<AgentRuntimeEvent> | undefined;
+    const first = registry.register('session-a', () => new ReadableStream<AgentRuntimeEvent>({
       start(controller) { firstController = controller; },
     }), { sdkSessionId: 'sdk-a' });
-    const second = registry.register('session-b', () => new ReadableStream<string>({
+    const second = registry.register('session-b', () => new ReadableStream<AgentRuntimeEvent>({
       start(controller) { secondController = controller; },
     }), { sdkSessionId: 'sdk-b' });
     const firstCollector = first.collectorStream.getReader();
@@ -112,8 +113,8 @@ describe('stream-registry to websocket forwarding', () => {
 
     handleWebSocketMessage(ws, { type: 'unsubscribe', sessionId: 'session-a' });
     const sentBeforeUpdate = sent.length;
-    firstController?.enqueue('data: {"type":"text","data":"ignored"}\n\n');
-    secondController?.enqueue('data: {"type":"text","data":"visible"}\n\n');
+    firstController?.enqueue({ type: 'text', data: 'ignored' });
+    secondController?.enqueue({ type: 'text', data: 'visible' });
     await new Promise(r => setTimeout(r, 120));
 
     const newMessages = sent.slice(sentBeforeUpdate);

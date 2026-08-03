@@ -27,7 +27,9 @@ src/
 │   ├── stream-session-manager.ts  # Renderer WebSocket snapshot 镜像
 │   ├── session-stream-store.ts    # 前端多 session 外部状态仓库
 │   ├── stream-registry.ts         # 后端 Agent 流生命周期与快照
-│   ├── ws-server.ts               # Chat WebSocket 推送
+│   ├── runtime-websocket-client.ts # Renderer 共享 Runtime WebSocket 客户端
+│   ├── ws-server.ts               # Chat/Cron/filesystem Runtime WebSocket
+│   ├── filesystem-subscriptions.ts # 文件与目录 watcher 生命周期
 │   ├── conversation-registry.ts   # 活跃 SDK 会话全局注册
 │   ├── image-generator.ts  # Gemini/Anthropic 图片生成
 │   ├── job-executor.ts     # 批量图片生成任务执行器
@@ -66,13 +68,15 @@ electron/
 
 Chat 运行时由后端拥有，与页面路由生命周期解耦。切换 session 或进入 Skills、设置等页面只会卸载可见会话的 UI pump，不会中止后端 Agent 流或 WebSocket 中的其他 session 订阅。WebSocket 重连通过 `sinceSeq` 重放有限事件日志，再用权威 snapshot 收敛状态；正文 token 更新不会通知 Sidebar 或全局 AppShell。
 
+前后端通信只使用短生命周期 HTTP JSON 与一条共享 Runtime WebSocket。Chat、Cron、文件和目录监听均复用该连接；Zerone API 不提供事件流式 HTTP 响应。服务端 Agent pipeline 使用 `ReadableStream<AgentRuntimeEvent>`，Provider SDK 的上游协议只在适配层内部存在。CLI Tools 页面只检测工具并展示可复制的手动安装命令，不在应用内执行安装。
+
 **Bridge 数据流（远程 IM 控制）：**
 ```
 Telegram/Feishu 消息
   → Adapter 长轮询/WebSocket 接收
   → channelRouter 路由到 Zerone session
   → conversationEngine 调用 SDK
-  → SDK SSE 响应
+  → SDK 上游流式响应
   → deliveryLayer 格式化 + 分片
   → Adapter 发送回 IM
 ```
@@ -105,7 +109,7 @@ Schema 定义在 `src/lib/db.ts`，12 张表：
 **核心组件：**
 - `channel-adapter.ts` — 适配器抽象基类 + 注册工厂
 - `channel-router.ts` — 消息路由（IM → session）
-- `conversation-engine.ts` — 消费 SSE 流、保存消息
+- `conversation-engine.ts` — 消费类型化 Agent 事件流、保存消息
 - `permission-broker.ts` — 权限请求转为 IM 内联按钮
 - `delivery-layer.ts` — 消息分片、速率限制、HTML 降级
 - `bridge-manager.ts` — 生命周期编排

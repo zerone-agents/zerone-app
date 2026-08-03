@@ -1,5 +1,5 @@
 import type { AgentDefinition, AgentOptions, ToolDefinition } from '@zerone-agent/agent-sdk';
-import type { AgentStreamOptions, SSEEvent } from '@/types';
+import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
 import { getAgentConfig, getSetting, updateSdkSessionId } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
@@ -127,7 +127,7 @@ export function resolveAgentConfig(
 export async function resolveAgentStreamConfig(
   options: AgentStreamOptions,
   memoryProvider: FileMemoryProvider,
-  emitSSE: (event: SSEEvent) => void,
+  emitRuntimeEvent: (event: AgentRuntimeEvent) => void,
 ): Promise<ResolvedAgentConfig> {
   const {
     sessionId,
@@ -297,7 +297,7 @@ export async function resolveAgentStreamConfig(
     if (sessionId) {
       try { updateSdkSessionId(sessionId, ''); } catch { /* best effort */ }
     }
-    emitSSE({
+    emitRuntimeEvent({
       type: 'status',
       data: JSON.stringify({
         _internal: true,
@@ -308,7 +308,7 @@ export async function resolveAgentStreamConfig(
     });
   }
   if (shouldResume) {
-    emitSSE({
+    emitRuntimeEvent({
       type: 'status',
       data: JSON.stringify({
         notification: true,

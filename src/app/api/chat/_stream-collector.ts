@@ -2,7 +2,7 @@ import { addMessage, updateMessageSdkId, updateSdkSessionId, updateSessionModel,
 import { wasSessionInterrupted } from '@/lib/conversation-registry';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 import { notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
-import type { SSEEvent, MessageContentBlock, TokenUsage } from '@/types';
+import type { AgentRuntimeEvent, MessageContentBlock, TokenUsage } from '@/types';
 
 interface CollectorState {
   contentBlocks: MessageContentBlock[];
@@ -46,12 +46,12 @@ function flushText(state: CollectorState): void {
   }
 }
 
-function handleTextEvent(state: CollectorState, event: SSEEvent): void {
+function handleTextEvent(state: CollectorState, event: AgentRuntimeEvent): void {
   closeReasoningBlock(state);
   state.currentText += event.data;
 }
 
-function handleReasoningEvent(state: CollectorState, event: SSEEvent): void {
+function handleReasoningEvent(state: CollectorState, event: AgentRuntimeEvent): void {
   flushText(state);
   const lastBlock = state.contentBlocks[state.contentBlocks.length - 1];
   if (lastBlock?.type === 'reasoning') {
@@ -62,7 +62,7 @@ function handleReasoningEvent(state: CollectorState, event: SSEEvent): void {
   }
 }
 
-function handleToolUseEvent(state: CollectorState, event: SSEEvent): void {
+function handleToolUseEvent(state: CollectorState, event: AgentRuntimeEvent): void {
   closeReasoningBlock(state);
   flushText(state);
   try {
@@ -78,7 +78,7 @@ function handleToolUseEvent(state: CollectorState, event: SSEEvent): void {
   }
 }
 
-function handleToolResultEvent(state: CollectorState, event: SSEEvent): void {
+function handleToolResultEvent(state: CollectorState, event: AgentRuntimeEvent): void {
   try {
     const resultData = JSON.parse(event.data);
     const newBlock = {
@@ -104,7 +104,7 @@ function handleToolResultEvent(state: CollectorState, event: SSEEvent): void {
   }
 }
 
-function handleCompactEvent(state: CollectorState, event: SSEEvent): void {
+function handleCompactEvent(state: CollectorState, event: AgentRuntimeEvent): void {
   flushText(state);
   try {
     const compactData = JSON.parse(event.data);
@@ -133,7 +133,7 @@ function handleCompactEvent(state: CollectorState, event: SSEEvent): void {
   }
 }
 
-function handleStatusEvent(sessionId: string, state: CollectorState, event: SSEEvent): void {
+function handleStatusEvent(sessionId: string, state: CollectorState, event: AgentRuntimeEvent): void {
   try {
     const statusData = JSON.parse(event.data);
     if (statusData.session_id) {
@@ -150,7 +150,7 @@ function handleStatusEvent(sessionId: string, state: CollectorState, event: SSEE
   }
 }
 
-function handleTaskUpdateEvent(event: SSEEvent): void {
+function handleTaskUpdateEvent(event: AgentRuntimeEvent): void {
   try {
     const taskData = JSON.parse(event.data);
     if (taskData.session_id && taskData.todos) {
@@ -161,12 +161,12 @@ function handleTaskUpdateEvent(event: SSEEvent): void {
   }
 }
 
-function handleErrorEvent(state: CollectorState, event: SSEEvent): void {
+function handleErrorEvent(state: CollectorState, event: AgentRuntimeEvent): void {
   state.hasError = true;
   state.errorMessage = event.data || 'Unknown error';
 }
 
-function handleResultEvent(sessionId: string, state: CollectorState, event: SSEEvent): void {
+function handleResultEvent(sessionId: string, state: CollectorState, event: AgentRuntimeEvent): void {
   try {
     const resultData = JSON.parse(event.data);
     if (isSdkResultError(resultData) && resultData.subtype) {
@@ -192,12 +192,7 @@ function handleResultEvent(sessionId: string, state: CollectorState, event: SSEE
   }
 }
 
-function processSSELine(sessionId: string, state: CollectorState, line: string): boolean {
-  if (!line.startsWith('data: ')) return false;
-
-  try {
-    const event: SSEEvent = JSON.parse(line.slice(6));
-
+function processRuntimeEvent(sessionId: string, state: CollectorState, event: AgentRuntimeEvent): boolean {
     // Skip subagent-internal events — these belong to Task tool children and
     // should not be flattened into the parent assistant message.
     if ((event as { parent_tool_use_id?: string }).parent_tool_use_id) {
@@ -243,9 +238,6 @@ function processSSELine(sessionId: string, state: CollectorState, line: string):
       case 'done':
         return true;
     }
-  } catch {
-    // skip malformed lines
-  }
   return false;
 }
 
@@ -305,8 +297,8 @@ function persistOnError(sessionId: string, state: CollectorState): void {
   }
 }
 
-function readWithTimeout(reader: ReadableStreamDefaultReader<string>, ms: number) {
-  return new Promise<ReadableStreamReadResult<string>>((resolve, reject) => {
+function readWithTimeout(reader: ReadableStreamDefaultReader<AgentRuntimeEvent>, ms: number) {
+  return new Promise<ReadableStreamReadResult<AgentRuntimeEvent>>((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new DOMException('Reader timeout', 'AbortError'));
     }, ms);
@@ -318,7 +310,7 @@ function readWithTimeout(reader: ReadableStreamDefaultReader<string>, ms: number
 }
 
 export async function collectStreamResponse(
-  stream: ReadableStream<string>,
+  stream: ReadableStream<AgentRuntimeEvent>,
   sessionId: string,
   telegramOpts: { sessionId?: string; sessionTitle?: string; workingDirectory?: string },
   onComplete?: () => void,
@@ -331,7 +323,7 @@ export async function collectStreamResponse(
     while (!streamDone) {
       const interrupted = wasSessionInterrupted(sessionId);
       let done: boolean;
-      let value: string | undefined;
+      let value: AgentRuntimeEvent | undefined;
       if (interrupted) {
         try {
           const result = await readWithTimeout(reader, 10_000);
@@ -350,12 +342,8 @@ export async function collectStreamResponse(
       }
       if (done) break;
 
-      const lines = value!.split('\n');
-      for (const line of lines) {
-        if (processSSELine(sessionId, state, line)) {
-          streamDone = true;
-          break;
-        }
+      if (processRuntimeEvent(sessionId, state, value!)) {
+        streamDone = true;
       }
     }
 

@@ -8,7 +8,7 @@ import type {
   SDKRetryMessage,
   AgentOptions,
 } from '@zerone-agent/agent-sdk';
-import type { SSEEvent } from '@/types';
+import type { AgentRuntimeEvent } from '@/types';
 import { setCachedMcpStatus, setCachedPlugins } from '../agent-sdk-capabilities';
 import { notifyGeneric } from '../telegram-bot';
 import { isSdkResultError } from '../error-classifier';
@@ -19,7 +19,7 @@ import type { TelegramNotifyOptions } from '../telegram-bot';
 type SDKSubtaskCompletedEvent = Extract<SDKSubagentMessage['event'], { type: 'subtask_completed' }>;
 
 export interface StreamContext {
-  enqueue: (event: SSEEvent) => void;
+  enqueue: (event: AgentRuntimeEvent) => void;
   sessionId: string;
   agentRef: { current: Agent | null };
   agentOptions: AgentOptions & { contextWindow?: number };
@@ -155,7 +155,7 @@ export function subagentHandler(msg: SDKSubagentMessage, ctx: StreamContext): vo
     });
   } else if (inner.type === 'subtask_completed') {
     const completed = inner as SDKSubtaskCompletedEvent;
-    // Preserve the app's SSE contract while forwarding SDK 0.8's authoritative
+    // Preserve the app runtime-event contract while forwarding the SDK's authoritative
     // per-subtask completion signal immediately to the renderer.
     ctx.enqueue({
       type: 'subagent_done',

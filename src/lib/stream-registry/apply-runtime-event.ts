@@ -1,7 +1,7 @@
 import type { ServerStreamState } from './types';
 import type {
   PermissionRequestEvent,
-  SSEEvent,
+  AgentRuntimeEvent,
   TokenUsage,
   ToolUseInfo,
   ToolResultInfo,
@@ -26,10 +26,10 @@ import {
 /**
  * Per-state accumulators for subagent text/reasoning deltas.
  *
- * SSE text/reasoning events carry DELTAS, and `updateOrAppendChildTextBlock`
+ * Runtime text/reasoning events carry deltas, and `updateOrAppendChildTextBlock`
  * expects the FULL accumulated content for a given (parent_tool_use_id,
  * task_index) sub-key. The renderer maintains these maps in
- * `consumeSSEStream`; the server needs its own copy. Keyed by state via
+ * the renderer event reducer; the server needs its own copy. Keyed by state via
  * WeakMap so cleanup is automatic when the state is GC'd.
  */
 interface SubAccumulators {
@@ -104,14 +104,14 @@ function buildErrorDisplay(data: string): string {
 }
 
 /**
- * Apply a parsed SSE event to a `ServerStreamState`, updating snapshot fields.
+ * Apply a typed Agent runtime event to `ServerStreamState`.
  *
  * Server-side counterpart of the renderer's event-handlers.ts callbacks,
  * stripped of browser deps (no showToast, no window events, no emit/RAF).
  * The caller is responsible for fan-out and snapshot delivery; this function
  * only mutates the state's snapshot-related fields.
  */
-export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
+export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeEvent): void {
   state.lastEventTime = Date.now();
   const ptuid = event.parent_tool_use_id;
   const isSubagent = !!ptuid;
@@ -168,7 +168,7 @@ export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
         if (ptuid) {
           insertChildToolUseBlock(state, ptuid, tool, taskIndex, taskDescription);
         } else {
-          // Mirror renderer (useSSEStream.ts): reset both text and reasoning
+          // Mirror renderer state: reset both text and reasoning
           // accumulators on top-level tool_use boundary
           state.toolOutputAccumulated = '';
           state.accumulatedText = '';
@@ -416,7 +416,7 @@ export function applySSEEvent(state: ServerStreamState, event: SSEEvent): void {
     case 'permission_request': {
       try {
         const permData = event.data as unknown as PermissionRequestEvent;
-        // event.data is a string per SSEEvent type, but this branch receives
+        // Permission events can also be emitted as structured data by callers.
         // a JSON string. Parse defensively.
         const parsed = typeof permData === 'string'
           ? (JSON.parse(permData) as PermissionRequestEvent)

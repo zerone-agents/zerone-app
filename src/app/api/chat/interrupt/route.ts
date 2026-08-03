@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
 
     // 2. Also interrupt the server-side StreamRegistry. The registry may live
     // in a different Next.js worker, but if it happens to be in this process it
-    // will abort the agent SSE and trigger completion.
+    // will abort the Agent runtime stream and trigger completion.
     try {
       const registry = getStreamRegistry();
       registry.interrupt(sessionId);

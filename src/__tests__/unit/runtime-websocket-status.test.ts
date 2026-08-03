@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { shouldShowWebSocketReconnecting } from '../../lib/chat-websocket-status';
+import { shouldShowWebSocketReconnecting } from '../../lib/runtime-websocket-status';
 
 test('shows reconnecting for an active session while transport recovers', () => {
   assert.equal(shouldShowWebSocketReconnecting('active', 'reconnecting'), true);

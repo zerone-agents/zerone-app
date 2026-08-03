@@ -1,5 +1,5 @@
 import type { ToolContext } from '@zerone-agent/agent-sdk';
-import type { SSEEvent } from '@/types';
+import type { AgentRuntimeEvent } from '@/types';
 import { registerPendingQuestion, rejectPendingQuestion } from '../question-registry';
 
 export type AgentToolServices = ToolContext['services'];
@@ -16,7 +16,7 @@ export function createAgentToolServices(
 
 export function createAskUserHandler(
   sessionId: string,
-  emitSSE: (event: SSEEvent) => void,
+  emitRuntimeEvent: (event: AgentRuntimeEvent) => void,
 ): NonNullable<AgentToolServices['askUser']> {
   return async (question, questionOptions, allowMultiselect) => {
     const { questionId, promise } = registerPendingQuestion(
@@ -26,7 +26,7 @@ export function createAskUserHandler(
     );
 
     try {
-      emitSSE({
+      emitRuntimeEvent({
         type: 'user_question',
         data: JSON.stringify({
           questionId,
@@ -36,7 +36,7 @@ export function createAskUserHandler(
         }),
       });
     } catch (err) {
-      console.warn(`[agent-client] Failed to send user_question SSE (id: ${questionId}):`, err);
+      console.warn(`[agent-client] Failed to emit user_question (id: ${questionId}):`, err);
       rejectPendingQuestion(questionId);
       throw new Error('Session stream is no longer active');
     }
@@ -45,12 +45,12 @@ export function createAskUserHandler(
       return await promise;
     } finally {
       try {
-        emitSSE({
+        emitRuntimeEvent({
           type: 'question_resolved',
           data: JSON.stringify({ questionId }),
         });
       } catch (err) {
-        console.warn(`[agent-client] Failed to send question_resolved SSE (id: ${questionId}):`, err);
+        console.warn(`[agent-client] Failed to emit question_resolved (id: ${questionId}):`, err);
       }
     }
   };

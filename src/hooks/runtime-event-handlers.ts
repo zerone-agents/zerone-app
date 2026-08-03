@@ -1,4 +1,4 @@
-import type { SSEEvent, PermissionRequestEvent, SessionStreamSnapshot, TokenUsage } from '@/types';
+import type { AgentRuntimeEvent, PermissionRequestEvent, TokenUsage } from '@/types';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 
 interface RawSdkUsage {
@@ -62,7 +62,7 @@ export interface SubagentDoneInfo {
   max_turns_hit: boolean;
 }
 
-export interface SSECallbacks {
+export interface RuntimeEventCallbacks {
   onText: (accumulated: string, parentToolUseId?: string, taskIndex?: number, taskDescription?: string) => void;
   onReasoning: (accumulated: string, parentToolUseId?: string, taskIndex?: number, taskDescription?: string) => void;
   onToolUse: (tool: ToolUseInfo) => void;
@@ -102,20 +102,13 @@ export interface SSECallbacks {
   onResult?: (usage?: TokenUsage) => void;
   onUsage?: (usage: TokenUsage) => void;
   onStopped?: () => void;
-  /**
-   * Fired when the server emits a `snapshot` meta-event — the first event on
-   * every (re)subscribe. The renderer uses it to fully restore stream state
-   * (accumulated text, blocks, tool uses, etc.) before live events resume.
-   * Never produced by the agent itself.
-   */
-  onSnapshot?: (snapshot: SessionStreamSnapshot) => void;
 }
 
-export function handleSSEEvent(
-  event: SSEEvent,
+export function handleRuntimeEvent(
+  event: AgentRuntimeEvent,
   accumulated: string,
   accumulatedByParent: Map<string, string>,
-  callbacks: SSECallbacks,
+  callbacks: RuntimeEventCallbacks,
 ): string {
   const ptuid = event.parent_tool_use_id;
   const isSubagent = !!ptuid;
@@ -390,12 +383,6 @@ export function handleSSEEvent(
     }
 
     case 'done': {
-      return accumulated;
-    }
-
-    case 'snapshot': {
-      // Meta-event handled in consumeSSEStream before reaching here.
-      // If a snapshot slips through, treat it as a no-op.
       return accumulated;
     }
 

@@ -1,12 +1,10 @@
-import type { RuntimeStreamEvent, ServerStreamState, Subscriber } from './stream-registry/types';
-import type { SSEEvent, SessionStreamSnapshot } from '@/types';
-import { applySSEEvent } from './stream-registry/apply-event';
+import type { RuntimeStreamEvent, ServerStreamState } from './stream-registry/types';
+import type { AgentRuntimeEvent, SessionStreamSnapshot } from '@/types';
+import { applyRuntimeEvent } from './stream-registry/apply-runtime-event';
 import { buildServerSnapshot } from './stream-registry/snapshot';
 import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS, EVENT_LOG_LIMIT } from './stream-registry/types';
 import { markBlocksComplete } from './stream-session-manager/stream-blocks';
 import { assembleFinalContent } from './stream-session-manager/final-content';
-
-const HEARTBEAT_INTERVAL_MS = 5_000;
 
 const GLOBAL_KEY = '__streamRegistry__' as const;
 
@@ -45,14 +43,14 @@ export class StreamRegistry {
    * so the caller can persist the stream to the DB independently. The
    * collector branch keeps flowing even if all subscribers disconnect.
    *
-   * Returns `{ collectorStream }` — a live `ReadableStream<string>` the caller
+   * Returns `{ collectorStream }` — a live typed runtime event stream the caller
    * must consume (e.g. via `collectStreamResponse`).
    */
   register(
     sessionId: string,
-    createStream: (abortController: AbortController) => ReadableStream<string>,
+    createStream: (abortController: AbortController) => ReadableStream<AgentRuntimeEvent>,
     opts: { sdkSessionId: string },
-  ): { collectorStream: ReadableStream<string> } {
+  ): { collectorStream: ReadableStream<AgentRuntimeEvent> } {
     if (this.states.get(sessionId)?.snapshot.phase === 'active') {
       this.interrupt(sessionId);
     }
@@ -65,7 +63,6 @@ export class StreamRegistry {
       sessionId,
       sdkSessionId: opts.sdkSessionId,
       snapshot: this.freshSnapshot(sessionId),
-      subscribers: new Map(),
       abortController,
       lastEventTime: Date.now(),
       startedAt: Date.now(),
@@ -88,13 +85,13 @@ export class StreamRegistry {
     // other branch is handed back to the caller for DB persistence. Both
     // branches receive every chunk independently — a subscriber (renderer)
     // disconnecting only drops a subscriber, not the collector.
-    let sourceStream: ReadableStream<string>;
+    let sourceStream: ReadableStream<AgentRuntimeEvent>;
     if (interruptBeforeStart) {
       // A headless caller can be cancelled while /api/chat is still doing its
       // asynchronous pre-registration work. Consume that cancellation as part
       // of registration and do not invoke the agent factory at all.
       abortController.abort(pendingInterruptReason);
-      sourceStream = new ReadableStream<string>({
+      sourceStream = new ReadableStream<AgentRuntimeEvent>({
         start(controller) {
           controller.close();
         },
@@ -111,7 +108,7 @@ export class StreamRegistry {
     return { collectorStream: forCollector };
   }
 
-  private recordEvent(state: ServerStreamState, event: SSEEvent): void {
+  private recordEvent(state: ServerStreamState, event: AgentRuntimeEvent): void {
     state.sequence += 1;
     const runtimeEvent = { seq: state.sequence, startedAt: state.startedAt, event };
     state.eventLog.push(runtimeEvent);
@@ -143,131 +140,46 @@ export class StreamRegistry {
     };
   }
 
-  /**
-   * Consume the upstream stream. Each chunk is forwarded verbatim (as bytes)
-   * to every live subscriber. On normal completion or error, the snapshot
-   * phase transitions and the session is scheduled for GC.
-   */
   private async consumeStream(
-  sessionId: string,
-  stream: ReadableStream<string>,
-): Promise<void> {
-  const state = this.states.get(sessionId);
-  if (!state) return;
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  // SSE events can span multiple chunks; buffer carries the trailing
-  // partial line across reads.
-  let buffer = '';
-  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-  const heartbeatPayload = new TextEncoder().encode(':heartbeat\n\n');
+    sessionId: string,
+    stream: ReadableStream<AgentRuntimeEvent>,
+  ): Promise<void> {
+    const state = this.states.get(sessionId);
+    if (!state) return;
+    const reader = stream.getReader();
 
-  try {
-    // Send periodic SSE comment lines to keep the subscriber connection alive
-    // through proxies and the Next.js dev server, which may idle-timeout long
-    // requests even when data is flowing.
-    heartbeatTimer = setInterval(() => {
-      for (const [subId, sub] of state.subscribers) {
-        try {
-          sub.controller.enqueue(heartbeatPayload);
-        } catch {
-          state.subscribers.delete(subId);
-        }
+    try {
+      while (true) {
+        const { done, value: event } = await reader.read();
+        if (done) break;
+        state.lastEventTime = Date.now();
+        applyRuntimeEvent(state, event);
+        this.recordEvent(state, event);
       }
-    }, HEARTBEAT_INTERVAL_MS);
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      state.lastEventTime = Date.now();
-      // Upstream is typed as string, but SSE transports carry bytes.
-      const raw = value as unknown;
-      const chunk =
-        raw instanceof Uint8Array
-          ? raw
-          : new TextEncoder().encode(String(value));
-      // Parse SSE events from this chunk and update the snapshot.
-      // The chunk may complete one or more `data: ...\n` lines or leave a
-      // trailing partial line — the buffer handles the latter.
-      buffer += decoder.decode(chunk, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) {
-        if (!line.startsWith('data: ')) continue;
-        const payload = line.slice(6);
-        // Skip the subscriber-facing snapshot events we emit ourselves —
-        // they're not agent SSE events.
-        // Parse and apply; malformed payloads are silently ignored.
-        try {
-          const event = JSON.parse(payload) as { type?: string };
-          // Only apply agent-originated events. Skip our own `snapshot`
-          // fan-out events (which would otherwise be interpreted as
-          // agent data and cause recursive snapshot updates).
-          if (event.type === 'snapshot') continue;
-          const typedEvent = event as SSEEvent;
-          applySSEEvent(state, typedEvent);
-          this.recordEvent(state, typedEvent);
-        } catch {
-          // not JSON or parse error — skip
-        }
-      }
-
-      // Legacy internal subscribers receive the raw chunk only after the
-      // authoritative runtime state and sequence have advanced.
-      for (const [subId, sub] of state.subscribers) {
-        try {
-          sub.controller.enqueue(chunk);
-        } catch {
-          state.subscribers.delete(subId);
-        }
-      }
-    }
-    // Flush any trailing buffered line (defensive: well-formed SSE always
-    // ends with \n, but real-world streams occasionally omit it).
-    if (buffer.startsWith('data: ')) {
-      try {
-        const event = JSON.parse(buffer.slice(6)) as { type?: string };
-        if (event.type !== 'snapshot') {
-          const typedEvent = event as SSEEvent;
-          applySSEEvent(state, typedEvent);
-          this.recordEvent(state, typedEvent);
-        }
-      } catch {
-        // trailing partial — ignore
-      }
-      buffer = '';
-    }
-    this.complete(state, {
-      phase: state.abortController.signal.aborted
-        ? 'stopped'
-        : state.snapshot.errorCode
-          ? 'error'
-          : 'completed',
-    });
-  } catch (err) {
-    if (heartbeatTimer) {
-      clearInterval(heartbeatTimer);
-      heartbeatTimer = null;
-    }
-    if (state.abortController.signal.aborted) {
-      this.complete(state, { phase: 'stopped' });
-    } else {
-      const msg = err instanceof Error ? err.message : 'Unknown error';
       this.complete(state, {
-        phase: 'error',
-        error: msg,
-        errorCode: 'streamError.general',
+        phase: state.abortController.signal.aborted
+          ? 'stopped'
+          : state.snapshot.errorCode
+            ? 'error'
+            : 'completed',
       });
-    }
-  } finally {
-    if (heartbeatTimer) {
-      clearInterval(heartbeatTimer);
-      heartbeatTimer = null;
+    } catch (err) {
+      if (state.abortController.signal.aborted) {
+        this.complete(state, { phase: 'stopped' });
+      } else {
+        const msg = err instanceof Error ? err.message : 'Unknown error';
+        this.complete(state, {
+          phase: 'error',
+          error: msg,
+          errorCode: 'streamError.general',
+        });
+      }
+    } finally {
+      reader.releaseLock();
     }
   }
-}
 
-  /** Apply a terminal phase to the state's snapshot and notify subscribers. */
+  /** Apply a terminal phase to the authoritative snapshot. */
   private complete(
     state: ServerStreamState,
     overrides: Partial<Pick<SessionStreamSnapshot, 'phase' | 'error' | 'errorCode'>> & {
@@ -293,51 +205,7 @@ export class StreamRegistry {
       type: overrides.phase === 'stopped' ? 'stopped' : overrides.phase === 'error' ? 'error' : 'done',
       data: overrides.error ?? '',
     });
-    this.notifySubscribersSnapshot(state);
-    // Terminal snapshot delivered: close the live SSE channel so the renderer
-    // observes completion immediately instead of waiting for the GC timer.
-    for (const sub of state.subscribers.values()) {
-      try {
-        sub.controller.close();
-      } catch {
-        // already closed; ignore
-      }
-    }
     this.scheduleGC(state);
-  }
-
-  /**
-   * Subscribe to a session's stream. Returns a `ReadableStream<Uint8Array>`
-   * (SSE-formatted) or `null` if the session is unknown.
-   *
-   * The first emitted event is always a full `snapshot` so a reconnecting UI
-   * can restore its state before receiving live chunks.
-   *
-   * `onCancel` is invoked when this subscriber disconnects (e.g. renderer closes
-   * the SSE connection). This is more reliable than `request.signal` for
-   * detecting renderer drops behind proxies or during dev-server restarts.
-   */
-  subscribe(
-    sessionId: string,
-    opts?: { onCancel?: () => void },
-  ): ReadableStream<Uint8Array> | null {
-    const state = this.states.get(sessionId);
-    if (!state) return null;
-    const snapshot = buildServerSnapshot(state);
-    const subId = `sub-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const subscribers = state.subscribers;
-    return new ReadableStream<Uint8Array>({
-      start(controller) {
-        const sub: Subscriber = { id: subId, controller };
-        subscribers.set(subId, sub);
-        const snapEvent = `data: ${JSON.stringify({ type: 'snapshot', snapshot })}\n\n`;
-        controller.enqueue(new TextEncoder().encode(snapEvent));
-      },
-      cancel() {
-        subscribers.delete(subId);
-        opts?.onCancel?.();
-      },
-    });
   }
 
   /** Abort the agent stream for a session. Safe to call on unknown sessions. */
@@ -390,23 +258,11 @@ export class StreamRegistry {
     return true;
   }
 
-  /**
-   * Evict a retained terminal session snapshot and close any late subscribers.
-   * Active sessions are intentionally left alone so a purge cannot interrupt a
-   * generation that belongs to another lifecycle operation.
-   */
+  /** Evict a retained terminal snapshot without interrupting active work. */
   remove(sessionId: string): void {
     const state = this.states.get(sessionId);
     if (!state || state.snapshot.phase === 'active') return;
 
-    for (const sub of state.subscribers.values()) {
-      try {
-        sub.controller.close();
-      } catch {
-        // The subscriber was already closed.
-      }
-    }
-    state.subscribers.clear();
     state.runtimeListeners.clear();
     this.states.delete(sessionId);
   }
@@ -429,13 +285,6 @@ export class StreamRegistry {
         state.abortController.abort();
       } catch {
         // ignore
-      }
-      for (const sub of state.subscribers.values()) {
-        try {
-          sub.controller.close();
-        } catch {
-          // ignore
-        }
       }
     }
     this.states.clear();
@@ -553,20 +402,6 @@ export class StreamRegistry {
     });
   }
 
-  /** Push a snapshot event to all live subscribers. */
-  private notifySubscribersSnapshot(state: ServerStreamState): void {
-    const snap = buildServerSnapshot(state);
-    const event = `data: ${JSON.stringify({ type: 'snapshot', snapshot: snap })}\n\n`;
-    const encoded = new TextEncoder().encode(event);
-    for (const [subId, sub] of state.subscribers) {
-      try {
-        sub.controller.enqueue(encoded);
-      } catch {
-        state.subscribers.delete(subId);
-      }
-    }
-  }
-
   /** Start the idle-check interval if not already running. */
   private startIdleCheck(): void {
     if (this.idleTimer) return;
@@ -583,20 +418,13 @@ export class StreamRegistry {
     this.idleTimer.unref?.();
   }
 
-  /** Close all subscribers and remove the session after the GC delay. */
+  /** Remove the completed session after the GC delay. */
   private scheduleGC(completedState: ServerStreamState): void {
     const handle = setTimeout(
       () => {
         this.gcTimers.delete(handle);
         const currentState = this.states.get(completedState.sessionId);
         if (currentState !== completedState) return;
-        for (const sub of completedState.subscribers.values()) {
-          try {
-            sub.controller.close();
-          } catch {
-            // already closed; ignore
-          }
-        }
         this.states.delete(completedState.sessionId);
       },
       GC_DELAY_MS,

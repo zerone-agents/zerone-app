@@ -7,7 +7,7 @@ test('active chat wires WebSocket reconnect state to the streaming placeholder',
   const messageList = readFileSync('src/components/chat/MessageList.tsx', 'utf8');
   const streamingMessage = readFileSync('src/components/chat/StreamingMessage.tsx', 'utf8');
 
-  assert.match(chatView, /useChatWebSocketConnection/);
+  assert.match(chatView, /useRuntimeWebSocketConnection/);
   assert.match(chatView, /shouldShowWebSocketReconnecting/);
   assert.match(messageList, /isWebSocketReconnecting/);
   assert.match(streamingMessage, /streaming\.reconnecting/);

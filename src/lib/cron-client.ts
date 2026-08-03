@@ -1,7 +1,7 @@
 'use client';
 
 import type { CronTask, CreateCronTaskParams, CronExecution } from '@/types';
-import { subscribeCronRuntime, subscribeRuntimeWebSocketOpen } from '@/lib/chat-websocket-client';
+import { subscribeCronRuntime, subscribeRuntimeWebSocketOpen } from '@/lib/runtime-websocket-client';
 
 const BASE = '/api/cron';
 

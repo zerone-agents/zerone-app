@@ -1,10 +1,12 @@
 import { WebSocket, WebSocketServer } from 'ws';
 import { getStreamRegistry } from './stream-registry';
+import { createFilesystemSubscription } from './filesystem-subscriptions';
 import type { RuntimeStreamEvent } from './stream-registry/types';
 import type {
   CronExecution,
   CronRuntimeWebSocketEvent,
   CronTask,
+  FilesystemSubscriptionParams,
   SessionStreamSnapshot,
 } from '@/types';
 
@@ -27,6 +29,59 @@ function sessionSubscriptionKey(sessionId: string): string {
 
 function topicSubscriptionKey(topic: 'cron'): string {
   return `topic:${topic}`;
+}
+
+function resourceSubscriptionKey(subscriptionId: string): string {
+  return `resource:${subscriptionId}`;
+}
+
+function sendResourceMessage(ws: WebSocket, message: Record<string, unknown>): void {
+  if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+}
+
+async function handleFilesystemSubscribe(
+  ws: WebSocket,
+  subscriptionId: string,
+  params: FilesystemSubscriptionParams,
+): Promise<void> {
+  const state = clients.get(ws);
+  if (!state) return;
+  const subscriptionKey = resourceSubscriptionKey(subscriptionId);
+  state.subscriptions.get(subscriptionKey)?.();
+  state.subscriptions.delete(subscriptionKey);
+
+  let cancelled = false;
+  const cancelPending = () => { cancelled = true; };
+  state.subscriptions.set(subscriptionKey, cancelPending);
+  try {
+    const unsubscribe = await createFilesystemSubscription(params, (event) => {
+      if (event.event === 'error') {
+        sendResourceMessage(ws, {
+          type: 'resource.error',
+          subscriptionId,
+          error: event.error,
+        });
+        state.subscriptions.get(subscriptionKey)?.();
+        state.subscriptions.delete(subscriptionKey);
+        return;
+      }
+      sendResourceMessage(ws, { type: 'resource.event', subscriptionId, event: 'changed' });
+    });
+    if (cancelled || !clients.has(ws) || state.subscriptions.get(subscriptionKey) !== cancelPending) {
+      unsubscribe();
+      return;
+    }
+    state.subscriptions.set(subscriptionKey, unsubscribe);
+    sendResourceMessage(ws, { type: 'resource.subscribed', subscriptionId });
+  } catch (error) {
+    if (state.subscriptions.get(subscriptionKey) !== cancelPending) return;
+    state.subscriptions.delete(subscriptionKey);
+    sendResourceMessage(ws, {
+      type: 'resource.error',
+      subscriptionId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 function startHeartbeat(): void {
@@ -168,11 +223,28 @@ export function broadcastCronExecutionChanged(execution: CronExecution): void {
 
 export function handleWebSocketMessage(
   ws: WebSocket,
-  message: { type?: string; sessionId?: string; sinceSeq?: number; topic?: 'cron' },
+  message: {
+    type?: string;
+    sessionId?: string;
+    sinceSeq?: number;
+    topic?: 'cron';
+    subscriptionId?: string;
+    resource?: 'filesystem';
+    params?: FilesystemSubscriptionParams;
+  },
 ): void {
   const state = clients.get(ws);
   if (!state) return;
-  if (message.type === 'subscribe' && message.topic === 'cron') {
+  if (message.type === 'resource.subscribe'
+    && message.subscriptionId
+    && message.resource === 'filesystem'
+    && message.params) {
+    void handleFilesystemSubscribe(ws, message.subscriptionId, message.params);
+  } else if (message.type === 'resource.unsubscribe' && message.subscriptionId) {
+    const subscriptionKey = resourceSubscriptionKey(message.subscriptionId);
+    state.subscriptions.get(subscriptionKey)?.();
+    state.subscriptions.delete(subscriptionKey);
+  } else if (message.type === 'subscribe' && message.topic === 'cron') {
     state.subscriptions.set(topicSubscriptionKey(message.topic), () => undefined);
   } else if (message.type === 'unsubscribe' && message.topic === 'cron') {
     const subscriptionKey = topicSubscriptionKey(message.topic);

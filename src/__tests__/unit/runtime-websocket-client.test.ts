@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
-import type { ChatWebSocketMessage, SessionStreamSnapshot } from '../../types';
+import type { FilesystemRuntimeWebSocketEvent, RuntimeWebSocketMessage, SessionStreamSnapshot } from '../../types';
 
 type TimerCallback = () => void;
 
@@ -74,7 +74,7 @@ function makeSnapshot(sessionId: string, startedAt = 1): SessionStreamSnapshot {
   };
 }
 
-function makeSnapshotMessage(sessionId: string, seq: number, startedAt = 1): ChatWebSocketMessage {
+function makeSnapshotMessage(sessionId: string, seq: number, startedAt = 1): RuntimeWebSocketMessage {
   return {
     type: 'snapshot',
     sessionId,
@@ -113,7 +113,7 @@ async function loadClient() {
   }) as unknown as typeof setTimeout;
   globalThis.clearTimeout = (() => undefined) as typeof clearTimeout;
 
-  const moduleUrl = new URL('../../lib/chat-websocket-client.ts', import.meta.url);
+  const moduleUrl = new URL('../../lib/runtime-websocket-client.ts', import.meta.url);
   moduleUrl.searchParams.set('test', crypto.randomUUID());
   return import(moduleUrl.href);
 }
@@ -163,10 +163,41 @@ describe('chat WebSocket connection state', () => {
     assert.equal(FakeWebSocket.instances.length, 1);
   });
 
+  it('restores filesystem resource subscriptions after reconnect', async () => {
+    const client = await loadClient();
+    const received: string[] = [];
+    subscriptions.push(client.subscribeFilesystemRuntime(
+      'watch-1',
+      { kind: 'file', path: '/tmp/example.txt', baseDir: '/tmp' },
+      (event: FilesystemRuntimeWebSocketEvent) => received.push(event.type),
+    ));
+    await flushMicrotasks();
+
+    const first = FakeWebSocket.instances[0];
+    first.open();
+    assert.deepEqual(JSON.parse(first.sent[0]), {
+      type: 'resource.subscribe',
+      subscriptionId: 'watch-1',
+      resource: 'filesystem',
+      params: { kind: 'file', path: '/tmp/example.txt', baseDir: '/tmp' },
+    });
+    first.message(JSON.stringify({
+      type: 'resource.event', subscriptionId: 'watch-1', event: 'changed',
+    }));
+
+    first.closeFromServer();
+    await flushTimers();
+    const replacement = FakeWebSocket.instances[1];
+    replacement.open();
+
+    assert.equal(received.at(-1), 'resource.event');
+    assert.equal(JSON.parse(replacement.sent[0]).subscriptionId, 'watch-1');
+  });
+
   it('accepts a new generation sequence one after a late old-generation snapshot', async () => {
     const client = await loadClient();
     const received: number[] = [];
-    subscriptions.push(client.subscribeChatWebSocket('session-a', (message: ChatWebSocketMessage) => {
+    subscriptions.push(client.subscribeChatWebSocket('session-a', (message: RuntimeWebSocketMessage) => {
       received.push(message.seq ?? 0);
     }));
     sequenceResets.push(() => client.resetChatWebSocketSequence('session-a'));
@@ -192,26 +223,26 @@ describe('chat WebSocket connection state', () => {
 
     const ws = FakeWebSocket.instances[0];
     ws.open();
-    assert.equal(client.getChatWebSocketConnectionState(), 'connecting');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'connecting');
 
     ws.message(JSON.stringify(makeSnapshotMessage('session-a', 1)));
-    assert.equal(client.getChatWebSocketConnectionState(), 'connected');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'connected');
   });
 
   it('remains reconnecting after reopen until a valid snapshot arrives', async () => {
     const client = await connectThroughSnapshot('session-a');
     FakeWebSocket.instances[0].closeFromServer();
-    assert.equal(client.getChatWebSocketConnectionState(), 'reconnecting');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'reconnecting');
 
     await flushTimers();
     const replacement = FakeWebSocket.instances[1];
     replacement.open();
-    assert.equal(client.getChatWebSocketConnectionState(), 'reconnecting');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'reconnecting');
 
     replacement.message('{"type":"ping"}');
-    assert.equal(client.getChatWebSocketConnectionState(), 'reconnecting');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'reconnecting');
     replacement.message(JSON.stringify(makeSnapshotMessage('session-a', 2)));
-    assert.equal(client.getChatWebSocketConnectionState(), 'connected');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'connected');
   });
 
   it('resubscribes after reconnect with the last accepted sequence', async () => {
@@ -238,7 +269,7 @@ describe('chat WebSocket connection state', () => {
       snapshot: {},
     }));
 
-    assert.equal(client.getChatWebSocketConnectionState(), 'reconnecting');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'reconnecting');
   });
 
   it('remains reconnecting after a valid snapshot for an unrelated session', async () => {
@@ -246,7 +277,7 @@ describe('chat WebSocket connection state', () => {
 
     replacement.message(JSON.stringify(makeSnapshotMessage('session-b', 2)));
 
-    assert.equal(client.getChatWebSocketConnectionState(), 'reconnecting');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'reconnecting');
   });
 
   it('starts a new connection epoch as connecting after the last unsubscribe', async () => {
@@ -257,7 +288,7 @@ describe('chat WebSocket connection state', () => {
     const first = FakeWebSocket.instances[0];
     first.open();
     first.message(JSON.stringify(makeSnapshotMessage('session-a', 101)));
-    assert.equal(client.getChatWebSocketConnectionState(), 'connected');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'connected');
 
     unsubscribeA();
     first.closeFromServer();
@@ -267,9 +298,9 @@ describe('chat WebSocket connection state', () => {
     const second = FakeWebSocket.instances[1];
     second.open();
 
-    assert.equal(client.getChatWebSocketConnectionState(), 'connecting');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'connecting');
     second.message(JSON.stringify(makeSnapshotMessage('session-b', 1)));
-    assert.equal(client.getChatWebSocketConnectionState(), 'connected');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'connected');
   });
 
   it('starts the next chat epoch as connecting when cron remains subscribed', async () => {
@@ -282,12 +313,12 @@ describe('chat WebSocket connection state', () => {
     const ws = FakeWebSocket.instances[0];
     ws.open();
     ws.message(JSON.stringify(makeSnapshotMessage('session-a', 101)));
-    assert.equal(client.getChatWebSocketConnectionState(), 'connected');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'connected');
 
     unsubscribeChat();
     subscriptions.push(client.subscribeChatWebSocket('session-b', () => {}));
     sequenceResets.push(() => client.resetChatWebSocketSequence('session-b'));
 
-    assert.equal(client.getChatWebSocketConnectionState(), 'connecting');
+    assert.equal(client.getRuntimeWebSocketConnectionState(), 'connecting');
   });
 });

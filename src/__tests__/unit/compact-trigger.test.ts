@@ -23,7 +23,7 @@ afterEach(() => {
   clearSessionStreamStore();
 });
 
-test('starts compact as a registered stream without consuming the HTTP body as SSE', async () => {
+test('starts compact as a registered typed runtime stream', async () => {
   let requestedUrl = '';
   globalThis.fetch = async (input) => {
     requestedUrl = String(input);

@@ -1,8 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { handleSSEEvent, toTokenUsage } from '../../hooks/useSSEStream/event-handlers';
-import type { SSEEvent, TokenUsage } from '../../types';
+import { handleRuntimeEvent, toTokenUsage } from '../../hooks/runtime-event-handlers';
+import type { AgentRuntimeEvent, TokenUsage } from '../../types';
 
 describe('toTokenUsage', () => {
   it('uses total_input_tokens when present', () => {
@@ -40,10 +40,10 @@ describe('toTokenUsage', () => {
   });
 });
 
-describe('handleSSEEvent usage case', () => {
+describe('handleRuntimeEvent usage case', () => {
   it('invokes onUsage with mapped TokenUsage', () => {
     const captured: TokenUsage[] = [];
-    const event: SSEEvent = {
+    const event: AgentRuntimeEvent = {
       type: 'usage',
       data: JSON.stringify({
         input_tokens: 200,
@@ -53,7 +53,7 @@ describe('handleSSEEvent usage case', () => {
         cache_creation_input_tokens: 0,
       }),
     };
-    handleSSEEvent(event, '', new Map(), {
+    handleRuntimeEvent(event, '', new Map(), {
       onText: () => {},
       onReasoning: () => {},
       onToolUse: () => {},
@@ -77,7 +77,7 @@ describe('handleSSEEvent usage case', () => {
 
   it('ignores malformed usage payload', () => {
     let called = false;
-    handleSSEEvent({ type: 'usage', data: 'not-json' }, '', new Map(), {
+    handleRuntimeEvent({ type: 'usage', data: 'not-json' }, '', new Map(), {
       onText: () => {}, onReasoning: () => {}, onToolUse: () => {}, onToolResult: () => {},
       onToolOutput: () => {}, onToolProgress: () => {}, onCompact: () => {}, onStatus: () => {},
       onPermissionRequest: () => {}, onToolTimeout: () => {}, onModeChanged: () => {},
