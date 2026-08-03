@@ -214,12 +214,13 @@ describe('permission-policy', () => {
       assert.equal(isPathInWorkspace('', ''), false);
     });
 
-    it('returns true for ~/.openagent directory regardless of workspace', () => {
+    it('returns true for ~/.agents directory regardless of workspace', () => {
       const homeDir = os.homedir();
-      const openagentDir = path.join(homeDir, '.openagent');
-      assert.equal(isPathInWorkspace('~/.openagent', workingDir), true);
-      assert.equal(isPathInWorkspace('~/.openagent/sessions', workingDir), true);
-      assert.equal(isPathInWorkspace(path.join(openagentDir, 'config.json'), workingDir), true);
+      const agentsDir = path.join(homeDir, '.agents');
+      assert.equal(isPathInWorkspace('~/.agents', workingDir), true);
+      assert.equal(isPathInWorkspace('~/.agents/sessions', workingDir), true);
+      assert.equal(isPathInWorkspace(path.join(agentsDir, 'config.json'), workingDir), true);
+      assert.equal(isPathInWorkspace('~/.openagent/config.json', workingDir), false);
     });
   });
 

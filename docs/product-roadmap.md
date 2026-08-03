@@ -496,7 +496,7 @@ Agent 调用 mcp__image-gen__generate_image
 │  └────┬────┘ └──┬───┘ └─────┬─────┘        │
 │       │         │           │               │
 │       ▼         ▼           ▼               │
-│  ~/.openagent/memory/<agent>/memories.md    │
+│  ~/.agents/memory/<agent>/memories.md       │
 │                                              │
 │  Dreaming Engine（夜间整理）                   │
 │  ├─ 分析：审阅所有记忆条目                     │

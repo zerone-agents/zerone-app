@@ -101,7 +101,7 @@ test('purgeArchivedSession removes SDK transcript and its owned workspace', asyn
 
   await purgeArchivedSession(getSession(session.id)!);
 
-  assert.equal(fs.existsSync(path.join(os.homedir(), '.openagent', 'sessions', 'sdk-purge')), false);
+  assert.equal(fs.existsSync(path.join(os.homedir(), '.agents', 'sessions', 'sdk-purge')), false);
   assert.equal(fs.existsSync(session.workspace_directory), false);
   assert.equal(getSession(session.id), undefined);
 });

@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { scanSkillsDir } from '../../lib/skill-scanner';
+import { getGlobalSkillsDir, scanSkillsDir } from '../../lib/skill-scanner';
+
+it('uses the SDK global skills directory', () => {
+  assert.equal(getGlobalSkillsDir(), path.join(os.homedir(), '.agents', 'skills'));
+});
 
 describe('scanSkillsDir', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'skill-test-'));

@@ -81,8 +81,8 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
   // to the current platform format before comparison.
   const absolutePath = path.resolve(workingDir, normalizedPath);
 
-  const openagentDir = path.join(os.homedir(), '.openagent');
-  if (absolutePath.startsWith(openagentDir + path.sep) || absolutePath === openagentDir) {
+  const agentsDir = path.join(os.homedir(), '.agents');
+  if (absolutePath.startsWith(agentsDir + path.sep) || absolutePath === agentsDir) {
     return true;
   }
 

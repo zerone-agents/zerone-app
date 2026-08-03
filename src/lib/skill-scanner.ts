@@ -13,7 +13,7 @@ export interface SkillFile {
 }
 
 export function getGlobalSkillsDir(): string {
-  return path.join(os.homedir(), ".openagent", "skills");
+  return path.join(os.homedir(), ".agents", "skills");
 }
 
 export function getZeroneSkillsDir(): string {

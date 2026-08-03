@@ -5,7 +5,7 @@ import os from "os";
 import { getAgentsUsingSkill, removeSkillFromAllAgents } from "@/lib/db";
 
 function getGlobalSkillsDir(): string {
-  return path.join(os.homedir(), ".openagent", "skills");
+  return path.join(os.homedir(), ".agents", "skills");
 }
 
 function getZeroneSkillsDir(): string {
@@ -27,7 +27,7 @@ export async function DELETE(
       removeSkillFromAllAgents(name);
     }
     
-    // 3. Delete skill directory (check both .openagent and .zerone)
+    // 3. Delete skill directory (check both .agents and .zerone)
     const skillsDirs = [getGlobalSkillsDir(), getZeroneSkillsDir()];
     for (const skillsDir of skillsDirs) {
       const skillDir = path.join(skillsDir, name);
