@@ -133,7 +133,7 @@ export const SessionApprovedRegistry = new SessionApprovedRegistryImpl();
 interface CanUseToolHandlerOptions {
   sessionId: string;
   workingDir: string;
-  sendSSE: (event: PermissionRequestEvent) => void;
+  emitPermissionRequest: (event: PermissionRequestEvent) => void;
   abortSignal?: AbortSignal;
   onWaitingPermission?: () => void;
   onPermissionResolved?: (permissionRequestId: string) => void;
@@ -199,7 +199,7 @@ export function createCanUseToolHandler(
       console.warn('[permission-policy] Failed to persist permission request:', e);
     }
 
-    options.sendSSE(permEvent);
+    options.emitPermissionRequest(permEvent);
 
     options.onWaitingPermission?.();
     options.notifyPermissionRequest?.(toolName, input as Record<string, unknown>);

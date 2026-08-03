@@ -1,4 +1,4 @@
-import type { FileAttachment } from '@/types';
+import type { AgentRuntimeEvent, FileAttachment } from '@/types';
 import type { ChannelBinding } from '../types';
 
 export interface PermissionRequestInfo {
@@ -37,7 +37,7 @@ export interface ProcessMessageOptions {
 }
 
 export interface ConsumeStreamOptions {
-  stream: ReadableStream<string>;
+  stream: ReadableStream<AgentRuntimeEvent>;
   sessionId: string;
   callbacks?: ProcessMessageCallbacks;
 }

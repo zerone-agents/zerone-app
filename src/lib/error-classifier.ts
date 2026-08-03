@@ -310,7 +310,7 @@ function buildResult(
 // ── Formatting helper ───────────────────────────────────────────
 
 /**
- * Format a ClassifiedError into a user-friendly string for SSE error events.
+ * Format a ClassifiedError into a user-friendly runtime error string.
  */
 export function formatClassifiedError(err: ClassifiedError): string {
   let msg = err.userMessage;
@@ -325,7 +325,7 @@ export function formatClassifiedError(err: ClassifiedError): string {
 }
 
 /**
- * Serialize a ClassifiedError to a JSON string suitable for SSE error events.
+ * Serialize a ClassifiedError for runtime error events.
  * Frontend can parse this to extract structured error information.
  */
 export function serializeClassifiedError(err: ClassifiedError): string {

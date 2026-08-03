@@ -1,4 +1,4 @@
-import type { SSEEvent, MessageContentBlock } from '@/types';
+import type { AgentRuntimeEvent, MessageContentBlock } from '@/types';
 import {
   addMessage,
   updateSdkSessionId,
@@ -9,7 +9,7 @@ import { getSdkResultErrorMessage, isSdkResultError } from '../../error-classifi
 import type { ConversationResult, ConsumeStreamOptions, PermissionRequestInfo } from './types';
 
 function handleTextEvent(
-  event: SSEEvent,
+  event: AgentRuntimeEvent,
   currentText: string,
   previewText: string,
   onPartialText?: (fullText: string) => void,
@@ -23,7 +23,7 @@ function handleTextEvent(
 }
 
 function handleToolUseEvent(
-  event: SSEEvent,
+  event: AgentRuntimeEvent,
   currentText: string,
   contentBlocks: MessageContentBlock[],
   onToolEvent?: (e: { type: 'tool_use'; id: string; name: string } | { type: 'tool_result'; tool_use_id: string; is_error: boolean }) => void,
@@ -48,7 +48,7 @@ function handleToolUseEvent(
 }
 
 function handleToolResultEvent(
-  event: SSEEvent,
+  event: AgentRuntimeEvent,
   contentBlocks: MessageContentBlock[],
   seenToolResultIds: Set<string>,
   onToolEvent?: (e: { type: 'tool_use'; id: string; name: string } | { type: 'tool_result'; tool_use_id: string; is_error: boolean }) => void,
@@ -77,7 +77,7 @@ function handleToolResultEvent(
 }
 
 function handlePermissionRequestEvent(
-  event: SSEEvent,
+  event: AgentRuntimeEvent,
   permissionRequests: PermissionRequestInfo[],
   onPermissionRequest?: (perm: PermissionRequestInfo) => Promise<void>,
 ): void {
@@ -100,7 +100,7 @@ function handlePermissionRequestEvent(
   }
 }
 
-function handleStatusEvent(event: SSEEvent, sessionId: string): string | null {
+function handleStatusEvent(event: AgentRuntimeEvent, sessionId: string): string | null {
   let capturedSdkSessionId: string | null = null;
   try {
     const statusData = JSON.parse(event.data);
@@ -115,7 +115,7 @@ function handleStatusEvent(event: SSEEvent, sessionId: string): string | null {
   return capturedSdkSessionId;
 }
 
-function handleTaskUpdateEvent(event: SSEEvent): void {
+function handleTaskUpdateEvent(event: AgentRuntimeEvent): void {
   try {
     const taskData = JSON.parse(event.data);
     if (taskData.session_id && taskData.todos) {
@@ -124,7 +124,7 @@ function handleTaskUpdateEvent(event: SSEEvent): void {
   } catch { /* skip */ }
 }
 
-function handleErrorEvent(event: SSEEvent): { hasError: boolean; errorMessage: string } {
+function handleErrorEvent(event: AgentRuntimeEvent): { hasError: boolean; errorMessage: string } {
   let errorMessage = '';
   try {
     const errObj = JSON.parse(event.data);
@@ -136,7 +136,7 @@ function handleErrorEvent(event: SSEEvent): { hasError: boolean; errorMessage: s
 }
 
 function handleResultEvent(
-  event: SSEEvent,
+  event: AgentRuntimeEvent,
   sessionId: string,
 ): { hasError: boolean; errorMessage: string; sdkSessionId: string | null } {
   let hasError = false;
@@ -196,17 +196,7 @@ export async function consumeStream(options: ConsumeStreamOptions): Promise<Conv
       const { done, value } = await reader.read();
       if (done) break;
 
-      const lines = value.split('\n');
-      for (const line of lines) {
-        if (!line.startsWith('data: ')) continue;
-
-        let event: SSEEvent;
-        try {
-          event = JSON.parse(line.slice(6));
-        } catch {
-          continue;
-        }
-
+      const event = value;
         switch (event.type) {
           case 'text': {
             const result = handleTextEvent(event, currentText, previewText, onPartialText);
@@ -260,7 +250,6 @@ export async function consumeStream(options: ConsumeStreamOptions): Promise<Conv
             if (resResult.sdkSessionId) capturedSdkSessionId = resResult.sdkSessionId;
             break;
           }
-        }
       }
     }
 

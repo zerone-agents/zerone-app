@@ -893,6 +893,8 @@ const zh: Record<TranslationKey, string> = {
   'cliTools.guideSteps': '快速上手',
   'cliTools.examplePrompts': '示例提示词',
   'cliTools.copy': '复制',
+  'cliTools.manualInstall': '手动安装',
+  'cliTools.manualInstallDescription': '复制命令并在终端中运行。安装完成后刷新此页面。',
   'cliTools.homepage': '官网',
   'cliTools.docs': '文档',
   'cliTools.noDescription': '暂无简介',

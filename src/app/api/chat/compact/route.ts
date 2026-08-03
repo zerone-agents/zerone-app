@@ -12,14 +12,10 @@ import { getSession, acquireSessionLock, releaseSessionLock, setSessionRuntimeSt
 import { resolveForAgentRuntime } from '@/lib/provider-resolver';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { collectStreamResponse } from '../_stream-collector';
-import type { SSEEvent } from '@/types';
+import type { AgentRuntimeEvent } from '@/types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-function formatSSE(event: SSEEvent): string {
-  return `data: ${JSON.stringify(event)}\n\n`;
-}
 
 export async function POST(request: NextRequest) {
   let lockId: string | undefined;
@@ -84,7 +80,7 @@ export async function POST(request: NextRequest) {
       baseURL: resolved.provider?.base_url ?? undefined,
     });
 
-    const stream = new ReadableStream<string>({
+    const stream = new ReadableStream<AgentRuntimeEvent>({
       async start(controller) {
         try {
           const generator = compactConversationStream(
@@ -106,16 +102,14 @@ export async function POST(request: NextRequest) {
               break;
             }
             const msg = next.value;
-            controller.enqueue(
-              formatSSE({
-                type: 'compact',
-                data: JSON.stringify({
-                  phase: msg.phase,
-                  text: msg.text,
-                  summary: msg.summary,
-                }),
+            controller.enqueue({
+              type: 'compact',
+              data: JSON.stringify({
+                phase: msg.phase,
+                text: msg.text,
+                summary: msg.summary,
               }),
-            );
+            });
           }
 
           if (compactResult) {
@@ -126,11 +120,11 @@ export async function POST(request: NextRequest) {
             });
           }
 
-          controller.enqueue(formatSSE({ type: 'done', data: '' }));
+          controller.enqueue({ type: 'done', data: '' });
         } catch (err) {
           console.error('[compact] Stream error:', err);
           try {
-            controller.enqueue(formatSSE({ type: 'error', data: String(err) }));
+            controller.enqueue({ type: 'error', data: String(err) });
           } catch {
             // controller already closed
           }

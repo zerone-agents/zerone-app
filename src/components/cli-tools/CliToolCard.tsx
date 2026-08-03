@@ -1,20 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, CaretDown } from "@/components/ui/icon";
-import { Button } from "@/components/ui/button";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
-import type { CliToolDefinition, CliToolRuntimeInfo, CliToolPlatform } from "@/types";
+import type { CliToolDefinition, CliToolRuntimeInfo } from "@/types";
 
 interface CliToolCardProps {
   tool: CliToolDefinition;
   runtimeInfo?: CliToolRuntimeInfo;
   variant: 'installed' | 'recommended';
   onDetail: () => void;
-  onInstall?: (tool: CliToolDefinition, method: string) => void;
   locale: string;
-  platform: string;
 }
 
 export function CliToolCard({
@@ -22,34 +17,12 @@ export function CliToolCard({
   runtimeInfo,
   variant,
   onDetail,
-  onInstall,
   locale,
-  platform,
 }: CliToolCardProps) {
   const { t } = useTranslation();
-  const [showMethodPicker, setShowMethodPicker] = useState(false);
   const isZh = locale === 'zh';
 
-  const availableMethods = tool.installMethods.filter(
-    m => m.platforms.includes(platform as CliToolPlatform)
-  );
-
   const summary = isZh ? tool.summaryZh : tool.summaryEn;
-
-  const handleInstallClick = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (availableMethods.length === 1) {
-      onInstall?.(tool, availableMethods[0].method);
-    } else if (availableMethods.length > 1) {
-      setShowMethodPicker(!showMethodPicker);
-    }
-  };
-
-  const handleMethodSelect = (e: React.MouseEvent, method: string) => {
-    e.stopPropagation();
-    setShowMethodPicker(false);
-    onInstall?.(tool, method);
-  };
 
   return (
     <div
@@ -81,37 +54,6 @@ export function CliToolCard({
         </p>
       </div>
 
-      {/* Right action */}
-      {variant === 'recommended' && onInstall && availableMethods.length > 0 && (
-        <div className="shrink-0 relative">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-7 w-7"
-            onClick={handleInstallClick}
-            title={t('cliTools.install')}
-          >
-            {availableMethods.length > 1
-              ? <CaretDown size={16} />
-              : <Plus size={16} />}
-          </Button>
-          {showMethodPicker && availableMethods.length > 1 && (
-            <div className="absolute right-0 top-8 z-10 rounded-md border bg-popover p-1 shadow-md min-w-[140px]">
-              {availableMethods.map(m => (
-                <Button
-                  key={m.method}
-                  variant="ghost"
-                  size="sm"
-                  className="w-full justify-start px-2 py-1 text-xs h-auto"
-                  onClick={(e) => handleMethodSelect(e, m.method)}
-                >
-                  {m.method}: {m.command}
-                </Button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

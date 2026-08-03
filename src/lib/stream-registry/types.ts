@@ -1,9 +1,9 @@
-import type { SSEEvent, StreamingBlock, SessionStreamSnapshot, ToolUseInfo, ToolResultInfo } from '@/types';
+import type { AgentRuntimeEvent, StreamingBlock, SessionStreamSnapshot, ToolUseInfo, ToolResultInfo } from '@/types';
 
 export interface RuntimeStreamEvent {
   seq: number;
   startedAt: number;
-  event: SSEEvent;
+  event: AgentRuntimeEvent;
 }
 
 /** server 侧 stream 状态核心字段（与 ActiveStream 的共享部分同构） */
@@ -11,7 +11,6 @@ export interface ServerStreamState {
   sessionId: string;
   sdkSessionId: string;
   snapshot: SessionStreamSnapshot;
-  subscribers: Map<string, Subscriber>;
   abortController: AbortController;
   lastEventTime: number;
   startedAt: number;
@@ -26,11 +25,6 @@ export interface ServerStreamState {
   sequence: number;
   eventLog: RuntimeStreamEvent[];
   runtimeListeners: Set<(event: RuntimeStreamEvent) => void>;
-}
-
-export interface Subscriber {
-  id: string;
-  controller: ReadableStreamDefaultController;
 }
 
 export const STREAM_IDLE_TIMEOUT_MS = 3_600_000;

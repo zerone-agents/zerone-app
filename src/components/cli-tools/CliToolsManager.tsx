@@ -7,7 +7,6 @@ import type { CliToolDefinition, CliToolRuntimeInfo } from "@/types";
 import { CliToolCard } from "./CliToolCard";
 import { CliToolDetailDialog } from "./CliToolDetailDialog";
 import { CliToolExtraDetailDialog } from "./CliToolExtraDetailDialog";
-import { CliToolInstallDialog } from "./CliToolInstallDialog";
 import { SpinnerGap, Warning } from "@/components/ui/icon";
 import { EXTRA_WELL_KNOWN_BINS } from "@/lib/cli-tools-catalog";
 
@@ -24,7 +23,6 @@ export function CliToolsManager() {
   // Dialog state
   const [detailTool, setDetailTool] = useState<{ tool: CliToolDefinition; canInstall: boolean } | null>(null);
   const [extraDetailTool, setExtraDetailTool] = useState<{ runtimeInfo: CliToolRuntimeInfo } | null>(null);
-  const [installTool, setInstallTool] = useState<{ tool: CliToolDefinition; method: string } | null>(null);
 
   const fetchData = useCallback(async () => {
     try {
@@ -65,15 +63,6 @@ export function CliToolsManager() {
     return !info || info.status === 'not_installed';
   });
 
-  const handleInstall = (tool: CliToolDefinition, method: string) => {
-    setInstallTool({ tool, method });
-  };
-
-  const handleInstallComplete = () => {
-    setInstallTool(null);
-    fetchData();
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
@@ -103,7 +92,6 @@ export function CliToolsManager() {
                 variant="installed"
                 onDetail={() => setDetailTool({ tool, canInstall: false })}
                 locale={locale}
-                platform={platform}
               />
             ))}
             {/* Extra system-detected tools (not in catalog) */}
@@ -178,9 +166,7 @@ export function CliToolsManager() {
               runtimeInfo={getRuntimeInfo(tool.id)}
               variant="recommended"
               onDetail={() => setDetailTool({ tool, canInstall: true })}
-              onInstall={platform !== 'win32' ? handleInstall : undefined}
               locale={locale}
-              platform={platform}
             />
           ))}
         </div>
@@ -196,7 +182,6 @@ export function CliToolsManager() {
           onOpenChange={(open) => !open && setDetailTool(null)}
           tool={detailTool.tool}
           locale={locale}
-          onInstall={detailTool.canInstall && platform !== 'win32' ? handleInstall : undefined}
           platform={platform}
         />
       )}
@@ -211,16 +196,6 @@ export function CliToolsManager() {
         />
       )}
 
-      {/* Install dialog — not shown on Windows */}
-      {installTool && platform !== 'win32' && (
-        <CliToolInstallDialog
-          open={!!installTool}
-          onOpenChange={(open) => !open && setInstallTool(null)}
-          tool={installTool.tool}
-          method={installTool.method}
-          onComplete={handleInstallComplete}
-        />
-      )}
     </div>
   );
 }

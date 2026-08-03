@@ -11,7 +11,7 @@ import {
   refreshChatWebSocketSubscription,
   resetChatWebSocketSequence,
   subscribeChatWebSocket,
-} from './chat-websocket-client';
+} from './runtime-websocket-client';
 import {
   getSessionSnapshot,
   getSessionSequence,

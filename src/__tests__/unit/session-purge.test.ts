@@ -19,6 +19,7 @@ import {
   updateSessionStatus,
 } from '../../lib/db';
 import { purgeArchivedSession } from '../../lib/session-purge';
+import type { AgentRuntimeEvent } from '../../types';
 
 let tmpDir: string;
 const originalDataDir = process.env.ZERONE_DATA_DIR;
@@ -62,28 +63,24 @@ test('purgeSessionDatabase removes direct and cascading records', () => {
   assert.equal(db.prepare('SELECT 1 FROM cron_executions WHERE session_id = ?').get(session.id), undefined);
 });
 
-test('StreamRegistry remove closes subscribers and drops a terminal snapshot', async () => {
+test('StreamRegistry remove drops a terminal snapshot', async () => {
   const registry = new StreamRegistry();
-  registry.register('archived-session', () => new ReadableStream<string>({
+  registry.register('archived-session', () => new ReadableStream<AgentRuntimeEvent>({
     start(controller) {
       controller.close();
     },
   }), { sdkSessionId: '' });
   await registry.waitForCompletion('archived-session');
-  const reader = registry.subscribe('archived-session')!.getReader();
-  await reader.read();
-
   registry.remove('archived-session');
 
   assert.equal(registry.getSnapshot('archived-session'), null);
-  assert.equal((await reader.read()).done, true);
   registry.dispose();
 });
 
 test('StreamRegistry consumes a steering request only at a safe boundary', () => {
   const registry = new StreamRegistry();
   const sessionId = 'steer-session';
-  registry.register(sessionId, () => new ReadableStream<string>({
+  registry.register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
     // Keep the runtime active so the steering boundary can be exercised.
     start() {},
   }), { sdkSessionId: '' });

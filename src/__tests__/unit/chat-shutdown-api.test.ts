@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { getStreamRegistry } from '@/lib/stream-registry';
+import type { AgentRuntimeEvent } from '@/types';
 
 const originalShutdownToken = process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
 const originalNodeEnv = process.env.NODE_ENV;
@@ -50,7 +51,7 @@ describe('chat shutdown API', () => {
     const registry = getStreamRegistry();
     registry.register(
       'shutdown-session-a',
-      (abortController) => new ReadableStream<string>({
+      (abortController) => new ReadableStream<AgentRuntimeEvent>({
         start(controller) {
           abortController.signal.addEventListener('abort', () => controller.close(), { once: true });
         },
@@ -59,7 +60,7 @@ describe('chat shutdown API', () => {
     );
     registry.register(
       'shutdown-session-b',
-      (abortController) => new ReadableStream<string>({
+      (abortController) => new ReadableStream<AgentRuntimeEvent>({
         start(controller) {
           abortController.signal.addEventListener('abort', () => controller.close(), { once: true });
         },

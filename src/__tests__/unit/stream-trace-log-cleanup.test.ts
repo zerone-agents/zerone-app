@@ -8,7 +8,7 @@ const files = [
   'src/lib/queue-drainer.ts',
   'src/lib/stream-registry.ts',
   'src/lib/stream-session-manager.ts',
-  'src/lib/chat-websocket-client.ts',
+  'src/lib/runtime-websocket-client.ts',
 ];
 
 test('stream trace keeps warnings but omits routine logs', () => {
@@ -17,6 +17,6 @@ test('stream trace keeps warnings but omits routine logs', () => {
     assert.doesNotMatch(source, /console\.log\(\s*['"]\[stream-trace\]/);
   }
 
-  const clientSource = readFileSync('src/lib/chat-websocket-client.ts', 'utf8');
+  const clientSource = readFileSync('src/lib/runtime-websocket-client.ts', 'utf8');
   assert.match(clientSource, /console\.warn\(\s*['"]\[stream-trace\] ws close/);
 });

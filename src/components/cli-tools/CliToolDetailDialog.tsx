@@ -1,16 +1,14 @@
 "use client";
 
-import { useState } from "react";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Copy, ArrowSquareOut, Plus, CaretDown } from "@/components/ui/icon";
+import { Copy, ArrowSquareOut } from "@/components/ui/icon";
 import { useTranslation } from "@/hooks/useTranslation";
 import { openExternal } from "@/lib/shell";
 import type { CliToolDefinition, CliToolPlatform } from "@/types";
@@ -20,8 +18,6 @@ interface CliToolDetailDialogProps {
   onOpenChange: (open: boolean) => void;
   tool: CliToolDefinition;
   locale: string;
-  /** If provided, shows install button at the bottom (for recommended tools) */
-  onInstall?: (tool: CliToolDefinition, method: string) => void;
   platform?: string;
 }
 
@@ -30,12 +26,10 @@ export function CliToolDetailDialog({
   onOpenChange,
   tool,
   locale,
-  onInstall,
   platform,
 }: CliToolDetailDialogProps) {
   const { t } = useTranslation();
   const isZh = locale === 'zh';
-  const [showMethodPicker, setShowMethodPicker] = useState(false);
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
@@ -44,14 +38,6 @@ export function CliToolDetailDialog({
   const availableMethods = platform
     ? tool.installMethods.filter(m => m.platforms.includes(platform as CliToolPlatform))
     : tool.installMethods;
-
-  const handleInstallClick = () => {
-    if (availableMethods.length === 1) {
-      onInstall?.(tool, availableMethods[0].method);
-    } else if (availableMethods.length > 1) {
-      setShowMethodPicker(!showMethodPicker);
-    }
-  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -120,6 +106,29 @@ export function CliToolDetailDialog({
             </div>
           </section>
 
+          {availableMethods.length > 0 && (
+            <section>
+              <h3 className="text-sm font-medium mb-2">{t('cliTools.manualInstall')}</h3>
+              <p className="text-xs text-muted-foreground mb-2">{t('cliTools.manualInstallDescription')}</p>
+              <div className="space-y-2">
+                {availableMethods.map((method) => (
+                  <div key={method.method} className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2">
+                    <code className="flex-1 text-xs break-all">{method.command}</code>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 shrink-0"
+                      onClick={() => copyToClipboard(method.command)}
+                      title={t('cliTools.copy')}
+                    >
+                      <Copy size={14} />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Links */}
           {(tool.homepage || tool.repoUrl || tool.officialDocsUrl) && (
             <section className="flex flex-wrap gap-2 pt-2 border-t">
@@ -160,38 +169,6 @@ export function CliToolDetailDialog({
           )}
         </div>
 
-        {/* Install button — only for recommended (not installed) tools */}
-        {onInstall && availableMethods.length > 0 && (
-          <DialogFooter className="relative">
-            <Button
-              size="sm"
-              className="gap-1.5"
-              onClick={handleInstallClick}
-            >
-              <Plus size={14} />
-              {t('cliTools.install')}
-              {availableMethods.length > 1 && <CaretDown size={12} />}
-            </Button>
-            {showMethodPicker && availableMethods.length > 1 && (
-              <div className="absolute right-0 bottom-10 z-10 rounded-md border bg-popover p-1 shadow-md min-w-[180px]">
-                {availableMethods.map(m => (
-                  <Button
-                    key={m.method}
-                    variant="ghost"
-                    size="sm"
-                    className="w-full justify-start px-2 py-1.5 text-xs h-auto"
-                    onClick={() => {
-                      setShowMethodPicker(false);
-                      onInstall(tool, m.method);
-                    }}
-                  >
-                    {m.method}: {m.command}
-                  </Button>
-                ))}
-              </div>
-            )}
-          </DialogFooter>
-        )}
       </DialogContent>
     </Dialog>
   );

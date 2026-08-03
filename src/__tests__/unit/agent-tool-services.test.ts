@@ -9,7 +9,7 @@ import {
   getPendingQuestions,
   resolvePendingQuestion,
 } from '../../lib/question-registry';
-import type { SSEEvent } from '@/types';
+import type { AgentRuntimeEvent } from '@/types';
 
 afterEach(() => {
   clearPendingQuestions();
@@ -34,8 +34,8 @@ test('creates isolated mutable services for each Agent', () => {
 });
 
 test('routes concurrent AskUserQuestion calls to their own session services', async () => {
-  const firstEvents: SSEEvent[] = [];
-  const secondEvents: SSEEvent[] = [];
+  const firstEvents: AgentRuntimeEvent[] = [];
+  const secondEvents: AgentRuntimeEvent[] = [];
   const first = createAgentToolServices(createAskUserHandler('session-a', (event) => firstEvents.push(event)));
   const second = createAgentToolServices(createAskUserHandler('session-b', (event) => secondEvents.push(event)));
 

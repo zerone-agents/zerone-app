@@ -33,7 +33,6 @@ function makeState(overrides: Partial<ServerStreamState> = {}): ServerStreamStat
     sessionId: 's-1',
     sdkSessionId: 'sdk-1',
     snapshot: makeBaseSnapshot(),
-    subscribers: new Map(),
     abortController: new AbortController(),
     lastEventTime: Date.now(),
     startedAt: 1000,

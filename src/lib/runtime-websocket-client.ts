@@ -1,26 +1,33 @@
 import type {
-  ChatWebSocketMessage,
+  FilesystemRuntimeWebSocketEvent,
+  FilesystemSubscriptionParams,
   CronRuntimeWebSocketEvent,
+  RuntimeWebSocketMessage,
   SessionStreamSnapshot,
 } from '@/types';
 
-type MessageHandler = (message: ChatWebSocketMessage) => void;
+type MessageHandler = (message: RuntimeWebSocketMessage) => void;
 type CronMessageHandler = (event: CronRuntimeWebSocketEvent) => void;
+type FilesystemMessageHandler = (event: FilesystemRuntimeWebSocketEvent) => void;
 
-export type ChatWebSocketConnectionState = 'connecting' | 'connected' | 'reconnecting';
+export type RuntimeWebSocketConnectionState = 'connecting' | 'connected' | 'reconnecting';
 
 const PING_TIMEOUT_MS = 15_000;
 const RECONNECT_DELAYS = [0, 100, 500, 1000, 2000, 4000, 8000, 16000, 30000];
 
 const handlers = new Map<string, Set<MessageHandler>>();
 const cronHandlers = new Set<CronMessageHandler>();
+const filesystemSubscriptions = new Map<string, {
+  params: FilesystemSubscriptionParams;
+  handler: FilesystemMessageHandler;
+}>();
 const latestSequences = new Map<string, number>();
 const minimumStartedAts = new Map<string, number>();
 const connectionListeners = new Set<() => void>();
 const runtimeOpenListeners = new Set<() => void>();
 let socket: WebSocket | null = null;
 let connecting = false;
-let connectionState: ChatWebSocketConnectionState = 'connecting';
+let connectionState: RuntimeWebSocketConnectionState = 'connecting';
 let hasConnectedSnapshot = false;
 let reconnectAttempt = 0;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -41,7 +48,7 @@ function notifyRuntimeOpenListeners(): void {
   for (const listener of runtimeOpenListeners) listener();
 }
 
-function setConnectionState(value: ChatWebSocketConnectionState): void {
+function setConnectionState(value: RuntimeWebSocketConnectionState): void {
   if (connectionState === value) return;
   connectionState = value;
   notifyConnectionListeners();
@@ -64,7 +71,7 @@ function resetPingTimeout(): void {
 }
 
 function hasSubscriptions(): boolean {
-  return handlers.size > 0 || cronHandlers.size > 0;
+  return handlers.size > 0 || cronHandlers.size > 0 || filesystemSubscriptions.size > 0;
 }
 
 function resetChatConnectionStateIfIdle(): void {
@@ -111,12 +118,26 @@ async function connect(): Promise<void> {
       if (cronHandlers.size > 0) {
         ws.send(JSON.stringify({ type: 'subscribe', topic: 'cron' }));
       }
+      for (const [subscriptionId, subscription] of filesystemSubscriptions) {
+        ws.send(JSON.stringify({
+          type: 'resource.subscribe',
+          subscriptionId,
+          resource: 'filesystem',
+          params: subscription.params,
+        }));
+      }
       notifyRuntimeOpenListeners();
     };
 
     ws.onmessage = (event) => {
       try {
-        const message = JSON.parse(event.data) as ChatWebSocketMessage | CronRuntimeWebSocketEvent;
+        const message = JSON.parse(event.data) as RuntimeWebSocketMessage
+          | CronRuntimeWebSocketEvent
+          | FilesystemRuntimeWebSocketEvent;
+        if ('subscriptionId' in message && message.subscriptionId) {
+          filesystemSubscriptions.get(message.subscriptionId)?.handler(message);
+          return;
+        }
         if (message.type === 'cron.task.changed' || message.type === 'cron.execution.changed') {
           for (const handler of cronHandlers) handler(message);
           return;
@@ -130,44 +151,45 @@ async function connect(): Promise<void> {
           resetPingTimeout();
           return;
         }
-        if (!message.sessionId) return;
-        if (message.type === 'snapshot'
-          && (!handlers.has(message.sessionId)
-            || !isValidSnapshot(message.snapshot, message.sessionId))) return;
-        const messageStartedAt = message.type === 'snapshot'
-          ? message.snapshot?.startedAt
-          : message.startedAt;
-        const minimumStartedAt = minimumStartedAts.get(message.sessionId);
+        const runtimeMessage = message as RuntimeWebSocketMessage;
+        if (!runtimeMessage.sessionId) return;
+        if (runtimeMessage.type === 'snapshot'
+          && (!handlers.has(runtimeMessage.sessionId)
+            || !isValidSnapshot(runtimeMessage.snapshot, runtimeMessage.sessionId))) return;
+        const messageStartedAt = runtimeMessage.type === 'snapshot'
+          ? runtimeMessage.snapshot?.startedAt
+          : runtimeMessage.startedAt;
+        const minimumStartedAt = minimumStartedAts.get(runtimeMessage.sessionId);
         if (typeof messageStartedAt === 'number'
           && typeof minimumStartedAt === 'number'
           && messageStartedAt < minimumStartedAt) {
           console.warn('[stream-trace] ws drop older generation', {
-            sessionId: message.sessionId,
-            type: message.type,
-            seq: message.seq ?? 0,
+            sessionId: runtimeMessage.sessionId,
+            type: runtimeMessage.type,
+            seq: runtimeMessage.seq ?? 0,
             incomingStartedAt: messageStartedAt,
             minimumStartedAt,
           });
           return;
         }
-        if (typeof message.seq === 'number') {
-          const currentSeq = latestSequences.get(message.sessionId) ?? 0;
-          if (message.seq < currentSeq) {
+        if (typeof runtimeMessage.seq === 'number') {
+          const currentSeq = latestSequences.get(runtimeMessage.sessionId) ?? 0;
+          if (runtimeMessage.seq < currentSeq) {
             console.warn('[stream-trace] ws drop stale message', {
-              sessionId: message.sessionId,
-              type: message.type,
-              seq: message.seq,
+              sessionId: runtimeMessage.sessionId,
+              type: runtimeMessage.type,
+              seq: runtimeMessage.seq,
               currentSeq,
             });
             return;
           }
-          latestSequences.set(message.sessionId, message.seq);
+          latestSequences.set(runtimeMessage.sessionId, runtimeMessage.seq);
         }
-        if (message.type === 'snapshot' && message.snapshot) {
+        if (runtimeMessage.type === 'snapshot' && runtimeMessage.snapshot) {
           hasConnectedSnapshot = true;
           setConnectionState('connected');
         }
-        for (const handler of handlers.get(message.sessionId) ?? []) handler(message);
+        for (const handler of handlers.get(runtimeMessage.sessionId) ?? []) handler(runtimeMessage);
       } catch {
         // Ignore malformed server messages.
       }
@@ -251,6 +273,35 @@ export function subscribeCronRuntime(handler: CronMessageHandler): () => void {
   };
 }
 
+export function subscribeFilesystemRuntime(
+  subscriptionId: string,
+  params: FilesystemSubscriptionParams,
+  handler: FilesystemMessageHandler,
+): () => void {
+  filesystemSubscriptions.set(subscriptionId, { params, handler });
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({
+      type: 'resource.subscribe',
+      subscriptionId,
+      resource: 'filesystem',
+      params,
+    }));
+  } else {
+    void connect();
+  }
+
+  return () => {
+    const current = filesystemSubscriptions.get(subscriptionId);
+    if (current?.handler !== handler) return;
+    filesystemSubscriptions.delete(subscriptionId);
+    resetChatConnectionStateIfIdle();
+    cancelReconnectIfUnsubscribed();
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: 'resource.unsubscribe', subscriptionId }));
+    }
+  };
+}
+
 export function refreshChatWebSocketSubscription(sessionId: string): void {
   if (socket?.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify({
@@ -272,15 +323,15 @@ export function resetChatWebSocketSequence(sessionId: string, minimumStartedAt?:
   }
 }
 
-export function getChatWebSocketConnected(): boolean {
+export function getRuntimeWebSocketConnected(): boolean {
   return connectionState === 'connected';
 }
 
-export function getChatWebSocketConnectionState(): ChatWebSocketConnectionState {
+export function getRuntimeWebSocketConnectionState(): RuntimeWebSocketConnectionState {
   return connectionState;
 }
 
-export function subscribeChatWebSocketConnection(listener: () => void): () => void {
+export function subscribeRuntimeWebSocketConnection(listener: () => void): () => void {
   connectionListeners.add(listener);
   return () => connectionListeners.delete(listener);
 }

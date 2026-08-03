@@ -24,6 +24,7 @@ import {
 } from '@/lib/cron/execution-coordinator';
 import { executeHeadless } from '@/lib/cron/headless-executor';
 import { getStreamRegistry } from '@/lib/stream-registry';
+import type { AgentRuntimeEvent } from '@/types';
 
 let dataDir: string | undefined;
 
@@ -76,7 +77,7 @@ describe('cron execution coordination', () => {
     const executionId = createCronExecution(task.id, null, task.prompt);
     const registry = getStreamRegistry();
     const originalFetch = globalThis.fetch;
-    let runtimeController: ReadableStreamDefaultController<string> | undefined;
+    let runtimeController: ReadableStreamDefaultController<AgentRuntimeEvent> | undefined;
     let acknowledgeStarted!: () => void;
     const acknowledged = new Promise<void>((resolve) => {
       acknowledgeStarted = resolve;
@@ -90,7 +91,7 @@ describe('cron execution coordination', () => {
 
       registry.register(
         'headless-session-1',
-        () => new ReadableStream<string>({
+        () => new ReadableStream<AgentRuntimeEvent>({
           start(controller) {
             runtimeController = controller;
           },
@@ -115,7 +116,7 @@ describe('cron execution coordination', () => {
       await new Promise<void>((resolve) => setImmediate(resolve));
       assert.equal(settled, false, 'the immediate API response is not generation completion');
 
-      runtimeController?.enqueue('data: {"type":"text","data":"runtime output"}\n\n');
+      runtimeController?.enqueue({ type: 'text', data: 'runtime output' });
       runtimeController?.close();
 
       const result = await execution;
@@ -147,7 +148,7 @@ describe('cron execution coordination', () => {
         'headless-session-abort',
         (runtimeController) => {
           runtimeSignal = runtimeController.signal;
-          return new ReadableStream<string>({
+          return new ReadableStream<AgentRuntimeEvent>({
             start(controller) {
               runtimeController.signal.addEventListener(
                 'abort',
@@ -215,7 +216,7 @@ describe('cron execution coordination', () => {
               'headless-session-pre-register-abort',
               (runtimeController) => {
                 runtimeStarted = true;
-                return new ReadableStream<string>({
+                return new ReadableStream<AgentRuntimeEvent>({
                   start(controller) {
                     runtimeController.signal.addEventListener(
                       'abort',
@@ -271,7 +272,7 @@ describe('cron execution coordination', () => {
       ] as const) {
         const sessionId = `headless-session-${scenario.kind}`;
         const executionId = createCronExecution(task.id, null, task.prompt);
-        let streamController: ReadableStreamDefaultController<string> | undefined;
+        let streamController: ReadableStreamDefaultController<AgentRuntimeEvent> | undefined;
         let acknowledgeStarted!: () => void;
         const acknowledged = new Promise<void>((resolve) => {
           acknowledgeStarted = resolve;
@@ -285,7 +286,7 @@ describe('cron execution coordination', () => {
 
           registry.register(
             sessionId,
-            (runtimeController) => new ReadableStream<string>({
+            (runtimeController) => new ReadableStream<AgentRuntimeEvent>({
               start(controller) {
                 streamController = controller;
                 runtimeController.signal.addEventListener(
@@ -312,7 +313,7 @@ describe('cron execution coordination', () => {
         await new Promise<void>((resolve) => setImmediate(resolve));
 
         if (scenario.kind === 'failed') {
-          streamController?.enqueue('data: {"type":"error","data":"provider failed"}\n\n');
+          streamController?.enqueue({ type: 'error', data: 'provider failed' });
           streamController?.close();
         } else {
           registry.interrupt(sessionId);
@@ -461,9 +462,9 @@ describe('cron execution coordination', () => {
       }
       getStreamRegistry().register(
         'session-1',
-        () => new ReadableStream<string>({
+        () => new ReadableStream<AgentRuntimeEvent>({
           start(controller) {
-            controller.enqueue('data: {"type":"text","data":"done"}\n\n');
+            controller.enqueue({ type: 'text', data: 'done' });
             controller.close();
           },
         }),

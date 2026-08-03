@@ -2,13 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { assistantHandler, toolResultHandler } from '../../lib/agent-client/stream-handlers';
-import type { SSEEvent } from '../../types';
+import type { AgentRuntimeEvent } from '../../types';
 
 function makeCtx() {
-  const enqueued: SSEEvent[] = [];
+  const enqueued: AgentRuntimeEvent[] = [];
   return {
     ctx: {
-      enqueue: (e: SSEEvent) => { enqueued.push(e); },
+      enqueue: (e: AgentRuntimeEvent) => { enqueued.push(e); },
       sessionId: 's1',
       agentRef: { current: null },
       agentOptions: {} as never,

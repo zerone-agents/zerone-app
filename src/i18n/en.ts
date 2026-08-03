@@ -896,6 +896,8 @@ const en = {
   'cliTools.guideSteps': 'Getting Started',
   'cliTools.examplePrompts': 'Example Prompts',
   'cliTools.copy': 'Copy',
+  'cliTools.manualInstall': 'Manual installation',
+  'cliTools.manualInstallDescription': 'Copy a command and run it in your terminal. Refresh this page after installation.',
   'cliTools.homepage': 'Homepage',
   'cliTools.docs': 'Documentation',
   'cliTools.noDescription': 'No description available',

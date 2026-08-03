@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { subscribeFilesystemRuntime } from '@/lib/runtime-websocket-client';
 
 interface UseDirectoryWatcherOptions {
   directory: string;
@@ -11,7 +12,7 @@ interface UseDirectoryWatcherOptions {
 export function useDirectoryWatcher({ directory, onChange, enabled = true }: UseDirectoryWatcherOptions) {
   const onChangeRef = useRef(onChange);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const eventSourceRef = useRef<EventSource | null>(null);
+  const subscriptionIdRef = useRef(`directory:${crypto.randomUUID()}`);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -19,17 +20,15 @@ export function useDirectoryWatcher({ directory, onChange, enabled = true }: Use
 
   useEffect(() => {
     if (!enabled || !directory) {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
       return;
     }
 
-    const es = new EventSource(`/api/files/watch-dir?path=${encodeURIComponent(directory)}&baseDir=${encodeURIComponent(directory)}`);
-    eventSourceRef.current = es;
-
-    es.addEventListener('dirchange', () => {
+    const unsubscribe = subscribeFilesystemRuntime(subscriptionIdRef.current, {
+      kind: 'directory',
+      path: directory,
+      baseDir: directory,
+    }, (event) => {
+      if (event.type !== 'resource.event') return;
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }
@@ -38,16 +37,11 @@ export function useDirectoryWatcher({ directory, onChange, enabled = true }: Use
       }, 500);
     });
 
-    es.onerror = () => {
-      // EventSource auto-reconnects
-    };
-
     return () => {
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }
-      es.close();
-      eventSourceRef.current = null;
+      unsubscribe();
     };
   }, [directory, enabled]);
 }

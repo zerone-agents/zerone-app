@@ -18,7 +18,7 @@ import { useChatSideEffects } from '@/hooks/useChatSideEffects';
 import { useDraft } from '@/hooks/useDraft';
 import { useChatQuestions } from '@/hooks/useChatQuestions';
 import { useChatSendMessage } from '@/hooks/useChatSendMessage';
-import { useChatWebSocketConnection } from '@/hooks/useChatWebSocketConnection';
+import { useRuntimeWebSocketConnection } from '@/hooks/useRuntimeWebSocketConnection';
 import { useMessageQueue } from '@/hooks/useMessageQueue';
 import { useMessageQueueDrain } from '@/hooks/useMessageQueueDrain';
 import {
@@ -28,7 +28,7 @@ import {
   respondToPermission,
 } from '@/lib/stream-session-manager';
 import { invalidateSessionCache, updateCachedSessionModelDisplayName } from '@/lib/session-cache';
-import { shouldShowWebSocketReconnecting } from '@/lib/chat-websocket-status';
+import { shouldShowWebSocketReconnecting } from '@/lib/runtime-websocket-status';
 import { persistSessionAgent } from '@/lib/session-agent-client';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 import { SearchFindBar } from '@/components/search/SearchFindBar';
@@ -115,7 +115,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const isStreaming =
     streamSnapshot?.phase === 'active' ||
     streamSnapshot?.phase === 'reconnecting';
-  const webSocketConnectionState = useChatWebSocketConnection();
+  const webSocketConnectionState = useRuntimeWebSocketConnection();
   const isWebSocketReconnecting = shouldShowWebSocketReconnecting(
     streamSnapshot?.phase,
     webSocketConnectionState,
