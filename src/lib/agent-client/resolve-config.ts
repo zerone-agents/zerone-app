@@ -15,6 +15,7 @@ import { createMemorySearchTool } from '../memory/memory-search-tool';
 import type { TelegramNotifyOptions } from '../telegram-bot';
 
 const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'Memory', 'MemorySearch', 'SessionSearch'];
+const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
 
 export function resolveAllowedSkills(agentId: string, cwd?: string): string[] {
   const allowedSkillNames = resolveSkills({ agentId, cwd }).filter(
@@ -257,15 +258,23 @@ export async function resolveAgentStreamConfig(
   };
   agentOptions.agent = mainDefinition;
 
-  const configuredSubagents = {
-    ...(resolvedRemoteConfig?.subagentDefs ?? {}),
-    ...normalizeSubagentDefinitions(subAgents),
-  };
-  agentOptions.subAgents = buildSubagentDefinitions(
-    configuredSubagents,
-    mainDefinition,
-    agentId,
-  );
+  if (canDelegateToSubagents(
+    resolvedRemoteConfig?.allowedTools,
+    resolvedRemoteConfig !== undefined,
+  )) {
+    const configuredSubagents = {
+      ...(resolvedRemoteConfig?.subagentDefs ?? {}),
+      ...normalizeSubagentDefinitions(subAgents),
+    };
+    const subagentDefinitions = buildSubagentDefinitions(
+      configuredSubagents,
+      mainDefinition,
+      agentId,
+    );
+    if (subagentDefinitions) {
+      agentOptions.subAgents = subagentDefinitions;
+    }
+  }
   if (thinking) {
     if (typeof thinking === 'object' && thinking.type === 'adaptive') {
       agentOptions.thinking = resolved.apiType === 'anthropic-messages'
@@ -328,6 +337,14 @@ export async function resolveAgentStreamConfig(
 
 function buildCustomTools(provider: FileMemoryProvider): ToolDefinition[] {
   return [createMemoryTool(provider), createMemorySearchTool(provider), createSessionSearchTool(provider)];
+}
+
+export function canDelegateToSubagents(
+  allowedTools: string[] | undefined,
+  hasExplicitToolConfig: boolean,
+): boolean {
+  if (!hasExplicitToolConfig) return true;
+  return allowedTools?.some((tool) => SUBAGENT_DELEGATION_TOOLS.has(tool)) ?? false;
 }
 
 export function buildSubagentDefinitions(

@@ -2,7 +2,32 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { AgentDefinition } from '@zerone-agent/agent-sdk';
-import { buildSubagentDefinitions } from '../../lib/agent-client/resolve-config';
+import {
+  buildSubagentDefinitions,
+  canDelegateToSubagents,
+} from '../../lib/agent-client/resolve-config';
+
+describe('SDK Subagent delegation availability', () => {
+  it('does not attach Subagents when an explicit tool list omits delegation tools', () => {
+    assert.equal(canDelegateToSubagents(['Read', 'Bash'], true), false);
+  });
+
+  it('does not attach Subagents when an explicit tool list is empty', () => {
+    assert.equal(canDelegateToSubagents([], true), false);
+  });
+
+  it('attaches Subagents when Task is available', () => {
+    assert.equal(canDelegateToSubagents(['Read', 'Task'], true), true);
+  });
+
+  it('attaches Subagents when MultiTask is available', () => {
+    assert.equal(canDelegateToSubagents(['MultiTask'], true), true);
+  });
+
+  it('preserves SDK defaults when no explicit tool configuration exists', () => {
+    assert.equal(canDelegateToSubagents(undefined, false), true);
+  });
+});
 
 describe('SDK Subagent configuration', () => {
   const mainDefinition: AgentDefinition = {
