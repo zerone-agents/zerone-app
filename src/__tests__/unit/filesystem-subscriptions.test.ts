@@ -49,7 +49,9 @@ describe('filesystem runtime subscriptions', () => {
     assert.ok(ws.sent.some((message) => message.includes('resource.subscribed')));
 
     fs.writeFileSync(filePath, 'second');
-    await wait(300);
+    const changedAt = new Date(Date.now() + 1_000);
+    fs.utimesSync(filePath, changedAt, changedAt);
+    await wait(350);
     const changesBeforeUnsubscribe = ws.sent.filter((message) => message.includes('resource.event')).length;
     assert.equal(changesBeforeUnsubscribe, 1);
 
