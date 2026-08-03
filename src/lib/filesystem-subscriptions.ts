@@ -1,7 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { isPathSafe, isRootPath } from '@/lib/files';
+import { isPathSafe, isRootPath } from '@/lib/filesystem-path';
 import type { FilesystemSubscriptionParams } from '@/types';
 
 const DIRECTORY_EXCLUDED_PREFIXES = [

@@ -10,3 +10,8 @@ const subscriptionSource = readFileSync(
 test('filesystem subscriptions do not emit routine debug logs', () => {
   assert.doesNotMatch(subscriptionSource, /console\.(debug|info|log)/);
 });
+
+test('filesystem subscriptions keep the server dependency boundary lightweight', () => {
+  assert.doesNotMatch(subscriptionSource, /from ['"]@\/lib\/files['"]/);
+  assert.match(subscriptionSource, /from ['"]@\/lib\/filesystem-path['"]/);
+});
