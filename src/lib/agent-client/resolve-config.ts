@@ -229,7 +229,7 @@ export async function resolveAgentStreamConfig(
 
   const skillDirsBlock = [
     'Skill directories:',
-    `- Global: ${path.join(os.homedir(), '.openagent', 'skills')}`,
+    `- Global: ${path.join(os.homedir(), '.agents', 'skills')}`,
     `- Workspace: ${path.join(resolvedWorkingDirectory.path, '.zerone', 'skills')}`,
   ].join('\n');
 
