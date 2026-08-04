@@ -26,7 +26,7 @@ export interface ResolveSkillsOptions {
 
 export const DISABLED_SKILL_SENTINEL = '__zerone_no_enabled_skills__';
 
-export function toAllowedSkills(enabledSkillNames: string[]): string[] {
+export function toAvailableSkills(enabledSkillNames: string[]): string[] {
   return enabledSkillNames.length > 0 ? enabledSkillNames : [DISABLED_SKILL_SENTINEL];
 }
 

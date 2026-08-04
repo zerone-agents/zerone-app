@@ -4,8 +4,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { addAgentSkill } from '../../lib/db';
-import { resolveAllowedSkills } from '../../lib/agent-client/resolve-config';
-import { resolveSkills } from '../../lib/skill-resolver';
+import { resolveAvailableSkills } from '../../lib/agent-client/resolve-config';
+import { DISABLED_SKILL_SENTINEL, resolveSkills } from '../../lib/skill-resolver';
 
 test('resolves a project skill from a directory symlink', () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'project-skill-'));
@@ -26,7 +26,7 @@ test('resolves a project skill from a directory symlink', () => {
   }
 });
 
-test('allows project skills even when the agent has no database record for them', () => {
+test('leaves project-skill visibility to the SDK when the agent has no database record for them', () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'project-skill-allowlist-'));
   try {
     const skillDir = path.join(workspace, '.zerone', 'skills', 'agentuse-share');
@@ -34,7 +34,7 @@ test('allows project skills even when the agent has no database record for them'
     fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: agentuse-share\n---\nContent');
     addAgentSkill('allowlist-test-agent', 'unrelated-skill', false);
 
-    assert.deepEqual(resolveAllowedSkills('allowlist-test-agent', workspace), ['agentuse-share']);
+    assert.deepEqual(resolveAvailableSkills('allowlist-test-agent', workspace), [DISABLED_SKILL_SENTINEL]);
   } finally {
     fs.rmSync(workspace, { recursive: true, force: true });
   }

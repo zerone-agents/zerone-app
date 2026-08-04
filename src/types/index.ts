@@ -1125,7 +1125,7 @@ export interface AgentStreamOptions {
     prompt?: string;
     allowedTools?: string[];
     disallowedTools?: string[];
-    allowedSkills?: string[];
+    availableSkills?: string[];
     maxTurns?: number;
   }>;
   /** Agent ID — triggers agent-specific systemPrompt, tools, permissionMode, maxTurns */
