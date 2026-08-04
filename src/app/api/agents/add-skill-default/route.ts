@@ -1,6 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getAllAgentActivationStates, addAgentSkill, getAllAgentConfigs, getAgentConfig } from '@/lib/db';
-import { scanSkillsDir, getGlobalSkillsDir, getZeroneSkillsDir } from '@/lib/skill-scanner';
+import { getAllAgentActivationStates, addAgentSkill, getAllAgentConfigs, getAgentConfig, getAllCloudSkills } from '@/lib/db';
 
 export async function POST(request: NextRequest) {
   try {
@@ -9,10 +8,9 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: 'skillName is required' }, { status: 400 });
     }
 
-    // 读取本地技能判断类型
-    const allSkills = [...scanSkillsDir(getGlobalSkillsDir(), 'global'), ...scanSkillsDir(getZeroneSkillsDir(), 'zerone')];
-    const skill = allSkills.find(s => s.name === skillName);
-    const isExpert = skill?.type === 'expert';
+    const isExpert = getAllCloudSkills().some(
+      (skill) => skill.skillName === skillName && skill.type === 'expert',
+    );
 
     const states = getAllAgentActivationStates();
     const activatedAgentIds = Object.entries(states)

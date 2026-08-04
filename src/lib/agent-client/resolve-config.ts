@@ -1,10 +1,10 @@
 import type { AgentDefinition, AgentOptions, ToolDefinition } from '@zerone-agent/agent-sdk';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
-import { getAgentConfig, getSetting, updateSdkSessionId } from '../db';
+import { getAgentConfig, getAgentSkills, getSetting, updateSdkSessionId } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
-import { resolveSkills, toAllowedSkills } from '../skill-resolver';
+import { toAvailableSkills } from '../skill-resolver';
 import { buildMcpSystemPromptBlock, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
@@ -17,11 +17,11 @@ import type { TelegramNotifyOptions } from '../telegram-bot';
 const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'Memory', 'MemorySearch', 'SessionSearch'];
 const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
 
-export function resolveAllowedSkills(agentId: string, cwd?: string): string[] {
-  const allowedSkillNames = resolveSkills({ agentId, cwd }).filter(
-    (skill) => skill.enabled || skill.source === 'project',
-  ).map((skill) => skill.name);
-  return toAllowedSkills(allowedSkillNames);
+export function resolveAvailableSkills(agentId: string, _cwd?: string): string[] {
+  const availableSkillNames = getAgentSkills(agentId)
+    .filter((skill) => skill.enabled)
+    .map((skill) => skill.skillName);
+  return toAvailableSkills(availableSkillNames);
 }
 
 export interface ResolvedAgentConfig {
@@ -80,7 +80,7 @@ function resolveDbSubagentDefs(subagentIds: string[], cwd?: string): Record<stri
       ...(Array.isArray(cfg.allowedTools) && (cfg.allowedTools as string[]).length > 0
         ? { allowedTools: cfg.allowedTools as string[] }
         : {}),
-      allowedSkills: resolveAllowedSkills(sub.id, cwd),
+      availableSkills: resolveAvailableSkills(sub.id, cwd),
       ...(cfg.maxTurns ? { maxTurns: Number(cfg.maxTurns) } : {}),
     };
   }
@@ -252,7 +252,7 @@ export async function resolveAgentStreamConfig(
       ? { allowedTools: resolvedRemoteConfig.allowedTools }
       : {}),
     ...(agentId
-      ? { allowedSkills: resolveAllowedSkills(agentId, resolvedWorkingDirectory.path) }
+      ? { availableSkills: resolveAvailableSkills(agentId, resolvedWorkingDirectory.path) }
       : {}),
     maxTurns: resolvedRemoteConfig?.maxTurns ?? 100,
   };

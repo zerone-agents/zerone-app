@@ -12,7 +12,7 @@ export async function GET(
 ) {
   try {
     const { id: agentId } = await params;
-    const skills = resolveSkills({ agentId, enabledOnly: false });
+    const skills = await resolveSkills({ agentId, enabledOnly: false });
     return NextResponse.json({ skills });
   } catch (error) {
     return NextResponse.json(

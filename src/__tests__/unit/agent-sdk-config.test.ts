@@ -34,7 +34,7 @@ describe('SDK Subagent configuration', () => {
     description: 'Main Agent',
     prompt: 'Main prompt',
     allowedTools: ['Read', 'Bash', 'Memory', 'Task'],
-    allowedSkills: ['main-skill'],
+    availableSkills: ['main-skill'],
     maxTurns: 50,
   };
 

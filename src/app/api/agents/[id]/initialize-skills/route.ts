@@ -18,7 +18,7 @@ export async function POST(
       Array.isArray(config.defaultSkills) ? config.defaultSkills.filter((skill): skill is string => typeof skill === 'string') : [],
     );
     const cloudTypes = new Map(getAllCloudSkills().map((skill) => [skill.skillName, skill.type]));
-    const availableSkills = resolveSkills({ agentId, enabledOnly: false });
+    const availableSkills = await resolveSkills({ agentId, enabledOnly: false });
     const enabledSkillNames = new Set(defaultSkills);
 
     for (const skill of availableSkills) {
