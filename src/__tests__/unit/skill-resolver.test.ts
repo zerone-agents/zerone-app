@@ -7,26 +7,22 @@ import { addAgentSkill } from '../../lib/db';
 import { resolveAvailableSkills } from '../../lib/agent-client/resolve-config';
 import { DISABLED_SKILL_SENTINEL, resolveSkills } from '../../lib/skill-resolver';
 
-test('resolves a project skill from a directory symlink', () => {
-  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'project-skill-'));
-  const targetRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'project-skill-target-'));
+test('recursively resolves a user skill through the SDK filesystem loader', async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'user-skill-'));
   try {
-    const target = path.join(targetRoot, 'agentuse-share');
-    const skillsDir = path.join(workspace, '.zerone', 'skills');
-    fs.mkdirSync(target);
-    fs.mkdirSync(skillsDir, { recursive: true });
-    fs.writeFileSync(path.join(target, 'SKILL.md'), '---\nname: agentuse-share\n---\nContent');
-    fs.symlinkSync(target, path.join(skillsDir, 'agentuse-share'), 'dir');
+    const skillDir = path.join(workspace, 'team', 'agentuse-share');
+    fs.mkdirSync(skillDir, { recursive: true });
+    fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: agentuse-share\ndescription: Share an agent\n---\nContent');
 
-    const skill = resolveSkills({ cwd: workspace }).find((candidate) => candidate.name === 'agentuse-share');
-    assert.equal(skill?.source, 'project');
+    const skill = (await resolveSkills({ extraUserSkillDirs: [workspace] }))
+      .find((candidate) => candidate.name === 'agentuse-share');
+    assert.equal(skill?.source, 'zerone');
   } finally {
     fs.rmSync(workspace, { recursive: true, force: true });
-    fs.rmSync(targetRoot, { recursive: true, force: true });
   }
 });
 
-test('leaves project-skill visibility to the SDK when the agent has no database record for them', () => {
+test('constructs availableSkills only from enabled database records', () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'project-skill-allowlist-'));
   try {
     const skillDir = path.join(workspace, '.zerone', 'skills', 'agentuse-share');

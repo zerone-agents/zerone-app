@@ -1,10 +1,10 @@
 import type { AgentDefinition, AgentOptions, ToolDefinition } from '@zerone-agent/agent-sdk';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
-import { getAgentConfig, getSetting, updateSdkSessionId } from '../db';
+import { getAgentConfig, getAgentSkills, getSetting, updateSdkSessionId } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
-import { resolveSkills, toAvailableSkills } from '../skill-resolver';
+import { toAvailableSkills } from '../skill-resolver';
 import { buildMcpSystemPromptBlock, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
@@ -17,10 +17,10 @@ import type { TelegramNotifyOptions } from '../telegram-bot';
 const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'Memory', 'MemorySearch', 'SessionSearch'];
 const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
 
-export function resolveAvailableSkills(agentId: string, cwd?: string): string[] {
-  const availableSkillNames = resolveSkills({ agentId, cwd })
+export function resolveAvailableSkills(agentId: string, _cwd?: string): string[] {
+  const availableSkillNames = getAgentSkills(agentId)
     .filter((skill) => skill.enabled)
-    .map((skill) => skill.name);
+    .map((skill) => skill.skillName);
   return toAvailableSkills(availableSkillNames);
 }
 

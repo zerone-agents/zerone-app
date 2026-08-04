@@ -1,11 +1,8 @@
+import { readFile } from 'fs/promises';
+import path from 'path';
+import { loadSkillsFromFilesystem, SkillRegistry } from '@zerone-agent/agent-sdk';
 import { getAgentSkills, getAllCloudSkills } from '@/lib/db';
-import {
-  getGlobalSkillsDir,
-  getProjectSkillsDir,
-  getZeroneSkillsDir,
-  scanSkillsDir,
-  type SkillFile,
-} from '@/lib/skill-scanner';
+import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 
 export interface ResolvedSkill {
   name: string;
@@ -19,9 +16,10 @@ export interface ResolvedSkill {
 
 export interface ResolveSkillsOptions {
   agentId?: string;
-  cwd?: string;
   enabledOnly?: boolean;
   includeContent?: boolean;
+  /** Additional user-level directories. Primarily useful for isolated callers and tests. */
+  extraUserSkillDirs?: string[];
 }
 
 export const DISABLED_SKILL_SENTINEL = '__zerone_no_enabled_skills__';
@@ -30,27 +28,42 @@ export function toAvailableSkills(enabledSkillNames: string[]): string[] {
   return enabledSkillNames.length > 0 ? enabledSkillNames : [DISABLED_SKILL_SENTINEL];
 }
 
-export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill[] {
-  const { agentId, cwd, enabledOnly = false, includeContent = false } = options;
+export async function resolveSkills(options: ResolveSkillsOptions = {}): Promise<ResolvedSkill[]> {
+  const {
+    agentId,
+    enabledOnly = false,
+    includeContent = false,
+    extraUserSkillDirs = [getZeroneSkillsDir()],
+  } = options;
 
-  const zeroneDisk = scanSkillsDir(getZeroneSkillsDir(), 'zerone');
-  const globalDisk = scanSkillsDir(getGlobalSkillsDir(), 'global');
+  const registry = new SkillRegistry();
+  await loadSkillsFromFilesystem(
+    process.cwd(),
+    ['user'],
+    { extraUserSkillDirs },
+    registry,
+  );
   const cloudRecords = getAllCloudSkills();
 
   const dbSkillMap = agentId
     ? new Map(getAgentSkills(agentId).map((s) => [s.skillName, s.enabled]))
     : new Map<string, boolean>();
 
-  const skillMap = new Map<string, { name: string; description: string; source: ResolvedSkill['source']; diskSkill?: SkillFile }>();
+  const skillMap = new Map<string, { name: string; description: string; source: ResolvedSkill['source']; filePath?: string }>();
+  const normalizedExtraDirs = extraUserSkillDirs.map((dir) => path.resolve(dir));
 
-  for (const skill of zeroneDisk) {
-    skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'zerone', diskSkill: skill });
-  }
-
-  for (const skill of globalDisk) {
-    if (!skillMap.has(skill.name)) {
-      skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'global', diskSkill: skill });
-    }
+  for (const skill of registry.getAll()) {
+    const filePath = skill.location;
+    const resolvedFilePath = filePath ? path.resolve(filePath) : undefined;
+    const isExtraUserSkill = resolvedFilePath
+      ? normalizedExtraDirs.some((dir) => resolvedFilePath === dir || resolvedFilePath.startsWith(`${dir}${path.sep}`))
+      : false;
+    skillMap.set(skill.name, {
+      name: skill.name,
+      description: skill.description,
+      source: isExtraUserSkill ? 'zerone' : 'global',
+      filePath,
+    });
   }
 
   for (const rec of cloudRecords) {
@@ -59,26 +72,17 @@ export function resolveSkills(options: ResolveSkillsOptions = {}): ResolvedSkill
     }
   }
 
-  if (cwd) {
-    const projectDisk = scanSkillsDir(getProjectSkillsDir(cwd), 'project');
-    for (const skill of projectDisk) {
-      if (!skillMap.has(skill.name)) {
-        skillMap.set(skill.name, { name: skill.name, description: skill.description, source: 'project', diskSkill: skill });
-      }
-    }
-  }
-
-  let results: ResolvedSkill[] = Array.from(skillMap.values()).map((skill) => {
+  let results: ResolvedSkill[] = await Promise.all(Array.from(skillMap.values()).map(async (skill) => {
     const dbEnabled = dbSkillMap.get(skill.name);
     const enabled = dbEnabled ?? false;
     const hasDbRecord = dbEnabled !== undefined;
     const base: ResolvedSkill = { name: skill.name, description: skill.description, source: skill.source, enabled, hasDbRecord };
-    if (includeContent && skill.diskSkill) {
-      base.content = skill.diskSkill.content;
-      base.filePath = skill.diskSkill.filePath;
+    if (includeContent && skill.filePath) {
+      base.content = await readFile(skill.filePath, 'utf-8');
+      base.filePath = skill.filePath;
     }
     return base;
-  });
+  }));
 
   if (enabledOnly) {
     results = results.filter((s) => s.enabled);
