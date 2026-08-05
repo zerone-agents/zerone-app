@@ -16,6 +16,7 @@ export * from './users';
 export * from './drafts';
 export * from './cron';
 export * from './agents';
+export * from './last-conversation-config';
 export * from './cloud-skills';
 export * from './provider-presets';
 export * from './search';

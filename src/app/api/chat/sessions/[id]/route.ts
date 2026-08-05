@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { getSession, updateSessionWorkingDirectory, restoreSessionWorkspace, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionModelSelectionId, updateSessionEffort, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionPinned, updateSessionAgentId, updateSessionStatus, updateSessionHidden, ensureCronPromptMessage } from '@/lib/db';
+import { getSession, updateSessionWorkingDirectory, restoreSessionWorkspace, updateSessionTitle, updateSessionMode, updateSessionModel, updateSessionModelSelectionId, updateSessionEffort, updateSessionProviderId, clearSessionMessages, updateSdkSessionId, updateSessionPermissionProfile, updateSessionPinned, updateSessionAgentId, updateSessionStatus, updateSessionHidden, ensureCronPromptMessage, updateLastConversationConfigFromSession } from '@/lib/db';
 import { autoApprovePendingForSession } from '@/lib/bridge/permission-broker';
 import { purgeArchivedSession } from '@/lib/session-purge';
 
@@ -109,6 +109,16 @@ export async function PATCH(
     }
     if (body.restore_workspace === true) {
       restoreSessionWorkspace(id);
+    }
+
+    const updatesLastConfig = body.agent_id !== undefined
+      || body.provider_id !== undefined
+      || body.model_selection_id !== undefined
+      || body.model !== undefined
+      || body.effort !== undefined
+      || body.permission_profile !== undefined;
+    if (updatesLastConfig) {
+      updateLastConversationConfigFromSession(id);
     }
 
     const updated = getSession(id);
