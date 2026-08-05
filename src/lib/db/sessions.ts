@@ -4,8 +4,9 @@ import fs from 'fs';
 import os from 'os';
 import { getDb } from './connection';
 import { parseSession } from './utils';
-import type { ChatSession } from '@/types';
+import type { ChatSession, PermissionProfile } from '@/types';
 import { getSetting, setSetting } from './settings';
+import { writeLastConversationConfig } from './last-conversation-config';
 
 export function getAllSessions(): ChatSession[] {
   const db = getDb();
@@ -62,6 +63,7 @@ export function createSession(
   hidden?: boolean,
   modelSelectionId?: string,
   effort?: string,
+  recordLastConversationConfig = false,
 ): ChatSession {
   const db = getDb();
   const id = crypto.randomBytes(16).toString('hex');
@@ -82,9 +84,28 @@ export function createSession(
   }
   const sdkCwd = hidden && !wd ? workspaceDir : wd;
 
-  db.prepare(
+  const insertSession = db.prepare(
     'INSERT INTO chat_sessions (id, title, created_at, updated_at, model, model_selection_id, effort, system_prompt, working_directory, sdk_session_id, project_name, status, mode, sdk_cwd, provider_id, permission_profile, agent_id, hidden, workspace_directory, is_user_bound) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(id, title || 'New Chat', now, now, model || '', modelSelectionId || '', effort || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', sdkCwd, providerId || '', permissionProfile || 'default', agentId || '', hidden ? 1 : 0, workspaceDir, isUserBound);
+  );
+  const persistSession = db.transaction(() => {
+    insertSession.run(id, title || 'New Chat', now, now, model || '', modelSelectionId || '', effort || '', appendSystemPrompt || '', wd, '', projectName, 'active', mode || 'code', sdkCwd, providerId || '', permissionProfile || 'default', agentId || '', hidden ? 1 : 0, workspaceDir, isUserBound);
+
+    if (recordLastConversationConfig && !hidden && agentId) {
+      writeLastConversationConfig(db, {
+        agentId,
+        providerId: providerId || '',
+        modelSelectionId: modelSelectionId || '',
+        model: model || '',
+        effort: effort || '',
+        permissionProfile: (
+          permissionProfile === 'relaxed' || permissionProfile === 'full_access'
+            ? permissionProfile
+            : 'default'
+        ) as PermissionProfile,
+      });
+    }
+  });
+  persistSession();
 
   return getSession(id)!;
 }
@@ -209,8 +230,7 @@ export function updateSessionPinned(id: string, pinned: boolean): void {
 }
 
 export function updateSessionAgentId(id: string, agentId: string): void {
-  const db = getDb();
-  db.prepare('UPDATE chat_sessions SET agent_id = ? WHERE id = ?').run(agentId, id);
+  getDb().prepare('UPDATE chat_sessions SET agent_id = ? WHERE id = ?').run(agentId, id);
 }
 
 export function updateSessionStatus(id: string, status: 'active' | 'archived'): void {

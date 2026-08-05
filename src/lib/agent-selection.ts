@@ -19,3 +19,16 @@ export function resolveRemoteAgentId(
   const selectedAgent = agentId ? agents.find((agent) => agent.id === agentId) : undefined;
   return selectedAgent?.id ?? getRemoteDefaultAgent(agents)?.id ?? null;
 }
+
+export function resolveNewChatAgentPreference(
+  agents: RemoteAgent[],
+  activationStates: Record<string, boolean>,
+  explicitAgentId: string | null | undefined,
+  lastAgentId: string | null | undefined,
+): string | null {
+  if (explicitAgentId) return explicitAgentId;
+  if (!lastAgentId) return null;
+
+  const lastAgent = agents.find((agent) => agent.id === lastAgentId);
+  return lastAgent?.enabled && activationStates[lastAgent.id] ? lastAgent.id : null;
+}

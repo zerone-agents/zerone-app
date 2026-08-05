@@ -77,10 +77,10 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const [loadingMore, setLoadingMore] = useState(false);
   const loadingMoreRef = useRef(false);
   const [mode, setMode] = useState('code');
-  const [currentModel, setCurrentModel] = useState(() => modelName || (typeof window !== 'undefined' ? localStorage.getItem('zerone:last-model') : null) || 'sonnet');
+  const [currentModel, setCurrentModel] = useState(() => modelName || '');
   const [currentModelSelectionId, setCurrentModelSelectionId] = useState(modelSelectionId || '');
   const [currentModelDisplayName, setCurrentModelDisplayName] = useState(modelDisplayName || '');
-  const [currentProviderId, setCurrentProviderId] = useState(() => providerId || (typeof window !== 'undefined' ? localStorage.getItem('zerone:last-provider-id') : null) || '');
+  const [currentProviderId, setCurrentProviderId] = useState(() => providerId || '');
   const [selectedEffort, setSelectedEffort] = useState<string | undefined>(initialEffort || undefined);
   const selectedEffortRef = useRef<string | undefined>(initialEffort || undefined);
   const [modelSupportsEffort, setModelSupportsEffort] = useState(false);
@@ -525,7 +525,13 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         onPermissionChange={setPermissionProfile}
         agentId={currentAgentId}
         onAgentChange={async (id) => {
-          if (!await persistSessionAgent(sessionId, id)) return;
+          if (!await persistSessionAgent(sessionId, id, {
+            providerId: currentProviderId,
+            modelSelectionId: currentModelSelectionId,
+            model: currentModel,
+            effort: selectedEffort,
+            permissionProfile,
+          })) return;
           setCurrentAgentId(id ?? undefined);
           window.dispatchEvent(new CustomEvent('session-updated'));
         }}

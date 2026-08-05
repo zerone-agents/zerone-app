@@ -1,17 +1,16 @@
 export async function resolveDefaultModel(): Promise<{ model: string; provider_id: string }> {
-  const fallback = {
-    model: localStorage.getItem('zerone:last-model') || '',
-    provider_id: localStorage.getItem('zerone:last-provider-id') || '',
-  };
+  const fallback = { model: '', provider_id: '' };
 
   try {
-    const [modelsRes, globalRes] = await Promise.all([
+    const [modelsRes, globalRes, lastConfigRes] = await Promise.all([
       fetch('/api/providers/models'),
       fetch('/api/providers/options?providerId=__global__'),
+      fetch('/api/chat/last-config'),
     ]);
 
     const modelsData = modelsRes.ok ? await modelsRes.json() : null;
     const globalData = globalRes.ok ? await globalRes.json() : null;
+    const lastConfigData = lastConfigRes.ok ? await lastConfigRes.json() : null;
 
     if (!modelsData?.groups || modelsData.groups.length === 0) return fallback;
 
@@ -19,6 +18,20 @@ export async function resolveDefaultModel(): Promise<{ model: string; provider_i
     const globalDefaultModel = globalData?.options?.default_model || '';
     const globalDefaultSelectionId = globalData?.options?.default_model_selection_id || '';
     const globalDefaultProvider = globalData?.options?.default_model_provider || '';
+    const lastConfig = lastConfigData?.config as {
+      providerId?: string;
+      modelSelectionId?: string;
+      model?: string;
+    } | undefined;
+
+    if (lastConfig?.providerId && lastConfig.model) {
+      const targetGroup = groups.find(g => g.provider_id === lastConfig.providerId);
+      if (targetGroup?.models.some(m => (
+        m.value === lastConfig.model && m.selectionId === lastConfig.modelSelectionId
+      ))) {
+        return { model: lastConfig.model, provider_id: lastConfig.providerId };
+      }
+    }
 
     if (globalDefaultModel && globalDefaultProvider) {
       const targetGroup = groups.find(g => g.provider_id === globalDefaultProvider);
@@ -34,18 +47,10 @@ export async function resolveDefaultModel(): Promise<{ model: string; provider_i
       }
     }
 
-    const savedProvider = localStorage.getItem('zerone:last-provider-id') || '';
-    const savedModel = localStorage.getItem('zerone:last-model') || '';
-    const validProvider = groups.find(g => g.provider_id === savedProvider);
-    const resolvedGroup = validProvider || groups[0];
+    const resolvedGroup = groups[0];
     const resolvedPid = resolvedGroup?.provider_id || '';
 
-    let model = savedModel;
-    if (resolvedGroup?.models?.length > 0) {
-      if (!savedModel || !resolvedGroup.models.some(m => m.value === savedModel)) {
-        model = resolvedGroup.models[0].value;
-      }
-    }
+    const model = resolvedGroup?.models[0]?.value || '';
 
     return { model, provider_id: resolvedPid };
   } catch {

@@ -157,6 +157,22 @@ export interface ChatSession {
   pinned?: boolean;
 }
 
+export type PermissionProfile = 'default' | 'relaxed' | 'full_access';
+
+export interface LastConversationConfig {
+  agentId: string;
+  providerId: string;
+  modelSelectionId: string;
+  model: string;
+  effort: string;
+  permissionProfile: PermissionProfile;
+  updatedAt: string;
+}
+
+export interface LastConversationConfigResponse {
+  config?: LastConversationConfig;
+}
+
 // ==========================================
 // Project / File Types
 // ==========================================

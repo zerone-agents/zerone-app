@@ -368,6 +368,17 @@ function runMigrations(db: Database.Database): void {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS last_conversation_config (
+      id INTEGER PRIMARY KEY CHECK(id = 1),
+      agent_id TEXT NOT NULL,
+      provider_id TEXT NOT NULL,
+      model_selection_id TEXT NOT NULL,
+      model TEXT NOT NULL,
+      effort TEXT NOT NULL DEFAULT '',
+      permission_profile TEXT NOT NULL DEFAULT 'default',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS session_runtime_locks (
       session_id TEXT PRIMARY KEY,
       lock_id TEXT NOT NULL,
