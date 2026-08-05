@@ -59,7 +59,7 @@ export function useProviderModels(
 
   const syncCatalog = useCallback(async () => {
     try {
-      await syncProviderCatalogRemotely();
+      await syncProviderCatalogRemotely('provider-models');
     } catch {
       // best-effort sync, ignore errors
     }

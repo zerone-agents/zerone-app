@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { UserInfo } from '@/types';
 import { SpinnerGap } from '@/components/ui/icon';
 import { AuthRequiredState } from '@/components/chat/AuthRequiredState';
 import { startAgentUpdater, stopAgentUpdater } from '@/lib/remote-agents';
+import { syncProviderCatalogRemotely } from '@/lib/provider-catalog-client';
+import { initializeAuthenticatedProviderCatalog } from '@/lib/authenticated-provider-startup';
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -18,6 +20,7 @@ export function AuthGuard({ children }: AuthGuardProps) {
   );
   const [checking, setChecking] = useState(true);
   const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
+  const syncedProviderCatalogUserId = useRef<string | null>(null);
 
   const checkAuth = async () => {
     if (!window.electronAPI?.auth?.getUserInfo) {
@@ -27,11 +30,19 @@ export function AuthGuard({ children }: AuthGuardProps) {
     }
 
     try {
-      const user = await window.electronAPI.auth.getUserInfo();
+      const { user, providerCatalogSynced } = await initializeAuthenticatedProviderCatalog({
+        getUserInfo: window.electronAPI.auth.getUserInfo,
+        syncProviderCatalog: async (authenticatedUser) => {
+          if (syncedProviderCatalogUserId.current === authenticatedUser.id) return true;
+          return syncProviderCatalogRemotely('app-startup');
+        },
+      });
       setUserInfo(user ?? null);
       if (user) {
+        if (providerCatalogSynced) syncedProviderCatalogUserId.current = user.id;
         startAgentUpdater();
       } else {
+        syncedProviderCatalogUserId.current = null;
         stopAgentUpdater();
       }
     } catch {

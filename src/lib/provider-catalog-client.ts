@@ -19,6 +19,19 @@ export interface DefaultProviderSelection {
   model_selection_id: string;
 }
 
+export type ProviderCatalogSyncReason =
+  | 'app-startup'
+  | 'new-chat-bootstrap'
+  | 'provider-models'
+  | 'provider-settings'
+  | 'unspecified';
+
+function isPlaintextProviderKey(value: string): boolean {
+  const key = value.trim();
+  if (!key) return false;
+  return !/^\*{4}$/.test(key) && !/^.{4}\*{4}.{4}$/u.test(key);
+}
+
 /**
  * Orchestrate provider catalog sync from the client side.
  *
@@ -28,7 +41,9 @@ export interface DefaultProviderSelection {
  *
  * Returns true on success, false on any failure (existing cache is preserved).
  */
-export async function syncProviderCatalogRemotely(): Promise<boolean> {
+export async function syncProviderCatalogRemotely(
+  reason: ProviderCatalogSyncReason = 'unspecified',
+): Promise<boolean> {
   let remotePresets: RemoteProviderPreset[] | null = null;
 
   try {
@@ -43,10 +58,18 @@ export async function syncProviderCatalogRemotely(): Promise<boolean> {
       return false;
     }
     const presets = json.data as RemoteProviderPreset[];
-    remotePresets = await Promise.all(presets.map(async (preset) => {
+    const revealedPresets = await Promise.all(presets.map(async (preset) => {
+      if (!preset.lockedApiKey) return preset;
       const apiKey = await revealProviderKey(preset.id);
-      return apiKey ? { ...preset, lockedApiKey: apiKey } : preset;
+      return apiKey && isPlaintextProviderKey(apiKey)
+        ? { ...preset, lockedApiKey: apiKey }
+        : null;
     }));
+    if (revealedPresets.some(preset => preset === null)) {
+      console.warn('[provider-catalog-sync] provider key reveal incomplete; preserving local catalog');
+      return false;
+    }
+    remotePresets = revealedPresets as RemoteProviderPreset[];
   } catch (err) {
     console.warn('[provider-catalog-sync] remote fetch failed', err);
     return false;
@@ -56,7 +79,7 @@ export async function syncProviderCatalogRemotely(): Promise<boolean> {
     const res = await fetch('/api/providers/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ presets: remotePresets }),
+      body: JSON.stringify({ presets: remotePresets, reason }),
     });
     if (!res.ok) {
       console.warn('[provider-catalog-sync] server write failed', res.status);
@@ -74,7 +97,7 @@ export async function syncProviderCatalogRemotely(): Promise<boolean> {
  * This keeps New Chat's provider readiness and displayed models in one state.
  */
 export async function bootstrapDefaultProvider(): Promise<DefaultProviderSelection> {
-  await syncProviderCatalogRemotely();
+  await syncProviderCatalogRemotely('new-chat-bootstrap');
 
   try {
     const [modelsRes, globalRes] = await Promise.all([

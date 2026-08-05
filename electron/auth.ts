@@ -222,7 +222,9 @@ export async function validateToken(): Promise<{ valid: boolean; user?: UserInfo
   }
 }
 
-export async function refreshAccessToken(): Promise<{ success: boolean; user?: UserInfo }> {
+let refreshPromise: Promise<{ success: boolean; user?: UserInfo }> | null = null;
+
+async function performAccessTokenRefresh(): Promise<{ success: boolean; user?: UserInfo }> {
   const tokens = await loadTokens();
   if (!tokens) {
     return { success: false };
@@ -259,6 +261,15 @@ export async function refreshAccessToken(): Promise<{ success: boolean; user?: U
     console.error('[auth] Token refresh error:', err);
     return { success: false };
   }
+}
+
+export function refreshAccessToken(): Promise<{ success: boolean; user?: UserInfo }> {
+  if (!refreshPromise) {
+    refreshPromise = performAccessTokenRefresh().finally(() => {
+      refreshPromise = null;
+    });
+  }
+  return refreshPromise;
 }
 
 export async function logout(): Promise<void> {
