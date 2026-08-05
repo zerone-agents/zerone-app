@@ -112,7 +112,7 @@ export function ProviderManager() {
 
   const syncCatalog = useCallback(async () => {
     try {
-      await syncProviderCatalogRemotely();
+      await syncProviderCatalogRemotely('provider-settings');
     } catch {
       // best-effort sync, ignore errors
     }

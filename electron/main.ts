@@ -16,6 +16,7 @@ import { AutoStartManager } from './auto-start';
 import { isWindowForeground } from './window-foreground';
 import { DEFAULT_MAIN_WINDOW_SIZE, isWindowBoundsVisible, normalizeWindowSize, type WindowBounds, type WindowSize } from './window-size';
 import { createDiagnosticLogger, installDiagnosticConsoleLogger } from '../src/lib/diagnostic-log';
+import { requestAgentsApi } from './agents-api-request';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
@@ -1293,16 +1294,19 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('agents:fetch', async (_event, apiPath: string) => {
     const { getAgentsApiUrl } = await import('./config');
-    const { loadTokens } = await import('./auth');
+    const { loadTokens, refreshAccessToken } = await import('./auth');
     const baseUrl = getAgentsApiUrl();
-    const tokens = await loadTokens();
-    if (!tokens) return { ok: false, status: 401, data: null };
     try {
-      const res = await fetch(`${baseUrl}${apiPath}`, {
-        headers: { Authorization: `Bearer ${tokens.accessToken}` },
+      return await requestAgentsApi(`${baseUrl}${apiPath}`, undefined, {
+        loadTokens,
+        refreshAccessToken,
+        fetch,
+        operation: 'provider-list',
+        log: {
+          info: (event, metadata) => mainDiagnosticLog.info(`agents-api.${event}`, metadata),
+          warn: (event, metadata) => mainDiagnosticLog.warn(`agents-api.${event}`, metadata),
+        },
       });
-      const data = await res.json();
-      return { ok: res.ok, status: res.status, data };
     } catch (err) {
       console.error('[main] agents:fetch failed:', err);
       return { ok: false, status: 0, data: null };
@@ -1315,20 +1319,25 @@ app.whenReady().then(async () => {
     }
 
     const { getAgentsApiUrl } = await import('./config');
-    const { loadTokens } = await import('./auth');
-    const tokens = await loadTokens();
-    if (!tokens) return { ok: false, status: 401, data: null };
+    const { loadTokens, refreshAccessToken } = await import('./auth');
 
     try {
-      const res = await fetch(
+      return await requestAgentsApi(
         `${getAgentsApiUrl()}/api/v1/admin/providers/${providerId}/reveal-key`,
         {
           method: 'POST',
-          headers: { Authorization: `Bearer ${tokens.accessToken}` },
+        },
+        {
+          loadTokens,
+          refreshAccessToken,
+          fetch,
+          operation: 'provider-key-reveal',
+          log: {
+            info: (event, metadata) => mainDiagnosticLog.info(`agents-api.${event}`, metadata),
+            warn: (event, metadata) => mainDiagnosticLog.warn(`agents-api.${event}`, metadata),
+          },
         },
       );
-      const data = await res.json();
-      return { ok: res.ok, status: res.status, data };
     } catch (err) {
       console.error('[main] agents:reveal-provider-key failed:', err);
       return { ok: false, status: 0, data: null };

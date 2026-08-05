@@ -33,6 +33,7 @@ describe('syncProviderCatalogRemotely', () => {
   it('replaces a masked catalog key with the revealed key before local sync', async () => {
     const revealCalls: number[] = [];
     let syncedPresets: RemoteProviderPreset[] = [];
+    let syncReason = '';
     globalThis.window = {
       electronAPI: {
         agents: {
@@ -45,22 +46,75 @@ describe('syncProviderCatalogRemotely', () => {
       },
     } as unknown as typeof window;
     globalThis.fetch = async (_input, init) => {
-      syncedPresets = JSON.parse(String(init?.body)).presets as RemoteProviderPreset[];
+      const body = JSON.parse(String(init?.body)) as { presets: RemoteProviderPreset[]; reason: string };
+      syncedPresets = body.presets;
+      syncReason = body.reason;
       return new Response(null, { status: 200 });
     };
 
     assert.equal(await syncProviderCatalogRemotely(), true);
     assert.deepEqual(revealCalls, [1]);
     assert.equal(syncedPresets[0].lockedApiKey, 'sk-full-key');
+    assert.equal(syncReason, 'unspecified');
   });
 
-  it('keeps the catalog key when a provider reveal fails', async () => {
-    let syncedPresets: RemoteProviderPreset[] = [];
+  it('preserves the local catalog when a provider key cannot be revealed', async () => {
+    let syncCalls = 0;
     globalThis.window = {
       electronAPI: {
         agents: {
           fetch: async () => ({ ok: true, status: 200, data: { success: true, data: [preset] } }),
           revealProviderKey: async () => ({ ok: false, status: 403, data: null }),
+        },
+      },
+    } as unknown as typeof window;
+    globalThis.fetch = async () => {
+      syncCalls += 1;
+      return new Response(null, { status: 200 });
+    };
+
+    assert.equal(await syncProviderCatalogRemotely(), false);
+    assert.equal(syncCalls, 0, 'a masked key must never overwrite the local plaintext key');
+  });
+
+  it('rejects a masked value returned by the key reveal endpoint', async () => {
+    let syncCalls = 0;
+    globalThis.window = {
+      electronAPI: {
+        agents: {
+          fetch: async () => ({ ok: true, status: 200, data: { success: true, data: [preset] } }),
+          revealProviderKey: async () => ({
+            ok: true,
+            status: 200,
+            data: { success: true, data: { apiKey: 'sk-a****1234' } },
+          }),
+        },
+      },
+    } as unknown as typeof window;
+    globalThis.fetch = async () => {
+      syncCalls += 1;
+      return new Response(null, { status: 200 });
+    };
+
+    assert.equal(await syncProviderCatalogRemotely(), false);
+    assert.equal(syncCalls, 0);
+  });
+
+  it('syncs providers that intentionally have no remote key', async () => {
+    let revealCalls = 0;
+    let syncedPresets: RemoteProviderPreset[] = [];
+    globalThis.window = {
+      electronAPI: {
+        agents: {
+          fetch: async () => ({
+            ok: true,
+            status: 200,
+            data: { success: true, data: [{ ...preset, lockedApiKey: '' }] },
+          }),
+          revealProviderKey: async () => {
+            revealCalls += 1;
+            return { ok: false, status: 404, data: null };
+          },
         },
       },
     } as unknown as typeof window;
@@ -70,7 +124,8 @@ describe('syncProviderCatalogRemotely', () => {
     };
 
     assert.equal(await syncProviderCatalogRemotely(), true);
-    assert.equal(syncedPresets[0].lockedApiKey, preset.lockedApiKey);
+    assert.equal(revealCalls, 0);
+    assert.equal(syncedPresets[0].lockedApiKey, '');
   });
 
   it('synchronizes the catalog before resolving the default provider', async () => {
@@ -83,7 +138,11 @@ describe('syncProviderCatalogRemotely', () => {
       electronAPI: {
         agents: {
           fetch: async () => ({ ok: true, status: 200, data: { success: true, data: [catalogPreset] } }),
-          revealProviderKey: async () => ({ ok: true, status: 200, data: { apiKey: 'sk-full-key' } }),
+          revealProviderKey: async () => ({
+            ok: true,
+            status: 200,
+            data: { success: true, data: { apiKey: 'sk-full-key' } },
+          }),
         },
       },
     } as unknown as typeof window;
