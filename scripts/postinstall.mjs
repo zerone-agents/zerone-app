@@ -4,9 +4,10 @@ import path from 'path';
 
 // ── Constants ──
 
-// Electron version - must match installed electron version
-// When upgrading electron, update this version
-const ELECTRON_VERSION = '40.9.1';
+const electronPackageJson = JSON.parse(
+  fs.readFileSync(new URL('../node_modules/electron/package.json', import.meta.url), 'utf-8'),
+);
+const ELECTRON_VERSION = electronPackageJson.version;
 
 // ── Helper functions ──
 
