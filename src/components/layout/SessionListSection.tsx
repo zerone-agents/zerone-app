@@ -450,7 +450,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
                           <ArrowsInSimple size={13} className="size-[13px]" />
                         </Button>
                       </TooltipTrigger>
-                      <TooltipContent side="right">{t('chatList.collapseAllProjects')}</TooltipContent>
+                      <TooltipContent side="top">{t('chatList.collapseAllProjects')}</TooltipContent>
                     </Tooltip>
                   </div>
                 )}
