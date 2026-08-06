@@ -27,6 +27,13 @@ const removedMarkers = [
   '[mcp-load] final sdk servers',
   '[mcp-load] cached runtime status',
   '[mcp-load] refresh runtime status',
+  'autoUpdater.getFeedURL',
+  '[updater] Hourly check triggered',
+  '[updater] Hourly auto-check enabled',
+  'system prompt:',
+  '[DreamAudit] 日志已保存',
+  '[cron] Scheduler: firing task',
+  '[cron] Scheduler: rescheduling task',
 ];
 
 test('removes routine runtime diagnostics while retaining configuration warnings', () => {
@@ -36,4 +43,26 @@ test('removes routine runtime diagnostics while retaining configuration warnings
   }
   assert.match(source, /\[mcp-config\] .*parse failed/);
   assert.match(source, /\[mcp-load\] server skipped/);
+});
+
+test('persists updater, dreaming, and cron lifecycle events as structured diagnostics', () => {
+  const source = [
+    'electron/updater.ts',
+    'src/lib/dreaming/dream-engine.ts',
+    'src/lib/cron/cron-scheduler.ts',
+  ].map((file) => readFileSync(file, 'utf8')).join('\n');
+
+  for (const event of [
+    'updater.check-started',
+    'updater.check-completed',
+    'updater.check-failed',
+    'dreaming.run-started',
+    'dreaming.run-completed',
+    'dreaming.run-failed',
+    'cron.task-fired',
+    'cron.task-submitted',
+    'cron.task-submission-failed',
+  ]) {
+    assert.match(source, new RegExp(event.replace('.', '\\.')));
+  }
 });

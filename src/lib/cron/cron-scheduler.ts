@@ -3,8 +3,10 @@ import {
   jitteredNextCronRunMs,
 } from '@zerone-agent/agent-sdk';
 import type { CronStorage, CronTask } from '@zerone-agent/agent-sdk';
+import { createDiagnosticLogger } from '../diagnostic-log';
 
 const CHECK_INTERVAL_MS = 30_000;
+const diagnosticLog = createDiagnosticLogger({ source: 'server' });
 
 export type CronSchedulerOptions = {
   storage: CronStorage;
@@ -190,7 +192,12 @@ export class CronScheduler {
     if (this.stopped || this.closing || this.systemSleeping) return;
 
     this.inFlight.add(task.id);
-    console.log('[cron] Scheduler: firing task', task.id, `(${task.cron})`);
+    const startedAt = Date.now();
+    diagnosticLog.info('cron.task-fired', {
+      taskId: task.id,
+      cron: task.cron,
+      scheduledFireTime: next,
+    });
     try {
       const scheduledFireTime = next;
       await this.options.onDue(task, scheduledFireTime);
@@ -210,8 +217,16 @@ export class CronScheduler {
         lastFiredAt: now,
         nextRunAt: this.persistedNextRunAt(newNext),
       });
-      console.log('[cron] Scheduler: rescheduling task', task.id);
+      diagnosticLog.info('cron.task-submitted', {
+        taskId: task.id,
+        durationMs: Date.now() - startedAt,
+        nextRunAt: this.persistedNextRunAt(newNext),
+      });
     } catch (error) {
+      diagnosticLog.error('cron.task-submission-failed', error, {
+        taskId: task.id,
+        durationMs: Date.now() - startedAt,
+      });
       console.error('[cron] Scheduler: submission failed for task', task.id, error);
       const retryAt = now + 30_000;
       this.nextFireAt.set(task.id, retryAt);

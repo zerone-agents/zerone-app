@@ -8,9 +8,11 @@ import {
   RETRY_DELAY_MS,
 } from '../src/lib/update-retry';
 import { UPDATE_HOP, decideNextFeed } from '../src/lib/update-hop';
+import { createDiagnosticLogger } from '../src/lib/diagnostic-log';
 
 autoUpdater.autoDownload = true;
 autoUpdater.autoRunAppAfterInstall = true;
+autoUpdater.logger = null;
 
 let win: BrowserWindow | null = null;
 let isChecking = false;
@@ -18,6 +20,8 @@ const MIN_CHECK_INTERVAL = 5 * 1000; // 5 seconds
 let lastCheckTime = 0;
 const HOURLY_CHECK_INTERVAL = 60 * 60 * 1000; // 1 hour
 let hourlyCheckTimer: NodeJS.Timeout | null = null;
+let checkTrigger: 'startup' | 'hourly' | 'manual' = 'startup';
+const diagnosticLog = createDiagnosticLogger({ source: 'main' });
 
 // Download retry state — only download-phase errors are retried silently.
 let hasUpdateAvailable = false;
@@ -33,9 +37,7 @@ function sendStatus(event: UpdateStatusEvent) {
 export function initAutoUpdater(mainWindow: BrowserWindow, opts: { dbReady?: boolean } = {}) {
   win = mainWindow;
 
-  console.log('[updater] Initializing...');
-  console.log('[updater] Update feed URL from electron-builder.yml');
-  console.log('[updater] autoUpdater.getFeedURL():', autoUpdater.getFeedURL?.() || 'not set');
+  diagnosticLog.info('updater.initialized', { currentVersion: app.getVersion() });
 
   // Send initial status (including lastCheckTime) immediately
   sendStatus({ 
@@ -45,7 +47,10 @@ export function initAutoUpdater(mainWindow: BrowserWindow, opts: { dbReady?: boo
 
   autoUpdater.on('checking-for-update', () => {
     isChecking = true;
-    console.log('[updater] Checking for updates...');
+    diagnosticLog.info('updater.check-started', {
+      trigger: checkTrigger,
+      currentVersion: app.getVersion(),
+    });
     sendStatus({ status: 'checking', lastCheckTime });
   });
 
@@ -53,6 +58,12 @@ export function initAutoUpdater(mainWindow: BrowserWindow, opts: { dbReady?: boo
     isChecking = false;
     hasUpdateAvailable = true;
     downloadRetryCount = 0;
+    diagnosticLog.info('updater.check-completed', {
+      trigger: checkTrigger,
+      currentVersion: app.getVersion(),
+      latestVersion: info.version,
+      updateAvailable: true,
+    });
     sendStatus({
       status: 'available',
       info: {
@@ -65,8 +76,14 @@ export function initAutoUpdater(mainWindow: BrowserWindow, opts: { dbReady?: boo
     });
   });
 
-  autoUpdater.on('update-not-available', () => {
+  autoUpdater.on('update-not-available', (info) => {
     isChecking = false;
+    diagnosticLog.info('updater.check-completed', {
+      trigger: checkTrigger,
+      currentVersion: app.getVersion(),
+      latestVersion: info.version,
+      updateAvailable: false,
+    });
     sendStatus({ status: 'not-available', lastCheckTime });
   });
 
@@ -86,6 +103,7 @@ export function initAutoUpdater(mainWindow: BrowserWindow, opts: { dbReady?: boo
   autoUpdater.on('update-downloaded', (info) => {
     hasUpdateAvailable = false;
     downloadRetryCount = 0;
+    diagnosticLog.info('updater.download-completed', { version: info.version });
     sendStatus({
       status: 'downloaded',
       info: {
@@ -100,12 +118,10 @@ export function initAutoUpdater(mainWindow: BrowserWindow, opts: { dbReady?: boo
 
   autoUpdater.on('error', (err) => {
     isChecking = false;
-    console.error('[updater] ===== ERROR =====');
-    console.error('[updater] Error message:', err.message);
-    console.error('[updater] Error name:', err.name);
-    console.error('[updater] Error stack:', err.stack);
-    console.error('[updater] Current feedURL:', autoUpdater.getFeedURL?.() || 'unknown');
-    console.error('[updater] ===================');
+    diagnosticLog.error('updater.check-failed', err, {
+      trigger: checkTrigger,
+      currentVersion: app.getVersion(),
+    });
 
     if (shouldRetry(hasUpdateAvailable, downloadRetryCount, MAX_DOWNLOAD_RETRIES)) {
       downloadRetryCount += 1;
@@ -129,6 +145,7 @@ export function initAutoUpdater(mainWindow: BrowserWindow, opts: { dbReady?: boo
     console.log(`[updater] Hop floor reached — switched to next feed: ${nextFeed}`);
   }
 
+  checkTrigger = 'startup';
   autoUpdater.checkForUpdates().catch((err) => {
     console.error('[updater] initial check failed:', err.message);
   });
@@ -143,15 +160,14 @@ export function initAutoUpdater(mainWindow: BrowserWindow, opts: { dbReady?: boo
       return;
     }
 
-    console.log('[updater] Hourly check triggered');
     lastCheckTime = now;
+    checkTrigger = 'hourly';
 
     autoUpdater.checkForUpdates().catch((err) => {
       console.error('[updater] hourly check failed:', err.message);
     });
   }, HOURLY_CHECK_INTERVAL);
 
-  console.log('[updater] Hourly auto-check enabled (interval: 1 hour)');
 }
 
 export function setUpdaterWindow(mainWindow: BrowserWindow) {
@@ -175,23 +191,12 @@ export async function handleCheckForUpdates(): Promise<unknown> {
     return null;
   }
 
-  console.log('[updater] ===== handleCheckForUpdates =====');
-  console.log('[updater] Feed URL:', autoUpdater.getFeedURL?.() || 'not set');
-  console.log('[updater] App version:', app.getVersion());
-  console.log('[updater] App is packaged:', app.isPackaged);
-  console.log('[updater] Time since last check:', Math.round(timeSinceLastCheck / 1000), 'seconds');
-
   try {
     lastCheckTime = now;
+    checkTrigger = 'manual';
     const result = await autoUpdater.checkForUpdates();
-    console.log('[updater] Check completed successfully');
-    console.log('[updater] Update available:', result?.updateInfo?.version || 'none');
     return result;
   } catch (err: unknown) {
-    console.error('[updater] ===== CHECK FAILED =====');
-    console.error('[updater] Error:', err instanceof Error ? err.message : String(err));
-    console.error('[updater] Stack:', err instanceof Error ? err.stack : 'N/A');
-    console.error('[updater] ===========================');
     throw err;
   }
 }
