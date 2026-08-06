@@ -105,6 +105,11 @@ export function MessageInput(props: MessageInputProps) {
             queue={props.queuedMessages}
             onCancel={props.onCancelQueued ?? (() => {})}
             onSteer={props.onSteerQueued ?? (() => {})}
+            onEdit={(message) => {
+              props.onCancelQueued?.(message.id);
+              setInputValue(message.content);
+              requestAnimationFrame(() => textareaRef.current?.focus());
+            }}
             inline
           />
         )}

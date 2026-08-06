@@ -1,7 +1,7 @@
 'use client';
 
 import { Button } from '@/components/ui/button';
-import { ArrowBendDownRight, Hourglass, ICON_SIZE, X } from '@/components/ui/icon';
+import { ArrowBendDownRight, Hourglass, ICON_SIZE, PencilSimple, X } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import type { QueuedMessage } from '@/types';
@@ -10,10 +10,11 @@ interface MessageQueueProps {
   queue: QueuedMessage[];
   onCancel: (id: string) => void;
   onSteer: (id: string) => void;
+  onEdit: (message: QueuedMessage) => void;
   inline?: boolean;
 }
 
-export function MessageQueue({ queue, onCancel, onSteer, inline }: MessageQueueProps) {
+export function MessageQueue({ queue, onCancel, onSteer, onEdit, inline }: MessageQueueProps) {
   const { t } = useTranslation();
 
   if (queue.length === 0) return null;
@@ -51,7 +52,7 @@ export function MessageQueue({ queue, onCancel, onSteer, inline }: MessageQueueP
               <Button
                 type="button"
                 variant="ghost"
-                size="sm"
+                size="xs"
                 disabled={msg.steerOrder !== undefined}
                 onClick={() => onSteer(msg.id)}
                 className={cn(
@@ -62,7 +63,17 @@ export function MessageQueue({ queue, onCancel, onSteer, inline }: MessageQueueP
                 aria-label={t('chat.queue.steer')}
               >
                 <ArrowBendDownRight size={ICON_SIZE.sm} />
-                {msg.steerOrder !== undefined ? t('chat.queue.steering') : t('chat.queue.steerBeta')}
+                {msg.steerOrder !== undefined ? t('chat.queue.steering') : t('chat.queue.steer')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => onEdit(msg)}
+                className="shrink-0 text-muted-foreground hover:bg-muted hover:text-foreground"
+                aria-label={t('chat.queue.edit')}
+              >
+                <PencilSimple size={ICON_SIZE.sm} />
               </Button>
               <Button
                 type="button"

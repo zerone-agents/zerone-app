@@ -25,8 +25,9 @@ export function FileSearchButton({ active, onClick }: { active: boolean; onClick
           <MagnifyingGlass size={14} />
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="bottom">
-        {t('search.inFileShortcut', { shortcut: isMac ? '⌘F' : 'Ctrl+F' })}
+      <TooltipContent side="bottom" className="flex items-center gap-2">
+        <span>{t('search.inFile')}</span>
+        <span className="text-muted-foreground">{isMac ? '⌘F' : 'Ctrl+F'}</span>
       </TooltipContent>
     </Tooltip>
   );

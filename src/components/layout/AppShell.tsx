@@ -379,7 +379,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <SidebarSimple size={16} />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent side="bottom">{t('nav.toggleSidebar')}</TooltipContent>
+                <TooltipContent side="bottom" className="flex items-center gap-2">
+                  <span>{t('nav.toggleSidebar')}</span>
+                  <span className="text-muted-foreground">{isMac ? '⌘B' : 'Ctrl+B'}</span>
+                </TooltipContent>
               </Tooltip>
             </div>
           ) : null}
@@ -402,7 +405,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       <SidebarSimple size={16} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent side="bottom">{t('nav.toggleSidebar')}</TooltipContent>
+                  <TooltipContent side="bottom" className="flex items-center gap-2">
+                    <span>{t('nav.toggleSidebar')}</span>
+                    <span className="text-muted-foreground">{isMac ? '⌘B' : 'Ctrl+B'}</span>
+                  </TooltipContent>
                 </Tooltip>
                 <Tooltip>
                   <TooltipTrigger asChild>
@@ -418,7 +424,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       <NotePencil size={16} />
                     </Button>
                   </TooltipTrigger>
-                  <TooltipContent side="bottom">{t('chat.newConversation')}</TooltipContent>
+                  <TooltipContent side="bottom" className="flex items-center gap-2">
+                    <span>{t('chat.newConversation')}</span>
+                    <span className="text-muted-foreground">{isMac ? '⌘N' : 'Ctrl+N'}</span>
+                  </TooltipContent>
                 </Tooltip>
               </div>
               <div

@@ -159,9 +159,7 @@ const en = {
   'search.indexBuilding': 'Message history is still being indexed. Results may be incomplete.',
   'search.indexUnavailable': 'Message search is unavailable while the index is repaired. Title results are still available.',
   'search.inSession': 'Search',
-  'search.inSessionShortcut': 'Search ({shortcut})',
   'search.inFile': 'Search file',
-  'search.inFileShortcut': 'Search file ({shortcut})',
   'chatList.noSessions': 'No sessions yet',
   'chatList.addProjectFolder': 'Add project folder',
   'chatList.projects': 'Projects',
@@ -201,8 +199,8 @@ const en = {
   // ── Message Queue ───────────────────────────────────────────
   'chat.queue.waiting': 'Queued',
   'chat.queue.cancel': 'Cancel',
+  'chat.queue.edit': 'Edit',
   'chat.queue.steer': 'Steer',
-  'chat.queue.steerBeta': 'Steer (Beta)',
   'chat.queue.steering': 'Steering',
 
   // ── Message input ───────────────────────────────────────────
@@ -292,6 +290,10 @@ const en = {
   'settings.shortcutToggleSidebarDesc': 'Show or hide the main sidebar',
   'settings.shortcutToggleFileTree': 'Toggle File Tree',
   'settings.shortcutToggleFileTreeDesc': 'Show or hide the file tree in a chat',
+  'settings.shortcutRenameSession': 'Rename Chat',
+  'settings.shortcutRenameSessionDesc': 'Rename the current chat',
+  'settings.shortcutWorkspaceMemory': 'Workspace Memory',
+  'settings.shortcutWorkspaceMemoryDesc': 'Open or close workspace memory',
   'settings.shortcutCurrentSearch': 'Search Current Content',
   'settings.shortcutCurrentSearchDesc': 'Search the current session or open file',
   'settings.shortcutSendMessage': 'Send Message',

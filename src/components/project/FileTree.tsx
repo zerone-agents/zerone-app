@@ -26,7 +26,7 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
   const { t } = useTranslation();
 
   return (
-    <div className="group/header flex items-center gap-2 px-2 py-1.5 bg-primary/5 shrink-0 h-auto">
+    <div className="group/header flex items-center gap-2 px-2 py-1.5 bg-primary/5 hover:bg-primary/10 transition-colors shrink-0 h-auto">
       <span
         className="flex items-center gap-2 min-w-0 cursor-pointer rounded"
         onClick={() => {
