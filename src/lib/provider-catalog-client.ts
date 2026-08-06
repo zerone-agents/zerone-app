@@ -1,7 +1,15 @@
 'use client';
 
 import type { RemoteProviderPreset } from '@/types';
-import { ipcFetch, revealProviderKey } from '@/lib/ipc-fetch';
+import { ipcFetch } from '@/lib/ipc-fetch';
+
+type RuntimeProviderKeyStatus = 'ok' | 'none' | 'unavailable';
+
+interface RuntimeProviderConfig {
+  id: number;
+  apiKey: string;
+  apiKeyStatus: RuntimeProviderKeyStatus;
+}
 
 interface ProviderModelOption {
   value: string;
@@ -45,6 +53,7 @@ export async function syncProviderCatalogRemotely(
   reason: ProviderCatalogSyncReason = 'unspecified',
 ): Promise<boolean> {
   let remotePresets: RemoteProviderPreset[] | null = null;
+  const preserveLockedApiKeyProviderKeys: string[] = [];
 
   try {
     const result = await ipcFetch('/api/v1/providers');
@@ -58,18 +67,40 @@ export async function syncProviderCatalogRemotely(
       return false;
     }
     const presets = json.data as RemoteProviderPreset[];
-    const revealedPresets = await Promise.all(presets.map(async (preset) => {
-      if (!preset.lockedApiKey) return preset;
-      const apiKey = await revealProviderKey(preset.id);
-      return apiKey && isPlaintextProviderKey(apiKey)
-        ? { ...preset, lockedApiKey: apiKey }
-        : null;
-    }));
-    if (revealedPresets.some(preset => preset === null)) {
-      console.warn('[provider-catalog-sync] provider key reveal incomplete; preserving local catalog');
+
+    const runtimeResult = await ipcFetch('/api/v1/providers/runtime-config');
+    const runtimeJson = runtimeResult as { success?: boolean; data?: unknown } | null;
+    if (runtimeJson?.success !== true || !Array.isArray(runtimeJson.data)) {
+      console.warn('[provider-catalog-sync] unexpected runtime config response');
       return false;
     }
-    remotePresets = revealedPresets as RemoteProviderPreset[];
+    const runtimeConfigs = runtimeJson.data as RuntimeProviderConfig[];
+    const runtimeById = new Map(runtimeConfigs.map(config => [config.id, config]));
+
+    remotePresets = presets.map((preset) => {
+      const runtimeConfig = runtimeById.get(preset.id);
+      if (!runtimeConfig) {
+        throw new Error(`Missing runtime config for provider ${preset.id}`);
+      }
+
+      if (runtimeConfig.apiKeyStatus === 'ok') {
+        if (!isPlaintextProviderKey(runtimeConfig.apiKey)) {
+          throw new Error(`Invalid runtime key for provider ${preset.id}`);
+        }
+        return { ...preset, lockedApiKey: runtimeConfig.apiKey };
+      }
+
+      if (runtimeConfig.apiKeyStatus === 'none') {
+        return { ...preset, lockedApiKey: '' };
+      }
+
+      if (runtimeConfig.apiKeyStatus === 'unavailable') {
+        preserveLockedApiKeyProviderKeys.push(preset.key);
+        return { ...preset, lockedApiKey: '' };
+      }
+
+      throw new Error(`Unknown runtime key status for provider ${preset.id}`);
+    });
   } catch (err) {
     console.warn('[provider-catalog-sync] remote fetch failed', err);
     return false;
@@ -79,7 +110,7 @@ export async function syncProviderCatalogRemotely(
     const res = await fetch('/api/providers/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ presets: remotePresets, reason }),
+      body: JSON.stringify({ presets: remotePresets, reason, preserveLockedApiKeyProviderKeys }),
     });
     if (!res.ok) {
       console.warn('[provider-catalog-sync] server write failed', res.status);

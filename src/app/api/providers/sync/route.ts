@@ -8,6 +8,7 @@ const diagnosticLog = createDiagnosticLogger({ source: 'server' });
 interface SyncRequestBody {
   presets?: RemoteProviderPreset[];
   reason?: string;
+  preserveLockedApiKeyProviderKeys?: string[];
 }
 
 export async function POST(request: NextRequest) {
@@ -22,11 +23,15 @@ export async function POST(request: NextRequest) {
     }
 
     reason = typeof body.reason === 'string' ? body.reason : 'unspecified';
-    replaceProviderPresets(body.presets);
+    const preserveLockedApiKeyProviderKeys = Array.isArray(body.preserveLockedApiKeyProviderKeys)
+      ? body.preserveLockedApiKeyProviderKeys.filter(key => typeof key === 'string')
+      : [];
+    replaceProviderPresets(body.presets, { preserveLockedApiKeyProviderKeys });
     diagnosticLog.info('provider-catalog-sync-completed', {
       reason,
       providerCount: body.presets.length,
       keyedProviderCount: body.presets.filter(preset => Boolean(preset.lockedApiKey)).length,
+      preservedKeyProviderCount: preserveLockedApiKeyProviderKeys.length,
     });
     return NextResponse.json({ success: true });
   } catch (error) {
