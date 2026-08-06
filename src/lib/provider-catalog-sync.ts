@@ -81,9 +81,22 @@ export function clearProviderCatalogCache(): void {
  * Replace the entire provider_presets cache with the given remote presets.
  * Runs a transactional clear + insert. Server-only (writes to SQLite).
  */
-export function replaceProviderPresets(presets: RemoteProviderPreset[]): void {
+interface ReplaceProviderPresetsOptions {
+  preserveLockedApiKeyProviderKeys?: string[];
+}
+
+export function replaceProviderPresets(
+  presets: RemoteProviderPreset[],
+  options: ReplaceProviderPresetsOptions = {},
+): void {
   const syncedAt = toNow();
   const db = getDb();
+  const preservedProviderKeys = new Set(options.preserveLockedApiKeyProviderKeys ?? []);
+  const existingLockedApiKeys = new Map(
+    getAllProviderPresets()
+      .filter(preset => preservedProviderKeys.has(preset.key))
+      .map(preset => [preset.key, preset.locked_api_key]),
+  );
 
   db.transaction(() => {
     clearProviderPresets();
@@ -100,7 +113,7 @@ export function replaceProviderPresets(presets: RemoteProviderPreset[]): void {
         fields_json: JSON.stringify(preset.fields ?? []),
         icon_key: preset.iconKey,
         builtin: preset.builtin ? 1 : 0,
-        locked_api_key: preset.lockedApiKey,
+        locked_api_key: existingLockedApiKeys.get(preset.key) ?? preset.lockedApiKey,
         created_at: preset.createdAt,
         updated_at: preset.updatedAt,
         synced_at: syncedAt,

@@ -68,6 +68,20 @@ describe('ProviderCatalogSync', () => {
     assert.equal(preset.name, 'GLM Coding Plan');
   });
 
+  it('preserves an existing plaintext key for runtime configs that are unavailable', () => {
+    replaceProviderPresets([glmPreset({ lockedApiKey: 'sk-known-good' })]);
+
+    replaceProviderPresets(
+      [glmPreset({ name: 'Updated Name', lockedApiKey: '' })],
+      { preserveLockedApiKeyProviderKeys: ['glm-cn'] },
+    );
+
+    const preset = getProviderPreset('glm-cn');
+    assert.ok(preset);
+    assert.equal(preset.name, 'Updated Name');
+    assert.equal(preset.locked_api_key, 'sk-known-good');
+  });
+
   it('reduces models when remote reduces models', () => {
     replaceProviderPresets([glmPreset({
       defaultModels: [{ modelId: 'A', displayName: 'A' }, { modelId: 'B', displayName: 'B' }],

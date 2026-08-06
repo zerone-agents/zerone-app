@@ -30,17 +30,23 @@ afterEach(() => {
 });
 
 describe('syncProviderCatalogRemotely', () => {
-  it('replaces a masked catalog key with the revealed key before local sync', async () => {
-    const revealCalls: number[] = [];
+  it('merges runtime keys into the catalog without calling the admin reveal endpoint', async () => {
+    const ipcPaths: string[] = [];
+    let revealCalls = 0;
     let syncedPresets: RemoteProviderPreset[] = [];
     let syncReason = '';
     globalThis.window = {
       electronAPI: {
         agents: {
-          fetch: async () => ({ ok: true, status: 200, data: { success: true, data: [preset] } }),
-          revealProviderKey: async (providerId: number) => {
-            revealCalls.push(providerId);
-            return { ok: true, status: 200, data: { success: true, data: { apiKey: 'sk-full-key' } } };
+          fetch: async (path: string) => {
+            ipcPaths.push(path);
+            return path === '/api/v1/providers/runtime-config'
+              ? { ok: true, status: 200, data: { success: true, data: [{ id: 1, apiKey: 'sk-full-key', apiKeyStatus: 'ok' }] } }
+              : { ok: true, status: 200, data: { success: true, data: [preset] } };
+          },
+          revealProviderKey: async () => {
+            revealCalls += 1;
+            return { ok: false, status: 403, data: null };
           },
         },
       },
@@ -53,41 +59,49 @@ describe('syncProviderCatalogRemotely', () => {
     };
 
     assert.equal(await syncProviderCatalogRemotely(), true);
-    assert.deepEqual(revealCalls, [1]);
+    assert.deepEqual(ipcPaths, ['/api/v1/providers', '/api/v1/providers/runtime-config']);
+    assert.equal(revealCalls, 0);
     assert.equal(syncedPresets[0].lockedApiKey, 'sk-full-key');
     assert.equal(syncReason, 'unspecified');
   });
 
-  it('preserves the local catalog when a provider key cannot be revealed', async () => {
-    let syncCalls = 0;
+  it('marks an unavailable runtime key for per-provider local preservation', async () => {
+    let syncBody: {
+      presets: RemoteProviderPreset[];
+      preserveLockedApiKeyProviderKeys: string[];
+    } | null = null;
     globalThis.window = {
       electronAPI: {
         agents: {
-          fetch: async () => ({ ok: true, status: 200, data: { success: true, data: [preset] } }),
-          revealProviderKey: async () => ({ ok: false, status: 403, data: null }),
+          fetch: async (path: string) => path === '/api/v1/providers/runtime-config'
+            ? { ok: true, status: 200, data: { success: true, data: [{ id: 1, apiKey: '', apiKeyStatus: 'unavailable' }] } }
+            : { ok: true, status: 200, data: { success: true, data: [preset] } },
         },
       },
     } as unknown as typeof window;
-    globalThis.fetch = async () => {
-      syncCalls += 1;
+    globalThis.fetch = async (_input, init) => {
+      syncBody = JSON.parse(String(init?.body));
       return new Response(null, { status: 200 });
     };
 
-    assert.equal(await syncProviderCatalogRemotely(), false);
-    assert.equal(syncCalls, 0, 'a masked key must never overwrite the local plaintext key');
+    assert.equal(await syncProviderCatalogRemotely(), true);
+    const writtenSyncBody = syncBody as {
+      presets: RemoteProviderPreset[];
+      preserveLockedApiKeyProviderKeys: string[];
+    } | null;
+    assert.ok(writtenSyncBody);
+    assert.deepEqual(writtenSyncBody.preserveLockedApiKeyProviderKeys, ['zerone-working-plan']);
+    assert.equal(writtenSyncBody.presets[0].lockedApiKey, '');
   });
 
-  it('rejects a masked value returned by the key reveal endpoint', async () => {
+  it('rejects a masked value returned as an ok runtime key', async () => {
     let syncCalls = 0;
     globalThis.window = {
       electronAPI: {
         agents: {
-          fetch: async () => ({ ok: true, status: 200, data: { success: true, data: [preset] } }),
-          revealProviderKey: async () => ({
-            ok: true,
-            status: 200,
-            data: { success: true, data: { apiKey: 'sk-a****1234' } },
-          }),
+          fetch: async (path: string) => path === '/api/v1/providers/runtime-config'
+            ? { ok: true, status: 200, data: { success: true, data: [{ id: 1, apiKey: 'sk-a****1234', apiKeyStatus: 'ok' }] } }
+            : { ok: true, status: 200, data: { success: true, data: [preset] } },
         },
       },
     } as unknown as typeof window;
@@ -106,11 +120,9 @@ describe('syncProviderCatalogRemotely', () => {
     globalThis.window = {
       electronAPI: {
         agents: {
-          fetch: async () => ({
-            ok: true,
-            status: 200,
-            data: { success: true, data: [{ ...preset, lockedApiKey: '' }] },
-          }),
+          fetch: async (path: string) => path === '/api/v1/providers/runtime-config'
+            ? { ok: true, status: 200, data: { success: true, data: [{ id: 1, apiKey: '', apiKeyStatus: 'none' }] } }
+            : { ok: true, status: 200, data: { success: true, data: [{ ...preset, lockedApiKey: '' }] } },
           revealProviderKey: async () => {
             revealCalls += 1;
             return { ok: false, status: 404, data: null };
@@ -137,7 +149,9 @@ describe('syncProviderCatalogRemotely', () => {
     globalThis.window = {
       electronAPI: {
         agents: {
-          fetch: async () => ({ ok: true, status: 200, data: { success: true, data: [catalogPreset] } }),
+          fetch: async (path: string) => path === '/api/v1/providers/runtime-config'
+            ? { ok: true, status: 200, data: { success: true, data: [{ id: 1, apiKey: 'sk-full-key', apiKeyStatus: 'ok' }] } }
+            : { ok: true, status: 200, data: { success: true, data: [catalogPreset] } },
           revealProviderKey: async () => ({
             ok: true,
             status: 200,
