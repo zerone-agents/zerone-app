@@ -247,11 +247,12 @@ export class MemoryStore {
       `(${literalTerms.map(() => 'instr(lower(content), lower(?)) > 0').join(' OR ')})`,
     ];
     const fallbackParams: Array<string | number> = [...scopes];
+    fallbackParams.push(...literalTerms);
     if (workspaceId) {
       fallbackConditions.push("(scope != 'workspace' OR workspace_id = ?)");
       fallbackParams.push(workspaceId);
     }
-    fallbackParams.push(...literalTerms, limit);
+    fallbackParams.push(limit);
     const fallbackRows = db.prepare(`SELECT * FROM memory_records
       WHERE ${fallbackConditions.join(' AND ')}
       ORDER BY importance DESC, updated_at DESC, id ASC LIMIT ?`).all(...fallbackParams) as Record<string, unknown>[];

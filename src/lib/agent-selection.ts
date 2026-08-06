@@ -1,5 +1,12 @@
 import type { RemoteAgent } from '@/types';
 
+export function resolveNewChatAgentUrlSelection(
+  explicitAgentId: string | null | undefined,
+  lastAgentId: string | null | undefined,
+): string | null {
+  return explicitAgentId || lastAgentId || null;
+}
+
 export function getRemoteDefaultAgent(agents: RemoteAgent[]): RemoteAgent | null {
   return agents.find((agent) => agent.isDefault) ?? null;
 }

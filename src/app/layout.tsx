@@ -8,6 +8,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AuthGuard } from "@/components/layout/AuthGuard";
 import { AgentInitProvider } from "@/components/layout/AgentInitProvider";
 import { ProviderProvider } from "@/hooks/useProviderContext";
+import { LastConversationConfigProvider } from "@/hooks/useLastConversationConfig";
 import { getAllThemeFamilies, getThemeFamilyMetas } from "@/lib/theme/loader";
 import { renderThemeFamilyCSS } from "@/lib/theme/render-css";
 
@@ -61,11 +62,13 @@ export default function RootLayout({
           <ThemeFamilyProvider families={familiesMeta}>
 <I18nProvider>
               <ProviderProvider>
-                <AuthGuard>
-                  <AgentInitProvider>
-                    <AppShell>{children}</AppShell>
-                  </AgentInitProvider>
-                </AuthGuard>
+                <LastConversationConfigProvider>
+                  <AuthGuard>
+                    <AgentInitProvider>
+                      <AppShell>{children}</AppShell>
+                    </AgentInitProvider>
+                  </AuthGuard>
+                </LastConversationConfigProvider>
               </ProviderProvider>
             </I18nProvider>
           </ThemeFamilyProvider>

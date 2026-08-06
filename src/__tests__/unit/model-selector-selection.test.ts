@@ -86,6 +86,13 @@ describe('model selector selection', () => {
     );
   });
 
+  it('does not display a catalog fallback before the new-chat model is ready', () => {
+    assert.equal(
+      getModelDisplayLabel({ label: 'Default Model' }, undefined, ''),
+      '',
+    );
+  });
+
   it('prefers the catalog display name over the cached value', () => {
     assert.equal(
       getModelDisplayLabel({ label: 'Kimi-K3' }, 'Kimi-K3 (1M)', 'kimi-k3'),

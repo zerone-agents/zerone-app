@@ -18,6 +18,7 @@ import { SessionNotification } from "./SessionNotification";
 import { AntdProvider } from './AntdProvider';
 import { useTranslation } from "@/hooks/useTranslation";
 import { GlobalSessionSearch } from "@/components/search/GlobalSessionSearch";
+import { navigateToNewChat } from "@/lib/new-chat-navigation";
 
 
 const getPreviewOpenKey = (sid: string) => `zerone:preview-open:${sid}`;
@@ -100,8 +101,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       if (key === 'n' && pathname !== '/preview') {
         event.preventDefault();
-        router.push('/chat');
-        router.refresh();
+        navigateToNewChat(router);
         return;
       }
 
@@ -411,8 +411,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       size="icon-sm"
                       className="pointer-events-auto text-muted-foreground hover:text-foreground"
                       onClick={() => {
-                        router.push("/chat");
-                        router.refresh();
+                        navigateToNewChat(router);
                       }}
                       aria-label={t('chat.newConversation')}
                     >

@@ -8,8 +8,6 @@ import type {
   FileAttachment,
   StreamingBlock,
   PermissionRequestEvent,
-  LastConversationConfig,
-  LastConversationConfigResponse,
   PermissionProfile,
   ProviderModelGroup,
 } from '@/types';
@@ -25,17 +23,22 @@ import { useNativeFolderPicker } from '@/hooks/useNativeFolderPicker';
 import { useTranslation } from '@/hooks/useTranslation';
 import { usePanel } from '@/hooks/usePanel';
 import { useProviderVersion } from '@/hooks/useProviderContext';
+import { useLastConversationConfig } from '@/hooks/useLastConversationConfig';
 import { useQuickTasks, type QuickTask } from '@/lib/quick-tasks';
 import { QuickTasksSection } from '@/components/chat/QuickTaskCards';
 import { useRemoteAgents } from '@/hooks/useRemoteAgents';
 import { useAgentActivationStates } from '@/hooks/useAgentActivationStates';
-import { resolveNewChatAgentPreference, resolveRemoteAgentId } from '@/lib/agent-selection';
-import { bootstrapDefaultProvider } from '@/lib/provider-catalog-client';
-import { resolveNewChatAgentConfig } from '@/lib/new-chat-agent-config';
 import {
-  persistLastConversationConfig,
-  type LastConversationConfigSelection,
-} from '@/lib/last-conversation-config-client';
+  resolveNewChatAgentPreference,
+  resolveNewChatAgentUrlSelection,
+  resolveRemoteAgentId,
+} from '@/lib/agent-selection';
+import { bootstrapDefaultProvider } from '@/lib/provider-catalog-client';
+import {
+  resolveNewChatAgentConfig,
+  restoreNewChatPermissionProfile,
+} from '@/lib/new-chat-agent-config';
+import type { LastConversationConfigSelection } from '@/lib/last-conversation-config-client';
 
 export default function NewChatPage() {
   const router = useRouter();
@@ -56,6 +59,11 @@ export default function NewChatPage() {
   const { tasks: quickTasks, loading: quickTasksLoading, refresh: refreshQuickTasks } = useQuickTasks(activeAgentIds);
   const { isElectron, openNativePicker } = useNativeFolderPicker();
   const providerVersion = useProviderVersion();
+  const {
+    config: lastConfig,
+    loaded: lastConfigLoaded,
+    replace: replaceLastConfig,
+  } = useLastConversationConfig();
   const [messages] = useState<Message[]>([]);
   const [streamingBlocks, setStreamingBlocks] = useState<StreamingBlock[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -66,36 +74,49 @@ export default function NewChatPage() {
   const [recentProjects, setRecentProjects] = useState<string[]>([]);
   const [hasProvider, setHasProvider] = useState(true); // assume true until checked
   const [mode] = useState('code');
-  // Model/provider start empty — populated by the async global-default fetch.
-  // This prevents the race where a user sends before the fetch completes and
-  // gets the stale localStorage model instead of the configured default.
-  const [modelReady, setModelReady] = useState(false);
-  const [configuredAgentId, setConfiguredAgentId] = useState<string | null>(null);
+  // Warm route transitions start from the shared snapshot. Cold starts remain
+  // gated until the database snapshot and provider catalog are available.
+  const [modelReady, setModelReady] = useState(() => lastConfigLoaded && Boolean(lastConfig));
+  const [configuredAgentId, setConfiguredAgentId] = useState<string | null>(() => (
+    searchParams.get('agent') || (lastConfigLoaded ? lastConfig?.agentId : null) || null
+  ));
   const [configurationLoaded, setConfigurationLoaded] = useState(false);
+  const [configurationValidated, setConfigurationValidated] = useState(false);
   const [providerGroups, setProviderGroups] = useState<ProviderModelGroup[]>([]);
-  const [lastConfig, setLastConfig] = useState<LastConversationConfig | undefined>();
   const [agentPreferenceReady, setAgentPreferenceReady] = useState(false);
   const [globalDefault, setGlobalDefault] = useState({
     model: '',
     providerId: '',
     modelSelectionId: '',
   });
-  const [currentModel, setCurrentModel] = useState('');
-  const [currentProviderId, setCurrentProviderId] = useState('');
-  const [currentModelSelectionId, setCurrentModelSelectionId] = useState('');
+  const [currentModel, setCurrentModel] = useState(() => lastConfigLoaded ? (lastConfig?.model ?? '') : '');
+  const [currentProviderId, setCurrentProviderId] = useState(() => lastConfigLoaded ? (lastConfig?.providerId ?? '') : '');
+  const [currentModelSelectionId, setCurrentModelSelectionId] = useState(() => (
+    lastConfigLoaded ? (lastConfig?.modelSelectionId ?? '') : ''
+  ));
   const [pendingPermission, setPendingPermission] = useState<PermissionRequestEvent | null>(null);
   const [permissionResolved, setPermissionResolved] = useState<'allow' | 'deny' | null>(null);
-  const [permissionProfile, setPermissionProfile] = useState<PermissionProfile>('default');
+  const [permissionProfile, setPermissionProfile] = useState<PermissionProfile>(() => (
+    lastConfigLoaded ? restoreNewChatPermissionProfile(lastConfig?.permissionProfile) : 'default'
+  ));
   const [createdSessionId, setCreatedSessionId] = useState<string | undefined>();
   const [selectedAgentId, setSelectedAgentId] = useState<string | null>(() => {
     // Read agent from URL query params
     const agentFromUrl = searchParams.get('agent');
-    return agentFromUrl || null;
+    return resolveNewChatAgentUrlSelection(
+      agentFromUrl,
+      lastConfigLoaded ? lastConfig?.agentId : null,
+    );
   });
+  const lastConfigAgentIdRef = useRef(lastConfig?.agentId);
+  lastConfigAgentIdRef.current = lastConfig?.agentId;
   // Sync selectedAgentId when URL query param changes (e.g. clicking different agent in sidebar)
   const agentParam = searchParams.get('agent');
   useEffect(() => {
-    setSelectedAgentId(agentParam || null);
+    setSelectedAgentId(resolveNewChatAgentUrlSelection(
+      agentParam,
+      lastConfigAgentIdRef.current,
+    ));
   }, [agentParam]);
   const resolvedAgentId = useMemo(
     () => resolveRemoteAgentId(agents, selectedAgentId),
@@ -103,7 +124,9 @@ export default function NewChatPage() {
   );
   const abortControllerRef = useRef<AbortController | null>(null);
   // Effort level — lifted here so the first message includes it
-  const [selectedEffort, setSelectedEffort] = useState<string | undefined>(undefined);
+  const [selectedEffort, setSelectedEffort] = useState<string | undefined>(() => (
+    lastConfigLoaded ? lastConfig?.effort : undefined
+  ));
   // Quick tasks state
   const [showQuickTasks] = useState(true);
   // Keep scenes hidden until the installation guidance confirms it has nothing to show.
@@ -137,28 +160,20 @@ export default function NewChatPage() {
   // send readiness cannot observe the database before its builtin provider exists.
   useEffect(() => {
     let cancelled = false;
-    setModelReady(false);
     setConfigurationLoaded(false);
+    setConfigurationValidated(false);
     setAgentPreferenceReady(false);
     void bootstrapDefaultProvider().then(async ({ model, provider_id, model_selection_id }) => {
-      const [modelsResult, recentResult] = await Promise.allSettled([
+      const modelsResult = await Promise.allSettled([
         fetch('/api/providers/models').then(async (response) => {
           if (!response.ok) throw new Error(`Failed to load provider models (${response.status})`);
           return response.json() as Promise<{ groups?: ProviderModelGroup[] }>;
         }),
-        fetch('/api/chat/last-config').then(async (response) => {
-          if (!response.ok) throw new Error(`Failed to load last conversation config (${response.status})`);
-          return response.json() as Promise<LastConversationConfigResponse>;
-        }),
-      ]);
+      ]).then(([result]) => result);
       if (cancelled) return;
 
       setGlobalDefault({ model, providerId: provider_id, modelSelectionId: model_selection_id });
       setProviderGroups(modelsResult.status === 'fulfilled' ? (modelsResult.value.groups ?? []) : []);
-      setLastConfig(recentResult.status === 'fulfilled' ? recentResult.value.config : undefined);
-      if (recentResult.status === 'rejected') {
-        console.warn('[new-chat] Failed to load last conversation config, using defaults:', recentResult.reason);
-      }
       setConfigurationLoaded(true);
     });
 
@@ -166,7 +181,7 @@ export default function NewChatPage() {
   }, [providerVersion]);
 
   useEffect(() => {
-    if (!configurationLoaded || agentsLoading || activationStatesLoading) return;
+    if (!configurationLoaded || !lastConfigLoaded || agentsLoading || activationStatesLoading) return;
 
     const preferredAgentId = resolveNewChatAgentPreference(
       agents,
@@ -178,32 +193,28 @@ export default function NewChatPage() {
       setSelectedAgentId(preferredAgentId);
     }
     setAgentPreferenceReady(true);
-  }, [activationStates, activationStatesLoading, agents, agentsLoading, configurationLoaded, lastConfig?.agentId, selectedAgentId]);
+  }, [activationStates, activationStatesLoading, agents, agentsLoading, configurationLoaded, lastConfig?.agentId, lastConfigLoaded, selectedAgentId]);
 
   useEffect(() => {
-    if (!configurationLoaded || agentsLoading || !agentPreferenceReady) return;
+    if (!configurationLoaded || !lastConfigLoaded || agentsLoading || !agentPreferenceReady) return;
 
-    // Agent changes on an already initialized New Chat keep the current
-    // singleton snapshot fields. Safety fallback is only for initial restore.
-    if (modelReady) {
-      setConfiguredAgentId(resolvedAgentId);
-      return;
+    if (!configurationValidated) {
+      const selection = resolveNewChatAgentConfig({
+        lastUsed: lastConfig,
+        providerGroups,
+        globalDefault,
+      });
+      setCurrentModel(selection.model);
+      setCurrentProviderId(selection.providerId);
+      setCurrentModelSelectionId(selection.modelSelectionId);
+      setSelectedEffort(selection.effort);
+      setPermissionProfile(selection.permissionProfile);
+      setHasProvider(Boolean(selection.providerId && selection.model));
+      setConfigurationValidated(true);
+      setModelReady(true);
     }
-
-    const selection = resolveNewChatAgentConfig({
-      lastUsed: lastConfig,
-      providerGroups,
-      globalDefault,
-    });
-    setCurrentModel(selection.model);
-    setCurrentProviderId(selection.providerId);
-    setCurrentModelSelectionId(selection.modelSelectionId);
-    setSelectedEffort(selection.effort);
-    setPermissionProfile(selection.permissionProfile);
-    setHasProvider(Boolean(selection.providerId && selection.model));
     setConfiguredAgentId(resolvedAgentId);
-    setModelReady(true);
-  }, [agentPreferenceReady, agentsLoading, configurationLoaded, globalDefault, lastConfig, modelReady, providerGroups, resolvedAgentId]);
+  }, [agentPreferenceReady, agentsLoading, configurationLoaded, configurationValidated, globalDefault, lastConfig, lastConfigLoaded, providerGroups, resolvedAgentId]);
 
   const configurationMatchesAgent = modelReady && configuredAgentId === resolvedAgentId;
 
@@ -218,11 +229,12 @@ export default function NewChatPage() {
       effort: Object.prototype.hasOwnProperty.call(overrides, 'effort') ? overrides.effort : selectedEffort,
       permissionProfile: overrides.permissionProfile ?? permissionProfile,
     };
-    void persistLastConversationConfig(config);
-  }, [configurationMatchesAgent, currentModel, currentModelSelectionId, currentProviderId, permissionProfile, resolvedAgentId, selectedEffort]);
+    void replaceLastConfig(config);
+  }, [configurationMatchesAgent, currentModel, currentModelSelectionId, currentProviderId, permissionProfile, replaceLastConfig, resolvedAgentId, selectedEffort]);
 
   const handleAgentChange = useCallback((agentId: string | null) => {
     const nextAgentId = resolveRemoteAgentId(agents, agentId);
+    setConfiguredAgentId(nextAgentId);
     setSelectedAgentId(agentId);
     if (nextAgentId) persistCurrentConfig({ agentId: nextAgentId });
   }, [agents, persistCurrentConfig]);
@@ -493,6 +505,7 @@ export default function NewChatPage() {
         onSend={sendFirstMessage}
         onStop={stopStreaming}
         disabled={!configurationMatchesAgent}
+        configurationReady={configurationMatchesAgent}
         isStreaming={isStreaming}
         modelName={currentModel}
         modelSelectionId={currentModelSelectionId}

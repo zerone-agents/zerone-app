@@ -33,6 +33,7 @@ import { persistSessionAgent } from '@/lib/session-agent-client';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 import { SearchFindBar } from '@/components/search/SearchFindBar';
 import { useSessionSearchStateBroadcast } from '@/hooks/useSessionSearchStateBroadcast';
+import { useLastConversationConfig } from '@/hooks/useLastConversationConfig';
 
 interface InSessionMatch { messageId: string; rowid: number }
 
@@ -61,6 +62,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const searchParams = useSearchParams();
   const router = useRouter();
+  const { update: updateLastConversationConfig } = useLastConversationConfig();
 
   const prefill = searchParams.get('prefill') || undefined;
   const [messages, setMessages] = useState<Message[]>(initialMessages);
@@ -85,6 +87,28 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const selectedEffortRef = useRef<string | undefined>(initialEffort || undefined);
   const [modelSupportsEffort, setModelSupportsEffort] = useState(false);
   const [currentAgentId, setCurrentAgentId] = useState<string | undefined>(agentId);
+
+  const updateSharedConversationConfig = useCallback((overrides: Partial<{
+    agentId: string;
+    providerId: string;
+    modelSelectionId: string;
+    model: string;
+    effort: string | undefined;
+    permissionProfile: 'default' | 'relaxed' | 'full_access';
+  }>) => {
+    const nextAgentId = overrides.agentId ?? currentAgentId;
+    if (!nextAgentId) return;
+    updateLastConversationConfig({
+      agentId: nextAgentId,
+      providerId: overrides.providerId ?? currentProviderId,
+      modelSelectionId: overrides.modelSelectionId ?? currentModelSelectionId,
+      model: overrides.model ?? currentModel,
+      effort: Object.prototype.hasOwnProperty.call(overrides, 'effort')
+        ? overrides.effort
+        : selectedEffort,
+      permissionProfile: overrides.permissionProfile ?? permissionProfile,
+    });
+  }, [currentAgentId, currentModel, currentModelSelectionId, currentProviderId, permissionProfile, selectedEffort, updateLastConversationConfig]);
 
   useEffect(() => { if (modelName) setCurrentModel(modelName); }, [modelName]);
   useEffect(() => { setCurrentModelSelectionId(modelSelectionId || ''); }, [modelSelectionId]);
@@ -192,12 +216,18 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     setCurrentModel(model);
     setCurrentModelSelectionId(selectionId);
     setModelSupportsEffort(false);
+    updateSharedConversationConfig({
+      providerId: newProviderId,
+      model,
+      modelSelectionId: selectionId,
+      effort: undefined,
+    });
     fetch(`/api/chat/sessions/${sessionId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, provider_id: newProviderId, model_selection_id: selectionId }),
     }).catch(() => { });
-  }, [sessionId]);
+  }, [sessionId, updateSharedConversationConfig]);
 
   const handleModelDisplayNameResolved = useCallback((displayName: string) => {
     setCurrentModelDisplayName(displayName);
@@ -208,12 +238,18 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
     if (selectedEffortRef.current === effort) return;
     selectedEffortRef.current = effort;
     setSelectedEffort(effort);
+    updateSharedConversationConfig({ effort });
     fetch(`/api/chat/sessions/${sessionId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ effort: effort ?? '' }),
     }).catch(() => { /* keep the local choice if persistence is temporarily unavailable */ });
-  }, [sessionId]);
+  }, [sessionId, updateSharedConversationConfig]);
+
+  const handlePermissionProfileChange = useCallback((profile: 'default' | 'relaxed' | 'full_access') => {
+    setPermissionProfile(profile);
+    updateSharedConversationConfig({ permissionProfile: profile });
+  }, [updateSharedConversationConfig]);
 
   // ── Extracted hooks ──
 
@@ -522,17 +558,25 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         folderLocked={showFolderPicker ? localIsUserBound : undefined}
         attachFileDisabled={false}
         permissionProfile={permissionProfile}
-        onPermissionChange={setPermissionProfile}
+        onPermissionChange={handlePermissionProfileChange}
         agentId={currentAgentId}
         onAgentChange={async (id) => {
+          const previousAgentId = currentAgentId;
+          if (id) {
+            setCurrentAgentId(id);
+            updateSharedConversationConfig({ agentId: id });
+          }
           if (!await persistSessionAgent(sessionId, id, {
             providerId: currentProviderId,
             modelSelectionId: currentModelSelectionId,
             model: currentModel,
             effort: selectedEffort,
             permissionProfile,
-          })) return;
-          setCurrentAgentId(id ?? undefined);
+          })) {
+            setCurrentAgentId(previousAgentId);
+            if (previousAgentId) updateSharedConversationConfig({ agentId: previousAgentId });
+            return;
+          }
           window.dispatchEvent(new CustomEvent('session-updated'));
         }}
         messages={messages}
