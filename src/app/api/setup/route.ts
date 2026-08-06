@@ -26,8 +26,8 @@ export async function GET() {
     let defaultProject = getSetting('setup_default_project');
     if (!defaultProject) {
       const defaultWorkspace = path.join(os.homedir(), '.zerone', 'workspace');
-      if (!fs.existsSync(defaultWorkspace)) {
-        fs.mkdirSync(defaultWorkspace, { recursive: true });
+      if (!fs.existsSync(/* turbopackIgnore: true */ defaultWorkspace)) {
+        fs.mkdirSync(/* turbopackIgnore: true */ defaultWorkspace, { recursive: true });
       }
       setSetting('setup_default_project', defaultWorkspace);
       defaultProject = defaultWorkspace;
@@ -36,7 +36,7 @@ export async function GET() {
       project = 'skipped';
     } else if (defaultProject) {
       try {
-        const stat = fs.statSync(defaultProject);
+        const stat = fs.statSync(/* turbopackIgnore: true */ defaultProject);
         project = stat.isDirectory() ? 'completed' : 'needs-fix';
       } catch {
         project = 'needs-fix';

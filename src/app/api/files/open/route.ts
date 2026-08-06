@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   }
 
   return new Promise<NextResponse>((resolve) => {
-    execFile(cmd, args, (err) => {
+    execFile(/* turbopackIgnore: true */ cmd, args, (err) => {
       if (err) {
         resolve(NextResponse.json({ error: err.message }, { status: 500 }));
       } else {

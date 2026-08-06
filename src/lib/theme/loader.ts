@@ -135,7 +135,7 @@ function resolveThemesDir(): string {
 
   const devPath = path.resolve(process.cwd(), 'themes');
 
-  if (electronPath && fs.existsSync(electronPath)) return electronPath;
+  if (electronPath && fs.existsSync(/* turbopackIgnore: true */ electronPath)) return electronPath;
   return devPath;
 }
 
@@ -155,14 +155,15 @@ export function getAllThemeFamilies(): ThemeFamily[] {
   const families: ThemeFamily[] = [];
 
   try {
-    if (!fs.existsSync(themesDir)) {
+    if (!fs.existsSync(/* turbopackIgnore: true */ themesDir)) {
       console.warn(`[theme-loader] Themes directory not found: ${themesDir}`);
     } else {
-      const files = fs.readdirSync(themesDir).filter((f) => f.endsWith('.json'));
+      const files = fs.readdirSync(/* turbopackIgnore: true */ themesDir).filter((f) => f.endsWith('.json'));
 
       for (const file of files) {
         try {
-          const raw = fs.readFileSync(path.join(themesDir, file), 'utf-8');
+          const themePath = path.join(/* turbopackIgnore: true */ themesDir, file);
+          const raw = fs.readFileSync(/* turbopackIgnore: true */ themePath, 'utf-8');
           const parsed = JSON.parse(raw);
 
           if (isValidThemeFamily(parsed)) {

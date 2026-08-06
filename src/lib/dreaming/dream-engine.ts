@@ -268,7 +268,7 @@ function extractToolCallResults(result: QueryResult): ToolCallRecord[] {
 function createAuditLogger(auditDir?: string) {
   const AUDIT_RETENTION_DAYS = 30;
   const logDir = auditDir ?? path.join(process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone'), 'memories', 'dreaming');
-  if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
+  if (!fs.existsSync(/* turbopackIgnore: true */ logDir)) fs.mkdirSync(/* turbopackIgnore: true */ logDir, { recursive: true });
 
   return {
     async save(result: DreamingResult): Promise<void> {
@@ -276,19 +276,19 @@ function createAuditLogger(auditDir?: string) {
       const logPath = path.join(logDir, `${dateStr}.json`);
       let finalPath = logPath;
       let counter = 1;
-      while (fs.existsSync(finalPath)) {
+      while (fs.existsSync(/* turbopackIgnore: true */ finalPath)) {
         finalPath = path.join(logDir, `${dateStr}_${counter}.json`);
         counter++;
       }
-      fs.writeFileSync(finalPath, JSON.stringify(result, null, 2), 'utf-8');
-      if (!fs.existsSync(logDir)) return;
-      const files = fs.readdirSync(logDir);
+      fs.writeFileSync(/* turbopackIgnore: true */ finalPath, JSON.stringify(result, null, 2), 'utf-8');
+      if (!fs.existsSync(/* turbopackIgnore: true */ logDir)) return;
+      const files = fs.readdirSync(/* turbopackIgnore: true */ logDir);
       const cutoff = Date.now() - AUDIT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
       for (const file of files) {
         if (!file.endsWith('.json')) continue;
         try {
-          const stats = fs.statSync(path.join(logDir, file));
-          if (stats.mtime.getTime() < cutoff) fs.unlinkSync(path.join(logDir, file));
+          const stats = fs.statSync(/* turbopackIgnore: true */ path.join(logDir, file));
+          if (stats.mtime.getTime() < cutoff) fs.unlinkSync(/* turbopackIgnore: true */ path.join(logDir, file));
         } catch { /* ignore */ }
       }
     },
