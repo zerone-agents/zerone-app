@@ -50,7 +50,9 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
             </span>
           </span>
         </TooltipTrigger>
-        <TooltipContent side="bottom">{t('fileTree.openFolder')}</TooltipContent>
+        <TooltipContent side="left" className="max-w-sm">
+          <p className="break-all text-xs">{directory}</p>
+        </TooltipContent>
       </Tooltip>
       <div className="flex-1" />
       <div className="flex items-center gap-0.5 opacity-0 group-hover/header:opacity-100 transition-opacity shrink-0">
