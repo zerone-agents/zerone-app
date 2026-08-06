@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { resolveNewChatAgentConfig } from '../../lib/new-chat-agent-config';
-import { resolveNewChatAgentPreference } from '../../lib/agent-selection';
+import {
+  resolveNewChatAgentPreference,
+  resolveNewChatAgentUrlSelection,
+} from '../../lib/agent-selection';
 import type { LastConversationConfig, ProviderModelGroup, RemoteAgent } from '../../types';
 
 const providerGroups: ProviderModelGroup[] = [{
@@ -149,4 +152,18 @@ test('ignores a last-used Agent that is inactive or disabled', () => {
     null,
     'agent-b',
   ), null);
+});
+
+test('keeps the last-used Agent when the New Chat URL has no explicit Agent', () => {
+  assert.equal(
+    resolveNewChatAgentUrlSelection(null, 'claude-code'),
+    'claude-code',
+  );
+});
+
+test('keeps an explicit URL Agent ahead of the last-used Agent', () => {
+  assert.equal(
+    resolveNewChatAgentUrlSelection('codex', 'claude-code'),
+    'codex',
+  );
 });

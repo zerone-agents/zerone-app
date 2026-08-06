@@ -9,6 +9,17 @@ export interface LastConversationConfigSelection {
   permissionProfile: PermissionProfile;
 }
 
+export async function loadLastConversationConfig(): Promise<LastConversationConfig | undefined> {
+  try {
+    const response = await fetch('/api/chat/last-config');
+    if (!response.ok) return undefined;
+    const body = await response.json() as { config?: LastConversationConfig };
+    return body.config;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function persistLastConversationConfig(
   config: LastConversationConfigSelection,
 ): Promise<LastConversationConfig | undefined> {

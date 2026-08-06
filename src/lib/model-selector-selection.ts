@@ -69,5 +69,6 @@ export function getModelDisplayLabel(
   cachedDisplayName: string | undefined,
   modelId: string,
 ): string {
+  if (!modelId) return '';
   return option?.label || cachedDisplayName || modelId;
 }

@@ -92,8 +92,10 @@ export function ModelSelectorDropdown({
   const currentModelOption = modelOptions[currentModelOptionIndex] || modelOptions[0];
 
   useEffect(() => {
-    if (currentModelOption?.label) onDisplayNameResolved?.(currentModelOption.label);
-  }, [currentModelOption?.label, onDisplayNameResolved]);
+    if (currentModelValue && currentModelOption?.label) {
+      onDisplayNameResolved?.(currentModelOption.label);
+    }
+  }, [currentModelOption?.label, currentModelValue, onDisplayNameResolved]);
 
   // Is the currently displayed model the global default?
   const isCurrentDefault = isModelSelectionDefault({
@@ -150,10 +152,15 @@ export function ModelSelectorDropdown({
     <div className="relative" ref={modelMenuRef}>
       <PromptInputButton
         onClick={() => setModelMenuOpen((prev) => !prev)}
+        disabled={!currentModelValue}
       >
-        <span className="text-xs font-mono">
-          {getModelDisplayLabel(currentModelOption, cachedDisplayName, currentModelValue)}
-        </span>
+        {currentModelValue ? (
+          <span className="text-xs font-mono">
+            {getModelDisplayLabel(currentModelOption, cachedDisplayName, currentModelValue)}
+          </span>
+        ) : (
+          <span className="h-3 w-16 animate-pulse rounded bg-muted" aria-hidden="true" />
+        )}
         {isCurrentDefault && (
           <span className="text-[9px] px-1 py-0 rounded bg-primary/10 text-primary font-medium ml-0.5">
             {isZh ? '默认' : 'Default'}

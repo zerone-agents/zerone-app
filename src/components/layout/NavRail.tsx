@@ -7,6 +7,7 @@ import { BatteryWarning, CaretDown, NotePencil } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 
 import { cn } from "@/lib/utils";
+import { navigateToNewChat } from "@/lib/new-chat-navigation";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useUserInfo } from "@/hooks/useUserInfo";
 import { useCronUnread } from "@/hooks/useCronUnread";
@@ -116,8 +117,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
               )}
               onClick={() => {
                 setToolsExpanded(false);
-                router.push("/chat");
-                router.refresh();
+                navigateToNewChat(router);
                 window.dispatchEvent(new Event('sidebar-item-clicked'));
               }}
             >

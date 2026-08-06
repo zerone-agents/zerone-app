@@ -23,7 +23,7 @@ interface ResolveNewChatAgentConfigInput {
   };
 }
 
-function restorePermissionProfile(profile: PermissionProfile | undefined): PermissionProfile {
+export function restoreNewChatPermissionProfile(profile: PermissionProfile | undefined): PermissionProfile {
   if (profile === 'full_access') return 'relaxed';
   if (profile === 'relaxed') return 'relaxed';
   return 'default';
@@ -34,7 +34,7 @@ export function resolveNewChatAgentConfig({
   providerGroups,
   globalDefault,
 }: ResolveNewChatAgentConfigInput): NewChatAgentConfigSelection {
-  const permissionProfile = restorePermissionProfile(lastUsed?.permissionProfile);
+  const permissionProfile = restoreNewChatPermissionProfile(lastUsed?.permissionProfile);
   const providerGroup = lastUsed
     ? providerGroups.find((group) => group.provider_id === lastUsed.providerId)
     : undefined;

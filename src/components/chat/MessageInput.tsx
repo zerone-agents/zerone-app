@@ -20,6 +20,7 @@ import { ModelSelectorDropdown } from './ModelSelectorDropdown';
 import { AgentSelectorDropdown } from './AgentSelectorDropdown';
 import { EffortSelectorDropdown } from './EffortSelectorDropdown';
 import { PermissionSelectorDropdown } from './PermissionSelectorDropdown';
+import { ConversationSelectorSlot } from './ConversationSelectorSlot';
 import { ContextUsageIndicator } from './ContextUsageIndicator';
 import { FileAwareSubmitButton, AttachFileButton, FolderButton, FileTreeAttachmentBridge, RestoreFilesBridge, FileAttachmentsCapsules, SkillBadge, DirectoryCapsule } from './MessageInputParts';
 import {
@@ -46,6 +47,7 @@ interface MessageInputProps extends UseMessageInputProps {
   attachFileDisabled?: boolean;
   permissionProfile?: 'default' | 'relaxed' | 'full_access';
   onPermissionChange?: (profile: 'default' | 'relaxed' | 'full_access') => void;
+  configurationReady?: boolean;
 }
 
 export function MessageInput(props: MessageInputProps) {
@@ -93,6 +95,7 @@ export function MessageInput(props: MessageInputProps) {
     supportedEfforts,
   } = useMessageInput(props);
   const compactConfirmRef = useRef<HTMLButtonElement>(null);
+  const configurationReady = props.configurationReady !== false;
 
   return (
     <div data-chat-composer className="relative z-30 bg-background/80 backdrop-blur-lg px-8 pt-1 pb-3">
@@ -194,48 +197,56 @@ export function MessageInput(props: MessageInputProps) {
                   </TooltipContent>
                 </Tooltip>
 
-                <AgentSelectorDropdown
-                  agents={agents}
-                  currentAgentId={props.agentId ?? null}
-                  onAgentChange={onAgentChange ?? (() => {})}
-                  resolveName={resolveName}
-                />
+                <ConversationSelectorSlot ready={configurationReady} widthClassName="w-20">
+                  <AgentSelectorDropdown
+                    agents={agents}
+                    currentAgentId={props.agentId ?? null}
+                    onAgentChange={onAgentChange ?? (() => {})}
+                    resolveName={resolveName}
+                  />
+                </ConversationSelectorSlot>
 
                 {/* Model selector */}
-                <ModelSelectorDropdown
-                  currentModelValue={currentModelValue}
-                  currentProviderIdValue={currentProviderIdValue}
-                  providerGroups={providerGroups}
-                  modelOptions={modelOptions}
-                  onModelChange={props.onModelChange}
-                  onProviderModelChange={props.onProviderModelChange}
-                  globalDefaultModel={globalDefaultModel}
-                  globalDefaultProvider={globalDefaultProvider}
-                  globalDefaultSelectionId={globalDefaultSelectionId}
-                  selectedSelectionId={props.modelSelectionId}
-                  cachedDisplayName={props.modelDisplayName}
-                  onDisplayNameResolved={props.onModelDisplayNameResolved}
-                  currentUsedTokens={usage.used}
-                />
+                <ConversationSelectorSlot ready={configurationReady} widthClassName="w-24">
+                  <ModelSelectorDropdown
+                    currentModelValue={currentModelValue}
+                    currentProviderIdValue={currentProviderIdValue}
+                    providerGroups={providerGroups}
+                    modelOptions={modelOptions}
+                    onModelChange={props.onModelChange}
+                    onProviderModelChange={props.onProviderModelChange}
+                    globalDefaultModel={globalDefaultModel}
+                    globalDefaultProvider={globalDefaultProvider}
+                    globalDefaultSelectionId={globalDefaultSelectionId}
+                    selectedSelectionId={props.modelSelectionId}
+                    cachedDisplayName={props.modelDisplayName}
+                    onDisplayNameResolved={props.onModelDisplayNameResolved}
+                    currentUsedTokens={usage.used}
+                  />
+                </ConversationSelectorSlot>
 
                 {/* Effort selector — only visible when model supports effort */}
-                {showEffortSelector && (
-                  <EffortSelectorDropdown
-                    selectedEffort={selectedEffort}
-                    onEffortChange={setSelectedEffort}
-                    supportedEfforts={supportedEfforts!}
-                  />
-                )}
+                <ConversationSelectorSlot ready={configurationReady} widthClassName="w-14">
+                  {showEffortSelector ? (
+                    <EffortSelectorDropdown
+                      selectedEffort={selectedEffort}
+                      onEffortChange={setSelectedEffort}
+                      supportedEfforts={supportedEfforts!}
+                    />
+                  ) : null}
+                </ConversationSelectorSlot>
 
               </PromptInputTools>
 
               {/* Permission selector — placed next to submit button */}
               {permissionProfile && onPermissionChange && (
-                <PermissionSelectorDropdown
-                  sessionId={sessionId}
-                  permissionProfile={permissionProfile}
-                  onPermissionChange={onPermissionChange}
-                />
+                <ConversationSelectorSlot ready={configurationReady} widthClassName="w-20">
+                  <PermissionSelectorDropdown
+                    sessionId={sessionId}
+                    permissionProfile={permissionProfile}
+                    onPermissionChange={onPermissionChange}
+                  />
+                </ConversationSelectorSlot>
               )}
 
               <div className="ml-auto flex items-center gap-1">

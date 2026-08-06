@@ -24,6 +24,9 @@ import {
   updateSessionTitleInList,
 } from "./chat-list-utils";
 import { resolveDefaultModel } from "./resolve-default-model";
+import { useLastConversationConfig } from "@/hooks/useLastConversationConfig";
+import { loadLastConversationConfig } from "@/lib/last-conversation-config-client";
+import { buildProjectSessionRequest } from "@/lib/project-session-config";
 import type { ChatSession } from "@/types";
 
 interface SessionListSectionProps {
@@ -36,6 +39,11 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const { streamingSessionId, pendingApprovalSessionId } = usePanel();
   const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useStreaming();
   const { t } = useTranslation();
+  const {
+    config: lastConfig,
+    loaded: lastConfigLoaded,
+    update: updateLastConfig,
+  } = useLastConversationConfig();
 
   const sectionArrowClass = (collapsed: boolean) =>
     cn(
@@ -116,22 +124,54 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     return () => clearTimeout(timer);
   }, []);
 
-  const handleFolderSelect = useCallback(async (path: string) => {
+  const createSessionInProject = useCallback(async (path: string) => {
     try {
-      const { model, provider_id } = await resolveDefaultModel();
+      const recentConfig = lastConfig ?? (
+        lastConfigLoaded ? undefined : await loadLastConversationConfig()
+      );
+      const fallback = recentConfig
+        ? {
+            agentId: 'general',
+            providerId: '',
+            modelSelectionId: '',
+            model: '',
+          }
+        : await resolveDefaultModel().then(({ model, provider_id, model_selection_id }) => ({
+            agentId: 'general',
+            providerId: provider_id,
+            modelSelectionId: model_selection_id,
+            model,
+          }));
+      const request = buildProjectSessionRequest({
+        workingDirectory: path,
+        lastConfig: recentConfig,
+        fallback,
+      });
       const res = await fetch("/api/chat/sessions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ working_directory: path, model, provider_id, agent_id: 'general' }),
+        body: JSON.stringify(request),
       });
       if (res.ok) {
         const data = await res.json();
+        updateLastConfig({
+          agentId: request.agent_id,
+          providerId: request.provider_id,
+          modelSelectionId: request.model_selection_id,
+          model: request.model,
+          effort: request.effort || undefined,
+          permissionProfile: request.permission_profile,
+        });
         window.dispatchEvent(new CustomEvent("session-created", { detail: { workingDirectory: path } }));
         router.push(`/chat/${data.session.id}`);
       }
     } catch {
     }
-  }, [router]);
+  }, [lastConfig, lastConfigLoaded, router, updateLastConfig]);
+
+  const handleFolderSelect = useCallback(async (path: string) => {
+    await createSessionInProject(path);
+  }, [createSessionInProject]);
 
   const toggleProject = useCallback((wd: string) => {
     setCollapsedProjects((prev) => {
@@ -280,20 +320,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     workingDirectory: string
   ) => {
     e.stopPropagation();
-    try {
-      const { model, provider_id } = await resolveDefaultModel();
-      const res = await fetch("/api/chat/sessions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ working_directory: workingDirectory, model, provider_id, agent_id: 'general' }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        window.dispatchEvent(new CustomEvent("session-created", { detail: { workingDirectory } }));
-        router.push(`/chat/${data.session.id}`);
-      }
-    } catch {
-    }
+    await createSessionInProject(workingDirectory);
   };
 
   const isSearching = false;

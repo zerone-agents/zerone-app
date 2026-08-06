@@ -7,6 +7,7 @@ import type { ToolContext } from '@zerone-agent/agent-sdk';
 import { MemoryConflictError, MemoryStore, workspaceIdForPath } from '../../lib/memory/store';
 import { MEMORY_AUDIT_EVENT_LIMIT } from '../../lib/memory/format';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
+import { createMemorySearchTool } from '../../lib/memory/memory-search-tool';
 import { createMemoryTool } from '../../lib/memory/memory-tool';
 import { closeDb, createSession } from '../../lib/db';
 
@@ -197,5 +198,28 @@ describe('MemoryStore', () => {
     }, { actor: 'ui' });
 
     assert.equal(store.search('EC2 服务器 ec2-china', ['global'])[0]?.id, record.id);
+  });
+
+  it('finds workspace memory using natural-language terms containing a hyphen', async () => {
+    const provider = new FileMemoryProvider();
+    provider.setWorkspaceDir(path.join(tempDir, 'agent-hub'));
+    const memoryTool = createMemoryTool(provider);
+    const searchTool = createMemorySearchTool(provider);
+    const content = 'zerone-agents monorepo 集合的本地绝对路径：agent-hub';
+
+    await memoryTool.call(
+      { action: 'add', target: 'workspace', content, importance: 'medium' },
+      createToolContext('test-agent'),
+    );
+
+    const result = await searchTool.call(
+      { query: 'zerone-agents monorepo 集合的本地绝对路径', limit: 5 },
+      createToolContext('test-agent'),
+    );
+
+    assert.equal(typeof result.content, 'string');
+    if (typeof result.content !== 'string') return;
+    assert.match(result.content, /scope=workspace/);
+    assert.match(result.content, new RegExp(content));
   });
 });
