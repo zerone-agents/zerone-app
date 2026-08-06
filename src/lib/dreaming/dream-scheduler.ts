@@ -156,12 +156,12 @@ export class DreamScheduler {
       if (Number.isFinite(stored) && stored > 0) return stored;
 
       const legacyLastRunFile = this.config.legacyLastRunFile ?? defaultLegacyLastRunFile();
-      if (!fs.existsSync(legacyLastRunFile)) return null;
-      const data = JSON.parse(fs.readFileSync(legacyLastRunFile, 'utf-8')) as { timestamp?: unknown };
+      if (!fs.existsSync(/* turbopackIgnore: true */ legacyLastRunFile)) return null;
+      const data = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ legacyLastRunFile, 'utf-8')) as { timestamp?: unknown };
       if (typeof data.timestamp !== 'number' || !Number.isFinite(data.timestamp)) return null;
 
       setSetting(DREAM_LAST_RUN_SETTING, String(data.timestamp));
-      fs.unlinkSync(legacyLastRunFile);
+      fs.unlinkSync(/* turbopackIgnore: true */ legacyLastRunFile);
       return data.timestamp;
     } catch {
       return null;
@@ -172,7 +172,7 @@ export class DreamScheduler {
     try {
       setSetting(DREAM_LAST_RUN_SETTING, String(Date.now()));
       const legacyLastRunFile = this.config.legacyLastRunFile ?? defaultLegacyLastRunFile();
-      if (fs.existsSync(legacyLastRunFile)) fs.unlinkSync(legacyLastRunFile);
+      if (fs.existsSync(/* turbopackIgnore: true */ legacyLastRunFile)) fs.unlinkSync(/* turbopackIgnore: true */ legacyLastRunFile);
     } catch (err) {
       console.warn(TAG, '保存 Dreaming 上次运行时间失败:', err);
     }

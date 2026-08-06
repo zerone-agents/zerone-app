@@ -9,16 +9,16 @@ export function getUploadedFilePaths(files: FileAttachment[], workDir: string): 
   const paths: string[] = [];
   let uploadDir: string | undefined;
   for (const file of files) {
-    if (file.sourcePath && fs.existsSync(file.sourcePath)) {
+    if (file.sourcePath && fs.existsSync(/* turbopackIgnore: true */ file.sourcePath)) {
       paths.push(file.sourcePath);
     } else if (file.filePath) {
       paths.push(file.filePath);
     } else {
       if (!uploadDir) {
         uploadDir = path.join(workDir, '.zerone-uploads');
-        if (!fs.existsSync(uploadDir)) {
+        if (!fs.existsSync(/* turbopackIgnore: true */ uploadDir)) {
           try {
-            fs.mkdirSync(uploadDir, { recursive: true });
+            fs.mkdirSync(/* turbopackIgnore: true */ uploadDir, { recursive: true });
           } catch {
             console.warn('[agent-client] Failed to create upload directory:', uploadDir);
           }
@@ -28,7 +28,7 @@ export function getUploadedFilePaths(files: FileAttachment[], workDir: string): 
       const filePath = path.join(uploadDir!, `${Date.now()}-${safeName}`);
       const buffer = Buffer.from(file.data, 'base64');
       try {
-        fs.writeFileSync(filePath, buffer);
+        fs.writeFileSync(/* turbopackIgnore: true */ filePath, buffer);
       } catch {
         console.warn('[agent-client] Failed to write uploaded file:', filePath);
         continue;
