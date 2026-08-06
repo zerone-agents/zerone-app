@@ -12,9 +12,11 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { WORKSPACE_MEMORY_LIMIT } from '../memory/format';
+import { createDiagnosticLogger } from '../diagnostic-log';
 
 const TAG = '[dream-engine]';
 const GLOBAL_AGENT_ID = 'global';
+const diagnosticLog = createDiagnosticLogger({ source: 'server' });
 
 export class DreamEngine {
   private isRunning = false;
@@ -32,6 +34,7 @@ export class DreamEngine {
 
     this.isRunning = true;
     const startTime = Date.now();
+    diagnosticLog.info('dreaming.run-started', { agentId: GLOBAL_AGENT_ID });
 
     try {
       const result = await this.executeDreaming(options);
@@ -47,11 +50,12 @@ export class DreamEngine {
       };
 
       await this.auditLogger.save(finalResult);
-
-      console.log(
-        TAG,
-        `${GLOBAL_AGENT_ID} Dreaming 完成，耗时 ${durationMs}ms，工具调用数: ${result.summary.toolCallCount}，清理工作区条目: ${result.promotedCleanups.reduce((s, c) => s + c.removedCount, 0)}`,
-      );
+      diagnosticLog.info('dreaming.run-completed', {
+        agentId: GLOBAL_AGENT_ID,
+        durationMs,
+        toolCallCount: result.summary.toolCallCount,
+        removedWorkspaceEntries: result.promotedCleanups.reduce((sum, cleanup) => sum + cleanup.removedCount, 0),
+      });
 
       return finalResult;
     } catch (err) {
@@ -111,8 +115,6 @@ export class DreamEngine {
     const systemPrompt = buildDreamingSystemPrompt(promptInput);
     const userPrompt = buildDreamingUserPrompt(promptInput);
 
-    console.log(TAG, `${GLOBAL_AGENT_ID} 调用 agent，system prompt: ${systemPrompt.length} 字符，user prompt: ${userPrompt.length} 字符`);
-
     const result = await this.config.callAgent(systemPrompt, userPrompt, options);
 
     if (!result) return null;
@@ -158,6 +160,11 @@ export class DreamEngine {
     const status = /system is sleeping|sleep-interrupted/i.test(message)
       ? 'sleep-interrupted'
       : /abort|timeout|timed out/i.test(message) ? 'timeout' : 'failed';
+    diagnosticLog.error('dreaming.run-failed', error, {
+      agentId: GLOBAL_AGENT_ID,
+      status,
+      durationMs: Date.now() - startTime,
+    });
     try {
       await this.auditLogger.save({
         timestamp: new Date().toISOString(),
@@ -274,8 +281,6 @@ function createAuditLogger(auditDir?: string) {
         counter++;
       }
       fs.writeFileSync(finalPath, JSON.stringify(result, null, 2), 'utf-8');
-      console.log(`[DreamAudit] 日志已保存: ${finalPath}`);
-
       if (!fs.existsSync(logDir)) return;
       const files = fs.readdirSync(logDir);
       const cutoff = Date.now() - AUDIT_RETENTION_DAYS * 24 * 60 * 60 * 1000;
