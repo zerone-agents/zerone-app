@@ -28,26 +28,30 @@ function DirectoryGroupHeader({ directory, label }: DirectoryGroupHeaderProps) {
 
   return (
     <div className="group/header flex items-center gap-2 px-2 py-1.5 bg-primary/5 hover:bg-primary/10 transition-colors shrink-0 h-auto">
-      <span
-        className="flex items-center gap-2 min-w-0 cursor-pointer rounded"
-        onClick={() => {
-          if (window.electronAPI?.shell?.openPath) {
-            window.electronAPI.shell.openPath(directory);
-          } else {
-            fetch('/api/files/open', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ path: directory }),
-            }).catch(() => { });
-          }
-        }}
-        title={t('fileTree.openFolder')}
-      >
-        <FolderOpen size={14} className="text-primary/80 shrink-0" />
-        <span className="text-[13px] font-medium truncate font-mono text-primary/80">
-          {label}
-        </span>
-      </span>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span
+            className="flex items-center gap-2 min-w-0 cursor-pointer rounded"
+            onClick={() => {
+              if (window.electronAPI?.shell?.openPath) {
+                window.electronAPI.shell.openPath(directory);
+              } else {
+                fetch('/api/files/open', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ path: directory }),
+                }).catch(() => { });
+              }
+            }}
+          >
+            <FolderOpen size={14} className="text-primary/80 shrink-0" />
+            <span className="text-[13px] font-medium truncate font-mono text-primary/80">
+              {label}
+            </span>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{t('fileTree.openFolder')}</TooltipContent>
+      </Tooltip>
       <div className="flex-1" />
       <div className="flex items-center gap-0.5 opacity-0 group-hover/header:opacity-100 transition-opacity shrink-0">
         <Tooltip>
