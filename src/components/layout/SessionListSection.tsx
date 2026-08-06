@@ -7,6 +7,7 @@ import { usePanel, useStreaming } from "@/hooks/usePanel";
 import { useTranslation } from "@/hooks/useTranslation";
 import { ArrowsInSimple, CaretDown } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { clearQueue } from "@/lib/message-queue";
 import { notifySessionArchived } from "@/lib/session-list-events";
@@ -437,14 +438,20 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
                 <CaretDown size={14} className={sectionArrowClass(sectionCollapsed.projects)} />
                 {!sectionCollapsed.projects && (
                   <div className="ml-auto flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon-xs"
-                      className="h-5 w-5 shrink-0 rounded-sm text-muted-foreground hover:text-foreground hover:bg-transparent opacity-0 transition-opacity group-hover:opacity-100"
-                      onClick={(e) => { e.stopPropagation(); collapseAllProjects(); }}
-                    >
-                      <ArrowsInSimple size={13} className="size-[13px]" />
-                    </Button>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          className="h-5 w-5 shrink-0 rounded-sm text-muted-foreground hover:text-foreground hover:bg-transparent opacity-0 transition-opacity group-hover:opacity-100"
+                          onClick={(e) => { e.stopPropagation(); collapseAllProjects(); }}
+                          aria-label={t('chatList.collapseAllProjects')}
+                        >
+                          <ArrowsInSimple size={13} className="size-[13px]" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">{t('chatList.collapseAllProjects')}</TooltipContent>
+                    </Tooltip>
                   </div>
                 )}
               </div>

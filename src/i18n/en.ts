@@ -163,6 +163,7 @@ const en = {
   'chatList.noSessions': 'No sessions yet',
   'chatList.addProjectFolder': 'Add project folder',
   'chatList.projects': 'Projects',
+  'chatList.collapseAllProjects': 'Collapse all projects',
   'chatList.chats': 'Chats',
   'chatList.noProject': 'No Project',
   'chatList.showMore': 'Show more',

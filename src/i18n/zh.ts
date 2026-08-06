@@ -160,6 +160,7 @@ const zh: Record<TranslationKey, string> = {
   'chatList.noSessions': '暂无会话',
   'chatList.addProjectFolder': '添加项目文件夹',
   'chatList.projects': '项目',
+  'chatList.collapseAllProjects': '折叠所有项目',
   'chatList.chats': '会话',
   'chatList.noProject': '未分组',
   'chatList.showMore': '展开更多',
