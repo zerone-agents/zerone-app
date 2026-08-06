@@ -68,6 +68,7 @@ describe('open-agent-sdk parallel tool results', () => {
       customTools: [shortTool, longTool],
       mcpTools: [],
       skillRegistry: new SkillRegistry(),
+      subprocessEnv: {},
     };
 
     const engine = new QueryEngine({

@@ -13,6 +13,7 @@ import { createMemoryTool } from '../memory/memory-tool';
 import { createSessionSearchTool } from '../memory/session-search-tool';
 import { createMemorySearchTool } from '../memory/memory-search-tool';
 import type { TelegramNotifyOptions } from '../telegram-bot';
+import { buildToolSubprocessEnv } from '../tool-subprocess-env';
 
 const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'Memory', 'MemorySearch', 'SessionSearch'];
 const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
@@ -204,6 +205,8 @@ export async function resolveAgentStreamConfig(
     includePartialMessages: true,
     agentId,
     customTools: buildCustomTools(memoryProvider),
+    toolEnv: buildToolSubprocessEnv(),
+    toolEnvInherit: false,
   };
 
   agentOptions.extraUserSkillDirs = [
