@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@zerone-agent/agent-sdk';
 import type { AgentOptions, SDKMessage, SDKResultMessage } from '@zerone-agent/agent-sdk';
+import { buildToolSubprocessEnv } from '@/lib/tool-subprocess-env';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -75,6 +76,8 @@ export async function POST(request: NextRequest) {
       cwd: options?.cwd || process.cwd(),
       model: options?.model,
       outputFormat,
+      toolEnv: buildToolSubprocessEnv(),
+      toolEnvInherit: false,
     };
 
     const stream = query({ prompt, options: queryOptions as AgentOptions });

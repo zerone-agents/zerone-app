@@ -17,6 +17,7 @@ function createToolContext(agentId: string): ToolContext {
   return {
     cwd: tempDir,
     agentId,
+    subprocessEnv: {},
     services: {
       askUser: null,
       toolSearch: { deferredTools: [] },
