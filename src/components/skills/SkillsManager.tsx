@@ -212,7 +212,7 @@ export function SkillsManager() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => openExternal('https://www.zerone.market/zh')}
+            onClick={() => openExternal('https://skills.zerone.run')}
             className="text-sm text-status-info-foreground hover:text-status-info-foreground/80 font-semibold flex items-center gap-1.5 h-auto py-1 px-2 cursor-pointer"
           >
             <Robot size={14} />

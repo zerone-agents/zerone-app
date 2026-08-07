@@ -1,15 +1,15 @@
 {
   "name": "zerone",
   "productName": "Zerone",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "private": true,
   "license": "AGPL-3.0-only",
   "workspaces": [
     "packages/*"
   ],
   "author": {
-    "name": "zerone",
-    "email": "tohhiyin@gmail.com"
+    "name": "Zero",
+    "email": "zerone-agents@proton.me"
   },
   "description": "A native desktop AI agent client built on open-agent-sdk",
   "main": "dist-electron/main.js",
