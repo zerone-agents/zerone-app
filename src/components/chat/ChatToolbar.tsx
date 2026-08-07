@@ -75,10 +75,62 @@ export function ChatToolbar() {
     return has;
   }, [workingDirectory, isAutoWorkspace, sessionId]);
 
+  const isMemoryPreviewOpen = previewOpen && !!previewFile
+    && /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(previewFile);
+
+  const handleToggleWorkspaceMemory = useCallback(async () => {
+    if (!workingDirectory) return;
+    if (isMemoryPreviewOpen) {
+      setPreviewOpen(false);
+      return;
+    }
+    if (fileTreeOverlayVisible) {
+      setFileTreeOverlayVisible(false);
+      setFileTreeOverlayLocked(false);
+    }
+    try {
+      const res = await fetch(`/api/memory/projection?workingDirectory=${encodeURIComponent(workingDirectory)}`);
+      const data = await res.json();
+      if (res.ok && data.workspacePath) {
+        setPreviewFile(data.workspacePath);
+        setPreviewOpen(true);
+      }
+    } catch { /* silent */ }
+  }, [
+    fileTreeOverlayVisible,
+    isMemoryPreviewOpen,
+    setFileTreeOverlayLocked,
+    setFileTreeOverlayVisible,
+    setPreviewFile,
+    setPreviewOpen,
+    workingDirectory,
+  ]);
+
   const handleStartEditTitle = useCallback(() => {
     setEditTitle(sessionTitle || t('chat.newConversation'));
     setIsEditingTitle(true);
   }, [sessionTitle, t]);
+
+  useEffect(() => {
+    const handleRenameShortcut = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      const key = event.key.toLocaleLowerCase();
+      if (key === 'e' && sessionId && !isEditingTitle) {
+        event.preventDefault();
+        event.stopPropagation();
+        handleStartEditTitle();
+        return;
+      }
+      if (key === 'm' && canShowMemory) {
+        event.preventDefault();
+        event.stopPropagation();
+        void handleToggleWorkspaceMemory();
+      }
+    };
+
+    window.addEventListener('keydown', handleRenameShortcut, true);
+    return () => window.removeEventListener('keydown', handleRenameShortcut, true);
+  }, [canShowMemory, handleStartEditTitle, handleToggleWorkspaceMemory, isEditingTitle, sessionId]);
 
   const handleSaveTitle = useCallback(async () => {
     const trimmed = editTitle.trim();
@@ -164,7 +216,10 @@ export function ChatToolbar() {
                     <PencilSimple size={16} />
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent side="bottom">{t('chat.rename')}</TooltipContent>
+                <TooltipContent side="bottom" className="flex items-center gap-2">
+                  <span>{t('chat.rename')}</span>
+                  <span className="text-muted-foreground">{isMac ? '⌘E' : 'Ctrl+E'}</span>
+                </TooltipContent>
               </Tooltip>
             </div>
           )
@@ -226,14 +281,14 @@ export function ChatToolbar() {
                 <MagnifyingGlass size={16} />
               </Button>
             </TooltipTrigger>
-            <TooltipContent side="bottom">
-              {t('search.inSessionShortcut', { shortcut: isMac ? '⌘F' : 'Ctrl+F' })}
+            <TooltipContent side="bottom" className="flex items-center gap-2">
+              <span>{t('search.inSession')}</span>
+              <span className="text-muted-foreground">{isMac ? '⌘F' : 'Ctrl+F'}</span>
             </TooltipContent>
           </Tooltip>
         )}
 
         {canShowMemory && (() => {
-          const isMemoryPreviewOpen = previewOpen && !!previewFile && /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(previewFile);
           return (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -242,31 +297,16 @@ export function ChatToolbar() {
                   size="icon-sm"
                   className={isMemoryPreviewOpen ? '' : 'text-muted-foreground hover:text-foreground'}
                   onMouseEnter={() => { if (!fileTreeOpen && !fileTreeOverlayLocked) setFileTreeOverlayVisible(true); }}
-                  onClick={async () => {
-                    if (!workingDirectory) return;
-                    if (isMemoryPreviewOpen) {
-                      setPreviewOpen(false);
-                      return;
-                    }
-                    if (fileTreeOverlayVisible) {
-                      setFileTreeOverlayVisible(false);
-                      setFileTreeOverlayLocked(false);
-                    }
-                    try {
-                      const res = await fetch(`/api/memory/projection?workingDirectory=${encodeURIComponent(workingDirectory)}`);
-                      const data = await res.json();
-                      if (res.ok && data.workspacePath) {
-                        setPreviewFile(data.workspacePath);
-                        setPreviewOpen(true);
-                      }
-                    } catch { /* silent */ }
-                  }}
+                  onClick={() => { void handleToggleWorkspaceMemory(); }}
                 >
                   <Brain size={16} />
                   <span className="sr-only">{t('fileTree.workspaceMemory')}</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">{t('fileTree.workspaceMemory')}</TooltipContent>
+              <TooltipContent side="bottom" className="flex items-center gap-2">
+                <span>{t('fileTree.workspaceMemory')}</span>
+                <span className="text-muted-foreground">{isMac ? '⌘M' : 'Ctrl+M'}</span>
+              </TooltipContent>
             </Tooltip>
           );
         })()}
@@ -294,7 +334,10 @@ export function ChatToolbar() {
               <span className="sr-only">{t('topBar.fileTree')}</span>
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="bottom">{t('topBar.fileTree')}</TooltipContent>
+          <TooltipContent side="bottom" className="flex items-center gap-2">
+            <span>{t('topBar.fileTree')}</span>
+            <span className="text-muted-foreground">{isMac ? '⌘T' : 'Ctrl+T'}</span>
+          </TooltipContent>
         </Tooltip>
 
         <WindowControls />

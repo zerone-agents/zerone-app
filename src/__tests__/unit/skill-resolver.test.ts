@@ -22,6 +22,29 @@ test('recursively resolves a user skill through the SDK filesystem loader', asyn
   }
 });
 
+test('resolves a top-level symlinked user skill through the SDK filesystem loader', async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'symlinked-user-skill-'));
+  const targetRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'symlinked-user-skill-target-'));
+  try {
+    const targetDir = path.join(targetRoot, 'skill-market');
+    fs.mkdirSync(targetDir);
+    fs.writeFileSync(
+      path.join(targetDir, 'SKILL.md'),
+      '---\nname: skill-market\ndescription: Install skills\n---\nContent',
+    );
+    fs.symlinkSync(targetDir, path.join(workspace, 'skill-market'), 'dir');
+
+    const skill = (await resolveSkills({ extraUserSkillDirs: [workspace] }))
+      .find((candidate) => candidate.name === 'skill-market');
+
+    assert.equal(skill?.source, 'zerone');
+    assert.equal(skill?.filePath, undefined);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+    fs.rmSync(targetRoot, { recursive: true, force: true });
+  }
+});
+
 test('constructs availableSkills only from enabled database records', () => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'project-skill-allowlist-'));
   try {

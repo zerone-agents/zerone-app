@@ -113,9 +113,9 @@ export async function POST(request: NextRequest) {
             }
           } catch { /* best effort */ }
         },
-        onSafeBoundary: () => {
+        onSafeBoundary: (boundary) => {
           const interrupted = getSession(sessionId)?.runtime_status === 'steering';
-          if (interrupted) {
+          if (interrupted && boundary !== 'thinking_delta') {
             // The SDK generator is paused after persisting this turn's state,
             // so the next steering message can safely acquire the runtime now.
             releaseSessionLock(sessionId, lockId);

@@ -451,7 +451,15 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
             }
 
             case 'partial_message': {
-              partialMessageHandler(message as import('@zerone-agent/agent-sdk').SDKPartialMessage, streamCtx);
+              const boundary = partialMessageHandler(
+                message as import('@zerone-agent/agent-sdk').SDKPartialMessage,
+                streamCtx,
+              );
+              if (boundary && onSafeBoundary?.(boundary)) {
+                abortController?.abort(new Error('Steered by queued user message'));
+                // Let the SDK generator resume once after abort so it can fold
+                // the streamed thinking chunks into its persisted history.
+              }
               break;
             }
 

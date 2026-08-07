@@ -21,6 +21,8 @@ const readonlyShortcuts: ReadonlyShortcut[] = [
   { label: 'settings.shortcutNewChat', description: 'settings.shortcutNewChatDesc', mac: '⌘ N', other: 'Ctrl + N' },
   { label: 'settings.shortcutToggleSidebar', description: 'settings.shortcutToggleSidebarDesc', mac: '⌘ B', other: 'Ctrl + B' },
   { label: 'settings.shortcutToggleFileTree', description: 'settings.shortcutToggleFileTreeDesc', mac: '⌘ T', other: 'Ctrl + T' },
+  { label: 'settings.shortcutRenameSession', description: 'settings.shortcutRenameSessionDesc', mac: '⌘ E', other: 'Ctrl + E' },
+  { label: 'settings.shortcutWorkspaceMemory', description: 'settings.shortcutWorkspaceMemoryDesc', mac: '⌘ M', other: 'Ctrl + M' },
   { label: 'settings.shortcutCurrentSearch', description: 'settings.shortcutCurrentSearchDesc', mac: '⌘ F', other: 'Ctrl + F' },
   { label: 'settings.shortcutSendMessage', description: 'settings.shortcutSendMessageDesc', mac: 'Enter', other: 'Enter' },
   { label: 'settings.shortcutNewLine', description: 'settings.shortcutNewLineDesc', mac: '⇧ Enter', other: 'Shift + Enter' },

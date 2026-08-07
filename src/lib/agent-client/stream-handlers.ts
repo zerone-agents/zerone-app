@@ -86,11 +86,15 @@ export function toolResultHandler(
   }
 }
 
-export function partialMessageHandler(msg: SDKPartialMessage, ctx: StreamContext): void {
+export function partialMessageHandler(
+  msg: SDKPartialMessage,
+  ctx: StreamContext,
+): 'thinking_delta' | undefined {
   if (msg.partial.type === 'text' && msg.partial.text) {
     ctx.enqueue({ type: 'text', data: msg.partial.text });
   } else if (msg.partial.type === 'thinking' && msg.partial.text) {
     ctx.enqueue({ type: 'reasoning', data: msg.partial.text });
+    return 'thinking_delta';
   } else if (msg.partial.type === 'tool_use') {
     ctx.enqueue({
       type: 'tool_use_pending',

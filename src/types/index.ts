@@ -1124,7 +1124,7 @@ export interface AgentStreamOptions {
   sessionProviderId?: string;
   onRuntimeStatusChange?: (status: string) => void;
   /** Invoked while the SDK generator is paused at an interrupt-safe boundary. */
-  onSafeBoundary?: (boundary: 'tool_results_complete' | 'assistant_complete') => boolean;
+  onSafeBoundary?: (boundary: 'thinking_delta' | 'tool_results_complete' | 'assistant_complete') => boolean;
   /** Per-session bypass: when true, skip all permission checks for this session */
   bypassPermissions?: boolean;
   /** Dynamic getter — re-reads profile from DB on each tool call so mid-stream changes take effect immediately */
