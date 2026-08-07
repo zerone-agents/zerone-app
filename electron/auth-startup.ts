@@ -9,6 +9,18 @@ export interface AuthStartupResult {
   reason?: 'network_error' | 'token_expired' | 'no_token' | 'cancelled' | 'failed';
 }
 
+export async function getUserInfoAfterAuthInitialization<TUser>(
+  initialization: Promise<unknown>,
+  getUserInfo: () => TUser,
+): Promise<TUser> {
+  try {
+    await initialization;
+  } catch {
+    // Authentication initialization failures are represented as a logged-out state.
+  }
+  return getUserInfo();
+}
+
 export async function trySilentAuth(): Promise<AuthStartupResult> {
   const tokens = await auth.loadTokens();
 

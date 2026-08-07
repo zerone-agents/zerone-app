@@ -19,3 +19,10 @@ test('keeps the signed-in identity styled as a button without a click handler', 
   assert.match(identityButton, /variant="ghost"/);
   assert.doesNotMatch(identityButton, /onClick=/);
 });
+
+test('shows a loading state until the user lookup finishes', () => {
+  assert.match(navRailSource, /userInfo, loading: userInfoLoading/);
+  assert.match(navRailSource, /aria-busy=\{userInfoLoading\}/);
+  assert.match(navRailSource, /userInfoLoading \? t\("common\.loading"\)/);
+  assert.match(navRailSource, /userInfoLoading \? \(\s*<SpinnerGap size=\{20\} className="animate-spin" \/>/);
+});

@@ -8,7 +8,7 @@ import os from 'os';
 import { randomBytes } from 'crypto';
 import { resolveWebSocketPort } from './server-port';
 import { TerminalManager } from './terminal-manager';
-import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
+import { getUserInfoAfterAuthInitialization, trySilentAuth, startLogin, handleLogout } from './auth-startup';
 import { resolveOAuthCallback } from './auth-window';
 import { t } from './i18n';
 import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
@@ -1141,6 +1141,8 @@ app.whenReady().then(async () => {
     userShellEnv = loadUserShellEnv();
   }
 
+  const authInitializationPromise = trySilentAuth();
+
   ensureTray();
 
   // Clear cache on version upgrade
@@ -1255,7 +1257,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('auth:get-user-info', async () => {
     try {
       const { getUserInfo } = await import('./auth');
-      return getUserInfo();
+      return getUserInfoAfterAuthInitialization(authInitializationPromise, getUserInfo);
     } catch (err) {
       console.error('[main] auth:get-user-info failed:', err);
       return null;
@@ -1664,7 +1666,7 @@ app.whenReady().then(async () => {
   registerGlobalShortcut(storedShortcut);
 
   // --- Authentication check ---
-  trySilentAuth().then((authResult) => {
+  authInitializationPromise.then((authResult) => {
     // Notify renderer that auth initialization is complete
     mainWindow?.webContents.send('auth:initialized', authResult.success);
   }).catch((err) => {
