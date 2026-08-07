@@ -1,15 +1,14 @@
 'use client';
 
 import { useAgentInit } from '@/hooks/useAgentInit';
-import { AgentActivationModal } from './AgentActivationModal';
+import { AgentInitializationScreen } from './AgentInitializationScreen';
 
 export function AgentInitProvider({ children }: { children: React.ReactNode }) {
   const { state, retry } = useAgentInit();
 
-  return (
-    <>
-      {children}
-      <AgentActivationModal state={state} onRetry={retry} />
-    </>
-  );
+  if (state.status !== 'done') {
+    return <AgentInitializationScreen state={state} onRetry={retry} />;
+  }
+
+  return <>{children}</>;
 }

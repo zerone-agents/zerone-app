@@ -3,7 +3,7 @@
 import { useState, useEffect, memo } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BatteryWarning, CaretDown, NotePencil } from "@/components/ui/icon";
+import { BatteryWarning, CaretDown, NotePencil, SpinnerGap } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 
 import { cn } from "@/lib/utils";
@@ -68,7 +68,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
-  const { userInfo } = useUserInfo();
+  const { userInfo, loading: userInfoLoading } = useUserInfo();
   const { taskIds: unreadCronTaskIds } = useCronUnread();
   const { hasUnread: hasUnreadMemoryFootprints } = useMemoryFootprintsUnread();
   const showBatteryWarning = useAppActivityKeepaliveBatteryWarning();
@@ -245,10 +245,13 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                 "flex w-full justify-start cursor-pointer items-center rounded-md py-3 transition-colors text-sm",
                 "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
               )}
-              aria-label={userInfo?.display_name || userInfo?.username || t("auth.login")}
+              aria-label={userInfoLoading ? t("common.loading") : userInfo?.display_name || userInfo?.username || t("auth.login")}
+              aria-busy={userInfoLoading}
             >
               <div className={NAV_ICON_WRAP}>
-                {userInfo?.avatar ? (
+                {userInfoLoading ? (
+                  <SpinnerGap size={20} className="animate-spin" />
+                ) : userInfo?.avatar ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={userInfo.avatar}
@@ -260,7 +263,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                 )}
               </div>
               <span className={NAV_LABEL}>
-                {userInfo?.display_name || userInfo?.username || t("auth.login")}
+                {userInfoLoading ? t("common.loading") : userInfo?.display_name || userInfo?.username || t("auth.login")}
               </span>
             </Button>
 
