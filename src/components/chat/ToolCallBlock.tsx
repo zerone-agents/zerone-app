@@ -7,7 +7,7 @@ import { type Icon, File as FileIcon, NotePencil, Terminal, MagnifyingGlass, Wre
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { MarkdownContent } from '@/components/ui/markdown-content';
-import { buildToolInputMarkdown } from '@/lib/tool-input-format';
+import { buildToolInputMarkdownForTool } from '@/lib/tool-input-format';
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { MessageResponse } from '@/components/ai-elements/message';
 import { EditDiffViewer } from './EditDiffViewer';
@@ -194,7 +194,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
 
   const renderResult = (showInput = true) => (
     <>
-      {showInput && <MarkdownContent variant="simple">{buildToolInputMarkdown(input)}</MarkdownContent>}
+      {showInput && <MarkdownContent variant="simple">{buildToolInputMarkdownForTool(toolName, input)}</MarkdownContent>}
       {resultDisplay && (() => {
         const looksLikeJson = (() => { try { JSON.parse(resultDisplay); return true; } catch { return false; } })();
         const escaped = resultDisplay.replace(/```/g, '\\`\\`\\`');

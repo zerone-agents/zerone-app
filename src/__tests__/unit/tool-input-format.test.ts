@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { buildToolInputMarkdown } from '../../lib/tool-input-format';
+import { buildToolInputMarkdown, buildToolInputMarkdownForTool } from '../../lib/tool-input-format';
 
 test('includes description when requested for a MultiTask subtask parameter list', () => {
   assert.match(
@@ -45,4 +45,17 @@ test('renders Edit replacements as separate code blocks instead of table cells',
       '```',
     ].join('\n'),
   );
+});
+
+test('renders Memory replacement text using content mode', () => {
+  const markdown = buildToolInputMarkdownForTool('Memory', {
+    action: 'replace',
+    record_id: 'memory-1',
+    expected_revision: 3,
+    new_text: 'Prefer focused diffs.\nKeep tests narrow.',
+  });
+
+  assert.doesNotMatch(markdown, /\| new_text \|/);
+  assert.match(markdown, /\| action \| replace \|/);
+  assert.match(markdown, /```text\nPrefer focused diffs\.\nKeep tests narrow\.\n```/);
 });
