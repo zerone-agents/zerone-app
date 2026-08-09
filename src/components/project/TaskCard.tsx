@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { Trash } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { getTaskTitleStatusClass } from "@/lib/task-status-style";
 import { cn, parseDBDate } from "@/lib/utils";
 import type { TaskItem, TaskStatus } from "@/types";
 
@@ -110,7 +111,7 @@ export function TaskCard({ task, onUpdate, onDelete }: TaskCardProps) {
           <p
             className={cn(
               "cursor-pointer truncate text-xs font-medium",
-              task.status === "completed" && "text-muted-foreground line-through"
+              getTaskTitleStatusClass(task.status)
             )}
             onDoubleClick={() => setEditing(true)}
           >

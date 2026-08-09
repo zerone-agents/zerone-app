@@ -6,6 +6,7 @@ import { CaretDown, CheckCircle, Circle, SpinnerGap, XCircle } from '@/component
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { shouldClearTodosOnNextTurn, TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
+import { getTaskTitleStatusClass } from '@/lib/task-status-style';
 import { cn } from '@/lib/utils';
 import type { TaskItem } from '@/types';
 
@@ -151,9 +152,7 @@ export function SessionTodoPanel() {
               <span
                 className={cn(
                   'flex-1 break-words',
-                task.status === 'completed' && 'text-muted-foreground line-through',
-                task.status === 'cancelled' && 'text-muted-foreground line-through',
-                task.status === 'in_progress' && 'font-medium',
+                  getTaskTitleStatusClass(task.status),
                 )}
               >
                 {task.title}

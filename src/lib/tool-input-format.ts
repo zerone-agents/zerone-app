@@ -3,6 +3,8 @@ const SKIP_KEYS = new Set(['description']);
 export interface ToolInputMarkdownOptions {
   /** Task cards need to show their human-readable description in the parameter list. */
   includeDescription?: boolean;
+  /** Tool-specific fields that should render using the standalone content block. */
+  contentKeys?: readonly string[];
 }
 
 function escapeMarkdownFences(text: string): string {
@@ -25,13 +27,15 @@ export function buildToolInputMarkdown(input: unknown, options: ToolInputMarkdow
     return input ? `\`\`\`text\n${escapeMarkdownFences(input)}\n\`\`\`` : '';
   }
   if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
+  const inputRecord = input as Record<string, unknown>;
 
-  const entries = Object.entries(input).filter(([k]) => options.includeDescription || !SKIP_KEYS.has(k));
+  const entries = Object.entries(inputRecord).filter(([k]) => options.includeDescription || !SKIP_KEYS.has(k));
   if (entries.length === 0) return '';
 
   const hasOldString = 'old_string' in input && typeof input.old_string === 'string';
   const hasNewString = 'new_string' in input && typeof input.new_string === 'string';
-  const hasContent = 'content' in input && typeof input.content === 'string';
+  const contentKeys = options.contentKeys ?? ['content'];
+  const contentKey = contentKeys.find((key) => key in inputRecord && typeof inputRecord[key] === 'string');
   const hasPrompt = 'prompt' in input && typeof input.prompt === 'string';
   const hasCommand = 'command' in input && typeof input.command === 'string';
 
@@ -52,16 +56,16 @@ export function buildToolInputMarkdown(input: unknown, options: ToolInputMarkdow
     if (hasNewString) {
       parts.push(`**new_string**\n\`\`\`${lang}\n${escapeMarkdownFences(input.new_string as string)}\n\`\`\``);
     }
-  } else if (hasContent) {
-    const contentKeys = new Set(['content']);
-    const meta = entries.filter(([k]) => !contentKeys.has(k));
+  } else if (contentKey) {
+    const contentFieldKeys = new Set(contentKeys);
+    const meta = entries.filter(([k]) => !contentFieldKeys.has(k));
     const table = metaTable(meta);
     if (table) parts.push(table);
     const filePath = meta.find(([k]) => k === 'file_path')?.[1];
     const lang = typeof filePath === 'string'
       ? (filePath.split('.').pop() || 'text')
       : 'text';
-    parts.push(`\`\`\`${lang}\n${escapeMarkdownFences(input.content as string)}\n\`\`\``);
+    parts.push(`\`\`\`${lang}\n${escapeMarkdownFences(inputRecord[contentKey] as string)}\n\`\`\``);
   } else if (hasPrompt) {
     const promptKeys = new Set(['prompt']);
     const meta = entries.filter(([k]) => !promptKeys.has(k));
@@ -80,4 +84,11 @@ export function buildToolInputMarkdown(input: unknown, options: ToolInputMarkdow
   }
 
   return parts.join('\n\n');
+}
+
+export function buildToolInputMarkdownForTool(toolName: string, input: unknown): string {
+  const contentKeys = toolName.toLowerCase() === 'memory'
+    ? ['new_text', 'content']
+    : undefined;
+  return buildToolInputMarkdown(input, { contentKeys });
 }

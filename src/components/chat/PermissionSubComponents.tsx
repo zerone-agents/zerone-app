@@ -15,7 +15,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { MarkdownContent } from '@/components/ui/markdown-content';
-import { buildToolInputMarkdown } from '@/lib/tool-input-format';
+import { buildToolInputMarkdown, buildToolInputMarkdownForTool } from '@/lib/tool-input-format';
 import { useTranslation } from '@/hooks/useTranslation';
 
 interface ToolUseInfo {
@@ -222,7 +222,7 @@ export function ToolInputDisplay({ input, toolName }: { input: Record<string, un
   if (toolName?.toLowerCase() === 'multitask') {
     return <MultiTaskInputDisplay input={input} />;
   }
-  const md = buildToolInputMarkdown(input);
+  const md = buildToolInputMarkdownForTool(toolName ?? '', input);
   if (!md) return null;
   return (
     <div className="mt-1 w-full min-w-0 max-w-full">

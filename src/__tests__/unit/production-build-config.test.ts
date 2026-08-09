@@ -14,6 +14,10 @@ const healthRouteSource = readFileSync(
   join(process.cwd(), 'src/app/api/health/route.ts'),
   'utf8',
 );
+const nextConfigSource = readFileSync(
+  join(process.cwd(), 'next.config.ts'),
+  'utf8',
+);
 
 test('uses the Next.js default Turbopack production builder', () => {
   assert.equal(
@@ -24,6 +28,13 @@ test('uses the Next.js default Turbopack production builder', () => {
 
 test('checks standalone file traces after the production build', () => {
   assert.match(packageJson.scripts.build, /npm run check:nft-trace/);
+});
+
+test('allows Shiki WebAssembly compilation in the production CSP', () => {
+  assert.match(
+    nextConfigSource,
+    /script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'/,
+  );
 });
 
 test('keeps background Agent runtime imports out of the shared instrumentation trace', () => {
