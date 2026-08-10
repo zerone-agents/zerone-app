@@ -77,15 +77,33 @@ test('StreamRegistry remove drops a terminal snapshot', async () => {
   registry.dispose();
 });
 
-test('StreamRegistry consumes a steering request only at a safe boundary', () => {
+test('StreamRegistry immediately steers while waiting for the first model response', () => {
+  const registry = new StreamRegistry();
+  const sessionId = 'initial-response-steer-session';
+  let runtimeSignal: AbortSignal | undefined;
+  registry.register(sessionId, (abortController) => {
+    runtimeSignal = abortController.signal;
+    return new ReadableStream<AgentRuntimeEvent>({ start() {} });
+  }, { sdkSessionId: '' });
+
+  assert.equal(registry.requestSteer(sessionId), true);
+  assert.equal(runtimeSignal?.aborted, true);
+  assert.equal(registry.getSnapshot(sessionId)?.isSteered, true);
+  registry.dispose();
+});
+
+test('StreamRegistry consumes a steering request with existing output only at a safe boundary', async () => {
   const registry = new StreamRegistry();
   const sessionId = 'steer-session';
   registry.register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
-    // Keep the runtime active so the steering boundary can be exercised.
-    start() {},
+    start(controller) {
+      controller.enqueue({ type: 'reasoning', data: 'working' });
+    },
   }), { sdkSessionId: '' });
+  await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(registry.requestSteer(sessionId), true);
+  assert.equal(registry.getSnapshot(sessionId)?.isSteered, undefined);
   assert.equal(registry.interruptAtSteerBoundary(sessionId), true);
   assert.equal(registry.getSnapshot(sessionId)?.phase, 'active');
   assert.equal(registry.interruptAtSteerBoundary(sessionId), false);

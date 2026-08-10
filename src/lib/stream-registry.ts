@@ -233,6 +233,21 @@ export class StreamRegistry {
   requestSteer(sessionId: string): boolean {
     const state = this.states.get(sessionId);
     if (!state || state.snapshot.phase !== 'active') return false;
+
+    // Before the Agent has emitted any assistant output, it is still waiting
+    // for the first model response. No partial assistant turn needs to be
+    // preserved, so this waiting state is itself a safe steering boundary.
+    if (
+      state.streamingBlocksArray.length === 0
+      && state.toolUsesArray.length === 0
+      && state.accumulatedText.length === 0
+      && state.accumulatedReasoning.length === 0
+    ) {
+      state.snapshot = { ...state.snapshot, isSteered: true };
+      state.abortController.abort(new Error('Steered by queued user message'));
+      return true;
+    }
+
     this.pendingSteers.set(sessionId, (this.pendingSteers.get(sessionId) ?? 0) + 1);
     return true;
   }
