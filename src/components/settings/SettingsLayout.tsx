@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useSyncExternalStore } from "react";
-import { type Icon, Archive, BatteryWarning, Gear, Plug, Info, Keyboard } from "@/components/ui/icon";
+import { type Icon, Archive, BatteryWarning, Gear, Plug, Info, Keyboard, UserCircle } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { GeneralSection } from "./GeneralSection";
@@ -9,11 +9,12 @@ import { ProviderManager } from "./ProviderManager";
 import { AboutSection } from "./AboutSection";
 import { ArchiveSection } from "./ArchiveSection";
 import { ShortcutsSection } from "./ShortcutsSection";
+import { PersonalizationSection } from "./PersonalizationSection";
 import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 import { useAppActivityKeepaliveBatteryWarning } from "@/hooks/useAppActivityKeepaliveBatteryWarning";
 
-type Section = "general" | "shortcuts" | "providers" | "archive" | "about";
+type Section = "general" | "personalization" | "shortcuts" | "providers" | "archive" | "about";
 
 interface SidebarItem {
   id: Section;
@@ -23,6 +24,7 @@ interface SidebarItem {
 
 const sidebarItems: SidebarItem[] = [
   { id: "general", label: "General", icon: Gear },
+  { id: "personalization", label: "Personalization", icon: UserCircle },
   { id: "providers", label: "Providers", icon: Plug },
   { id: "shortcuts", label: "Shortcuts", icon: Keyboard },
   { id: "archive", label: "Archive", icon: Archive },
@@ -57,6 +59,7 @@ export function SettingsLayout() {
 
   const settingsLabelKeys: Record<string, TranslationKey> = {
     'General': 'settings.general',
+    'Personalization': 'settings.personalization',
     'Shortcuts': 'settings.shortcuts',
     'Providers': 'settings.providers',
     'Archive': 'sessions.archiveManagement',
@@ -106,6 +109,7 @@ export function SettingsLayout() {
         {/* Content */}
         <div className="flex-1 overflow-auto p-6">
           {activeSection === "general" && <GeneralSection />}
+          {activeSection === "personalization" && <PersonalizationSection />}
           {activeSection === "shortcuts" && <ShortcutsSection />}
           {activeSection === "providers" && <ProviderManager />}
           {activeSection === "archive" && <ArchiveSection />}

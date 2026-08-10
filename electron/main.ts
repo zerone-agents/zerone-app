@@ -19,6 +19,7 @@ import { createDiagnosticLogger, installDiagnosticConsoleLogger } from '../src/l
 import { requestAgentsApi } from './agents-api-request';
 import { ensureMcpConfigExample } from '../src/lib/mcp-config-example';
 import { ensureSkillExample } from '../src/lib/skill-configuration';
+import { ensureUserAgentsMd } from '../src/lib/personalization';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
@@ -1128,6 +1129,11 @@ app.on('open-url', (event, url) => {
 
 app.whenReady().then(async () => {
   mainDiagnosticLog.info('app-ready', { appVersion: app.getVersion(), platform: process.platform });
+  try {
+    ensureUserAgentsMd();
+  } catch (error) {
+    console.warn('Failed to install default user AGENTS.md:', error);
+  }
   try {
     ensureMcpConfigExample();
   } catch (error) {
