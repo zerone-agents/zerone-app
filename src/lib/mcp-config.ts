@@ -231,6 +231,7 @@ export function buildMcpConfigurationPromptBlock(config: LoadedMcpConfig): strin
     `Global MCP file: ${config.globalPath}`,
     `Project MCP file: ${config.projectPath}`,
     `MCP configuration example: ${config.globalPath}.example. Read it for stdio, SSE, and Streamable HTTP examples when useful.`,
+    'Streamable HTTP accepts type streamable_http, streamable-http, or http; prefer streamable_http for new configuration.',
     'Prefer the project file for workspace-specific servers. Modify the global file only when the user wants the server available across workspaces.',
     'Both files are JSON objects with an mcpServers map keyed by server name.',
     'Project server definitions override global definitions with the same name. Project servers are always loaded.',
