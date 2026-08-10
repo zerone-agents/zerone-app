@@ -5,7 +5,7 @@ import { resolveForAgentRuntime } from '../provider-resolver';
 import type { ResolvedProvider } from '../provider-resolver';
 import { resolveWorkingDirectory } from '../working-directory';
 import { toAvailableSkills } from '../skill-resolver';
-import { buildMcpSystemPromptBlock, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
+import { buildMcpConfigurationPromptBlock, loadMcpConfig, toSdkMcpConfig } from '../mcp-config';
 import path from 'path';
 import os from 'os';
 import type { FileMemoryProvider } from '../memory/file-provider';
@@ -14,6 +14,7 @@ import { createSessionSearchTool } from '../memory/session-search-tool';
 import { createMemorySearchTool } from '../memory/memory-search-tool';
 import type { TelegramNotifyOptions } from '../telegram-bot';
 import { buildToolSubprocessEnv } from '../tool-subprocess-env';
+import { buildSkillConfigurationPromptBlock, ensureSkillExample } from '../skill-configuration';
 
 const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'Memory', 'MemorySearch', 'SessionSearch'];
 const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
@@ -212,9 +213,6 @@ export async function resolveAgentStreamConfig(
   agentOptions.extraUserSkillDirs = [
     path.join(os.homedir(), '.zerone', 'skills'),
   ];
-  agentOptions.extraProjectSkillDirs = [
-    path.join(resolvedWorkingDirectory.path, '.zerone', 'skills'),
-  ];
 
   if (resolvedRemoteConfig && !skipPermissions && !permissionMode) {
     agentOptions.permissionMode = (resolvedRemoteConfig.permissionMode || 'auto') as AgentOptions['permissionMode'];
@@ -228,13 +226,13 @@ export async function resolveAgentStreamConfig(
   if (Object.keys(sdkMcpServers).length > 0) {
     agentOptions.mcpServers = sdkMcpServers;
   }
-  const mcpPromptBlock = buildMcpSystemPromptBlock(loadedMcp);
-
-  const skillDirsBlock = [
-    'Skill directories:',
-    `- Global: ${path.join(os.homedir(), '.agents', 'skills')}`,
-    `- Workspace: ${path.join(resolvedWorkingDirectory.path, '.zerone', 'skills')}`,
-  ].join('\n');
+  const mcpPromptBlock = buildMcpConfigurationPromptBlock(loadedMcp);
+  try {
+    ensureSkillExample();
+  } catch (error) {
+    console.warn('[agent-client] Failed to install skill example:', error);
+  }
+  const skillConfigurationPromptBlock = buildSkillConfigurationPromptBlock(resolvedWorkingDirectory.path);
 
   let memorySnapshot: string;
   try {
@@ -243,7 +241,7 @@ export async function resolveAgentStreamConfig(
     console.warn('[agent-client] Failed to render memory snapshot, degrading to empty:', err);
     memorySnapshot = '';
   }
-  const appendedPrompt = [appendSystemPrompt, memorySnapshot, mcpPromptBlock, skillDirsBlock]
+  const appendedPrompt = [appendSystemPrompt, memorySnapshot, skillConfigurationPromptBlock, mcpPromptBlock]
     .filter((part): part is string => !!part)
     .join('\n\n') || undefined;
 

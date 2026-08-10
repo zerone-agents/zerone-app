@@ -739,7 +739,8 @@ export interface MCPServerConfig {
   command?: string;
   args?: string[];
   env?: Record<string, string>;
-  type?: 'stdio' | 'sse' | 'http';
+  type?: 'stdio' | 'sse' | 'http' | 'streamable_http' | 'streamable-http';
+  transport?: 'stdio' | 'sse' | 'http' | 'streamable_http' | 'streamable-http';
   url?: string;
   headers?: Record<string, string>;
   /** Persistent enable/disable. undefined or true = enabled; false = disabled. */

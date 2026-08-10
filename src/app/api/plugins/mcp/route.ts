@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
-import { getZeroneProjectMcpPath } from '@/lib/mcp-config';
+import { getSetting, setSetting } from '@/lib/db';
+import {
+  getZeroneGlobalMcpPath,
+  MCP_SERVER_ENABLED_SETTING_KEY,
+  parseMcpServerEnabledState,
+} from '@/lib/mcp-config';
 import { isMcpServerMap } from '@/lib/mcp-server-map';
 import type {
   MCPServerConfig,
@@ -10,10 +14,6 @@ import type {
   ErrorResponse,
   SuccessResponse,
 } from '@/types';
-
-function getSettingsPath(): string {
-  return path.join(os.homedir(), '.zerone', 'settings.json');
-}
 
 function readJsonFile(filePath: string): Record<string, unknown> {
   if (!fs.existsSync(filePath)) return {};
@@ -24,42 +24,46 @@ function readJsonFile(filePath: string): Record<string, unknown> {
   }
 }
 
-function readSettings(): Record<string, unknown> {
-  return readJsonFile(getSettingsPath());
+function readGlobalConfig(): Record<string, unknown> {
+  return readJsonFile(getZeroneGlobalMcpPath());
 }
 
-function writeSettings(settings: Record<string, unknown>): void {
-  const settingsPath = getSettingsPath();
-  const dir = path.dirname(settingsPath);
+function writeGlobalConfig(config: Record<string, unknown>): void {
+  const globalPath = getZeroneGlobalMcpPath();
+  const dir = path.dirname(globalPath);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
   }
-  fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2), 'utf-8');
+  fs.writeFileSync(globalPath, JSON.stringify(config, null, 2), 'utf-8');
+}
+
+function withoutEnabled(server: MCPServerConfig): MCPServerConfig {
+  const definition = { ...server };
+  delete definition.enabled;
+  return definition;
+}
+
+function persistEnabledState(servers: Record<string, MCPServerConfig>): void {
+  const previous = parseMcpServerEnabledState(getSetting(MCP_SERVER_ENABLED_SETTING_KEY));
+  const next: Record<string, boolean> = {};
+  for (const [name, server] of Object.entries(servers)) {
+    const enabled = server.enabled ?? previous[name];
+    if (enabled !== undefined) next[name] = enabled;
+  }
+  setSetting(MCP_SERVER_ENABLED_SETTING_KEY, JSON.stringify(next));
 }
 
 export async function GET(): Promise<NextResponse<MCPConfigResponse | ErrorResponse>> {
   try {
-    const settings = readSettings();
-    const settingsServers = (settings.mcpServers || {}) as Record<string, MCPServerConfig>;
-
-    const projectMcp = readJsonFile(getZeroneProjectMcpPath(process.cwd()));
-    const projectServers = (projectMcp.mcpServers || {}) as Record<string, MCPServerConfig>;
-
-    const mcpServers: Record<string, MCPServerConfig & { _source?: string }> = {};
-    for (const [name, server] of Object.entries(settingsServers)) {
-      mcpServers[name] = { ...server, _source: 'settings.json' };
-    }
-    for (const [name, server] of Object.entries(projectServers)) {
-      mcpServers[name] = { ...server, _source: 'project' };
-    }
-
-    const settingsOverrides = (settings.mcpServerOverrides || {}) as Record<string, { enabled?: boolean }>;
-    for (const [name, server] of Object.entries(mcpServers)) {
-      if (server._source === 'project' && settingsOverrides[name]?.enabled !== undefined) {
-        mcpServers[name] = { ...server, enabled: settingsOverrides[name].enabled };
-      }
-    }
-
+    const config = readGlobalConfig();
+    const definitions = (config.mcpServers || {}) as Record<string, MCPServerConfig>;
+    const enabledState = parseMcpServerEnabledState(getSetting(MCP_SERVER_ENABLED_SETTING_KEY));
+    const mcpServers = Object.fromEntries(
+      Object.entries(definitions).map(([name, server]) => [
+        name,
+        enabledState[name] === undefined ? withoutEnabled(server) : { ...withoutEnabled(server), enabled: enabledState[name] },
+      ]),
+    );
     return NextResponse.json({ mcpServers });
   } catch (error) {
     return NextResponse.json(
@@ -81,29 +85,13 @@ export async function PUT(
         { status: 400 },
       );
     }
-    const incomingServers = incoming as Record<string, MCPServerConfig & { _source?: string }>;
-
-    const forSettings: Record<string, MCPServerConfig> = {};
-    let forProjectOverrides: Record<string, { enabled?: boolean }> | undefined;
-
-    for (const [name, server] of Object.entries(incomingServers)) {
-      const { _source, ...cleanServer } = server;
-      if (_source === 'project') {
-        if (cleanServer.enabled !== undefined) {
-          if (!forProjectOverrides) forProjectOverrides = {};
-          forProjectOverrides[name] = { enabled: cleanServer.enabled };
-        }
-      } else {
-        forSettings[name] = cleanServer;
-      }
-    }
-
-    const settings = readSettings();
-    settings.mcpServers = forSettings;
-    if (forProjectOverrides) {
-      settings.mcpServerOverrides = forProjectOverrides;
-    }
-    writeSettings(settings);
+    const incomingServers = incoming as Record<string, MCPServerConfig>;
+    persistEnabledState(incomingServers);
+    const config = readGlobalConfig();
+    config.mcpServers = Object.fromEntries(
+      Object.entries(incomingServers).map(([name, server]) => [name, withoutEnabled(server)]),
+    );
+    writeGlobalConfig(config);
 
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -121,7 +109,11 @@ export async function POST(
     const body = await request.json();
     const { name, server } = body as { name: string; server: MCPServerConfig };
 
-    const isRemote = server?.type === 'sse' || server?.type === 'http';
+    const transport = server?.type || server?.transport;
+    const isRemote = transport === 'sse'
+      || transport === 'http'
+      || transport === 'streamable_http'
+      || transport === 'streamable-http';
     if (!name || !server || (!isRemote && !server.command) || (isRemote && !server.url)) {
       return NextResponse.json(
         { error: isRemote ? 'Name and server URL are required' : 'Name and server command are required' },
@@ -129,21 +121,21 @@ export async function POST(
       );
     }
 
-    const settings = readSettings();
-    if (!settings.mcpServers) {
-      settings.mcpServers = {};
+    const config = readGlobalConfig();
+    if (!config.mcpServers) {
+      config.mcpServers = {};
     }
 
-    const settingsServers = settings.mcpServers as Record<string, MCPServerConfig>;
-    if (settingsServers[name]) {
+    const globalServers = config.mcpServers as Record<string, MCPServerConfig>;
+    if (globalServers[name]) {
       return NextResponse.json(
         { error: `MCP server "${name}" already exists` },
         { status: 409 }
       );
     }
 
-    settingsServers[name] = server;
-    writeSettings(settings);
+    globalServers[name] = withoutEnabled(server);
+    writeGlobalConfig(config);
 
     return NextResponse.json({ success: true });
   } catch (error) {

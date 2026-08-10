@@ -17,6 +17,8 @@ import { isWindowForeground } from './window-foreground';
 import { DEFAULT_MAIN_WINDOW_SIZE, isWindowBoundsVisible, normalizeWindowSize, type WindowBounds, type WindowSize } from './window-size';
 import { createDiagnosticLogger, installDiagnosticConsoleLogger } from '../src/lib/diagnostic-log';
 import { requestAgentsApi } from './agents-api-request';
+import { ensureMcpConfigExample } from '../src/lib/mcp-config-example';
+import { ensureSkillExample } from '../src/lib/skill-configuration';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
@@ -1126,6 +1128,16 @@ app.on('open-url', (event, url) => {
 
 app.whenReady().then(async () => {
   mainDiagnosticLog.info('app-ready', { appVersion: app.getVersion(), platform: process.platform });
+  try {
+    ensureMcpConfigExample();
+  } catch (error) {
+    console.warn('Failed to install MCP configuration example:', error);
+  }
+  try {
+    ensureSkillExample();
+  } catch (error) {
+    console.warn('Failed to install skill example:', error);
+  }
   logGpuDiagnostic('startup', {
     appVersion: app.getVersion(),
     platform: process.platform,

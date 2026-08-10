@@ -1,7 +1,7 @@
 import type { MCPServerConfig } from '@/types';
 
 const SERVER_CONFIG_KEYS = new Set([
-  'type', 'command', 'args', 'env', 'url', 'headers', 'enabled', 'retryPolicy',
+  'type', 'transport', 'command', 'args', 'env', 'url', 'headers', 'enabled', 'retryPolicy',
 ]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {

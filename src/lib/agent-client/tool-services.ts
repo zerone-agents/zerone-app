@@ -9,7 +9,7 @@ export function createAgentToolServices(
 ): AgentToolServices {
   return {
     askUser,
-    toolSearch: { deferredTools: [] },
+    toolSearch: { deferredTools: [], activatedTools: new Set() },
     config: new Map(),
   };
 }
