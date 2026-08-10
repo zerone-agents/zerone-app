@@ -112,7 +112,7 @@ describe('FileMemoryProvider (global memory)', () => {
     it('returns false for non-matching content', async () => {
       const result = await memoryProvider.replace('memory', '不存在的条目xyz', '新内容');
       assert.equal(result.ok, false);
-      assert.match(result.message!, /not found/i);
+      assert.equal(result.message, 'No matching memory record found.');
     });
   });
 
@@ -127,7 +127,7 @@ describe('FileMemoryProvider (global memory)', () => {
     it('returns false for non-matching entry', async () => {
       const result = await memoryProvider.remove('memory', '不存在的条目xyz');
       assert.equal(result.ok, false);
-      assert.match(result.message!, /not found/i);
+      assert.equal(result.message, 'No matching memory record found.');
     });
   });
 
