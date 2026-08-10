@@ -14,12 +14,10 @@ import { useTranslation } from "@/hooks/useTranslation";
 import type { TranslationKey } from "@/i18n";
 import type { MCPServer } from "@/types";
 
-type MCPServerWithSource = MCPServer & { _source?: string };
-
 export function McpManager() {
   const { t } = useTranslation();
   const { resolvedTheme } = useTheme();
-  const [servers, setServers] = useState<Record<string, MCPServerWithSource>>({});
+  const [servers, setServers] = useState<Record<string, MCPServer>>({});
   const [loading, setLoading] = useState(true);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingName, setEditingName] = useState<string | undefined>();
@@ -29,18 +27,7 @@ export function McpManager() {
   const [jsonError, setJsonError] = useState<string | null>(null);
 
   // ── JSON editing state ──
-  const settingsServerJson = useMemo(() => JSON.stringify(
-    Object.fromEntries(
-      Object.entries(servers)
-        .filter(([, v]) => v._source !== 'project')
-        .map(([k, v]) => {
-          const { _source: _unused, ...rest } = v; // eslint-disable-line @typescript-eslint/no-unused-vars
-          return [k, rest];
-        })
-    ),
-    null,
-    2,
-  ), [servers]);
+  const settingsServerJson = useMemo(() => JSON.stringify(servers, null, 2), [servers]);
 
   const [jsonText, setJsonText] = useState(settingsServerJson);
   const jsonDirty = jsonText !== settingsServerJson;
@@ -150,11 +137,9 @@ export function McpManager() {
 
   async function handleSave(name: string, server: MCPServer) {
     if (editingName && editingName !== name) {
-      // Rename: preserve _source from the original entry
-      const original = servers[editingName];
       const updated = { ...servers };
       delete updated[editingName];
-      updated[name] = original?._source ? { ...server, _source: original._source } : server;
+      updated[name] = server;
       try {
         await fetch("/api/plugins/mcp", {
           method: "PUT",
@@ -166,10 +151,7 @@ export function McpManager() {
         console.error("Failed to save MCP server:", err);
       }
     } else if (editingName) {
-      // Edit in-place: preserve _source
-      const original = servers[editingName];
-      const serverWithSource = original?._source ? { ...server, _source: original._source } : server;
-      const updated = { ...servers, [name]: serverWithSource };
+      const updated = { ...servers, [name]: server };
       try {
         await fetch("/api/plugins/mcp", {
           method: "PUT",
@@ -201,16 +183,12 @@ export function McpManager() {
 
   async function handleJsonSave(parsed: Record<string, MCPServer>) {
     try {
-      const settingsServers: Record<string, MCPServerWithSource> = {};
-      for (const [name, server] of Object.entries(parsed)) {
-        settingsServers[name] = { ...server, _source: 'settings.json' };
-      }
       await fetch("/api/plugins/mcp", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mcpServers: settingsServers }),
+        body: JSON.stringify({ mcpServers: parsed }),
       });
-      setServers(settingsServers);
+      setServers(parsed);
     } catch (err) {
       console.error("Failed to save MCP config:", err);
     }
@@ -275,11 +253,6 @@ export function McpManager() {
         </TabsContent>
 
         <TabsContent value="json" className="mt-4">
-          {Object.values(servers).some(s => s._source === 'project') && (
-            <p className="text-xs text-muted-foreground mb-2">
-              Servers from .zerone/mcp.json are read-only. Use the list tab to toggle them.
-            </p>
-          )}
           <div className="flex items-center gap-1.5 mb-2">
             <Label>{t('mcp.serverConfig')}</Label>
             {jsonDirty && <span className="h-1.5 w-1.5 rounded-full bg-status-warning" />}

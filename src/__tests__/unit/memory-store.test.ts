@@ -20,7 +20,7 @@ function createToolContext(agentId: string): ToolContext {
     subprocessEnv: {},
     services: {
       askUser: null,
-      toolSearch: { deferredTools: [] },
+      toolSearch: { deferredTools: [], activatedTools: new Set() },
       config: new Map(),
     },
   };

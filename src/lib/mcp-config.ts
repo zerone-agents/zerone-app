@@ -8,8 +8,9 @@ import type {
   McpStdioConfig,
 } from '@zerone-agent/agent-sdk';
 import type { MCPServerConfig } from '@/types';
+import { ensureMcpConfigExample, getMcpConfigExamplePath } from './mcp-config-example';
 
-type McpSource = 'settings' | 'project';
+type McpSource = 'global' | 'project';
 
 interface RawConfigRead {
   path: string;
@@ -19,7 +20,7 @@ interface RawConfigRead {
 }
 
 export interface LoadedMcpConfig {
-  settingsPath: string;
+  globalPath: string;
   projectPath: string;
   servers: Record<string, MCPServerConfig>;
   sources: Record<string, McpSource>;
@@ -31,15 +32,17 @@ export interface LoadMcpConfigOptions {
   resolveSetting?: (key: string) => string | undefined;
 }
 
-export function getZeroneSettingsPath(homeDir = os.homedir()): string {
-  return path.join(homeDir, '.zerone', 'settings.json');
+export const MCP_SERVER_ENABLED_SETTING_KEY = 'mcp_server_enabled';
+
+export function getZeroneGlobalMcpPath(homeDir = os.homedir()): string {
+  return path.join(homeDir, '.zerone', 'mcp.json');
 }
 
 export function getZeroneProjectMcpPath(projectDir: string): string {
   return path.join(projectDir, '.zerone', 'mcp.json');
 }
 
-function readJsonFile(filePath: string, label: 'settings' | 'project'): RawConfigRead {
+function readJsonFile(filePath: string, label: 'global' | 'project'): RawConfigRead {
   const exists = fs.existsSync(filePath);
   if (!exists) {
     return { path: filePath, exists, parsed: false, data: {} };
@@ -58,7 +61,7 @@ function readJsonFile(filePath: string, label: 'settings' | 'project'): RawConfi
 }
 
 function getServerTransport(server: MCPServerConfig): string {
-  return server.type || 'stdio';
+  return server.type || server.transport || (server.command ? 'stdio' : server.url ? 'streamable_http' : 'stdio');
 }
 
 function isValidServer(name: string, server: MCPServerConfig): boolean {
@@ -70,7 +73,7 @@ function isValidServer(name: string, server: MCPServerConfig): boolean {
     }
     return true;
   }
-  if (transport === 'sse' || transport === 'http') {
+  if (transport === 'sse' || transport === 'http' || transport === 'streamable_http' || transport === 'streamable-http') {
     if (!server.url) {
       console.warn('[mcp-config] invalid server skipped', { name, transport, reason: 'missing url' });
       return false;
@@ -81,51 +84,41 @@ function isValidServer(name: string, server: MCPServerConfig): boolean {
   return false;
 }
 
-function resolveEnvPlaceholders(
-  server: MCPServerConfig,
-  resolveSetting?: (key: string) => string | undefined,
-): MCPServerConfig {
-  if (!server.env) return server;
-
-  const env: Record<string, string> = {};
-  for (const [envKey, value] of Object.entries(server.env)) {
-    if (typeof value === 'string' && value.startsWith('${') && value.endsWith('}')) {
-      const settingKey = value.slice(2, -1);
-      env[envKey] = resolveSetting?.(settingKey) || '';
-    } else {
-      env[envKey] = value;
-    }
+export function loadMcpConfig(options: LoadMcpConfigOptions): LoadedMcpConfig {
+  try {
+    ensureMcpConfigExample(options.homeDir);
+  } catch (error) {
+    console.warn('[mcp-config] failed to install configuration example', {
+      path: getMcpConfigExamplePath(options.homeDir),
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 
-  return { ...server, env };
-}
-
-export function loadMcpConfig(options: LoadMcpConfigOptions): LoadedMcpConfig {
-  const settingsPath = getZeroneSettingsPath(options.homeDir);
+  const globalPath = getZeroneGlobalMcpPath(options.homeDir);
   const projectPath = getZeroneProjectMcpPath(options.projectDir);
-  const settings = readJsonFile(settingsPath, 'settings');
+  const global = readJsonFile(globalPath, 'global');
   const project = readJsonFile(projectPath, 'project');
 
   const projectServers = (project.data.mcpServers || {}) as Record<string, MCPServerConfig>;
-  const settingsServers = (settings.data.mcpServers || {}) as Record<string, MCPServerConfig>;
-  const settingsOverrides = (settings.data.mcpServerOverrides || {}) as Record<string, { enabled?: boolean }>;
+  const globalServers = (global.data.mcpServers || {}) as Record<string, MCPServerConfig>;
+  const enabledState = parseMcpServerEnabledState(
+    options.resolveSetting?.(MCP_SERVER_ENABLED_SETTING_KEY),
+  );
   const merged: Record<string, MCPServerConfig> = {};
   const sources: Record<string, McpSource> = {};
 
-  for (const [name, server] of Object.entries(settingsServers)) {
+  for (const [name, server] of Object.entries(globalServers)) {
     merged[name] = server;
-    sources[name] = 'settings';
+    sources[name] = 'global';
   }
 
   for (const [name, server] of Object.entries(projectServers)) {
-    const override = settingsOverrides[name];
-    const mergedServer = override?.enabled !== undefined ? { ...server, enabled: override.enabled } : server;
-    merged[name] = mergedServer;
+    merged[name] = server;
     sources[name] = 'project';
   }
 
   for (const [name, server] of Object.entries(merged)) {
-    if (server.enabled === false) {
+    if (sources[name] === 'global' && enabledState[name] === false) {
       delete merged[name];
       delete sources[name];
       continue;
@@ -135,15 +128,27 @@ export function loadMcpConfig(options: LoadMcpConfigOptions): LoadedMcpConfig {
       delete sources[name];
       continue;
     }
-    merged[name] = resolveEnvPlaceholders(server, options.resolveSetting);
   }
 
   return {
-    settingsPath,
+    globalPath,
     projectPath,
     servers: merged,
     sources,
   };
+}
+
+export function parseMcpServerEnabledState(raw: string | undefined): Record<string, boolean> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean'),
+    );
+  } catch {
+    return {};
+  }
 }
 
 export function toSdkMcpConfig(
@@ -151,7 +156,7 @@ export function toSdkMcpConfig(
 ): Record<string, SdkMcpServerConfig> {
   const result: Record<string, SdkMcpServerConfig> = {};
   for (const [name, config] of Object.entries(servers)) {
-    const transport = config.type || 'stdio';
+    const transport = getServerTransport(config);
 
     switch (transport) {
       case 'sse': {
@@ -173,13 +178,15 @@ export function toSdkMcpConfig(
         break;
       }
 
-      case 'http': {
+      case 'http':
+      case 'streamable_http':
+      case 'streamable-http': {
         if (!config.url) {
           console.warn('[mcp-load] server skipped', { name, transport, reason: 'missing url' });
           continue;
         }
         const httpConfig: McpHttpConfig = {
-          type: 'http',
+          type: transport,
           url: config.url,
         };
         if (config.headers && Object.keys(config.headers).length > 0) {
@@ -217,22 +224,16 @@ export function toSdkMcpConfig(
   return result;
 }
 
-export function buildMcpSystemPromptBlock(config: LoadedMcpConfig): string | undefined {
-  const entries = Object.entries(config.servers);
-  if (entries.length === 0) return undefined;
-
-  const serverLines = entries
-    .map(([name, server]) => `- ${name} (${config.sources[name] || 'unknown'}, ${getServerTransport(server)})`)
-    .join('\n');
-
+export function buildMcpConfigurationPromptBlock(config: LoadedMcpConfig): string {
   return [
-    '<mcp_servers>',
-    'Zerone has loaded these MCP servers for this run.',
-    `User settings path: ${config.settingsPath}`,
-    `Project supplement path: ${config.projectPath}`,
-    'Only call MCP tools that are present in the available tool schema for this turn. Do not invent MCP tool names from this server list.',
-    'MCP tool names, when connected, use the SDK-provided namespace format mcp__SERVER__TOOL.',
-    serverLines,
-    '</mcp_servers>',
+    '<mcp_configuration>',
+    'Use these instructions only when the user asks to add, edit, remove, or troubleshoot MCP configuration.',
+    `Global MCP file: ${config.globalPath}`,
+    `Project MCP file: ${config.projectPath}`,
+    `MCP configuration example: ${config.globalPath}.example. Read it for stdio, SSE, and Streamable HTTP examples when useful.`,
+    'Prefer the project file for workspace-specific servers. Modify the global file only when the user wants the server available across workspaces.',
+    'Both files are JSON objects with an mcpServers map keyed by server name.',
+    'Project server definitions override global definitions with the same name. Project servers are always loaded.',
+    '</mcp_configuration>',
   ].join('\n');
 }

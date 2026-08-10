@@ -16,11 +16,13 @@ interface McpServerListProps {
 }
 
 function getServerTypeInfo(server: MCPServer) {
-  const type = server.type || 'stdio';
+  const type = server.type || server.transport || 'stdio';
   switch (type) {
     case 'sse':
       return { label: 'SSE', icon: WifiHigh, color: 'text-primary' };
     case 'http':
+    case 'streamable_http':
+    case 'streamable-http':
       return { label: 'HTTP', icon: Globe, color: 'text-status-success-foreground' };
     default:
       return { label: 'stdio', icon: HardDrives, color: 'text-muted-foreground' };

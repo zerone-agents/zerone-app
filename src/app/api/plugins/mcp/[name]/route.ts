@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
+import { getSetting, setSetting } from '@/lib/db';
+import {
+  getZeroneGlobalMcpPath,
+  MCP_SERVER_ENABLED_SETTING_KEY,
+  parseMcpServerEnabledState,
+} from '@/lib/mcp-config';
 import type { MCPServerConfig, ErrorResponse, SuccessResponse } from '@/types';
-
-function getSettingsPath(): string {
-  return path.join(os.homedir(), '.zerone', 'settings.json');
-}
 
 function readJsonFile(filePath: string): Record<string, unknown> {
   if (!fs.existsSync(filePath)) return {};
@@ -33,18 +34,23 @@ export async function DELETE(
     const { name } = await params;
     const serverName = decodeURIComponent(name);
 
-    const settings = readJsonFile(getSettingsPath());
-    const settingsServers = (settings.mcpServers || {}) as Record<string, MCPServerConfig>;
-    if (!settingsServers[serverName]) {
+    const globalPath = getZeroneGlobalMcpPath();
+    const config = readJsonFile(globalPath);
+    const globalServers = (config.mcpServers || {}) as Record<string, MCPServerConfig>;
+    if (!globalServers[serverName]) {
       return NextResponse.json(
         { error: `MCP server "${serverName}" not found` },
         { status: 404 }
       );
     }
 
-    delete settingsServers[serverName];
-    settings.mcpServers = settingsServers;
-    writeJsonFile(getSettingsPath(), settings);
+    delete globalServers[serverName];
+    config.mcpServers = globalServers;
+    writeJsonFile(globalPath, config);
+
+    const enabledState = parseMcpServerEnabledState(getSetting(MCP_SERVER_ENABLED_SETTING_KEY));
+    delete enabledState[serverName];
+    setSetting(MCP_SERVER_ENABLED_SETTING_KEY, JSON.stringify(enabledState));
 
     return NextResponse.json({ success: true });
   } catch (error) {

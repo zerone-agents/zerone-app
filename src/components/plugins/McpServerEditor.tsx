@@ -20,6 +20,13 @@ import type { MCPServer } from '@/types';
 
 type ServerType = 'stdio' | 'sse' | 'http';
 
+function getEditorServerType(server?: MCPServer): ServerType {
+  const transport = server?.type || server?.transport;
+  if (transport === 'sse') return 'sse';
+  if (transport === 'http' || transport === 'streamable_http' || transport === 'streamable-http') return 'http';
+  return 'stdio';
+}
+
 interface McpServerEditorProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -39,7 +46,7 @@ export function McpServerEditor({
   const { t } = useTranslation();
   const [name, setName] = useState(initialName || '');
   const [serverType, setServerType] = useState<ServerType>(
-    initialServer?.type || 'stdio'
+    getEditorServerType(initialServer)
   );
   const [command, setCommand] = useState(initialServer?.command || '');
   const [args, setArgs] = useState(initialServer?.args?.join('\n') || '');
@@ -59,7 +66,7 @@ export function McpServerEditor({
   useEffect(() => {
     if (open) {
       setName(initialName || '');
-      setServerType(initialServer?.type || 'stdio');
+      setServerType(getEditorServerType(initialServer));
       setCommand(initialServer?.command || '');
       setArgs(initialServer?.args?.join('\n') || '');
       setUrl(initialServer?.url || '');
