@@ -49,11 +49,13 @@ describe('MemoryStore', () => {
 
   it('creates Memory tool records with the requested importance', async () => {
     const tool = createMemoryTool(new FileMemoryProvider());
-    await tool.call(
+    const result = await tool.call(
       { action: 'add', target: 'memory', content: '优先保留这条记忆', importance: 'high' },
       createToolContext('test-agent'),
     );
-    assert.equal(new MemoryStore().list('global')[0]?.importance, 75);
+    const record = new MemoryStore().list('global')[0];
+    assert.equal(record?.importance, 75);
+    assert.equal(result.content, `Memory record added. id=${record?.id} revision=1 scope=global`);
   });
 
   it('requires an importance level for Memory additions', async () => {
@@ -64,7 +66,7 @@ describe('MemoryStore', () => {
     );
 
     assert.equal(result.is_error, true);
-    assert.equal(result.content, 'add 必须提供 importance。');
+    assert.equal(result.content, 'add requires importance.');
   });
 
   it('returns a structured tool error when workspace memory is unavailable', async () => {
@@ -73,9 +75,42 @@ describe('MemoryStore', () => {
       { action: 'add', target: 'workspace', content: '不应写入任何工作区', importance: 'low' },
       createToolContext('test-agent'),
     );
-    assert.equal(result.content, '当前会话没有关联工作区目录，无法操作工作区记忆。');
+    assert.equal(result.content, 'The current session has no associated workspace directory, so workspace memory is unavailable.');
     assert.equal(result.is_error, true);
     assert.deepEqual(new MemoryStore().listWorkspaces(), []);
+  });
+
+  it('directs the model to MemorySearch when a record id is not found', async () => {
+    const tool = createMemoryTool(new FileMemoryProvider());
+    const result = await tool.call(
+      { action: 'remove', record_id: 'missing-record', expected_revision: 1 },
+      createToolContext('test-agent'),
+    );
+
+    assert.equal(result.is_error, true);
+    assert.equal(result.content, 'Memory record not found. Use MemorySearch to find the current record.');
+  });
+
+  it('returns the current record metadata after replace and the id after remove', async () => {
+    const tool = createMemoryTool(new FileMemoryProvider());
+    const added = await tool.call(
+      { action: 'add', target: 'user', content: 'original', importance: 'medium' },
+      createToolContext('test-agent'),
+    );
+    const record = new MemoryStore().list('user')[0]!;
+    assert.equal(added.content, `Memory record added. id=${record.id} revision=1 scope=user`);
+
+    const replaced = await tool.call(
+      { action: 'replace', record_id: record.id, expected_revision: 1, new_text: 'updated', importance: 'high' },
+      createToolContext('test-agent'),
+    );
+    assert.equal(replaced.content, `Memory record updated. id=${record.id} revision=2 scope=user`);
+
+    const removed = await tool.call(
+      { action: 'remove', record_id: record.id, expected_revision: 2 },
+      createToolContext('test-agent'),
+    );
+    assert.equal(removed.content, `Memory record removed. id=${record.id}`);
   });
 
   it('routes Dreaming workspace additions to the explicitly selected workspace', async () => {

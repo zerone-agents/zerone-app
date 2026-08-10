@@ -29,13 +29,13 @@ describe('FileMemoryProvider (global memory)', () => {
     it('adds a new entry to memory', async () => {
       const result = await memoryProvider.add('memory', '项目使用 React');
       assert.equal(result.ok, true);
-      assert.match(result.message, /已添加到/);
+      assert.match(result.message, /^Memory record added\. id=.+ revision=1 scope=global$/);
     });
 
     it('adds a new entry to user', async () => {
       const result = await memoryProvider.add('user', '用户偏好简洁');
       assert.equal(result.ok, true);
-      assert.match(result.message, /已添加到/);
+      assert.match(result.message, /^Memory record added\. id=.+ revision=1 scope=user$/);
     });
 
     it('allows duplicate content as independent structured records', async () => {
@@ -93,7 +93,7 @@ describe('FileMemoryProvider (global memory)', () => {
       await memoryProvider.add('memory', 'unique-replace-target');
       const result = await memoryProvider.replace('memory', 'unique-replace-target', 'replaced-content');
       assert.equal(result.ok, true);
-      assert.match(result.message!, /已替换/);
+      assert.match(result.message!, /replaced/);
     });
 
     it('merges related preferences via replace to avoid duplicates', async () => {
@@ -112,7 +112,7 @@ describe('FileMemoryProvider (global memory)', () => {
     it('returns false for non-matching content', async () => {
       const result = await memoryProvider.replace('memory', '不存在的条目xyz', '新内容');
       assert.equal(result.ok, false);
-      assert.match(result.message!, /未找到/);
+      assert.equal(result.message, 'No matching memory record found.');
     });
   });
 
@@ -121,13 +121,13 @@ describe('FileMemoryProvider (global memory)', () => {
       await memoryProvider.add('memory', 'unique-remove-target');
       const result = await memoryProvider.remove('memory', 'unique-remove-target');
       assert.equal(result.ok, true);
-      assert.match(result.message!, /已删除/);
+      assert.match(result.message!, /removed/);
     });
 
     it('returns false for non-matching entry', async () => {
       const result = await memoryProvider.remove('memory', '不存在的条目xyz');
       assert.equal(result.ok, false);
-      assert.match(result.message!, /未找到/);
+      assert.equal(result.message, 'No matching memory record found.');
     });
   });
 

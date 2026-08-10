@@ -58,15 +58,15 @@ Examples:
         ? memoryImportanceValue(importanceLevel)
         : undefined;
       if (options?.allowedTargets?.length && target && !options.allowedTargets.includes(target)) {
-        return toolError(`当前工具仅允许操作以下 target：${options.allowedTargets.join('、')}。`);
+        return toolError(`This tool may only operate on the following targets: ${options.allowedTargets.join(', ')}.`);
       }
       switch (input.action) {
         case 'add':
-          if (!target) return toolError('add 必须提供 target。');
-          if (importance === undefined) return toolError('add 必须提供 importance。');
+          if (!target) return toolError('add requires target.');
+          if (importance === undefined) return toolError('add requires importance.');
           if (target === 'workspace' && options?.allowExplicitWorkspace) {
             if (typeof input.working_directory !== 'string' || !input.working_directory.trim()) {
-              return toolError('Dreaming add target=workspace 必须提供 working_directory。');
+              return toolError('Dreaming add with target=workspace requires working_directory.');
             }
             return providerResult(await provider.addToWorkspace(
               input.working_directory,
@@ -76,15 +76,15 @@ Examples:
           }
           return providerResult(await provider.add(target, typeof input.content === 'string' ? input.content : '', importance));
         case 'replace': {
-          if (typeof input.record_id !== 'string' || typeof input.expected_revision !== 'number') return toolError('replace 必须提供 record_id 和 expected_revision。');
-          if (importance === undefined) return toolError('replace 必须提供 importance。');
+          if (typeof input.record_id !== 'string' || typeof input.expected_revision !== 'number') return toolError('replace requires record_id and expected_revision.');
+          if (importance === undefined) return toolError('replace requires importance.');
           return providerResult(provider.updateRecord(input.record_id, input.expected_revision, input.new_text ?? input.content ?? '', importance));
         }
         case 'remove':
-          if (typeof input.record_id !== 'string' || typeof input.expected_revision !== 'number') return toolError('remove 必须提供 record_id 和 expected_revision。');
+          if (typeof input.record_id !== 'string' || typeof input.expected_revision !== 'number') return toolError('remove requires record_id and expected_revision.');
           return providerResult(provider.removeRecord(input.record_id, input.expected_revision));
         default:
-          return toolError(`未知操作：${input.action}`);
+          return toolError(`Unknown action: ${input.action}`);
       }
     },
   });
