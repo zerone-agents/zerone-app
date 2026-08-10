@@ -55,7 +55,7 @@ export class FileMemoryProvider {
   }
 
   async addGlobal(target: MemoryTarget, content: string): Promise<{ ok: boolean; message: string }> {
-    if (target === 'workspace') return { ok: false, message: '工作区记忆需要关联工作区目录。' };
+    if (target === 'workspace') return { ok: false, message: 'Workspace memory requires an associated workspace directory.' };
     return this.add(target, content);
   }
 
@@ -76,9 +76,9 @@ export class FileMemoryProvider {
   updateRecord(id: string, expectedRevision: number, content: string, importance?: number): { ok: boolean; message: string } {
     try {
       const record = this.store.get(id);
-      if (!record) return { ok: false, message: '未找到记忆记录。' };
-      this.store.update(id, expectedRevision, { content, importance }, this.context(record.workspaceId ?? undefined));
-      return { ok: true, message: '已更新。' };
+      if (!record) return { ok: false, message: 'Memory record not found. Use MemorySearch to find the current record.' };
+      const updated = this.store.update(id, expectedRevision, { content, importance }, this.context(record.workspaceId ?? undefined));
+      return { ok: true, message: `Memory record updated. id=${updated.id} revision=${updated.revision} scope=${updated.scope}` };
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
@@ -92,9 +92,9 @@ export class FileMemoryProvider {
   removeRecord(id: string, expectedRevision: number): { ok: boolean; message: string } {
     try {
       const record = this.store.get(id);
-      if (!record) return { ok: false, message: '未找到记忆记录。' };
-      this.store.delete(id, expectedRevision, this.context(record.workspaceId ?? undefined));
-      return { ok: true, message: '已删除。' };
+      if (!record) return { ok: false, message: 'Memory record not found. Use MemorySearch to find the current record.' };
+      const removed = this.store.delete(id, expectedRevision, this.context(record.workspaceId ?? undefined));
+      return { ok: true, message: `Memory record removed. id=${removed.id}` };
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : String(error) };
     }
@@ -154,14 +154,14 @@ export class FileMemoryProvider {
 
   async add(target: MemoryTarget, content: string, importance?: number): Promise<{ ok: boolean; message: string }> {
     content = content.trim();
-    if (!content) return { ok: false, message: '内容不能为空。' };
+    if (!content) return { ok: false, message: 'Memory content cannot be empty.' };
     try {
       const workspaceId = target === 'workspace'
         ? (this.workspaceDir ? this.store.ensureWorkspace(this.workspaceDir) : undefined)
         : undefined;
-      if (target === 'workspace' && !workspaceId) return { ok: false, message: '当前会话没有关联工作区目录，无法操作工作区记忆。' };
-      this.store.create({ scope: this.toScope(target), workspaceId, content, importance }, this.context(workspaceId));
-      return { ok: true, message: `已添加到 ${target}。` };
+      if (target === 'workspace' && !workspaceId) return { ok: false, message: 'The current session has no associated workspace directory, so workspace memory is unavailable.' };
+      const record = this.store.create({ scope: this.toScope(target), workspaceId, content, importance }, this.context(workspaceId));
+      return { ok: true, message: `Memory record added. id=${record.id} revision=${record.revision} scope=${record.scope}` };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
@@ -169,15 +169,15 @@ export class FileMemoryProvider {
 
   async addToWorkspace(workDir: string, content: string, importance?: number): Promise<{ ok: boolean; message: string }> {
     content = content.trim();
-    if (!content) return { ok: false, message: '内容不能为空。' };
+    if (!content) return { ok: false, message: 'Memory content cannot be empty.' };
     try {
       const workspace = this.store.listWorkspaces().find((candidate) => candidate.canonicalPath === canonicalizeWorkspacePath(workDir));
-      if (!workspace) return { ok: false, message: '指定的工作区不存在，无法写入工作区记忆。' };
-      this.store.create(
+      if (!workspace) return { ok: false, message: 'The specified workspace does not exist, so workspace memory cannot be written.' };
+      const record = this.store.create(
         { scope: 'workspace', workspaceId: workspace.id, content, importance },
         this.context(workspace.id),
       );
-      return { ok: true, message: '已添加到 workspace。' };
+      return { ok: true, message: `Memory record added. id=${record.id} revision=${record.revision} scope=${record.scope}` };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
@@ -186,9 +186,9 @@ export class FileMemoryProvider {
   async replace(target: MemoryTarget, oldText: string, newText: string): Promise<{ ok: boolean; message: string }> {
     try {
       const record = this.findExact(target, oldText);
-      if (!record) return { ok: false, message: '未找到匹配的条目。' };
+      if (!record) return { ok: false, message: 'No matching memory record found.' };
       this.store.update(record.id, record.revision, { content: newText }, this.context(record.workspaceId ?? undefined));
-      return { ok: true, message: '已替换。' };
+      return { ok: true, message: 'Memory record replaced.' };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
@@ -197,9 +197,9 @@ export class FileMemoryProvider {
   async remove(target: MemoryTarget, text: string): Promise<{ ok: boolean; message: string }> {
     try {
       const record = this.findExact(target, text);
-      if (!record) return { ok: false, message: '未找到匹配的条目。' };
+      if (!record) return { ok: false, message: 'No matching memory record found.' };
       this.store.delete(record.id, record.revision, this.context(record.workspaceId ?? undefined));
-      return { ok: true, message: '已删除。' };
+      return { ok: true, message: 'Memory record removed.' };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
     }
@@ -256,7 +256,7 @@ export class FileMemoryProvider {
   async search(query: string, opts?: { limit?: number; offset?: number; dateFrom?: string; dateTo?: string }): Promise<MemorySearchResult[]> {
     const trimmed = query.trim();
     if (!trimmed) {
-      throw new Error('搜索关键词不能为空。');
+      throw new Error('Search query cannot be empty.');
     }
     try {
       const db = getDb();
@@ -308,7 +308,7 @@ export class FileMemoryProvider {
       }));
     } catch (err: unknown) {
       if (err instanceof Error && /fts5|syntax error|no such column|unable to find|parser/i.test(err.message)) {
-        throw new Error(`搜索语法错误："${trimmed}" 不是有效的搜索词。请使用自然语言关键词搜索，如 "React" 或 "性能优化"。`);
+        throw new Error(`Search syntax error: "${trimmed}" is not a valid search query. Use natural-language keywords such as "React" or "performance optimization".`);
       }
       throw err;
     }

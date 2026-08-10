@@ -28,7 +28,7 @@ For Memory.replace or Memory.remove:
     isConcurrencySafe: true,
     async call(input) {
       const records = provider.searchMemory(input.query, input.limit ?? 10);
-      if (!records.length) return '未找到匹配的记忆。';
+      if (!records.length) return 'No matching memory records found.';
       return records.map((record) => `[id=${record.id} revision=${record.revision} scope=${record.scope} status=${record.status}] ${record.content}`).join('\n---\n');
     },
   });
