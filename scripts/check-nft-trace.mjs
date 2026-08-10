@@ -14,6 +14,11 @@ const requiredStandaloneFiles = [
   'node_modules/ws/package.json',
   'node_modules/@zerone-agent/agent-sdk/package.json',
 ];
+const requiredBetterSqlite3Prebuilds = [
+  'darwin-arm64.node',
+  'darwin-x64.node',
+  'win32-x64.node',
+];
 const forbiddenFiles = new Set([
   path.join(projectRoot, 'AGENTS.md'),
   path.join(projectRoot, 'ARCHITECTURE.md'),
@@ -42,6 +47,30 @@ const violations = [];
 const missingRuntimeFiles = requiredStandaloneFiles.filter(
   (file) => !fs.existsSync(path.join(standaloneOutput, file)),
 );
+
+const standaloneSqlitePackages = [
+  path.join(standaloneOutput, 'node_modules'),
+  path.join(standaloneOutput, '.next', 'node_modules'),
+].flatMap((modulesRoot) => {
+  if (!fs.existsSync(modulesRoot)) return [];
+  return fs.readdirSync(modulesRoot)
+    .filter((entry) => entry.startsWith('better-sqlite3'))
+    .map((entry) => path.join(modulesRoot, entry))
+    .filter((packageDir) => fs.existsSync(path.join(packageDir, 'lib', 'binding.js')));
+});
+
+for (const packageDir of standaloneSqlitePackages) {
+  for (const prebuild of requiredBetterSqlite3Prebuilds) {
+    const bindingPath = path.join(packageDir, 'prebuilds', prebuild);
+    if (!fs.existsSync(bindingPath)) {
+      missingRuntimeFiles.push(path.relative(standaloneOutput, bindingPath));
+    }
+  }
+}
+
+if (standaloneSqlitePackages.length === 0) {
+  missingRuntimeFiles.push('better-sqlite3 package directory');
+}
 if (missingRuntimeFiles.length > 0) {
   console.error(
     `[nft-trace] Standalone output is missing required runtime files:\n${missingRuntimeFiles.join('\n')}`,

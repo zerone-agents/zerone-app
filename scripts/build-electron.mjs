@@ -2,6 +2,7 @@ import { build } from 'esbuild';
 import fs from 'fs';
 import path from 'path';
 import { copyMissingSharpBindings } from './copy-missing-sharp-bindings.mjs';
+import { copyBetterSqlite3Prebuilds } from './copy-better-sqlite3-prebuilds.mjs';
 
 // Replace symlinks in standalone with real copies so electron-builder can package them
 function resolveStandaloneSymlinks() {
@@ -58,6 +59,10 @@ async function buildElectron() {
 
   // Fix standalone symlinks after next build
   resolveStandaloneSymlinks();
+
+  // Turbopack resolves better-sqlite3 from a hashed package directory whose
+  // dynamically selected native prebuild is not reliably included by tracing.
+  copyBetterSqlite3Prebuilds('node_modules', '.next/standalone');
 
   // Copy .next/static into standalone so the server can serve JS/CSS chunks
   // Next.js standalone output does NOT include static files by default
