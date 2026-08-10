@@ -255,6 +255,7 @@ describe('buildMcpConfigurationPromptBlock', () => {
     assert.match(block, /workspace-specific servers/);
     assert.match(block, /stdio, SSE, and Streamable HTTP examples/);
     assert.match(block, /mcpServers map keyed by server name/);
+    assert.match(block, /accepts type streamable_http, streamable-http, or http; prefer streamable_http/);
     assert.match(block, /Project server definitions override global definitions/);
   });
 
