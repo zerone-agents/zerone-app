@@ -32,9 +32,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      # The repository postinstall installs better-sqlite3 for Electron. Unit
-      # tests run under Node, so install its ABI instead and avoid Electron's
-      # tsx worker process, which does not exit reliably in CI.
+      # Unit tests run under Node, so rebuild better-sqlite3 for its ABI and
+      # avoid Electron's tsx worker process, which does not exit reliably in CI.
       - run: npm ci --ignore-scripts
       - run: npm rebuild better-sqlite3
       - run: node --test-force-exit --import tsx --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/*.test.ts

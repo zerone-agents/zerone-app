@@ -23,14 +23,15 @@ test('shows a model-response placeholder after completed tool calls', () => {
 });
 
 
-test('restored streams pass their initial text to LobeUI as the animation baseline', () => {
+test('streaming messages rely on the upstream LobeUI animation contract', () => {
   const streamingMessage = readFileSync('src/components/chat/StreamingMessage.tsx', 'utf8');
   const messageResponse = readFileSync('src/components/ai-elements/message.tsx', 'utf8');
   const markdownContent = readFileSync('src/components/ui/markdown-content.tsx', 'utf8');
 
-  assert.match(streamingMessage, /initialTextContentByBlock/);
-  assert.match(streamingMessage, /streamAnimationInitialContent=\{initialTextContent\}/);
+  assert.doesNotMatch(streamingMessage, /initialTextContentByBlock/);
+  assert.doesNotMatch(streamingMessage, /streamAnimationInitialContent/);
   assert.doesNotMatch(streamingMessage, /ResumedStreamingText/);
-  assert.match(messageResponse, /streamAnimationInitialContent/);
-  assert.match(markdownContent, /streamAnimationInitialContent/);
+  assert.doesNotMatch(messageResponse, /streamAnimationInitialContent/);
+  assert.doesNotMatch(markdownContent, /streamAnimationInitialContent/);
+  assert.match(markdownContent, /animated=\{animated\}/);
 });
