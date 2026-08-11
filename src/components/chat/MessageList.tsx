@@ -136,6 +136,7 @@ export function MessageList({
       const isLastAssistant = !isStreaming && index === lastAssistantIndex && message.role === 'assistant' && canShowAssistantActions;
 
       if (message.role === 'assistant') {
+        const turnUserMessage = [...visible.slice(0, index)].reverse().find((candidate) => candidate.role === 'user');
         return (
           <div
             key={message.id}
@@ -147,6 +148,7 @@ export function MessageList({
             <StreamingMessage
               content={message.content}
               isStreaming={false}
+              startedAt={turnUserMessage?.created_at}
               completedAt={message.created_at}
               messageId={message.id}
               rowid={message._rowid}
@@ -217,7 +219,7 @@ export function MessageList({
   return (
     <Conversation initial={initialScrollBehavior}>
       <ScrollOnStream isStreaming={isStreaming} messageCount={messages.length} skipNextAutoScrollRef={skipNextAutoScrollRef} />
-      <ConversationContent className="mx-auto max-w-[840px] w-full px-8 py-6 gap-3">
+      <ConversationContent className="mx-auto max-w-[840px] w-full px-8 pt-6 pb-10 gap-3">
         {hasMore && (
           <div className="flex justify-center">
             <Button
@@ -237,6 +239,7 @@ export function MessageList({
           <StreamingMessage
             streamingBlocks={streamingBlocks}
             isStreaming={isStreaming}
+            startedAt={streamSnapshot?.startedAt}
             isWebSocketReconnecting={isWebSocketReconnecting}
             completedAt={streamSnapshot?.completedAt ? new Date(streamSnapshot.completedAt).toISOString() : undefined}
           />

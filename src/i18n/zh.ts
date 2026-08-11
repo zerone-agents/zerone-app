@@ -213,6 +213,15 @@ const zh: Record<TranslationKey, string> = {
   'streaming.allowForSession': '本次会话允许',
   'streaming.allowed': '已允许',
   'streaming.denied': '已拒绝',
+  'workProcess.thinking': '思考中',
+  'workProcess.multipleTools': '{tool} 等 {count} 项',
+  'workProcess.callingTool': '执行工具 {tool}',
+  'workProcess.editedFiles': '文件编辑',
+  'workProcess.readFiles': '文件读取',
+  'workProcess.ranCommands': '命令执行',
+  'workProcess.calledTools': '工具调用',
+  'assistantOutput.workingFor': '工作中 {duration}',
+  'assistantOutput.workedFor': '工作耗时 {duration}',
 
   // ── Reasoning (extended thinking) ───────────────────────────────
   'reasoning.thinking': '思考中...',

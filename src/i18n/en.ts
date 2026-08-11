@@ -216,6 +216,15 @@ const en = {
   'streaming.allowForSession': 'Allow for Session',
   'streaming.allowed': 'Allowed',
   'streaming.denied': 'Denied',
+  'workProcess.thinking': 'Thinking',
+  'workProcess.multipleTools': '{tool} + {count} more',
+  'workProcess.callingTool': 'Calling {tool}',
+  'workProcess.editedFiles': 'Edited files',
+  'workProcess.readFiles': 'Read files',
+  'workProcess.ranCommands': 'Ran commands',
+  'workProcess.calledTools': 'Called tools',
+  'assistantOutput.workingFor': 'Working for {duration}',
+  'assistantOutput.workedFor': 'Worked for {duration}',
 
   // ── Reasoning (extended thinking) ───────────────────────────────
   'reasoning.thinking': 'Thinking...',

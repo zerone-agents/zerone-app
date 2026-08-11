@@ -228,7 +228,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
           </div>
         );
       })()}
-      <CollapseFooter floating={isRunning} onCollapse={() => setExpanded(false)} />
+      <CollapseFooter onCollapse={() => setExpanded(false)} />
     </>
   );
 
@@ -333,7 +333,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
                           return null;
                       }
                     })}
-                    <CollapseFooter floating={isRunning} onCollapse={() => setExpanded(false)} />
+                    <CollapseFooter onCollapse={() => setExpanded(false)} />
                   </div>
                 ) : (
                   renderResult()

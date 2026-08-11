@@ -1,19 +1,22 @@
 'use client';
 
-import { Fragment, memo, useMemo } from 'react';
+import { Fragment, memo, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useTranslation } from '@/hooks/useTranslation';
 import {
   Message as AIMessage,
   MessageContent,
   MessageResponse,
 } from '@/components/ai-elements/message';
-import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
-import { ToolCallBlock, PendingToolIndicator } from './ToolCallBlock';
 import { CompactBlock } from './CompactBlock';
 import { Shimmer } from '@/components/ai-elements/shimmer';
-import { SpinnerGap, Warning } from '@/components/ui/icon';
+import { CaretRight, SpinnerGap, Warning } from '@/components/ui/icon';
+import { Button } from '@/components/ui/button';
 import { CopyButton, FeedbackButtons, ForkButton } from './message-actions';
 import { parsedToStreamingBlocks } from './message-parsers';
+import { WorkProcessBlock } from './WorkProcessBlock';
+import { groupWorkProcessBlocks, type WorkProcessEntry } from './work-process';
+import { formatOutputDuration, resolveOutputTime, splitCompletedAssistantBlocks } from './assistant-output-status';
 import { parseDBDate, cn } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
 
@@ -23,6 +26,7 @@ interface StreamingMessageProps {
   isStreaming: boolean;
   isWebSocketReconnecting?: boolean;
   completedAt?: string;
+  startedAt?: string | number;
   messageId?: string;
   rowid?: number;
   sessionId?: string;
@@ -38,6 +42,7 @@ function StreamingMessageImpl({
   isStreaming,
   isWebSocketReconnecting,
   completedAt,
+  startedAt,
   messageId,
   rowid,
   sessionId,
@@ -47,20 +52,24 @@ function StreamingMessageImpl({
   showActions = true,
 }: StreamingMessageProps) {
   const { t } = useTranslation();
+  const [now, setNow] = useState(() => Date.now());
+  const [completedDetailsExpanded, setCompletedDetailsExpanded] = useState(false);
   const streamingBlocks = useMemo(
     () => streamingBlocksProp ?? parsedToStreamingBlocks(content ?? ''),
     [content, streamingBlocksProp],
   );
-  const getToolStatus = (toolId: string): 'running' | 'success' | 'error' | 'denied' => {
-    const hasResult = streamingBlocks.some(
-      b => b.toolId === toolId && b.type === 'tool_result'
-    );
-    if (!hasResult) return completedAt ? 'error' : 'running';
-    const resultBlock = streamingBlocks.find(
-      b => b.toolId === toolId && b.type === 'tool_result'
-    );
-    return resultBlock?.isError ? 'error' : 'success';
-  };
+  const workProcessEntries = useMemo(
+    () => groupWorkProcessBlocks(streamingBlocks),
+    [streamingBlocks],
+  );
+  const completedBlocks = useMemo(
+    () => splitCompletedAssistantBlocks(streamingBlocks),
+    [streamingBlocks],
+  );
+  const completedDetailEntries = useMemo(
+    () => groupWorkProcessBlocks(completedBlocks.details),
+    [completedBlocks.details],
+  );
 
   const textForCopy = streamingBlocks
     .filter(b => b.type === 'text')
@@ -74,6 +83,17 @@ function StreamingMessageImpl({
       (result) => result.type === 'tool_result' && result.toolId === block.toolId,
     );
   });
+  const startedAtMs = useMemo(() => resolveOutputTime(startedAt), [startedAt]);
+  const completedAtMs = useMemo(() => resolveOutputTime(completedAt), [completedAt]);
+  const outputDuration = startedAtMs === undefined
+    ? undefined
+    : formatOutputDuration((isStreaming ? now : completedAtMs ?? now) - startedAtMs);
+
+  useEffect(() => {
+    if (!isStreaming || startedAtMs === undefined) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [isStreaming, startedAtMs]);
 
   const timestamp = useMemo(() => {
     if (!completedAt) return undefined;
@@ -90,66 +110,85 @@ function StreamingMessageImpl({
       : `${String(sentAt.getMonth() + 1).padStart(2, '0')}/${String(sentAt.getDate()).padStart(2, '0')} ${time}`;
   }, [completedAt]);
 
+  const renderEntries = (entries: WorkProcessEntry[], allowWorking: boolean) => entries.map((entry, entryIndex) => {
+    if (entry.kind === 'process') {
+      const entryIsWorking = allowWorking && entryIndex === entries.length - 1;
+      return (
+        <WorkProcessBlock
+          key={entry.id}
+          blocks={entry.blocks}
+          isWorking={entryIsWorking}
+          isAwaitingModelResponse={entryIsWorking && isAwaitingModelResponse}
+        />
+      );
+    }
+    const block = entry.block;
+    switch (block.type) {
+      case 'text':
+        return <Fragment key={block.id}>{renderTextBlock(block, allowWorking)}</Fragment>;
+      case 'compact':
+        return <CompactBlock key={block.id} block={block} />;
+      case 'warning':
+        if (isSuppressedWarning(block.content)) return null;
+        return (
+          <div key={block.id} className="flex items-start gap-2 rounded-md border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-sm text-status-warning-foreground">
+            <Warning size={16} className="shrink-0 mt-0.5" weight="fill" />
+            <span>{block.retryAttempt
+              ? t('streaming.reconnecting', { attempt: block.retryAttempt })
+              : block.content}</span>
+          </div>
+        );
+      default:
+        return null;
+    }
+  });
+
   return (
     <AIMessage from="assistant" className="group">
       <MessageContent>
-        {streamingBlocks
-          .filter(block => block.type !== 'tool_result')
-          .map((block) => {
-            switch (block.type) {
-              case 'reasoning':
-                return (
-                  <Reasoning
-                    key={block.id}
-                    isStreaming={block.isStreaming}
-                  >
-                    <ReasoningTrigger />
-                    <ReasoningContent>{block.content}</ReasoningContent>
-                  </Reasoning>
-                );
-              case 'tool_use': {
-                if (block.isPending) {
-                  return <PendingToolIndicator key={block.id} toolName={block.toolName!} />;
-                }
-                const resultBlock = streamingBlocks.find(
-                  b => b.type === 'tool_result' && b.toolId === block.toolId
-                );
-                return (
-                  <ToolCallBlock
-                    key={block.id}
-                    toolName={block.toolName!}
-                    input={JSON.parse(block.content)}
-                    status={getToolStatus(block.toolId!)}
-                    result={resultBlock?.content}
-                    metadata={resultBlock?.metadata}
-                    subagentChildren={block.children}
-                  />
-                );
-              }
-              case 'text':
-                return <Fragment key={block.id}>{renderTextBlock(
-                  block,
-                  isStreaming,
-                )}</Fragment>;
-              case 'compact':
-                return <CompactBlock key={block.id} block={block} />;
-              case 'warning':
-                if (isSuppressedWarning(block.content)) {
-                  return null;
-                }
-                return (
-                  <div key={block.id} className="flex items-start gap-2 rounded-md border border-status-warning/30 bg-status-warning/10 px-3 py-2 text-sm text-status-warning-foreground">
-                    <Warning size={16} className="shrink-0 mt-0.5" weight="fill" />
-                    <span>{block.retryAttempt
-                      ? t('streaming.reconnecting', { attempt: block.retryAttempt })
-                      : block.content}</span>
-                  </div>
-                );
-              default:
-                return null;
-            }
-          })}
-        {isStreaming && (isWebSocketReconnecting || isAwaitingModelResponse) && (
+        {outputDuration && (
+          <div className="mb-1 border-b border-border/60 pb-2 text-sm text-muted-foreground">
+            {isStreaming ? (
+              <span>{t('assistantOutput.workingFor', { duration: outputDuration })}</span>
+            ) : (
+              <Button
+                variant="ghost"
+                size={null}
+                className="group/worked-trigger h-auto gap-1.5 p-0 text-muted-foreground transition-colors hover:bg-transparent hover:text-foreground"
+                onClick={() => setCompletedDetailsExpanded((expanded) => !expanded)}
+                disabled={completedBlocks.details.length === 0}
+              >
+                <span>{t('assistantOutput.workedFor', { duration: outputDuration })}</span>
+                {completedBlocks.details.length > 0 && (
+                  <CaretRight className={cn('size-4 opacity-0 transition-[transform,opacity] group-hover/worked-trigger:opacity-100', completedDetailsExpanded && 'rotate-90')} />
+                )}
+              </Button>
+            )}
+          </div>
+        )}
+        {isStreaming && renderEntries(workProcessEntries, true)}
+        <AnimatePresence initial={false}>
+          {!isStreaming && completedDetailsExpanded && completedBlocks.details.length > 0 && (
+            <motion.div
+              initial={{ height: 0 }}
+              animate={{ height: 'auto' }}
+              exit={{ height: 0 }}
+              transition={{ duration: 0.15, ease: 'easeOut' }}
+              style={{ overflow: 'hidden', transformOrigin: 'top' }}
+            >
+              <motion.div
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.12, ease: 'easeOut' }}
+              >
+                {renderEntries(completedDetailEntries, false)}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        {!isStreaming && completedBlocks.finalText && renderTextBlock(completedBlocks.finalText, false)}
+        {isStreaming && (isWebSocketReconnecting || (isAwaitingModelResponse && workProcessEntries.at(-1)?.kind !== 'process')) && (
           <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
             <SpinnerGap size={16} className="shrink-0 animate-spin" />
             <Shimmer>
