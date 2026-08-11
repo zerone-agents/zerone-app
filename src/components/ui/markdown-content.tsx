@@ -50,7 +50,6 @@ const BASE_CLASS = '[&>*:first-child]:mt-0 [&>*:last-child]:mb-0 [&_ul]:pl-3 [&_
 export interface MarkdownContentProps {
   variant?: 'full' | 'simple';
   animated?: boolean;
-  streamAnimationInitialContent?: string;
   streamSmoothingPreset?: 'realtime' | 'balanced' | 'silky';
   className?: string;
   components?: ComponentProps<typeof Markdown>['components'];
@@ -62,7 +61,6 @@ export function MarkdownContent({
   children,
   variant = 'full',
   animated,
-  streamAnimationInitialContent,
   streamSmoothingPreset,
   className,
   components,
@@ -84,7 +82,6 @@ export function MarkdownContent({
         variant="chat"
         enableStream={!isSimple}
         animated={animated}
-        streamAnimationInitialContent={streamAnimationInitialContent}
         streamSmoothingPreset={streamSmoothingPreset}
         enableLatex={variant === 'full'}
         enableMermaid={variant === 'full'}
