@@ -124,6 +124,23 @@ export function MessageList({
   const prevMessageCountRef = useRef(messages.length);
   const [initialScrollBehavior] = useState<"instant" | "smooth">(() => "instant");
   const [feedbackMap, setFeedbackMap] = useState<Record<string, 'positive' | 'negative' | null>>({});
+  const [workProcessBlocksEnabled, setWorkProcessBlocksEnabled] = useState(true);
+
+  useEffect(() => {
+    const loadWorkProcessSetting = async () => {
+      try {
+        const response = await fetch('/api/settings/app');
+        if (!response.ok) return;
+        const data = await response.json();
+        setWorkProcessBlocksEnabled(data.settings?.work_process_blocks !== 'false');
+      } catch {
+        // Keep the default enabled state when settings are unavailable.
+      }
+    };
+    loadWorkProcessSetting();
+    window.addEventListener('app-settings-changed', loadWorkProcessSetting);
+    return () => window.removeEventListener('app-settings-changed', loadWorkProcessSetting);
+  }, []);
 
   const renderedMessages = useMemo(() => {
     const visible = messages.filter(m => !m.hidden);
@@ -148,6 +165,7 @@ export function MessageList({
             <StreamingMessage
               content={message.content}
               isStreaming={false}
+              workProcessBlocksEnabled={workProcessBlocksEnabled}
               startedAt={turnUserMessage?.created_at}
               completedAt={message.created_at}
               messageId={message.id}
@@ -180,7 +198,7 @@ export function MessageList({
       );
     });
   },
-    [messages, isStreaming, feedbackMap, sessionId, onRollback, searchMatchIds, activeSearchMessageId],
+    [messages, isStreaming, feedbackMap, sessionId, onRollback, searchMatchIds, activeSearchMessageId, workProcessBlocksEnabled],
   );
 
   useEffect(
@@ -239,6 +257,7 @@ export function MessageList({
           <StreamingMessage
             streamingBlocks={streamingBlocks}
             isStreaming={isStreaming}
+            workProcessBlocksEnabled={workProcessBlocksEnabled}
             startedAt={streamSnapshot?.startedAt}
             isWebSocketReconnecting={isWebSocketReconnecting}
             completedAt={streamSnapshot?.completedAt ? new Date(streamSnapshot.completedAt).toISOString() : undefined}

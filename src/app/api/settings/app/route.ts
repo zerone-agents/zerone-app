@@ -18,6 +18,7 @@ const ALLOWED_KEYS = [
   'sidebar_collapsed',
   'auto_start_enabled',
   'app_activity_keepalive',
+  'work_process_blocks',
 ];
 
 export async function GET() {

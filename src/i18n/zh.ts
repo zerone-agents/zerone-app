@@ -283,6 +283,8 @@ const zh: Record<TranslationKey, string> = {
   'settings.languageDesc': '选择界面显示语言',
   'settings.collapseSessionList': '折叠会话列表',
   'settings.collapseSessionListDesc': '每个项目超过 5 个会话时自动折叠，显示展开更多/收起按钮',
+  'settings.workProcessBlocks': '工作过程块',
+  'settings.workProcessBlocksDesc': '将思考和工具调用组合为可折叠的工作过程块',
   'settings.hoverShowAgentList': '悬停显示会话列表',
   'settings.hoverShowAgentListDesc': '开启后，在收起的侧边栏中悬停 Agent 按钮将显示该 Agent 的聊天列表面板',
   'settings.autoStart': '开机自启',

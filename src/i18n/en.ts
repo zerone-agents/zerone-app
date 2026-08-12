@@ -286,6 +286,8 @@ const en = {
   'settings.languageDesc': 'Choose the display language for the interface',
   'settings.collapseSessionList': 'Collapse Session List',
   'settings.collapseSessionListDesc': 'Auto-collapse sessions exceeding 5 per project with show more/less toggle',
+  'settings.workProcessBlocks': 'Work process blocks',
+  'settings.workProcessBlocksDesc': 'Group reasoning and tool calls into collapsible work blocks',
   'settings.hoverShowAgentList': 'Hover to Show Session List',
   'settings.hoverShowAgentListDesc': 'When enabled, hovering over an agent button in the collapsed sidebar will show the agent chat list panel',
   'settings.autoStart': 'Launch at Login',

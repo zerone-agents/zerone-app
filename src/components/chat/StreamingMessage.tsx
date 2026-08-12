@@ -9,6 +9,8 @@ import {
   MessageResponse,
 } from '@/components/ai-elements/message';
 import { CompactBlock } from './CompactBlock';
+import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
+import { PendingToolIndicator, ToolCallBlock } from './ToolCallBlock';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { CaretRight, SpinnerGap, Warning } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
@@ -34,6 +36,7 @@ interface StreamingMessageProps {
   onFeedbackChange?: (feedback: 'positive' | 'negative' | null) => void;
   alwaysShowActions?: boolean;
   showActions?: boolean;
+  workProcessBlocksEnabled?: boolean;
 }
 
 function StreamingMessageImpl({
@@ -50,6 +53,7 @@ function StreamingMessageImpl({
   onFeedbackChange,
   alwaysShowActions,
   showActions = true,
+  workProcessBlocksEnabled = true,
 }: StreamingMessageProps) {
   const { t } = useTranslation();
   const [now, setNow] = useState(() => Date.now());
@@ -143,10 +147,39 @@ function StreamingMessageImpl({
     }
   });
 
+  const renderOriginalBlocks = () => streamingBlocks
+    .filter((block) => block.type !== 'tool_result')
+    .map((block) => {
+      if (block.type === 'reasoning') {
+        return (
+          <Reasoning key={block.id} isStreaming={block.isStreaming}>
+            <ReasoningTrigger />
+            <ReasoningContent>{block.content}</ReasoningContent>
+          </Reasoning>
+        );
+      }
+      if (block.type === 'tool_use') {
+        if (block.isPending) return <PendingToolIndicator key={block.id} toolName={block.toolName!} />;
+        const result = streamingBlocks.find((candidate) => candidate.type === 'tool_result' && candidate.toolId === block.toolId);
+        return (
+          <ToolCallBlock
+            key={block.id}
+            toolName={block.toolName!}
+            input={JSON.parse(block.content)}
+            status={!result ? (isStreaming ? 'running' : 'error') : result.isError ? 'error' : 'success'}
+            result={result?.content}
+            metadata={result?.metadata}
+            subagentChildren={block.children}
+          />
+        );
+      }
+      return renderEntries([{ kind: 'block', block }], isStreaming);
+    });
+
   return (
     <AIMessage from="assistant" className="group">
       <MessageContent>
-        {outputDuration && (
+        {workProcessBlocksEnabled && outputDuration && (
           <div className="mb-1 border-b border-border/60 pb-2 text-sm text-muted-foreground">
             {isStreaming ? (
               <span>{t('assistantOutput.workingFor', { duration: outputDuration })}</span>
@@ -166,9 +199,10 @@ function StreamingMessageImpl({
             )}
           </div>
         )}
-        {isStreaming && renderEntries(workProcessEntries, true)}
+        {!workProcessBlocksEnabled && renderOriginalBlocks()}
+        {workProcessBlocksEnabled && isStreaming && renderEntries(workProcessEntries, true)}
         <AnimatePresence initial={false}>
-          {!isStreaming && completedDetailsExpanded && completedBlocks.details.length > 0 && (
+          {workProcessBlocksEnabled && !isStreaming && completedDetailsExpanded && completedBlocks.details.length > 0 && (
             <motion.div
               initial={{ height: 0 }}
               animate={{ height: 'auto' }}
@@ -187,7 +221,7 @@ function StreamingMessageImpl({
             </motion.div>
           )}
         </AnimatePresence>
-        {!isStreaming && completedBlocks.finalText && renderTextBlock(completedBlocks.finalText, false)}
+        {workProcessBlocksEnabled && !isStreaming && completedBlocks.finalText && renderTextBlock(completedBlocks.finalText, false)}
         {isStreaming && (isWebSocketReconnecting || (isAwaitingModelResponse && workProcessEntries.at(-1)?.kind !== 'process')) && (
           <div className="flex items-center gap-2 py-1 text-sm text-muted-foreground">
             <SpinnerGap size={16} className="shrink-0 animate-spin" />
