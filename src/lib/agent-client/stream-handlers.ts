@@ -235,7 +235,11 @@ export function systemHandler(
       plugins?: Array<{ name: string; path: string }>;
       mcp_servers?: unknown;
       output_style?: string;
+      system_prompt?: string;
     };
+    console.log('[system-prompt:start]');
+    console.log(initMsg.system_prompt ?? '');
+    console.log('[system-prompt:end]');
     const toolNames = Array.isArray(sysMsg.tools)
       ? (sysMsg.tools as unknown[]).filter((tool): tool is string => typeof tool === 'string')
       : [];

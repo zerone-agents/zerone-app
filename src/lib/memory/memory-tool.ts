@@ -21,30 +21,26 @@ export function createMemoryTool(provider: FileMemoryProvider, options?: { allow
 
 Scopes: memory = cross-project facts; user = user preferences; workspace = knowledge bound to the current working directory. Write workspace only when the session has a workspace directory.${explicitWorkspaceHelp}
 
-Operations:
-- add: requires target, content, and importance.
-- replace: requires record_id, expected_revision, new_text, and importance.
-- remove: requires record_id and expected_revision.
-
-importance must be one of: low, medium, high, never_forget. These are fixed retention priorities; never_forget currently has no special protection behavior.
-
 For replace and remove, first call MemorySearch with the record's content. Use its returned id as record_id and its returned revision as expected_revision. On a revision conflict, search again; never overwrite silently.
 
-Store only durable, useful facts. Use replace for a related or conflicting record rather than adding a duplicate.
+Memory writing guidelines:
+- Store durable conclusions that will affect future decisions, not a compressed activity log or code audit.
+- Keep each record focused on one independently searchable idea. Split unrelated conclusions, implementation constraints, and troubleshooting lessons into separate records.
+- Lead with the conclusion. Include only the minimum context needed to understand and retrieve it later.
+- Omit details that are cheap to rediscover from source code, such as line numbers, exhaustive file paths, full call chains, and temporary implementation status.
+- Use replace for a related or conflicting record rather than adding a duplicate.
 
-Examples:
-- {"action":"add","target":"user","content":"The user prefers TypeScript","importance":"high"}
-- {"query":"obsolete deployment configuration"} then {"action":"remove","record_id":"...","expected_revision":3}`,
+Prefer three concise records such as "SubAgent bindings automatically mount Task and MultiTask", "Built-in tools use IsDefault=false", and "Search the full service layer for binding side effects" over one long record containing all implementation details.`,
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['add', 'replace', 'remove'], description: 'The memory operation to perform.' },
-        target: { type: 'string', enum: ['memory', 'user', 'workspace'], description: 'Required for add: the memory scope to write.' },
-        content: { type: 'string', description: 'Required for add. Used as a backwards-compatible replacement value when new_text is absent.' },
+        action: { type: 'string', enum: ['add', 'replace', 'remove'], description: 'Operation to perform. add requires target, content, and importance; replace requires record_id, expected_revision, new_text, and importance; remove requires record_id and expected_revision.' },
+        target: { type: 'string', enum: ['memory', 'user', 'workspace'], description: 'Required for add. memory stores cross-project facts; user stores user preferences; workspace stores knowledge bound to the current working directory.' },
+        content: { type: 'string', description: 'Required for add. Record one concise, independently searchable conclusion. Used as a backwards-compatible replacement value when new_text is absent.' },
         record_id: { type: 'string', description: 'Required for replace and remove. Obtain it from MemorySearch.' },
         expected_revision: { type: 'number', description: 'Required for replace and remove. Obtain it from MemorySearch.' },
-        importance: { type: 'string', enum: ['low', 'medium', 'high', 'never_forget'], description: 'Required for add and replace. Fixed retention priority.' },
-        new_text: { type: 'string', description: 'Required replacement content for replace.' },
+        importance: { type: 'string', enum: ['low', 'medium', 'high', 'never_forget'], description: 'Required for add and replace. Fixed retention priority; never_forget currently has no special protection behavior.' },
+        new_text: { type: 'string', description: 'Required for replace. The complete concise content that replaces the existing record.' },
         ...(options?.allowExplicitWorkspace ? { working_directory: { type: 'string', description: 'Required for Dreaming workspace additions; must be an allowed absolute workspace path.' } } : {}),
       },
       required: ['action'],

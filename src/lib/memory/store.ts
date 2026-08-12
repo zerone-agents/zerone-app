@@ -292,12 +292,12 @@ export class MemoryStore {
   }
 
   renderSnapshot(workspaceId?: string): string {
-    const sections: Array<[MemoryScope, string, number, MemoryRecord[]]> = [
-      ['global', 'Global Memory', MEMORY_LIMIT, this.list('global')],
-      ['user', 'User Profile', USER_LIMIT, this.list('user')],
+    const sections: Array<[MemoryScope, number, MemoryRecord[]]> = [
+      ['global', MEMORY_LIMIT, this.list('global')],
+      ['user', USER_LIMIT, this.list('user')],
     ];
-    if (workspaceId) sections.push(['workspace', 'Workspace Memory', WORKSPACE_MEMORY_LIMIT, this.list('workspace', workspaceId)]);
-    return sections.map(([, title, limit, records]) => {
+    if (workspaceId) sections.push(['workspace', WORKSPACE_MEMORY_LIMIT, this.list('workspace', workspaceId)]);
+    return sections.map(([scope, limit, records]) => {
       const selected: MemoryRecord[] = [];
       let used = 0;
       for (const record of records) {
@@ -305,8 +305,11 @@ export class MemoryStore {
         selected.push(record);
         used += record.content.length;
       }
-      return `# ${title}\n\n${selected.map((r) => `${r.content} ${formatMemoryImportanceProjection(r.importance)}`).join('\n\n---\n\n') || '(empty)'}`;
-    }).join('\n\n');
+      const content = selected.map((r) => `${r.content} ${formatMemoryImportanceProjection(r.importance)}`).join('\n\n---\n\n') || '(empty)';
+      if (scope === 'global') return `<global_memory>\n${content}\n</global_memory>`;
+      if (scope === 'user') return `<user_profile>\n${content}\n</user_profile>`;
+      return `<workspace_memory>\n${content}\n</workspace_memory>`;
+    }).join('\n');
   }
 
   private requireCurrent(id: string, expectedRevision: number): MemoryRecord {

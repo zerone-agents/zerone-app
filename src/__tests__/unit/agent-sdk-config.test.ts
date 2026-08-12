@@ -5,7 +5,17 @@ import type { AgentDefinition } from '@zerone-agent/agent-sdk';
 import {
   buildSubagentDefinitions,
   canDelegateToSubagents,
+  wrapMemorySnapshot,
 } from '../../lib/agent-client/resolve-config';
+
+describe('SDK memory prompt block', () => {
+  it('wraps the complete memory snapshot without changing its content', () => {
+    const snapshot = '<global_memory>\nUse TypeScript\n</global_memory>\n<user_profile>\nPrefer concise replies\n</user_profile>';
+
+    assert.equal(wrapMemorySnapshot(snapshot), `<memories>\n${snapshot}\n</memories>`);
+    assert.equal(wrapMemorySnapshot(''), '');
+  });
+});
 
 describe('SDK Subagent delegation availability', () => {
   it('does not attach Subagents when an explicit tool list omits delegation tools', () => {

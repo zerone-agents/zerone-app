@@ -1,6 +1,21 @@
 import { detectAllCliTools } from './cli-tools-detect';
 import { CLI_TOOLS_CATALOG, EXTRA_WELL_KNOWN_BINS } from './cli-tools-catalog';
 
+export function formatCliToolContextLine(
+  name: string,
+  executable: string,
+  version: string | null,
+  description?: string,
+): string {
+  const versionPart = version ? `, v${version}` : '';
+  const descriptionPart = description ? `: ${description}` : '';
+  return `- ${name} (command: ${executable}${versionPart})${descriptionPart}`;
+}
+
+function executableName(binPath: string | null, fallback: string): string {
+  return binPath?.split(/[\\/]/).pop() || fallback;
+}
+
 export async function buildCliToolsContext(): Promise<string | null> {
   try {
     const { catalog, extra } = await detectAllCliTools();
@@ -10,8 +25,12 @@ export async function buildCliToolsContext(): Promise<string | null> {
       .map(t => {
         const def = CLI_TOOLS_CATALOG.find(c => c.id === t.id);
         if (!def) return null;
-        const ver = t.version ? ` (v${t.version})` : '';
-        return `- ${def.name}${ver}: ${def.summaryEn}`;
+        return formatCliToolContextLine(
+          def.name,
+          executableName(t.binPath, def.binNames[0]),
+          t.version,
+          def.summaryEn,
+        );
       })
       .filter(Boolean);
 
@@ -19,9 +38,12 @@ export async function buildCliToolsContext(): Promise<string | null> {
       const def = CLI_TOOLS_CATALOG.find(c => c.id === t.id);
       const entry = EXTRA_WELL_KNOWN_BINS.find(([eid]) => eid === t.id);
       const name = def?.name ?? entry?.[1] ?? t.id;
-      const ver = t.version ? ` (v${t.version})` : '';
-      const desc = def ? `: ${def.summaryEn}` : '';
-      return `- ${name}${ver}${desc}`;
+      return formatCliToolContextLine(
+        name,
+        executableName(t.binPath, entry?.[2] ?? t.id),
+        t.version,
+        def?.summaryEn,
+      );
     });
 
     const allLines = [...catalogLines, ...extraLines];
