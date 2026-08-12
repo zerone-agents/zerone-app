@@ -34,6 +34,7 @@ import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 import { SearchFindBar } from '@/components/search/SearchFindBar';
 import { useSessionSearchStateBroadcast } from '@/hooks/useSessionSearchStateBroadcast';
 import { useLastConversationConfig } from '@/hooks/useLastConversationConfig';
+import { SessionTodoCapsule } from './SessionTodoCapsule';
 
 interface InSessionMatch { messageId: string; rowid: number }
 
@@ -509,6 +510,10 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
         searchMatchIds={new Set(sessionSearchMatches.map((match) => match.messageId))}
         activeSearchMessageId={sessionSearchMatches[sessionSearchIndex]?.messageId ?? null}
         searchQuery={sessionSearchQuery}
+      />
+      <SessionTodoCapsule
+        sessionId={sessionId}
+        hidden={pendingPermission !== null || pendingQuestions.length > 0}
       />
       <PermissionPrompt
         pendingPermission={pendingPermission}

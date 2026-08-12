@@ -1,20 +1,14 @@
 'use client';
 
-import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible';
-import { CaretDown, CheckCircle, Circle, SpinnerGap, XCircle } from '@/components/ui/icon';
+import { CaretDown } from '@/components/ui/icon';
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
-import { shouldClearTodosOnNextTurn, TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
-import { getTaskTitleStatusClass } from '@/lib/task-status-style';
+import { useSessionTodos } from '@/hooks/useSessionTodos';
+import { useTodoCapsulePreference } from '@/hooks/useTodoCapsulePreference';
 import { cn } from '@/lib/utils';
-import type { TaskItem } from '@/types';
-
-interface OptimisticTodo {
-  id: string;
-  content: string;
-  status: string;
-}
+import { TodoTaskList } from './TodoTaskList';
 
 const COLLAPSED_KEY = 'zerone:todo-panel-collapsed';
 const COLLAPSED_EVENT = 'todo-panel-collapse-change';
@@ -40,81 +34,15 @@ function setCollapsed(value: boolean) {
 export function SessionTodoPanel() {
   const { sessionId } = usePanel();
   const { t } = useTranslation();
-  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const showTodoCapsule = useTodoCapsulePreference();
+  const tasks = useSessionTodos(sessionId, !showTodoCapsule);
   const collapsed = useSyncExternalStore(subscribeCollapse, getCollapsedSnapshot, getCollapsedServerSnapshot);
-
-  const fetchTasks = useCallback(async () => {
-    if (!sessionId) return;
-    try {
-      const res = await fetch(`/api/tasks?session_id=${encodeURIComponent(sessionId)}`);
-      if (res.ok) {
-        const data = await res.json();
-        const sdkTasks = (data.tasks || []).filter((t: TaskItem) => t.source === 'sdk');
-        setTasks(sdkTasks);
-      }
-    } catch {
-      // silently fail
-    }
-  }, [sessionId]);
-
-  const mapStatus = (s: string): TaskItem['status'] => {
-    switch (s) {
-      case 'completed': return 'completed';
-      case 'in_progress': return 'in_progress';
-      case 'cancelled': return 'cancelled';
-      default: return 'pending';
-    }
-  };
-
-  const applyOptimisticTodos = useCallback((todos: OptimisticTodo[]) => {
-    if (!sessionId) return;
-    const now = new Date().toISOString();
-    const optimisticTasks: TaskItem[] = todos.map((todo, index) => ({
-      id: `sdk-${sessionId}-${todo.id}`,
-      session_id: sessionId,
-      title: todo.content,
-      status: mapStatus(todo.status),
-      description: null,
-      source: 'sdk',
-      sort_order: index,
-      created_at: now,
-      updated_at: now,
-    }));
-    setTasks(optimisticTasks);
-  }, [sessionId]);
-
-  useEffect(() => {
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent).detail as { sessionId?: string; todos?: OptimisticTodo[] } | undefined;
-      if (detail?.sessionId !== sessionId) return;
-      if (detail?.todos?.length) {
-        applyOptimisticTodos(detail.todos);
-      }
-      fetchTasks();
-    };
-    const raf = requestAnimationFrame(() => fetchTasks());
-    window.addEventListener('tasks-updated', handler);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('tasks-updated', handler);
-    };
-  }, [fetchTasks, applyOptimisticTodos, sessionId]);
-
-  useEffect(() => {
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ sessionId?: string }>).detail;
-      if (detail?.sessionId !== sessionId) return;
-      setTasks((current) => shouldClearTodosOnNextTurn(current) ? [] : current);
-    };
-    window.addEventListener(TODO_TURN_STARTED_EVENT, handler);
-    return () => window.removeEventListener(TODO_TURN_STARTED_EVENT, handler);
-  }, [sessionId]);
 
   const handleOpenChange = (open: boolean) => {
     setCollapsed(!open);
   };
 
-  if (tasks.length === 0) return null;
+  if (showTodoCapsule || tasks.length === 0) return null;
 
   const completed = tasks.filter(t => t.status === 'completed').length;
 
@@ -140,64 +68,8 @@ export function SessionTodoPanel() {
         </div>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="max-h-[240px] overflow-y-auto px-1 pb-1">
-          {tasks.map(task => (
-            <div
-              key={task.id}
-              className="flex items-start gap-2 px-1 py-0.5 text-[12px] font-mono leading-[20px]"
-            >
-              <span className="mt-[3px]">
-                <StatusIcon status={task.status} />
-              </span>
-              <span
-                className={cn(
-                  'flex-1 break-words',
-                  getTaskTitleStatusClass(task.status),
-                )}
-              >
-                {task.title}
-              </span>
-            </div>
-          ))}
-        </div>
+        <TodoTaskList tasks={tasks} />
       </CollapsibleContent>
     </Collapsible>
   );
-}
-
-function StatusIcon({ status }: { status: TaskItem['status'] }) {
-  switch (status) {
-    case 'in_progress':
-      return (
-        <SpinnerGap
-          size={13}
-          weight="bold"
-          className="shrink-0 animate-spin text-muted-foreground"
-        />
-      );
-    case 'completed':
-      return (
-        <CheckCircle
-          size={13}
-          weight="fill"
-          className="shrink-0 text-muted-foreground"
-        />
-      );
-    case 'cancelled':
-      return (
-        <XCircle
-          size={13}
-          weight="fill"
-          className="shrink-0 text-muted-foreground"
-        />
-      );
-    default:
-      return (
-        <Circle
-          size={13}
-          weight="regular"
-          className="shrink-0 text-muted-foreground"
-        />
-      );
-  }
 }

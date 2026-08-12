@@ -19,6 +19,7 @@ const ALLOWED_KEYS = [
   'auto_start_enabled',
   'app_activity_keepalive',
   'work_process_blocks',
+  'show_todo_capsule',
 ];
 
 export async function GET() {

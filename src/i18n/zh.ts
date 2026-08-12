@@ -234,6 +234,8 @@ const zh: Record<TranslationKey, string> = {
   'settings.title': '设置',
   'settings.description': '管理 Zerone 设置',
   'settings.general': '通用',
+  'settings.showTodoCapsule': '在输入框上方显示 TodoList',
+  'settings.showTodoCapsuleDesc': '在消息区与输入框之间以胶囊显示会话 TodoList 进度；关闭后改为显示在文件侧边栏。',
   'settings.personalization': '个性化',
   'settings.personalizationDesc': '编辑 Agent 在所有工作区中遵循的个人指令',
   'settings.personalizationEdit': '编辑',
@@ -507,6 +509,8 @@ const zh: Record<TranslationKey, string> = {
   'tasks.loading': '加载任务中...',
   'tasks.noTasks': '暂无任务',
   'todos.title': '任务列表',
+  'todos.inProcess': '进行中：',
+  'todos.finished': '已完成：',
 
   // ── Git panel ───────────────────────────────────────────────
   'git.title': 'Git',
