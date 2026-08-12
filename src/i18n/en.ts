@@ -237,6 +237,8 @@ const en = {
   'settings.title': 'Settings',
   'settings.description': 'Manage Zerone settings',
   'settings.general': 'General',
+  'settings.showTodoCapsule': 'Show TodoList above the message input',
+  'settings.showTodoCapsuleDesc': 'Show session TodoList progress in a capsule between messages and the message input. Turn off to show it in the file sidebar.',
   'settings.personalization': 'Personalization',
   'settings.personalizationDesc': 'Edit the personal instructions Agents follow across all workspaces',
   'settings.personalizationEdit': 'Edit',
@@ -510,6 +512,8 @@ const en = {
   'tasks.loading': 'Loading tasks...',
   'tasks.noTasks': 'No tasks yet',
   'todos.title': 'Todos',
+  'todos.inProcess': 'In process:',
+  'todos.finished': 'Finished:',
 
   // ── Git panel ───────────────────────────────────────────────
   'git.title': 'Git',
