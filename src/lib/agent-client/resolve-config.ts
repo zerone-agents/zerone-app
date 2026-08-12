@@ -241,7 +241,8 @@ export async function resolveAgentStreamConfig(
     console.warn('[agent-client] Failed to render memory snapshot, degrading to empty:', err);
     memorySnapshot = '';
   }
-  const appendedPrompt = [appendSystemPrompt, memorySnapshot, skillConfigurationPromptBlock, mcpPromptBlock]
+  const memoryPromptBlock = wrapMemorySnapshot(memorySnapshot);
+  const appendedPrompt = [appendSystemPrompt, skillConfigurationPromptBlock, mcpPromptBlock, memoryPromptBlock]
     .filter((part): part is string => !!part)
     .join('\n\n') || undefined;
 
@@ -334,6 +335,10 @@ export async function resolveAgentStreamConfig(
     skipPermissions,
     telegramOpts,
   };
+}
+
+export function wrapMemorySnapshot(snapshot: string): string {
+  return snapshot ? `<memories>\n${snapshot}\n</memories>` : '';
 }
 
 function buildCustomTools(provider: FileMemoryProvider): ToolDefinition[] {

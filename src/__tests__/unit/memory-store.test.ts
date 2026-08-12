@@ -199,17 +199,33 @@ describe('MemoryStore', () => {
     assert.ok(!store.renderSnapshot().includes('archived fact'));
   });
 
-  it('renders an agent snapshot as a Markdown projection without record metadata', () => {
+  it('renders an agent snapshot with scoped prompt tags and without record metadata', () => {
     const store = new MemoryStore();
     store.create({ scope: 'global', content: 'Use TypeScript' }, { actor: 'ui' });
 
     const snapshot = store.renderSnapshot();
 
-    assert.match(snapshot, /^# Global Memory/m);
+    assert.match(snapshot, /^<global_memory>/m);
+    assert.match(snapshot, /<\/global_memory>/);
+    assert.match(snapshot, /<user_profile>/);
+    assert.match(snapshot, /<\/user_profile>/);
+    assert.match(snapshot, /<\/global_memory>\n<user_profile>/);
     assert.match(snapshot, /Use TypeScript \(Importance: Medium\)/);
     assert.doesNotMatch(snapshot, /id=/);
     assert.doesNotMatch(snapshot, /revision=/);
     assert.doesNotMatch(snapshot, /<memories>/);
+  });
+
+  it('renders workspace memory with a single newline between XML sections', () => {
+    const store = new MemoryStore();
+    const workspaceId = store.ensureWorkspace(path.join(tempDir, 'workspace'));
+    store.create({ scope: 'workspace', workspaceId, content: 'Use pnpm' }, { actor: 'ui', workspaceId });
+
+    const snapshot = store.renderSnapshot(workspaceId);
+
+    assert.match(snapshot, /<\/user_profile>\n<workspace_memory>/);
+    assert.match(snapshot, /Use pnpm \(Importance: Medium\)/);
+    assert.match(snapshot, /<\/workspace_memory>$/);
   });
 
   it('archives lower-importance records before exceeding a scope budget', () => {
