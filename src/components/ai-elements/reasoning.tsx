@@ -5,12 +5,12 @@ import type { ComponentProps, ReactNode } from "react";
 import { useControllableState } from "@radix-ui/react-use-controllable-state";
 import {
   Collapsible,
-  CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { MarkdownContent } from "@/components/ui/markdown-content";
-import { Brain, CaretDown } from "@phosphor-icons/react";
+import { Brain, CaretRight } from "@phosphor-icons/react";
 import {
   createContext,
   memo,
@@ -144,7 +144,7 @@ export const ReasoningTrigger = memo(
     return (
       <CollapsibleTrigger
         className={cn(
-          "flex w-full items-center gap-2 py-1 text-muted-foreground text-sm transition-colors hover:text-foreground",
+          "group/reasoning-trigger inline-flex cursor-pointer items-center gap-2 py-1 text-muted-foreground text-sm transition-colors hover:text-foreground",
           className
         )}
         {...props}
@@ -153,10 +153,10 @@ export const ReasoningTrigger = memo(
           <>
             <Brain className="size-4" />
             {resolvedGetThinkingMessage(isStreaming)}
-            <CaretDown
+            <CaretRight
               className={cn(
-                "size-4 transition-transform",
-                isOpen ? "rotate-180" : "rotate-0"
+                "size-4 opacity-0 transition-[transform,opacity] group-hover/reasoning-trigger:opacity-100",
+                isOpen ? "rotate-90" : "rotate-0"
               )}
             />
           </>
@@ -173,20 +173,32 @@ export type ReasoningContentProps = {
 
 export const ReasoningContent = memo(
   ({ className, children }: ReasoningContentProps) => {
-    const { isStreaming, setIsOpen } = useReasoning();
+    const { isOpen, setIsOpen } = useReasoning();
     return (
-      <CollapsibleContent
-        className={cn(
-          "p-2 text-sm",
-          "data-[state=closed]:fade-out-0 data-[state=closed]:slide-out-to-top-2 data-[state=open]:slide-in-from-top-2 text-muted-foreground outline-none data-[state=closed]:animate-out data-[state=open]:animate-in",
-          className
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          <motion.div
+            initial={{ height: 0 }}
+            animate={{ height: "auto" }}
+            exit={{ height: 0 }}
+            transition={{ duration: 0.15, ease: "easeOut" }}
+            style={{ overflow: "hidden", transformOrigin: "top" }}
+          >
+            <motion.div
+              initial={{ opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.12, ease: "easeOut" }}
+              className={cn("p-2 text-sm text-muted-foreground outline-none", className)}
+            >
+              <MarkdownContent variant="full" animated={false}>
+                {children}
+              </MarkdownContent>
+              <CollapseFooter onCollapse={() => setIsOpen(false)} />
+            </motion.div>
+          </motion.div>
         )}
-      >
-        <MarkdownContent variant="full" animated={false}>
-          {children}
-        </MarkdownContent>
-        <CollapseFooter floating={isStreaming} onCollapse={() => setIsOpen(false)} />
-      </CollapsibleContent>
+      </AnimatePresence>
     );
   }
 );

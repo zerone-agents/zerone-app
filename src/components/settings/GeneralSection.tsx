@@ -31,6 +31,7 @@ export function GeneralSection() {
   const [skipPermSaving, setSkipPermSaving] = useState(false);
   const [isElectron, setIsElectron] = useState(false);
   const [collapseSessionList, setCollapseSessionList] = useState(false);
+  const [workProcessBlocks, setWorkProcessBlocks] = useState(true);
   const [hardwareAcceleration, setHardwareAcceleration] = useState(false);
   const [hardwareAccelerationRestartRequired, setHardwareAccelerationRestartRequired] = useState(false);
   const [hardwareAccelerationAvailable, setHardwareAccelerationAvailable] = useState(false);
@@ -63,6 +64,7 @@ export function GeneralSection() {
         const appSettings = data.settings || {};
         setSkipPermissions(appSettings.dangerously_skip_permissions === "true");
         setCollapseSessionList(appSettings.collapse_session_list === "true");
+        setWorkProcessBlocks(appSettings.work_process_blocks !== "false");
       }
     } catch {
       // ignore
@@ -113,6 +115,22 @@ export function GeneralSection() {
       });
       if (res.ok) {
         setCollapseSessionList(checked);
+        window.dispatchEvent(new CustomEvent('app-settings-changed'));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleWorkProcessBlocksToggle = async (checked: boolean) => {
+    try {
+      const res = await fetch("/api/settings/app", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: { work_process_blocks: checked ? "" : "false" } }),
+      });
+      if (res.ok) {
+        setWorkProcessBlocks(checked);
         window.dispatchEvent(new CustomEvent('app-settings-changed'));
       }
     } catch {
@@ -190,6 +208,17 @@ export function GeneralSection() {
           <Switch
             checked={collapseSessionList}
             onCheckedChange={handleCollapseSessionListToggle}
+          />
+        </FieldRow>
+
+        <FieldRow
+          label={t('settings.workProcessBlocks')}
+          description={t('settings.workProcessBlocksDesc')}
+          separator
+        >
+          <Switch
+            checked={workProcessBlocks}
+            onCheckedChange={handleWorkProcessBlocksToggle}
           />
         </FieldRow>
 

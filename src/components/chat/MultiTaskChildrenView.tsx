@@ -342,7 +342,6 @@ function TaskGroupItem({ group, title, status, parentStatus, matched, onExpanded
                 {renderGroupBlocks(group.blocks, parentStatus)}
               </div>
               <CollapseFooter
-                floating={status === 'running'}
                 onCollapse={() => setGroupExpanded(false)}
               />
             </div>

@@ -124,6 +124,23 @@ export function MessageList({
   const prevMessageCountRef = useRef(messages.length);
   const [initialScrollBehavior] = useState<"instant" | "smooth">(() => "instant");
   const [feedbackMap, setFeedbackMap] = useState<Record<string, 'positive' | 'negative' | null>>({});
+  const [workProcessBlocksEnabled, setWorkProcessBlocksEnabled] = useState(true);
+
+  useEffect(() => {
+    const loadWorkProcessSetting = async () => {
+      try {
+        const response = await fetch('/api/settings/app');
+        if (!response.ok) return;
+        const data = await response.json();
+        setWorkProcessBlocksEnabled(data.settings?.work_process_blocks !== 'false');
+      } catch {
+        // Keep the default enabled state when settings are unavailable.
+      }
+    };
+    loadWorkProcessSetting();
+    window.addEventListener('app-settings-changed', loadWorkProcessSetting);
+    return () => window.removeEventListener('app-settings-changed', loadWorkProcessSetting);
+  }, []);
 
   const renderedMessages = useMemo(() => {
     const visible = messages.filter(m => !m.hidden);
@@ -136,6 +153,7 @@ export function MessageList({
       const isLastAssistant = !isStreaming && index === lastAssistantIndex && message.role === 'assistant' && canShowAssistantActions;
 
       if (message.role === 'assistant') {
+        const turnUserMessage = [...visible.slice(0, index)].reverse().find((candidate) => candidate.role === 'user');
         return (
           <div
             key={message.id}
@@ -147,6 +165,8 @@ export function MessageList({
             <StreamingMessage
               content={message.content}
               isStreaming={false}
+              workProcessBlocksEnabled={workProcessBlocksEnabled}
+              startedAt={turnUserMessage?.created_at}
               completedAt={message.created_at}
               messageId={message.id}
               rowid={message._rowid}
@@ -178,7 +198,7 @@ export function MessageList({
       );
     });
   },
-    [messages, isStreaming, feedbackMap, sessionId, onRollback, searchMatchIds, activeSearchMessageId],
+    [messages, isStreaming, feedbackMap, sessionId, onRollback, searchMatchIds, activeSearchMessageId, workProcessBlocksEnabled],
   );
 
   useEffect(
@@ -217,7 +237,7 @@ export function MessageList({
   return (
     <Conversation initial={initialScrollBehavior}>
       <ScrollOnStream isStreaming={isStreaming} messageCount={messages.length} skipNextAutoScrollRef={skipNextAutoScrollRef} />
-      <ConversationContent className="mx-auto max-w-[840px] w-full px-8 py-6 gap-3">
+      <ConversationContent className="mx-auto max-w-[840px] w-full px-8 pt-6 pb-10 gap-3">
         {hasMore && (
           <div className="flex justify-center">
             <Button
@@ -237,6 +257,8 @@ export function MessageList({
           <StreamingMessage
             streamingBlocks={streamingBlocks}
             isStreaming={isStreaming}
+            workProcessBlocksEnabled={workProcessBlocksEnabled}
+            startedAt={streamSnapshot?.startedAt}
             isWebSocketReconnecting={isWebSocketReconnecting}
             completedAt={streamSnapshot?.completedAt ? new Date(streamSnapshot.completedAt).toISOString() : undefined}
           />
