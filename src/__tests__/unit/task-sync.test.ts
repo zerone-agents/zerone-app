@@ -20,8 +20,9 @@ import {
   getTasksBySession,
   syncSdkTasks,
   flushPendingTaskSyncs,
+  expireTerminalSdkTasks,
 } from '../../lib/db';
-import { shouldClearTodosOnNextTurn } from '../../lib/todo-panel-state';
+import { shouldApplyTodoFetchResult, shouldClearTodosOnNextTurn } from '../../lib/todo-panel-state';
 
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-task-sync-'));
 process.env.ZERONE_DATA_DIR = tmpDir;
@@ -51,7 +52,63 @@ describe('syncSdkTasks', () => {
       { status: 'completed' },
       { status: 'pending' },
     ]), false);
-    assert.equal(shouldClearTodosOnNextTurn([{ status: 'cancelled' }]), false);
+    assert.equal(shouldClearTodosOnNextTurn([{ status: 'cancelled' }]), true);
+    assert.equal(shouldClearTodosOnNextTurn([
+      { status: 'completed' },
+      { status: 'cancelled' },
+    ]), true);
+  });
+
+  it('expires terminal SDK tasks at the next query boundary without deleting active tasks', () => {
+    const terminalSession = createSession('task-sync-terminal-expiry');
+    syncSdkTasks(terminalSession.id, [
+      { id: '1', content: 'Done', status: 'completed' },
+      { id: '2', content: 'Skipped', status: 'cancelled' },
+    ]);
+
+    assert.equal(expireTerminalSdkTasks(terminalSession.id), true);
+    assert.deepEqual(getTasksBySession(terminalSession.id), []);
+
+    const activeSession = createSession('task-sync-active-retained');
+    syncSdkTasks(activeSession.id, [
+      { id: '1', content: 'Done', status: 'completed' },
+      { id: '2', content: 'Next', status: 'pending' },
+    ]);
+
+    assert.equal(expireTerminalSdkTasks(activeSession.id), false);
+    assert.deepEqual(taskTitles(activeSession.id), ['Done', 'Next']);
+  });
+
+  it('cancels pending SDK task writes when terminal tasks expire', async () => {
+    const session = createSession('task-sync-expiry-cancels-pending');
+    syncSdkTasks(session.id, [{ id: '1', content: 'Done', status: 'completed' }]);
+    syncSdkTasks(session.id, [{ id: '1', content: 'Done later', status: 'completed' }]);
+
+    assert.equal(expireTerminalSdkTasks(session.id), true);
+    await new Promise((resolve) => setTimeout(resolve, 700));
+
+    assert.deepEqual(getTasksBySession(session.id), []);
+  });
+
+  it('uses the latest pending SDK state before deciding whether tasks expired', async () => {
+    const becameActive = createSession('task-sync-expiry-latest-active');
+    syncSdkTasks(becameActive.id, [{ id: '1', content: 'Old done state', status: 'completed' }]);
+    syncSdkTasks(becameActive.id, [{ id: '1', content: 'New active state', status: 'in_progress' }]);
+
+    assert.equal(expireTerminalSdkTasks(becameActive.id), false);
+    assert.deepEqual(taskTitles(becameActive.id), ['New active state']);
+
+    const becameTerminal = createSession('task-sync-expiry-latest-terminal');
+    syncSdkTasks(becameTerminal.id, [{ id: '1', content: 'Old active state', status: 'in_progress' }]);
+    syncSdkTasks(becameTerminal.id, [{ id: '1', content: 'New done state', status: 'completed' }]);
+
+    assert.equal(expireTerminalSdkTasks(becameTerminal.id), true);
+    assert.deepEqual(getTasksBySession(becameTerminal.id), []);
+  });
+
+  it('rejects task fetches started before a TodoList turn reset', () => {
+    assert.equal(shouldApplyTodoFetchResult(3, 3), true);
+    assert.equal(shouldApplyTodoFetchResult(3, 4), false);
   });
 
   it('flushes immediately on the first call', () => {

@@ -48,3 +48,11 @@ test('chat hides the TodoList capsule while a tool or AskUser request needs inpu
   assert.match(chat, /hidden=\{pendingPermission !== null \|\| pendingQuestions\.length > 0\}/);
   assert.match(capsule, /if \(hidden \|\| !showTodoCapsule \|\| tasks\.length === 0\) return null/);
 });
+
+test('composer selectors render above the TodoList capsule', () => {
+  const composer = readFileSync('src/components/chat/MessageInput.tsx', 'utf8');
+  const capsule = readFileSync('src/components/chat/SessionTodoCapsule.tsx', 'utf8');
+
+  assert.match(composer, /data-chat-composer className="relative z-50/);
+  assert.match(capsule, /className="relative z-40/);
+});
