@@ -47,7 +47,9 @@ test('removes routine runtime diagnostics while retaining configuration warnings
 
 test('prints the system prompt only in development', () => {
   const source = readFileSync('src/lib/agent-client/stream-handlers.ts', 'utf8');
-  assert.match(source, /if \(process\.env\.NODE_ENV === 'development'\) \{\s+console\.log\('\[system-prompt:start\]'\)/);
+  assert.match(source, /if \(process\.env\.NODE_ENV === 'development'\) \{/);
+  assert.match(source, /console\.log\(`\[sdk-init:\$\{sysMsg\.session_id \?\? ctx\.sessionId\}\]`/);
+  assert.match(source, /console\.log\(`\[system-prompt:start:\$\{sysMsg\.session_id \?\? ctx\.sessionId\}\]`\)/);
 });
 
 test('pairs diagnostic session lifecycle events and records the SDK version at start', () => {

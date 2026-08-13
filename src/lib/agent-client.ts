@@ -23,6 +23,7 @@ import { DreamScheduler, DEFAULT_GLOBAL_DREAM_PROMPT } from './dreaming';
 import { resolveAgentStreamConfig } from './agent-client/resolve-config';
 import { buildFinalPrompt } from './agent-client/build-prompt';
 import { createAgentToolServices, createAskUserHandler } from './agent-client/tool-services';
+import { installDevLlmRequestTrace, traceLlmRequestSession } from './agent-client/llm-request-trace';
 import {
   assistantHandler,
   toolResultHandler,
@@ -53,6 +54,7 @@ const MEMORY_SUMMARY_INTERVAL_MS = 60 * 60 * 1000;
 const MEMORY_SUMMARY_INACTIVITY_MS = 30 * 60 * 1000;
 const BACKGROUND_AGENT_TIMEOUT_MS = 10 * 60 * 1000;
 const diagnosticLog = createDiagnosticLogger({ source: 'server' });
+installDevLlmRequestTrace();
 let memorySummaryScheduler: MemorySummary | null = null;
 
 export function initMemorySummaryScheduler(): void {
@@ -357,6 +359,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
         }
 
         sdkAgent = createAgent(agentOptions);
+        const activeAgent = sdkAgent;
         const pendingMcpStatus = Object.keys(agentOptions.mcpServers || {}).map((name) => ({
           name,
           status: 'pending',
@@ -371,9 +374,9 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           sessionId,
           sdkVersion: process.env.AGENT_SDK_VERSION || 'unknown',
         });
-        const conversation = sdkAgent.query(
+        const conversation = traceLlmRequestSession(sessionId, activeAgent.query(
           finalPrompt as unknown as string,
-        );
+        ));
 
         let sdkUserIdCaptured = false;
         let pendingToolUseIds = new Set<string>();

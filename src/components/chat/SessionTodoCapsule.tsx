@@ -37,7 +37,7 @@ export function SessionTodoCapsule({ sessionId, hidden = false }: { sessionId: s
   };
 
   return (
-    <div className="relative z-40 h-0 shrink-0">
+    <div className="relative z-40 h-9 shrink-0">
       <div
         className="absolute bottom-1 left-1/2 -translate-x-1/2"
         onMouseEnter={handleMouseEnter}

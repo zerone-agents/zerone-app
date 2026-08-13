@@ -222,6 +222,8 @@ const en = {
   'workProcess.editedFiles': 'Edited files',
   'workProcess.readFiles': 'Read files',
   'workProcess.ranCommands': 'Ran commands',
+  'workProcess.loadedSkill': 'Loaded SKILL',
+  'workProcess.accessedWeb': 'Accessed web',
   'workProcess.calledTools': 'Called tools',
   'assistantOutput.workingFor': 'Working for {duration}',
   'assistantOutput.workedFor': 'Worked for {duration}',

@@ -7,8 +7,8 @@ export type WorkProcessEntry =
 const isProcessBlock = (block: StreamingBlock) =>
   block.type === 'reasoning' || block.type === 'tool_use';
 
-export type WorkProcessSummary = 'editedFiles' | 'readFiles' | 'ranCommands' | 'calledTools';
-export type WorkProcessIconKind = 'edit' | 'command' | 'read' | 'tool';
+export type WorkProcessSummary = 'editedFiles' | 'readFiles' | 'ranCommands' | 'loadedSkill' | 'accessedWeb' | 'calledTools';
+export type WorkProcessIconKind = 'edit' | 'command' | 'read' | 'skill' | 'web' | 'tool';
 
 export function formatLiveWorkStatus(status: string): string {
   return `${status.replace(/[.…]+$/u, '')}...`;
@@ -25,6 +25,8 @@ export function getWorkProcessIconKind(blocks: StreamingBlock[]): WorkProcessIco
   if (names.some((name) => name === 'edit' || name === 'write')) return 'edit';
   if (names.includes('bash')) return 'command';
   if (names.some((name) => name === 'read' || name === 'grep' || name === 'glob')) return 'read';
+  if (names.includes('skill')) return 'skill';
+  if (names.some((name) => name === 'webfetch' || name === 'websearch')) return 'web';
   return 'tool';
 }
 
@@ -36,6 +38,8 @@ export function getWorkProcessSummaries(blocks: StreamingBlock[]): WorkProcessSu
   if (toolNames.some((name) => name === 'edit' || name === 'write')) summaries.push('editedFiles');
   if (toolNames.some((name) => name === 'read' || name === 'grep' || name === 'glob')) summaries.push('readFiles');
   if (toolNames.includes('bash')) summaries.push('ranCommands');
+  if (toolNames.includes('skill')) summaries.push('loadedSkill');
+  if (toolNames.some((name) => name === 'webfetch' || name === 'websearch')) summaries.push('accessedWeb');
   return summaries.length > 0 ? summaries : ['calledTools'];
 }
 
