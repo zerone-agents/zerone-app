@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { streamChat } from '@/lib/agent-client';
-import { getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
+import { expireTerminalSdkTasks, getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
 import { setPendingCollect, deletePendingCollect } from '@/lib/pending-collects';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { getStreamRegistry } from '@/lib/stream-registry';
@@ -24,6 +24,8 @@ export async function POST(request: NextRequest) {
     const { sessionId, body, session, lockId } = validation;
     activeSessionId = sessionId;
     activeLockId = lockId;
+
+    expireTerminalSdkTasks(sessionId);
 
     const { content, model, files, toolTimeout, provider_id, userPromptAppend, autoTrigger, thinking, effort, enableFileCheckpointing, displayOverride } = body;
     const effectiveThinking = thinking ?? { type: 'adaptive' };

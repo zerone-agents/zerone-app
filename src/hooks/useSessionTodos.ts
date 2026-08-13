@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { shouldClearTodosOnNextTurn, TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { shouldApplyTodoFetchResult, shouldClearTodosOnNextTurn, TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
 import type { TaskItem } from '@/types';
 
 interface OptimisticTodo {
@@ -21,13 +21,16 @@ function mapStatus(status: string): TaskItem['status'] {
 
 export function useSessionTodos(sessionId: string | undefined, enabled = true) {
   const [tasks, setTasks] = useState<TaskItem[]>([]);
+  const fetchGeneration = useRef(0);
 
   const fetchTasks = useCallback(async () => {
     if (!sessionId || !enabled) return;
+    const requestGeneration = fetchGeneration.current;
     try {
       const response = await fetch(`/api/tasks?session_id=${encodeURIComponent(sessionId)}`);
       if (!response.ok) return;
       const data = await response.json();
+      if (!shouldApplyTodoFetchResult(requestGeneration, fetchGeneration.current)) return;
       setTasks((data.tasks || []).filter((task: TaskItem) => task.source === 'sdk'));
     } catch {
       // Keep the last known list when the local API is temporarily unavailable.
@@ -71,6 +74,7 @@ export function useSessionTodos(sessionId: string | undefined, enabled = true) {
     const handleTurnStarted = (event: Event) => {
       const detail = (event as CustomEvent<{ sessionId?: string }>).detail;
       if (detail?.sessionId !== sessionId) return;
+      fetchGeneration.current += 1;
       setTasks((current) => shouldClearTodosOnNextTurn(current) ? [] : current);
     };
     window.addEventListener(TODO_TURN_STARTED_EVENT, handleTurnStarted);

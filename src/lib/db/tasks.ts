@@ -56,6 +56,32 @@ interface PendingSync {
 
 const pendingTaskSyncs = new Map<string, PendingSync>();
 
+export function expireTerminalSdkTasks(sessionId: string): boolean {
+  const pending = pendingTaskSyncs.get(sessionId);
+  if (pending?.timer) clearTimeout(pending.timer);
+  pendingTaskSyncs.delete(sessionId);
+  if (pending) syncSdkTasksNow(sessionId, pending.todos);
+
+  const db = getDb();
+  const result = db.prepare(`
+    DELETE FROM tasks
+    WHERE session_id = ?
+      AND source = 'sdk'
+      AND EXISTS (
+        SELECT 1 FROM tasks
+        WHERE session_id = ? AND source = 'sdk'
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM tasks
+        WHERE session_id = ?
+          AND source = 'sdk'
+          AND status IN ('pending', 'in_progress')
+      )
+  `).run(sessionId, sessionId, sessionId);
+
+  return result.changes > 0;
+}
+
 export function syncSdkTasks(
   sessionId: string,
   todos: Array<{ id: string; content: string; status: string }>

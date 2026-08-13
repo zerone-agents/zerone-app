@@ -98,7 +98,7 @@ export function MessageInput(props: MessageInputProps) {
   const configurationReady = props.configurationReady !== false;
 
   return (
-    <div data-chat-composer className="relative z-30 bg-background/80 backdrop-blur-lg px-8 pt-1 pb-3">
+    <div data-chat-composer className="relative z-50 bg-background/80 backdrop-blur-lg px-8 pt-1 pb-3">
       <div className="mx-auto">
         {props.queuedMessages && props.queuedMessages.length > 0 && (
           <MessageQueue
