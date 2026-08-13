@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CaretRight, ListMagnifyingGlass, PenNib, SpinnerGap, TerminalWindow, Wrench } from '@/components/ui/icon';
+import { CaretRight, Globe, Lightning, ListMagnifyingGlass, PenNib, SpinnerGap, TerminalWindow, Wrench } from '@/components/ui/icon';
 import { Collapsible, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -55,7 +55,11 @@ export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse }:
       ? TerminalWindow
       : iconKind === 'read'
         ? ListMagnifyingGlass
-        : Wrench;
+        : iconKind === 'skill'
+          ? Lightning
+          : iconKind === 'web'
+            ? Globe
+            : Wrench;
 
   const getToolStatus = (toolId: string): 'running' | 'success' | 'error' | 'denied' => {
     const result = blocks.find((block) => block.type === 'tool_result' && block.toolId === toolId);

@@ -219,6 +219,8 @@ const zh: Record<TranslationKey, string> = {
   'workProcess.editedFiles': '文件编辑',
   'workProcess.readFiles': '文件读取',
   'workProcess.ranCommands': '命令执行',
+  'workProcess.loadedSkill': '加载技能',
+  'workProcess.accessedWeb': '访问网络',
   'workProcess.calledTools': '工具调用',
   'assistantOutput.workingFor': '工作中 {duration}',
   'assistantOutput.workedFor': '工作耗时 {duration}',

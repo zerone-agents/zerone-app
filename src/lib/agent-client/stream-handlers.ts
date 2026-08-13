@@ -238,9 +238,14 @@ export function systemHandler(
       system_prompt?: string;
     };
     if (process.env.NODE_ENV === 'development') {
-      console.log('[system-prompt:start]');
+      console.log(`[sdk-init:${sysMsg.session_id ?? ctx.sessionId}]`, {
+        model: sysMsg.model,
+        tools: sysMsg.tools,
+        mcpServers: Object.keys(ctx.agentOptions.mcpServers || {}),
+      });
+      console.log(`[system-prompt:start:${sysMsg.session_id ?? ctx.sessionId}]`);
       console.log(initMsg.system_prompt ?? '');
-      console.log('[system-prompt:end]');
+      console.log(`[system-prompt:end:${sysMsg.session_id ?? ctx.sessionId}]`);
     }
     const toolNames = Array.isArray(sysMsg.tools)
       ? (sysMsg.tools as unknown[]).filter((tool): tool is string => typeof tool === 'string')

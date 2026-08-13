@@ -70,7 +70,17 @@ test('selects the completed work icon by edit, command, read, then tool priority
     block('bash', 'tool_use', { toolName: 'Bash' }),
   ]), 'command');
   assert.equal(getWorkProcessIconKind([block('grep', 'tool_use', { toolName: 'Grep' })]), 'read');
+  assert.equal(getWorkProcessIconKind([block('skill', 'tool_use', { toolName: 'Skill' })]), 'skill');
+  assert.equal(getWorkProcessIconKind([block('web', 'tool_use', { toolName: 'WebFetch' })]), 'web');
   assert.equal(getWorkProcessIconKind([block('task', 'tool_use', { toolName: 'Task' })]), 'tool');
+});
+
+test('summarizes Skill and web tools with dedicated categories', () => {
+  assert.deepEqual(getWorkProcessSummaries([
+    block('skill', 'tool_use', { toolName: 'Skill' }),
+    block('fetch', 'tool_use', { toolName: 'WebFetch' }),
+    block('search', 'tool_use', { toolName: 'WebSearch' }),
+  ]), ['loadedSkill', 'accessedWeb']);
 });
 
 test('uses called tools only when no specialized work category exists', () => {

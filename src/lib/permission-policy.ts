@@ -15,7 +15,7 @@ export const TOOL_RISK_LEVELS = {
   low: [
     'Read', 'Glob', 'Grep', 'LSP', 'Skill', 'TodoWrite',
     'WebFetch', 'WebSearch', 'ListMcpResource', 'ReadMcpResource',
-    'ToolSearch', 'TaskCreate', 'TaskList', 'TaskUpdate', 'TaskGet',
+    'FindTool', 'TaskCreate', 'TaskList', 'TaskUpdate', 'TaskGet',
     'TaskStop', 'TaskOutput', 'AskUserQuestion', 'CronList',
   ],
 } as const;

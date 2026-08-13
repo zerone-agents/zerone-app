@@ -56,7 +56,7 @@ export async function syncProviderCatalogRemotely(
   const preserveLockedApiKeyProviderKeys: string[] = [];
 
   try {
-    const result = await ipcFetch('/api/v1/providers');
+    const result = await ipcFetch('/api/v1/providers?type=chat');
     if (!result) {
       console.warn('[provider-catalog-sync] ipcFetch returned null');
       return false;
@@ -66,7 +66,12 @@ export async function syncProviderCatalogRemotely(
       console.warn('[provider-catalog-sync] unexpected response format', json);
       return false;
     }
-    const presets = json.data as RemoteProviderPreset[];
+    const presets = (json.data as RemoteProviderPreset[]).map((preset) => ({
+      ...preset,
+      defaultModels: preset.defaultModels.filter(
+        (model) => model.modelType === 'llm' || model.modelType === 'vlm',
+      ),
+    }));
 
     const runtimeResult = await ipcFetch('/api/v1/providers/runtime-config');
     const runtimeJson = runtimeResult as { success?: boolean; data?: unknown } | null;

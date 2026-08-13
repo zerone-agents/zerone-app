@@ -19,6 +19,7 @@ export interface CatalogModel {
   modelId: string;
   selectionId?: string;
   displayName: string;
+  modelType?: 'llm' | 'vlm' | 'embedding' | 'ocr';
   contextWindow?: number;
   /** Reasoning effort levels supported by this model. Omitted when unsupported. */
   efforts?: string[];

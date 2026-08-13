@@ -59,10 +59,42 @@ describe('syncProviderCatalogRemotely', () => {
     };
 
     assert.equal(await syncProviderCatalogRemotely(), true);
-    assert.deepEqual(ipcPaths, ['/api/v1/providers', '/api/v1/providers/runtime-config']);
+    assert.deepEqual(ipcPaths, ['/api/v1/providers?type=chat', '/api/v1/providers/runtime-config']);
     assert.equal(revealCalls, 0);
     assert.equal(syncedPresets[0].lockedApiKey, 'sk-full-key');
     assert.equal(syncReason, 'unspecified');
+  });
+
+  it('only writes LLM and VLM models to the local catalog', async () => {
+    let syncedPresets: RemoteProviderPreset[] = [];
+    const mixedPreset: RemoteProviderPreset = {
+      ...preset,
+      defaultModels: [
+        { modelId: 'chat-model', displayName: 'Chat', modelType: 'llm' },
+        { modelId: 'vision-model', displayName: 'Vision', modelType: 'vlm' },
+        { modelId: 'embedding-model', displayName: 'Embedding', modelType: 'embedding' },
+        { modelId: 'ocr-model', displayName: 'OCR', modelType: 'ocr' },
+      ],
+    };
+    globalThis.window = {
+      electronAPI: {
+        agents: {
+          fetch: async (path: string) => path === '/api/v1/providers/runtime-config'
+            ? { ok: true, status: 200, data: { success: true, data: [{ id: 1, apiKey: '', apiKeyStatus: 'none' }] } }
+            : { ok: true, status: 200, data: { success: true, data: [mixedPreset] } },
+        },
+      },
+    } as unknown as typeof window;
+    globalThis.fetch = async (_input, init) => {
+      syncedPresets = JSON.parse(String(init?.body)).presets as RemoteProviderPreset[];
+      return new Response(null, { status: 200 });
+    };
+
+    assert.equal(await syncProviderCatalogRemotely(), true);
+    assert.deepEqual(syncedPresets[0].defaultModels.map(model => model.modelId), [
+      'chat-model',
+      'vision-model',
+    ]);
   });
 
   it('marks an unavailable runtime key for per-provider local preservation', async () => {

@@ -20,7 +20,7 @@ test('creates isolated mutable services for each Agent', () => {
   const second = createAgentToolServices();
 
   first.config.set('mode', 'first');
-  first.toolSearch.deferredTools.push({
+  first.findTool.deferredTools.push({
     name: 'FirstOnly',
     description: '',
     inputSchema: { type: 'object', properties: {} },
@@ -30,7 +30,7 @@ test('creates isolated mutable services for each Agent', () => {
   });
 
   assert.equal(second.config.has('mode'), false);
-  assert.deepEqual(second.toolSearch.deferredTools, []);
+  assert.deepEqual(second.findTool.deferredTools, []);
 });
 
 test('routes concurrent AskUserQuestion calls to their own session services', async () => {
