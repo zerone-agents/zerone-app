@@ -45,6 +45,19 @@ test('removes routine runtime diagnostics while retaining configuration warnings
   assert.match(source, /\[mcp-load\] server skipped/);
 });
 
+test('prints the system prompt only in development', () => {
+  const source = readFileSync('src/lib/agent-client/stream-handlers.ts', 'utf8');
+  assert.match(source, /if \(process\.env\.NODE_ENV === 'development'\) \{\s+console\.log\('\[system-prompt:start\]'\)/);
+});
+
+test('pairs diagnostic session lifecycle events and records the SDK version at start', () => {
+  const agentClient = readFileSync('src/lib/agent-client.ts', 'utf8');
+  const nextConfig = readFileSync('next.config.ts', 'utf8');
+  assert.match(nextConfig, /AGENT_SDK_VERSION: pkg\.dependencies\['@zerone-agent\/agent-sdk'\]/);
+  assert.match(agentClient, /diagnosticLog\.info\('session\.start', \{\s+sessionId,\s+sdkVersion:/);
+  assert.match(agentClient, /diagnosticLog\.info\('session\.end', \{\s+sessionId,\s+outcome: sessionOutcome,\s+durationMs:/);
+});
+
 test('persists updater, dreaming, and cron lifecycle events as structured diagnostics', () => {
   const source = [
     'electron/updater.ts',

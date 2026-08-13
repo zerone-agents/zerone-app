@@ -237,9 +237,11 @@ export function systemHandler(
       output_style?: string;
       system_prompt?: string;
     };
-    console.log('[system-prompt:start]');
-    console.log(initMsg.system_prompt ?? '');
-    console.log('[system-prompt:end]');
+    if (process.env.NODE_ENV === 'development') {
+      console.log('[system-prompt:start]');
+      console.log(initMsg.system_prompt ?? '');
+      console.log('[system-prompt:end]');
+    }
     const toolNames = Array.isArray(sysMsg.tools)
       ? (sysMsg.tools as unknown[]).filter((tool): tool is string => typeof tool === 'string')
       : [];

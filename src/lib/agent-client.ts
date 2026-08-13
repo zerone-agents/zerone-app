@@ -52,6 +52,7 @@ const dreamingMemorySearchTool = createMemorySearchTool(dreamingMemoryProvider);
 const MEMORY_SUMMARY_INTERVAL_MS = 60 * 60 * 1000;
 const MEMORY_SUMMARY_INACTIVITY_MS = 30 * 60 * 1000;
 const BACKGROUND_AGENT_TIMEOUT_MS = 10 * 60 * 1000;
+const diagnosticLog = createDiagnosticLogger({ source: 'server' });
 let memorySummaryScheduler: MemorySummary | null = null;
 
 export function initMemorySummaryScheduler(): void {
@@ -262,6 +263,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
       let sdkAgent: Agent | null = null;
       let forceClosed = false;
       let interruptCheckInterval: ReturnType<typeof setInterval> | undefined;
+      let sessionStartedAt: number | null = null;
+      let sessionOutcome: 'completed' | 'aborted' | 'interrupted' | 'error' = 'completed';
 
       const onMemoryChanged = (event: MemoryChangedEvent) => {
         const targetLabel = event.target === 'memory' ? '长期记忆' : '用户画像';
@@ -363,6 +366,11 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
         registerConversation(sessionId, sdkAgent);
 
         // ── Step 4: Stream conversation ──
+        sessionStartedAt = Date.now();
+        diagnosticLog.info('session.start', {
+          sessionId,
+          sdkVersion: process.env.AGENT_SDK_VERSION || 'unknown',
+        });
         const conversation = sdkAgent.query(
           finalPrompt as unknown as string,
         );
@@ -376,6 +384,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           if (!markedAt || Date.now() - markedAt < 1500) return;
           if (forceClosed) return;
           forceClosed = true;
+          sessionOutcome = 'interrupted';
           clearInterval(interruptCheckInterval);
           clearSessionInterrupted(sessionId);
           console.info('[agent-client] SDK did not close within 1.5s after interrupt, force-closing stream');
@@ -395,6 +404,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
 
         streamLoop: for await (const message of conversation) {
           if (abortController?.signal.aborted) {
+            sessionOutcome = 'aborted';
             break;
           }
 
@@ -502,6 +512,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
         }
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') {
+          sessionOutcome = 'aborted';
           console.info('[agent-client] Stream aborted by client (stop button)');
           if (!forceClosed) {
             try { controller.enqueue({ type: 'done', data: '' }); } catch {}
@@ -516,6 +527,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
             error.name === 'AbortError'
           ));
         if (isAbort) {
+          sessionOutcome = 'aborted';
           console.info('[agent-client] Stream aborted (detected via signal or message)');
           if (!forceClosed) {
             try { controller.enqueue({ type: 'done', data: '' }); } catch {}
@@ -524,6 +536,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           return;
         }
         if (sessionId && wasSessionInterrupted(sessionId)) {
+          sessionOutcome = 'interrupted';
           clearSessionInterrupted(sessionId);
           console.info('[agent-client] Stream interrupted via interrupt API (stop button)');
           if (!forceClosed) {
@@ -534,6 +547,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
         }
 
         const rawMessage = error instanceof Error ? error.message : 'Unknown error';
+        sessionOutcome = 'error';
         const stderrContent = error instanceof Error ? (error as { stderr?: string }).stderr : undefined;
         console.error('[agent-client] Stream error:', {
           message: rawMessage,
@@ -584,6 +598,13 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           controller.close();
         }
       } finally {
+        if (sessionStartedAt !== null) {
+          diagnosticLog.info('session.end', {
+            sessionId,
+            outcome: sessionOutcome,
+            durationMs: Date.now() - sessionStartedAt,
+          });
+        }
         if (interruptCheckInterval) clearInterval(interruptCheckInterval);
         if (sessionId) {
           clearSessionInterrupted(sessionId);

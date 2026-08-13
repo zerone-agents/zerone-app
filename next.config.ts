@@ -45,6 +45,7 @@ const nextConfig: NextConfig = {
   },
   env: {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
+    AGENT_SDK_VERSION: pkg.dependencies['@zerone-agent/agent-sdk'],
   },
   allowedDevOrigins: ['127.0.0.1'],
   images: {
