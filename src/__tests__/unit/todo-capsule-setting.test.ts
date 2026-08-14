@@ -56,3 +56,11 @@ test('composer selectors render above the TodoList capsule', () => {
   assert.match(composer, /data-chat-composer className="relative z-50/);
   assert.match(capsule, /className="relative z-40/);
 });
+
+test('file tree overlay renders above the chat composer', () => {
+  const chatPage = readFileSync('src/app/chat/[id]/page.tsx', 'utf8');
+  const composer = readFileSync('src/components/chat/MessageInput.tsx', 'utf8');
+
+  assert.match(chatPage, /"z-60 pointer-events-auto bg-background"/);
+  assert.match(composer, /data-chat-composer className="relative z-50/);
+});

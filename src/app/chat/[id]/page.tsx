@@ -297,7 +297,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
               "fixed top-0 right-0 h-screen flex overflow-hidden rounded-l-lg",
               "transition-[width,opacity] duration-200",
               "shadow-xl border-l border-border/30",
-              "z-40 pointer-events-auto bg-background",
+              "z-60 pointer-events-auto bg-background",
             )}
             style={{
               width: fileTreeOverlayFading || (fileTreeOverlayVisible && !fileTreeOverlayLocked) ? fileTreeCurrentWidth : 0,
