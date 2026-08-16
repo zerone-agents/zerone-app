@@ -139,8 +139,9 @@ function AgentCard({
       <div className="flex flex-col items-center text-center">
         {isInactive && (
           <Button
+            variant="outline"
             size="sm"
-            className="w-full gap-1.5"
+            className="w-full gap-1.5 shadow-none hover:bg-accent hover:text-accent-foreground"
             onClick={() => onActivate(agent)}
           >
             {t('agents.activate')}
@@ -169,8 +170,9 @@ function AgentCard({
         {isActivated && needsUpdate && (
           <div className="flex items-center gap-2 w-full">
             <Button
+              variant="secondary"
               size="sm"
-              className="flex-1 gap-1.5"
+              className="flex-1 gap-1.5 bg-accent text-accent-foreground shadow-none hover:bg-accent/80"
               disabled={updating}
               onClick={() => onUpdateSkills(agent)}
             >
@@ -211,8 +213,9 @@ function AgentCard({
               {t('agents.skillConfig')}
             </Button>
             <Button
+              variant="secondary"
               size="sm"
-              className="flex-1 gap-1.5"
+              className="flex-1 gap-1.5 bg-accent text-accent-foreground shadow-none hover:bg-accent/80"
               onClick={() => onNewChat(agent.id)}
             >
               <Plus size={16} weight="bold" />

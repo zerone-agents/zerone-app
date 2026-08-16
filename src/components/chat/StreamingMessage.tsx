@@ -132,6 +132,23 @@ function StreamingMessageImpl({
         return <Fragment key={block.id}>{renderTextBlock(block, allowWorking)}</Fragment>;
       case 'compact':
         return <CompactBlock key={block.id} block={block} />;
+      case 'tool_use': {
+        if (block.isPending) return <PendingToolIndicator key={block.id} toolName={block.toolName!} />;
+        const result = streamingBlocks.find(
+          (candidate) => candidate.type === 'tool_result' && candidate.toolId === block.toolId,
+        );
+        return (
+          <ToolCallBlock
+            key={block.id}
+            toolName={block.toolName!}
+            input={JSON.parse(block.content)}
+            status={!result ? (isStreaming ? 'running' : 'error') : result.isError ? 'error' : 'success'}
+            result={result?.content}
+            metadata={result?.metadata}
+            subagentChildren={block.children}
+          />
+        );
+      }
       case 'warning':
         if (isSuppressedWarning(block.content)) return null;
         return (

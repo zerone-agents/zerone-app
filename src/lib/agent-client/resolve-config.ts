@@ -19,7 +19,7 @@ import { buildSkillConfigurationPromptBlock, ensureSkillExample } from '../skill
 const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'Memory', 'MemorySearch', 'SessionSearch'];
 const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
 
-export function resolveAvailableSkills(agentId: string, _cwd?: string): string[] {
+export function resolveAvailableSkills(agentId: string): string[] {
   const availableSkillNames = getAgentSkills(agentId)
     .filter((skill) => skill.enabled)
     .map((skill) => skill.skillName);
@@ -61,7 +61,7 @@ export function resolvePermissionRuntimeConfig(
   };
 }
 
-function resolveDbSubagentDefs(subagentIds: string[], cwd?: string): Record<string, AgentDefinition> | undefined {
+function resolveDbSubagentDefs(subagentIds: string[]): Record<string, AgentDefinition> | undefined {
   const defs: Record<string, AgentDefinition> = {};
   for (const subId of subagentIds) {
     let sub: { id: string; config: unknown } | null | undefined;
@@ -82,7 +82,7 @@ function resolveDbSubagentDefs(subagentIds: string[], cwd?: string): Record<stri
       ...(Array.isArray(cfg.allowedTools) && (cfg.allowedTools as string[]).length > 0
         ? { allowedTools: cfg.allowedTools as string[] }
         : {}),
-      availableSkills: resolveAvailableSkills(sub.id, cwd),
+      availableSkills: resolveAvailableSkills(sub.id),
       ...(cfg.maxTurns ? { maxTurns: Number(cfg.maxTurns) } : {}),
     };
   }
@@ -98,10 +98,7 @@ interface PersistedAgentRuntimeConfig {
   subagentDefs?: Record<string, AgentDefinition>;
 }
 
-export function resolveAgentConfig(
-  agentId: string | undefined,
-  cwd?: string,
-): PersistedAgentRuntimeConfig | undefined {
+export function resolveAgentConfig(agentId: string | undefined): PersistedAgentRuntimeConfig | undefined {
   if (!agentId) return undefined;
   let dbConfig: { config: unknown; subagents?: string[] } | null | undefined;
   try {
@@ -121,7 +118,7 @@ export function resolveAgentConfig(
     permissionMode: String(cfg.permissionMode ?? 'auto'),
     maxTurns: Number(cfg.maxTurns ?? 50),
     ...(Array.isArray(dbConfig.subagents) && dbConfig.subagents.length > 0
-      ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents, cwd) }
+      ? { subagentDefs: resolveDbSubagentDefs(dbConfig.subagents) }
       : {}),
   };
 }
@@ -154,10 +151,7 @@ export async function resolveAgentStreamConfig(
     { path: workingDirectory, source: 'requested' },
   ]);
 
-  const resolvedRemoteConfig = resolveAgentConfig(
-    agentId,
-    resolvedWorkingDirectory.path,
-  );
+  const resolvedRemoteConfig = resolveAgentConfig(agentId);
 
   if (workingDirectory && resolvedWorkingDirectory.source !== 'requested') {
     console.warn(
@@ -254,7 +248,7 @@ export async function resolveAgentStreamConfig(
       ? { allowedTools: resolvedRemoteConfig.allowedTools }
       : {}),
     ...(agentId
-      ? { availableSkills: resolveAvailableSkills(agentId, resolvedWorkingDirectory.path) }
+      ? { availableSkills: resolveAvailableSkills(agentId) }
       : {}),
     maxTurns: resolvedRemoteConfig?.maxTurns ?? 100,
   };

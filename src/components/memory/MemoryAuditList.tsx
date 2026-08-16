@@ -80,6 +80,39 @@ function TruncatedFootprintContent({ content, className }: { content: string; cl
   </Tooltip>;
 }
 
+function WorkspacePath({ path }: { path: string }) {
+  const prefixRef = useRef<HTMLSpanElement>(null);
+  const suffixRef = useRef<HTMLSpanElement>(null);
+  const [isTruncated, setIsTruncated] = useState(false);
+  const separatorIndex = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  const prefix = separatorIndex >= 0 ? path.slice(0, separatorIndex + 1) : '';
+  const suffix = separatorIndex >= 0 ? path.slice(separatorIndex + 1) : path;
+
+  return <Tooltip>
+    <TooltipTrigger asChild>
+      <span
+        className="flex max-w-2xs min-w-0 font-mono"
+        onMouseEnter={() => {
+          const prefixElement = prefixRef.current;
+          const suffixElement = suffixRef.current;
+          setIsTruncated(
+            (!!prefixElement && prefixElement.scrollWidth > prefixElement.clientWidth)
+            || (!!suffixElement && suffixElement.scrollWidth > suffixElement.clientWidth),
+          );
+        }}
+      >
+        {prefix && <span ref={prefixRef} className="min-w-0 flex-1 truncate">{prefix}</span>}
+        <span ref={suffixRef} className="max-w-[60%] shrink-0 truncate">{suffix}</span>
+      </span>
+    </TooltipTrigger>
+    {isTruncated && (
+      <TooltipContent side="bottom" className="max-w-lg break-all font-mono text-xs">
+        {path}
+      </TooltipContent>
+    )}
+  </Tooltip>;
+}
+
 export function MemoryAuditList() {
   const { locale, t } = useTranslation();
   const [events, setEvents] = useState<AuditEvent[]>([]);
@@ -132,7 +165,7 @@ export function MemoryAuditList() {
             />
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 pt-2 text-xs text-muted-foreground">
               <span>{t(SCOPE_KEYS[event.scope])}</span>
-              {event.scope === 'workspace' && event.workspacePath && <><span aria-hidden>·</span><span className="max-w-xs truncate font-mono" title={event.workspacePath}>{event.workspacePath}</span></>}
+              {event.scope === 'workspace' && event.workspacePath && <><span aria-hidden>·</span><WorkspacePath path={event.workspacePath} /></>}
               <span aria-hidden>·</span>
               <span>{t(ACTOR_KEYS[event.actor])}</span>
               <span aria-hidden>·</span>
