@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { addMessage, updateMessageContent, updateMessageBySessionAndHint, updateLatestAssistantMessage, updateMessageFeedback, getSession } from '@/lib/db';
+import { addErrorMessage, addMessage, updateMessageContent, updateMessageBySessionAndHint, updateLatestAssistantMessage, updateMessageFeedback, getSession } from '@/lib/db';
 
 export const runtime = 'nodejs';
 
@@ -11,10 +11,11 @@ export const runtime = 'nodejs';
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { session_id, role, content } = body as {
+    const { session_id, role, content, generation_id } = body as {
       session_id: string;
       role: 'user' | 'assistant' | 'error';
       content: string;
+      generation_id?: string | number;
     };
 
     if (!session_id || !role || !content) {
@@ -29,7 +30,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
 
-    const message = addMessage(session_id, role, content);
+    const message = role === 'error' && generation_id !== undefined
+      ? addErrorMessage(session_id, content, generation_id)
+      : addMessage(session_id, role, content);
     return NextResponse.json({ message });
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Failed to save message';

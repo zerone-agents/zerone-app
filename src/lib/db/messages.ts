@@ -76,6 +76,37 @@ export function addMessage(
   return db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Message;
 }
 
+export function addErrorMessage(
+  sessionId: string,
+  content: string,
+  generationId: string | number,
+): Message {
+  const db = getDb();
+  const id = crypto
+    .createHash('sha256')
+    .update(`stream-error:${sessionId}:${generationId}`)
+    .digest('hex')
+    .slice(0, 32);
+  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+
+  const writeMessage = db.transaction(() => {
+    const result = db.prepare(
+      "INSERT OR IGNORE INTO messages (id, session_id, role, content, created_at) VALUES (?, ?, 'error', ?, ?)"
+    ).run(id, sessionId, content, now);
+    if (result.changes === 0) return;
+
+    const cleanText = extractCleanText(content);
+    if (cleanText) {
+      db.prepare(
+        "INSERT INTO message_texts (message_id, clean_text, session_id, role, created_at) VALUES (?, ?, ?, 'error', ?)"
+      ).run(id, cleanText, sessionId, now);
+    }
+  });
+
+  writeMessage();
+  return db.prepare('SELECT * FROM messages WHERE id = ?').get(id) as Message;
+}
+
 export function addSystemNotice(sessionId: string, content: string): Message {
   const db = getDb();
   const id = crypto.randomBytes(16).toString('hex');

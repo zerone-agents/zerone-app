@@ -19,7 +19,8 @@ export const Conversation = ({ className, ...props }: ConversationProps) => (
       role="log"
       {...props}
     />
-    <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-b from-background to-transparent pointer-events-none z-10" />
+    <div className="absolute top-0 left-0 right-0 h-2 bg-gradient-to-b from-background to-transparent pointer-events-none z-10" />
+    <div className="absolute bottom-0 left-0 right-0 h-8 bg-gradient-to-b from-transparent to-background pointer-events-none z-10" />
   </div>
 );
 

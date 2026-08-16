@@ -294,7 +294,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       {(!fileTreeOpen || fileTreeOverlayVisible) && (
           <div
             className={cn(
-              "fixed top-0 right-0 h-screen flex overflow-hidden rounded-l-lg",
+              "fixed top-11 right-0 bottom-0 flex overflow-hidden rounded-l-lg",
               "transition-[width,opacity] duration-200",
               "shadow-xl border-l border-border/30",
               "z-60 pointer-events-auto bg-background",
@@ -305,7 +305,6 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
             }}
           >
             <div className="flex h-full flex-1 flex-col bg-background overflow-hidden">
-              <div className="h-11 shrink-0" />
               <div className="flex-1 min-h-0">
               {fileTreeOverlayVisible && (
                 <FileTree
