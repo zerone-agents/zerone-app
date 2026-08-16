@@ -3,7 +3,7 @@
 import type { FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import { FileCard } from './FileCard';
-import { Image } from '@lobehub/ui';
+import { Image } from 'antd';
 
 interface FileAttachmentDisplayProps {
   files: FileAttachment[];
@@ -46,10 +46,9 @@ export function FileAttachmentDisplay({ files }: FileAttachmentDisplayProps) {
                 key={file.id}
                 src={fileUrl(file)}
                 alt={file.name}
-                maxHeight={128}
-                objectFit="cover"
-                variant="borderless"
-                style={{ borderRadius: 8, width: '100%', cursor: 'pointer' }}
+                height={128}
+                width="100%"
+                style={{ borderRadius: 8, cursor: 'pointer', objectFit: 'cover' }}
               />
             ))}
           </div>

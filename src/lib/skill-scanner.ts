@@ -7,7 +7,7 @@ export interface SkillFile {
   name: string;
   description: string;
   content: string;
-  source: "global" | "zerone" | "project";
+  source: "global" | "zerone";
   filePath: string;
   type?: string;
 }
@@ -20,13 +20,9 @@ export function getZeroneSkillsDir(): string {
   return path.join(os.homedir(), ".zerone", "skills");
 }
 
-export function getProjectSkillsDir(cwd?: string): string {
-  return path.join(cwd || process.cwd(), ".zerone", "skills");
-}
-
 export function scanSkillsDir(
   dir: string,
-  source: "global" | "zerone" | "project",
+  source: "global" | "zerone",
 ): SkillFile[] {
   const skills: SkillFile[] = [];
   if (!fs.existsSync(dir)) return skills;

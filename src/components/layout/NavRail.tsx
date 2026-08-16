@@ -74,6 +74,8 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
   const showBatteryWarning = useAppActivityKeepaliveBatteryWarning();
   const hasUnreadCron = unreadCronTaskIds.size > 0;
   const hasUnreadTools = hasUnreadCron || hasUnreadMemoryFootprints;
+  const userName = userInfo?.display_name?.trim() || userInfo?.username?.trim() || '';
+  const userInitial = Array.from(userName)[0]?.toLocaleUpperCase();
 
   const isActiveToolsRoute = toolHrefs.some(
     (r) => pathname === r || pathname.startsWith(r + "/"),
@@ -251,13 +253,13 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
               <div className={NAV_ICON_WRAP}>
                 {userInfoLoading ? (
                   <SpinnerGap size={20} className="animate-spin" />
-                ) : userInfo?.avatar ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={userInfo.avatar}
-                    alt=""
-                    className="h-5 w-5 rounded-full object-cover"
-                  />
+                ) : userInitial ? (
+                  <span
+                    aria-hidden
+                    className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-[11px] font-medium text-primary"
+                  >
+                    {userInitial}
+                  </span>
                 ) : (
                   <UserIdentityIcon />
                 )}

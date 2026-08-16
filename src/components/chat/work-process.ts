@@ -7,6 +7,9 @@ export type WorkProcessEntry =
 const isProcessBlock = (block: StreamingBlock) =>
   block.type === 'reasoning' || block.type === 'tool_use';
 
+const isStandaloneTaskBlock = (block: StreamingBlock) =>
+  block.type === 'tool_use' && block.toolName?.toLowerCase() === 'task';
+
 export type WorkProcessSummary = 'editedFiles' | 'readFiles' | 'ranCommands' | 'loadedSkill' | 'accessedWeb' | 'calledTools';
 export type WorkProcessIconKind = 'edit' | 'command' | 'read' | 'skill' | 'web' | 'tool';
 
@@ -54,6 +57,11 @@ export function groupWorkProcessBlocks(blocks: StreamingBlock[]): WorkProcessEnt
   };
 
   for (const block of blocks) {
+    if (isStandaloneTaskBlock(block)) {
+      flush();
+      entries.push({ kind: 'block', block });
+      continue;
+    }
     if (isProcessBlock(block)) {
       current.push(block);
       continue;

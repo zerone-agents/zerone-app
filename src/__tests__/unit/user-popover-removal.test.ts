@@ -26,3 +26,13 @@ test('shows a loading state until the user lookup finishes', () => {
   assert.match(navRailSource, /userInfoLoading \? t\("common\.loading"\)/);
   assert.match(navRailSource, /userInfoLoading \? \(\s*<SpinnerGap size=\{20\} className="animate-spin" \/>/);
 });
+
+test('shows the user name initial without loading an avatar image', () => {
+  const userInfoSource = readFileSync('src/hooks/useUserInfo.ts', 'utf8');
+
+  assert.match(navRailSource, /userInfo\?\.display_name\?\.trim\(\) \|\| userInfo\?\.username\?\.trim\(\)/);
+  assert.match(navRailSource, /Array\.from\(userName\)\[0\]\?\.toLocaleUpperCase\(\)/);
+  assert.match(navRailSource, /\{userInitial\}/);
+  assert.doesNotMatch(navRailSource, /<img|userInfo\?\.avatar/);
+  assert.doesNotMatch(userInfoSource, /fetchAvatar|resolveAvatar/);
+});

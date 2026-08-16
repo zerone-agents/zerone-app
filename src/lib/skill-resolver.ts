@@ -7,7 +7,7 @@ import { getZeroneSkillsDir } from '@/lib/skill-scanner';
 export interface ResolvedSkill {
   name: string;
   description: string;
-  source: 'cloud' | 'zerone' | 'global' | 'project';
+  source: 'cloud' | 'zerone' | 'global';
   enabled: boolean;
   hasDbRecord: boolean;
   content?: string;

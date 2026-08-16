@@ -29,23 +29,16 @@ export async function POST(request: NextRequest) {
     const db = getDb();
 
     const now = new Date().toISOString().replace('T', ' ').split('.')[0];
-    const activeLock = db.prepare(
+    const sourceIsStreaming = !!db.prepare(
       "SELECT 1 FROM session_runtime_locks WHERE session_id = ? AND expires_at > ? LIMIT 1"
     ).get(sessionId, now);
-
-    if (activeLock) {
-      return NextResponse.json(
-        { success: false, error: 'Session is currently running, cannot fork' },
-        { status: 409 },
-      );
-    }
 
     const sdkSessionId = session.sdk_session_id;
     const sdkMessageId = getMessageSdkIdByRowid(rowid);
     let sdkForked = false;
     let forkedId: string | null = null;
 
-    if (sdkSessionId && sdkMessageId) {
+    if (!sourceIsStreaming && sdkSessionId && sdkMessageId) {
       try {
         const { forkSession } = await import('@zerone-agent/agent-sdk');
         forkedId = await forkSession(

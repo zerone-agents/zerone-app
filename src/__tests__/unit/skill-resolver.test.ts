@@ -46,15 +46,7 @@ test('resolves a top-level symlinked user skill through the SDK filesystem loade
 });
 
 test('constructs availableSkills only from enabled database records', () => {
-  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'project-skill-allowlist-'));
-  try {
-    const skillDir = path.join(workspace, '.zerone', 'skills', 'agentuse-share');
-    fs.mkdirSync(skillDir, { recursive: true });
-    fs.writeFileSync(path.join(skillDir, 'SKILL.md'), '---\nname: agentuse-share\n---\nContent');
-    addAgentSkill('allowlist-test-agent', 'unrelated-skill', false);
+  addAgentSkill('allowlist-test-agent', 'unrelated-skill', false);
 
-    assert.deepEqual(resolveAvailableSkills('allowlist-test-agent', workspace), [DISABLED_SKILL_SENTINEL]);
-  } finally {
-    fs.rmSync(workspace, { recursive: true, force: true });
-  }
+  assert.deepEqual(resolveAvailableSkills('allowlist-test-agent'), [DISABLED_SKILL_SENTINEL]);
 });
