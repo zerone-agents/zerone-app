@@ -14,6 +14,7 @@ import { EditDiffViewer } from './EditDiffViewer';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { StreamingBlock } from '@/types';
 import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
+import { CollapsibleStreamBody } from '@/components/ai-elements/collapsible-stream-body';
 import { MultiTaskChildrenView } from './MultiTaskChildrenView';
 import { MultiTaskInputDisplay } from './PermissionSubComponents';
 
@@ -281,13 +282,17 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
               )}>
                 {isMultiTask && category === 'agent' ? (
                   isRunning ? (hasChildren ? (
+                    <CollapsibleStreamBody
+                      isStreaming={isRunning}
+                      onCollapse={() => setExpanded(false)}
+                    >
                       <MultiTaskChildrenView
                         subagentChildren={subagentChildren!}
                         parentStatus={status}
                         finalResult={result}
                         isParentRunning={isRunning}
-                        onCollapseParent={() => setExpanded(false)}
                       />
+                    </CollapsibleStreamBody>
                     ) : null) : (
                     <>
                       <MultiTaskInputDisplay input={input as Record<string, unknown>} />
@@ -295,7 +300,11 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
                     </>
                   )
                 ) : category === 'agent' && isRunning && hasChildren ? (
-                  <div className="space-y-0.5">
+                  <CollapsibleStreamBody
+                    isStreaming={isRunning}
+                    onCollapse={() => setExpanded(false)}
+                    contentClassName="space-y-0.5"
+                  >
                     {subagentChildren!.filter((b: StreamingBlock) => b.type !== 'tool_result').map((block: StreamingBlock) => {
                       switch (block.type) {
                         case 'reasoning':
@@ -326,15 +335,14 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
                         case 'text':
                           return (
                             <div key={block.id} className="text-sm">
-                              <MessageResponse>{block.content.trim()}</MessageResponse>
+                              <MessageResponse animated={block.isStreaming}>{block.content.trim()}</MessageResponse>
                             </div>
                           );
                         default:
                           return null;
                       }
                     })}
-                    <CollapseFooter onCollapse={() => setExpanded(false)} />
-                  </div>
+                  </CollapsibleStreamBody>
                 ) : (
                   renderResult()
                 )}

@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { StreamingBlock } from '@/types';
-import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
+import { CollapsibleStreamBody } from '@/components/ai-elements/collapsible-stream-body';
+import { MessageResponse } from '@/components/ai-elements/message';
 
 interface CompactBlockProps {
   block: StreamingBlock;
@@ -69,22 +70,29 @@ export function CompactBlock({ block }: CompactBlockProps) {
               transition={{ duration: 0.12, ease: 'easeOut' }}
             >
               <div className="ml-1.5 mt-0.5 border-l-2 border-primary/30 pl-2 py-1">
-                {summary && (
-                  <div className="text-xs text-muted-foreground mb-1">
-                    {t('compact.summary')}
-                  </div>
-                )}
-                {block.content && (
-                  <div className="text-sm text-muted-foreground/80 whitespace-pre-wrap">
-                    {block.content}
-                  </div>
-                )}
-                {!block.content && !summary && isStreaming && (
-                  <div className="text-xs text-muted-foreground/50">
-                    {t('compact.inProgress')}
-                  </div>
-                )}
-                <CollapseFooter onCollapse={() => setExpanded(false)} />
+                <CollapsibleStreamBody
+                  isStreaming={isStreaming}
+                  onCollapse={() => setExpanded(false)}
+                >
+                  {summary && (
+                    <div className="text-xs text-muted-foreground mb-1">
+                      {t('compact.summary')}
+                    </div>
+                  )}
+                  {block.content && (
+                    <MessageResponse
+                      animated={isStreaming}
+                      className="mt-0 text-sm text-muted-foreground/80"
+                    >
+                      {block.content}
+                    </MessageResponse>
+                  )}
+                  {!block.content && !summary && isStreaming && (
+                    <div className="text-xs text-muted-foreground/50">
+                      {t('compact.inProgress')}
+                    </div>
+                  )}
+                </CollapsibleStreamBody>
               </div>
             </motion.div>
           </motion.div>

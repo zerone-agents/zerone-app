@@ -57,10 +57,21 @@ test('composer selectors render above the TodoList capsule', () => {
   assert.match(capsule, /className="relative z-40/);
 });
 
+test('conversation content fades into the TodoList and composer area', () => {
+  const conversation = readFileSync('src/components/ai-elements/conversation.tsx', 'utf8');
+
+  assert.match(conversation, /absolute top-0 left-0 right-0 h-2/);
+  assert.match(conversation, /absolute bottom-0 left-0 right-0 h-8/);
+  assert.match(conversation, /bg-gradient-to-b from-transparent to-background/);
+  assert.match(conversation, /pointer-events-none/);
+});
+
 test('file tree overlay renders above the chat composer', () => {
   const chatPage = readFileSync('src/app/chat/[id]/page.tsx', 'utf8');
   const composer = readFileSync('src/components/chat/MessageInput.tsx', 'utf8');
 
   assert.match(chatPage, /"z-60 pointer-events-auto bg-background"/);
+  assert.match(chatPage, /"fixed top-11 right-0 bottom-0/);
+  assert.doesNotMatch(chatPage, /<div className="h-11 shrink-0" \/>/);
   assert.match(composer, /data-chat-composer className="relative z-50/);
 });

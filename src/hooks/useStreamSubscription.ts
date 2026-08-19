@@ -14,6 +14,11 @@ import { isFinalizedStreamGeneration } from '@/lib/stream-generation';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getSessionCache, setSessionCache } from '@/lib/session-cache';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
+import {
+  appendStreamErrorMessage,
+  makeStreamErrorMessage,
+  reconcileStreamErrorMessage,
+} from '@/lib/stream-error-message';
 import type { TranslationKey } from '@/i18n';
 
 interface UseStreamSubscriptionOpts {
@@ -36,12 +41,13 @@ function buildErrorContent(
 async function persistErrorToDb(
   sessionId: string,
   content: string,
+  generationId: number,
 ): Promise<Message | null> {
   try {
     const res = await fetch('/api/chat/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: sessionId, role: 'error', content }),
+      body: JSON.stringify({ session_id: sessionId, role: 'error', content, generation_id: generationId }),
     });
     if (res.ok) {
       const data = await res.json();
@@ -66,14 +72,17 @@ function handleStreamError(
   errorContent: string,
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>,
   signal: AbortSignal,
+  generationId: number,
   preserveTempMessages: boolean = false,
 ) {
+  const localError = makeStreamErrorMessage(sessionId, errorContent, generationId);
+  setMessages((prev) => appendStreamErrorMessage(prev, localError));
+
   if (preserveTempMessages) {
-    setMessages((prev) => [...prev, makeLocalError(sessionId, errorContent)]);
-    persistErrorToDb(sessionId, errorContent).catch(() => {});
+    persistErrorToDb(sessionId, errorContent, generationId).catch(() => {});
     return;
   }
-  persistErrorToDb(sessionId, errorContent).then((saved) => {
+  persistErrorToDb(sessionId, errorContent, generationId).then((saved) => {
     fetch(`/api/chat/sessions/${sessionId}/messages?limit=${MESSAGE_PAGE_SIZE}`, { signal })
       .then(res => res.ok ? res.json() : null)
       .then(data => {
@@ -84,14 +93,18 @@ function handleStreamError(
           if (hasError) {
             setMessages(data.messages);
           } else {
-            setMessages([...data.messages, saved ?? makeLocalError(sessionId, errorContent)]);
+            setMessages([...data.messages, saved ?? localError]);
           }
         } else {
-          setMessages((prev) => [...prev, saved ?? makeLocalError(sessionId, errorContent)]);
+          if (saved) {
+            setMessages((prev) => reconcileStreamErrorMessage(prev, localError.id, saved));
+          }
         }
       })
       .catch(() => {
-        setMessages((prev) => [...prev, saved ?? makeLocalError(sessionId, errorContent)]);
+        if (saved) {
+          setMessages((prev) => reconcileStreamErrorMessage(prev, localError.id, saved));
+        }
       });
   });
 }
@@ -103,7 +116,7 @@ function fetchMessagesWithRetry(
   sessionId: string,
   setMessages: React.Dispatch<React.SetStateAction<Message[]>>,
   signal: AbortSignal,
-  opts: { errorMsg: string | null; expectAssistant: boolean },
+  opts: { errorMsg: string | null; expectAssistant: boolean; generationId: number },
 ): void {
   const { errorMsg, expectAssistant } = opts;
   let attempt = 0;
@@ -130,7 +143,7 @@ function fetchMessagesWithRetry(
             (m: Message) => m.role === 'error' && m.content === errorMsg,
           );
           if (!hasStoppedError) {
-            persistErrorToDb(sessionId, errorMsg).catch(() => {});
+            persistErrorToDb(sessionId, errorMsg, opts.generationId).catch(() => {});
             messages = [...messages, makeLocalError(sessionId, errorMsg)];
           }
         }
@@ -183,7 +196,7 @@ export function useStreamSubscription({
         const errorContent = buildErrorContent(snapshot, t);
         if (errorContent) {
           const isSessionBusy = snapshot.errorCode === 'streamError.sessionBusy';
-          handleStreamError(sessionId, errorContent, setMessages, abortController.signal, isSessionBusy);
+          handleStreamError(sessionId, errorContent, setMessages, abortController.signal, snapshot.startedAt, isSessionBusy);
         } else {
           setMessages((prev) => [...prev, makeLocalError(sessionId, snapshot.error ?? 'Unknown error')]);
         }
@@ -211,7 +224,11 @@ export function useStreamSubscription({
       clearSnapshot(sessionId);
       setStreamSnapshot(null);
 
-      fetchMessagesWithRetry(sessionId, setMessages, abortController.signal, { errorMsg: stoppedErrorMsg, expectAssistant: !!snapshot.finalMessageContent });
+      fetchMessagesWithRetry(sessionId, setMessages, abortController.signal, {
+        errorMsg: stoppedErrorMsg,
+        expectAssistant: !!snapshot.finalMessageContent,
+        generationId: snapshot.startedAt,
+      });
     };
 
     if (existing) {
