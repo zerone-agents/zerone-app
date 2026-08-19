@@ -24,7 +24,7 @@ import {
 
 import { useTranslation } from "@/hooks/useTranslation";
 import { Shimmer } from "./shimmer";
-import { CollapseFooter } from "./collapse-footer";
+import { CollapsibleStreamBody } from "./collapsible-stream-body";
 
 interface ReasoningContextValue {
   isStreaming: boolean;
@@ -173,7 +173,7 @@ export type ReasoningContentProps = {
 
 export const ReasoningContent = memo(
   ({ className, children }: ReasoningContentProps) => {
-    const { isOpen, setIsOpen } = useReasoning();
+    const { isOpen, isStreaming, setIsOpen } = useReasoning();
     return (
       <AnimatePresence initial={false}>
         {isOpen && (
@@ -191,10 +191,14 @@ export const ReasoningContent = memo(
               transition={{ duration: 0.12, ease: "easeOut" }}
               className={cn("p-2 text-sm text-muted-foreground outline-none", className)}
             >
-              <MarkdownContent variant="full" animated={false}>
-                {children}
-              </MarkdownContent>
-              <CollapseFooter onCollapse={() => setIsOpen(false)} />
+              <CollapsibleStreamBody
+                isStreaming={isStreaming}
+                onCollapse={() => setIsOpen(false)}
+              >
+                <MarkdownContent variant="full" animated={isStreaming}>
+                  {children}
+                </MarkdownContent>
+              </CollapsibleStreamBody>
             </motion.div>
           </motion.div>
         )}

@@ -155,7 +155,7 @@ function renderGroupBlocks(
       case 'text':
         return (
           <div key={block.id} className="text-sm">
-            <MessageResponse>{block.content.trim()}</MessageResponse>
+            <MessageResponse animated={block.isStreaming}>{block.content.trim()}</MessageResponse>
           </div>
         );
       default:
@@ -171,8 +171,6 @@ interface MultiTaskChildrenViewProps {
   finalResult?: string;
   /** 父 block 是否还在运行中 */
   isParentRunning: boolean;
-  /** 父 block 的展开状态控制 */
-  onCollapseParent: () => void;
 }
 
 export function MultiTaskChildrenView({
@@ -180,21 +178,10 @@ export function MultiTaskChildrenView({
   parentStatus,
   finalResult,
   isParentRunning,
-  onCollapseParent,
 }: MultiTaskChildrenViewProps) {
   const { t } = useTranslation();
-  const [expandedTaskKeys, setExpandedTaskKeys] = useState<Set<string>>(new Set());
   const groups = groupChildrenByTask(subagentChildren);
   const payload = parseMultiTaskResult(finalResult);
-
-  const setTaskExpanded = (key: string, expanded: boolean) => {
-    setExpandedTaskKeys((previous) => {
-      const next = new Set(previous);
-      if (expanded) next.add(key);
-      else next.delete(key);
-      return next;
-    });
-  };
 
   // 汇总统计
   const stats = groups.reduce(
@@ -239,7 +226,6 @@ export function MultiTaskChildrenView({
             status={status}
             parentStatus={parentStatus}
             matched={matched}
-            onExpandedChange={(expanded) => setTaskExpanded(taskKey, expanded)}
           />
         );
       })}
@@ -254,7 +240,6 @@ export function MultiTaskChildrenView({
         </div>
       )}
 
-      {expandedTaskKeys.size === 0 && <CollapseFooter onCollapse={onCollapseParent} />}
     </div>
   );
 }
@@ -265,10 +250,9 @@ interface TaskGroupItemProps {
   status: TaskGroupStatus;
   parentStatus: ChildToolStatus;
   matched?: MultiTaskSubtaskResult;
-  onExpandedChange: (expanded: boolean) => void;
 }
 
-function TaskGroupItem({ group, title, status, parentStatus, matched, onExpandedChange }: TaskGroupItemProps) {
+function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGroupItemProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const showMaxTurnsWarning = matched?.maxTurnsHit;
@@ -278,7 +262,6 @@ function TaskGroupItem({ group, title, status, parentStatus, matched, onExpanded
 
   const setGroupExpanded = (next: boolean) => {
     setExpanded(next);
-    onExpandedChange(next);
   };
 
   return (
