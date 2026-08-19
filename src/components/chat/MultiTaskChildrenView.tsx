@@ -155,7 +155,7 @@ function renderGroupBlocks(
       case 'text':
         return (
           <div key={block.id} className="text-sm">
-            <MessageResponse animated={block.isStreaming}>{block.content.trim()}</MessageResponse>
+            <MessageResponse>{block.content.trim()}</MessageResponse>
           </div>
         );
       default:
@@ -304,7 +304,7 @@ function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGrou
           >
             <div className={cn(
               "flex flex-col px-2 pb-1.5 pt-0.5 border-t border-border/30",
-              status === 'running' && "min-h-[min(60vh,24rem)]",
+              status === 'running' && "h-[min(60vh,36rem)]",
             )}>
               {/* 失败错误信息（红色） */}
               {isFailed && matched?.error && (

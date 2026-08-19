@@ -41,7 +41,7 @@ export function CollapsibleStreamBody({
     <div
       className={cn(
         'flex min-h-0 flex-col overflow-hidden',
-        isStreaming ? "h-[min(60vh,24rem)]" : "max-h-[min(60vh,24rem)]",
+        isStreaming ? "h-[min(60vh,36rem)]" : "max-h-[min(60vh,36rem)]",
         className,
       )}
     >
