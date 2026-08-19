@@ -22,4 +22,5 @@ test('streaming expandable blocks keep their collapse control stable inside the 
   assert.match(compact, /<MessageResponse[\s\S]*animated=\{isStreaming\}/);
   assert.match(toolCall, /<MessageResponse animated=\{block\.isStreaming\}>/);
   assert.match(multiTask, /<MessageResponse animated=\{block\.isStreaming\}>/);
+  assert.match(multiTask, /status === 'running' && "min-h-\[min\(60vh,24rem\)\]"/);
 });

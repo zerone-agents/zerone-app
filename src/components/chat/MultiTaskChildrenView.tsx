@@ -302,7 +302,10 @@ function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGrou
             transition={{ duration: 0.15, ease: 'easeOut' }}
             style={{ overflow: 'hidden', transformOrigin: 'top' }}
           >
-            <div className="px-2 pb-1.5 pt-0.5 border-t border-border/30">
+            <div className={cn(
+              "flex flex-col px-2 pb-1.5 pt-0.5 border-t border-border/30",
+              status === 'running' && "min-h-[min(60vh,24rem)]",
+            )}>
               {/* 失败错误信息（红色） */}
               {isFailed && matched?.error && (
                 <div className="text-xs text-status-error-foreground mb-1">{matched.error}</div>
@@ -321,7 +324,7 @@ function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGrou
                 </div>
               )}
               {/* 子代理流内容 */}
-              <div className="space-y-0.5 mt-0.5">
+              <div className="space-y-0.5 mt-0.5 flex-1">
                 {renderGroupBlocks(group.blocks, parentStatus)}
               </div>
               <CollapseFooter

@@ -14,6 +14,11 @@ import { isFinalizedStreamGeneration } from '@/lib/stream-generation';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getSessionCache, setSessionCache } from '@/lib/session-cache';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
+import {
+  appendStreamErrorMessage,
+  makeStreamErrorMessage,
+  reconcileStreamErrorMessage,
+} from '@/lib/stream-error-message';
 import type { TranslationKey } from '@/i18n';
 
 interface UseStreamSubscriptionOpts {
@@ -70,8 +75,10 @@ function handleStreamError(
   generationId: number,
   preserveTempMessages: boolean = false,
 ) {
+  const localError = makeStreamErrorMessage(sessionId, errorContent, generationId);
+  setMessages((prev) => appendStreamErrorMessage(prev, localError));
+
   if (preserveTempMessages) {
-    setMessages((prev) => [...prev, makeLocalError(sessionId, errorContent)]);
     persistErrorToDb(sessionId, errorContent, generationId).catch(() => {});
     return;
   }
@@ -86,14 +93,18 @@ function handleStreamError(
           if (hasError) {
             setMessages(data.messages);
           } else {
-            setMessages([...data.messages, saved ?? makeLocalError(sessionId, errorContent)]);
+            setMessages([...data.messages, saved ?? localError]);
           }
         } else {
-          setMessages((prev) => [...prev, saved ?? makeLocalError(sessionId, errorContent)]);
+          if (saved) {
+            setMessages((prev) => reconcileStreamErrorMessage(prev, localError.id, saved));
+          }
         }
       })
       .catch(() => {
-        setMessages((prev) => [...prev, saved ?? makeLocalError(sessionId, errorContent)]);
+        if (saved) {
+          setMessages((prev) => reconcileStreamErrorMessage(prev, localError.id, saved));
+        }
       });
   });
 }
