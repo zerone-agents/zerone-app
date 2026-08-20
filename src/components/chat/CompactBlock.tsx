@@ -80,10 +80,7 @@ export function CompactBlock({ block }: CompactBlockProps) {
                     </div>
                   )}
                   {block.content && (
-                    <MessageResponse
-                      animated={isStreaming}
-                      className="mt-0 text-sm text-muted-foreground/80"
-                    >
+                    <MessageResponse className="mt-0 text-sm text-muted-foreground/80">
                       {block.content}
                     </MessageResponse>
                   )}

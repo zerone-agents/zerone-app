@@ -9,7 +9,7 @@ test('streaming expandable blocks keep their collapse control stable inside the 
   const toolCall = readFileSync('src/components/chat/ToolCallBlock.tsx', 'utf8');
   const multiTask = readFileSync('src/components/chat/MultiTaskChildrenView.tsx', 'utf8');
 
-  assert.match(body, /isStreaming \? "h-\[min\(60vh,24rem\)\]" : "max-h-\[min\(60vh,24rem\)\]"/);
+  assert.match(body, /isStreaming \? "h-\[min\(60vh,36rem\)\]" : "max-h-\[min\(60vh,36rem\)\]"/);
   assert.match(body, /min-h-0 flex-1 overflow-y-auto overscroll-contain/);
   assert.match(body, /shrink-0/);
   assert.doesNotMatch(body, /\bfixed\b|\bsticky\b/);
@@ -18,9 +18,9 @@ test('streaming expandable blocks keep their collapse control stable inside the 
   assert.match(compact, /<CollapsibleStreamBody[\s\S]*isStreaming=\{isStreaming\}/);
   assert.match(toolCall, /<CollapsibleStreamBody[\s\S]*isStreaming=\{isRunning\}/);
 
-  assert.match(reasoning, /<MarkdownContent variant="full" animated=\{isStreaming\}>/);
-  assert.match(compact, /<MessageResponse[\s\S]*animated=\{isStreaming\}/);
-  assert.match(toolCall, /<MessageResponse animated=\{block\.isStreaming\}>/);
-  assert.match(multiTask, /<MessageResponse animated=\{block\.isStreaming\}>/);
-  assert.match(multiTask, /status === 'running' && "min-h-\[min\(60vh,24rem\)\]"/);
+  assert.match(reasoning, /<MarkdownContent variant="full" animated=\{false\}>/);
+  assert.doesNotMatch(compact, /<MessageResponse[\s\S]*animated=\{isStreaming\}/);
+  assert.doesNotMatch(toolCall, /<MessageResponse animated=\{block\.isStreaming\}>/);
+  assert.doesNotMatch(multiTask, /<MessageResponse animated=\{block\.isStreaming\}>/);
+  assert.match(multiTask, /status === 'running' && "h-\[min\(60vh,36rem\)\]"/);
 });

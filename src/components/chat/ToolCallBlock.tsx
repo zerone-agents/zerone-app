@@ -335,7 +335,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
                         case 'text':
                           return (
                             <div key={block.id} className="text-sm">
-                              <MessageResponse animated={block.isStreaming}>{block.content.trim()}</MessageResponse>
+                              <MessageResponse>{block.content.trim()}</MessageResponse>
                             </div>
                           );
                         default:

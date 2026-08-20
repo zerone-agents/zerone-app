@@ -195,7 +195,7 @@ export const ReasoningContent = memo(
                 isStreaming={isStreaming}
                 onCollapse={() => setIsOpen(false)}
               >
-                <MarkdownContent variant="full" animated={isStreaming}>
+                <MarkdownContent variant="full" animated={false}>
                   {children}
                 </MarkdownContent>
               </CollapsibleStreamBody>
