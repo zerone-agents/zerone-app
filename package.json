@@ -1,7 +1,7 @@
 {
   "name": "zerone",
   "productName": "Zerone",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "private": true,
   "license": "AGPL-3.0-only",
   "workspaces": [
@@ -59,7 +59,7 @@
     "@lobehub/ui": "5.29.1",
     "@phosphor-icons/react": "^2.1.10",
     "@radix-ui/react-use-controllable-state": "^1.2.2",
-    "@zerone-agent/agent-sdk": "1.3.0",
+    "@zerone-agent/agent-sdk": "1.3.1",
     "ai": "^6.0.73",
     "ansi-to-react": "^6.2.6",
     "antd": "^6.4.3",
