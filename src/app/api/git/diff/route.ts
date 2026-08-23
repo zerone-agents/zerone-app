@@ -5,6 +5,7 @@ import simpleGit from 'simple-git';
 import { isPathSafe } from '@/lib/files';
 import { parseUnifiedDiff } from '@/lib/diff-parser';
 import { buildUntrackedDiff } from '@/lib/git-diff';
+import { getCommitFileDiff } from '@/lib/git-commit';
 import type { GitFileDiffResponse, ErrorResponse } from '@/types';
 
 const MAX_DIFF_BYTES = 1024 * 1024;
@@ -30,6 +31,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
   const dir = searchParams.get('dir');
   const filePath = searchParams.get('path');
+  const commit = searchParams.get('commit');
 
   if (!dir || !filePath) {
     return NextResponse.json<ErrorResponse>({ error: 'Missing dir or path parameter' }, { status: 400 });
@@ -51,6 +53,18 @@ export async function GET(request: NextRequest) {
   }
   if (!isRepo) {
     return NextResponse.json<ErrorResponse>({ error: 'Not a git repository' }, { status: 400 });
+  }
+
+  if (commit) {
+    try {
+      return NextResponse.json<GitFileDiffResponse>(
+        await getCommitFileDiff(resolvedDir, commit, filePath)
+      );
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const status = message === 'Invalid commit' || message === 'Path outside repository' || message === 'File is not part of commit' ? 400 : 500;
+      return NextResponse.json<ErrorResponse>({ error: message }, { status });
+    }
   }
 
   let statusChar = '';

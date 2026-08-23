@@ -8,7 +8,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
-import type { GitChangedFile, GitCommit, GitStatusResponse } from '@/types';
+import type { GitChangedFile, GitCommit, GitCommitFilesResponse, GitStatusResponse } from '@/types';
 
 const COLLAPSED_KEY = 'zerone:git-panel-collapsed';
 const COLLAPSED_EVENT = 'git-panel-collapse-change';
@@ -33,9 +33,13 @@ function setCollapsed(value: boolean) {
 }
 
 export function SessionGitPanel() {
-  const { workingDirectory, previewFile, previewMode, setPreviewFile } = usePanel();
+  const { workingDirectory, previewFile, previewMode, previewRevision, setPreviewFile } = usePanel();
   const { t } = useTranslation();
   const [status, setStatus] = useState<GitStatusResponse | null>(null);
+  const [expandedCommit, setExpandedCommit] = useState<string | null>(null);
+  const [commitFiles, setCommitFiles] = useState<Record<string, GitChangedFile[]>>({});
+  const [commitLoading, setCommitLoading] = useState<string | null>(null);
+  const [commitErrors, setCommitErrors] = useState<Record<string, boolean>>({});
   const collapsed = useSyncExternalStore(subscribeCollapse, getCollapsedSnapshot, getCollapsedServerSnapshot);
 
   const fetchStatus = useCallback(async () => {
@@ -73,6 +77,40 @@ export function SessionGitPanel() {
       setPreviewFile(null);
     } else {
       setPreviewFile(absPath, 'diff');
+    }
+  };
+
+  const commitCacheKey = (hash: string) => `${workingDirectory}:${hash}`;
+
+  const handleCommitToggle = async (commit: GitCommit) => {
+    if (expandedCommit === commit.hash) {
+      setExpandedCommit(null);
+      return;
+    }
+    setExpandedCommit(commit.hash);
+    const key = commitCacheKey(commit.hash);
+    if (commitFiles[key] || commitLoading === key) return;
+    setCommitLoading(key);
+    setCommitErrors((current) => ({ ...current, [key]: false }));
+    try {
+      const searchParams = new URLSearchParams({ dir: workingDirectory, hash: commit.hash });
+      const response = await fetch(`/api/git/commit-files?${searchParams.toString()}`);
+      if (!response.ok) throw new Error('Failed to load commit files');
+      const data: GitCommitFilesResponse = await response.json();
+      setCommitFiles((current) => ({ ...current, [key]: data.files }));
+    } catch {
+      setCommitErrors((current) => ({ ...current, [key]: true }));
+    } finally {
+      setCommitLoading((current) => current === key ? null : current);
+    }
+  };
+
+  const handleCommitFileClick = (commit: GitCommit, filePath: string) => {
+    const absPath = path.join(workingDirectory, filePath).replace(/\\/g, '/');
+    if (previewFile === absPath && previewMode === 'diff' && previewRevision === commit.hash) {
+      setPreviewFile(null);
+    } else {
+      setPreviewFile(absPath, 'diff', commit.hash);
     }
   };
 
@@ -166,7 +204,19 @@ export function SessionGitPanel() {
           {status.recentCommits.length > 0 && (
             <div className="mt-0.5">
               {status.recentCommits.map((commit) => (
-                <RecentCommitRow key={commit.hash} commit={commit} />
+                <RecentCommitRow
+                  key={commit.hash}
+                  commit={commit}
+                  expanded={expandedCommit === commit.hash}
+                  files={commitFiles[commitCacheKey(commit.hash)]}
+                  loading={commitLoading === commitCacheKey(commit.hash)}
+                  error={commitErrors[commitCacheKey(commit.hash)]}
+                  loadingLabel={t('git.commitFilesLoading')}
+                  errorLabel={t('git.commitFilesError')}
+                  emptyLabel={t('git.commitNoFiles')}
+                  onToggle={() => void handleCommitToggle(commit)}
+                  onFileOpen={(filePath) => handleCommitFileClick(commit, filePath)}
+                />
               ))}
             </div>
           )}
@@ -228,13 +278,45 @@ function ChangedFileRow({ file, onOpen }: { file: GitChangedFile; onOpen: () => 
   );
 }
 
-function RecentCommitRow({ commit }: { commit: GitCommit }) {
+function RecentCommitRow({
+  commit,
+  expanded,
+  files,
+  loading,
+  error,
+  loadingLabel,
+  errorLabel,
+  emptyLabel,
+  onToggle,
+  onFileOpen,
+}: {
+  commit: GitCommit;
+  expanded: boolean;
+  files?: GitChangedFile[];
+  loading: boolean;
+  error?: boolean;
+  loadingLabel: string;
+  errorLabel: string;
+  emptyLabel: string;
+  onToggle: () => void;
+  onFileOpen: (filePath: string) => void;
+}) {
   const subjectRef = useRef<HTMLSpanElement>(null);
   const [isTruncated, setIsTruncated] = useState(false);
 
   const row = (
     <div
-      className="flex items-start gap-1.5 px-1 py-0.5 text-[12px] font-mono leading-[18px] text-muted-foreground cursor-default"
+      role="button"
+      tabIndex={0}
+      aria-expanded={expanded}
+      onClick={onToggle}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onToggle();
+        }
+      }}
+      className="flex items-start gap-1.5 rounded px-1 py-0.5 text-[12px] font-mono leading-[18px] text-muted-foreground cursor-pointer transition-colors hover:bg-muted/50"
       onMouseEnter={() => {
         if (subjectRef.current) {
           setIsTruncated(subjectRef.current.scrollWidth > subjectRef.current.clientWidth);
@@ -247,7 +329,7 @@ function RecentCommitRow({ commit }: { commit: GitCommit }) {
     </div>
   );
 
-  return (
+  return <div>
     <Tooltip delayDuration={500}>
       <TooltipTrigger asChild>{row}</TooltipTrigger>
       {isTruncated && (
@@ -256,7 +338,30 @@ function RecentCommitRow({ commit }: { commit: GitCommit }) {
         </TooltipContent>
       )}
     </Tooltip>
-  );
+    {expanded && (
+      <div className="ml-2">
+        {loading ? (
+          <CommitStateRow>{loadingLabel}</CommitStateRow>
+        ) : error ? (
+          <CommitStateRow>{errorLabel}</CommitStateRow>
+        ) : files?.length ? (
+          files.map((file, index) => (
+            <ChangedFileRow
+              key={`${file.path}-${index}`}
+              file={file}
+              onOpen={() => onFileOpen(file.path)}
+            />
+          ))
+        ) : (
+          <CommitStateRow>{emptyLabel}</CommitStateRow>
+        )}
+      </div>
+    )}
+  </div>;
+}
+
+function CommitStateRow({ children }: { children: string }) {
+  return <div className="px-1 py-1 text-[11px] text-muted-foreground">{children}</div>;
 }
 
 function markerFor(status: string): string {

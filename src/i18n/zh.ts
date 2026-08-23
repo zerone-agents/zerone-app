@@ -528,6 +528,9 @@ const zh: Record<TranslationKey, string> = {
   'git.binaryFile': '二进制文件',
   'git.noChanges': '无变更',
   'git.diffTruncated': '差异已截断',
+  'git.commitFilesLoading': '正在读取文件…',
+  'git.commitFilesError': '读取提交文件失败',
+  'git.commitNoFiles': '此提交没有文件变更',
 
   // ── Tool call block ─────────────────────────────────────────
 
