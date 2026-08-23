@@ -76,3 +76,4 @@ coscli.log
 # local domain design notes
 /CONTEXT.md
 /docs/adr/
+/docs/superpowers/
