@@ -627,6 +627,10 @@ export interface GitChangedFile {
   deletions?: number;
 }
 
+export interface GitCommitFilesResponse {
+  files: GitChangedFile[];
+}
+
 export interface GitStatusResponse {
   isRepo: boolean;
   branch: string | null;

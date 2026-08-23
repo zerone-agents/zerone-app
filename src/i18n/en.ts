@@ -531,6 +531,9 @@ const en = {
   'git.binaryFile': 'Binary file',
   'git.noChanges': 'No changes',
   'git.diffTruncated': 'Diff truncated',
+  'git.commitFilesLoading': 'Loading files…',
+  'git.commitFilesError': 'Failed to load commit files',
+  'git.commitNoFiles': 'No changed files',
 
   // ── Tool call block ─────────────────────────────────────────
 

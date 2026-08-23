@@ -27,7 +27,8 @@ export interface PanelContextValue {
   setPendingApprovalSessionId: (id: string) => void;
   previewFile: string | null;
   previewMode: "file" | "diff";
-  setPreviewFile: (path: string | null, mode?: "file" | "diff") => void;
+  previewRevision: string | null;
+  setPreviewFile: (path: string | null, mode?: "file" | "diff", revision?: string | null) => void;
   isUserBound: boolean;
   setIsUserBound: (bound: boolean) => void;
   maxPreviewWidth: number;

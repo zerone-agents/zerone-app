@@ -26,7 +26,7 @@ const PREVIEW_DEFAULT_WIDTH = 480;
 const MD_RENDER_LINE_LIMIT = 2000;
 export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
   const { resolvedTheme } = useTheme();
-  const { workingDirectory, resolveBaseDir, previewFile, previewMode, setPreviewFile, setPreviewOpen } = usePanel();
+  const { workingDirectory, resolveBaseDir, previewFile, previewMode, previewRevision, setPreviewFile, setPreviewOpen } = usePanel();
   const { t } = useTranslation();
   const isDark = resolvedTheme === "dark"; const isDiff = previewMode === "diff";
   const [preview, setPreview] = useState<FilePreviewType | null>(null);
@@ -127,7 +127,9 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
         const base = baseDir || "";
         const resolvedPath = path.resolve(base, filePath);
         const relPath = path.relative(base, resolvedPath);
-        const res = await fetch(`/api/git/diff?dir=${encodeURIComponent(base)}&path=${encodeURIComponent(relPath)}`);
+        const searchParams = new URLSearchParams({ dir: base, path: relPath });
+        if (previewRevision) searchParams.set('commit', previewRevision);
+        const res = await fetch(`/api/git/diff?${searchParams.toString()}`);
         if (!res.ok) {
           const data = await res.json();
           throw new Error(data.error || "Failed to load diff");
@@ -149,7 +151,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     } finally {
       setLoading(false);
     }
-  }, [filePath, baseDir, isDiff]);
+  }, [filePath, baseDir, isDiff, previewRevision]);
 
   const handleExternalChange = useCallback(() => {
     if (editMode) {
@@ -190,7 +192,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     resetEditState();
     loadPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filePath, baseDir, previewMode]);
+  }, [filePath, baseDir, previewMode, previewRevision]);
 
   useEffect(() => {
     if (isWorkspaceMemory || !preview || preview.type !== 'text') return;
