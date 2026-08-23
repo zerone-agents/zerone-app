@@ -2,9 +2,9 @@
 
 import type { ComponentProps } from 'react';
 import { Markdown } from '@lobehub/ui';
-import { useTheme } from '@/components/layout/ThemeProvider';
 import { extractFrontmatter, FrontmatterTable } from '@/lib/frontmatter-render';
 import { cn } from '@/lib/utils';
+import { OfficialMermaid } from './official-mermaid';
 
 function normalizeListBlankLines(md: string): string {
   const parts = md.split(/(```[\s\S]*?```)/g);
@@ -66,7 +66,6 @@ export function MarkdownContent({
   components,
   componentProps,
 }: MarkdownContentProps) {
-  const { resolvedTheme } = useTheme();
   const isSimple = variant === 'simple';
   const raw = typeof children === 'string' ? children : '';
   const content = normalizeShieldsBadgeLines(normalizeListBlankLines(raw));
@@ -86,8 +85,15 @@ export function MarkdownContent({
         enableLatex={variant === 'full'}
         enableMermaid={variant === 'full'}
         componentProps={{
-          ...(variant === 'full' ? { mermaid: { theme: resolvedTheme === 'dark' ? 'dark' : 'default' } } : {}),
           ...componentProps,
+          ...(variant === 'full' ? {
+            mermaid: {
+              ...componentProps?.mermaid,
+              bodyRender: ({ content, originalNode }) => (
+                <OfficialMermaid fallback={originalNode} source={content} />
+              ),
+            },
+          } : {}),
         }}
         fullFeaturedCodeBlock
         allowHtml={!isSimple}
