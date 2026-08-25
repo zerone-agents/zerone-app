@@ -1,4 +1,4 @@
-import { createAgent, initCronTools } from '@zerone-agent/agent-sdk';
+import { createAgent } from '@zerone-agent/agent-sdk';
 import type { Agent } from '@zerone-agent/agent-sdk';
 import { EventEmitter } from 'node:events';
 import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
@@ -9,7 +9,7 @@ import { MemorySummary } from './memory/summary';
 import type { MemoryTarget } from './memory/types';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
 import { isImageFile } from '@/types';
-import { SqliteCronStorage } from './cron/cron-storage';
+import { getSdkCronService } from './cron/cron-service';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
 import { setCachedMcpStatus } from './agent-sdk-capabilities';
 import { updateSdkSessionId, getAllSessions, getLatestMessage, getMessages, getMessagesAfterTime, updateMessageSdkId } from './db';
@@ -42,7 +42,6 @@ const sharedMemoryEvents = new EventEmitter();
 
 const summaryMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'summary', events: sharedMemoryEvents });
 const dreamingMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'dreaming', events: sharedMemoryEvents });
-initCronTools(new SqliteCronStorage());
 
 const summaryMemoryTool = createMemoryTool(summaryMemoryProvider, { allowedTargets: ['workspace'] as MemoryTarget[] });
 const summaryMemorySearchTool = createMemorySearchTool(summaryMemoryProvider);
@@ -305,6 +304,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
         agentOptions.toolServices = createAgentToolServices(
           createAskUserHandler(sessionId, enqueue),
         );
+        agentOptions.cronService = getSdkCronService();
 
         // ── Step 2: Permission handler ──
         if (!skipPermissions) {

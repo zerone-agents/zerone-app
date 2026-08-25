@@ -194,11 +194,12 @@ describe('cron-human: cronToHuman', () => {
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { CronScheduler } = require('../../lib/cron/cron-scheduler') as typeof import('../../lib/cron/cron-scheduler');
-import type { CronStorage, CronTask } from '@zerone-agent/agent-sdk';
+import type { CronTask } from '@zerone-agent/agent-sdk';
+import type { CronSchedulerStorage } from '../../lib/cron/cron-scheduler';
 
 type CronTaskLike = CronTask;
 
-class MockStorage implements CronStorage {
+class MockStorage implements CronSchedulerStorage {
   tasks: CronTaskLike[] = [];
   removeCalls: string[][] = [];
   markFiredCalls: Array<{ ids: string[]; firedAt: number }> = [];

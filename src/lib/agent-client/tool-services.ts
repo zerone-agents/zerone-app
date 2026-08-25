@@ -11,6 +11,7 @@ export function createAgentToolServices(
     askUser,
     findTool: { deferredTools: [], activatedTools: new Set() },
     config: new Map(),
+    cron: null,
   };
 }
 

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import type { CronStorage, CronTask } from '@zerone-agent/agent-sdk';
+import type { CronTask } from '@zerone-agent/agent-sdk';
+import type { CronSchedulerStorage } from '../../lib/cron/cron-scheduler';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { CronScheduler } = require('../../lib/cron/cron-scheduler') as typeof import('../../lib/cron/cron-scheduler');
@@ -16,7 +17,7 @@ const {
   updateCronExecution,
 } = require('../../lib/db') as typeof import('../../lib/db');
 
-class MockCronStorage implements CronStorage {
+class MockCronStorage implements CronSchedulerStorage {
   constructor(public tasks: CronTask[] = []) {}
 
   readonly removeCalls: string[][] = [];

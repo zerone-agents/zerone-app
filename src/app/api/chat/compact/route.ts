@@ -1,12 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import {
-  compactConversationStream,
-  createAutoCompactState,
+  compactSessionStream,
   createProvider,
-  loadSession,
-  saveSession,
-  SessionData,
 } from '@zerone-agent/agent-sdk';
 import { getSession, acquireSessionLock, releaseSessionLock, setSessionRuntimeStatus, addMessage } from '@/lib/db';
 import { resolveForAgentRuntime } from '@/lib/provider-resolver';
@@ -66,15 +62,6 @@ export async function POST(request: NextRequest) {
 
     const currentModel = session.model || resolved.model;
 
-    const sdkSession = await loadSession(session.sdk_session_id);
-    if (!sdkSession) {
-      if (lockId) {
-        releaseSessionLock(sessionId, lockId);
-        setSessionRuntimeStatus(sessionId, 'idle');
-      }
-      return NextResponse.json({ error: 'SDK session not found', compacted: false }, { status: 404 });
-    }
-
     const provider = createProvider(resolved.apiType, {
       apiKey: resolved.provider?.api_key ?? undefined,
       baseURL: resolved.provider?.base_url ?? undefined,
@@ -82,23 +69,15 @@ export async function POST(request: NextRequest) {
 
     const stream = new ReadableStream<AgentRuntimeEvent>({
       async start(controller) {
+        const generator = compactSessionStream({
+          sessionId: session.sdk_session_id!,
+          provider,
+          model: currentModel ?? 'claude-sonnet-4-6',
+        });
         try {
-          const generator = compactConversationStream(
-            provider,
-            currentModel ?? 'claude-sonnet-4-6',
-            sdkSession.messages,
-            createAutoCompactState(),
-          );
-
-          let compactResult: SessionData['messages'] | undefined;
-          let summary: string | undefined;
-          let done = false;
-          while (!done) {
+          while (true) {
             const next = await generator.next();
             if (next.done) {
-              compactResult = next.value.compactedMessages;
-              summary = next.value.summary;
-              done = true;
               break;
             }
             const msg = next.value;
@@ -112,14 +91,6 @@ export async function POST(request: NextRequest) {
             });
           }
 
-          if (compactResult) {
-            await saveSession(session.sdk_session_id, compactResult, {
-              ...sdkSession.metadata,
-              summary,
-              messageCount: compactResult.length,
-            });
-          }
-
           controller.enqueue({ type: 'done', data: '' });
         } catch (err) {
           console.error('[compact] Stream error:', err);
@@ -129,6 +100,7 @@ export async function POST(request: NextRequest) {
             // controller already closed
           }
         } finally {
+          await generator.return(undefined as never).catch(() => {});
           try { controller.close(); } catch { /* already closed */ }
         }
       },
