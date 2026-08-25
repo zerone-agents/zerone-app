@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import type { CronStorage, CronTask } from '@zerone-agent/agent-sdk';
+import type { CronTask } from '@zerone-agent/agent-sdk';
 import { getDb } from '@/lib/db';
 
 type CronTaskWithName = CronTask & { name?: string; modelSelectionId?: string };
@@ -76,7 +76,7 @@ function ensureTable(): void {
   } catch { }
 }
 
-export class SqliteCronStorage implements CronStorage {
+export class SqliteCronStorage {
   async load(): Promise<CronTask[]> {
     const db = getDb();
     ensureTable();

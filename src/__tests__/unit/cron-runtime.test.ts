@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { CronStorage, CronTask } from '@zerone-agent/agent-sdk';
+import type { CronTask } from '@zerone-agent/agent-sdk';
 import { register } from '@/instrumentation';
 import {
   closeDb,
@@ -14,6 +14,7 @@ import {
 import { getCronRuntime } from '@/lib/cron/cron-runtime';
 import { CronRuntime } from '@/lib/cron/cron-runtime';
 import { CronScheduler } from '@/lib/cron/cron-scheduler';
+import type { CronSchedulerStorage } from '@/lib/cron/cron-scheduler';
 import {
   cleanupClient,
   handleWebSocketMessage,
@@ -28,7 +29,7 @@ type CronRuntimeGlobal = typeof globalThis & {
   __zerone_cron_runtime__?: CronRuntime;
 };
 
-class MockCronStorage implements CronStorage {
+class MockCronStorage implements CronSchedulerStorage {
   readonly markFiredCalls: Array<{ ids: string[]; firedAt: number }> = [];
   readonly setNextRunAtCalls: Array<{ id: string; nextRunAt: number | null }> = [];
 

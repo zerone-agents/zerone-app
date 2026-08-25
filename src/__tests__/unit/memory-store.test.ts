@@ -22,6 +22,7 @@ function createToolContext(agentId: string): ToolContext {
       askUser: null,
       findTool: { deferredTools: [], activatedTools: new Set() },
       config: new Map(),
+      cron: null,
     },
   };
 }

@@ -2,25 +2,28 @@ import {
   DEFAULT_CRON_JITTER_CONFIG,
   jitteredNextCronRunMs,
 } from '@zerone-agent/agent-sdk';
-import type { CronStorage, CronTask } from '@zerone-agent/agent-sdk';
+import type { CronTask } from '@zerone-agent/agent-sdk';
 import { createDiagnosticLogger } from '../diagnostic-log';
 
 const CHECK_INTERVAL_MS = 30_000;
 const diagnosticLog = createDiagnosticLogger({ source: 'server' });
 
 export type CronSchedulerOptions = {
-  storage: CronStorage;
+  storage: CronSchedulerStorage;
   onDue: (task: CronTask, scheduledFireTime: number) => Promise<void>;
   onTaskChanged?: (task: SchedulerTask) => unknown;
+};
+
+export type CronSchedulerStorage = {
+  load(): Promise<CronTask[]>;
+  remove(ids: string[]): Promise<void>;
+  markFired(ids: string[], firedAt: number): Promise<void>;
+  setNextRunAt?: (id: string, nextRunAt: number | null) => Promise<void>;
 };
 
 type SchedulerTask = CronTask & {
   enabled?: boolean;
   nextRunAt?: number | null;
-};
-
-type NextRunStorage = CronStorage & {
-  setNextRunAt?: (id: string, nextRunAt: number | null) => Promise<void>;
 };
 
 export class CronScheduler {
@@ -288,7 +291,7 @@ export class CronScheduler {
     const persisted = nextRunAt === null ? null : this.persistedNextRunAt(nextRunAt);
     if ((task as SchedulerTask).nextRunAt === persisted) return;
 
-    await (this.options.storage as NextRunStorage).setNextRunAt?.(task.id, persisted);
+    await this.options.storage.setNextRunAt?.(task.id, persisted);
   }
 
   private async notifyTaskChanged(task: SchedulerTask): Promise<void> {

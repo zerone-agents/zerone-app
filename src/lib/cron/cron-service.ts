@@ -1,5 +1,13 @@
-import type { CronTask } from '@zerone-agent/agent-sdk';
+import type {
+  CronExecution as SdkCronExecution,
+  CronExecutionQuery,
+  CronService as SdkCronService,
+  CronTask,
+  CronTaskChanges,
+  CreateCronTaskInput,
+} from '@zerone-agent/agent-sdk';
 import {
+  getCronExecution,
   getCronExecutions,
   getCronExecutionsCount,
 } from '@/lib/db';
@@ -41,6 +49,11 @@ export class CronService {
   async listTasks(): Promise<CronTask[]> {
     await this.runtime.start();
     return this.runtime.storage.load();
+  }
+
+  async getTask(id: string): Promise<CronTask | null> {
+    await this.runtime.start();
+    return (await this.runtime.storage.load()).find((task) => task.id === id) ?? null;
   }
 
   async fireNow(taskId: string): Promise<string> {
@@ -87,6 +100,67 @@ export class CronService {
     const task = (await this.runtime.storage.load()).find((candidate) => candidate.id === id);
     if (task) broadcastCronTaskChanged(task);
   }
+}
+
+function toSdkCronExecution(execution: CronExecution): SdkCronExecution {
+  return {
+    id: execution.id,
+    cronTaskId: execution.cron_task_id,
+    scheduledFireTime: execution.scheduled_fire_time ?? Date.parse(execution.started_at),
+    trigger: execution.scheduled_fire_time === null ? 'manual' : 'scheduled',
+    status: execution.status,
+    startedAt: Date.parse(execution.started_at),
+    completedAt: execution.completed_at ? Date.parse(execution.completed_at) : undefined,
+    output: execution.output ?? undefined,
+    error: execution.error ?? undefined,
+  };
+}
+
+let sdkCronService: SdkCronService | null = null;
+
+export function getSdkCronService(): SdkCronService {
+  if (sdkCronService) return sdkCronService;
+
+  const service = getCronService();
+  sdkCronService = {
+    start: () => service.start(),
+    stop: (options) => service.stop(options),
+    suspend: () => getCronRuntime().suspendForSystemSleep(),
+    resume: () => getCronRuntime().resumeFromSystemSleep(),
+    async create(input: CreateCronTaskInput) {
+      const id = await service.createTask(input);
+      const task = await service.getTask(id);
+      if (!task) throw new Error(`Cron task ${id} was not persisted`);
+      return task;
+    },
+    list: () => service.listTasks(),
+    get: (taskId) => service.getTask(taskId),
+    async update(taskId: string, changes: CronTaskChanges) {
+      if (!(await service.getTask(taskId))) return null;
+      await service.updateTask(taskId, changes);
+      return service.getTask(taskId);
+    },
+    delete: (taskId) => service.deleteTask(taskId),
+    async runNow(taskId) {
+      const executionId = await service.fireNow(taskId);
+      const execution = getCronExecution(executionId);
+      if (!execution) throw new Error(`Cron execution ${executionId} was not persisted`);
+      return toSdkCronExecution(execution);
+    },
+    async listExecutions(query: CronExecutionQuery = {}) {
+      if (!query.cronTaskId) {
+        throw new Error('cronTaskId is required by the Zerone App execution store');
+      }
+      return service
+        .getExecutions(query.cronTaskId, query.limit, query.offset)
+        .executions.map(toSdkCronExecution);
+    },
+    async getExecution(executionId) {
+      const execution = getCronExecution(executionId);
+      return execution ? toSdkCronExecution(execution) : null;
+    },
+  };
+  return sdkCronService;
 }
 
 export function getCronService(): CronService {
