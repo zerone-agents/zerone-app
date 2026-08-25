@@ -17,6 +17,7 @@ import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
 import { CollapsibleStreamBody } from '@/components/ai-elements/collapsible-stream-body';
 import { MultiTaskChildrenView } from './MultiTaskChildrenView';
 import { MultiTaskInputDisplay } from './PermissionSubComponents';
+import { getSkillToolSummary } from '@/lib/tool-call-summary';
 
 type ToolCategory = 'read' | 'write' | 'bash' | 'search' | 'agent' | 'mcp' | 'other';
 type ToolStatus = 'running' | 'success' | 'error' | 'denied';
@@ -74,6 +75,9 @@ function safeString(value: unknown): string {
 }
 
 function getToolSummary(name: string, input: unknown, category: ToolCategory): string {
+  const skillSummary = getSkillToolSummary(name, input);
+  if (skillSummary) return skillSummary;
+
   const inp = input as Record<string, unknown> | undefined;
   if (!inp) return name;
 
