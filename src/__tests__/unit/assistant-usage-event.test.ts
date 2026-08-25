@@ -74,4 +74,25 @@ describe('toolResultHandler error emission', () => {
     assert.ok(resultEvent, 'expected a tool result event');
     assert.equal(JSON.parse(resultEvent.data).is_error, true);
   });
+
+  it('emits an empty task update when TodoWrite clears the list', () => {
+    const { ctx, enqueued } = makeCtx();
+    toolResultHandler(
+      {
+        type: 'tool_result',
+        result: {
+          tool_use_id: 'todo-1',
+          tool_name: 'TodoWrite',
+          output: 'No todos.',
+          is_error: false,
+          metadata: { todos: [] },
+        },
+      },
+      ctx as never,
+    );
+
+    const taskUpdate = enqueued.find((event) => event.type === 'task_update');
+    assert.ok(taskUpdate, 'expected an empty task update to clear the TodoList');
+    assert.deepEqual(JSON.parse(taskUpdate.data).todos, []);
+  });
 });

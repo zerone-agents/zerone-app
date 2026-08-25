@@ -70,7 +70,7 @@ export function toolResultHandler(
 
   if (tool_name === 'TodoWrite') {
     const meta = metadata as { todos?: Array<{ id?: string; content: string; status: string; priority?: string }> } | undefined;
-    if (meta?.todos?.length) {
+    if (Array.isArray(meta?.todos)) {
       ctx.enqueue({
         type: 'task_update',
         data: JSON.stringify({
