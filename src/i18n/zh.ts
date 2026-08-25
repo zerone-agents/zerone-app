@@ -805,9 +805,9 @@ const zh: Record<TranslationKey, string> = {
 
   // ── Permission ────────────────────────────────────────────
   'permission.default': '默认权限',
-  'permission.defaultDesc': '标准权限模式',
+  'permission.defaultDesc': '自动批准低、中风险操作',
   'permission.relaxed': '宽松',
-  'permission.relaxedDesc': '自动批准中等风险操作',
+  'permission.relaxedDesc': '自动批准内置工具，高风险 Bash 命令除外',
   'permission.fullAccess': '完全访问',
   'permission.fullAccessDesc': '自动批准所有操作',
   'permission.fullAccessWarning': '完全访问模式将自动批准此对话的所有权限请求，包括文件写入、命令执行等潜在危险操作。确定要开启吗？',

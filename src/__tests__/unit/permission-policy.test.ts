@@ -2,10 +2,12 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'path';
 import os from 'os';
+import { getAllBaseTools } from '@zerone-agent/agent-sdk';
 import {
   getRiskLevel,
   extractPathFromInput,
   isPathInWorkspace,
+  shouldAutoApproveTool,
   SessionApprovedRegistry,
   TOOL_RISK_LEVELS,
 } from '../../lib/permission-policy';
@@ -30,6 +32,12 @@ describe('permission-policy', () => {
   });
 
   describe('getRiskLevel', () => {
+    it('keeps the SDK risk table aligned with the installed SDK tool registry', () => {
+      const sdkTools = getAllBaseTools().map((tool) => tool.name).sort();
+      const classifiedTools = Object.values(TOOL_RISK_LEVELS).flat().sort();
+      assert.deepEqual(classifiedTools, sdkTools);
+    });
+
     it('returns "high" for high-risk tools', () => {
       for (const tool of TOOL_RISK_LEVELS.high) {
         assert.equal(getRiskLevel(tool), 'high', `${tool} should be high risk`);
@@ -48,9 +56,16 @@ describe('permission-policy', () => {
       }
     });
 
-    it('returns "low" for unknown tools', () => {
-      assert.equal(getRiskLevel('UnknownTool'), 'low');
-      assert.equal(getRiskLevel('SomeRandomTool'), 'low');
+    it('uses a conservative risk level for unknown and MCP tools', () => {
+      assert.equal(getRiskLevel('UnknownTool'), 'high');
+      assert.equal(getRiskLevel('SomeRandomTool'), 'high');
+      assert.equal(getRiskLevel('mcp__server__tool'), 'high');
+    });
+
+    it('classifies app-provided memory tools explicitly', () => {
+      assert.equal(getRiskLevel('Memory'), 'medium');
+      assert.equal(getRiskLevel('MemorySearch'), 'low');
+      assert.equal(getRiskLevel('SessionSearch'), 'low');
     });
 
     it('returns "medium" for Bash with mapped commands', () => {
@@ -87,6 +102,40 @@ describe('permission-policy', () => {
     });
   });
 
+  describe('shouldAutoApproveTool', () => {
+    it('gives default the previous relaxed low and medium risk policy', () => {
+      assert.equal(shouldAutoApproveTool('default', 'Read', 'low', false), true);
+      assert.equal(shouldAutoApproveTool('default', 'Edit', 'medium', false), true);
+      assert.equal(shouldAutoApproveTool('default', 'Write', 'high', false), false);
+    });
+
+    it('auto-approves built-in tools other than Bash in relaxed mode', () => {
+      assert.equal(shouldAutoApproveTool('relaxed', 'Write', 'high', false), true);
+      assert.equal(shouldAutoApproveTool('relaxed', 'Task', 'high', false), true);
+    });
+
+    it('does not treat app-specific tools as SDK built-ins', () => {
+      assert.equal(shouldAutoApproveTool('relaxed', 'RemoteTrigger', 'high', false), false);
+    });
+
+    it('keeps Bash risk handling unchanged in relaxed mode', () => {
+      assert.equal(shouldAutoApproveTool('relaxed', 'Bash', 'low', false), true);
+      assert.equal(shouldAutoApproveTool('relaxed', 'Bash', 'medium', false), true);
+      assert.equal(shouldAutoApproveTool('relaxed', 'Bash', 'high', false), false);
+    });
+
+    it('requires approval for paths outside cwd in default and relaxed modes', () => {
+      assert.equal(shouldAutoApproveTool('default', 'Read', 'low', true), false);
+      assert.equal(shouldAutoApproveTool('relaxed', 'Write', 'high', true), false);
+      assert.equal(shouldAutoApproveTool('relaxed', 'Bash', 'low', true), false);
+    });
+
+    it('keeps full access unrestricted outside cwd', () => {
+      assert.equal(shouldAutoApproveTool('full_access', 'Write', 'high', true), true);
+      assert.equal(shouldAutoApproveTool('full_access', 'Bash', 'high', true), true);
+    });
+  });
+
   describe('extractPathFromInput', () => {
     it('extracts file_path from input', () => {
       const result = extractPathFromInput('Read', { file_path: '/home/user/file.txt' });
@@ -104,20 +153,6 @@ describe('permission-policy', () => {
         path: '/second/path',
       });
       assert.equal(result, '/first/path');
-    });
-
-    it('extracts notebook_path for NotebookEdit', () => {
-      const result = extractPathFromInput('NotebookEdit', {
-        notebook_path: '/home/user/notebook.ipynb',
-      });
-      assert.equal(result, '/home/user/notebook.ipynb');
-    });
-
-    it('extracts root_path for LSP', () => {
-      const result = extractPathFromInput('LSP', {
-        root_path: '/home/user/project',
-      });
-      assert.equal(result, '/home/user/project');
     });
 
     it('extracts path from Bash command with ~/ prefix', () => {
@@ -214,12 +249,13 @@ describe('permission-policy', () => {
       assert.equal(isPathInWorkspace('', ''), false);
     });
 
-    it('returns true for ~/.agents directory regardless of workspace', () => {
+    it('treats application directories outside cwd as outside the workspace', () => {
       const homeDir = os.homedir();
       const agentsDir = path.join(homeDir, '.agents');
-      assert.equal(isPathInWorkspace('~/.agents', workingDir), true);
-      assert.equal(isPathInWorkspace('~/.agents/sessions', workingDir), true);
-      assert.equal(isPathInWorkspace(path.join(agentsDir, 'config.json'), workingDir), true);
+      assert.equal(isPathInWorkspace('~/.agents', workingDir), false);
+      assert.equal(isPathInWorkspace('~/.agents/sessions', workingDir), false);
+      assert.equal(isPathInWorkspace(path.join(agentsDir, 'config.json'), workingDir), false);
+      assert.equal(isPathInWorkspace('~/.zerone', workingDir), false);
       assert.equal(isPathInWorkspace('~/.openagent/config.json', workingDir), false);
     });
   });

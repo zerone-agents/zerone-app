@@ -1,26 +1,28 @@
 import path from 'path';
 import os from 'os';
-import type { CanUseToolResult } from '@zerone-agent/agent-sdk';
+import { getAllBaseTools, type CanUseToolResult } from '@zerone-agent/agent-sdk';
 import { registerPendingPermission } from './permission-registry';
 import { createPermissionRequest } from './db';
 import type { PermissionRequestEvent } from '@/types';
 
 export const TOOL_RISK_LEVELS = {
-  high: ['Bash', 'Write', 'Task', 'MultiTask', 'CronCreate', 'CronDelete', 'RemoteTrigger'],
-  medium: [
-    'TeamCreate', 'TeamDelete',
-    'Edit', 'NotebookEdit', 'Config', 'SendMessage',
-    'Memory',
-  ],
+  high: ['Bash', 'Write', 'Task', 'MultiTask', 'CronCreate', 'CronDelete'],
+  medium: ['Edit', 'Config'],
   low: [
-    'Read', 'Glob', 'Grep', 'LSP', 'Skill', 'TodoWrite',
-    'WebFetch', 'WebSearch', 'ListMcpResource', 'ReadMcpResource',
-    'FindTool', 'TaskCreate', 'TaskList', 'TaskUpdate', 'TaskGet',
-    'TaskStop', 'TaskOutput', 'AskUserQuestion', 'CronList',
+    'Read', 'Glob', 'Grep', 'Skill', 'TodoWrite',
+    'WebFetch', 'WebSearch', 'FindTool', 'AskUserQuestion', 'CronList',
   ],
 } as const;
 
+export const APP_TOOL_RISK_LEVELS = {
+  medium: ['Memory'],
+  low: ['MemorySearch', 'SessionSearch'],
+} as const;
+
 export type RiskLevel = 'high' | 'medium' | 'low';
+type PermissionProfile = 'default' | 'relaxed' | 'full_access';
+
+const SDK_BUILT_IN_TOOLS = new Set(getAllBaseTools().map((tool) => tool.name));
 
 const BASH_COMMAND_RISK_MAP: Record<RiskLevel, string[]> = {
   high: [],
@@ -42,7 +44,10 @@ export function getRiskLevel(toolName: string, input?: unknown): RiskLevel {
 
   if (TOOL_RISK_LEVELS.high.includes(toolName as typeof TOOL_RISK_LEVELS.high[number])) return 'high';
   if (TOOL_RISK_LEVELS.medium.includes(toolName as typeof TOOL_RISK_LEVELS.medium[number])) return 'medium';
-  return 'low';
+  if (TOOL_RISK_LEVELS.low.includes(toolName as typeof TOOL_RISK_LEVELS.low[number])) return 'low';
+  if (APP_TOOL_RISK_LEVELS.medium.includes(toolName as typeof APP_TOOL_RISK_LEVELS.medium[number])) return 'medium';
+  if (APP_TOOL_RISK_LEVELS.low.includes(toolName as typeof APP_TOOL_RISK_LEVELS.low[number])) return 'low';
+  return 'high';
 }
 
 export function extractPathFromInput(toolName: string, input: unknown): string | null {
@@ -51,12 +56,6 @@ export function extractPathFromInput(toolName: string, input: unknown): string |
   if (inp.file_path && typeof inp.file_path === 'string') return inp.file_path;
   if (inp.path && typeof inp.path === 'string') return inp.path;
 
-  if (toolName === 'NotebookEdit' && inp.notebook_path && typeof inp.notebook_path === 'string') {
-    return inp.notebook_path;
-  }
-  if (toolName === 'LSP' && inp.root_path && typeof inp.root_path === 'string') {
-    return inp.root_path;
-  }
   if (toolName === 'Bash' && inp.command && typeof inp.command === 'string') {
     const cmd = inp.command;
     // Match standalone path arguments: either at start/after space/after quote,
@@ -81,19 +80,25 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
   // to the current platform format before comparison.
   const absolutePath = path.resolve(workingDir, normalizedPath);
 
-  const agentsDir = path.join(os.homedir(), '.agents');
-  if (absolutePath.startsWith(agentsDir + path.sep) || absolutePath === agentsDir) {
-    return true;
-  }
-
-  const zeroneDir = path.join(os.homedir(), '.zerone');
-  if (absolutePath.startsWith(zeroneDir + path.sep) || absolutePath === zeroneDir) {
-    return true;
-  }
-
   const absoluteWorkingDir = path.resolve(workingDir);
 
   return absolutePath.startsWith(absoluteWorkingDir + path.sep) || absolutePath === absoluteWorkingDir;
+}
+
+export function shouldAutoApproveTool(
+  profile: PermissionProfile,
+  toolName: string,
+  riskLevel: RiskLevel,
+  pathOutsideWorkspace: boolean,
+): boolean {
+  if (profile === 'full_access') return true;
+  if (pathOutsideWorkspace) return false;
+
+  if (profile === 'relaxed' && toolName !== 'Bash' && SDK_BUILT_IN_TOOLS.has(toolName)) {
+    return true;
+  }
+
+  return riskLevel === 'low' || riskLevel === 'medium';
 }
 
 const GLOBAL_KEY_PREFIX = '__zerone_session_approved__';
@@ -141,7 +146,7 @@ interface CanUseToolHandlerOptions {
   /** When true, auto-approve all tool calls without creating permission requests */
   bypassPermissions?: boolean;
   /** Dynamic getter — re-reads profile from DB on each tool call so mid-stream changes take effect immediately */
-  getPermissionProfile?: () => 'default' | 'relaxed' | 'full_access';
+  getPermissionProfile?: () => PermissionProfile;
 }
 
 export function createCanUseToolHandler(
@@ -152,16 +157,16 @@ export function createCanUseToolHandler(
     const riskLevel = getRiskLevel(toolName, input);
     const profile = options.getPermissionProfile?.() ?? 'default';
 
-    if (options.bypassPermissions || profile === 'full_access') {
-      return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
-    }
-
-    if (riskLevel === 'low' || (riskLevel === 'medium' && profile === 'relaxed')) {
+    if (options.bypassPermissions) {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
 
     const pathStr = extractPathFromInput(toolName, input);
-    const pathOutsideWorkspace = pathStr && !isPathInWorkspace(pathStr, options.workingDir);
+    const pathOutsideWorkspace = Boolean(pathStr && !isPathInWorkspace(pathStr, options.workingDir));
+
+    if (shouldAutoApproveTool(profile, toolName, riskLevel, pathOutsideWorkspace)) {
+      return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
+    }
 
     if (!pathOutsideWorkspace && SessionApprovedRegistry.isApproved(options.sessionId, riskLevel)) {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };

@@ -43,6 +43,7 @@ export function PermissionPrompt({
 
     const isFullAccess = permissionProfile === 'full_access';
     const isRelaxedAutoApprove = permissionProfile === 'relaxed' &&
+      !pendingPermission.pathOutside &&
       (pendingPermission.riskLevel === 'low' || pendingPermission.riskLevel === 'medium');
 
     if (isFullAccess || isRelaxedAutoApprove) {
