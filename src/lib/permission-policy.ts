@@ -26,7 +26,7 @@ const SDK_BUILT_IN_TOOLS = new Set(getAllBaseTools().map((tool) => tool.name));
 
 const BASH_COMMAND_RISK_MAP: Record<RiskLevel, string[]> = {
   high: [],
-  medium: ['git', 'gh', 'zhub', 'go', 'gofmt', 'python', 'python3', 'node', 'bun', 'npm', 'npx'],
+  medium: ['git', 'gh', 'officecli', 'zhub', 'go', 'gofmt', 'python', 'python3', 'node', 'bun', 'npm', 'npx'],
   low: ['ls', 'll', 'pwd', 'cwd', 'which', 'where', 'whoami', 'date', 'df', 'du', 'env', 'printenv', 'file', 'find'],
 };
 
