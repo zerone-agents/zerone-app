@@ -77,6 +77,7 @@ describe('permission-policy', () => {
       assert.equal(getRiskLevel('Bash', { command: 'npm install' }), 'medium');
       assert.equal(getRiskLevel('Bash', { command: 'npx tsx test.ts' }), 'medium');
       assert.equal(getRiskLevel('Bash', { command: 'gh pr create' }), 'medium');
+      assert.equal(getRiskLevel('Bash', { command: 'officecli --help' }), 'medium');
       assert.equal(getRiskLevel('Bash', { command: 'go test ./...' }), 'medium');
       assert.equal(getRiskLevel('Bash', { command: 'gofmt -w main.go' }), 'medium');
       assert.equal(getRiskLevel('Bash', { command: 'zhub pr list' }), 'medium');
