@@ -6,7 +6,8 @@
 import { safeStorage } from 'electron';
 import net from 'node:net';
 import { getAuthConfig, getBackendUrl } from './config';
-import type { UserInfo, AuthResponse } from '../src/types';
+import { normalizeAuthTokenResponse } from './auth-token-response';
+import type { UserInfo } from '../src/types';
 
 export type { UserInfo } from '../src/types';
 
@@ -71,37 +72,44 @@ function decrypt(value: string): string | null {
   }
 }
 
-export async function saveTokens(authResponse: AuthResponse['data']): Promise<void> {
-  if (!authResponse) {
-    console.error('[auth] Cannot save null auth response');
-    return;
+export async function saveTokens(authResponse: unknown): Promise<boolean> {
+  const normalized = normalizeAuthTokenResponse(authResponse);
+  if (!normalized) {
+    console.error('[auth] Cannot save auth response without valid access and refresh tokens');
+    return false;
   }
   const config = getAuthConfig();
-  const expiresAt = Date.now() + (authResponse.expires_in || config.tokenExpiresIn) * 1000;
+  const expiresAt = Date.now() + (normalized.expiresIn || config.tokenExpiresIn) * 1000;
 
-  const accessToken = encrypt(authResponse.access_token);
-  const refreshToken = encrypt(authResponse.refresh_token);
+  const accessToken = encrypt(normalized.accessToken);
+  const refreshToken = encrypt(normalized.refreshToken);
 
   if (!accessToken || !refreshToken) {
     console.error('[auth] Failed to encrypt tokens');
-    return;
+    return false;
   }
 
   const store = await getStore();
+  const userId = normalized.user?.id || memoryCache?.userId || store.get(STORE_KEY_USER_ID) || '';
+  const userInfo = normalized.user ?? memoryCache?.userInfo;
+
   store.set(STORE_KEY_ACCESS_TOKEN, accessToken);
   store.set(STORE_KEY_REFRESH_TOKEN, refreshToken);
   store.set(STORE_KEY_TOKEN_EXPIRES_AT, String(expiresAt));
-  store.set(STORE_KEY_USER_ID, authResponse.user.id);
+  if (userId) {
+    store.set(STORE_KEY_USER_ID, userId);
+  }
 
   memoryCache = {
-    accessToken: authResponse.access_token,
-    refreshToken: authResponse.refresh_token,
+    accessToken: normalized.accessToken,
+    refreshToken: normalized.refreshToken,
     expiresAt,
-    userId: authResponse.user.id,
-    userInfo: authResponse.user,
+    userId,
+    userInfo,
   };
 
   console.log('[auth] Tokens saved, expires at:', new Date(expiresAt).toISOString());
+  return true;
 }
 
 export async function loadTokens(): Promise<StoredTokens | null> {
@@ -247,7 +255,7 @@ async function performAccessTokenRefresh(): Promise<{ success: boolean; user?: U
       return { success: false };
     }
 
-    const authResponse: AuthResponse = await response.json();
+    const authResponse = await response.json() as { success?: boolean; data?: unknown };
 
     if (!authResponse.success || !authResponse.data) {
       console.error('[auth] Token refresh returned unsuccessful response');
@@ -255,8 +263,10 @@ async function performAccessTokenRefresh(): Promise<{ success: boolean; user?: U
       return { success: false };
     }
 
-    await saveTokens(authResponse.data);
-    return { success: true, user: authResponse.data.user };
+    if (!(await saveTokens(authResponse.data))) {
+      return { success: false };
+    }
+    return { success: true, user: getUserInfo() ?? undefined };
   } catch (err) {
     console.error('[auth] Token refresh error:', err);
     return { success: false };

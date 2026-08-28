@@ -61,6 +61,27 @@ export function resolvePermissionRuntimeConfig(
   };
 }
 
+export function resolveReasoningOptions(
+  thinking: AgentStreamOptions['thinking'],
+  effort: AgentStreamOptions['effort'],
+  apiType: ResolvedProvider['apiType'],
+): Pick<AgentOptions, 'thinking' | 'effort'> {
+  if (effort) {
+    return { effort };
+  }
+  if (!thinking) {
+    return {};
+  }
+  if (thinking.type === 'adaptive') {
+    return {
+      thinking: apiType === 'anthropic-messages'
+        ? { type: 'enabled', budgetTokens: 4000 }
+        : { type: 'enabled' },
+    };
+  }
+  return { thinking };
+}
+
 function resolveDbSubagentDefs(subagentIds: string[]): Record<string, AgentDefinition> | undefined {
   const defs: Record<string, AgentDefinition> = {};
   for (const subId of subagentIds) {
@@ -271,16 +292,7 @@ export async function resolveAgentStreamConfig(
       agentOptions.subAgents = subagentDefinitions;
     }
   }
-  if (thinking) {
-    if (typeof thinking === 'object' && thinking.type === 'adaptive') {
-      agentOptions.thinking = resolved.apiType === 'anthropic-messages'
-        ? { type: 'enabled', budgetTokens: 4000 }
-        : { type: 'enabled' };
-    } else {
-      agentOptions.thinking = thinking;
-    }
-  }
-  agentOptions.effort = effort || 'medium';
+  Object.assign(agentOptions, resolveReasoningOptions(thinking, effort, resolved.apiType));
   if (outputFormat) {
     agentOptions.outputFormat = outputFormat;
   }
