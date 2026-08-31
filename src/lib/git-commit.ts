@@ -49,8 +49,11 @@ function parseNumstat(output: string): Map<string, { additions?: number; deletio
 }
 
 async function rawCommitDiff(git: SimpleGit, range: CommitRange, args: string[]): Promise<string> {
-  if (range.parent) return git.raw(['diff', '--find-renames', range.parent, range.commit, ...args]);
-  return git.raw(['show', '--format=', '--find-renames', range.commit, ...args]);
+  const gitConfig = ['-c', 'core.quotePath=false'];
+  if (range.parent) {
+    return git.raw([...gitConfig, 'diff', '--find-renames', range.parent, range.commit, ...args]);
+  }
+  return git.raw([...gitConfig, 'show', '--format=', '--find-renames', range.commit, ...args]);
 }
 
 export async function listCommitFiles(baseDir: string, commit: string): Promise<GitChangedFile[]> {
