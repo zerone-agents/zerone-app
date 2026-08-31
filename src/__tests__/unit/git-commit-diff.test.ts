@@ -27,6 +27,7 @@ before(() => {
 
   fs.writeFileSync(path.join(repo, 'changed.txt'), 'after\nsecond line\n');
   fs.writeFileSync(path.join(repo, 'added.txt'), 'new file\n');
+  fs.writeFileSync(path.join(repo, '基础.md'), '中文内容\n');
   fs.unlinkSync(path.join(repo, 'deleted.txt'));
   git('add', '-A');
   git('commit', '-m', 'change files');
@@ -46,6 +47,7 @@ test('lists files and line counts introduced by a commit', async () => {
       { path: 'added.txt', status: 'A' },
       { path: 'changed.txt', status: 'M' },
       { path: 'deleted.txt', status: 'D' },
+      { path: '基础.md', status: 'A' },
     ],
   );
   assert.deepEqual(
@@ -54,8 +56,17 @@ test('lists files and line counts introduced by a commit', async () => {
       { additions: 1, deletions: 0 },
       { additions: 2, deletions: 1 },
       { additions: 0, deletions: 1 },
+      { additions: 1, deletions: 0 },
     ],
   );
+});
+
+test('returns a committed file diff for a Unicode path', async () => {
+  const result = await getCommitFileDiff(repo, commit, '基础.md');
+
+  assert.equal(result.path, '基础.md');
+  assert.equal(result.status, 'A');
+  assert.match(result.diff, /\+中文内容/);
 });
 
 test('returns the selected file diff against the commit first parent', async () => {
