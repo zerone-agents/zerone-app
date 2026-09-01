@@ -69,4 +69,18 @@ describe('Casdoor auth adapter', () => {
       accessToken: 'access', refreshToken: 'refresh', expiresIn: 3600,
     });
   });
+
+  it('does not classify browser bridge failures as user cancellation', async () => {
+    const adapter = createCasdoorAuthAdapter({
+      baseUrl: 'https://oauth.example',
+      performBrowserLogin: async () => { throw new Error('browser unavailable'); },
+      fetch: (async () => { throw new Error('not used'); }) as typeof fetch,
+    });
+
+    await assert.rejects(
+      adapter.login({ kind: 'browser' }),
+      (error: unknown) => error instanceof AuthAdapterError
+        && error.code === 'temporarily_unavailable',
+    );
+  });
 });

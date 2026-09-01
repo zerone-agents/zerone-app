@@ -1,8 +1,7 @@
-import { normalizeAuthTokenResponse } from './auth-token-response';
+import { parseAuthTokenPairResponse } from './auth-token-response';
 import {
   AuthAdapterError,
   type AuthAdapter,
-  type TokenPair,
 } from './auth-adapter';
 import type { LoginCommand } from './auth-types';
 
@@ -10,20 +9,6 @@ interface CasdoorAuthAdapterDependencies {
   baseUrl: string;
   performBrowserLogin: () => Promise<unknown>;
   fetch?: typeof fetch;
-}
-
-function parseTokenPair(response: unknown): TokenPair {
-  const body = response && typeof response === 'object' ? response as Record<string, unknown> : null;
-  const payload = body?.success === true ? body.data : undefined;
-  const normalized = normalizeAuthTokenResponse(payload);
-  if (!normalized || !normalized.expiresIn || normalized.expiresIn <= 0) {
-    throw new AuthAdapterError('protocol_error');
-  }
-  return {
-    accessToken: normalized.accessToken,
-    refreshToken: normalized.refreshToken,
-    expiresIn: normalized.expiresIn,
-  };
 }
 
 export function createCasdoorAuthAdapter(
@@ -35,9 +20,14 @@ export function createCasdoorAuthAdapter(
     presentationKind: 'browser',
     async login(command: LoginCommand) {
       if (command.kind !== 'browser') throw new AuthAdapterError('protocol_error');
-      const response = await dependencies.performBrowserLogin();
-      if (response === null) throw new AuthAdapterError('cancelled');
-      return parseTokenPair(response);
+      try {
+        const response = await dependencies.performBrowserLogin();
+        if (response === null) throw new AuthAdapterError('cancelled');
+        return parseAuthTokenPairResponse(response);
+      } catch (error) {
+        if (error instanceof AuthAdapterError) throw error;
+        throw new AuthAdapterError('temporarily_unavailable', { cause: error });
+      }
     },
     async refresh(refreshToken: string) {
       try {
@@ -57,7 +47,7 @@ export function createCasdoorAuthAdapter(
               : 'protocol_error',
           );
         }
-        return parseTokenPair(await response.json());
+        return parseAuthTokenPairResponse(await response.json());
       } catch (error) {
         if (error instanceof AuthAdapterError) throw error;
         throw new AuthAdapterError('temporarily_unavailable', { cause: error });

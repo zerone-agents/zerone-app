@@ -34,6 +34,11 @@ test('uses structured state query and subscription instead of the legacy boolean
   assert.doesNotMatch(preloadSource, /auth:initialized/);
 });
 
+test('uses the state subscription as the single delivery path for login results', () => {
+  assert.match(authRequiredSource, /await auth\.login\(/);
+  assert.doesNotMatch(authRequiredSource, /onStateChanged\(result\)/);
+});
+
 test('defines matching Chinese and English copy for every new login state', () => {
   const keys = [
     'auth.username',

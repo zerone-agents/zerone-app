@@ -1,4 +1,4 @@
-import { normalizeAuthTokenResponse } from './auth-token-response';
+import { parseAuthTokenPairResponse } from './auth-token-response';
 import {
   AuthAdapterError,
   type AuthAdapter,
@@ -23,20 +23,6 @@ function mapResponseError(status: number, operation: 'login' | 'refresh'): AuthA
   return new AuthAdapterError('protocol_error');
 }
 
-function parseTokenPair(value: unknown): TokenPair {
-  const body = value && typeof value === 'object' ? value as Record<string, unknown> : null;
-  const payload = body?.success === true ? body.data : undefined;
-  const normalized = normalizeAuthTokenResponse(payload);
-  if (!normalized || !normalized.expiresIn || normalized.expiresIn <= 0) {
-    throw new AuthAdapterError('protocol_error');
-  }
-  return {
-    accessToken: normalized.accessToken,
-    refreshToken: normalized.refreshToken,
-    expiresIn: normalized.expiresIn,
-  };
-}
-
 export function createBuiltinAuthAdapter(
   dependencies: BuiltinAuthAdapterDependencies,
 ): AuthAdapter {
@@ -57,7 +43,7 @@ export function createBuiltinAuthAdapter(
         body: JSON.stringify(body),
       });
       if (!response.ok) throw mapResponseError(response.status, operation);
-      return parseTokenPair(await response.json());
+      return parseAuthTokenPairResponse(await response.json());
     } catch (error) {
       if (error instanceof AuthAdapterError) throw error;
       throw new AuthAdapterError('temporarily_unavailable', { cause: error });

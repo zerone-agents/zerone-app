@@ -11,13 +11,11 @@ import type { AuthState, LoginPresentation } from '@/types';
 interface AuthRequiredStateProps {
   state: AuthState;
   presentation: LoginPresentation;
-  onStateChanged: (state: AuthState) => void;
 }
 
 export function AuthRequiredState({
   state,
   presentation,
-  onStateChanged,
 }: AuthRequiredStateProps) {
   const { t } = useTranslation();
   const [username, setUsername] = useState('');
@@ -50,10 +48,11 @@ export function AuthRequiredState({
     setLoggingIn(true);
     setLocalError(null);
     try {
-      const result = presentation.kind === 'password'
-        ? await auth.login({ kind: 'password', username, password })
-        : await auth.login({ kind: 'browser' });
-      onStateChanged(result);
+      if (presentation.kind === 'password') {
+        await auth.login({ kind: 'password', username, password });
+      } else {
+        await auth.login({ kind: 'browser' });
+      }
     } catch {
       setLocalError(t('auth.connectionFailed'));
     } finally {
@@ -69,7 +68,6 @@ export function AuthRequiredState({
     setLocalError(null);
     try {
       await auth.getLoginPresentation();
-      onStateChanged(await auth.getState());
     } catch {
       setLocalError(t('auth.connectionFailed'));
     } finally {

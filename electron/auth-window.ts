@@ -7,9 +7,11 @@
 import { shell } from 'electron';
 import { getBackendUrl, getLoginWindowUrl } from './config';
 import type { AuthResponse } from '../src/types';
+import { AuthAdapterError } from './auth-adapter';
 
 let loginTimeout: ReturnType<typeof setTimeout> | null = null;
 let oauthResolve: ((result: AuthResponse | null) => void) | null = null;
+let oauthReject: ((error: AuthAdapterError) => void) | null = null;
 
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const CALLBACK_PATH = '/auth/callback';
@@ -20,9 +22,10 @@ function cleanup(): void {
     loginTimeout = null;
   }
   oauthResolve = null;
+  oauthReject = null;
 }
 
-async function exchangeCodeForToken(code: string, state: string): Promise<AuthResponse | null> {
+async function exchangeCodeForToken(code: string, state: string): Promise<AuthResponse> {
   const backendUrl = getBackendUrl();
   const callbackUrl = `${backendUrl}${CALLBACK_PATH}?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`;
 
@@ -35,14 +38,14 @@ async function exchangeCodeForToken(code: string, state: string): Promise<AuthRe
 
     if (!response.ok) {
       console.error('[auth-window] Token exchange failed:', response.status, response.statusText);
-      return null;
+      throw new AuthAdapterError(response.status >= 500 ? 'temporarily_unavailable' : 'protocol_error');
     }
 
     const body: unknown = await response.json();
 
     if (!body || typeof body !== 'object') {
       console.error('[auth-window] Invalid response body');
-      return null;
+      throw new AuthAdapterError('protocol_error');
     }
 
     const data = body as Record<string, unknown>;
@@ -50,7 +53,7 @@ async function exchangeCodeForToken(code: string, state: string): Promise<AuthRe
 
     if (!d.accessToken && !d.access_token) {
       console.error('[auth-window] Token exchange response did not contain an access token');
-      return null;
+      throw new AuthAdapterError('protocol_error');
     }
 
     const user = d.user as Record<string, unknown> | undefined;
@@ -79,7 +82,8 @@ async function exchangeCodeForToken(code: string, state: string): Promise<AuthRe
     };
   } catch (err) {
     console.error('[auth-window] Token exchange error:', err);
-    return null;
+    if (err instanceof AuthAdapterError) throw err;
+    throw new AuthAdapterError('temporarily_unavailable', { cause: err });
   }
 }
 
@@ -90,7 +94,9 @@ export function resolveOAuthCallback(code: string, state: string): void {
   }
 
   const resolve = oauthResolve;
+  const reject = oauthReject;
   oauthResolve = null;
+  oauthReject = null;
 
   if (loginTimeout) {
     clearTimeout(loginTimeout);
@@ -100,16 +106,17 @@ export function resolveOAuthCallback(code: string, state: string): void {
   console.log('[auth-window] Received code from protocol callback, exchanging for token...');
 
   (async () => {
-    const authResponse = await exchangeCodeForToken(code, state);
-
-    if (!authResponse || !authResponse.success || !authResponse.data) {
-      console.error('[auth-window] Token exchange returned no valid response');
-      resolve(null);
-      return;
+    try {
+      const authResponse = await exchangeCodeForToken(code, state);
+      cleanup();
+      console.log('[auth-window] Login successful');
+      resolve(authResponse);
+    } catch (error) {
+      cleanup();
+      reject?.(error instanceof AuthAdapterError
+        ? error
+        : new AuthAdapterError('temporarily_unavailable', { cause: error }));
     }
-
-    console.log('[auth-window] Login successful');
-    resolve(authResponse);
   })();
 }
 
@@ -122,30 +129,34 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
     console.log('[auth-window] Opening system browser for login');
     console.log('[auth-window] Callback will be received via zerone:// protocol');
 
-    return await new Promise<AuthResponse | null>((resolve) => {
+    return await new Promise<AuthResponse | null>((resolve, reject) => {
       oauthResolve = resolve;
+      oauthReject = reject;
 
       loginTimeout = setTimeout(() => {
         console.log('[auth-window] Login timed out after', LOGIN_TIMEOUT_MS / 1000, 'seconds');
         cleanup();
-        resolve(null);
+        reject(new AuthAdapterError('temporarily_unavailable'));
       }, LOGIN_TIMEOUT_MS);
 
       shell.openExternal(loginUrl).catch((err) => {
         console.error('[auth-window] Failed to open browser:', err);
         cleanup();
-        resolve(null);
+        reject(new AuthAdapterError('temporarily_unavailable', { cause: err }));
       });
     });
   } catch (err) {
     console.error('[auth-window] performOAuthLogin error:', err);
     cleanup();
-    return null;
+    if (err instanceof AuthAdapterError) throw err;
+    throw new AuthAdapterError('temporarily_unavailable', { cause: err });
   }
 }
 
 export function cancelLogin(): void {
+  const resolve = oauthResolve;
   cleanup();
+  resolve?.(null);
   console.log('[auth-window] Login cancelled');
 }
 

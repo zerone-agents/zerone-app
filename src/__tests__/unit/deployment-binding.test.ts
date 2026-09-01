@@ -39,8 +39,9 @@ function seedRemoteAndLocalData(db: Database.Database, defaultProvider = 'builti
   db.prepare("INSERT INTO agent_configs (agent_id, config_json) VALUES ('agent-1', '{}')").run();
   db.prepare("INSERT INTO agent_states (agent_id, is_active) VALUES ('agent-1', 1)").run();
   db.prepare("INSERT INTO agent_skills (agent_id, skill_name) VALUES ('agent-1', 'installed-skill')").run();
-  db.prepare("INSERT INTO api_providers (id, name, is_builtin) VALUES ('builtin-provider', 'Builtin', 1)").run();
+  db.prepare("INSERT INTO api_providers (id, name, base_url, api_key, is_builtin) VALUES ('builtin-provider', 'Builtin', 'https://old.example', 'old-secret', 1)").run();
   db.prepare("INSERT INTO api_providers (id, name, is_builtin) VALUES ('user-provider', 'User', 0)").run();
+  db.prepare("INSERT INTO provider_models (id, provider_id, model_id) VALUES ('builtin-model', 'builtin-provider', 'old-model')").run();
   db.prepare("INSERT INTO provider_models (id, provider_id, model_id) VALUES ('user-model', 'user-provider', 'model-a')").run();
   db.prepare("INSERT INTO chat_sessions (id, title) VALUES ('chat-1', 'Keep me')").run();
   db.prepare("INSERT INTO messages (id, session_id, role, content) VALUES ('message-1', 'chat-1', 'user', 'hello')").run();
@@ -67,8 +68,12 @@ describe('deployment binding migration', () => {
     }
     assert.equal(count(db, 'chat_sessions'), 1);
     assert.equal(count(db, 'messages'), 1);
-    assert.equal(count(db, 'api_providers'), 2);
+    assert.equal(count(db, 'api_providers'), 1);
     assert.equal(count(db, 'provider_models'), 1);
+    const staleBuiltinRows = db.prepare(
+      "SELECT COUNT(*) AS count FROM api_providers WHERE api_key = 'old-secret' OR base_url = 'https://old.example'",
+    ).get() as { count: number };
+    assert.equal(staleBuiltinRows.count, 0);
     assert.equal(readSetting(db, 'theme'), 'dark');
     assert.equal(readSetting(db, 'global_default_model_provider'), undefined);
     assert.deepEqual(JSON.parse(readSetting(db, DEPLOYMENT_BINDING_KEY)!), FIRST);

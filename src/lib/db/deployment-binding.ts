@@ -55,6 +55,9 @@ export function ensureDeploymentBinding(
         UNION SELECT agent_id FROM agent_states
         UNION SELECT agent_id FROM agent_skills
       );
+      DELETE FROM provider_models
+      WHERE provider_id IN (SELECT id FROM api_providers WHERE is_builtin = 1);
+      DELETE FROM api_providers WHERE is_builtin = 1;
       DELETE FROM provider_presets;
       DELETE FROM scenes;
       DELETE FROM agent_skills;

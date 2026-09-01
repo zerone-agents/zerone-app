@@ -119,7 +119,6 @@ export function AuthGuard({ children }: AuthGuardProps) {
         <AuthRequiredState
           state={authState}
           presentation={presentation}
-          onStateChanged={applyAuthState}
         />
       </div>
     );
