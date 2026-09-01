@@ -2,6 +2,7 @@ export interface OAuthAttempt<T> {
   readonly promise: Promise<T | null>;
   readonly resolve: (value: T | null) => void;
   readonly reject: (error: unknown) => void;
+  state: string | null;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -24,6 +25,7 @@ export class OAuthAttemptTracker<T> {
       promise,
       resolve,
       reject,
+      state: null,
       timer: null,
     };
     this.active = attempt;
@@ -37,6 +39,17 @@ export class OAuthAttemptTracker<T> {
     }
     attempt.timer = timer;
     return true;
+  }
+
+  bindState(attempt: OAuthAttempt<T>, state: string): boolean {
+    if (this.active !== attempt || attempt.state !== null || state.length === 0) return false;
+    attempt.state = state;
+    return true;
+  }
+
+  claimCurrent(state: string): OAuthAttempt<T> | null {
+    if (!this.active || this.active.state !== state) return null;
+    return this.takeCurrent();
   }
 
   takeCurrent(): OAuthAttempt<T> | null {

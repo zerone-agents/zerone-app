@@ -9,6 +9,7 @@ import { getBackendUrl, getLoginWindowUrl } from './config';
 import type { AuthResponse } from '../src/types';
 import { AuthAdapterError } from './auth-adapter';
 import { OAuthAttemptTracker } from './oauth-attempt-tracker';
+import { prepareOAuthAuthorization } from './oauth-login-preparation';
 
 const loginAttempts = new OAuthAttemptTracker<AuthResponse>();
 
@@ -78,13 +79,13 @@ async function exchangeCodeForToken(code: string, state: string): Promise<AuthRe
 }
 
 export function resolveOAuthCallback(code: string, state: string): void {
-  const attempt = loginAttempts.takeCurrent();
+  const attempt = loginAttempts.claimCurrent(state);
   if (!attempt) {
-    console.warn('[auth-window] Received OAuth callback but no pending login');
+    console.warn('[auth-window] Received OAuth callback without a matching login attempt');
     return;
   }
 
-  console.log('[auth-window] Received code from protocol callback, exchanging for token...');
+  console.log('[auth-window] Received matching OAuth callback, exchanging token');
 
   (async () => {
     try {
@@ -105,6 +106,10 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
 
   try {
     const loginUrl = getLoginWindowUrl();
+    const prepared = await prepareOAuthAuthorization(loginUrl);
+    if (!loginAttempts.bindState(attempt, prepared.state)) {
+      return await attempt.promise;
+    }
 
     console.log('[auth-window] Opening system browser for login');
     console.log('[auth-window] Callback will be received via zerone:// protocol');
@@ -115,7 +120,7 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
     }, LOGIN_TIMEOUT_MS);
     loginAttempts.setTimer(attempt, timer);
 
-    shell.openExternal(loginUrl).catch((err) => {
+    shell.openExternal(prepared.authorizationUrl).catch((err) => {
       console.error('[auth-window] Failed to open browser:', err);
       loginAttempts.rejectIfCurrent(
         attempt,
