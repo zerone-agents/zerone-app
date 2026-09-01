@@ -1,31 +1,33 @@
 export interface OAuthAttempt<T> {
-  readonly id: number;
+  readonly promise: Promise<T | null>;
   readonly resolve: (value: T | null) => void;
   readonly reject: (error: unknown) => void;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
 export class OAuthAttemptTracker<T> {
-  private nextId = 0;
   private active: OAuthAttempt<T> | null = null;
 
   get current(): OAuthAttempt<T> | null {
     return this.active;
   }
 
-  start(
-    resolve: (value: T | null) => void,
-    reject: (error: unknown) => void,
-  ): OAuthAttempt<T> {
-    this.cancelCurrent();
+  start(): { attempt: OAuthAttempt<T>; created: boolean } {
+    if (this.active) return { attempt: this.active, created: false };
+    let resolve!: (value: T | null) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T | null>((nextResolve, nextReject) => {
+      resolve = nextResolve;
+      reject = nextReject;
+    });
     const attempt: OAuthAttempt<T> = {
-      id: ++this.nextId,
+      promise,
       resolve,
       reject,
       timer: null,
     };
     this.active = attempt;
-    return attempt;
+    return { attempt, created: true };
   }
 
   setTimer(attempt: OAuthAttempt<T>, timer: ReturnType<typeof setTimeout>): boolean {

@@ -100,28 +100,34 @@ export function resolveOAuthCallback(code: string, state: string): void {
 }
 
 export async function performOAuthLogin(): Promise<AuthResponse | null> {
+  const { attempt, created } = loginAttempts.start();
+  if (!created) return attempt.promise;
+
   try {
     const loginUrl = getLoginWindowUrl();
 
     console.log('[auth-window] Opening system browser for login');
     console.log('[auth-window] Callback will be received via zerone:// protocol');
 
-    return await new Promise<AuthResponse | null>((resolve, reject) => {
-      const attempt = loginAttempts.start(resolve, reject);
-      const timer = setTimeout(() => {
-        console.log('[auth-window] Login timed out after', LOGIN_TIMEOUT_MS / 1000, 'seconds');
-        loginAttempts.rejectIfCurrent(attempt, new AuthAdapterError('temporarily_unavailable'));
-      }, LOGIN_TIMEOUT_MS);
-      loginAttempts.setTimer(attempt, timer);
+    const timer = setTimeout(() => {
+      console.log('[auth-window] Login timed out after', LOGIN_TIMEOUT_MS / 1000, 'seconds');
+      loginAttempts.rejectIfCurrent(attempt, new AuthAdapterError('temporarily_unavailable'));
+    }, LOGIN_TIMEOUT_MS);
+    loginAttempts.setTimer(attempt, timer);
 
-      shell.openExternal(loginUrl).catch((err) => {
-        console.error('[auth-window] Failed to open browser:', err);
-        loginAttempts.rejectIfCurrent(
-          attempt,
-          new AuthAdapterError('temporarily_unavailable', { cause: err }),
-        );
-      });
+    shell.openExternal(loginUrl).catch((err) => {
+      console.error('[auth-window] Failed to open browser:', err);
+      loginAttempts.rejectIfCurrent(
+        attempt,
+        new AuthAdapterError('temporarily_unavailable', { cause: err }),
+      );
     });
+  } catch (err) {
+    loginAttempts.rejectIfCurrent(attempt, err);
+  }
+
+  try {
+    return await attempt.promise;
   } catch (err) {
     console.error('[auth-window] performOAuthLogin error:', err);
     if (err instanceof AuthAdapterError) throw err;
