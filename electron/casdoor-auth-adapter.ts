@@ -4,6 +4,7 @@ import {
   type AuthAdapter,
 } from './auth-adapter';
 import type { LoginCommand } from './auth-types';
+import { classifyAuthHttpError } from './auth-http-error';
 
 interface CasdoorAuthAdapterDependencies {
   baseUrl: string;
@@ -39,14 +40,7 @@ export function createCasdoorAuthAdapter(
           },
           body: JSON.stringify({ refresh_token: refreshToken }),
         });
-        if (response.status === 401) throw new AuthAdapterError('unauthorized');
-        if (!response.ok) {
-          throw new AuthAdapterError(
-            response.status === 429 || response.status >= 500
-              ? 'temporarily_unavailable'
-              : 'protocol_error',
-          );
-        }
+        if (!response.ok) throw classifyAuthHttpError(response.status, 'authenticated');
         return parseAuthTokenPairResponse(await response.json());
       } catch (error) {
         if (error instanceof AuthAdapterError) throw error;

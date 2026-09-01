@@ -5,22 +5,11 @@ import {
   type TokenPair,
 } from './auth-adapter';
 import type { LoginCommand } from './auth-types';
+import { classifyAuthHttpError, type AuthHttpErrorContext } from './auth-http-error';
 
 interface BuiltinAuthAdapterDependencies {
   baseUrl: string;
   fetch?: typeof fetch;
-}
-
-function mapResponseError(status: number, operation: 'login' | 'refresh'): AuthAdapterError {
-  if (status === 401) {
-    return new AuthAdapterError(operation === 'login' ? 'invalid_credentials' : 'unauthorized');
-  }
-  if (status === 429 && operation === 'login') {
-    return new AuthAdapterError('login_rate_limited');
-  }
-  if (status === 429) return new AuthAdapterError('temporarily_unavailable');
-  if (status >= 500) return new AuthAdapterError('temporarily_unavailable');
-  return new AuthAdapterError('protocol_error');
 }
 
 export function createBuiltinAuthAdapter(
@@ -31,7 +20,7 @@ export function createBuiltinAuthAdapter(
   async function requestToken(
     path: '/auth/login' | '/auth/refresh',
     body: Record<string, string>,
-    operation: 'login' | 'refresh',
+    context: AuthHttpErrorContext,
   ): Promise<TokenPair> {
     try {
       const response = await fetchImpl(`${dependencies.baseUrl}${path}`, {
@@ -42,7 +31,7 @@ export function createBuiltinAuthAdapter(
         },
         body: JSON.stringify(body),
       });
-      if (!response.ok) throw mapResponseError(response.status, operation);
+      if (!response.ok) throw classifyAuthHttpError(response.status, context);
       return parseAuthTokenPairResponse(await response.json());
     } catch (error) {
       if (error instanceof AuthAdapterError) throw error;
@@ -59,10 +48,10 @@ export function createBuiltinAuthAdapter(
       return requestToken('/auth/login', {
         username: command.username,
         password: command.password,
-      }, 'login');
+      }, 'credential_login');
     },
     refresh(refreshToken: string) {
-      return requestToken('/auth/refresh', { refreshToken }, 'refresh');
+      return requestToken('/auth/refresh', { refreshToken }, 'authenticated');
     },
     async logout(tokens) {
       try {
@@ -74,8 +63,9 @@ export function createBuiltinAuthAdapter(
           },
           body: JSON.stringify({ refreshToken: tokens.refreshToken }),
         });
-        if (!response.ok && response.status >= 500) {
-          throw new AuthAdapterError('temporarily_unavailable');
+        if (!response.ok) {
+          const error = classifyAuthHttpError(response.status, 'authenticated');
+          if (error.code === 'temporarily_unavailable') throw error;
         }
       } catch (error) {
         if (error instanceof AuthAdapterError) throw error;

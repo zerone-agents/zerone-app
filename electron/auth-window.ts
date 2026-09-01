@@ -10,6 +10,7 @@ import type { AuthResponse } from '../src/types';
 import { AuthAdapterError } from './auth-adapter';
 import { OAuthAttemptTracker } from './oauth-attempt-tracker';
 import { prepareOAuthAuthorization } from './oauth-login-preparation';
+import { classifyAuthHttpError } from './auth-http-error';
 
 const loginAttempts = new OAuthAttemptTracker<AuthResponse>();
 
@@ -29,7 +30,7 @@ async function exchangeCodeForToken(code: string, state: string): Promise<AuthRe
 
     if (!response.ok) {
       console.error('[auth-window] Token exchange failed:', response.status, response.statusText);
-      throw new AuthAdapterError(response.status >= 500 ? 'temporarily_unavailable' : 'protocol_error');
+      throw classifyAuthHttpError(response.status, 'public');
     }
 
     const body: unknown = await response.json();

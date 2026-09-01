@@ -1,4 +1,5 @@
 import { AuthAdapterError } from './auth-adapter';
+import { classifyAuthHttpError } from './auth-http-error';
 
 export interface PreparedOAuthAuthorization {
   authorizationUrl: string;
@@ -14,11 +15,7 @@ export async function prepareOAuthAuthorization(
     signal: AbortSignal.timeout(10_000),
   });
   if (response.status < 300 || response.status >= 400) {
-    throw new AuthAdapterError(
-      response.status === 429 || response.status >= 500
-        ? 'temporarily_unavailable'
-        : 'protocol_error',
-    );
+    throw classifyAuthHttpError(response.status, 'public');
   }
 
   const location = response.headers.get('location');
