@@ -8,22 +8,12 @@ import { shell } from 'electron';
 import { getBackendUrl, getLoginWindowUrl } from './config';
 import type { AuthResponse } from '../src/types';
 import { AuthAdapterError } from './auth-adapter';
+import { OAuthAttemptTracker } from './oauth-attempt-tracker';
 
-let loginTimeout: ReturnType<typeof setTimeout> | null = null;
-let oauthResolve: ((result: AuthResponse | null) => void) | null = null;
-let oauthReject: ((error: AuthAdapterError) => void) | null = null;
+const loginAttempts = new OAuthAttemptTracker<AuthResponse>();
 
 const LOGIN_TIMEOUT_MS = 5 * 60 * 1000;
 const CALLBACK_PATH = '/auth/callback';
-
-function cleanup(): void {
-  if (loginTimeout) {
-    clearTimeout(loginTimeout);
-    loginTimeout = null;
-  }
-  oauthResolve = null;
-  oauthReject = null;
-}
 
 async function exchangeCodeForToken(code: string, state: string): Promise<AuthResponse> {
   const backendUrl = getBackendUrl();
@@ -88,19 +78,10 @@ async function exchangeCodeForToken(code: string, state: string): Promise<AuthRe
 }
 
 export function resolveOAuthCallback(code: string, state: string): void {
-  if (!oauthResolve) {
+  const attempt = loginAttempts.takeCurrent();
+  if (!attempt) {
     console.warn('[auth-window] Received OAuth callback but no pending login');
     return;
-  }
-
-  const resolve = oauthResolve;
-  const reject = oauthReject;
-  oauthResolve = null;
-  oauthReject = null;
-
-  if (loginTimeout) {
-    clearTimeout(loginTimeout);
-    loginTimeout = null;
   }
 
   console.log('[auth-window] Received code from protocol callback, exchanging for token...');
@@ -108,12 +89,10 @@ export function resolveOAuthCallback(code: string, state: string): void {
   (async () => {
     try {
       const authResponse = await exchangeCodeForToken(code, state);
-      cleanup();
       console.log('[auth-window] Login successful');
-      resolve(authResponse);
+      attempt.resolve(authResponse);
     } catch (error) {
-      cleanup();
-      reject?.(error instanceof AuthAdapterError
+      attempt.reject(error instanceof AuthAdapterError
         ? error
         : new AuthAdapterError('temporarily_unavailable', { cause: error }));
     }
@@ -121,8 +100,6 @@ export function resolveOAuthCallback(code: string, state: string): void {
 }
 
 export async function performOAuthLogin(): Promise<AuthResponse | null> {
-  cancelLogin();
-
   try {
     const loginUrl = getLoginWindowUrl();
 
@@ -130,33 +107,30 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
     console.log('[auth-window] Callback will be received via zerone:// protocol');
 
     return await new Promise<AuthResponse | null>((resolve, reject) => {
-      oauthResolve = resolve;
-      oauthReject = reject;
-
-      loginTimeout = setTimeout(() => {
+      const attempt = loginAttempts.start(resolve, reject);
+      const timer = setTimeout(() => {
         console.log('[auth-window] Login timed out after', LOGIN_TIMEOUT_MS / 1000, 'seconds');
-        cleanup();
-        reject(new AuthAdapterError('temporarily_unavailable'));
+        loginAttempts.rejectIfCurrent(attempt, new AuthAdapterError('temporarily_unavailable'));
       }, LOGIN_TIMEOUT_MS);
+      loginAttempts.setTimer(attempt, timer);
 
       shell.openExternal(loginUrl).catch((err) => {
         console.error('[auth-window] Failed to open browser:', err);
-        cleanup();
-        reject(new AuthAdapterError('temporarily_unavailable', { cause: err }));
+        loginAttempts.rejectIfCurrent(
+          attempt,
+          new AuthAdapterError('temporarily_unavailable', { cause: err }),
+        );
       });
     });
   } catch (err) {
     console.error('[auth-window] performOAuthLogin error:', err);
-    cleanup();
     if (err instanceof AuthAdapterError) throw err;
     throw new AuthAdapterError('temporarily_unavailable', { cause: err });
   }
 }
 
 export function cancelLogin(): void {
-  const resolve = oauthResolve;
-  cleanup();
-  resolve?.(null);
+  loginAttempts.cancelCurrent();
   console.log('[auth-window] Login cancelled');
 }
 

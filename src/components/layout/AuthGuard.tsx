@@ -7,6 +7,7 @@ import { AuthRequiredState } from '@/components/chat/AuthRequiredState';
 import { startAgentUpdater, stopAgentUpdater } from '@/lib/remote-agents';
 import { syncProviderCatalogRemotely } from '@/lib/provider-catalog-client';
 import { initializeAuthenticatedProviderCatalog } from '@/lib/authenticated-provider-startup';
+import { AuthCatalogSyncGate } from '@/lib/auth-catalog-sync-gate';
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -21,46 +22,41 @@ export function AuthGuard({ children }: AuthGuardProps) {
   const [authState, setAuthState] = useState<AuthState>({ status: 'checking' });
   const [presentation, setPresentation] = useState<LoginPresentation | null>(null);
   const [catalogChecking, setCatalogChecking] = useState(false);
-  const syncedProviderCatalogUserId = useRef<string | null>(null);
-  const syncingProviderCatalogUserId = useRef<string | null>(null);
-  const authGeneration = useRef(0);
+  const catalogSyncGate = useRef(new AuthCatalogSyncGate());
 
   const applyAuthState = useCallback((nextState: AuthState) => {
-    const generation = ++authGeneration.current;
     setAuthState(nextState);
+    const decision = catalogSyncGate.current.apply(nextState);
 
-    if (nextState.status !== 'authenticated') {
-      syncedProviderCatalogUserId.current = null;
-      syncingProviderCatalogUserId.current = null;
+    if (decision.kind === 'stop') {
       setCatalogChecking(false);
       stopAgentUpdater();
       return;
     }
-
-    const user = nextState.user;
-    if (syncedProviderCatalogUserId.current === user.id) {
+    if (decision.kind === 'ready') {
       setCatalogChecking(false);
       startAgentUpdater();
       return;
     }
-    if (syncingProviderCatalogUserId.current === user.id) return;
+    if (decision.kind === 'ignore' || nextState.status !== 'authenticated') return;
 
-    syncingProviderCatalogUserId.current = user.id;
+    const user = nextState.user;
     setCatalogChecking(true);
     void initializeAuthenticatedProviderCatalog({
       getUserInfo: async () => user,
       syncProviderCatalog: async () => syncProviderCatalogRemotely('app-startup'),
     }).then(({ providerCatalogSynced }) => {
-      if (authGeneration.current !== generation) return;
-      if (providerCatalogSynced) syncedProviderCatalogUserId.current = user.id;
+      if (!catalogSyncGate.current.complete(
+        decision.userId,
+        decision.generation,
+        providerCatalogSynced,
+      )) return;
       startAgentUpdater();
+      setCatalogChecking(false);
     }).catch(() => {
-      if (authGeneration.current === generation) stopAgentUpdater();
-    }).finally(() => {
-      if (authGeneration.current === generation) {
-        syncingProviderCatalogUserId.current = null;
-        setCatalogChecking(false);
-      }
+      if (!catalogSyncGate.current.complete(decision.userId, decision.generation, false)) return;
+      stopAgentUpdater();
+      setCatalogChecking(false);
     });
   }, []);
 
