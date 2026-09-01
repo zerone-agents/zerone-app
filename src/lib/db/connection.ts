@@ -6,6 +6,7 @@ import { initDb } from './migrations';
 import { resetStaleRuntimeState } from './locks';
 import { shouldResetStaleRuntimeState } from './runtime-startup';
 import { createDiagnosticLogger } from '../diagnostic-log';
+import { ensureDeploymentBinding, resolveServerDeploymentBinding } from './deployment-binding';
 
 function getDbPath(): string {
   const dataDir = process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone');
@@ -42,7 +43,18 @@ export function getDb(): Database.Database {
     db.pragma('synchronous = NORMAL');
     db.pragma('foreign_keys = ON');
     db.pragma('busy_timeout = 5000');
-    initDb(db);
+    try {
+      initDb(db);
+      const deploymentBinding = resolveServerDeploymentBinding();
+      if (deploymentBinding) {
+        ensureDeploymentBinding(db, deploymentBinding);
+      }
+    } catch (error) {
+      db.close();
+      db = null;
+      dbPath = null;
+      throw error;
+    }
 
     // Server process startup: any non-idle runtime state from a previous
     // (killed/crashed) server process is now stale, because the in-memory

@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { UserInfo } from '@/types';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { AuthState, LoginPresentation } from '@/types';
 import { SpinnerGap } from '@/components/ui/icon';
 import { AuthRequiredState } from '@/components/chat/AuthRequiredState';
 import { startAgentUpdater, stopAgentUpdater } from '@/lib/remote-agents';
@@ -18,66 +18,82 @@ export function AuthGuard({ children }: AuthGuardProps) {
     () => true,
     () => false,
   );
-  const [checking, setChecking] = useState(true);
-  const [userInfo, setUserInfo] = useState<UserInfo | null>(null);
+  const [authState, setAuthState] = useState<AuthState>({ status: 'checking' });
+  const [presentation, setPresentation] = useState<LoginPresentation | null>(null);
+  const [catalogChecking, setCatalogChecking] = useState(false);
   const syncedProviderCatalogUserId = useRef<string | null>(null);
+  const syncingProviderCatalogUserId = useRef<string | null>(null);
+  const authGeneration = useRef(0);
 
-  const checkAuth = async () => {
-    if (!window.electronAPI?.auth?.getUserInfo) {
-      setUserInfo(null);
-      setChecking(false);
+  const applyAuthState = useCallback((nextState: AuthState) => {
+    const generation = ++authGeneration.current;
+    setAuthState(nextState);
+
+    if (nextState.status !== 'authenticated') {
+      syncedProviderCatalogUserId.current = null;
+      syncingProviderCatalogUserId.current = null;
+      setCatalogChecking(false);
+      stopAgentUpdater();
       return;
     }
 
-    try {
-      const { user, providerCatalogSynced } = await initializeAuthenticatedProviderCatalog({
-        getUserInfo: window.electronAPI.auth.getUserInfo,
-        syncProviderCatalog: async (authenticatedUser) => {
-          if (syncedProviderCatalogUserId.current === authenticatedUser.id) return true;
-          return syncProviderCatalogRemotely('app-startup');
-        },
-      });
-      setUserInfo(user ?? null);
-      if (user) {
-        if (providerCatalogSynced) syncedProviderCatalogUserId.current = user.id;
-        startAgentUpdater();
-      } else {
-        syncedProviderCatalogUserId.current = null;
-        stopAgentUpdater();
-      }
-    } catch {
-      setUserInfo(null);
-      stopAgentUpdater();
+    const user = nextState.user;
+    if (syncedProviderCatalogUserId.current === user.id) {
+      setCatalogChecking(false);
+      startAgentUpdater();
+      return;
     }
-    setChecking(false);
-  };
+    if (syncingProviderCatalogUserId.current === user.id) return;
+
+    syncingProviderCatalogUserId.current = user.id;
+    setCatalogChecking(true);
+    void initializeAuthenticatedProviderCatalog({
+      getUserInfo: async () => user,
+      syncProviderCatalog: async () => syncProviderCatalogRemotely('app-startup'),
+    }).then(({ providerCatalogSynced }) => {
+      if (authGeneration.current !== generation) return;
+      if (providerCatalogSynced) syncedProviderCatalogUserId.current = user.id;
+      startAgentUpdater();
+    }).catch(() => {
+      if (authGeneration.current === generation) stopAgentUpdater();
+    }).finally(() => {
+      if (authGeneration.current === generation) {
+        syncingProviderCatalogUserId.current = null;
+        setCatalogChecking(false);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const auth = window.electronAPI?.auth;
+    if (!auth) return;
 
-    let unsubscribe: (() => void) | undefined;
+    let disposed = false;
+    const unsubscribe = auth.onStateChanged((nextState) => {
+      if (!disposed) applyAuthState(nextState);
+    });
 
-    if (window.electronAPI?.auth?.onInitialized) {
-      unsubscribe = window.electronAPI.auth.onInitialized(() => checkAuth());
-    }
-
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    checkAuth();
+    void (async () => {
+      try {
+        const nextPresentation = await auth.getLoginPresentation();
+        const currentState = await auth.getState();
+        if (disposed) return;
+        setPresentation(nextPresentation);
+        applyAuthState(currentState);
+      } catch {
+        if (!disposed) {
+          applyAuthState({ status: 'unavailable', reason: 'auth_server_unavailable' });
+        }
+      }
+    })();
 
     return () => {
-      if (unsubscribe) unsubscribe();
+      disposed = true;
+      unsubscribe();
       stopAgentUpdater();
     };
-  }, []);
-
-  useEffect(() => {
-    const handleAuthChange = () => {
-      setChecking(true);
-      checkAuth();
-    };
-    window.addEventListener('auth-status-changed', handleAuthChange);
-    return () => window.removeEventListener('auth-status-changed', handleAuthChange);
-  }, []);
+  }, [applyAuthState]);
 
   if (!mounted) {
     return (
@@ -87,11 +103,9 @@ export function AuthGuard({ children }: AuthGuardProps) {
     );
   }
 
-  if (!window.electronAPI?.auth) {
-    return <>{children}</>;
-  }
+  if (!window.electronAPI?.auth) return <>{children}</>;
 
-  if (checking) {
+  if (authState.status === 'checking' || catalogChecking || !presentation) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
         <SpinnerGap className="size-8 animate-spin text-muted-foreground" />
@@ -99,13 +113,14 @@ export function AuthGuard({ children }: AuthGuardProps) {
     );
   }
 
-  if (!userInfo) {
+  if (authState.status !== 'authenticated') {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
-        <AuthRequiredState onLoginSuccess={() => {
-          setChecking(true);
-          checkAuth();
-        }} />
+        <AuthRequiredState
+          state={authState}
+          presentation={presentation}
+          onStateChanged={applyAuthState}
+        />
       </div>
     );
   }

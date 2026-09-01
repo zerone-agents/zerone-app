@@ -49,7 +49,7 @@ async function exchangeCodeForToken(code: string, state: string): Promise<AuthRe
     const d = (data.data || data) as Record<string, unknown>;
 
     if (!d.accessToken && !d.access_token) {
-      console.error('[auth-window] No access_token in response:', JSON.stringify(d).slice(0, 200));
+      console.error('[auth-window] Token exchange response did not contain an access token');
       return null;
     }
 
@@ -108,8 +108,7 @@ export function resolveOAuthCallback(code: string, state: string): void {
       return;
     }
 
-    const username = authResponse.data.user?.username || authResponse.data.user?.display_name || '';
-    console.log('[auth-window] Login successful, user:', username);
+    console.log('[auth-window] Login successful');
     resolve(authResponse);
   })();
 }
@@ -120,8 +119,8 @@ export async function performOAuthLogin(): Promise<AuthResponse | null> {
   try {
     const loginUrl = getLoginWindowUrl();
 
-    console.log('[auth-window] Login URL:', loginUrl);
-      console.log('[auth-window] Callback will be received via zerone:// protocol');
+    console.log('[auth-window] Opening system browser for login');
+    console.log('[auth-window] Callback will be received via zerone:// protocol');
 
     return await new Promise<AuthResponse | null>((resolve) => {
       oauthResolve = resolve;

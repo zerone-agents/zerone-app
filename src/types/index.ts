@@ -40,6 +40,39 @@ export interface UserInfo {
   permissions: string[];
 }
 
+export type LoginPresentation =
+  | { kind: 'password'; deploymentName: string }
+  | { kind: 'browser'; deploymentName: string };
+
+export type LoginCommand =
+  | { kind: 'password'; username: string; password: string }
+  | { kind: 'browser' };
+
+export type AuthState =
+  | { status: 'checking' }
+  | { status: 'authenticated'; user: UserInfo }
+  | {
+      status: 'signed_out';
+      reason:
+        | 'no_session'
+        | 'session_expired'
+        | 'invalid_credentials'
+        | 'login_rate_limited'
+        | 'auth_protocol_error';
+    }
+  | { status: 'uninitialized' }
+  | {
+      status: 'unavailable';
+      reason: 'auth_server_unavailable' | 'auth_temporarily_unavailable';
+    }
+  | {
+      status: 'misconfigured';
+      reason:
+        | 'deployment_config_invalid'
+        | 'auth_mode_mismatch'
+        | 'deployment_binding_failed';
+    };
+
 // ==========================================
 // Remote Agent Types (from backend API)
 // ==========================================
