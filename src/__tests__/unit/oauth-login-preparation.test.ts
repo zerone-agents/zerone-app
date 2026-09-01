@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { AuthAdapterError, type AuthAdapterErrorCode } from '../../../electron/auth-adapter';
 import { prepareOAuthAuthorization } from '../../../electron/oauth-login-preparation';
 
 function redirectResponse(location?: string, status = 302): Response {
@@ -7,6 +8,16 @@ function redirectResponse(location?: string, status = 302): Response {
     status,
     headers: location ? { location } : undefined,
   });
+}
+
+async function assertPreparationError(status: number, code: AuthAdapterErrorCode): Promise<void> {
+  await assert.rejects(
+    prepareOAuthAuthorization(
+      'https://oauth.example/auth/login',
+      (async () => redirectResponse(undefined, status)) as typeof fetch,
+    ),
+    (error: unknown) => error instanceof AuthAdapterError && error.code === code,
+  );
 }
 
 describe('OAuth login preparation', () => {
@@ -42,6 +53,18 @@ describe('OAuth login preparation', () => {
         ),
         /protocol_error/,
       );
+    }
+  });
+
+  it('classifies rate limits and server failures as temporarily unavailable', async () => {
+    for (const status of [429, 500, 503]) {
+      await assertPreparationError(status, 'temporarily_unavailable');
+    }
+  });
+
+  it('classifies other non-redirect responses as protocol errors', async () => {
+    for (const status of [400, 401, 404]) {
+      await assertPreparationError(status, 'protocol_error');
     }
   });
 });

@@ -14,7 +14,11 @@ export async function prepareOAuthAuthorization(
     signal: AbortSignal.timeout(10_000),
   });
   if (response.status < 300 || response.status >= 400) {
-    throw new AuthAdapterError('protocol_error');
+    throw new AuthAdapterError(
+      response.status === 429 || response.status >= 500
+        ? 'temporarily_unavailable'
+        : 'protocol_error',
+    );
   }
 
   const location = response.headers.get('location');
