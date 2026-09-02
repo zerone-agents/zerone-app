@@ -27,7 +27,7 @@ ${input.systemPrompt}
 - 需要移除的条目 → remove
 - 需要合并的条目 → remove 旧的 + add 合并后的
 
-执行时主动精简报告体、流水账式或超过 300 字符的既有条目。replace/add 的新内容只能表达一个可独立检索的长期事实、决策或规则，控制在 1–3 句且默认不超过 300 个字符。只保留最终状态、仍适用的约束和必要原因；不保留操作过程、PR/commit/tag/日期、发布流水账、完整验证记录或重复证据，除非它们本身是后续工作必须使用的稳定标识。不要使用多级标题、长清单或章节，也不要为了压缩条目数量而合并不同主题。
+执行时主动精简报告体、流水账式或超过 500 个加权字符的既有条目。replace/add 的新内容只能表达一个可独立检索的长期事实、决策或规则，控制在 1–3 句且不得超过 500 个加权字符（ASCII 计 1，其他 Unicode 字符计 2）。只保留最终状态、仍适用的约束和必要原因；不保留操作过程、PR/commit/tag/日期、发布流水账、完整验证记录或重复证据，除非它们本身是后续工作必须使用的稳定标识。不要使用多级标题、长清单或章节，也不要为了压缩条目数量而合并不同主题。
 
 更新或删除条目前，先调用 MemorySearch 按内容定位，使用返回的 id 和 revision 调用 Memory replace 或 remove。发现过时、错误、重复或与近期对话矛盾的既有记忆时，优先 replace 或 remove；不得为了回避既有条目而总是 add。
 
@@ -44,10 +44,10 @@ export function buildDreamingUserPrompt(input: DreamPromptInput): string {
   const parts: string[] = [];
 
   parts.push('## 当前状态');
-  parts.push(`- 全局记忆：${input.stats.memory.percentage}% 已用（${input.stats.memory.used}/${input.stats.memory.limit} 字符）`);
-  parts.push(`- 用户画像：${input.stats.user.percentage}% 已用（${input.stats.user.used}/${input.stats.user.limit} 字符）`);
+  parts.push(`- 全局记忆：${input.stats.memory.percentage}% 已用（${input.stats.memory.used}/${input.stats.memory.limit} 加权字符）`);
+  parts.push(`- 用户画像：${input.stats.user.percentage}% 已用（${input.stats.user.used}/${input.stats.user.limit} 加权字符）`);
   for (const workspace of input.stats.workspaces ?? []) {
-    parts.push(`- 工作区记忆 ${workspace.workDir}：${workspace.percentage}% 已用（${workspace.used}/${workspace.limit} 字符）`);
+    parts.push(`- 工作区记忆 ${workspace.workDir}：${workspace.percentage}% 已用（${workspace.used}/${workspace.limit} 加权字符）`);
   }
 
   parts.push('');

@@ -5,6 +5,7 @@ import { getDb } from '@/lib/db';
 import { MEMORY_AUDIT_EVENT_LIMIT, MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
 import { scheduleMemoryProjection } from './projection';
 import { formatMemoryImportanceProjection, isMemoryImportance } from './importance';
+import { normalizeMemoryContent, totalWeightedMemoryLength, weightedMemoryLength } from './length';
 
 export type MemoryScope = 'global' | 'user' | 'workspace';
 export type MemoryStatus = 'active' | 'archived' | 'deleted';
@@ -140,14 +141,14 @@ export class MemoryStore {
   }
 
   create(input: { scope: MemoryScope; workspaceId?: string; content: string; importance?: number }, context: MemoryMutationContext): MemoryRecord {
-    const content = input.content.trim();
+    const content = normalizeMemoryContent(input.content);
     if (!content) throw new Error('Memory content cannot be empty.');
     if (input.scope === 'workspace' && !input.workspaceId) throw new Error('workspaceId is required for workspace memory.');
     if (input.scope !== 'workspace' && input.workspaceId) throw new Error('Only workspace memory can have workspaceId.');
     const id = crypto.randomUUID();
     const importance = input.importance ?? 50;
     if (!isMemoryImportance(importance)) throw new Error('importance must be one of: 25, 50, 75, 100.');
-    if (content.length > this.limitFor(input.scope)) throw new Error(`Memory content exceeds the ${this.limitFor(input.scope)} character scope budget.`);
+    if (weightedMemoryLength(content) > this.limitFor(input.scope)) throw new Error(`Memory content exceeds the ${this.limitFor(input.scope)} weighted-character scope budget.`);
     const db = getDb();
     db.transaction(() => {
       db.prepare(`INSERT INTO memory_records (id, scope, workspace_id, content, importance)
@@ -166,9 +167,9 @@ export class MemoryStore {
     const result = db.transaction(() => {
       const current = this.requireCurrent(id, expectedRevision);
       if (current.status === 'deleted') throw new Error('Deleted memory records cannot be updated; purge them instead.');
-      const content = patch.content === undefined ? current.content : patch.content.trim();
+      const content = patch.content === undefined ? current.content : normalizeMemoryContent(patch.content);
       if (!content) throw new Error('Memory content cannot be empty.');
-      if (content.length > this.limitFor(current.scope)) throw new Error(`Memory content exceeds the ${this.limitFor(current.scope)} character scope budget.`);
+      if (weightedMemoryLength(content) > this.limitFor(current.scope)) throw new Error(`Memory content exceeds the ${this.limitFor(current.scope)} weighted-character scope budget.`);
       const importance = patch.importance ?? current.importance;
       if (!isMemoryImportance(importance)) throw new Error('importance must be one of: 25, 50, 75, 100.');
       const status = patch.status ?? current.status;
@@ -301,9 +302,10 @@ export class MemoryStore {
       const selected: MemoryRecord[] = [];
       let used = 0;
       for (const record of records) {
-        if (used + record.content.length > limit) continue;
+        const recordLength = weightedMemoryLength(record.content);
+        if (used + recordLength > limit) continue;
         selected.push(record);
-        used += record.content.length;
+        used += recordLength;
       }
       const content = selected.map((r) => `${r.content} ${formatMemoryImportanceProjection(r.importance)}`).join('\n\n---\n\n') || '(empty)';
       if (scope === 'global') return `<global_memory>\n${content}\n</global_memory>`;
@@ -325,7 +327,7 @@ export class MemoryStore {
 
   private archiveForCapacity(scope: MemoryScope, workspaceId: string | undefined, context: MemoryMutationContext): void {
     const records = this.list(scope, workspaceId);
-    let used = records.reduce((total, record) => total + record.content.length, 0);
+    let used = totalWeightedMemoryLength(records.map((record) => record.content));
     const limit = this.limitFor(scope);
     if (used <= limit) return;
     const candidates = [...records].sort((a, b) => a.importance - b.importance || a.updatedAt.localeCompare(b.updatedAt) || a.id.localeCompare(b.id));
@@ -335,7 +337,7 @@ export class MemoryStore {
       const revision = record.revision + 1;
       db.prepare(`UPDATE memory_records SET status = 'archived', revision = ?, updated_at = datetime('now') WHERE id = ?`).run(revision, record.id);
       this.audit(record.id, record.scope, 'archive', record.revision, revision, record.content, record.content, context);
-      used -= record.content.length;
+      used -= weightedMemoryLength(record.content);
     }
   }
 

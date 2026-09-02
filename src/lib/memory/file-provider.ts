@@ -9,8 +9,9 @@ import type {
   MessageInfo,
 } from './types';
 import { canonicalizeWorkspacePath, MemoryStore, type MemoryActor } from './store';
-import { MEMORY_LIMIT, USER_LIMIT } from './format';
+import { MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
 import { formatMemoryImportanceProjection } from './importance';
+import { normalizeMemoryContent, totalWeightedMemoryLength } from './length';
 
 type MemoryFootprintSource = 'session' | 'summary' | 'dreaming';
 
@@ -123,8 +124,8 @@ export class FileMemoryProvider {
   getWorkspaceStats(): MemoryStats {
     if (!this.workspaceDir) return { used: 0, limit: 0, percentage: 0 };
     const records = this.store.list('workspace', this.store.ensureWorkspace(this.workspaceDir));
-    const used = records.reduce((sum, record) => sum + record.content.length, 0);
-    return { used, limit: 10000, percentage: Math.min(100, Math.round((used / 10000) * 100)) };
+    const used = totalWeightedMemoryLength(records.map((record) => record.content));
+    return { used, limit: WORKSPACE_MEMORY_LIMIT, percentage: Math.min(100, Math.round((used / WORKSPACE_MEMORY_LIMIT) * 100)) };
   }
 
   getAgentWorkspaceEntries(): Array<{ workDir: string; entries: MemoryEntry[] }> {
@@ -153,7 +154,7 @@ export class FileMemoryProvider {
   }
 
   async add(target: MemoryTarget, content: string, importance?: number): Promise<{ ok: boolean; message: string }> {
-    content = content.trim();
+    content = normalizeMemoryContent(content);
     if (!content) return { ok: false, message: 'Memory content cannot be empty.' };
     try {
       const workspaceId = target === 'workspace'
@@ -168,7 +169,7 @@ export class FileMemoryProvider {
   }
 
   async addToWorkspace(workDir: string, content: string, importance?: number): Promise<{ ok: boolean; message: string }> {
-    content = content.trim();
+    content = normalizeMemoryContent(content);
     if (!content) return { ok: false, message: 'Memory content cannot be empty.' };
     try {
       const workspace = this.store.listWorkspaces().find((candidate) => candidate.canonicalPath === canonicalizeWorkspacePath(workDir));
@@ -224,8 +225,8 @@ export class FileMemoryProvider {
     const workspaceId = target === 'workspace' && this.workspaceDir ? this.store.ensureWorkspace(this.workspaceDir) : undefined;
     if (target === 'workspace' && !workspaceId) return { used: 0, limit: 0, percentage: 0 };
     const records = this.store.list(this.toScope(target), workspaceId);
-    const used = records.reduce((sum, record) => sum + record.content.length, 0);
-    const limit = target === 'memory' ? MEMORY_LIMIT : target === 'user' ? USER_LIMIT : 10000;
+    const used = totalWeightedMemoryLength(records.map((record) => record.content));
+    const limit = target === 'memory' ? MEMORY_LIMIT : target === 'user' ? USER_LIMIT : WORKSPACE_MEMORY_LIMIT;
     const percentage = Math.min(100, Math.round((used / limit) * 100));
     return { used, limit, percentage };
   }
@@ -250,7 +251,7 @@ export class FileMemoryProvider {
   private findExact(target: MemoryTarget, content: string) {
     const workspaceId = target === 'workspace' && this.workspaceDir ? this.store.ensureWorkspace(this.workspaceDir) : undefined;
     if (target === 'workspace' && !workspaceId) return undefined;
-    return this.store.list(this.toScope(target), workspaceId).find((record) => record.content === content.trim());
+    return this.store.list(this.toScope(target), workspaceId).find((record) => record.content === normalizeMemoryContent(content));
   }
 
   async search(query: string, opts?: { limit?: number; offset?: number; dateFrom?: string; dateTo?: string }): Promise<MemorySearchResult[]> {

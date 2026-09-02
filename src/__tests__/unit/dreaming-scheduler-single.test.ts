@@ -307,7 +307,7 @@ describe('DreamScheduler (single-instance global)', () => {
             id: 'memory-a',
             target: 'workspace' as const,
             agentName: 'global',
-            content: 'A'.repeat(100),
+            content: '中'.repeat(4000),
             revision: 1,
             createdAt: '',
             updatedAt: '',
@@ -343,8 +343,8 @@ describe('DreamScheduler (single-instance global)', () => {
 
     await scheduler.runAll();
 
-    assert.match(capturedUserPrompt, /工作区记忆 \/projects\/a：1% 已用（100\/10000 字符）/);
-    assert.match(capturedUserPrompt, /工作区记忆 \/projects\/b：2% 已用（200\/10000 字符）/);
+    assert.match(capturedUserPrompt, /工作区记忆 \/projects\/a：80% 已用（8000\/10000 加权字符）/);
+    assert.match(capturedUserPrompt, /工作区记忆 \/projects\/b：2% 已用（200\/10000 加权字符）/);
     assert.match(capturedUserPrompt, /### \/projects\/a/);
     assert.match(capturedUserPrompt, /### \/projects\/b/);
     scheduler.stop();

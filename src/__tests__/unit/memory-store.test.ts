@@ -79,10 +79,22 @@ describe('MemoryStore', () => {
     );
 
     assert.equal(result.is_error, true);
-    assert.match(String(result.content), /301 weighted characters, exceeding the limit of 300/);
+    assert.match(String(result.content), /501 weighted characters, exceeding the limit of 500/);
     assert.match(String(result.content), /genuine reuse value/);
     assert.match(String(result.content), /skip this memory operation/);
     assert.deepEqual(new MemoryStore().list('global'), []);
+  });
+
+  it('validates additions after applying persistence whitespace normalization', async () => {
+    const tool = createMemoryTool(new FileMemoryProvider());
+    const content = `${'a'.repeat(MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS)}\n`;
+    const result = await tool.call(
+      { action: 'add', target: 'memory', content, importance: 'medium' },
+      createToolContext('test-agent'),
+    );
+
+    assert.equal(result.is_error, false);
+    assert.equal(new MemoryStore().list('global')[0]?.content, 'a'.repeat(MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS));
   });
 
   it('rejects oversized replacements without changing the existing record', async () => {
@@ -101,9 +113,29 @@ describe('MemoryStore', () => {
     );
 
     assert.equal(result.is_error, true);
-    assert.match(String(result.content), /302 weighted characters, exceeding the limit of 300/);
+    assert.match(String(result.content), /502 weighted characters, exceeding the limit of 500/);
     assert.equal(store.get(record.id)?.content, 'keep this');
     assert.equal(store.get(record.id)?.revision, 1);
+  });
+
+  it('validates replacements after applying persistence whitespace normalization', async () => {
+    const store = new MemoryStore();
+    const record = store.create({ scope: 'global', content: 'old' }, { actor: 'ui' });
+    const tool = createMemoryTool(new FileMemoryProvider());
+    const replacement = `${'b'.repeat(MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS)}\n`;
+    const result = await tool.call(
+      {
+        action: 'replace',
+        record_id: record.id,
+        expected_revision: record.revision,
+        new_text: replacement,
+        importance: 'medium',
+      },
+      createToolContext('test-agent'),
+    );
+
+    assert.equal(result.is_error, false);
+    assert.equal(store.get(record.id)?.content, 'b'.repeat(MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS));
   });
 
   it('returns a structured tool error when workspace memory is unavailable', async () => {
@@ -270,6 +302,16 @@ describe('MemoryStore', () => {
     const first = store.create({ scope: 'user', content: 'a'.repeat(900), importance: 25 }, { actor: 'ui' });
     store.create({ scope: 'user', content: 'b'.repeat(900), importance: 100 }, { actor: 'ui' });
     assert.equal(store.get(first.id)?.status, 'archived');
+  });
+
+  it('uses weighted characters when enforcing a workspace scope budget', () => {
+    const store = new MemoryStore();
+    const workspaceId = store.ensureWorkspace(path.join(tempDir, 'weighted-capacity'));
+    const older = store.create({ scope: 'workspace', workspaceId, content: '中'.repeat(3000), importance: 25 }, { actor: 'ui' });
+    const newer = store.create({ scope: 'workspace', workspaceId, content: '文'.repeat(2500), importance: 75 }, { actor: 'ui' });
+
+    assert.equal(store.get(older.id)?.status, 'archived');
+    assert.equal(store.get(newer.id)?.status, 'active');
   });
 
   it('explicitly searches both active and archived records', () => {
