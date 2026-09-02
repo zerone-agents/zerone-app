@@ -11,6 +11,8 @@ deployment:
   id: private-ayu
   name: 心愈
   hubUrl: https://console.currantmind.cn/
+  updates:
+    enabled: false
   auth:
     mode: builtin
 `;

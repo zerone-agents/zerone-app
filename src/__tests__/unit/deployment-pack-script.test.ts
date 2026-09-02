@@ -4,7 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { parseDocument } from 'yaml';
-import { createBuilderConfig, parsePackArguments } from '../../../scripts/pack-electron';
+import {
+  createBuilderConfig,
+  parsePackArguments,
+  resolvePackCommands,
+} from '../../../scripts/pack-electron';
 
 const root = process.cwd();
 
@@ -50,14 +54,62 @@ describe('deployment-aware Electron packaging', () => {
     const outputPath = path.join(temporaryDir, 'electron-builder.yml');
     const deploymentPath = path.join(root, 'config', 'deployments', 'private-ayu.yaml');
 
-    createBuilderConfig({ projectDir: root, deploymentPath, outputPath });
+    createBuilderConfig({
+      projectDir: root,
+      deploymentPath,
+      deploymentId: 'private-ayu',
+      updates: { enabled: false },
+      outputPath,
+    });
 
     const generated = parseDocument(readFileSync(outputPath, 'utf8')).toJS() as {
       extraResources: Array<{ from: string; to: string }>;
+      directories: { output: string };
+      publish?: unknown;
     };
     const packagedDeployments = generated.extraResources.filter(
       (resource) => resource.to === 'deployment.yaml',
     );
     assert.deepEqual(packagedDeployments, [{ from: deploymentPath, to: 'deployment.yaml' }]);
+    assert.equal(generated.directories.output, 'release/private-ayu');
+    assert.equal(generated.publish, undefined);
+  });
+
+  it('keeps the public updater feed only for deployments that enable it', () => {
+    const temporaryDir = mkdtempSync(path.join(os.tmpdir(), 'zerone-builder-config-'));
+    const outputPath = path.join(temporaryDir, 'electron-builder.yml');
+
+    createBuilderConfig({
+      projectDir: root,
+      deploymentPath: path.join(root, 'config', 'deployments', 'zerone-cloud.yaml'),
+      deploymentId: 'zerone-cloud',
+      updates: {
+        enabled: true,
+        baseUrl: 'https://zerone-agent.oss-accelerate.aliyuncs.com/updates',
+      },
+      outputPath,
+    });
+
+    const generated = parseDocument(readFileSync(outputPath, 'utf8')).toJS() as {
+      publish: { provider: string; url: string };
+    };
+    assert.deepEqual(generated.publish, {
+      provider: 'generic',
+      url: 'https://zerone-agent.oss-accelerate.aliyuncs.com/updates',
+    });
+  });
+
+  it('runs npm and electron-builder through JS entrypoints on every platform', () => {
+    const commands = resolvePackCommands({
+      projectDir: root,
+      nodeExecutable: 'C:\\Program Files\\nodejs\\node.exe',
+      npmExecPath: 'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js',
+    });
+
+    assert.equal(commands.build.command, 'C:\\Program Files\\nodejs\\node.exe');
+    assert.match(commands.build.args[0], /npm-cli\.js$/);
+    assert.equal(commands.builder.command, 'C:\\Program Files\\nodejs\\node.exe');
+    assert.match(commands.builder.args[0], /electron-builder[\\/]out[\\/]cli[\\/]cli\.js$/);
+    assert.doesNotMatch(commands.builder.args[0], /\.cmd$/);
   });
 });

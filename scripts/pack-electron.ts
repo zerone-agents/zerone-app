@@ -1,10 +1,14 @@
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseDocument, stringify } from 'yaml';
 import { selectDeploymentConfig } from '../src/lib/deployment-pack-config';
+import type { DeploymentUpdates } from '../src/lib/deployment-config';
+
+const require = createRequire(import.meta.url);
 
 export function parsePackArguments(args: string[]): {
   deploymentId: string;
@@ -34,8 +38,34 @@ export function parsePackArguments(args: string[]): {
   return { deploymentId: deploymentId ?? 'zerone-cloud', builderArgs };
 }
 
-function run(command: string, args: string[], projectDir: string): void {
-  const result = spawnSync(command, args, {
+interface PackCommand {
+  command: string;
+  args: string[];
+}
+
+export function resolvePackCommands({
+  projectDir,
+  nodeExecutable = process.execPath,
+  npmExecPath = process.env.npm_execpath,
+}: {
+  projectDir: string;
+  nodeExecutable?: string;
+  npmExecPath?: string;
+}): { build: PackCommand; builder: PackCommand } {
+  if (!npmExecPath) {
+    throw new Error('npm_execpath is unavailable; run this command through npm');
+  }
+  return {
+    build: { command: nodeExecutable, args: [npmExecPath, 'run', 'electron:build'] },
+    builder: {
+      command: nodeExecutable,
+      args: [require.resolve('electron-builder/out/cli/cli.js', { paths: [projectDir] })],
+    },
+  };
+}
+
+function run(command: PackCommand, extraArgs: string[], projectDir: string): void {
+  const result = spawnSync(command.command, [...command.args, ...extraArgs], {
     cwd: projectDir,
     env: process.env,
     stdio: 'inherit',
@@ -44,17 +74,21 @@ function run(command: string, args: string[], projectDir: string): void {
     throw result.error;
   }
   if (result.status !== 0) {
-    throw new Error(`${command} exited with status ${result.status ?? 'unknown'}`);
+    throw new Error(`${command.command} exited with status ${result.status ?? 'unknown'}`);
   }
 }
 
 export function createBuilderConfig({
   projectDir,
   deploymentPath,
+  deploymentId,
+  updates,
   outputPath,
 }: {
   projectDir: string;
   deploymentPath: string;
+  deploymentId: string;
+  updates: DeploymentUpdates;
   outputPath: string;
 }): void {
   const basePath = path.join(projectDir, 'electron-builder.yml');
@@ -63,8 +97,16 @@ export function createBuilderConfig({
     throw document.errors[0];
   }
   const config = document.toJS() as {
+    directories?: { output?: string };
     extraResources?: Array<Record<string, unknown>>;
+    publish?: unknown;
   };
+  config.directories = { ...config.directories, output: `release/${deploymentId}` };
+  if (updates.enabled) {
+    config.publish = { provider: 'generic', url: updates.baseUrl };
+  } else {
+    delete config.publish;
+  }
   config.extraResources = [
     { from: deploymentPath, to: 'deployment.yaml' },
     ...(config.extraResources ?? []),
@@ -75,6 +117,7 @@ export function createBuilderConfig({
 export function main(args = process.argv.slice(2), projectDir = process.cwd()): void {
   const { deploymentId, builderArgs } = parsePackArguments(args);
   const selected = selectDeploymentConfig({ deploymentId, projectDir });
+  const commands = resolvePackCommands({ projectDir });
   const temporaryDir = mkdtempSync(path.join(os.tmpdir(), 'zerone-electron-pack-'));
   const builderConfigPath = path.join(temporaryDir, 'electron-builder.yml');
 
@@ -82,15 +125,13 @@ export function main(args = process.argv.slice(2), projectDir = process.cwd()): 
     createBuilderConfig({
       projectDir,
       deploymentPath: selected.sourcePath,
+      deploymentId: selected.config.id,
+      updates: selected.config.updates,
       outputPath: builderConfigPath,
     });
     console.log(`Packaging deployment ${selected.config.id} (${selected.config.name})`);
-    run('npm', ['run', 'electron:build'], projectDir);
-    run(
-      path.join(projectDir, 'node_modules', '.bin', 'electron-builder'),
-      [...builderArgs, '--config', builderConfigPath],
-      projectDir,
-    );
+    run(commands.build, [], projectDir);
+    run(commands.builder, [...builderArgs, '--config', builderConfigPath], projectDir);
   } finally {
     rmSync(temporaryDir, { recursive: true, force: true });
   }

@@ -15,6 +15,8 @@ deployment:
   id: acme-private
   name: Acme Private
   hubUrl: https://hub.acme.example/
+  updates:
+    enabled: false
   auth:
     mode: builtin
 `;
@@ -25,6 +27,9 @@ deployment:
   id: zerone-cloud
   name: Zerone Cloud
   hubUrl: https://console.zerone.life
+  updates:
+    enabled: true
+    url: https://zerone-agent.oss-accelerate.aliyuncs.com/updates/
   auth:
     mode: casdoor
     url: https://oauth.zerone.life/
@@ -58,6 +63,7 @@ describe('deployment config', () => {
       baseUrl: 'https://hub.acme.example',
     });
     assert.equal(config.hubUrl, 'https://hub.acme.example');
+    assert.deepEqual(config.updates, { enabled: false });
     assert.match(config.fingerprint, /^[a-f0-9]{64}$/);
     assert.equal(config.sourcePath, '/test/deployment.yaml');
   });
@@ -70,6 +76,10 @@ describe('deployment config', () => {
       mode: 'casdoor',
       baseUrl: 'https://oauth.zerone.life',
       tenant: 'default-tenant',
+    });
+    assert.deepEqual(config.updates, {
+      enabled: true,
+      baseUrl: 'https://zerone-agent.oss-accelerate.aliyuncs.com/updates',
     });
     assert.notEqual(config.fingerprint, changedTenant.fingerprint);
     assert.equal(config.fingerprint, parse(CASDOOR_YAML).fingerprint);

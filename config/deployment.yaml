@@ -5,6 +5,10 @@ deployment:
   name: Zerone Cloud
   hubUrl: https://console.zerone.life
 
+  updates:
+    enabled: true
+    url: https://zerone-agent.oss-accelerate.aliyuncs.com/updates
+
   auth:
     mode: casdoor
     url: https://oauth.zerone.life

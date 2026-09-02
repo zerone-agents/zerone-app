@@ -1783,7 +1783,11 @@ app.whenReady().then(async () => {
 
       // Initialize auto-updater after server is ready (health now guarantees DB init done)
       if (mainWindow) {
-        initAutoUpdater(mainWindow, { dbReady: true });
+        const deployment = getDeploymentConfig();
+        initAutoUpdater(mainWindow, {
+          dbReady: true,
+          updateUrl: deployment.updates.enabled ? deployment.updates.baseUrl : undefined,
+        });
       }
     }
 

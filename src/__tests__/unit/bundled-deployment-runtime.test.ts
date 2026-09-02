@@ -8,6 +8,7 @@ const builderSource = readFileSync(path.join(root, 'electron-builder.yml'), 'utf
 const packSource = readFileSync(path.join(root, 'scripts/pack-electron.ts'), 'utf8');
 const configSource = readFileSync(path.join(root, 'electron/config.ts'), 'utf8');
 const mainSource = readFileSync(path.join(root, 'electron/main.ts'), 'utf8');
+const updaterSource = readFileSync(path.join(root, 'electron/updater.ts'), 'utf8');
 
 test('packages only the selected deployment entry at the resources root', () => {
   assert.doesNotMatch(builderSource, /to: deployment\.yaml/);
@@ -44,4 +45,10 @@ test('initializes deployment configuration before silent authentication', () => 
     readySource.indexOf('initializeDeploymentConfig()')
       < readySource.lastIndexOf('initializeAuthenticationAfterServerReady()'),
   );
+});
+
+test('starts the updater only with the bundled deployment update policy', () => {
+  assert.match(mainSource, /updateUrl: deployment\.updates\.enabled/);
+  assert.match(mainSource, /deployment\.updates\.baseUrl/);
+  assert.match(updaterSource, /if \(!updaterEnabled\) return null/);
 });

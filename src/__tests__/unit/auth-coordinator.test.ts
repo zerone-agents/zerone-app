@@ -14,6 +14,7 @@ const deployment: DeploymentConfig = {
   id: 'acme-private',
   name: 'Acme Private',
   hubUrl: 'https://hub.acme.example',
+  updates: { enabled: false },
   auth: { mode: 'builtin', baseUrl: 'https://hub.acme.example' },
   fingerprint: 'a'.repeat(64),
   sourcePath: '/test/deployment.yaml',
