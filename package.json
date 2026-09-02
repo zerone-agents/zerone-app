@@ -31,10 +31,10 @@
     "electron:compile": "node scripts/build-electron.mjs",
     "electron:dev": "npm run electron:compile && concurrently -k \"npm run dev\" \"wait-on http://localhost:3000 && electron .\"",
     "electron:build": "npm run build && npm run electron:compile",
-    "electron:pack": "npm run electron:build && electron-builder --config electron-builder.yml",
-    "electron:pack:mac": "npm run electron:build && electron-builder --mac --config electron-builder.yml",
-    "electron:pack:win": "npm run electron:build && electron-builder --win --config electron-builder.yml",
-    "electron:pack:linux": "npm run electron:build && electron-builder --linux --config electron-builder.yml"
+    "electron:pack": "cross-env ELECTRON_RUN_AS_NODE=1 electron ./node_modules/tsx/dist/cli.mjs scripts/pack-electron.ts",
+    "electron:pack:mac": "cross-env ELECTRON_RUN_AS_NODE=1 electron ./node_modules/tsx/dist/cli.mjs scripts/pack-electron.ts --mac",
+    "electron:pack:win": "cross-env ELECTRON_RUN_AS_NODE=1 electron ./node_modules/tsx/dist/cli.mjs scripts/pack-electron.ts --win",
+    "electron:pack:linux": "cross-env ELECTRON_RUN_AS_NODE=1 electron ./node_modules/tsx/dist/cli.mjs scripts/pack-electron.ts --linux"
   },
   "lint-staged": {
     "*.{ts,tsx}": [

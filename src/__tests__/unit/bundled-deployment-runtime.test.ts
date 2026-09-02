@@ -5,14 +5,14 @@ import test from 'node:test';
 
 const root = process.cwd();
 const builderSource = readFileSync(path.join(root, 'electron-builder.yml'), 'utf8');
+const packSource = readFileSync(path.join(root, 'scripts/pack-electron.ts'), 'utf8');
 const configSource = readFileSync(path.join(root, 'electron/config.ts'), 'utf8');
 const mainSource = readFileSync(path.join(root, 'electron/main.ts'), 'utf8');
 
-test('packages the tracked deployment entry at the resources root', () => {
-  assert.match(
-    builderSource,
-    /- from: config\/deployment\.yaml\s+to: deployment\.yaml/,
-  );
+test('packages only the selected deployment entry at the resources root', () => {
+  assert.doesNotMatch(builderSource, /to: deployment\.yaml/);
+  assert.match(packSource, /\{ from: deploymentPath, to: 'deployment\.yaml' \}/);
+  assert.match(packSource, /selectDeploymentConfig/);
 });
 
 test('does not select Hub or auth endpoints from runtime environment variables', () => {

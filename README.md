@@ -180,9 +180,15 @@ npm run electron:dev           # Full Electron app
 npm run build                  # Production build
 npm run test                   # typecheck + unit tests
 npm run lint                   # ESLint
-npm run electron:pack:mac      # macOS DMG
-npm run electron:pack:win      # Windows NSIS
-npm run electron:pack:linux    # Linux AppImage/deb/rpm
+npm run electron:pack:mac      # macOS DMG，默认 zerone-cloud
+npm run electron:pack:win      # Windows NSIS，默认 zerone-cloud
+npm run electron:pack:linux    # Linux AppImage/deb/rpm，默认 zerone-cloud
+```
+
+每个安装包使用 `config/deployments/<id>.yaml` 中的一套部署配置；未指定时使用 `zerone-cloud`。例如，构建心愈 builtin 登录版本：
+
+```bash
+npm run electron:pack:mac -- --deployment private-ayu
 ```
 
 Data stored in `~/.zerone/` (SQLite, WAL mode). All data stays on your machine.
