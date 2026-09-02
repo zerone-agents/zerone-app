@@ -22,7 +22,7 @@ test('Summary asks for short atomic memories instead of task reports', () => {
   for (const prompt of [systemPrompt, userPrompt]) {
     assert.match(prompt, /单主题|一个可独立检索/);
     assert.match(prompt, /1–3 句/);
-    assert.match(prompt, /300 个字符/);
+    assert.match(prompt, /500 个加权字符/);
     assert.match(prompt, /报告/);
   }
   assert.match(systemPrompt, /PR\/commit\/tag\/日期/);
@@ -31,7 +31,7 @@ test('Summary asks for short atomic memories instead of task reports', () => {
 test('Dreaming repairs verbose memories without merging unrelated topics', () => {
   const prompt = buildDreamingSystemPrompt(dreamInput);
 
-  assert.match(prompt, /超过 300 字符的既有条目/);
+  assert.match(prompt, /超过 500 个加权字符的既有条目/);
   assert.match(prompt, /无需逐条复述应原样保留的记忆/);
   assert.match(prompt, /不要为了压缩条目数量而合并不同主题/);
   assert.match(prompt, /PR\/commit\/tag\/日期/);

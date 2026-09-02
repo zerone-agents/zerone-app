@@ -1,3 +1,5 @@
+import { weightedMemoryLength } from './length';
+
 export const MEMORY_LIMIT = 22000;
 export const USER_LIMIT = 1375;
 export const WORKSPACE_MEMORY_LIMIT = 10000;
@@ -7,7 +9,7 @@ function formatGlobalMemoryXml(
   content: string,
   limit: number,
 ): string {
-  const used = content.length;
+  const used = weightedMemoryLength(content);
   const percentage = Math.min(100, Math.round((used / limit) * 100));
 
   return [
@@ -21,7 +23,7 @@ function formatUserProfileXml(
   content: string,
   limit: number,
 ): string {
-  const used = content.length;
+  const used = weightedMemoryLength(content);
   const percentage = Math.min(100, Math.round((used / limit) * 100));
 
   return [
@@ -35,7 +37,7 @@ function formatWorkspaceMemoryXml(
   content: string,
   limit: number,
 ): string {
-  const used = content.length;
+  const used = weightedMemoryLength(content);
   const percentage = Math.min(100, Math.round((used / limit) * 100));
 
   return [

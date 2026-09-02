@@ -2,8 +2,9 @@ import { defineTool } from '@zerone-agent/agent-sdk';
 import type { FileMemoryProvider } from './file-provider';
 import type { MemoryTarget } from './types';
 import { memoryImportanceValue, type MemoryImportanceLevel } from './importance';
+import { normalizeMemoryContent, weightedMemoryLength } from './length';
 
-export const MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS = 300;
+export const MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS = 500;
 
 function toolError(message: string) {
   return { data: message, is_error: true as const };
@@ -13,12 +14,8 @@ function providerResult(result: { ok: boolean; message: string }) {
   return result.ok ? result.message : toolError(result.message);
 }
 
-function weightedCharacterCount(value: string): number {
-  return Array.from(value).reduce((total, character) => total + (/^[\x00-\x7F]$/.test(character) ? 1 : 2), 0);
-}
-
 function validateRecordLength(content: string) {
-  const length = weightedCharacterCount(content);
+  const length = weightedMemoryLength(content);
   if (length <= MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS) return null;
   return toolError(
     `Memory content is ${length} weighted characters, exceeding the limit of ${MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS}. `
@@ -73,29 +70,28 @@ Prefer three concise records such as "SubAgent bindings automatically mount Task
         return toolError(`This tool may only operate on the following targets: ${options.allowedTargets.join(', ')}.`);
       }
       switch (input.action) {
-        case 'add':
+        case 'add': {
           if (!target) return toolError('add requires target.');
           if (importance === undefined) return toolError('add requires importance.');
-          {
-            const content = typeof input.content === 'string' ? input.content : '';
-            const lengthError = validateRecordLength(content);
-            if (lengthError) return lengthError;
-          }
+          const content = normalizeMemoryContent(typeof input.content === 'string' ? input.content : '');
+          const lengthError = validateRecordLength(content);
+          if (lengthError) return lengthError;
           if (target === 'workspace' && options?.allowExplicitWorkspace) {
             if (typeof input.working_directory !== 'string' || !input.working_directory.trim()) {
               return toolError('Dreaming add with target=workspace requires working_directory.');
             }
             return providerResult(await provider.addToWorkspace(
               input.working_directory,
-              typeof input.content === 'string' ? input.content : '',
+              content,
               importance,
             ));
           }
-          return providerResult(await provider.add(target, typeof input.content === 'string' ? input.content : '', importance));
+          return providerResult(await provider.add(target, content, importance));
+        }
         case 'replace': {
           if (typeof input.record_id !== 'string' || typeof input.expected_revision !== 'number') return toolError('replace requires record_id and expected_revision.');
           if (importance === undefined) return toolError('replace requires importance.');
-          const replacement = input.new_text ?? input.content ?? '';
+          const replacement = normalizeMemoryContent(input.new_text ?? input.content ?? '');
           const lengthError = validateRecordLength(replacement);
           if (lengthError) return lengthError;
           return providerResult(provider.updateRecord(input.record_id, input.expected_revision, replacement, importance));

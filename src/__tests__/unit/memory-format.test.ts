@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { renderSnapshot, MEMORY_LIMIT, USER_LIMIT } = require('../../lib/memory/format') as typeof import('../../lib/memory/format');
+const { normalizeMemoryContent, totalWeightedMemoryLength, weightedMemoryLength } = require('../../lib/memory/length') as typeof import('../../lib/memory/length');
 
 describe('constants', () => {
   it('MEMORY_LIMIT is 22000', () => {
@@ -11,6 +12,17 @@ describe('constants', () => {
 
   it('USER_LIMIT is 1375', () => {
     assert.equal(USER_LIMIT, 1375);
+  });
+});
+
+describe('weightedMemoryLength', () => {
+  it('counts ASCII as one and other Unicode code points as two', () => {
+    assert.equal(weightedMemoryLength('abc中文🙂'), 9);
+  });
+
+  it('normalizes persisted content and totals multiple records consistently', () => {
+    assert.equal(normalizeMemoryContent('  memory\n'), 'memory');
+    assert.equal(totalWeightedMemoryLength(['abc', '中文']), 7);
   });
 });
 
@@ -47,9 +59,10 @@ describe('renderSnapshot', () => {
   });
 
   it('shows correct capacity percentage', () => {
-    const content = 'x'.repeat(11000);
+    const content = '中'.repeat(5500);
     const result = renderSnapshot('main', content, '');
     assert.match(result, /50%/);
+    assert.match(result, /chars="11000\/22000"/);
   });
 
   it('shows 0% for empty content', () => {

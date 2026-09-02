@@ -2,6 +2,7 @@ export { FileMemoryProvider } from './file-provider';
 export { scanMemoryContent } from './security';
 export type { SecurityScanResult } from './security';
 export { renderSnapshot, MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
+export { normalizeMemoryContent, totalWeightedMemoryLength, weightedMemoryLength } from './length';
 export { MemorySummary } from './summary';
 export type { SummaryConfig } from './summary';
 export { MemoryStore, MemoryConflictError, canonicalizeWorkspacePath, workspaceIdForPath } from './store';

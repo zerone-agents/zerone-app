@@ -12,6 +12,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { WORKSPACE_MEMORY_LIMIT } from '../memory/format';
+import { totalWeightedMemoryLength } from '../memory/length';
 import { createDiagnosticLogger } from '../diagnostic-log';
 
 const TAG = '[dream-engine]';
@@ -88,7 +89,7 @@ export class DreamEngine {
       ].join('\n'))
       .join('\n\n');
     const workspaceStats = workspaceGroups.map((group) => {
-      const used = group.entries.reduce((sum, entry) => sum + entry.content.length, 0);
+      const used = totalWeightedMemoryLength(group.entries.map((entry) => entry.content));
       return {
         workDir: group.workDir,
         used,

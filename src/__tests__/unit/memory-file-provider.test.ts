@@ -67,7 +67,7 @@ describe('FileMemoryProvider (global memory)', () => {
     it('rejects single entry exceeding MEMORY_LIMIT', async () => {
       const result = await memoryProvider.add('memory', 'x'.repeat(25000));
       assert.equal(result.ok, false);
-      assert.match(result.message!, /exceeds the 22000 character scope budget/);
+      assert.match(result.message!, /exceeds the 22000 weighted-character scope budget/);
     });
   });
 
@@ -85,6 +85,15 @@ describe('FileMemoryProvider (global memory)', () => {
       assert.equal(typeof stats.used, 'number');
       assert.equal(stats.limit, 22000);
       assert.equal(typeof stats.percentage, 'number');
+    });
+
+    it('reports used capacity in weighted characters', async () => {
+      const provider = new FileMemoryProvider();
+      const before = await provider.getStats('memory');
+      await provider.add('memory', 'abc中文');
+      const stats = await provider.getStats('memory');
+
+      assert.equal(stats.used - before.used, 7);
     });
   });
 
