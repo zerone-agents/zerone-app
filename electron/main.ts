@@ -1553,6 +1553,7 @@ app.whenReady().then(async () => {
 
   // --- Updater IPC handlers ---
   ipcMain.handle('updater:check', () => handleCheckForUpdates());
+  ipcMain.handle('updater:is-enabled', () => getDeploymentConfig().updates.enabled);
   ipcMain.handle('updater:download', () => handleDownloadUpdate());
   ipcMain.handle('updater:install', () => {
     forceQuit = true;

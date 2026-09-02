@@ -24,4 +24,9 @@ describe('AboutSection links', () => {
     assert.ok(source.includes("label: t('settings.privacyPolicy')"));
     assert.ok(source.includes('<div key={item.label}'));
   });
+
+  it('hides update controls when the bundled deployment disables updates', () => {
+    assert.ok(source.includes('const { enabled, status, info, checkForUpdates } = useUpdater()'));
+    assert.ok(source.includes('{enabled && ('));
+  });
 });

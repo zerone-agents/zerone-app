@@ -6,6 +6,7 @@ import type { UpdateStatusEvent } from '../types/electron';
 type UpdaterStatus = UpdateStatusEvent['status'];
 
 interface UseUpdaterReturn {
+  enabled: boolean;
   status: UpdaterStatus | 'idle';
   info: UpdateStatusEvent['info'];
   progress: UpdateStatusEvent['progress'];
@@ -17,6 +18,7 @@ interface UseUpdaterReturn {
 }
 
 export function useUpdater(): UseUpdaterReturn {
+  const [enabled, setEnabled] = useState(false);
   const [status, setStatus] = useState<UpdaterStatus | 'idle'>('idle');
   const [info, setInfo] = useState<UpdateStatusEvent['info']>(undefined);
   const [progress, setProgress] = useState<UpdateStatusEvent['progress']>(undefined);
@@ -26,6 +28,12 @@ export function useUpdater(): UseUpdaterReturn {
   useEffect(() => {
     const api = window.electronAPI?.updater;
     if (!api) return;
+
+    api.isEnabled()
+      .then(setEnabled)
+      .catch((err) => {
+        console.error('[useUpdater] Failed to get capability:', err);
+      });
 
     // Get current status on mount — skip stale error state
     api.getStatus()
@@ -83,5 +91,5 @@ export function useUpdater(): UseUpdaterReturn {
     await api.quitAndInstall();
   }, []);
 
-  return { status, info, progress, error, lastCheckTime, checkForUpdates, downloadUpdate, quitAndInstall };
+  return { enabled, status, info, progress, error, lastCheckTime, checkForUpdates, downloadUpdate, quitAndInstall };
 }

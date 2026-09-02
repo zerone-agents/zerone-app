@@ -1,6 +1,6 @@
 #!/bin/bash
 # Upload Electron release files to Alibaba Cloud OSS.
-# Usage: ./scripts/upload-to-oss.sh
+# Usage: ./scripts/upload-to-oss.sh [--deployment <id>]
 
 set -e
 
@@ -8,8 +8,29 @@ OSS_BUCKET="${OSS_BUCKET:-zerone-agent}"
 OSS_REGION="${OSS_REGION:-cn-hangzhou}"
 OSS_ENDPOINT="${OSS_ENDPOINT:-oss-cn-hangzhou.aliyuncs.com}"
 OSS_PATH="${OSS_PATH:-updates}"
-RELEASE_DIR="${RELEASE_DIR:-release}"
 CDN_DOMAIN="${CDN_DOMAIN:-zerone-agent.oss-accelerate.aliyuncs.com}"
+DEPLOYMENT_ID="zerone-cloud"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --deployment)
+      [[ $# -ge 2 ]] || { echo 'Error: --deployment requires a value' >&2; exit 1; }
+      DEPLOYMENT_ID="$2"
+      shift 2
+      ;;
+    *)
+      echo "Error: Unknown argument: $1" >&2
+      exit 1
+      ;;
+  esac
+done
+
+if [[ ! "$DEPLOYMENT_ID" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]]; then
+  echo "Error: Invalid deployment ID: $DEPLOYMENT_ID" >&2
+  exit 1
+fi
+
+RELEASE_DIR="${RELEASE_DIR:-release/$DEPLOYMENT_ID}"
 
 OSS_PATH="${OSS_PATH#/}"
 OSS_PATH="${OSS_PATH%/}"

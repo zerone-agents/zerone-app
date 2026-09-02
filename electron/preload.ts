@@ -123,6 +123,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
   },
   updater: {
+    isEnabled: () => ipcRenderer.invoke('updater:is-enabled'),
     checkForUpdates: () => ipcRenderer.invoke('updater:check'),
     downloadUpdate: () => ipcRenderer.invoke('updater:download'),
     quitAndInstall: () => ipcRenderer.invoke('updater:install'),

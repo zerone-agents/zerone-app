@@ -33,6 +33,7 @@ export interface UpdateStatusEvent {
 }
 
 export interface ElectronUpdaterAPI {
+  isEnabled: () => Promise<boolean>;
   checkForUpdates: () => Promise<unknown>;
   downloadUpdate: () => Promise<unknown>;
   quitAndInstall: () => Promise<void>;
