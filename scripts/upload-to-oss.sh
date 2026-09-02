@@ -4,11 +4,8 @@
 
 set -e
 
-OSS_BUCKET="${OSS_BUCKET:-zerone-agent}"
 OSS_REGION="${OSS_REGION:-cn-hangzhou}"
 OSS_ENDPOINT="${OSS_ENDPOINT:-oss-cn-hangzhou.aliyuncs.com}"
-OSS_PATH="${OSS_PATH:-updates}"
-CDN_DOMAIN="${CDN_DOMAIN:-zerone-agent.oss-accelerate.aliyuncs.com}"
 DEPLOYMENT_ID="zerone-cloud"
 
 while [[ $# -gt 0 ]]; do
@@ -31,6 +28,20 @@ if [[ ! "$DEPLOYMENT_ID" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]]; then
 fi
 
 RELEASE_DIR="${RELEASE_DIR:-release/$DEPLOYMENT_ID}"
+
+PUBLISH_TARGET=$(node --import tsx scripts/resolve-deployment-publish.ts --deployment "$DEPLOYMENT_ID") || exit 1
+while IFS='=' read -r key value; do
+  case "$key" in
+    OSS_BUCKET) OSS_BUCKET="$value" ;;
+    OSS_PATH) OSS_PATH="$value" ;;
+    CDN_DOMAIN) CDN_DOMAIN="$value" ;;
+  esac
+done <<< "$PUBLISH_TARGET"
+
+if [[ -z "${OSS_BUCKET:-}" || -z "${OSS_PATH:-}" || -z "${CDN_DOMAIN:-}" ]]; then
+  echo 'Error: Deployment publish target is incomplete' >&2
+  exit 1
+fi
 
 OSS_PATH="${OSS_PATH#/}"
 OSS_PATH="${OSS_PATH%/}"
