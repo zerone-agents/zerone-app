@@ -3,12 +3,27 @@ import type { FileMemoryProvider } from './file-provider';
 import type { MemoryTarget } from './types';
 import { memoryImportanceValue, type MemoryImportanceLevel } from './importance';
 
+export const MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS = 300;
+
 function toolError(message: string) {
   return { data: message, is_error: true as const };
 }
 
 function providerResult(result: { ok: boolean; message: string }) {
   return result.ok ? result.message : toolError(result.message);
+}
+
+function weightedCharacterCount(value: string): number {
+  return Array.from(value).reduce((total, character) => total + (/^[\x00-\x7F]$/.test(character) ? 1 : 2), 0);
+}
+
+function validateRecordLength(content: string) {
+  const length = weightedCharacterCount(content);
+  if (length <= MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS) return null;
+  return toolError(
+    `Memory content is ${length} weighted characters, exceeding the limit of ${MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS}. `
+    + 'Shorten it to only durable information with genuine reuse value. Remove activity logs, implementation details, and facts that are cheap to rediscover. If nothing essential remains, skip this memory operation.',
+  );
 }
 
 export function createMemoryTool(provider: FileMemoryProvider, options?: { allowedTargets?: MemoryTarget[]; allowExplicitWorkspace?: boolean }) {
@@ -29,6 +44,7 @@ Memory writing guidelines:
 - Lead with the conclusion. Include only the minimum context needed to understand and retrieve it later.
 - Omit details that are cheap to rediscover from source code, such as line numbers, exhaustive file paths, full call chains, and temporary implementation status.
 - Use replace for a related or conflicting record rather than adding a duplicate.
+- Each add or replacement is limited to ${MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS} weighted characters. ASCII characters count as 1; other Unicode characters count as 2. If a useful conclusion cannot fit concisely, omit the record.
 
 Prefer three concise records such as "SubAgent bindings automatically mount Task and MultiTask", "Built-in tools use IsDefault=false", and "Search the full service layer for binding side effects" over one long record containing all implementation details.`,
     inputSchema: {
@@ -60,6 +76,11 @@ Prefer three concise records such as "SubAgent bindings automatically mount Task
         case 'add':
           if (!target) return toolError('add requires target.');
           if (importance === undefined) return toolError('add requires importance.');
+          {
+            const content = typeof input.content === 'string' ? input.content : '';
+            const lengthError = validateRecordLength(content);
+            if (lengthError) return lengthError;
+          }
           if (target === 'workspace' && options?.allowExplicitWorkspace) {
             if (typeof input.working_directory !== 'string' || !input.working_directory.trim()) {
               return toolError('Dreaming add with target=workspace requires working_directory.');
@@ -74,7 +95,10 @@ Prefer three concise records such as "SubAgent bindings automatically mount Task
         case 'replace': {
           if (typeof input.record_id !== 'string' || typeof input.expected_revision !== 'number') return toolError('replace requires record_id and expected_revision.');
           if (importance === undefined) return toolError('replace requires importance.');
-          return providerResult(provider.updateRecord(input.record_id, input.expected_revision, input.new_text ?? input.content ?? '', importance));
+          const replacement = input.new_text ?? input.content ?? '';
+          const lengthError = validateRecordLength(replacement);
+          if (lengthError) return lengthError;
+          return providerResult(provider.updateRecord(input.record_id, input.expected_revision, replacement, importance));
         }
         case 'remove':
           if (typeof input.record_id !== 'string' || typeof input.expected_revision !== 'number') return toolError('remove requires record_id and expected_revision.');
