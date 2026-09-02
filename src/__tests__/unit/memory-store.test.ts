@@ -8,7 +8,7 @@ import { MemoryConflictError, MemoryStore, workspaceIdForPath } from '../../lib/
 import { MEMORY_AUDIT_EVENT_LIMIT } from '../../lib/memory/format';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
 import { createMemorySearchTool } from '../../lib/memory/memory-search-tool';
-import { createMemoryTool } from '../../lib/memory/memory-tool';
+import { createMemoryTool, MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS } from '../../lib/memory/memory-tool';
 import { closeDb, createSession } from '../../lib/db';
 
 let tempDir = '';
@@ -68,6 +68,42 @@ describe('MemoryStore', () => {
 
     assert.equal(result.is_error, true);
     assert.equal(result.content, 'add requires importance.');
+  });
+
+  it('rejects oversized additions before writing a record', async () => {
+    const tool = createMemoryTool(new FileMemoryProvider());
+    const content = `${'a'.repeat(MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS - 1)}中`;
+    const result = await tool.call(
+      { action: 'add', target: 'memory', content, importance: 'high' },
+      createToolContext('test-agent'),
+    );
+
+    assert.equal(result.is_error, true);
+    assert.match(String(result.content), /301 weighted characters, exceeding the limit of 300/);
+    assert.match(String(result.content), /genuine reuse value/);
+    assert.match(String(result.content), /skip this memory operation/);
+    assert.deepEqual(new MemoryStore().list('global'), []);
+  });
+
+  it('rejects oversized replacements without changing the existing record', async () => {
+    const store = new MemoryStore();
+    const record = store.create({ scope: 'global', content: 'keep this' }, { actor: 'ui' });
+    const tool = createMemoryTool(new FileMemoryProvider());
+    const result = await tool.call(
+      {
+        action: 'replace',
+        record_id: record.id,
+        expected_revision: record.revision,
+        new_text: '中'.repeat((MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS / 2) + 1),
+        importance: 'medium',
+      },
+      createToolContext('test-agent'),
+    );
+
+    assert.equal(result.is_error, true);
+    assert.match(String(result.content), /302 weighted characters, exceeding the limit of 300/);
+    assert.equal(store.get(record.id)?.content, 'keep this');
+    assert.equal(store.get(record.id)?.revision, 1);
   });
 
   it('returns a structured tool error when workspace memory is unavailable', async () => {
