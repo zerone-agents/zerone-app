@@ -12,6 +12,8 @@ test('concrete work blocks use the chat-region detail view while work overviews 
 
   assert.match(detail, /absolute inset-0 z-20 min-h-0 bg-background/);
   assert.match(detail, /min-h-0 flex-1 overflow-y-auto overscroll-contain/);
+  assert.match(detail, /overflow-y-auto overscroll-contain pb-3/);
+  assert.doesNotMatch(detail, /overflow-y-auto overscroll-contain py-3/);
   assert.match(detail, /mx-auto w-full max-w-\[840px\] px-8/);
   assert.match(detail, /w-full max-w-\[95%\]/);
   assert.match(detail, /flex h-9 w-full max-w-\[95%\] items-center/);

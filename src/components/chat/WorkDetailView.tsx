@@ -167,7 +167,7 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
       </header>
       <div
         ref={viewportRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3"
         onScroll={(event) => {
           const viewport = event.currentTarget;
           followsOutputRef.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 24;
