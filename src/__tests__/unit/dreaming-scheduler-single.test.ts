@@ -310,7 +310,7 @@ describe('DreamScheduler (single-instance global)', () => {
             content: '中'.repeat(4000),
             revision: 1,
             createdAt: '',
-            updatedAt: '',
+            updatedAt: '2026-08-01 12:00:00',
           }],
         },
         {
@@ -322,7 +322,7 @@ describe('DreamScheduler (single-instance global)', () => {
             content: 'B'.repeat(200),
             revision: 1,
             createdAt: '',
-            updatedAt: '',
+            updatedAt: '2026-09-02 12:00:00',
           }],
         },
       ]),
@@ -347,6 +347,8 @@ describe('DreamScheduler (single-instance global)', () => {
     assert.match(capturedUserPrompt, /工作区记忆 \/projects\/b：2% 已用（200\/10000 加权字符）/);
     assert.match(capturedUserPrompt, /### \/projects\/a/);
     assert.match(capturedUserPrompt, /### \/projects\/b/);
+    assert.match(capturedUserPrompt, /\[Updated: 2026-08-01\]/);
+    assert.match(capturedUserPrompt, /\[Updated: 2026-09-02\]/);
     scheduler.stop();
   });
 });

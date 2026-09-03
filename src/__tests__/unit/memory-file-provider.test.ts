@@ -146,6 +146,7 @@ describe('FileMemoryProvider (global memory)', () => {
       assert.match(result, /^<global_memory>/m);
       assert.match(result, /<user_profile>/);
       assert.match(result, /<\/global_memory>\n<user_profile>/);
+      assert.match(result, /\[Updated: \d{4}-\d{2}-\d{2}\]/);
       assert.doesNotMatch(result, /id=/);
       assert.doesNotMatch(result, /revision=/);
     });

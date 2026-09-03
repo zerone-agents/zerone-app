@@ -280,6 +280,7 @@ describe('MemoryStore', () => {
     assert.match(snapshot, /<\/user_profile>/);
     assert.match(snapshot, /<\/global_memory>\n<user_profile>/);
     assert.match(snapshot, /Use TypeScript \(Importance: Medium\)/);
+    assert.match(snapshot, /\[Updated: \d{4}-\d{2}-\d{2}\]/);
     assert.doesNotMatch(snapshot, /id=/);
     assert.doesNotMatch(snapshot, /revision=/);
     assert.doesNotMatch(snapshot, /<memories>/);

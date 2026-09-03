@@ -4,8 +4,9 @@ import path from 'node:path';
 import { getDb } from '@/lib/db';
 import { MEMORY_AUDIT_EVENT_LIMIT, MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
 import { scheduleMemoryProjection } from './projection';
-import { formatMemoryImportanceProjection, isMemoryImportance } from './importance';
+import { isMemoryImportance } from './importance';
 import { normalizeMemoryContent, totalWeightedMemoryLength, weightedMemoryLength } from './length';
+import { formatMemoryRecordProjection } from './record-format';
 
 export type MemoryScope = 'global' | 'user' | 'workspace';
 export type MemoryStatus = 'active' | 'archived' | 'deleted';
@@ -307,7 +308,11 @@ export class MemoryStore {
         selected.push(record);
         used += recordLength;
       }
-      const content = selected.map((r) => `${r.content} ${formatMemoryImportanceProjection(r.importance)}`).join('\n\n---\n\n') || '(empty)';
+      const content = selected.map((record) => formatMemoryRecordProjection(
+        record.content,
+        record.importance,
+        record.updatedAt,
+      )).join('\n\n---\n\n') || '(empty)';
       if (scope === 'global') return `<global_memory>\n${content}\n</global_memory>`;
       if (scope === 'user') return `<user_profile>\n${content}\n</user_profile>`;
       return `<workspace_memory>\n${content}\n</workspace_memory>`;

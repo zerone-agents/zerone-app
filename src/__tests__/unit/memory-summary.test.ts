@@ -251,6 +251,7 @@ describe('MemorySummary', () => {
     assert.equal(captured.length, 1);
     assert.ok(captured[0].systemPrompt.includes('# Workspace Memory'));
     assert.ok(captured[0].systemPrompt.includes('项目使用 pnpm'));
+    assert.match(captured[0].systemPrompt, /\[Updated: \d{4}-\d{2}-\d{2}\]/);
     assert.ok(captured[0].userPrompt.includes(path.join(tmpDir, 'project')));
   });
 

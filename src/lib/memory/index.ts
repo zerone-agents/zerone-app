@@ -3,6 +3,7 @@ export { scanMemoryContent } from './security';
 export type { SecurityScanResult } from './security';
 export { renderSnapshot, MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
 export { normalizeMemoryContent, totalWeightedMemoryLength, weightedMemoryLength } from './length';
+export { formatMemoryRecordProjection, memoryUpdatedDate } from './record-format';
 export { MemorySummary } from './summary';
 export type { SummaryConfig } from './summary';
 export { MemoryStore, MemoryConflictError, canonicalizeWorkspacePath, workspaceIdForPath } from './store';
