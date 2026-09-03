@@ -8,7 +8,6 @@ import {
   createBuilderConfig,
   parsePackArguments,
   resolvePackCommands,
-  resolveNodeExecutable,
 } from '../../../scripts/pack-electron';
 
 const root = process.cwd();
@@ -115,16 +114,27 @@ describe('deployment-aware Electron packaging', () => {
   });
 
   it('uses the npm Node executable when the wrapper itself runs under Electron', () => {
-    assert.equal(
-      resolveNodeExecutable({
-        execPath: '/app/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron',
-        npmNodeExecPath: '/opt/homebrew/bin/node',
-      }),
-      '/opt/homebrew/bin/node',
-    );
-    assert.equal(
-      resolveNodeExecutable({ execPath: '/usr/bin/node' }),
-      '/usr/bin/node',
-    );
+    const originalNpmNodeExecPath = process.env.npm_node_execpath;
+    const originalNpmExecPath = process.env.npm_execpath;
+    process.env.npm_node_execpath = '/opt/homebrew/bin/node';
+    process.env.npm_execpath = '/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js';
+
+    try {
+      const commands = resolvePackCommands({ projectDir: root });
+
+      assert.equal(commands.build.command, process.env.npm_node_execpath);
+      assert.equal(commands.builder.command, process.env.npm_node_execpath);
+    } finally {
+      if (originalNpmNodeExecPath === undefined) {
+        delete process.env.npm_node_execpath;
+      } else {
+        process.env.npm_node_execpath = originalNpmNodeExecPath;
+      }
+      if (originalNpmExecPath === undefined) {
+        delete process.env.npm_execpath;
+      } else {
+        process.env.npm_execpath = originalNpmExecPath;
+      }
+    }
   });
 });
