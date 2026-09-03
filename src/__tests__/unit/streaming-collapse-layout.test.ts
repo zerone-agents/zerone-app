@@ -26,6 +26,9 @@ test('work blocks use the chat-region detail view with stable controls and inter
   assert.match(compact, /<ControlledWorkDetailView/);
   assert.match(toolCall, /<ControlledWorkDetailView/);
   assert.match(toolCall, /rowForeground \? 'text-foreground' : 'text-muted-foreground'/);
+  assert.match(toolCall, /const isEdit = toolName\.toLowerCase\(\) === 'edit'/);
+  assert.match(toolCall, /\{isEdit && \([\s\S]*<EditDiffViewer metadata=\{metadata\} \/>/);
+  assert.doesNotMatch(toolCall, /<\/ControlledWorkDetailView>\s*\{category === 'write' &&/);
   assert.match(workProcess, /<PendingToolIndicator[^>]*rowTone="foreground"/);
   assert.match(workProcess, /<ToolCallBlock[\s\S]*rowTone="foreground"/);
   assert.match(multiTask, /<ControlledWorkDetailView/);

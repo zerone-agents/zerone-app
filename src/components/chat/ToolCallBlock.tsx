@@ -179,6 +179,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
   const hasChildren = subagentChildren && subagentChildren.length > 0;
   const isRunning = status === 'running';
   const isMultiTask = toolName.toLowerCase() === 'multitask';
+  const isEdit = toolName.toLowerCase() === 'edit';
 
   const [resultLimit, setResultLimit] = useState(1000);
   const resultHasMore = result && result.length > resultLimit;
@@ -347,6 +348,12 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
                 {category === 'write' && <EditDiffViewer metadata={metadata} />}
               </div>
       </ControlledWorkDetailView>
+
+      {isEdit && (
+        <div className="ml-1.5 border-l-2 border-border/50 pl-2">
+          <EditDiffViewer metadata={metadata} />
+        </div>
+      )}
     </div>
   );
 }
