@@ -33,6 +33,7 @@ export interface UpdateStatusEvent {
 }
 
 export interface ElectronUpdaterAPI {
+  isEnabled: () => Promise<boolean>;
   checkForUpdates: () => Promise<unknown>;
   downloadUpdate: () => Promise<unknown>;
   quitAndInstall: () => Promise<void>;
@@ -146,13 +147,14 @@ interface ElectronAPI {
   };
   auth?: {
     logout: () => Promise<void>;
-    login: () => Promise<import('./index').UserInfo | null>;
+    login: (command: import('./index').LoginCommand) => Promise<import('./index').AuthState>;
+    getState: () => Promise<import('./index').AuthState>;
+    getLoginPresentation: () => Promise<import('./index').LoginPresentation>;
+    openSetup: () => Promise<void>;
     getUserInfo: () => Promise<import('./index').UserInfo | null>;
     getAccessToken: () => Promise<string | null>;
-    getBackendUrl: () => Promise<string>;
-    getAgentsApiUrl: () => Promise<string>;
     fetchAvatar: (url: string) => Promise<string | null>;
-    onInitialized: (callback: (success: boolean) => void) => () => void;
+    onStateChanged: (callback: (state: import('./index').AuthState) => void) => () => void;
   };
   sync?: {
     start: () => Promise<{ ok: boolean; error?: string }>;

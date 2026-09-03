@@ -5,9 +5,6 @@ protocols:
   - name: Zerone Auth
     schemes:
       - zerone
-publish:
-  provider: generic
-  url: https://zerone-agent.oss-accelerate.aliyuncs.com/updates
 directories:
   output: release
 files:

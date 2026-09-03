@@ -4,6 +4,14 @@ set -e
 # 获取脚本所在目录，并切换到项目根目录
 cd "$(dirname "$0")/.."
 
+source scripts/lib/deployment-args.sh
+parse_deployment_args "$@"
+if [[ "${#DEPLOYMENT_REMAINING_ARGS[@]}" -gt 1 ]]; then
+  echo 'Error: app path may only be provided once' >&2
+  exit 1
+fi
+APP_OVERRIDE="${DEPLOYMENT_REMAINING_ARGS[0]:-}"
+
 # 优先从环境变量获取，次选第一个可用的 Developer ID Application 证书
 IDENTITY="${APPLE_SIGNING_IDENTITY}"
 if [ -z "$IDENTITY" ]; then
@@ -52,7 +60,7 @@ safe_codesign() {
 echo "Using signing identity: $IDENTITY"
 
 # ARM64 应用的默认路径
-APP="${1:-release/mac-arm64/Zerone.app}"
+APP="${APP_OVERRIDE:-release/$DEPLOYMENT_ID/mac-arm64/Zerone.app}"
 
 if [ ! -d "$APP" ]; then
   echo "Error: App not found at $APP"

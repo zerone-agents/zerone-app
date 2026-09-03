@@ -198,9 +198,15 @@ npm run dev                    # Next.js 开发服务器（浏览器）
 npm run electron:dev           # 完整 Electron 应用（开发模式）
 npm run build                  # 生产构建
 npm run electron:build         # 构建 Electron 可分发包
-npm run electron:pack:mac      # macOS DMG（arm64 + x64）
-npm run electron:pack:win      # Windows NSIS 安装包
-npm run electron:pack:linux    # Linux AppImage、deb、rpm
+npm run electron:pack:mac      # macOS DMG（arm64 + x64），默认 zerone-cloud
+npm run electron:pack:win      # Windows NSIS 安装包，默认 zerone-cloud
+npm run electron:pack:linux    # Linux AppImage、deb、rpm，默认 zerone-cloud
+```
+
+每个安装包使用 `config/deployments/<id>.yaml` 中的一套部署配置；未指定时使用 `zerone-cloud`。例如，构建心愈 builtin 登录版本：
+
+```bash
+npm run electron:pack:mac -- --deployment private-ayu
 ```
 
 **说明：**

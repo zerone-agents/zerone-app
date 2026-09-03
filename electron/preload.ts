@@ -50,16 +50,17 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   auth: {
     logout: () => ipcRenderer.invoke('auth:logout'),
-    login: () => ipcRenderer.invoke('auth:login'),
+    login: (command: unknown) => ipcRenderer.invoke('auth:login', command),
+    getState: () => ipcRenderer.invoke('auth:get-state'),
+    getLoginPresentation: () => ipcRenderer.invoke('auth:get-login-presentation'),
+    openSetup: () => ipcRenderer.invoke('auth:open-setup'),
     getUserInfo: () => ipcRenderer.invoke('auth:get-user-info'),
     getAccessToken: () => ipcRenderer.invoke('auth:get-access-token'),
-    getBackendUrl: () => ipcRenderer.invoke('auth:get-backend-url'),
-    getAgentsApiUrl: () => ipcRenderer.invoke('auth:get-agents-api-url'),
     fetchAvatar: (url: string) => ipcRenderer.invoke('auth:fetch-avatar', url),
-    onInitialized: (callback: (success: boolean) => void) => {
-      const listener = (_event: unknown, success: boolean) => callback(success);
-      ipcRenderer.on('auth:initialized', listener);
-      return () => { ipcRenderer.removeListener('auth:initialized', listener); };
+    onStateChanged: (callback: (state: unknown) => void) => {
+      const listener = (_event: unknown, state: unknown) => callback(state);
+      ipcRenderer.on('auth:state-changed', listener);
+      return () => { ipcRenderer.removeListener('auth:state-changed', listener); };
     },
   },
   sync: {
@@ -122,6 +123,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
   },
   updater: {
+    isEnabled: () => ipcRenderer.invoke('updater:is-enabled'),
     checkForUpdates: () => ipcRenderer.invoke('updater:check'),
     downloadUpdate: () => ipcRenderer.invoke('updater:download'),
     quitAndInstall: () => ipcRenderer.invoke('updater:install'),

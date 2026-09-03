@@ -15,6 +15,7 @@ autoUpdater.autoRunAppAfterInstall = true;
 autoUpdater.logger = null;
 
 let win: BrowserWindow | null = null;
+let updaterEnabled = false;
 let isChecking = false;
 const MIN_CHECK_INTERVAL = 5 * 1000; // 5 seconds
 let lastCheckTime = 0;
@@ -34,8 +35,19 @@ function sendStatus(event: UpdateStatusEvent) {
   win?.webContents.send('updater:status', event);
 }
 
-export function initAutoUpdater(mainWindow: BrowserWindow, opts: { dbReady?: boolean } = {}) {
+export function initAutoUpdater(
+  mainWindow: BrowserWindow,
+  opts: { dbReady?: boolean; updateUrl?: string } = {},
+) {
   win = mainWindow;
+  updaterEnabled = Boolean(opts.updateUrl);
+
+  if (!updaterEnabled || !opts.updateUrl) {
+    diagnosticLog.info('updater.disabled');
+    return;
+  }
+
+  autoUpdater.setFeedURL({ provider: 'generic', url: opts.updateUrl });
 
   diagnosticLog.info('updater.initialized', { currentVersion: app.getVersion() });
 
@@ -175,6 +187,7 @@ export function setUpdaterWindow(mainWindow: BrowserWindow) {
 }
 
 export async function handleCheckForUpdates(): Promise<unknown> {
+  if (!updaterEnabled) return null;
   if (isChecking) {
     console.log('[updater] Check already in progress, skipping');
     return null;
@@ -202,10 +215,12 @@ export async function handleCheckForUpdates(): Promise<unknown> {
 }
 
 export async function handleDownloadUpdate(): Promise<unknown> {
+  if (!updaterEnabled) return null;
   return autoUpdater.downloadUpdate();
 }
 
 export async function handleQuitAndInstall(): Promise<void> {
+  if (!updaterEnabled) return;
   autoUpdater.quitAndInstall(true, true);
 }
 

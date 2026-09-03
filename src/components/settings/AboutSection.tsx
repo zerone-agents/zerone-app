@@ -13,7 +13,7 @@ const OFFICIAL_WEBSITE_URLS = {
 
 export function AboutSection() {
   const { t, locale } = useTranslation();
-  const { status, info, checkForUpdates } = useUpdater();
+  const { enabled, status, info, checkForUpdates } = useUpdater();
   const officialWebsiteUrl = OFFICIAL_WEBSITE_URLS[locale];
 
   const statusText =
@@ -53,15 +53,17 @@ export function AboutSection() {
               )}
             </p>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={status === 'checking'}
-            onClick={checkForUpdates}
-          >
-            {status === 'checking' && <SpinnerGap size={14} className="mr-1 animate-spin" />}
-            {t('settings.checkForUpdates')}
-          </Button>
+          {enabled && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={status === 'checking'}
+              onClick={checkForUpdates}
+            >
+              {status === 'checking' && <SpinnerGap size={14} className="mr-1 animate-spin" />}
+              {t('settings.checkForUpdates')}
+            </Button>
+          )}
         </div>
       </div>
 

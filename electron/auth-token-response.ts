@@ -1,4 +1,5 @@
 import type { UserInfo } from '../src/types';
+import { AuthAdapterError, type TokenPair } from './auth-adapter';
 
 export interface NormalizedAuthTokenResponse {
   accessToken: string;
@@ -30,5 +31,20 @@ export function normalizeAuthTokenResponse(input: unknown): NormalizedAuthTokenR
     refreshToken,
     expiresIn,
     user: response.user as UserInfo | undefined,
+  };
+}
+
+export function parseAuthTokenPairResponse(value: unknown): TokenPair {
+  const body = value && typeof value === 'object'
+    ? value as Record<string, unknown>
+    : null;
+  const normalized = normalizeAuthTokenResponse(body?.success === true ? body.data : undefined);
+  if (!normalized?.expiresIn || normalized.expiresIn <= 0) {
+    throw new AuthAdapterError('protocol_error');
+  }
+  return {
+    accessToken: normalized.accessToken,
+    refreshToken: normalized.refreshToken,
+    expiresIn: normalized.expiresIn,
   };
 }

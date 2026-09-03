@@ -4,10 +4,11 @@ set -euo pipefail
 # Notarize DMG for macOS distribution
 #
 # Usage:
-#   ./scripts/notarize.sh [arch]
+#   ./scripts/notarize.sh [--deployment <id>] [arch]
 #
 # Arguments:
-#   arch - Optional architecture filter (arm64 or x64). If omitted, notarizes all DMGs.
+#   --deployment - Optional deployment ID. Defaults to zerone-cloud.
+#   arch         - Optional architecture filter (arm64 or x64). If omitted, notarizes all DMGs.
 #
 # Environment variables (required):
 #   APPLE_ID           - Apple ID email
@@ -17,8 +18,20 @@ set -euo pipefail
 # Or use notarytool keychain profile:
 #   NOTARYTOOL_CREDENTIALS - Keychain profile name (alternative to above)
 
-RELEASE_DIR="release"
-ARCH_FILTER="${1:-}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib/deployment-args.sh"
+parse_deployment_args "$@"
+if [[ "${#DEPLOYMENT_REMAINING_ARGS[@]}" -gt 1 ]]; then
+  echo 'Error: architecture may only be provided once' >&2
+  exit 1
+fi
+ARCH_FILTER="${DEPLOYMENT_REMAINING_ARGS[0]:-}"
+if [[ -n "$ARCH_FILTER" && "$ARCH_FILTER" != "arm64" && "$ARCH_FILTER" != "x64" ]]; then
+  echo "Error: Unknown argument: $ARCH_FILTER" >&2
+  exit 1
+fi
+
+RELEASE_DIR="release/$DEPLOYMENT_ID"
 
 if [[ ! -d "$RELEASE_DIR" ]]; then
   echo "Error: release directory not found" >&2

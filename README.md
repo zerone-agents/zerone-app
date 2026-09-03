@@ -180,9 +180,15 @@ npm run electron:dev           # Full Electron app
 npm run build                  # Production build
 npm run test                   # typecheck + unit tests
 npm run lint                   # ESLint
-npm run electron:pack:mac      # macOS DMG
-npm run electron:pack:win      # Windows NSIS
-npm run electron:pack:linux    # Linux AppImage/deb/rpm
+npm run electron:pack:mac      # macOS DMG; defaults to zerone-cloud
+npm run electron:pack:win      # Windows NSIS; defaults to zerone-cloud
+npm run electron:pack:linux    # Linux AppImage/deb/rpm; defaults to zerone-cloud
+```
+
+Each package uses one `config/deployments/<id>.yaml` deployment; omitting the option selects `zerone-cloud`. For example, to build the private Ayu deployment with builtin login:
+
+```bash
+npm run electron:pack:mac -- --deployment private-ayu
 ```
 
 Data stored in `~/.zerone/` (SQLite, WAL mode). All data stays on your machine.

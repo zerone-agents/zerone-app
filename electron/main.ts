@@ -8,7 +8,16 @@ import os from 'os';
 import { randomBytes } from 'crypto';
 import { resolveWebSocketPort } from './server-port';
 import { TerminalManager } from './terminal-manager';
-import { getUserInfoAfterAuthInitialization, trySilentAuth, startLogin, handleLogout } from './auth-startup';
+import { trySilentAuth, startLogin, handleLogout } from './auth-startup';
+import {
+  getAccessToken,
+  getAuthState,
+  getLoginPresentation,
+  getUserInfo,
+  subscribeToAuthState,
+} from './auth';
+import type { AuthState } from './auth-types';
+import { parseLoginCommand } from './auth-ipc';
 import { resolveOAuthCallback } from './auth-window';
 import { t } from './i18n';
 import { initAutoUpdater, setUpdaterWindow, handleCheckForUpdates, handleDownloadUpdate, handleQuitAndInstall, getUpdaterStatus } from './updater';
@@ -20,6 +29,7 @@ import { requestAgentsApi } from './agents-api-request';
 import { ensureMcpConfigExample } from '../src/lib/mcp-config-example';
 import { ensureSkillExample } from '../src/lib/skill-configuration';
 import { ensureUserAgentsMd } from '../src/lib/personalization';
+import { getDeploymentConfig, initializeDeploymentConfig } from './deployment-config';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
@@ -78,8 +88,15 @@ if (!hardwareAccelerationEnabled) {
  */
 function sanitizedProcessEnv(): Record<string, string> {
   const env: Record<string, string> = {};
+  const removedDeploymentVariables = new Set([
+    'AUTH_BACKEND_URL',
+    'AGENTS_API_URL',
+    'AUTH_TENANT',
+    'ZERONE_DEPLOYMENT_ID',
+    'ZERONE_DEPLOYMENT_FINGERPRINT',
+  ]);
   for (const [key, value] of Object.entries(process.env)) {
-    if (!key.startsWith('__NEXT_PRIVATE_') && value !== undefined) {
+    if (!key.startsWith('__NEXT_PRIVATE_') && !removedDeploymentVariables.has(key) && value !== undefined) {
       env[key] = value;
     }
   }
@@ -100,6 +117,8 @@ let forceQuit = false;
 let trayCloseHintShown = false;
 const cronShutdownToken = randomBytes(32).toString('hex');
 let mainWindowSizeSaveTimer: NodeJS.Timeout | null = null;
+let authInitializationPromise: Promise<AuthState> | null = null;
+let authStateSubscribed = false;
 
 // ── Power save blocker state (reference-counted for concurrent streams) ──
 let powerBlockerId: number | null = null;
@@ -121,6 +140,19 @@ if (isDev) {
 
 const autoStartManager = new AutoStartManager();
 const isAutoStartMode = autoStartManager.isAutoStartLaunch();
+
+async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
+  if (!authStateSubscribed) {
+    await subscribeToAuthState((nextState) => {
+      mainWindow?.webContents.send('auth:state-changed', nextState);
+    });
+    authStateSubscribed = true;
+  }
+  if (!authInitializationPromise) {
+    authInitializationPromise = trySilentAuth();
+  }
+  return authInitializationPromise;
+}
 
 app.on('render-process-gone', (_event, details) => {
   logGpuDiagnostic('render-process-gone', { details });
@@ -675,6 +707,7 @@ async function waitForServer(port: number, timeout = 45000): Promise<void> {
 function startServer(port: number, wsPort: number): Electron.UtilityProcess {
   const standaloneDir = path.join(process.resourcesPath, 'standalone');
   const serverPath = path.join(standaloneDir, 'server.js');
+  const deployment = getDeploymentConfig();
 
   console.log(`Server path: ${serverPath}`);
   console.log(`Standalone dir: ${standaloneDir}`);
@@ -701,8 +734,12 @@ function startServer(port: number, wsPort: number): Electron.UtilityProcess {
     HOME: home,
     USERPROFILE: home,
     PATH: constructedPath,
-    AGENTS_API_URL: process.env.AGENTS_API_URL || '',
+    ZERONE_DEPLOYMENT_ID: deployment.id,
+    ZERONE_DEPLOYMENT_FINGERPRINT: deployment.fingerprint,
   };
+  delete env.AUTH_BACKEND_URL;
+  delete env.AGENTS_API_URL;
+  delete env.AUTH_TENANT;
 
   // Use Electron's utilityProcess to run the server in a child process
   // without spawning a separate Dock icon on macOS.
@@ -1098,7 +1135,12 @@ if (!gotTheLock) {
 }
 
 function handleProtocolUrl(url: string): void {
-  console.log('[main] Received protocol URL:', url);
+  console.log('[main] Received authentication protocol callback');
+  try {
+    if (getDeploymentConfig().auth.mode !== 'casdoor') return;
+  } catch {
+    return;
+  }
   if (!url.startsWith('zerone://auth/callback')) return;
   try {
     const parsed = new URL(url);
@@ -1112,14 +1154,6 @@ function handleProtocolUrl(url: string): void {
   }
 }
 
-// ── Protocol registration ──
-
-if (process.platform === 'win32') {
-  app.setAsDefaultProtocolClient('zerone');
-} else if (process.platform === 'darwin') {
-  app.setAsDefaultProtocolClient('zerone');
-}
-
 app.on('open-url', (event, url) => {
   event.preventDefault();
   handleProtocolUrl(url);
@@ -1129,6 +1163,23 @@ app.on('open-url', (event, url) => {
 
 app.whenReady().then(async () => {
   mainDiagnosticLog.info('app-ready', { appVersion: app.getVersion(), platform: process.platform });
+  try {
+    initializeDeploymentConfig();
+  } catch (error) {
+    mainDiagnosticLog.error('deployment-config-invalid', error);
+    dialog.showErrorBox(
+      t('auth.deploymentErrorTitle'),
+      t('auth.deploymentErrorBody'),
+    );
+    app.quit();
+    return;
+  }
+  if (
+    getDeploymentConfig().auth.mode === 'casdoor'
+    && (process.platform === 'win32' || process.platform === 'darwin')
+  ) {
+    app.setAsDefaultProtocolClient('zerone');
+  }
   try {
     ensureUserAgentsMd();
   } catch (error) {
@@ -1158,8 +1209,6 @@ app.whenReady().then(async () => {
   } else {
     userShellEnv = loadUserShellEnv();
   }
-
-  const authInitializationPromise = trySilentAuth();
 
   ensureTray();
 
@@ -1258,24 +1307,34 @@ app.whenReady().then(async () => {
     }
   });
 
-  ipcMain.handle('auth:login', async () => {
+  ipcMain.handle('auth:login', async (_event, value: unknown) => {
+    const command = parseLoginCommand(value);
+    if (!command) {
+      return { status: 'signed_out', reason: 'auth_protocol_error' } satisfies AuthState;
+    }
     try {
-      const result = await startLogin();
-      if (result.success && result.user) {
-        const { getUserInfo } = await import('./auth');
-        return getUserInfo();
-      }
-      return null;
+      return await startLogin(command);
     } catch (err) {
       console.error('[main] auth:login failed:', err);
-      return null;
+      return { status: 'unavailable', reason: 'auth_temporarily_unavailable' } satisfies AuthState;
     }
+  });
+
+  ipcMain.handle('auth:get-state', () => getAuthState());
+
+  ipcMain.handle('auth:get-login-presentation', async () => {
+    return getLoginPresentation();
+  });
+
+  ipcMain.handle('auth:open-setup', async () => {
+    const deployment = getDeploymentConfig();
+    return shell.openExternal(`${deployment.hubUrl}/static/`);
   });
 
   ipcMain.handle('auth:get-user-info', async () => {
     try {
-      const { getUserInfo } = await import('./auth');
-      return getUserInfoAfterAuthInitialization(authInitializationPromise, getUserInfo);
+      if (authInitializationPromise) await authInitializationPromise;
+      return getUserInfo();
     } catch (err) {
       console.error('[main] auth:get-user-info failed:', err);
       return null;
@@ -1284,32 +1343,11 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('auth:get-access-token', async () => {
     try {
-      const { loadTokens, refreshAccessToken } = await import('./auth');
-      const tokens = await loadTokens();
-      if (!tokens) return null;
-      // Auto-refresh if token expires within 5 minutes
-      if (tokens.expiresAt < Date.now() + 5 * 60 * 1000) {
-        const result = await refreshAccessToken();
-        if (result.success) {
-          const refreshed = await loadTokens();
-          return refreshed?.accessToken ?? null;
-        }
-      }
-      return tokens.accessToken;
+      return getAccessToken();
     } catch (err) {
       console.error('[main] auth:get-access-token failed:', err);
       return null;
     }
-  });
-
-  ipcMain.handle('auth:get-backend-url', async () => {
-    const { getBackendUrl } = await import('./config');
-    return getBackendUrl();
-  });
-
-  ipcMain.handle('auth:get-agents-api-url', async () => {
-    const { getAgentsApiUrl } = await import('./config');
-    return getAgentsApiUrl();
   });
 
   ipcMain.handle('agents:fetch', async (_event, apiPath: string) => {
@@ -1515,6 +1553,7 @@ app.whenReady().then(async () => {
 
   // --- Updater IPC handlers ---
   ipcMain.handle('updater:check', () => handleCheckForUpdates());
+  ipcMain.handle('updater:is-enabled', () => getDeploymentConfig().updates.enabled);
   ipcMain.handle('updater:download', () => handleDownloadUpdate());
   ipcMain.handle('updater:install', () => {
     forceQuit = true;
@@ -1683,22 +1722,16 @@ app.whenReady().then(async () => {
   const storedShortcut = getStoredShortcut();
   registerGlobalShortcut(storedShortcut);
 
-  // --- Authentication check ---
-  authInitializationPromise.then((authResult) => {
-    // Notify renderer that auth initialization is complete
-    mainWindow?.webContents.send('auth:initialized', authResult.success);
-  }).catch((err) => {
-    console.error('[main] Silent auth failed:', err);
-    mainWindow?.webContents.send('auth:initialized', false);
-  });
-  // --- End authentication check ---
-
   try {
     let port: number;
 
     if (isDev) {
       port = 3000;
       serverPort = port;
+      await waitForServer(port);
+      void initializeAuthenticationAfterServerReady().catch((error) => {
+        console.error('[main] Authentication initialization failed:', error);
+      });
       await syncApplicationActivityKeepalive();
       if (!isAutoStartMode) {
         createWindow(`http://127.0.0.1:${port}`);
@@ -1719,6 +1752,9 @@ app.whenReady().then(async () => {
       // Wait for server in background, then navigate to real URL
       await waitForServer(port);
       console.log('Server is ready');
+      void initializeAuthenticationAfterServerReady().catch((error) => {
+        console.error('[main] Authentication initialization failed:', error);
+      });
       await syncApplicationActivityKeepalive();
       if (mainWindow && !isAutoStartMode) {
         mainWindow.loadURL(`http://127.0.0.1:${port}`);
@@ -1748,7 +1784,11 @@ app.whenReady().then(async () => {
 
       // Initialize auto-updater after server is ready (health now guarantees DB init done)
       if (mainWindow) {
-        initAutoUpdater(mainWindow, { dbReady: true });
+        const deployment = getDeploymentConfig();
+        initAutoUpdater(mainWindow, {
+          dbReady: true,
+          updateUrl: deployment.updates.enabled ? deployment.updates.baseUrl : undefined,
+        });
       }
     }
 

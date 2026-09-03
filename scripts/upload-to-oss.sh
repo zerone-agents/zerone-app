@@ -1,15 +1,35 @@
 #!/bin/bash
 # Upload Electron release files to Alibaba Cloud OSS.
-# Usage: ./scripts/upload-to-oss.sh
+# Usage: ./scripts/upload-to-oss.sh [--deployment <id>]
 
 set -e
 
-OSS_BUCKET="${OSS_BUCKET:-zerone-agent}"
 OSS_REGION="${OSS_REGION:-cn-hangzhou}"
 OSS_ENDPOINT="${OSS_ENDPOINT:-oss-cn-hangzhou.aliyuncs.com}"
-OSS_PATH="${OSS_PATH:-updates}"
-RELEASE_DIR="${RELEASE_DIR:-release}"
-CDN_DOMAIN="${CDN_DOMAIN:-zerone-agent.oss-accelerate.aliyuncs.com}"
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib/deployment-args.sh"
+parse_deployment_args "$@"
+if [[ "${#DEPLOYMENT_REMAINING_ARGS[@]}" -gt 0 ]]; then
+  echo "Error: Unknown argument: ${DEPLOYMENT_REMAINING_ARGS[0]}" >&2
+  exit 1
+fi
+
+RELEASE_DIR="${RELEASE_DIR:-release/$DEPLOYMENT_ID}"
+
+PUBLISH_TARGET=$(node --import tsx scripts/resolve-deployment-publish.ts --deployment "$DEPLOYMENT_ID") || exit 1
+while IFS='=' read -r key value; do
+  case "$key" in
+    OSS_BUCKET) OSS_BUCKET="$value" ;;
+    OSS_PATH) OSS_PATH="$value" ;;
+    CDN_DOMAIN) CDN_DOMAIN="$value" ;;
+  esac
+done <<< "$PUBLISH_TARGET"
+
+if [[ -z "${OSS_BUCKET:-}" || -z "${OSS_PATH:-}" || -z "${CDN_DOMAIN:-}" ]]; then
+  echo 'Error: Deployment publish target is incomplete' >&2
+  exit 1
+fi
 
 OSS_PATH="${OSS_PATH#/}"
 OSS_PATH="${OSS_PATH%/}"
