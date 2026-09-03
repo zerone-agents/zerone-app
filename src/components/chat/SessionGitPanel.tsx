@@ -8,6 +8,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
+import { getGitPanelCache, updateGitPanelCache } from '@/lib/git-panel-cache';
 import type { GitChangedFile, GitCommit, GitCommitFilesResponse, GitStatusResponse } from '@/types';
 
 const COLLAPSED_KEY = 'zerone:git-panel-collapsed';
@@ -35,11 +36,12 @@ function setCollapsed(value: boolean) {
 export function SessionGitPanel() {
   const { workingDirectory, previewFile, previewMode, previewRevision, setPreviewFile } = usePanel();
   const { t } = useTranslation();
-  const [status, setStatus] = useState<GitStatusResponse | null>(null);
-  const [expandedCommit, setExpandedCommit] = useState<string | null>(null);
-  const [commitFiles, setCommitFiles] = useState<Record<string, GitChangedFile[]>>({});
+  const initialCache = getGitPanelCache(workingDirectory);
+  const [status, setStatus] = useState<GitStatusResponse | null>(initialCache.status);
+  const [expandedCommit, setExpandedCommit] = useState<string | null>(initialCache.expandedCommit);
+  const [commitFiles, setCommitFiles] = useState<Record<string, GitChangedFile[]>>(initialCache.commitFiles);
   const [commitLoading, setCommitLoading] = useState<string | null>(null);
-  const [commitErrors, setCommitErrors] = useState<Record<string, boolean>>({});
+  const [commitErrors, setCommitErrors] = useState<Record<string, boolean>>(initialCache.commitErrors);
   const collapsed = useSyncExternalStore(subscribeCollapse, getCollapsedSnapshot, getCollapsedServerSnapshot);
 
   const fetchStatus = useCallback(async () => {
@@ -47,7 +49,9 @@ export function SessionGitPanel() {
     try {
       const res = await fetch(`/api/git/status?dir=${encodeURIComponent(workingDirectory)}`);
       if (res.ok) {
-        setStatus(await res.json());
+        const nextStatus = await res.json() as GitStatusResponse;
+        setStatus(nextStatus);
+        updateGitPanelCache(workingDirectory, { status: nextStatus });
       }
     } catch {
       // silently fail
@@ -55,16 +59,27 @@ export function SessionGitPanel() {
   }, [workingDirectory]);
 
   useEffect(() => {
-    const raf = requestAnimationFrame(() => fetchStatus());
+    const cached = getGitPanelCache(workingDirectory);
+    setStatus(cached.status);
+    setExpandedCommit(cached.expandedCommit);
+    setCommitFiles(cached.commitFiles);
+    setCommitErrors(cached.commitErrors);
+    setCommitLoading(null);
+  }, [workingDirectory]);
+
+  useEffect(() => {
+    const raf = getGitPanelCache(workingDirectory).status
+      ? null
+      : requestAnimationFrame(() => fetchStatus());
     const interval = window.setInterval(fetchStatus, POLL_INTERVAL);
     const onFocus = () => fetchStatus();
     window.addEventListener('focus', onFocus);
     return () => {
-      cancelAnimationFrame(raf);
+      if (raf !== null) cancelAnimationFrame(raf);
       window.clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [fetchStatus]);
+  }, [fetchStatus, workingDirectory]);
 
   const handleOpenChange = (open: boolean) => {
     setCollapsed(!open);
@@ -85,21 +100,35 @@ export function SessionGitPanel() {
   const handleCommitToggle = async (commit: GitCommit) => {
     if (expandedCommit === commit.hash) {
       setExpandedCommit(null);
+      updateGitPanelCache(workingDirectory, { expandedCommit: null });
       return;
     }
     setExpandedCommit(commit.hash);
+    updateGitPanelCache(workingDirectory, { expandedCommit: commit.hash });
     const key = commitCacheKey(commit.hash);
     if (commitFiles[key] || commitLoading === key) return;
     setCommitLoading(key);
-    setCommitErrors((current) => ({ ...current, [key]: false }));
+    setCommitErrors((current) => {
+      const next = { ...current, [key]: false };
+      updateGitPanelCache(workingDirectory, { commitErrors: next });
+      return next;
+    });
     try {
       const searchParams = new URLSearchParams({ dir: workingDirectory, hash: commit.hash });
       const response = await fetch(`/api/git/commit-files?${searchParams.toString()}`);
       if (!response.ok) throw new Error('Failed to load commit files');
       const data: GitCommitFilesResponse = await response.json();
-      setCommitFiles((current) => ({ ...current, [key]: data.files }));
+      setCommitFiles((current) => {
+        const next = { ...current, [key]: data.files };
+        updateGitPanelCache(workingDirectory, { commitFiles: next });
+        return next;
+      });
     } catch {
-      setCommitErrors((current) => ({ ...current, [key]: true }));
+      setCommitErrors((current) => {
+        const next = { ...current, [key]: true };
+        updateGitPanelCache(workingDirectory, { commitErrors: next });
+        return next;
+      });
     } finally {
       setCommitLoading((current) => current === key ? null : current);
     }
