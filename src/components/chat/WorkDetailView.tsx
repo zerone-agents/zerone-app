@@ -148,7 +148,7 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
       className={cn('absolute inset-0 z-20 min-h-0 bg-background', isActive ? 'flex flex-col' : 'hidden')}
       data-testid="work-detail-view"
     >
-      <header className="shrink-0 border-b border-border/60 bg-background/95 px-4 backdrop-blur-sm">
+      <header className="shrink-0 bg-background/95 px-4 backdrop-blur-sm">
         <div className="mx-auto flex h-11 w-full max-w-[840px] items-center gap-1">
           {depth > 0 && (
             <Button variant="ghost" size="sm" className="h-8 shrink-0 gap-1 px-2 text-muted-foreground hover:text-foreground" onClick={context.back}>
@@ -172,7 +172,7 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
       >
         <div ref={contentRef} className={cn('mx-auto w-full max-w-[840px]', props.contentClassName)}>{props.children}</div>
       </div>
-      <footer className="shrink-0 border-t border-border/60 bg-background/95 px-4 backdrop-blur-sm">
+      <footer className="shrink-0 bg-background/95 px-4 backdrop-blur-sm">
         <div className="mx-auto w-full max-w-[840px]"><CollapseFooter onCollapse={context.closeAll} /></div>
       </footer>
     </section>,
