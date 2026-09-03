@@ -8,6 +8,7 @@ test('work blocks use the chat-region detail view with stable controls and inter
   const compact = readFileSync('src/components/chat/CompactBlock.tsx', 'utf8');
   const toolCall = readFileSync('src/components/chat/ToolCallBlock.tsx', 'utf8');
   const multiTask = readFileSync('src/components/chat/MultiTaskChildrenView.tsx', 'utf8');
+  const workProcess = readFileSync('src/components/chat/WorkProcessBlock.tsx', 'utf8');
 
   assert.match(detail, /absolute inset-0 z-20 min-h-0 bg-background/);
   assert.match(detail, /min-h-0 flex-1 overflow-y-auto overscroll-contain/);
@@ -24,6 +25,9 @@ test('work blocks use the chat-region detail view with stable controls and inter
   assert.match(reasoning, /contentClassName=\{cn\("text-sm text-foreground outline-none", className\)\}/);
   assert.match(compact, /<ControlledWorkDetailView/);
   assert.match(toolCall, /<ControlledWorkDetailView/);
+  assert.match(toolCall, /rowForeground \? 'text-foreground' : 'text-muted-foreground'/);
+  assert.match(workProcess, /<PendingToolIndicator[^>]*rowTone="foreground"/);
+  assert.match(workProcess, /<ToolCallBlock[\s\S]*rowTone="foreground"/);
   assert.match(multiTask, /<ControlledWorkDetailView/);
 
   assert.match(reasoning, /<MarkdownContent variant="full" animated=\{false\}>/);

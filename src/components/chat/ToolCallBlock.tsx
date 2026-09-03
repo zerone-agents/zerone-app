@@ -28,6 +28,7 @@ interface ToolCallBlockProps {
   metadata?: unknown;
   subagentChildren?: StreamingBlock[];
   defaultExpanded?: boolean;
+  rowTone?: 'muted' | 'foreground';
 }
 
 function getToolCategory(name: string): ToolCategory {
@@ -143,14 +144,14 @@ function getToolPendingKey(name: string): string {
   return 'tool.pending.default';
 }
 
-export function PendingToolIndicator({ toolName }: { toolName: string }) {
+export function PendingToolIndicator({ toolName, rowTone = 'muted' }: { toolName: string; rowTone?: 'muted' | 'foreground' }) {
   const { t } = useTranslation();
   const key = getToolPendingKey(toolName);
   const label = key === 'tool.pending.default'
     ? t('tool.pending.default').replace('{tool}', toolName)
     : t(key as Parameters<typeof t>[0]);
   return (
-    <div className="flex items-center gap-2 h-7 px-2 text-xs text-muted-foreground">
+    <div className={cn('flex h-7 items-center gap-2 px-2 text-xs', rowTone === 'foreground' ? 'text-foreground' : 'text-muted-foreground')}>
       <SpinnerGap size={14} className="shrink-0 animate-spin" />
       <span>{label}</span>
     </div>
@@ -169,7 +170,7 @@ function StatusDot({ status }: { status: ToolStatus }) {
   }
 }
 
-export function ToolCallBlock({ toolName, input, status, result, metadata, subagentChildren, defaultExpanded }: ToolCallBlockProps) {
+export function ToolCallBlock({ toolName, input, status, result, metadata, subagentChildren, defaultExpanded, rowTone = 'muted' }: ToolCallBlockProps) {
   const { t } = useTranslation();
   const category = getToolCategory(toolName);
   const toolIcon = getToolIcon(category);
@@ -186,6 +187,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
     : undefined;
 
   const label = category === 'mcp' ? 'MCP' : toolName;
+  const rowForeground = rowTone === 'foreground';
 
   useEffect(() => {
     if (defaultExpanded) detail.open();
@@ -252,15 +254,16 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
         <CaretRight
           size={12}
           className={cn(
-            "shrink-0 text-muted-foreground transition-transform duration-200",
+            rowForeground ? 'text-foreground' : 'text-muted-foreground',
+            "shrink-0 transition-transform duration-200",
             detail.isOpen && "rotate-90"
           )}
         />
-        {createElement(toolIcon, { size: 14, className: cn("shrink-0 text-muted-foreground", category === 'agent' && "text-primary") })}
+        {createElement(toolIcon, { size: 14, className: cn('shrink-0', rowForeground ? 'text-foreground' : 'text-muted-foreground', !rowForeground && category === 'agent' && 'text-primary') })}
         {label && (
-          <span className={cn("font-mono shrink-0", category === 'agent' ? "text-primary" : "text-muted-foreground")}>{label}</span>
+          <span className={cn('shrink-0 font-mono', rowForeground ? 'text-foreground' : category === 'agent' ? 'text-primary' : 'text-muted-foreground')}>{label}</span>
         )}
-        <span className="font-mono text-muted-foreground truncate flex-1">
+        <span className={cn('flex-1 truncate font-mono', rowForeground ? 'text-foreground' : 'text-muted-foreground')}>
           {summary}
         </span>
         <StatusDot status={status} />
