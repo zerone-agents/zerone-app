@@ -547,6 +547,7 @@ const zh: Record<TranslationKey, string> = {
   'common.enabled': '已启用',
   'common.disabled': '已禁用',
   'common.collapse': '收起',
+  'common.back': '返回',
   'common.showMore': '显示更多',
   'common.copied': '已复制',
 

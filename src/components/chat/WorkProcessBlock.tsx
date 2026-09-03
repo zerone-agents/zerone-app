@@ -1,14 +1,12 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { useMemo } from 'react';
 import { CaretRight, Globe, Lightning, ListMagnifyingGlass, PenNib, SpinnerGap, TerminalWindow, Wrench } from '@/components/ui/icon';
 import { Collapsible, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/hooks/useTranslation';
 import { Reasoning, ReasoningContent, ReasoningTrigger } from '@/components/ai-elements/reasoning';
 import { Shimmer } from '@/components/ai-elements/shimmer';
-import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
 import { PendingToolIndicator, ToolCallBlock } from './ToolCallBlock';
 import {
   getWorkProcessIconKind,
@@ -17,6 +15,7 @@ import {
   hasWorkProcessToolCalls,
 } from './work-process';
 import type { StreamingBlock } from '@/types';
+import { ControlledWorkDetailView, useWorkDetailTrigger } from './WorkDetailView';
 
 interface WorkProcessBlockProps {
   blocks: StreamingBlock[];
@@ -26,7 +25,7 @@ interface WorkProcessBlockProps {
 
 export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse }: WorkProcessBlockProps) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
+  const detail = useWorkDetailTrigger();
   const unresolvedTools = blocks.filter((block) =>
     block.type === 'tool_use'
     && !blocks.some((result) => result.type === 'tool_result' && result.toolId === block.toolId),
@@ -79,7 +78,7 @@ export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse }:
   }
 
   return (
-    <Collapsible className="not-prose" open={expanded} onOpenChange={setExpanded}>
+    <Collapsible className="not-prose" open={detail.isOpen} onOpenChange={(open) => open ? detail.open() : detail.close()}>
       <CollapsibleTrigger
         className="group/process-trigger inline-flex cursor-pointer items-center gap-2 py-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
       >
@@ -87,25 +86,20 @@ export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse }:
         {isWorking && status
           ? <Shimmer className="min-w-0 truncate">{status}</Shimmer>
           : <span className="min-w-0 truncate">{completedSummary}</span>}
-        <CaretRight className={cn('size-4 shrink-0 opacity-0 transition-[transform,opacity] group-hover/process-trigger:opacity-100', expanded && 'rotate-90')} />
+        <CaretRight className={cn('size-4 shrink-0 opacity-0 transition-[transform,opacity] group-hover/process-trigger:opacity-100', detail.isOpen && 'rotate-90')} />
       </CollapsibleTrigger>
 
-      <AnimatePresence initial={false}>
-        {expanded && (
-          <motion.div
-            initial={{ height: 0 }}
-            animate={{ height: 'auto' }}
-            exit={{ height: 0 }}
-            transition={{ duration: 0.15, ease: 'easeOut' }}
-            style={{ overflow: 'hidden', transformOrigin: 'top' }}
-          >
-            <motion.div
-              initial={{ opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.12, ease: 'easeOut' }}
-              className="p-2 text-sm text-muted-foreground outline-none"
-            >
+      <ControlledWorkDetailView
+        detailId={detail.id}
+        isStreaming={isWorking}
+        title={(
+          <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
+            {isWorking ? <SpinnerGap className="size-4 shrink-0 animate-spin" /> : <CompletedIcon className="size-4 shrink-0" />}
+            <span className="truncate">{isWorking && status ? status : completedSummary}</span>
+          </span>
+        )}
+        contentClassName="text-sm text-muted-foreground outline-none"
+      >
               {visibleBlocks.map((block) => {
                 if (block.type === 'reasoning') {
                   return (
@@ -132,11 +126,7 @@ export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse }:
                 }
                 return null;
               })}
-              <CollapseFooter onCollapse={() => setExpanded(false)} />
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </ControlledWorkDetailView>
     </Collapsible>
   );
 }

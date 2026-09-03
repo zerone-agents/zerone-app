@@ -1,7 +1,5 @@
 'use client';
 
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { CaretRight, SpinnerGap, CheckCircle, XCircle, Warning, Stop } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -9,9 +7,9 @@ import { MarkdownContent } from '@/components/ui/markdown-content';
 import { Reasoning, ReasoningTrigger, ReasoningContent } from '@/components/ai-elements/reasoning';
 import { MessageResponse } from '@/components/ai-elements/message';
 import { useTranslation } from '@/hooks/useTranslation';
-import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
 import type { StreamingBlock } from '@/types';
 import { PendingToolIndicator, ToolCallBlock } from './ToolCallBlock';
+import { ControlledWorkDetailView, useWorkDetailTrigger } from './WorkDetailView';
 
 // ── MultiTask 最终结果解析 ──
 // 与 SDK multi-task.ts 的 SubtaskResult 对齐（含 aborted 状态）
@@ -254,15 +252,11 @@ interface TaskGroupItemProps {
 
 function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGroupItemProps) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
+  const detail = useWorkDetailTrigger();
   const showMaxTurnsWarning = matched?.maxTurnsHit;
   const toolCount = matched?.toolsUsed?.length ?? group.blocks.filter(b => b.type === 'tool_use').length;
   const isAborted = status === 'aborted';
   const isFailed = status === 'failed';
-
-  const setGroupExpanded = (next: boolean) => {
-    setExpanded(next);
-  };
 
   return (
     <div className={cn(
@@ -271,14 +265,14 @@ function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGrou
     )}>
       <Button
         variant="ghost"
-        onClick={() => setGroupExpanded(!expanded)}
+        onClick={detail.open}
         className="flex w-full items-center gap-2 h-6 px-2 py-0.5 text-xs hover:bg-muted/30 rounded-sm transition-colors justify-start"
       >
         <CaretRight
           size={11}
           className={cn(
             "shrink-0 text-muted-foreground transition-transform duration-200",
-            expanded && "rotate-90"
+            detail.isOpen && "rotate-90"
           )}
         />
         <GroupStatusIcon status={status} />
@@ -293,19 +287,19 @@ function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGrou
         )}
       </Button>
 
-      <AnimatePresence initial={false}>
-        {expanded && (
-          <motion.div
-            initial={{ height: 0 }}
-            animate={{ height: 'auto' }}
-            exit={{ height: 0 }}
-            transition={{ duration: 0.15, ease: 'easeOut' }}
-            style={{ overflow: 'hidden', transformOrigin: 'top' }}
-          >
-            <div className={cn(
-              "flex flex-col px-2 pb-1.5 pt-0.5 border-t border-border/30",
-              status === 'running' && "h-[min(60vh,36rem)]",
-            )}>
+      <ControlledWorkDetailView
+        detailId={detail.id}
+        isStreaming={status === 'running'}
+        title={(
+          <span className="flex min-w-0 items-center gap-2">
+            <GroupStatusIcon status={status} />
+            {group.taskIndex !== undefined && <span className="shrink-0 font-mono text-muted-foreground">#{group.taskIndex}</span>}
+            <span className="truncate font-mono text-muted-foreground">{title}</span>
+          </span>
+        )}
+        contentClassName="space-y-1"
+      >
+            <div className="flex min-h-0 flex-col">
               {/* 失败错误信息（红色） */}
               {isFailed && matched?.error && (
                 <div className="text-xs text-status-error-foreground mb-1">{matched.error}</div>
@@ -327,13 +321,8 @@ function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGrou
               <div className="space-y-0.5 mt-0.5 flex-1">
                 {renderGroupBlocks(group.blocks, parentStatus)}
               </div>
-              <CollapseFooter
-                onCollapse={() => setGroupExpanded(false)}
-              />
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </ControlledWorkDetailView>
     </div>
   );
 }
