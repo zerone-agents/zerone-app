@@ -148,32 +148,40 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
       className={cn('absolute inset-0 z-20 min-h-0 bg-background', isActive ? 'flex flex-col' : 'hidden')}
       data-testid="work-detail-view"
     >
-      <header className="shrink-0 bg-background/95 px-4 backdrop-blur-sm">
-        <div className="mx-auto flex h-11 w-full max-w-[840px] items-center gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 shrink-0 gap-1 px-2 text-muted-foreground hover:text-foreground"
-            onClick={depth > 0 ? context.back : context.closeAll}
-          >
-            <ArrowLeft className="size-4" />
-            <span>{t('common.back')}</span>
-          </Button>
-          <div className="min-w-0 flex-1 truncate px-2 text-sm">{props.title}</div>
+      <header className="shrink-0 bg-background/95 backdrop-blur-sm">
+        <div className="mx-auto w-full max-w-[840px] px-8">
+          <div className="flex h-11 w-full max-w-[95%] items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 shrink-0 gap-1 px-2 text-muted-foreground hover:text-foreground"
+              onClick={depth > 0 ? context.back : context.closeAll}
+            >
+              <ArrowLeft className="size-4" />
+              <span>{t('common.back')}</span>
+            </Button>
+            <div className="min-w-0 flex-1 truncate px-2 text-sm">{props.title}</div>
+          </div>
         </div>
       </header>
       <div
         ref={viewportRef}
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3"
         onScroll={(event) => {
           const viewport = event.currentTarget;
           followsOutputRef.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 24;
         }}
       >
-        <div ref={contentRef} className={cn('mx-auto w-full max-w-[840px]', props.contentClassName)}>{props.children}</div>
+        <div ref={contentRef} className="mx-auto w-full max-w-[840px] px-8">
+          <div className={cn('w-full max-w-[95%]', props.contentClassName)}>{props.children}</div>
+        </div>
       </div>
-      <footer className="shrink-0 bg-background/95 px-4 backdrop-blur-sm">
-        <div className="mx-auto w-full max-w-[840px]"><CollapseFooter onCollapse={context.closeAll} /></div>
+      <footer className="shrink-0 bg-background/95 backdrop-blur-sm">
+        <div className="mx-auto w-full max-w-[840px] px-8">
+          <div className="w-full max-w-[95%]">
+            <CollapseFooter onCollapse={context.closeAll} />
+          </div>
+        </div>
       </footer>
     </section>,
     context.host,
