@@ -9,8 +9,14 @@ test('concrete work blocks use the chat-region detail view while work overviews 
   const toolCall = readFileSync('src/components/chat/ToolCallBlock.tsx', 'utf8');
   const multiTask = readFileSync('src/components/chat/MultiTaskChildrenView.tsx', 'utf8');
   const workProcess = readFileSync('src/components/chat/WorkProcessBlock.tsx', 'utf8');
+  const chatView = readFileSync('src/components/chat/ChatView.tsx', 'utf8');
 
   assert.match(detail, /absolute inset-0 z-20 min-h-0 bg-background/);
+  assert.match(detail, /<AnimatePresence initial=\{false\}>/);
+  assert.match(detail, /clipPath: 'inset\(0 0 100% 0\)'/);
+  assert.match(detail, /transition: \{ duration: 0\.14, ease: 'easeIn' \}/);
+  assert.match(detail, /duration: 0\.18, ease: 'easeOut'/);
+  assert.match(detail, /useReducedMotion\(\)/);
   assert.match(detail, /min-h-0 flex-1 overflow-y-auto overscroll-contain/);
   assert.match(detail, /overflow-y-auto overscroll-contain pb-3/);
   assert.doesNotMatch(detail, /overflow-y-auto overscroll-contain py-3/);
@@ -36,6 +42,9 @@ test('concrete work blocks use the chat-region detail view while work overviews 
   assert.match(detail, /host\?\.closest<HTMLElement>\('\[role="log"\]'\)/);
   assert.doesNotMatch(detail, /parentElement\?\.querySelector/);
   assert.doesNotMatch(detail, /\bfixed\b|\bsticky\b/);
+  assert.match(chatView, /initial=\{reduceMotion \? false : \{ opacity: 0 \}\}/);
+  assert.match(chatView, /duration: 0\.16, ease: 'easeOut'/);
+  assert.match(chatView, /className="flex min-h-0 flex-1"[\s\S]*<MessageList/);
 
   assert.match(reasoning, /<ControlledWorkDetailView/);
   assert.match(reasoning, /title=\{<span className="flex items-center gap-2 text-muted-foreground">/);

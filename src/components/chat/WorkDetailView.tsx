@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { ArrowLeft } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
@@ -127,6 +128,7 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
   const isInStack = context?.stack.includes(detailId) ?? false;
   const isActive = context?.stack.at(-1) === detailId;
   const depth = context?.stack.indexOf(detailId) ?? -1;
+  const reduceMotion = useReducedMotion();
   const { t } = useTranslation();
 
   useEffect(() => {
@@ -142,13 +144,23 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
     return () => observer.disconnect();
   }, [isActive, props.isStreaming]);
 
-  if (!context || !context.host || !isInStack) return null;
+  if (!context || !context.host) return null;
   return createPortal(
-    <section
-      aria-hidden={!isActive}
-      className={cn('absolute inset-0 z-20 min-h-0 bg-background', isActive ? 'flex flex-col' : 'hidden')}
-      data-testid="work-detail-view"
-    >
+    <AnimatePresence initial={false}>
+      {isInStack && (
+        <motion.section
+          initial={reduceMotion ? false : { clipPath: 'inset(0 0 100% 0)', opacity: 0 }}
+          animate={{ clipPath: 'inset(0 0 0% 0)', opacity: 1 }}
+          exit={reduceMotion ? { opacity: 0 } : {
+            clipPath: 'inset(0 0 100% 0)',
+            opacity: 0,
+            transition: { duration: 0.14, ease: 'easeIn' },
+          }}
+          transition={reduceMotion ? { duration: 0 } : { duration: 0.18, ease: 'easeOut' }}
+          aria-hidden={!isActive}
+          className={cn('absolute inset-0 z-20 min-h-0 bg-background', isActive ? 'flex flex-col' : 'hidden')}
+          data-testid="work-detail-view"
+        >
       <header className="mt-2 shrink-0 bg-background/95 backdrop-blur-sm">
         <div className="mx-auto w-full max-w-[840px] px-8">
           <div className="flex h-9 w-full max-w-[95%] items-center gap-1">
@@ -192,7 +204,9 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
           </div>
         </div>
       </footer>
-    </section>,
+        </motion.section>
+      )}
+    </AnimatePresence>,
     context.host,
   );
 }

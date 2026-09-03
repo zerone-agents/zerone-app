@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { motion, useReducedMotion } from 'motion/react';
 import type { Message, MessagesResponse, SessionStreamSnapshot } from '@/types';
 import { MessageList } from './MessageList';
 import { MessageInput } from './MessageInput';
@@ -55,6 +56,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, modelName, modelSelectionId, modelDisplayName, initialEffort, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
+  const reduceMotion = useReducedMotion();
   const { setStreamingSessionId, workingDirectory, setWorkingDirectory, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
   const { draft, clearDraft, updateDraft } = useDraft({ sessionId });
@@ -496,21 +498,28 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
           }}
         />
       )}
-      <MessageList
-        messages={messages}
-        streamingBlocks={streamingBlocks}
-        isStreaming={isStreaming}
-        isWebSocketReconnecting={isWebSocketReconnecting}
-        hasMore={hasMore}
-        loadingMore={loadingMore}
-        onLoadMore={loadEarlierMessages}
-        sessionId={sessionId}
-        onRollback={handleRollback}
-        streamSnapshot={streamSnapshot}
-        searchMatchIds={new Set(sessionSearchMatches.map((match) => match.messageId))}
-        activeSearchMessageId={sessionSearchMatches[sessionSearchIndex]?.messageId ?? null}
-        searchQuery={sessionSearchQuery}
-      />
+      <motion.div
+        initial={reduceMotion ? false : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={reduceMotion ? { duration: 0 } : { duration: 0.16, ease: 'easeOut' }}
+        className="flex min-h-0 flex-1"
+      >
+        <MessageList
+          messages={messages}
+          streamingBlocks={streamingBlocks}
+          isStreaming={isStreaming}
+          isWebSocketReconnecting={isWebSocketReconnecting}
+          hasMore={hasMore}
+          loadingMore={loadingMore}
+          onLoadMore={loadEarlierMessages}
+          sessionId={sessionId}
+          onRollback={handleRollback}
+          streamSnapshot={streamSnapshot}
+          searchMatchIds={new Set(sessionSearchMatches.map((match) => match.messageId))}
+          activeSearchMessageId={sessionSearchMatches[sessionSearchIndex]?.messageId ?? null}
+          searchQuery={sessionSearchQuery}
+        />
+      </motion.div>
       <SessionTodoCapsule
         sessionId={sessionId}
         hidden={pendingPermission !== null || pendingQuestions.length > 0}
