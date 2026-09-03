@@ -344,12 +344,6 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
                 {category === 'write' && <EditDiffViewer metadata={metadata} />}
               </div>
       </ControlledWorkDetailView>
-
-      {category === 'write' && (
-        <div className="ml-1.5 pl-2 border-l-2 border-border/50">
-          <EditDiffViewer metadata={metadata} />
-        </div>
-      )}
     </div>
   );
 }

@@ -33,9 +33,10 @@ export function WorkDetailProvider({ children }: { children: ReactNode }) {
   const [stack, setStack] = useState<string[]>([]);
   const conversationScrollTopRef = useRef<number | null>(null);
 
-  const getConversationViewport = useCallback(() => (
-    host?.parentElement?.querySelector<HTMLElement>('[role="log"]') ?? null
-  ), [host]);
+  const getConversationViewport = useCallback(
+    () => host?.closest<HTMLElement>('[role="log"]') ?? null,
+    [host],
+  );
 
   const open = useCallback((id: string) => {
     setStack((current) => {
@@ -56,12 +57,11 @@ export function WorkDetailProvider({ children }: { children: ReactNode }) {
     setStack([]);
     const savedScrollTop = conversationScrollTopRef.current;
     conversationScrollTopRef.current = null;
-    if (savedScrollTop !== null) {
-      requestAnimationFrame(() => {
-        const viewport = getConversationViewport();
-        if (viewport) viewport.scrollTop = savedScrollTop;
-      });
-    }
+    if (savedScrollTop === null) return;
+    requestAnimationFrame(() => {
+      const viewport = getConversationViewport();
+      if (viewport) viewport.scrollTop = savedScrollTop;
+    });
   }, [getConversationViewport]);
 
   useEffect(() => {
