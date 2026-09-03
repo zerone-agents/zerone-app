@@ -151,7 +151,7 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
     >
       <header className="shrink-0 bg-background/95 backdrop-blur-sm">
         <div className="mx-auto w-full max-w-[840px] px-8">
-          <div className="flex h-11 w-full max-w-[95%] items-center gap-1">
+          <div className="flex h-9 w-full max-w-[95%] items-center gap-1">
             <Button
               variant="ghost"
               size="sm"
