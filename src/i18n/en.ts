@@ -113,6 +113,7 @@ const en = {
   'memory.status.active': 'Active',
   'memory.status.archived': 'Archived',
   'memory.status.deleted': 'Deleted',
+  'memory.updatedAt': 'Updated {date}',
   'memory.footprints.empty': 'No memory modification records yet',
   'memory.footprints.unread': 'Unread memory footprints',
   'memory.footprints.noMore': '— No more records —',

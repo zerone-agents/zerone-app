@@ -40,6 +40,7 @@ describe('workspace memory projection API', () => {
     assert.ok(body.workspacePath?.endsWith('.md'));
     assert.match(fs.readFileSync(body.workspacePath!, 'utf8'), /Run pnpm test/);
     assert.match(fs.readFileSync(body.workspacePath!, 'utf8'), /\(Importance: High\)/);
+    assert.match(fs.readFileSync(body.workspacePath!, 'utf8'), /\[Updated: \d{4}-\d{2}-\d{2}\]/);
   });
 
   it('returns global and user Markdown projections for the memory page', async () => {
@@ -76,6 +77,6 @@ describe('workspace memory projection API', () => {
 
     const response = await GET(new NextRequest('http://localhost/api/memory/projection?scope=global&locale=zh'));
 
-    assert.match((await response.json() as { content: string }).content, /偏好中文 （重要度：高）/);
+    assert.match((await response.json() as { content: string }).content, /偏好中文 （重要度：高） ［更新于：\d{4}-\d{2}-\d{2}］/);
   });
 });

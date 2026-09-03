@@ -10,8 +10,8 @@ import type {
 } from './types';
 import { canonicalizeWorkspacePath, MemoryStore, type MemoryActor } from './store';
 import { MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
-import { formatMemoryImportanceProjection } from './importance';
 import { normalizeMemoryContent, totalWeightedMemoryLength } from './length';
+import { formatMemoryRecordProjection } from './record-format';
 
 type MemoryFootprintSource = 'session' | 'summary' | 'dreaming';
 
@@ -118,7 +118,11 @@ export class FileMemoryProvider {
 
   renderWorkspaceSnapshot(): string {
     if (!this.workspaceDir) return '';
-    return this.store.list('workspace', this.store.ensureWorkspace(this.workspaceDir)).map((record) => `${record.content} ${formatMemoryImportanceProjection(record.importance)}`).join('\n\n---\n\n');
+    return this.store.list('workspace', this.store.ensureWorkspace(this.workspaceDir)).map((record) => formatMemoryRecordProjection(
+      record.content,
+      record.importance,
+      record.updatedAt,
+    )).join('\n\n---\n\n');
   }
 
   getWorkspaceStats(): MemoryStats {

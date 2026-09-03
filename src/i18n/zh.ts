@@ -110,6 +110,7 @@ const zh: Record<TranslationKey, string> = {
   'memory.status.active': '启用中',
   'memory.status.archived': '已归档',
   'memory.status.deleted': '已删除',
+  'memory.updatedAt': '更新于 {date}',
   'memory.footprints.empty': '暂无记忆修改记录',
   'memory.footprints.unread': '有未查看的记忆足迹',
   'memory.footprints.noMore': '— 没有更多记录了 —',

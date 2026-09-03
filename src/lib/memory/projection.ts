@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getDb } from '@/lib/db';
-import { formatMemoryImportanceProjection } from './importance';
+import { formatMemoryRecordProjection } from './record-format';
 
 function memoriesDir(): string {
   return process.env.ZERONE_MEMORIES_DIR || path.join(os.homedir(), '.zerone', 'memories');
@@ -13,18 +13,18 @@ export function workspaceProjectionPath(workspaceId: string): string {
 }
 
 function scopedContent(scope: 'global' | 'user', title: string, locale: 'en' | 'zh'): string {
-  const rows = getDb().prepare(`SELECT content, importance FROM memory_records WHERE scope = ? AND status = 'active'
-    ORDER BY importance DESC, updated_at DESC, id ASC`).all(scope) as Array<{ content: string; importance: number }>;
-  return `${title}\n\n${rows.map((row) => `${row.content} ${formatMemoryImportanceProjection(row.importance, locale)}`).join('\n\n---\n\n')}\n`;
+  const rows = getDb().prepare(`SELECT content, importance, updated_at FROM memory_records WHERE scope = ? AND status = 'active'
+    ORDER BY importance DESC, updated_at DESC, id ASC`).all(scope) as Array<{ content: string; importance: number; updated_at: string }>;
+  return `${title}\n\n${rows.map((row) => formatMemoryRecordProjection(row.content, row.importance, row.updated_at, locale)).join('\n\n---\n\n')}\n`;
 }
 
 export function memoryProjectionContent(scope: 'global' | 'user' | 'workspace', workspaceId?: string, locale: 'en' | 'zh' = 'en'): string {
   if (scope === 'global') return scopedContent('global', '# Global Memory', locale);
   if (scope === 'user') return scopedContent('user', '# User Profile', locale);
   if (!workspaceId) throw new Error('workspaceId is required for workspace projection.');
-  const rows = getDb().prepare(`SELECT content, importance FROM memory_records WHERE scope = 'workspace' AND workspace_id = ? AND status = 'active'
-    ORDER BY importance DESC, updated_at DESC, id ASC`).all(workspaceId) as Array<{ content: string; importance: number }>;
-  return `# Workspace Memory\n\n${rows.map((row) => `${row.content} ${formatMemoryImportanceProjection(row.importance, locale)}`).join('\n\n---\n\n')}\n`;
+  const rows = getDb().prepare(`SELECT content, importance, updated_at FROM memory_records WHERE scope = 'workspace' AND workspace_id = ? AND status = 'active'
+    ORDER BY importance DESC, updated_at DESC, id ASC`).all(workspaceId) as Array<{ content: string; importance: number; updated_at: string }>;
+  return `# Workspace Memory\n\n${rows.map((row) => formatMemoryRecordProjection(row.content, row.importance, row.updated_at, locale)).join('\n\n---\n\n')}\n`;
 }
 
 export function projectMemoryMarkdown(): void {

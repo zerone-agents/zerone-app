@@ -13,6 +13,7 @@ import { useMemoryRecords, type MemoryRecordView } from '@/hooks/useMemoryRecord
 import { useMemoryFootprintsUnread } from '@/hooks/useMemoryFootprintsUnread';
 import { useTranslation } from '@/hooks/useTranslation';
 import { MEMORY_IMPORTANCE_VALUES, memoryImportanceLevel, normalizeMemoryImportance, type MemoryImportance } from '@/lib/memory/importance';
+import { parseDBDate } from '@/lib/utils';
 import { MemoryAuditList } from './MemoryAuditList';
 import { shouldShowMemoryInitialLoader } from './memory-list-state';
 
@@ -79,7 +80,7 @@ function TruncatedMemoryContent({ content }: { content: string }) {
 }
 
 function RecordList({ scope, workingDirectory }: { scope: MemoryScope; workingDirectory?: string }) {
-  const { t } = useTranslation();
+  const { locale, t } = useTranslation();
   const { records, loading, saving, error, load, create, update, setStatus, remove, purge } = useMemoryRecords(scope, workingDirectory);
   const [newContent, setNewContent] = useState('');
   const [newImportance, setNewImportance] = useState<MemoryImportance>(50);
@@ -117,7 +118,11 @@ function RecordList({ scope, workingDirectory }: { scope: MemoryScope; workingDi
         <div className="flex min-w-0 items-center gap-3">
           <div className="min-w-0 flex-1">
             <TruncatedMemoryContent content={record.content} />
-            <p className="text-xs text-muted-foreground">{t(`memory.importance.${memoryImportanceLevel(record.importance)}`)} · {t(MEMORY_STATUS_KEYS[record.status])}</p>
+            <p className="text-xs text-muted-foreground">
+              {t(`memory.importance.${memoryImportanceLevel(record.importance)}`)} · {t(MEMORY_STATUS_KEYS[record.status])} · {t('memory.updatedAt', {
+                date: new Intl.DateTimeFormat(locale === 'zh' ? 'zh-CN' : 'en-US', { dateStyle: 'medium' }).format(parseDBDate(record.updatedAt)),
+              })}
+            </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {record.status !== 'deleted' && <MemoryActionButton label={t('memory.edit')} onClick={() => setEditing(record)}><PencilSimple size={16} /></MemoryActionButton>}
