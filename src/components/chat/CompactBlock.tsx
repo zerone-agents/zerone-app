@@ -59,7 +59,7 @@ export function CompactBlock({ block }: CompactBlockProps) {
           <span className="flex min-w-0 items-center gap-2">
             <ArrowsInLineVertical size={14} className="shrink-0 text-primary" />
             <span className="shrink-0 font-medium text-primary">{isStreaming ? t('compact.title') : t('compact.completed')}</span>
-            {summary && <span className="truncate font-mono text-muted-foreground/60">{summary}</span>}
+            {summary && <span className="truncate text-muted-foreground/60">{summary}</span>}
           </span>
         )}
       >

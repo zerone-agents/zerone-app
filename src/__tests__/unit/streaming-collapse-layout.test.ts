@@ -17,6 +17,10 @@ test('concrete work blocks use the chat-region detail view while work overviews 
   assert.match(detail, /mx-auto w-full max-w-\[840px\] px-8/);
   assert.match(detail, /w-full max-w-\[95%\]/);
   assert.match(detail, /flex h-9 w-full max-w-\[95%\] items-center/);
+  assert.match(detail, /flex-1 truncate px-2 font-sans text-sm/);
+  assert.doesNotMatch(toolCall, /title=\{\([\s\S]*?font-mono[\s\S]*?\)\}/);
+  assert.doesNotMatch(multiTask, /title=\{\([\s\S]*?font-mono[\s\S]*?\)\}/);
+  assert.doesNotMatch(compact, /title=\{\([\s\S]*?font-mono[\s\S]*?\)\}/);
   assert.match(detail, /props\.showContentGuide !== false && 'ml-3 border-l-2 border-border\/50 py-1 pl-3'/);
   assert.match(workProcess, /<AnimatePresence initial=\{false\}>/);
   assert.match(workProcess, /<CollapseFooter onCollapse=\{\(\) => setExpanded\(false\)\} \/>/);
@@ -26,7 +30,6 @@ test('concrete work blocks use the chat-region detail view while work overviews 
   assert.doesNotMatch(detail, /max-w-\[840px\][^"']*items-center/);
   assert.match(detail, /<header[\s\S]*<footer/);
   assert.match(detail, /onClick=\{depth > 0 \? context\.back : context\.closeAll\}/);
-  assert.match(detail, /<div className="min-w-0 flex-1 truncate px-2 text-sm">\{props\.title\}<\/div>/);
   assert.doesNotMatch(detail, /CaretUp|onClick=\{context\.closeAll\}>[\s\S]*props\.title/);
   assert.match(detail, /host\?\.closest<HTMLElement>\('\[role="log"\]'\)/);
   assert.doesNotMatch(detail, /parentElement\?\.querySelector/);

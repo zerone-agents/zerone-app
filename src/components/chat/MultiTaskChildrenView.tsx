@@ -293,8 +293,8 @@ function TaskGroupItem({ group, title, status, parentStatus, matched }: TaskGrou
         title={(
           <span className="flex min-w-0 items-center gap-2">
             <GroupStatusIcon status={status} />
-            {group.taskIndex !== undefined && <span className="shrink-0 font-mono text-muted-foreground">#{group.taskIndex}</span>}
-            <span className="truncate font-mono text-muted-foreground">{title}</span>
+            {group.taskIndex !== undefined && <span className="shrink-0 text-muted-foreground">#{group.taskIndex}</span>}
+            <span className="truncate text-muted-foreground">{title}</span>
           </span>
         )}
         contentClassName="space-y-1"

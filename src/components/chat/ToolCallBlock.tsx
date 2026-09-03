@@ -276,8 +276,8 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
         title={(
           <span className="flex min-w-0 items-center gap-2">
             {createElement(toolIcon, { size: 14, className: cn('shrink-0 text-muted-foreground', category === 'agent' && 'text-primary') })}
-            <span className={cn('shrink-0 font-mono', category === 'agent' ? 'text-primary' : 'text-muted-foreground')}>{label}</span>
-            <span className="truncate font-mono text-muted-foreground">{summary}</span>
+            <span className={cn('shrink-0', category === 'agent' ? 'text-primary' : 'text-muted-foreground')}>{label}</span>
+            <span className="truncate text-muted-foreground">{summary}</span>
             <StatusDot status={status} />
           </span>
         )}

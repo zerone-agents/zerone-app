@@ -161,7 +161,7 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
               <ArrowLeft className="size-4" />
               <span>{t('common.back')}</span>
             </Button>
-            <div className="min-w-0 flex-1 truncate px-2 text-sm">{props.title}</div>
+            <div className="min-w-0 flex-1 truncate px-2 font-sans text-sm">{props.title}</div>
           </div>
         </div>
       </header>
