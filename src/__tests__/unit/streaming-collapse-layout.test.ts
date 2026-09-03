@@ -12,6 +12,9 @@ test('work blocks use the chat-region detail view with stable controls and inter
   assert.match(detail, /absolute inset-0 z-20 min-h-0 bg-background/);
   assert.match(detail, /min-h-0 flex-1 overflow-y-auto overscroll-contain/);
   assert.match(detail, /<header[\s\S]*<footer/);
+  assert.match(detail, /onClick=\{depth > 0 \? context\.back : context\.closeAll\}/);
+  assert.match(detail, /<div className="min-w-0 flex-1 truncate px-2 text-sm">\{props\.title\}<\/div>/);
+  assert.doesNotMatch(detail, /CaretUp|onClick=\{context\.closeAll\}>[\s\S]*props\.title/);
   assert.match(detail, /host\?\.closest<HTMLElement>\('\[role="log"\]'\)/);
   assert.doesNotMatch(detail, /parentElement\?\.querySelector/);
   assert.doesNotMatch(detail, /\bfixed\b|\bsticky\b/);

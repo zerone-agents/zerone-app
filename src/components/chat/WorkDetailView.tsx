@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, CaretUp } from '@/components/ui/icon';
+import { ArrowLeft } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
 import { cn } from '@/lib/utils';
@@ -150,16 +150,16 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
     >
       <header className="shrink-0 bg-background/95 px-4 backdrop-blur-sm">
         <div className="mx-auto flex h-11 w-full max-w-[840px] items-center gap-1">
-          {depth > 0 && (
-            <Button variant="ghost" size="sm" className="h-8 shrink-0 gap-1 px-2 text-muted-foreground hover:text-foreground" onClick={context.back}>
-              <ArrowLeft className="size-4" />
-              <span>{t('common.back')}</span>
-            </Button>
-          )}
-          <Button variant="ghost" size={null} className="group min-w-0 flex-1 justify-start gap-2 px-2 py-1.5 text-sm hover:bg-muted/30" onClick={context.closeAll}>
-            <span className="min-w-0 flex-1 truncate text-left">{props.title}</span>
-            <CaretUp className="size-4 shrink-0 text-muted-foreground" />
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-8 shrink-0 gap-1 px-2 text-muted-foreground hover:text-foreground"
+            onClick={depth > 0 ? context.back : context.closeAll}
+          >
+            <ArrowLeft className="size-4" />
+            <span>{t('common.back')}</span>
           </Button>
+          <div className="min-w-0 flex-1 truncate px-2 text-sm">{props.title}</div>
         </div>
       </header>
       <div
