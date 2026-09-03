@@ -30,6 +30,7 @@ test('concrete work blocks use the chat-region detail view while work overviews 
   assert.doesNotMatch(detail, /max-w-\[840px\][^"']*items-center/);
   assert.match(detail, /<header[\s\S]*<footer/);
   assert.match(detail, /<header className="mt-2 shrink-0 bg-background\/95 backdrop-blur-sm">/);
+  assert.match(detail, /<footer className="mb-2 shrink-0 bg-background\/95 backdrop-blur-sm">/);
   assert.match(detail, /onClick=\{depth > 0 \? context\.back : context\.closeAll\}/);
   assert.doesNotMatch(detail, /CaretUp|onClick=\{context\.closeAll\}>[\s\S]*props\.title/);
   assert.match(detail, /host\?\.closest<HTMLElement>\('\[role="log"\]'\)/);
