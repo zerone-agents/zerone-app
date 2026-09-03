@@ -20,6 +20,8 @@ test('work blocks use the chat-region detail view with stable controls and inter
   assert.doesNotMatch(detail, /\bfixed\b|\bsticky\b/);
 
   assert.match(reasoning, /<ControlledWorkDetailView/);
+  assert.match(reasoning, /title=\{<span className="flex items-center gap-2 text-muted-foreground">/);
+  assert.match(reasoning, /contentClassName=\{cn\("text-sm text-foreground outline-none", className\)\}/);
   assert.match(compact, /<ControlledWorkDetailView/);
   assert.match(toolCall, /<ControlledWorkDetailView/);
   assert.match(multiTask, /<ControlledWorkDetailView/);

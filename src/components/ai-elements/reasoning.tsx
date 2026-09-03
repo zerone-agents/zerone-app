@@ -181,9 +181,9 @@ export const ReasoningContent = memo(
     return (
       <ControlledWorkDetailView
         detailId={detailId}
-        title={<span className="flex items-center gap-2"><Brain className="size-4" />{t('reasoning.thought')}</span>}
+        title={<span className="flex items-center gap-2 text-muted-foreground"><Brain className="size-4" />{t('reasoning.thought')}</span>}
         isStreaming={isStreaming}
-        contentClassName={cn("text-sm text-muted-foreground outline-none", className)}
+        contentClassName={cn("text-sm text-foreground outline-none", className)}
       >
         <MarkdownContent variant="full" animated={false}>{children}</MarkdownContent>
       </ControlledWorkDetailView>
