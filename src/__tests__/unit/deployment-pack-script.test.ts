@@ -8,6 +8,7 @@ import {
   createBuilderConfig,
   parsePackArguments,
   resolvePackCommands,
+  resolveNodeExecutable,
 } from '../../../scripts/pack-electron';
 
 const root = process.cwd();
@@ -111,5 +112,19 @@ describe('deployment-aware Electron packaging', () => {
     assert.equal(commands.builder.command, 'C:\\Program Files\\nodejs\\node.exe');
     assert.match(commands.builder.args[0], /electron-builder[\\/]out[\\/]cli[\\/]cli\.js$/);
     assert.doesNotMatch(commands.builder.args[0], /\.cmd$/);
+  });
+
+  it('uses the npm Node executable when the wrapper itself runs under Electron', () => {
+    assert.equal(
+      resolveNodeExecutable({
+        execPath: '/app/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron',
+        npmNodeExecPath: '/opt/homebrew/bin/node',
+      }),
+      '/opt/homebrew/bin/node',
+    );
+    assert.equal(
+      resolveNodeExecutable({ execPath: '/usr/bin/node' }),
+      '/usr/bin/node',
+    );
   });
 });

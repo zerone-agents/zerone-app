@@ -43,9 +43,22 @@ interface PackCommand {
   args: string[];
 }
 
+export function resolveNodeExecutable({
+  execPath,
+  npmNodeExecPath,
+}: {
+  execPath: string;
+  npmNodeExecPath?: string;
+}): string {
+  return npmNodeExecPath || execPath;
+}
+
 export function resolvePackCommands({
   projectDir,
-  nodeExecutable = process.execPath,
+  nodeExecutable = resolveNodeExecutable({
+    execPath: process.execPath,
+    npmNodeExecPath: process.env.npm_node_execpath,
+  }),
   npmExecPath = process.env.npm_execpath,
 }: {
   projectDir: string;
