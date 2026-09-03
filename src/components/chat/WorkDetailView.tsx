@@ -177,7 +177,7 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
           <div
             className={cn(
               'w-full max-w-[95%]',
-              props.showContentGuide !== false && 'border-l-2 border-border/50 py-1 pl-3',
+              props.showContentGuide !== false && 'ml-1 border-l-2 border-border/50 py-1 pl-3',
               props.contentClassName,
             )}
           >

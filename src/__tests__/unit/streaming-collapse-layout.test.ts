@@ -14,7 +14,7 @@ test('concrete work blocks use the chat-region detail view while work overviews 
   assert.match(detail, /min-h-0 flex-1 overflow-y-auto overscroll-contain/);
   assert.match(detail, /mx-auto w-full max-w-\[840px\] px-8/);
   assert.match(detail, /w-full max-w-\[95%\]/);
-  assert.match(detail, /props\.showContentGuide !== false && 'border-l-2 border-border\/50 py-1 pl-3'/);
+  assert.match(detail, /props\.showContentGuide !== false && 'ml-1 border-l-2 border-border\/50 py-1 pl-3'/);
   assert.match(workProcess, /<AnimatePresence initial=\{false\}>/);
   assert.match(workProcess, /<CollapseFooter onCollapse=\{\(\) => setExpanded\(false\)\} \/>/);
   assert.doesNotMatch(workProcess, /<ControlledWorkDetailView/);
