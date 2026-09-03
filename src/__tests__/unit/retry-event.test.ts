@@ -72,6 +72,28 @@ describe('handleRuntimeEvent retry status', () => {
   });
 });
 
+describe('handleRuntimeEvent subagent turn boundaries', () => {
+  it('does not prefix text after a child tool call with the previous turn', () => {
+    const textUpdates: string[] = [];
+    const accumulatedByParent = new Map<string, string>();
+    const callbacks = {
+      onText: (text: string) => textUpdates.push(text),
+      onToolUse: () => {},
+    } as unknown as RuntimeEventCallbacks;
+    const child = { parent_tool_use_id: 'task-1', task_index: 0 };
+
+    handleRuntimeEvent({ ...child, type: 'text', data: 'previous turn' }, '', accumulatedByParent, callbacks);
+    handleRuntimeEvent({
+      ...child,
+      type: 'tool_use',
+      data: JSON.stringify({ id: 'grep-1', name: 'Grep', input: {} }),
+    }, '', accumulatedByParent, callbacks);
+    handleRuntimeEvent({ ...child, type: 'text', data: 'new turn' }, '', accumulatedByParent, callbacks);
+
+    assert.deepEqual(textUpdates, ['previous turn', 'new turn']);
+  });
+});
+
 function makeStream(): ActiveStream {
   return {
     sessionId: 'test-session',
