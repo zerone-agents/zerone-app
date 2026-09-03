@@ -185,7 +185,7 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
           </div>
         </div>
       </div>
-      <footer className="mb-2 shrink-0 bg-background/95 backdrop-blur-sm">
+      <footer className="mb-1 shrink-0 bg-background/95 backdrop-blur-sm">
         <div className="mx-auto w-full max-w-[840px] px-8">
           <div className="w-full max-w-[95%]">
             <CollapseFooter onCollapse={context.closeAll} />
