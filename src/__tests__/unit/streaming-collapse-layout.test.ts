@@ -14,6 +14,10 @@ test('work blocks use the chat-region detail view with stable controls and inter
   assert.match(detail, /min-h-0 flex-1 overflow-y-auto overscroll-contain/);
   assert.match(detail, /mx-auto w-full max-w-\[840px\] px-8/);
   assert.match(detail, /w-full max-w-\[95%\]/);
+  assert.match(detail, /props\.showContentGuide !== false && 'border-l-2 border-border\/50 py-1 pl-3'/);
+  assert.match(workProcess, /showContentGuide=\{false\}/);
+  assert.doesNotMatch(toolCall, /"border-l-2 pl-3 py-1"/);
+  assert.doesNotMatch(compact, /border-l-2 border-primary\/30/);
   assert.doesNotMatch(detail, /max-w-\[840px\][^"']*items-center/);
   assert.match(detail, /<header[\s\S]*<footer/);
   assert.match(detail, /onClick=\{depth > 0 \? context\.back : context\.closeAll\}/);

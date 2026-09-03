@@ -282,10 +282,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
           </span>
         )}
       >
-              <div className={cn(
-                "border-l-2 pl-3 py-1",
-                status === 'error' ? "border-destructive/50" : category === 'agent' ? "border-primary/30" : "border-border/50"
-              )}>
+              <div>
                 {isMultiTask && category === 'agent' ? (
                   isRunning ? (hasChildren ? (
                     <div className="space-y-0.5">

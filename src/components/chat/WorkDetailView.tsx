@@ -101,6 +101,7 @@ interface WorkDetailViewProps {
   children: ReactNode;
   isStreaming?: boolean;
   contentClassName?: string;
+  showContentGuide?: boolean;
 }
 
 export function useWorkDetailTrigger() {
@@ -173,7 +174,15 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
         }}
       >
         <div ref={contentRef} className="mx-auto w-full max-w-[840px] px-8">
-          <div className={cn('w-full max-w-[95%]', props.contentClassName)}>{props.children}</div>
+          <div
+            className={cn(
+              'w-full max-w-[95%]',
+              props.showContentGuide !== false && 'border-l-2 border-border/50 py-1 pl-3',
+              props.contentClassName,
+            )}
+          >
+            {props.children}
+          </div>
         </div>
       </div>
       <footer className="shrink-0 bg-background/95 backdrop-blur-sm">

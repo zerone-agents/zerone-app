@@ -63,7 +63,7 @@ export function CompactBlock({ block }: CompactBlockProps) {
           </span>
         )}
       >
-              <div className="border-l-2 border-primary/30 pl-3 py-1">
+              <div>
                   {summary && (
                     <div className="text-xs text-muted-foreground mb-1">
                       {t('compact.summary')}

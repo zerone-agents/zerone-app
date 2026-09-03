@@ -99,6 +99,7 @@ export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse }:
           </span>
         )}
         contentClassName="text-sm text-muted-foreground outline-none"
+        showContentGuide={false}
       >
               {visibleBlocks.map((block) => {
                 if (block.type === 'reasoning') {
