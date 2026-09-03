@@ -1,7 +1,6 @@
 'use client';
 
-import { useState, createElement, Fragment } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { useEffect, useState, createElement, Fragment } from 'react';
 import Ansi from 'ansi-to-react';
 import { type Icon, File as FileIcon, NotePencil, Terminal, MagnifyingGlass, Wrench, Plug, SpinnerGap, CheckCircle, XCircle, CaretRight, Brain } from '@/components/ui/icon';
 import { cn } from '@/lib/utils';
@@ -13,11 +12,10 @@ import { MessageResponse } from '@/components/ai-elements/message';
 import { EditDiffViewer } from './EditDiffViewer';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { StreamingBlock } from '@/types';
-import { CollapseFooter } from '@/components/ai-elements/collapse-footer';
-import { CollapsibleStreamBody } from '@/components/ai-elements/collapsible-stream-body';
 import { MultiTaskChildrenView } from './MultiTaskChildrenView';
 import { MultiTaskInputDisplay } from './PermissionSubComponents';
 import { getSkillToolSummary } from '@/lib/tool-call-summary';
+import { ControlledWorkDetailView, useWorkDetailTrigger } from './WorkDetailView';
 
 type ToolCategory = 'read' | 'write' | 'bash' | 'search' | 'agent' | 'mcp' | 'other';
 type ToolStatus = 'running' | 'success' | 'error' | 'denied';
@@ -30,6 +28,7 @@ interface ToolCallBlockProps {
   metadata?: unknown;
   subagentChildren?: StreamingBlock[];
   defaultExpanded?: boolean;
+  rowTone?: 'muted' | 'foreground';
 }
 
 function getToolCategory(name: string): ToolCategory {
@@ -145,14 +144,14 @@ function getToolPendingKey(name: string): string {
   return 'tool.pending.default';
 }
 
-export function PendingToolIndicator({ toolName }: { toolName: string }) {
+export function PendingToolIndicator({ toolName, rowTone = 'muted' }: { toolName: string; rowTone?: 'muted' | 'foreground' }) {
   const { t } = useTranslation();
   const key = getToolPendingKey(toolName);
   const label = key === 'tool.pending.default'
     ? t('tool.pending.default').replace('{tool}', toolName)
     : t(key as Parameters<typeof t>[0]);
   return (
-    <div className="flex items-center gap-2 h-7 px-2 text-xs text-muted-foreground">
+    <div className={cn('flex h-7 items-center gap-2 px-2 text-xs', rowTone === 'foreground' ? 'text-foreground' : 'text-muted-foreground')}>
       <SpinnerGap size={14} className="shrink-0 animate-spin" />
       <span>{label}</span>
     </div>
@@ -171,15 +170,16 @@ function StatusDot({ status }: { status: ToolStatus }) {
   }
 }
 
-export function ToolCallBlock({ toolName, input, status, result, metadata, subagentChildren, defaultExpanded }: ToolCallBlockProps) {
+export function ToolCallBlock({ toolName, input, status, result, metadata, subagentChildren, defaultExpanded, rowTone = 'muted' }: ToolCallBlockProps) {
   const { t } = useTranslation();
   const category = getToolCategory(toolName);
   const toolIcon = getToolIcon(category);
   const summary = getToolSummary(toolName, input, category);
-  const [expanded, setExpanded] = useState(defaultExpanded ?? false);
+  const detail = useWorkDetailTrigger();
   const hasChildren = subagentChildren && subagentChildren.length > 0;
   const isRunning = status === 'running';
   const isMultiTask = toolName.toLowerCase() === 'multitask';
+  const isEdit = toolName.toLowerCase() === 'edit';
 
   const [resultLimit, setResultLimit] = useState(1000);
   const resultHasMore = result && result.length > resultLimit;
@@ -188,6 +188,11 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
     : undefined;
 
   const label = category === 'mcp' ? 'MCP' : toolName;
+  const rowForeground = rowTone === 'foreground';
+
+  useEffect(() => {
+    if (defaultExpanded) detail.open();
+  }, [defaultExpanded, detail]);
 
   const getChildToolStatus = (childToolId: string): ToolStatus => {
     if (!subagentChildren) return status === 'error' ? 'error' : 'running';
@@ -233,7 +238,6 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
           </div>
         );
       })()}
-      <CollapseFooter onCollapse={() => setExpanded(false)} />
     </>
   );
 
@@ -241,7 +245,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
     <div className="w-full">
       <Button
         variant="ghost"
-        onClick={() => setExpanded(!expanded)}
+        onClick={detail.open}
         className={cn(
           "flex w-full items-center gap-2 h-7 px-2 py-1 text-xs hover:bg-muted/30 rounded-sm transition-colors justify-start",
           status === 'error' && "bg-destructive/5",
@@ -251,52 +255,44 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
         <CaretRight
           size={12}
           className={cn(
-            "shrink-0 text-muted-foreground transition-transform duration-200",
-            expanded && "rotate-90"
+            rowForeground ? 'text-foreground' : 'text-muted-foreground',
+            "shrink-0 transition-transform duration-200",
+            detail.isOpen && "rotate-90"
           )}
         />
-        {createElement(toolIcon, { size: 14, className: cn("shrink-0 text-muted-foreground", category === 'agent' && "text-primary") })}
+        {createElement(toolIcon, { size: 14, className: cn('shrink-0', rowForeground ? 'text-foreground' : 'text-muted-foreground', !rowForeground && category === 'agent' && 'text-primary') })}
         {label && (
-          <span className={cn("font-mono shrink-0", category === 'agent' ? "text-primary" : "text-muted-foreground")}>{label}</span>
+          <span className={cn('shrink-0 font-mono', rowForeground ? 'text-foreground' : category === 'agent' ? 'text-primary' : 'text-muted-foreground')}>{label}</span>
         )}
-        <span className="font-mono text-muted-foreground truncate flex-1">
+        <span className={cn('flex-1 truncate font-mono', rowForeground ? 'text-foreground' : 'text-muted-foreground')}>
           {summary}
         </span>
         <StatusDot status={status} />
       </Button>
 
-      <AnimatePresence initial={false}>
-        {expanded && (
-          <motion.div
-            initial={{ height: 0 }}
-            animate={{ height: 'auto' }}
-            exit={{ height: 0 }}
-            transition={{ duration: 0.15, ease: 'easeOut' }}
-            style={{ overflow: 'hidden', transformOrigin: 'top' }}
-          >
-            <motion.div
-              initial={{ opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.12, ease: 'easeOut' }}
-            >
-              <div className={cn(
-                "ml-1.5 mt-0.5 border-l-2 pl-2 py-1",
-                status === 'error' ? "border-destructive/50" : category === 'agent' ? "border-primary/30" : "border-border/50"
-              )}>
+      <ControlledWorkDetailView
+        detailId={detail.id}
+        isStreaming={isRunning}
+        title={(
+          <span className="flex min-w-0 items-center gap-2">
+            {createElement(toolIcon, { size: 14, className: cn('shrink-0 text-muted-foreground', category === 'agent' && 'text-primary') })}
+            <span className={cn('shrink-0', category === 'agent' ? 'text-primary' : 'text-muted-foreground')}>{label}</span>
+            <span className="truncate text-muted-foreground">{summary}</span>
+            <StatusDot status={status} />
+          </span>
+        )}
+      >
+              <div>
                 {isMultiTask && category === 'agent' ? (
                   isRunning ? (hasChildren ? (
-                    <CollapsibleStreamBody
-                      isStreaming={isRunning}
-                      onCollapse={() => setExpanded(false)}
-                    >
+                    <div className="space-y-0.5">
                       <MultiTaskChildrenView
                         subagentChildren={subagentChildren!}
                         parentStatus={status}
                         finalResult={result}
                         isParentRunning={isRunning}
                       />
-                    </CollapsibleStreamBody>
+                    </div>
                     ) : null) : (
                     <>
                       <MultiTaskInputDisplay input={input as Record<string, unknown>} />
@@ -304,11 +300,7 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
                     </>
                   )
                 ) : category === 'agent' && isRunning && hasChildren ? (
-                  <CollapsibleStreamBody
-                    isStreaming={isRunning}
-                    onCollapse={() => setExpanded(false)}
-                    contentClassName="space-y-0.5"
-                  >
+                  <div className="space-y-0.5">
                     {subagentChildren!.filter((b: StreamingBlock) => b.type !== 'tool_result').map((block: StreamingBlock) => {
                       switch (block.type) {
                         case 'reasoning':
@@ -346,18 +338,16 @@ export function ToolCallBlock({ toolName, input, status, result, metadata, subag
                           return null;
                       }
                     })}
-                  </CollapsibleStreamBody>
+                  </div>
                 ) : (
                   renderResult()
                 )}
+                {category === 'write' && <EditDiffViewer metadata={metadata} />}
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </ControlledWorkDetailView>
 
-      {category === 'write' && (
-        <div className="ml-1.5 pl-2 border-l-2 border-border/50">
+      {isEdit && (
+        <div className="ml-1.5 border-l-2 border-border/50 pl-2">
           <EditDiffViewer metadata={metadata} />
         </div>
       )}

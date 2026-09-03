@@ -12,6 +12,23 @@ import {
 } from '@/components/ai-elements/conversation';
 import { MessageItem } from './MessageItem';
 import { StreamingMessage } from './StreamingMessage';
+import { useCloseWorkDetails, WorkDetailProvider } from './WorkDetailView';
+
+function CloseWorkDetailsOnConversationChange({ isStreaming, sessionId }: { isStreaming: boolean; sessionId?: string }) {
+  const closeWorkDetails = useCloseWorkDetails();
+  const wasStreamingRef = useRef(isStreaming);
+  const previousSessionIdRef = useRef(sessionId);
+
+  useEffect(() => {
+    if ((!wasStreamingRef.current && isStreaming) || previousSessionIdRef.current !== sessionId) {
+      closeWorkDetails?.();
+    }
+    wasStreamingRef.current = isStreaming;
+    previousSessionIdRef.current = sessionId;
+  }, [closeWorkDetails, isStreaming, sessionId]);
+
+  return null;
+}
 
 function ScrollOnStream({ isStreaming, messageCount, skipNextAutoScrollRef }: { isStreaming: boolean; messageCount: number; skipNextAutoScrollRef: React.MutableRefObject<boolean> }) {
   const { scrollToBottom } = useStickToBottomContext();
@@ -236,8 +253,10 @@ export function MessageList({
 
   return (
     <Conversation initial={initialScrollBehavior}>
-      <ScrollOnStream isStreaming={isStreaming} messageCount={messages.length} skipNextAutoScrollRef={skipNextAutoScrollRef} />
-      <ConversationContent className="mx-auto max-w-[840px] w-full px-8 pt-6 pb-10 gap-3">
+      <WorkDetailProvider>
+        <CloseWorkDetailsOnConversationChange isStreaming={isStreaming} sessionId={sessionId} />
+        <ScrollOnStream isStreaming={isStreaming} messageCount={messages.length} skipNextAutoScrollRef={skipNextAutoScrollRef} />
+        <ConversationContent className="mx-auto max-w-[840px] w-full px-8 pt-6 pb-10 gap-3">
         {hasMore && (
           <div className="flex justify-center">
             <Button
@@ -263,8 +282,9 @@ export function MessageList({
             completedAt={streamSnapshot?.completedAt ? new Date(streamSnapshot.completedAt).toISOString() : undefined}
           />
         )}
-      </ConversationContent>
-      <ConversationScrollButton />
+        </ConversationContent>
+        <ConversationScrollButton />
+      </WorkDetailProvider>
     </Conversation>
   );
 }

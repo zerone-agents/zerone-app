@@ -2,12 +2,10 @@
 
 import type { ComponentProps, ReactNode } from "react";
 
-import { useControllableState } from "@radix-ui/react-use-controllable-state";
 import {
   Collapsible,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { MarkdownContent } from "@/components/ui/markdown-content";
 import { Brain, CaretRight } from "@phosphor-icons/react";
@@ -24,9 +22,10 @@ import {
 
 import { useTranslation } from "@/hooks/useTranslation";
 import { Shimmer } from "./shimmer";
-import { CollapsibleStreamBody } from "./collapsible-stream-body";
+import { ControlledWorkDetailView, useWorkDetailTrigger } from "@/components/chat/WorkDetailView";
 
 interface ReasoningContextValue {
+  detailId: string;
   isStreaming: boolean;
   isOpen: boolean;
   setIsOpen: (open: boolean) => void;
@@ -61,16 +60,20 @@ export const Reasoning = memo(
     children,
     ...props
   }: ReasoningProps) => {
-    const resolvedDefaultOpen = defaultOpen ?? false;
-
-    const [isOpen, setIsOpen] = useControllableState<boolean>({
-      defaultProp: resolvedDefaultOpen,
-      onChange: onOpenChange,
-      prop: open,
-    });
+    const detail = useWorkDetailTrigger();
+    const isOpen = open ?? detail.isOpen;
+    const setIsOpen = useCallback((nextOpen: boolean) => {
+      if (nextOpen) detail.open();
+      else detail.close();
+      onOpenChange?.(nextOpen);
+    }, [detail, onOpenChange]);
 
     const hasEverStreamedRef = useRef(isStreaming);
     const [hasAutoClosed, setHasAutoClosed] = useState(false);
+
+    useEffect(() => {
+      if (defaultOpen) detail.open();
+    }, [defaultOpen, detail]);
 
     // Auto-close when streaming ends (once only, and only if it ever streamed)
     useEffect(() => {
@@ -97,8 +100,8 @@ export const Reasoning = memo(
     );
 
     const contextValue = useMemo(
-      () => ({ isOpen, isStreaming, setIsOpen }),
-      [isOpen, isStreaming, setIsOpen]
+      () => ({ detailId: detail.id, isOpen, isStreaming, setIsOpen }),
+      [detail.id, isOpen, isStreaming, setIsOpen]
     );
 
     return (
@@ -173,36 +176,17 @@ export type ReasoningContentProps = {
 
 export const ReasoningContent = memo(
   ({ className, children }: ReasoningContentProps) => {
-    const { isOpen, isStreaming, setIsOpen } = useReasoning();
+    const { t } = useTranslation();
+    const { detailId, isStreaming } = useReasoning();
     return (
-      <AnimatePresence initial={false}>
-        {isOpen && (
-          <motion.div
-            initial={{ height: 0 }}
-            animate={{ height: "auto" }}
-            exit={{ height: 0 }}
-            transition={{ duration: 0.15, ease: "easeOut" }}
-            style={{ overflow: "hidden", transformOrigin: "top" }}
-          >
-            <motion.div
-              initial={{ opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.12, ease: "easeOut" }}
-              className={cn("p-2 text-sm text-muted-foreground outline-none", className)}
-            >
-              <CollapsibleStreamBody
-                isStreaming={isStreaming}
-                onCollapse={() => setIsOpen(false)}
-              >
-                <MarkdownContent variant="full" animated={false}>
-                  {children}
-                </MarkdownContent>
-              </CollapsibleStreamBody>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <ControlledWorkDetailView
+        detailId={detailId}
+        title={<span className="flex items-center gap-2 text-muted-foreground"><Brain className="size-4" />{t('reasoning.thought')}</span>}
+        isStreaming={isStreaming}
+        contentClassName={cn("text-sm text-foreground outline-none", className)}
+      >
+        <MarkdownContent variant="full" animated={false}>{children}</MarkdownContent>
+      </ControlledWorkDetailView>
     );
   }
 );

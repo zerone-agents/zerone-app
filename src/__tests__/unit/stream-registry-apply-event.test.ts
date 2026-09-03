@@ -46,6 +46,24 @@ describe('applyRuntimeEvent', () => {
     assert.equal(current.toolResultsArray[0]?.content, 'second');
   });
 
+  it('does not prefix subagent text after a child tool call with the previous turn', () => {
+    const current = state();
+    applyRuntimeEvent(current, {
+      ...event('tool_use', { id: 'task-1', name: 'Task', input: {} }),
+    });
+    const child = { parent_tool_use_id: 'task-1', task_index: 0 };
+
+    applyRuntimeEvent(current, { ...event('text', 'previous turn'), ...child });
+    applyRuntimeEvent(current, {
+      ...event('tool_use', { id: 'grep-1', name: 'Grep', input: {} }),
+      ...child,
+    });
+    applyRuntimeEvent(current, { ...event('text', 'new turn'), ...child });
+
+    const textBlocks = current.streamingBlocksArray[0]?.children?.filter((block) => block.type === 'text');
+    assert.deepEqual(textBlocks?.map((block) => block.content), ['previous turn', 'new turn']);
+  });
+
   it('tracks permission, question, usage, and error state', () => {
     const current = state();
     applyRuntimeEvent(current, event('permission_request', {

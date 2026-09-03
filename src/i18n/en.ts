@@ -550,6 +550,7 @@ const en = {
   'common.enabled': 'Enabled',
   'common.disabled': 'Disabled',
   'common.collapse': 'Collapse',
+  'common.back': 'Back',
   'common.showMore': 'Show more',
   'common.copied': 'Copied',
 

@@ -136,6 +136,7 @@ export function handleRuntimeEvent(
     case 'tool_use': {
       try {
         const toolData = JSON.parse(event.data);
+        if (isSubagent) accumulatedByParent.delete(subKey);
         callbacks.onToolUse({
           id: toolData.id,
           name: toolData.name,

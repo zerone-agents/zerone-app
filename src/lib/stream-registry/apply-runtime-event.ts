@@ -166,6 +166,9 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
           task_description: taskDescription,
         };
         if (ptuid) {
+          const acc = getSubAccumulators(state);
+          acc.textBySubKey.delete(subKey);
+          acc.reasoningBySubKey.delete(subKey);
           insertChildToolUseBlock(state, ptuid, tool, taskIndex, taskDescription);
         } else {
           // Mirror renderer state: reset both text and reasoning

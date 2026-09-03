@@ -116,7 +116,7 @@ export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse }:
                   );
                 }
                 if (block.type === 'tool_use') {
-                  if (block.isPending) return <PendingToolIndicator key={block.id} toolName={block.toolName!} />;
+                  if (block.isPending) return <PendingToolIndicator key={block.id} toolName={block.toolName!} rowTone="foreground" />;
                   const result = blocks.find((candidate) => candidate.type === 'tool_result' && candidate.toolId === block.toolId);
                   return (
                     <ToolCallBlock
@@ -127,6 +127,7 @@ export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse }:
                       result={result?.content}
                       metadata={result?.metadata}
                       subagentChildren={block.children}
+                      rowTone="foreground"
                     />
                   );
                 }

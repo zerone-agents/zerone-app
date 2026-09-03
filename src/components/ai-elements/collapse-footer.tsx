@@ -25,7 +25,7 @@ export const CollapseFooter = ({
       size="sm"
       onClick={onCollapse}
       className={cn(
-        "group flex w-full items-center justify-center gap-1.5 rounded-none py-1 h-auto",
+        "group flex h-auto w-full items-center justify-center gap-1.5 rounded-[4px] py-1",
         "text-xs text-muted-foreground transition-colors hover:text-foreground",
         className
       )}
