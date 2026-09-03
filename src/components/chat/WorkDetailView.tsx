@@ -149,7 +149,7 @@ export function ControlledWorkDetailView({ detailId, ...props }: ControlledWorkD
       className={cn('absolute inset-0 z-20 min-h-0 bg-background', isActive ? 'flex flex-col' : 'hidden')}
       data-testid="work-detail-view"
     >
-      <header className="shrink-0 bg-background/95 backdrop-blur-sm">
+      <header className="mt-2 shrink-0 bg-background/95 backdrop-blur-sm">
         <div className="mx-auto w-full max-w-[840px] px-8">
           <div className="flex h-9 w-full max-w-[95%] items-center gap-1">
             <Button
