@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-test('work blocks use the chat-region detail view with stable controls and internal scrolling', () => {
+test('concrete work blocks use the chat-region detail view while work overviews expand inline', () => {
   const detail = readFileSync('src/components/chat/WorkDetailView.tsx', 'utf8');
   const reasoning = readFileSync('src/components/ai-elements/reasoning.tsx', 'utf8');
   const compact = readFileSync('src/components/chat/CompactBlock.tsx', 'utf8');
@@ -15,7 +15,9 @@ test('work blocks use the chat-region detail view with stable controls and inter
   assert.match(detail, /mx-auto w-full max-w-\[840px\] px-8/);
   assert.match(detail, /w-full max-w-\[95%\]/);
   assert.match(detail, /props\.showContentGuide !== false && 'border-l-2 border-border\/50 py-1 pl-3'/);
-  assert.match(workProcess, /showContentGuide=\{false\}/);
+  assert.match(workProcess, /<AnimatePresence initial=\{false\}>/);
+  assert.match(workProcess, /<CollapseFooter onCollapse=\{\(\) => setExpanded\(false\)\} \/>/);
+  assert.doesNotMatch(workProcess, /<ControlledWorkDetailView/);
   assert.doesNotMatch(toolCall, /"border-l-2 pl-3 py-1"/);
   assert.doesNotMatch(compact, /border-l-2 border-primary\/30/);
   assert.doesNotMatch(detail, /max-w-\[840px\][^"']*items-center/);
