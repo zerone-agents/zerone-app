@@ -4,27 +4,13 @@ set -e
 # 获取脚本所在目录，并切换到项目根目录
 cd "$(dirname "$0")/.."
 
-DEPLOYMENT_ID="zerone-cloud"
-APP_OVERRIDE=""
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --deployment)
-      [[ $# -ge 2 ]] || { echo 'Error: --deployment requires a value' >&2; exit 1; }
-      DEPLOYMENT_ID="$2"
-      shift 2
-      ;;
-    *)
-      [[ -z "$APP_OVERRIDE" ]] || { echo 'Error: app path may only be provided once' >&2; exit 1; }
-      APP_OVERRIDE="$1"
-      shift
-      ;;
-  esac
-done
-
-if [[ ! "$DEPLOYMENT_ID" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]]; then
-  echo "Error: Invalid deployment ID: $DEPLOYMENT_ID" >&2
+source scripts/lib/deployment-args.sh
+parse_deployment_args "$@"
+if [[ "${#DEPLOYMENT_REMAINING_ARGS[@]}" -gt 1 ]]; then
+  echo 'Error: app path may only be provided once' >&2
   exit 1
 fi
+APP_OVERRIDE="${DEPLOYMENT_REMAINING_ARGS[0]:-}"
 
 # 优先从环境变量获取，次选第一个可用的 Developer ID Application 证书
 IDENTITY="${APPLE_SIGNING_IDENTITY}"

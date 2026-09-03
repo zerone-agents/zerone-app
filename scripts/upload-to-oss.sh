@@ -6,24 +6,12 @@ set -e
 
 OSS_REGION="${OSS_REGION:-cn-hangzhou}"
 OSS_ENDPOINT="${OSS_ENDPOINT:-oss-cn-hangzhou.aliyuncs.com}"
-DEPLOYMENT_ID="zerone-cloud"
 
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --deployment)
-      [[ $# -ge 2 ]] || { echo 'Error: --deployment requires a value' >&2; exit 1; }
-      DEPLOYMENT_ID="$2"
-      shift 2
-      ;;
-    *)
-      echo "Error: Unknown argument: $1" >&2
-      exit 1
-      ;;
-  esac
-done
-
-if [[ ! "$DEPLOYMENT_ID" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]]; then
-  echo "Error: Invalid deployment ID: $DEPLOYMENT_ID" >&2
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib/deployment-args.sh"
+parse_deployment_args "$@"
+if [[ "${#DEPLOYMENT_REMAINING_ARGS[@]}" -gt 0 ]]; then
+  echo "Error: Unknown argument: ${DEPLOYMENT_REMAINING_ARGS[0]}" >&2
   exit 1
 fi
 

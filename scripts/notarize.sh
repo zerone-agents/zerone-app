@@ -18,30 +18,16 @@ set -euo pipefail
 # Or use notarytool keychain profile:
 #   NOTARYTOOL_CREDENTIALS - Keychain profile name (alternative to above)
 
-DEPLOYMENT_ID="zerone-cloud"
-ARCH_FILTER=""
-
-while [[ $# -gt 0 ]]; do
-  case "$1" in
-    --deployment)
-      [[ $# -ge 2 ]] || { echo 'Error: --deployment requires a value' >&2; exit 1; }
-      DEPLOYMENT_ID="$2"
-      shift 2
-      ;;
-    arm64|x64)
-      [[ -z "$ARCH_FILTER" ]] || { echo 'Error: architecture may only be provided once' >&2; exit 1; }
-      ARCH_FILTER="$1"
-      shift
-      ;;
-    *)
-      echo "Error: Unknown argument: $1" >&2
-      exit 1
-      ;;
-  esac
-done
-
-if [[ ! "$DEPLOYMENT_ID" =~ ^[a-z0-9][a-z0-9-]{0,63}$ ]]; then
-  echo "Error: Invalid deployment ID: $DEPLOYMENT_ID" >&2
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib/deployment-args.sh"
+parse_deployment_args "$@"
+if [[ "${#DEPLOYMENT_REMAINING_ARGS[@]}" -gt 1 ]]; then
+  echo 'Error: architecture may only be provided once' >&2
+  exit 1
+fi
+ARCH_FILTER="${DEPLOYMENT_REMAINING_ARGS[0]:-}"
+if [[ -n "$ARCH_FILTER" && "$ARCH_FILTER" != "arm64" && "$ARCH_FILTER" != "x64" ]]; then
+  echo "Error: Unknown argument: $ARCH_FILTER" >&2
   exit 1
 fi
 
