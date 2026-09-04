@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   clearGitPanelCache,
   getGitPanelCache,
+  getVisibleGitStatus,
   updateGitPanelCache,
 } from '../../lib/git-panel-cache';
 import {
@@ -37,6 +38,16 @@ describe('git panel directory cache', () => {
     assert.equal(getGitPanelCache('/repo-a').expandedCommit, 'aaaaaaa');
     assert.equal(getGitPanelCache('/repo-b').expandedCommit, null);
     assert.equal(getGitPanelCache('/repo-b').status, null);
+  });
+
+  it('hides status that belongs to the previous directory', () => {
+    const status = { isRepo: true, branch: 'main' } as never;
+
+    assert.equal(getVisibleGitStatus('/repo-b', '/repo-a', status), null);
+    assert.equal(getVisibleGitStatus('/repo-b', '/repo-b', status), status);
+
+    const panel = readFileSync('src/components/chat/SessionGitPanel.tsx', 'utf8');
+    assert.match(panel, /getVisibleGitStatus\(directory, statusDirectory, status\)/);
   });
 
   it('rejects a response after the active directory changes', () => {
