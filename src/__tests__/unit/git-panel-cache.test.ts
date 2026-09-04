@@ -5,7 +5,6 @@ import { readFileSync } from 'node:fs';
 import {
   clearGitPanelCache,
   getGitPanelCache,
-  getVisibleGitStatus,
   updateGitPanelCache,
 } from '../../lib/git-panel-cache';
 import {
@@ -40,23 +39,25 @@ describe('git panel directory cache', () => {
     assert.equal(getGitPanelCache('/repo-b').status, null);
   });
 
-  it('hides status that belongs to the previous directory', () => {
-    const status = { isRepo: true, branch: 'main' } as never;
-
-    assert.equal(getVisibleGitStatus('/repo-b', '/repo-a', status), null);
-    assert.equal(getVisibleGitStatus('/repo-b', '/repo-b', status), status);
-
+  it('binds rendered status and its directory in one state value', () => {
     const panel = readFileSync('src/components/chat/SessionGitPanel.tsx', 'utf8');
-    assert.match(panel, /getVisibleGitStatus\(directory, statusDirectory, status\)/);
+    assert.match(panel, /setStatusState\(\{ directory: requestDirectory, status: nextStatus \}\)/);
+    assert.match(panel, /statusState\.directory === directory \? statusState\.status : null/);
+    assert.doesNotMatch(panel, /statusDirectory|getVisibleGitStatus/);
   });
 
-  it('rejects a response after the active directory changes', () => {
+  it('rejects an old A response after switching from A to B and back to A', () => {
     const guard = createDirectoryRequestGuard('/repo-a');
+    const firstA = guard.capture();
 
     guard.update('/repo-b');
+    const requestB = guard.capture();
+    guard.update('/repo-a');
+    const secondA = guard.capture();
 
-    assert.equal(guard.accepts('/repo-a'), false);
-    assert.equal(guard.accepts('/repo-b'), true);
+    assert.equal(guard.accepts(firstA), false);
+    assert.equal(guard.accepts(requestB), false);
+    assert.equal(guard.accepts(secondA), true);
   });
 
   it('uses the workspace directory when a session has no working directory', () => {
@@ -69,7 +70,7 @@ describe('git panel directory cache', () => {
 
   it('guards status and commit-file responses with their request directory', () => {
     const panel = readFileSync('src/components/chat/SessionGitPanel.tsx', 'utf8');
-    const guards = panel.match(/requestGuardRef\.current\.accepts\(requestDirectory\)/g) ?? [];
+    const guards = panel.match(/requestGuardRef\.current\.accepts\(request\)/g) ?? [];
 
     assert.equal(guards.length, 3);
   });

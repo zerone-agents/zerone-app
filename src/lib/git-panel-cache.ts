@@ -26,14 +26,6 @@ export function getGitPanelCache(directory: string): GitPanelCacheEntry {
   return cache.get(directory) ?? emptyEntry();
 }
 
-export function getVisibleGitStatus(
-  directory: string,
-  statusDirectory: string,
-  status: GitStatusResponse | null,
-): GitStatusResponse | null {
-  return directory === statusDirectory ? status : null;
-}
-
 export function updateGitPanelCache(
   directory: string,
   update: Partial<GitPanelCacheEntry>,

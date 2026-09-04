@@ -8,13 +8,18 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
-import { getGitPanelCache, getVisibleGitStatus, updateGitPanelCache } from '@/lib/git-panel-cache';
+import { getGitPanelCache, updateGitPanelCache } from '@/lib/git-panel-cache';
 import { createDirectoryRequestGuard, resolveSessionDirectory } from '@/lib/session-directory';
 import type { GitChangedFile, GitCommit, GitCommitFilesResponse, GitStatusResponse } from '@/types';
 
 const COLLAPSED_KEY = 'zerone:git-panel-collapsed';
 const COLLAPSED_EVENT = 'git-panel-collapse-change';
 const POLL_INTERVAL = 10_000;
+
+interface DirectoryGitStatus {
+  directory: string;
+  status: GitStatusResponse | null;
+}
 
 function subscribeCollapse(cb: () => void) {
   window.addEventListener(COLLAPSED_EVENT, cb);
@@ -41,8 +46,10 @@ export function SessionGitPanel() {
   const requestGuardRef = useRef(createDirectoryRequestGuard(directory));
   requestGuardRef.current.update(directory);
   const initialCache = getGitPanelCache(directory);
-  const [status, setStatus] = useState<GitStatusResponse | null>(initialCache.status);
-  const [statusDirectory, setStatusDirectory] = useState(directory);
+  const [statusState, setStatusState] = useState<DirectoryGitStatus>({
+    directory,
+    status: initialCache.status,
+  });
   const [expandedCommit, setExpandedCommit] = useState<string | null>(initialCache.expandedCommit);
   const [commitFiles, setCommitFiles] = useState<Record<string, GitChangedFile[]>>(initialCache.commitFiles);
   const [commitLoading, setCommitLoading] = useState<string | null>(null);
@@ -51,14 +58,14 @@ export function SessionGitPanel() {
 
   const fetchStatus = useCallback(async () => {
     if (!directory) return;
-    const requestDirectory = directory;
+    const request = requestGuardRef.current.capture();
+    const requestDirectory = request.directory;
     try {
       const res = await fetch(`/api/git/status?dir=${encodeURIComponent(requestDirectory)}`);
       if (res.ok) {
         const nextStatus = await res.json() as GitStatusResponse;
-        if (!requestGuardRef.current.accepts(requestDirectory)) return;
-        setStatus(nextStatus);
-        setStatusDirectory(requestDirectory);
+        if (!requestGuardRef.current.accepts(request)) return;
+        setStatusState({ directory: requestDirectory, status: nextStatus });
         updateGitPanelCache(requestDirectory, { status: nextStatus });
       }
     } catch {
@@ -68,8 +75,7 @@ export function SessionGitPanel() {
 
   useEffect(() => {
     const cached = getGitPanelCache(directory);
-    setStatus(cached.status);
-    setStatusDirectory(directory);
+    setStatusState({ directory, status: cached.status });
     setExpandedCommit(cached.expandedCommit);
     setCommitFiles(cached.commitFiles);
     setCommitErrors(cached.commitErrors);
@@ -108,7 +114,8 @@ export function SessionGitPanel() {
 
   const handleCommitToggle = async (commit: GitCommit) => {
     if (!directory) return;
-    const requestDirectory = directory;
+    const request = requestGuardRef.current.capture();
+    const requestDirectory = request.directory;
     if (expandedCommit === commit.hash) {
       setExpandedCommit(null);
       updateGitPanelCache(requestDirectory, { expandedCommit: null });
@@ -129,14 +136,14 @@ export function SessionGitPanel() {
       const response = await fetch(`/api/git/commit-files?${searchParams.toString()}`);
       if (!response.ok) throw new Error('Failed to load commit files');
       const data: GitCommitFilesResponse = await response.json();
-      if (!requestGuardRef.current.accepts(requestDirectory)) return;
+      if (!requestGuardRef.current.accepts(request)) return;
       setCommitFiles((current) => {
         const next = { ...current, [key]: data.files };
         updateGitPanelCache(requestDirectory, { commitFiles: next });
         return next;
       });
     } catch {
-      if (!requestGuardRef.current.accepts(requestDirectory)) return;
+      if (!requestGuardRef.current.accepts(request)) return;
       setCommitErrors((current) => {
         const next = { ...current, [key]: true };
         updateGitPanelCache(requestDirectory, { commitErrors: next });
@@ -157,7 +164,7 @@ export function SessionGitPanel() {
     }
   };
 
-  const visibleStatus = getVisibleGitStatus(directory, statusDirectory, status);
+  const visibleStatus = statusState.directory === directory ? statusState.status : null;
   if (!visibleStatus || !visibleStatus.isRepo) return null;
 
   const branchLabel = visibleStatus.detached
