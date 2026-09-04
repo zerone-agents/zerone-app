@@ -9,6 +9,7 @@ import {
 } from '../../lib/git-panel-cache';
 import {
   createDirectoryRequestGuard,
+  createLatestDirectoryRequestGuard,
   resolveSessionDirectory,
 } from '../../lib/session-directory';
 
@@ -60,6 +61,15 @@ describe('git panel directory cache', () => {
     assert.equal(guard.accepts(secondA), true);
   });
 
+  it('accepts only the latest status request within one directory', () => {
+    const guard = createLatestDirectoryRequestGuard('/repo-a');
+    const first = guard.capture();
+    const second = guard.capture();
+
+    assert.equal(guard.accepts(first), false);
+    assert.equal(guard.accepts(second), true);
+  });
+
   it('uses the workspace directory when a session has no working directory', () => {
     assert.equal(resolveSessionDirectory('', '/workspace-only'), '/workspace-only');
 
@@ -70,8 +80,10 @@ describe('git panel directory cache', () => {
 
   it('guards status and commit-file responses with their request directory', () => {
     const panel = readFileSync('src/components/chat/SessionGitPanel.tsx', 'utf8');
-    const guards = panel.match(/requestGuardRef\.current\.accepts\(request\)/g) ?? [];
+    const statusGuards = panel.match(/statusRequestGuardRef\.current\.accepts\(request\)/g) ?? [];
+    const commitGuards = panel.match(/requestGuardRef\.current\.accepts\(request\)/g) ?? [];
 
-    assert.equal(guards.length, 3);
+    assert.equal(statusGuards.length, 1);
+    assert.equal(commitGuards.length, 2);
   });
 });

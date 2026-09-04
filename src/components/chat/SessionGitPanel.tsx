@@ -9,7 +9,11 @@ import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import { getGitPanelCache, updateGitPanelCache } from '@/lib/git-panel-cache';
-import { createDirectoryRequestGuard, resolveSessionDirectory } from '@/lib/session-directory';
+import {
+  createDirectoryRequestGuard,
+  createLatestDirectoryRequestGuard,
+  resolveSessionDirectory,
+} from '@/lib/session-directory';
 import type { GitChangedFile, GitCommit, GitCommitFilesResponse, GitStatusResponse } from '@/types';
 
 const COLLAPSED_KEY = 'zerone:git-panel-collapsed';
@@ -44,7 +48,9 @@ export function SessionGitPanel() {
   const { t } = useTranslation();
   const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
   const requestGuardRef = useRef(createDirectoryRequestGuard(directory));
+  const statusRequestGuardRef = useRef(createLatestDirectoryRequestGuard(directory));
   requestGuardRef.current.update(directory);
+  statusRequestGuardRef.current.update(directory);
   const initialCache = getGitPanelCache(directory);
   const [statusState, setStatusState] = useState<DirectoryGitStatus>({
     directory,
@@ -58,13 +64,13 @@ export function SessionGitPanel() {
 
   const fetchStatus = useCallback(async () => {
     if (!directory) return;
-    const request = requestGuardRef.current.capture();
+    const request = statusRequestGuardRef.current.capture();
     const requestDirectory = request.directory;
     try {
       const res = await fetch(`/api/git/status?dir=${encodeURIComponent(requestDirectory)}`);
       if (res.ok) {
         const nextStatus = await res.json() as GitStatusResponse;
-        if (!requestGuardRef.current.accepts(request)) return;
+        if (!statusRequestGuardRef.current.accepts(request)) return;
         setStatusState({ directory: requestDirectory, status: nextStatus });
         updateGitPanelCache(requestDirectory, { status: nextStatus });
       }

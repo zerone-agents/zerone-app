@@ -16,7 +16,10 @@ export interface DirectoryRequestGuard {
   accepts(request: DirectoryRequestToken): boolean;
 }
 
-export function createDirectoryRequestGuard(initialDirectory: string): DirectoryRequestGuard {
+function createRequestGuard(
+  initialDirectory: string,
+  advanceOnCapture: boolean,
+): DirectoryRequestGuard {
   let currentDirectory = initialDirectory;
   let generation = 0;
 
@@ -27,6 +30,7 @@ export function createDirectoryRequestGuard(initialDirectory: string): Directory
       generation += 1;
     },
     capture() {
+      if (advanceOnCapture) generation += 1;
       return { directory: currentDirectory, generation };
     },
     accepts(request) {
@@ -35,4 +39,12 @@ export function createDirectoryRequestGuard(initialDirectory: string): Directory
         && request.generation === generation;
     },
   };
+}
+
+export function createDirectoryRequestGuard(initialDirectory: string): DirectoryRequestGuard {
+  return createRequestGuard(initialDirectory, false);
+}
+
+export function createLatestDirectoryRequestGuard(initialDirectory: string): DirectoryRequestGuard {
+  return createRequestGuard(initialDirectory, true);
 }
