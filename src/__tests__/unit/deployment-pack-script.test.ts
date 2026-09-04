@@ -112,4 +112,29 @@ describe('deployment-aware Electron packaging', () => {
     assert.match(commands.builder.args[0], /electron-builder[\\/]out[\\/]cli[\\/]cli\.js$/);
     assert.doesNotMatch(commands.builder.args[0], /\.cmd$/);
   });
+
+  it('uses the npm Node executable when the wrapper itself runs under Electron', () => {
+    const originalNpmNodeExecPath = process.env.npm_node_execpath;
+    const originalNpmExecPath = process.env.npm_execpath;
+    process.env.npm_node_execpath = '/opt/homebrew/bin/node';
+    process.env.npm_execpath = '/opt/homebrew/lib/node_modules/npm/bin/npm-cli.js';
+
+    try {
+      const commands = resolvePackCommands({ projectDir: root });
+
+      assert.equal(commands.build.command, process.env.npm_node_execpath);
+      assert.equal(commands.builder.command, process.env.npm_node_execpath);
+    } finally {
+      if (originalNpmNodeExecPath === undefined) {
+        delete process.env.npm_node_execpath;
+      } else {
+        process.env.npm_node_execpath = originalNpmNodeExecPath;
+      }
+      if (originalNpmExecPath === undefined) {
+        delete process.env.npm_execpath;
+      } else {
+        process.env.npm_execpath = originalNpmExecPath;
+      }
+    }
+  });
 });
