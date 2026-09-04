@@ -19,5 +19,6 @@ test('switching sessions preserves the file tree until the effective directory c
   assert.doesNotMatch(page, /dispatchEvent\(new Event\('refresh-file-tree'\)\)/);
   assert.match(page, /resolveSessionDirectory/);
   assert.match(fileTree, /resolveSessionDirectory\(workingDirectory, workspaceDirectory\)/);
+  assert.match(fileTree, /<DirectoryGroupContent\s+key=\{activeDirectory\}/);
   assert.doesNotMatch(fileTree, /workingDirectory \|\| workspaceDirectory/);
 });

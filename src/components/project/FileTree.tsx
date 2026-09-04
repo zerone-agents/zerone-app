@@ -123,6 +123,7 @@ export const FileTree = memo(function FileTree({ workingDirectory, workspaceDire
               label={activeLabel}
             />
             <DirectoryGroupContent
+              key={activeDirectory}
               directory={activeDirectory}
               searchQuery={searchQuery}
               onFileSelect={onFileSelect}
