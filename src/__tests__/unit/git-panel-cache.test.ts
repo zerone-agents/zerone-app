@@ -1,11 +1,16 @@
 import { beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import {
   clearGitPanelCache,
   getGitPanelCache,
   updateGitPanelCache,
 } from '../../lib/git-panel-cache';
+import {
+  createDirectoryRequestGuard,
+  resolveSessionDirectory,
+} from '../../lib/session-directory';
 
 describe('git panel directory cache', () => {
   beforeEach(() => clearGitPanelCache());
@@ -32,5 +37,29 @@ describe('git panel directory cache', () => {
     assert.equal(getGitPanelCache('/repo-a').expandedCommit, 'aaaaaaa');
     assert.equal(getGitPanelCache('/repo-b').expandedCommit, null);
     assert.equal(getGitPanelCache('/repo-b').status, null);
+  });
+
+  it('rejects a response after the active directory changes', () => {
+    const guard = createDirectoryRequestGuard('/repo-a');
+
+    guard.update('/repo-b');
+
+    assert.equal(guard.accepts('/repo-a'), false);
+    assert.equal(guard.accepts('/repo-b'), true);
+  });
+
+  it('uses the workspace directory when a session has no working directory', () => {
+    assert.equal(resolveSessionDirectory('', '/workspace-only'), '/workspace-only');
+
+    const panel = readFileSync('src/components/chat/SessionGitPanel.tsx', 'utf8');
+    assert.match(panel, /resolveSessionDirectory\(workingDirectory, workspaceDirectory\)/);
+    assert.doesNotMatch(panel, /getGitPanelCache\(workingDirectory\)/);
+  });
+
+  it('guards status and commit-file responses with their request directory', () => {
+    const panel = readFileSync('src/components/chat/SessionGitPanel.tsx', 'utf8');
+    const guards = panel.match(/requestGuardRef\.current\.accepts\(requestDirectory\)/g) ?? [];
+
+    assert.equal(guards.length, 3);
   });
 });

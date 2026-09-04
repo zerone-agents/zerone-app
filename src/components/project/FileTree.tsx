@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useTranslation } from "@/hooks/useTranslation";
+import { resolveSessionDirectory } from "@/lib/session-directory";
 import { DirectoryGroupContent } from "./DirectoryGroupContent";
 export { mergeChildren, findNode, loadExpandedCascade } from "./file-tree-utils";
 
@@ -93,7 +94,7 @@ export const FileTree = memo(function FileTree({ workingDirectory, workspaceDire
   const [searchQuery, setSearchQuery] = useState("");
   const { t } = useTranslation();
 
-  const activeDirectory = workingDirectory || workspaceDirectory || '';
+  const activeDirectory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
   const activeLabel = workingDirectory
     ? dirLabel(workingDirectory)
     : workspaceDirectory

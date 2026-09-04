@@ -29,10 +29,6 @@ const cache: Map<string, CachedSession> =
   new Map<string, CachedSession>();
 (globalThis as Record<string, unknown>)[GLOBAL_KEY] = cache;
 
-export function resolveSessionDirectory(workingDirectory: string, workspaceDirectory: string): string {
-  return workingDirectory || workspaceDirectory || '';
-}
-
 export function getSessionCache(sessionId: string): CachedSession | undefined {
   const entry = cache.get(sessionId);
   if (!entry) return undefined;

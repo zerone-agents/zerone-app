@@ -9,6 +9,7 @@ import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
 import { getGitPanelCache, updateGitPanelCache } from '@/lib/git-panel-cache';
+import { createDirectoryRequestGuard, resolveSessionDirectory } from '@/lib/session-directory';
 import type { GitChangedFile, GitCommit, GitCommitFilesResponse, GitStatusResponse } from '@/types';
 
 const COLLAPSED_KEY = 'zerone:git-panel-collapsed';
@@ -34,9 +35,12 @@ function setCollapsed(value: boolean) {
 }
 
 export function SessionGitPanel() {
-  const { workingDirectory, previewFile, previewMode, previewRevision, setPreviewFile } = usePanel();
+  const { workingDirectory, workspaceDirectory, previewFile, previewMode, previewRevision, setPreviewFile } = usePanel();
   const { t } = useTranslation();
-  const initialCache = getGitPanelCache(workingDirectory);
+  const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
+  const requestGuardRef = useRef(createDirectoryRequestGuard(directory));
+  requestGuardRef.current.update(directory);
+  const initialCache = getGitPanelCache(directory);
   const [status, setStatus] = useState<GitStatusResponse | null>(initialCache.status);
   const [expandedCommit, setExpandedCommit] = useState<string | null>(initialCache.expandedCommit);
   const [commitFiles, setCommitFiles] = useState<Record<string, GitChangedFile[]>>(initialCache.commitFiles);
@@ -45,30 +49,32 @@ export function SessionGitPanel() {
   const collapsed = useSyncExternalStore(subscribeCollapse, getCollapsedSnapshot, getCollapsedServerSnapshot);
 
   const fetchStatus = useCallback(async () => {
-    if (!workingDirectory) return;
+    if (!directory) return;
+    const requestDirectory = directory;
     try {
-      const res = await fetch(`/api/git/status?dir=${encodeURIComponent(workingDirectory)}`);
+      const res = await fetch(`/api/git/status?dir=${encodeURIComponent(requestDirectory)}`);
       if (res.ok) {
         const nextStatus = await res.json() as GitStatusResponse;
+        if (!requestGuardRef.current.accepts(requestDirectory)) return;
         setStatus(nextStatus);
-        updateGitPanelCache(workingDirectory, { status: nextStatus });
+        updateGitPanelCache(requestDirectory, { status: nextStatus });
       }
     } catch {
       // silently fail
     }
-  }, [workingDirectory]);
+  }, [directory]);
 
   useEffect(() => {
-    const cached = getGitPanelCache(workingDirectory);
+    const cached = getGitPanelCache(directory);
     setStatus(cached.status);
     setExpandedCommit(cached.expandedCommit);
     setCommitFiles(cached.commitFiles);
     setCommitErrors(cached.commitErrors);
     setCommitLoading(null);
-  }, [workingDirectory]);
+  }, [directory]);
 
   useEffect(() => {
-    const raf = getGitPanelCache(workingDirectory).status
+    const raf = getGitPanelCache(directory).status
       ? null
       : requestAnimationFrame(() => fetchStatus());
     const interval = window.setInterval(fetchStatus, POLL_INTERVAL);
@@ -79,15 +85,15 @@ export function SessionGitPanel() {
       window.clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [fetchStatus, workingDirectory]);
+  }, [fetchStatus, directory]);
 
   const handleOpenChange = (open: boolean) => {
     setCollapsed(!open);
   };
 
   const handleFileClick = (filePath: string) => {
-    if (!workingDirectory) return;
-    const absPath = path.join(workingDirectory, filePath).replace(/\\/g, '/');
+    if (!directory) return;
+    const absPath = path.join(directory, filePath).replace(/\\/g, '/');
     if (previewFile === absPath && previewMode === 'diff') {
       setPreviewFile(null);
     } else {
@@ -95,38 +101,42 @@ export function SessionGitPanel() {
     }
   };
 
-  const commitCacheKey = (hash: string) => `${workingDirectory}:${hash}`;
+  const commitCacheKey = (hash: string) => `${directory}:${hash}`;
 
   const handleCommitToggle = async (commit: GitCommit) => {
+    if (!directory) return;
+    const requestDirectory = directory;
     if (expandedCommit === commit.hash) {
       setExpandedCommit(null);
-      updateGitPanelCache(workingDirectory, { expandedCommit: null });
+      updateGitPanelCache(requestDirectory, { expandedCommit: null });
       return;
     }
     setExpandedCommit(commit.hash);
-    updateGitPanelCache(workingDirectory, { expandedCommit: commit.hash });
+    updateGitPanelCache(requestDirectory, { expandedCommit: commit.hash });
     const key = commitCacheKey(commit.hash);
     if (commitFiles[key] || commitLoading === key) return;
     setCommitLoading(key);
     setCommitErrors((current) => {
       const next = { ...current, [key]: false };
-      updateGitPanelCache(workingDirectory, { commitErrors: next });
+      updateGitPanelCache(requestDirectory, { commitErrors: next });
       return next;
     });
     try {
-      const searchParams = new URLSearchParams({ dir: workingDirectory, hash: commit.hash });
+      const searchParams = new URLSearchParams({ dir: requestDirectory, hash: commit.hash });
       const response = await fetch(`/api/git/commit-files?${searchParams.toString()}`);
       if (!response.ok) throw new Error('Failed to load commit files');
       const data: GitCommitFilesResponse = await response.json();
+      if (!requestGuardRef.current.accepts(requestDirectory)) return;
       setCommitFiles((current) => {
         const next = { ...current, [key]: data.files };
-        updateGitPanelCache(workingDirectory, { commitFiles: next });
+        updateGitPanelCache(requestDirectory, { commitFiles: next });
         return next;
       });
     } catch {
+      if (!requestGuardRef.current.accepts(requestDirectory)) return;
       setCommitErrors((current) => {
         const next = { ...current, [key]: true };
-        updateGitPanelCache(workingDirectory, { commitErrors: next });
+        updateGitPanelCache(requestDirectory, { commitErrors: next });
         return next;
       });
     } finally {
@@ -135,7 +145,8 @@ export function SessionGitPanel() {
   };
 
   const handleCommitFileClick = (commit: GitCommit, filePath: string) => {
-    const absPath = path.join(workingDirectory, filePath).replace(/\\/g, '/');
+    if (!directory) return;
+    const absPath = path.join(directory, filePath).replace(/\\/g, '/');
     if (previewFile === absPath && previewMode === 'diff' && previewRevision === commit.hash) {
       setPreviewFile(null);
     } else {

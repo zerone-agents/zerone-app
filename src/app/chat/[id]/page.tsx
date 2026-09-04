@@ -15,7 +15,8 @@ import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { showToast } from '@/hooks/useToast';
 import { cn } from '@/lib/utils';
-import { getSessionCache, resolveSessionDirectory, setSessionCache, type CachedSessionInfo } from '@/lib/session-cache';
+import { getSessionCache, setSessionCache, type CachedSessionInfo } from '@/lib/session-cache';
+import { resolveSessionDirectory } from '@/lib/session-directory';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
 interface ChatSessionPageProps {
