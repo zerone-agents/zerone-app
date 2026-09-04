@@ -8,11 +8,22 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip
 import { usePanel } from '@/hooks/usePanel';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
+import { getGitPanelCache, updateGitPanelCache } from '@/lib/git-panel-cache';
+import {
+  createDirectoryRequestGuard,
+  createLatestDirectoryRequestGuard,
+  resolveSessionDirectory,
+} from '@/lib/session-directory';
 import type { GitChangedFile, GitCommit, GitCommitFilesResponse, GitStatusResponse } from '@/types';
 
 const COLLAPSED_KEY = 'zerone:git-panel-collapsed';
 const COLLAPSED_EVENT = 'git-panel-collapse-change';
 const POLL_INTERVAL = 10_000;
+
+interface DirectoryGitStatus {
+  directory: string;
+  status: GitStatusResponse | null;
+}
 
 function subscribeCollapse(cb: () => void) {
   window.addEventListener(COLLAPSED_EVENT, cb);
@@ -33,46 +44,71 @@ function setCollapsed(value: boolean) {
 }
 
 export function SessionGitPanel() {
-  const { workingDirectory, previewFile, previewMode, previewRevision, setPreviewFile } = usePanel();
+  const { workingDirectory, workspaceDirectory, previewFile, previewMode, previewRevision, setPreviewFile } = usePanel();
   const { t } = useTranslation();
-  const [status, setStatus] = useState<GitStatusResponse | null>(null);
-  const [expandedCommit, setExpandedCommit] = useState<string | null>(null);
-  const [commitFiles, setCommitFiles] = useState<Record<string, GitChangedFile[]>>({});
+  const directory = resolveSessionDirectory(workingDirectory, workspaceDirectory);
+  const requestGuardRef = useRef(createDirectoryRequestGuard(directory));
+  const statusRequestGuardRef = useRef(createLatestDirectoryRequestGuard(directory));
+  requestGuardRef.current.update(directory);
+  statusRequestGuardRef.current.update(directory);
+  const initialCache = getGitPanelCache(directory);
+  const [statusState, setStatusState] = useState<DirectoryGitStatus>({
+    directory,
+    status: initialCache.status,
+  });
+  const [expandedCommit, setExpandedCommit] = useState<string | null>(initialCache.expandedCommit);
+  const [commitFiles, setCommitFiles] = useState<Record<string, GitChangedFile[]>>(initialCache.commitFiles);
   const [commitLoading, setCommitLoading] = useState<string | null>(null);
-  const [commitErrors, setCommitErrors] = useState<Record<string, boolean>>({});
+  const [commitErrors, setCommitErrors] = useState<Record<string, boolean>>(initialCache.commitErrors);
   const collapsed = useSyncExternalStore(subscribeCollapse, getCollapsedSnapshot, getCollapsedServerSnapshot);
 
   const fetchStatus = useCallback(async () => {
-    if (!workingDirectory) return;
+    if (!directory) return;
+    const request = statusRequestGuardRef.current.capture();
+    const requestDirectory = request.directory;
     try {
-      const res = await fetch(`/api/git/status?dir=${encodeURIComponent(workingDirectory)}`);
+      const res = await fetch(`/api/git/status?dir=${encodeURIComponent(requestDirectory)}`);
       if (res.ok) {
-        setStatus(await res.json());
+        const nextStatus = await res.json() as GitStatusResponse;
+        if (!statusRequestGuardRef.current.accepts(request)) return;
+        setStatusState({ directory: requestDirectory, status: nextStatus });
+        updateGitPanelCache(requestDirectory, { status: nextStatus });
       }
     } catch {
       // silently fail
     }
-  }, [workingDirectory]);
+  }, [directory]);
 
   useEffect(() => {
-    const raf = requestAnimationFrame(() => fetchStatus());
+    const cached = getGitPanelCache(directory);
+    setStatusState({ directory, status: cached.status });
+    setExpandedCommit(cached.expandedCommit);
+    setCommitFiles(cached.commitFiles);
+    setCommitErrors(cached.commitErrors);
+    setCommitLoading(null);
+  }, [directory]);
+
+  useEffect(() => {
+    const raf = getGitPanelCache(directory).status
+      ? null
+      : requestAnimationFrame(() => fetchStatus());
     const interval = window.setInterval(fetchStatus, POLL_INTERVAL);
     const onFocus = () => fetchStatus();
     window.addEventListener('focus', onFocus);
     return () => {
-      cancelAnimationFrame(raf);
+      if (raf !== null) cancelAnimationFrame(raf);
       window.clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [fetchStatus]);
+  }, [fetchStatus, directory]);
 
   const handleOpenChange = (open: boolean) => {
     setCollapsed(!open);
   };
 
   const handleFileClick = (filePath: string) => {
-    if (!workingDirectory) return;
-    const absPath = path.join(workingDirectory, filePath).replace(/\\/g, '/');
+    if (!directory) return;
+    const absPath = path.join(directory, filePath).replace(/\\/g, '/');
     if (previewFile === absPath && previewMode === 'diff') {
       setPreviewFile(null);
     } else {
@@ -80,33 +116,53 @@ export function SessionGitPanel() {
     }
   };
 
-  const commitCacheKey = (hash: string) => `${workingDirectory}:${hash}`;
+  const commitCacheKey = (hash: string) => `${directory}:${hash}`;
 
   const handleCommitToggle = async (commit: GitCommit) => {
+    if (!directory) return;
+    const request = requestGuardRef.current.capture();
+    const requestDirectory = request.directory;
     if (expandedCommit === commit.hash) {
       setExpandedCommit(null);
+      updateGitPanelCache(requestDirectory, { expandedCommit: null });
       return;
     }
     setExpandedCommit(commit.hash);
+    updateGitPanelCache(requestDirectory, { expandedCommit: commit.hash });
     const key = commitCacheKey(commit.hash);
     if (commitFiles[key] || commitLoading === key) return;
     setCommitLoading(key);
-    setCommitErrors((current) => ({ ...current, [key]: false }));
+    setCommitErrors((current) => {
+      const next = { ...current, [key]: false };
+      updateGitPanelCache(requestDirectory, { commitErrors: next });
+      return next;
+    });
     try {
-      const searchParams = new URLSearchParams({ dir: workingDirectory, hash: commit.hash });
+      const searchParams = new URLSearchParams({ dir: requestDirectory, hash: commit.hash });
       const response = await fetch(`/api/git/commit-files?${searchParams.toString()}`);
       if (!response.ok) throw new Error('Failed to load commit files');
       const data: GitCommitFilesResponse = await response.json();
-      setCommitFiles((current) => ({ ...current, [key]: data.files }));
+      if (!requestGuardRef.current.accepts(request)) return;
+      setCommitFiles((current) => {
+        const next = { ...current, [key]: data.files };
+        updateGitPanelCache(requestDirectory, { commitFiles: next });
+        return next;
+      });
     } catch {
-      setCommitErrors((current) => ({ ...current, [key]: true }));
+      if (!requestGuardRef.current.accepts(request)) return;
+      setCommitErrors((current) => {
+        const next = { ...current, [key]: true };
+        updateGitPanelCache(requestDirectory, { commitErrors: next });
+        return next;
+      });
     } finally {
       setCommitLoading((current) => current === key ? null : current);
     }
   };
 
   const handleCommitFileClick = (commit: GitCommit, filePath: string) => {
-    const absPath = path.join(workingDirectory, filePath).replace(/\\/g, '/');
+    if (!directory) return;
+    const absPath = path.join(directory, filePath).replace(/\\/g, '/');
     if (previewFile === absPath && previewMode === 'diff' && previewRevision === commit.hash) {
       setPreviewFile(null);
     } else {
@@ -114,11 +170,12 @@ export function SessionGitPanel() {
     }
   };
 
-  if (!status || !status.isRepo) return null;
+  const visibleStatus = statusState.directory === directory ? statusState.status : null;
+  if (!visibleStatus || !visibleStatus.isRepo) return null;
 
-  const branchLabel = status.detached
+  const branchLabel = visibleStatus.detached
     ? t('git.detached')
-    : status.branch ?? t('git.detached');
+    : visibleStatus.branch ?? t('git.detached');
 
   return (
     <Collapsible
@@ -140,21 +197,21 @@ export function SessionGitPanel() {
               <span
                 className={cn(
                   'h-1.5 w-1.5 shrink-0 rounded-full',
-                  status.dirty ? 'bg-status-warning' : 'bg-status-success'
+                  visibleStatus.dirty ? 'bg-status-warning' : 'bg-status-success'
                 )}
-                title={status.dirty ? t('git.dirty') : t('git.clean')}
+                title={visibleStatus.dirty ? t('git.dirty') : t('git.clean')}
               />
             </div>
           </CollapsibleTrigger>
         </TooltipTrigger>
         <TooltipContent side="left" className="max-w-sm">
           <div className="max-h-64 overflow-y-auto font-mono text-xs">
-            {status.localBranches.map((branch) => (
+            {visibleStatus.localBranches.map((branch) => (
               <div
                 key={branch}
                 className={cn(
                   'py-0.5',
-                  branch === status.branch && 'font-semibold text-primary',
+                  branch === visibleStatus.branch && 'font-semibold text-primary',
                 )}
               >
                 {branch}
@@ -165,9 +222,9 @@ export function SessionGitPanel() {
       </Tooltip>
       <CollapsibleContent>
         <div className="max-h-[240px] overflow-y-auto px-1 pb-1">
-          {status.changedFiles.length > 0 && (
+          {visibleStatus.changedFiles.length > 0 && (
             <div className="mt-0.5">
-              {status.changedFiles.map((file, i) => (
+              {visibleStatus.changedFiles.map((file, i) => (
                 <ChangedFileRow
                   key={`${file.path}-${i}`}
                   file={file}
@@ -176,23 +233,23 @@ export function SessionGitPanel() {
               ))}
             </div>
           )}
-          {status.changedFiles.length > 0 && (
+          {visibleStatus.changedFiles.length > 0 && (
             <div className="my-1.5 mx-1 border-t border-border/40" />
           )}
           <div className="flex items-center gap-3 px-1 py-0.5 text-[12px] text-muted-foreground font-mono">
-            {status.hasUpstream ? (
-              status.ahead === 0 && status.behind === 0 ? (
+            {visibleStatus.hasUpstream ? (
+              visibleStatus.ahead === 0 && visibleStatus.behind === 0 ? (
                 <span>{t('git.upToDate')}</span>
               ) : (
                 <>
-                  {status.ahead > 0 && (
+                  {visibleStatus.ahead > 0 && (
                     <span className="text-status-success-foreground">
-                      ↑ {t('git.ahead', { count: status.ahead })}
+                      ↑ {t('git.ahead', { count: visibleStatus.ahead })}
                     </span>
                   )}
-                  {status.behind > 0 && (
+                  {visibleStatus.behind > 0 && (
                     <span className="text-status-info-foreground">
-                      ↓ {t('git.behind', { count: status.behind })}
+                      ↓ {t('git.behind', { count: visibleStatus.behind })}
                     </span>
                   )}
                 </>
@@ -201,9 +258,9 @@ export function SessionGitPanel() {
               <span>{t('git.noUpstream')}</span>
             )}
           </div>
-          {status.recentCommits.length > 0 && (
+          {visibleStatus.recentCommits.length > 0 && (
             <div className="mt-0.5">
-              {status.recentCommits.map((commit) => (
+              {visibleStatus.recentCommits.map((commit) => (
                 <RecentCommitRow
                   key={commit.hash}
                   commit={commit}

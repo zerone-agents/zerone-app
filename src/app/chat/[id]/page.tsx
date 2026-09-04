@@ -16,6 +16,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { showToast } from '@/hooks/useToast';
 import { cn } from '@/lib/utils';
 import { getSessionCache, setSessionCache, type CachedSessionInfo } from '@/lib/session-cache';
+import { resolveSessionDirectory } from '@/lib/session-directory';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
 interface ChatSessionPageProps {
@@ -43,6 +44,30 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [isUserBound, setIsUserBound] = useState<boolean>(false);
   const { setWorkingDirectory, setWorkspaceDirectory, setSessionId, setSessionTitle: setPanelSessionTitle, setIsUserBound: setPanelIsUserBound, fileTreeOpen, previewOpen, previewFile, setPreviewOpen, setPreviewFile, setMaxPreviewWidth, fileTreeOverlayVisible, setFileTreeOverlayVisible, fileTreeOverlayLocked, setFileTreeOverlayLocked, workingDirectory, workspaceDirectory, resolveBaseDir } = usePanel();
   const { t } = useTranslation();
+  const workingDirectoryRef = useRef(workingDirectory);
+  const workspaceDirectoryRef = useRef(workspaceDirectory);
+  workingDirectoryRef.current = workingDirectory;
+  workspaceDirectoryRef.current = workspaceDirectory;
+
+  const applySessionDirectories = useCallback((nextWorkingDirectory: string, nextWorkspaceDirectory: string) => {
+    const previousDirectory = resolveSessionDirectory(
+      workingDirectoryRef.current,
+      workspaceDirectoryRef.current,
+    );
+    const nextDirectory = resolveSessionDirectory(nextWorkingDirectory, nextWorkspaceDirectory);
+
+    if (workingDirectoryRef.current !== nextWorkingDirectory) {
+      workingDirectoryRef.current = nextWorkingDirectory;
+      setWorkingDirectory(nextWorkingDirectory);
+    }
+    if (workspaceDirectoryRef.current !== nextWorkspaceDirectory) {
+      workspaceDirectoryRef.current = nextWorkspaceDirectory;
+      setWorkspaceDirectory(nextWorkspaceDirectory);
+    }
+    if (nextWorkingDirectory && previousDirectory !== nextDirectory) {
+      localStorage.setItem('zerone:last-working-directory', nextWorkingDirectory);
+    }
+  }, [setWorkingDirectory, setWorkspaceDirectory]);
 
   const [fileTreeCurrentWidth, setFileTreeCurrentWidth] = useState(() => {
     try { return parseInt(localStorage.getItem("zerone:file-tree-width") || "240", 10); } catch { return 240; }
@@ -150,15 +175,15 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       setSessionAgentId(cached.sessionInfo.agentId || undefined);
       setIsUserBound(cached.sessionInfo.isUserBound);
       setPanelIsUserBound(cached.sessionInfo.isUserBound);
-      setWorkingDirectory(cached.sessionInfo.workingDirectory);
-      setWorkspaceDirectory(cached.sessionInfo.workspaceDirectory);
+      applySessionDirectories(
+        cached.sessionInfo.workingDirectory,
+        cached.sessionInfo.workspaceDirectory,
+      );
       setSessionId(id);
       setPanelSessionTitle(cached.sessionInfo.title || t('chat.newConversation'));
       setLoading(false);
       setSessionInfoLoaded(true);
     } else {
-      setWorkingDirectory('');
-      setWorkspaceDirectory('');
       setSessionModel('');
       setSessionModelSelectionId('');
       setSessionModelDisplayName('');
@@ -192,15 +217,10 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
 
         if (sessionRes?.session) {
           const s = sessionRes.session as ChatSession;
-          if (s.workspace_directory) setWorkspaceDirectory(s.workspace_directory);
-          if (s.working_directory) {
-            setWorkingDirectory(s.working_directory);
-            localStorage.setItem("zerone:last-working-directory", s.working_directory);
-          }
+          applySessionDirectories(s.working_directory || '', s.workspace_directory || '');
           const userBound = s.is_user_bound || false;
           setIsUserBound(userBound);
           setPanelIsUserBound(userBound);
-          window.dispatchEvent(new Event('refresh-file-tree'));
           setSessionId(id);
           const title = s.title || t('chat.newConversation');
           setPanelSessionTitle(title);
@@ -258,7 +278,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     revalidate();
 
     return () => { cancelled = true; };
-  }, [id, setWorkingDirectory, setWorkspaceDirectory, setSessionId, setPanelSessionTitle, setPanelIsUserBound, applyMessages, t]);
+  }, [id, setSessionId, setPanelSessionTitle, setPanelIsUserBound, applyMessages, applySessionDirectories, t]);
 
   if (error) {
     return (
