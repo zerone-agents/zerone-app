@@ -1,0 +1,175 @@
+# Multi-session Live Stream Sync Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Replace cumulative multi-session snapshots with generation-safe, prioritized delta synchronization while preserving immediate lifecycle notification and crash-safe reconciliation.
+
+**Architecture:** `StreamRegistry` owns generation-scoped canonical events; SQLite owns durable generation inventory and persistence proofs; `StreamSyncServer` exposes independent control/data channels; a single data scheduler emits bounded foreground-first frames. Renderer `LiveStreamSync` maintains `(sessionId, generationId)` documents and publishes only the active foreground generation.
+
+**Tech Stack:** TypeScript, Next.js 16, Electron 43, React 19, `ws`, `better-sqlite3`, Node test runner, Playwright.
+
+**Spec:** `docs/superpowers/specs/2026-09-03-multi-session-live-stream-sync-design.md`
+
+## Global Constraints
+
+- Protocol version is exactly `2`; never run legacy snapshots and v2 simultaneously.
+- Data frames are at most 64 KiB; foreground batches target 50–100 ms and background batches at most 1,000 ms.
+- Healthy control delivery is acknowledged within 250 ms; foreground catch-up is at most 300 ms p95.
+- Identity is `(sessionId, generationId)`; recovery identity additionally includes `subscriptionEpoch`.
+- `inventoryRevision` is durable and monotonic per session; messages and persisted proof commit atomically.
+- Keep App Nap semantics unchanged and add no user-facing copy unless both Chinese and English i18n keys are supplied.
+- Preserve unrelated worktree files.
+
+## File map
+
+- Create `src/lib/live-stream/protocol.ts`: v2 wire types, constants, validators, encoded-size checks.
+- Create `src/lib/live-stream/delta-reducer.ts`: pure normalized document reducer.
+- Create `src/lib/live-stream/data-send-scheduler.ts`: sole data-socket writer and priority/fairness policy.
+- Create `src/lib/live-stream/sync-server.ts`: control/data subscriptions, epochs, replay barriers, inventory pushes.
+- Create `src/lib/live-stream/sync-client.ts`: renderer documents, inventory revisions, catch-up, reconciliation.
+- Create `src/lib/db/stream-generations.ts`: durable lifecycle, inventory revision, proof and reconciliation operations.
+- Modify `src/lib/db/migrations.ts`, `src/lib/db/index.ts`: schema and exports.
+- Modify `src/lib/stream-registry.ts`, `src/lib/stream-registry/types.ts`: generation handles and bounded canonical log.
+- Modify `src/lib/ws-server.ts`, `src/lib/runtime-websocket-client.ts`: route v2 control/data traffic while retaining cron/filesystem behavior.
+- Modify `src/app/api/chat/_stream-collector.ts`, `src/app/api/chat/route.ts`, `src/app/api/chat/compact/route.ts`: atomic proof persistence.
+- Modify `src/app/api/chat/sessions/[id]/messages/route.ts`: generation-scoped reconciliation read.
+- Modify `src/lib/stream-session-manager.ts`, `src/lib/session-stream-store.ts`: consume `LiveStreamSync` and remove legacy snapshots.
+
+---
+
+### Task 1: Freeze protocol contracts and pure validation
+
+**Files:** Create `src/lib/live-stream/protocol.ts`; Test `src/__tests__/unit/live-stream-protocol.test.ts`.
+
+**Interfaces:** Produces `StreamControlSubscribe`, `StreamGenerationInventory`, `StreamDeltaBatch`, `StreamSnapshotChunk`, `validateDeltaBatch()`, `encodedFrameBytes()`, `MAX_DATA_FRAME_BYTES = 64 * 1024`.
+
+- [ ] **Step 1: Write failing contract tests** covering generation/epoch mismatch, contiguous operation spans, non-empty operations, monotonic snapshot parts, and a 64 KiB rejection:
+
+```ts
+assert.equal(validateDeltaBatch(batch, { generationId: 'g1', subscriptionEpoch: 'e1', appliedSeq: 4 }).ok, true);
+assert.equal(validateDeltaBatch({ ...batch, fromSeq: 6 }, cursor).ok, false);
+assert.ok(encodedFrameBytes(frame) <= MAX_DATA_FRAME_BYTES);
+```
+
+- [ ] **Step 2: Run** `npm run test:unit -- --test-name-pattern='live stream protocol'`; expect failure because the module is absent.
+- [ ] **Step 3: Implement exact v2 discriminated unions from the spec and a validator that validates the complete batch before returning `{ ok: true, throughSeq }`; use `Buffer.byteLength(JSON.stringify(value), 'utf8')` for the wire limit.
+- [ ] **Step 4: Run the focused test, `npm run typecheck`, and `git diff --check`; expect all pass.**
+- [ ] **Step 5: Commit** `git add src/lib/live-stream/protocol.ts src/__tests__/unit/live-stream-protocol.test.ts && git commit -m "feat: define live stream v2 protocol"`.
+
+### Task 2: Add durable generation inventory and proof transactions
+
+**Files:** Create `src/lib/db/stream-generations.ts`; Modify `src/lib/db/migrations.ts`, `src/lib/db/index.ts`; Test `src/__tests__/unit/stream-generation-db.test.ts`.
+
+**Interfaces:** Produces `registerStreamGeneration(sessionId, generationId, startedAt)`, `markGenerationTerminal(...)`, `commitGenerationMessages(proof, writeMessages)`, `listGenerationInventory(sessionId)`, `reconcileGeneration(sessionId, generationId, commitToken)`.
+
+- [ ] **Step 1: Write failing DB tests** that restart the test DB after commit, observe the same proof, increment revisions on register/terminal/persist/reconcile, reject a stale token, and omit only durably reconciled rows.
+- [ ] **Step 2: Run** `npm run test:unit -- --test-name-pattern='stream generation database'`; expect missing exports.
+- [ ] **Step 3: Add canonical tables**:
+
+```sql
+CREATE TABLE IF NOT EXISTS stream_session_revisions(session_id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS stream_generations(
+ session_id TEXT NOT NULL, generation_id TEXT NOT NULL, state TEXT NOT NULL,
+ started_at INTEGER NOT NULL, terminal_seq INTEGER, commit_token TEXT,
+ committed_through_seq INTEGER, reconciled_at INTEGER,
+ PRIMARY KEY(session_id, generation_id),
+ FOREIGN KEY(session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE);
+```
+
+Implement every state mutation and revision increment in one `better-sqlite3` transaction; `commitGenerationMessages` must invoke `writeMessages` inside the transaction that writes proof columns.
+- [ ] **Step 4: Run focused tests, `src/__tests__/unit/schema-version.test.ts`, typecheck, and `git diff --check`.
+- [ ] **Step 5: Commit** `git add src/lib/db && git commit -m "feat: persist stream generation lifecycle"`.
+
+### Task 3: Make StreamRegistry generation-scoped and chunk canonical events
+
+**Files:** Modify `src/lib/stream-registry.ts`, `src/lib/stream-registry/types.ts`, `src/lib/stream-registry/apply-runtime-event.ts`; Test `src/__tests__/unit/stream-registry.test.ts`, `stream-registry-ws-forward.test.ts`.
+
+**Interfaces:** `register(...)` returns `{ collectorStream, generation: { generationId, terminalObserved } }`; lookup/replay/subscribe methods take both IDs; events expose `generationId`, `seq`; content events never encode above the protocol payload target.
+
+- [ ] **Step 1: Add failing tests** for two coexisting generations of one session, delayed old events, terminal promise ordering, byte/age retention, and a 200 KiB tool output split into consecutive events.
+- [ ] **Step 2: Run the two registry test files; expect old session-keyed behavior to fail.**
+- [ ] **Step 3: Replace `Map<string, ServerStreamState>` with composite keys plus `activeGenerationBySession`; generate IDs with `crypto.randomUUID()`, resolve `terminalObserved` only after recording terminal seq, and split oversized content before `recordEvent`.
+- [ ] **Step 4: Run registry tests and typecheck; update existing callers only enough to consume the new return shape.
+- [ ] **Step 5: Commit** `git add src/lib/stream-registry* src/__tests__/unit/stream-registry* && git commit -m "feat: scope stream registry by generation"`.
+
+### Task 4: Atomically connect collector persistence to generation proof
+
+**Files:** Modify `src/app/api/chat/_stream-collector.ts`, `src/app/api/chat/route.ts`, `src/app/api/chat/compact/route.ts`; Test `src/__tests__/unit/message-persistence.test.ts`.
+
+**Interfaces:** `collectStreamResponse(stream, sessionId, generationHandle, telegramOpts, onComplete)` awaits `terminalObserved` and calls `commitGenerationMessages` once.
+
+- [ ] **Step 1: Add failing tests** for commit-before-publish crash simulation, DB failure retaining an unreconciled generation, and normal proof values matching terminal seq.
+- [ ] **Step 2: Run the message persistence test; expect signature/assertion failures.**
+- [ ] **Step 3: Refactor `persistCollectedContent` to accept a transaction writer callback; await `generation.terminalObserved`, create one commit token, atomically write messages/proof, then call registry publication. Do not place notification delivery inside the DB transaction.
+- [ ] **Step 4: Run focused tests, chat/compact route tests, and typecheck.
+- [ ] **Step 5: Commit** `git add src/app/api/chat src/__tests__/unit/message-persistence.test.ts && git commit -m "feat: commit stream persistence proofs atomically"`.
+
+### Task 5: Build delta reducer and generation-keyed renderer model
+
+**Files:** Create `src/lib/live-stream/delta-reducer.ts`, `src/lib/live-stream/sync-client.ts`; Test `src/__tests__/unit/live-stream-sync-client.test.ts`.
+
+**Interfaces:** Produces `LiveStreamSync` from the spec, `Map<sessionId:generationId, StreamDocument>`, `activeGenerationBySession`, `lastInventoryRevision`, and subscription epochs.
+
+- [ ] **Step 1: Write failing public-seam tests** for atomic delta application, old revision rejection, equal-revision conflict, A/B coexistence, old reconciliation isolation, old epoch rejection, and foreground-only publication.
+- [ ] **Step 2: Run the focused test; expect missing module.**
+- [ ] **Step 3: Implement a pure reducer using chunk arrays/keyed maps; process complete inventory replacements before data; on gap/malformed input allocate a new epoch and emit `stream.catchup` from the unchanged `appliedSeq`.
+- [ ] **Step 4: Run focused tests and typecheck.**
+- [ ] **Step 5: Commit** `git add src/lib/live-stream/delta-reducer.ts src/lib/live-stream/sync-client.ts src/__tests__/unit/live-stream-sync-client.test.ts && git commit -m "feat: add incremental live stream client"`.
+
+### Task 6: Implement replay barrier and connection-level scheduler
+
+**Files:** Create `src/lib/live-stream/data-send-scheduler.ts`, `src/lib/live-stream/sync-server.ts`; Test `src/__tests__/unit/live-stream-sync-server.test.ts`, `live-stream-data-scheduler.test.ts`.
+
+**Interfaces:** `DataSendScheduler.enqueue(frame, priority, sessionKey)`, `replaceEpoch(...)`, `startReplay(...)`; it is the only owner of `ws.send` for data.
+
+- [ ] **Step 1: Write deterministic fake-socket tests** proving foreground replay precedes queued background frames, only one send is in flight, every send rechecks `bufferedAmount`, background uses deficit round-robin, epoch replacement cancels callbacks, and replay drains `postReplayEvents` contiguously.
+- [ ] **Step 2: Run focused tests; expect missing modules.**
+- [ ] **Step 3: Implement four priority queues, 64 KiB enforcement, per-session/global byte caps, aged-background admission, replay state, and snapshot chunk assembly metadata. Explicit catch-up starts exactly at renderer `appliedSeq`; same-epoch foreground promotion alone may use `max(appliedSeq, sentThroughSeq)`.
+- [ ] **Step 4: Run scheduler/server tests, typecheck, and a fixture containing four streams plus a 10 MiB background tool output.
+- [ ] **Step 5: Commit** `git add src/lib/live-stream src/__tests__/unit/live-stream-* && git commit -m "feat: schedule prioritized stream deltas"`.
+
+### Task 7: Route dual-channel WebSockets and durable inventory updates
+
+**Files:** Modify `src/lib/ws-server.ts`, `src/lib/runtime-websocket-client.ts`; Test `src/__tests__/unit/stream-registry-ws-forward.test.ts`, `runtime-websocket-client.test.ts`.
+
+**Interfaces:** One control and one data connection; control pushes revisioned inventories and ACKs; cron/filesystem subscriptions retain their existing observable API.
+
+- [ ] **Step 1: Add failing integration tests** for registration/terminal/persist/reconcile push order, reordered inventory rejection, 250 ms signal ACK timeout, one-session epoch replacement without reconnecting peers, and full reconnect only on transport failure.
+- [ ] **Step 2: Run both focused files; expect legacy snapshot assertions to fail.**
+- [ ] **Step 3: Delegate all chat data sends to `StreamSyncServer`; keep heartbeat/cron/filesystem routes intact; use separate URLs or handshake roles for control/data and reconstruct inventory from DB on every control subscribe.
+- [ ] **Step 4: Run focused tests, all unit tests, typecheck, lint, and `git diff --check`.
+- [ ] **Step 5: Commit** `git add src/lib/ws-server.ts src/lib/runtime-websocket-client.ts src/__tests__/unit && git commit -m "feat: serve live streams over dual channels"`.
+
+### Task 8: Migrate UI consumption and delete legacy snapshots
+
+**Files:** Modify `src/lib/stream-session-manager.ts`, `src/lib/session-stream-store.ts`, `src/components/chat/ChatView.tsx`, `src/components/chat/StreamingMessage.tsx`, `src/components/chat/MessageList.tsx`, `src/app/chat/page.tsx`; Test `src/__tests__/unit/session-stream-store.test.ts`, `src/__tests__/unit/message-list-stream-history.test.ts`.
+
+**Interfaces:** UI reads summaries and the active foreground `SessionStreamView`; no background delta enters React state.
+
+- [ ] **Step 1: Add failing tests** asserting zero ChatView publications for background content, immediate sidebar lifecycle updates, cached first paint, and release only after durable reconciliation ACK.
+- [ ] **Step 2: Run focused UI/store tests; expect legacy snapshot updates.**
+- [ ] **Step 3: Replace snapshot subscriptions with `LiveStreamSync`; remove duplicated arrays/strings and the 100 ms snapshot throttle path only after all consumers compile.
+- [ ] **Step 4: Run all unit tests, typecheck, lint, and `git diff --check`; use `rg 'SNAPSHOT_THROTTLE_MS|type: .snapshot.' src` to confirm the legacy normal path is gone.
+- [ ] **Step 5: Commit** `git add src && git commit -m "refactor: consume incremental session streams"`.
+
+### Task 9: Add long-content windowing and end-to-end performance gates
+
+**Files:** Modify `src/components/chat/MessageList.tsx`, `src/components/chat/StreamingMessage.tsx`; Create `src/__tests__/fixtures/four-session-stream.ts`, `src/__tests__/e2e/multi-session-stream.spec.ts`.
+
+**Interfaces:** Visible-range renderer with measured placeholders; deterministic fixture reports bytes, commits, queue peaks, checkpoint age, first paint, catch-up p95.
+
+- [ ] **Step 1: Add failing UI/performance tests** for four sessions, 10 MiB background output, switching, hidden/restored window, permission notification, ≤64 KiB frames, ≤50 ms cached paint, ≤300 ms p95 catch-up, and zero background ChatView commits.
+- [ ] **Step 2: Run the focused Playwright spec and record the expected legacy failure metrics.**
+- [ ] **Step 3: Add windowing with active tail pinned and measured off-screen placeholders; expose test-only counters without changing production UI.
+- [ ] **Step 4: Run `npm test`, `npm run lint`, focused Playwright, `npm run build`, and packaged Electron smoke with App Nap enabled and disabled. Confirm ≥60% renderer CPU reduction against the recorded fixture and unchanged App Nap semantics.
+- [ ] **Step 5: Commit** all fixture/UI/test files with `git commit -m "perf: bound multi-session rendering work"`.
+
+### Task 10: Final adversarial verification
+
+**Files:** Modify only tests or documentation if verification exposes a gap.
+
+- [ ] **Step 1: Run** `npm test && npm run lint && npm run build && npm run check:nft-trace`.
+- [ ] **Step 2: Run adversarial cases:** reordered inventory, renderer/server restart between proof transitions, continuous background gaps, replay events on every send callback, saturated data socket, and control ACK timeout.
+- [ ] **Step 3: Run `git diff --check`, inspect `git status --short`, and verify unrelated untracked files were not staged.**
+- [ ] **Step 4: Compare implementation against every Goals, Error handling, Testing, and Success criteria item in the spec; add a named regression test for any uncovered item.**
+- [ ] **Step 5: Commit only necessary verification fixes as `test: verify multi-session stream recovery`.**
