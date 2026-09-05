@@ -9,6 +9,7 @@ import { resolveForAgentRuntime } from '@/lib/provider-resolver';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { collectStreamResponse } from '../_stream-collector';
 import type { AgentRuntimeEvent } from '@/types';
+import { getDb, StreamGenerationStore } from '@/lib/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -107,10 +108,10 @@ export async function POST(request: NextRequest) {
     });
 
     const registry = getStreamRegistry();
-    const { collectorStream } = registry.register(
+    const { collectorStream, generation } = registry.register(
       sessionId,
       () => stream,
-      { sdkSessionId: session.sdk_session_id },
+      { sdkSessionId: session.sdk_session_id, lifecycle: new StreamGenerationStore(getDb()) },
     );
 
     collectStreamResponse(
@@ -123,6 +124,7 @@ export async function POST(request: NextRequest) {
           setSessionRuntimeStatus(sessionId!, 'idle');
         }
       },
+      generation,
     );
 
     return NextResponse.json({ sessionId, started: true });

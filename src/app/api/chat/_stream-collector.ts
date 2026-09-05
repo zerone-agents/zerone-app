@@ -3,6 +3,8 @@ import { wasSessionInterrupted } from '@/lib/conversation-registry';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 import { notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
 import type { AgentRuntimeEvent, MessageContentBlock, TokenUsage } from '@/types';
+import { getDb, StreamGenerationStore } from '@/lib/db';
+import type { StreamGenerationHandle } from '@/lib/stream-registry';
 
 interface CollectorState {
   contentBlocks: MessageContentBlock[];
@@ -241,8 +243,8 @@ function processRuntimeEvent(sessionId: string, state: CollectorState, event: Ag
   return false;
 }
 
-function persistCollectedContent(sessionId: string, state: CollectorState): void {
-  if (state.contentBlocks.length === 0) return;
+function persistCollectedContent(sessionId: string, state: CollectorState): string[] {
+  if (state.contentBlocks.length === 0) return [];
 
   const hasStructuredBlocks = state.contentBlocks.some(
     (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning' || b.type === 'compact' || b.type === 'warning'
@@ -257,19 +259,17 @@ function persistCollectedContent(sessionId: string, state: CollectorState): void
       .trim();
 
   if (content) {
-    try {
-      const msg = addMessage(sessionId, 'assistant', content, state.tokenUsage);
-      if (state.assistantSdkUuid) {
-        try {
-          updateMessageSdkId(msg.id, state.assistantSdkUuid);
-        } catch {
-          // best effort — fork still works without it (DB-only fallback)
-        }
+    const msg = addMessage(sessionId, 'assistant', content, state.tokenUsage);
+    if (state.assistantSdkUuid) {
+      try {
+        updateMessageSdkId(msg.id, state.assistantSdkUuid);
+      } catch {
+        // best effort — fork still works without it (DB-only fallback)
       }
-    } catch (dbError) {
-      console.warn('[collectStreamResponse] Failed to save assistant message (session may have been deleted):', dbError instanceof Error ? dbError.message : dbError);
     }
+    return [msg.id];
   }
+  return [];
 }
 
 function persistOnError(sessionId: string, state: CollectorState): void {
@@ -314,6 +314,7 @@ export async function collectStreamResponse(
   sessionId: string,
   telegramOpts: { sessionId?: string; sessionTitle?: string; workingDirectory?: string },
   onComplete?: () => void,
+  generation?: StreamGenerationHandle,
 ) {
   const reader = stream.getReader();
   const state = createState();
@@ -352,12 +353,29 @@ export async function collectStreamResponse(
     closeReasoningBlock(state);
     flushText(state);
     flushPendingTaskSyncs();
-    persistCollectedContent(sessionId, state);
   } catch (e) {
     state.hasError = true;
     state.errorMessage = e instanceof Error ? e.message : 'Stream reading error';
-    persistOnError(sessionId, state);
   } finally {
+    try {
+      closeReasoningBlock(state);
+      flushText(state);
+      if (generation) {
+        const terminalSeq = await generation.terminalObserved;
+        const store = new StreamGenerationStore(getDb());
+        store.commitGenerationMessages({ sessionId, generationId: generation.generationId,
+          committedThroughSeq: terminalSeq, commitToken: crypto.randomUUID() },
+        () => persistCollectedContent(sessionId, state));
+      } else if (state.hasError) {
+        persistOnError(sessionId, state);
+      } else {
+        persistCollectedContent(sessionId, state);
+      }
+    } catch (error) {
+      state.hasError = true;
+      state.errorMessage = error instanceof Error ? error.message : String(error);
+      console.error('[collectStreamResponse] Persistence failed:', state.errorMessage);
+    }
     if (state.hasError) {
       notifySessionError(state.errorMessage, telegramOpts).catch(() => {});
     } else {

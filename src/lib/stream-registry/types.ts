@@ -1,6 +1,7 @@
 import type { AgentRuntimeEvent, StreamingBlock, SessionStreamSnapshot, ToolUseInfo, ToolResultInfo } from '@/types';
 
 export interface RuntimeStreamEvent {
+  generationId: string;
   seq: number;
   startedAt: number;
   event: AgentRuntimeEvent;

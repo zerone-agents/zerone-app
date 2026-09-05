@@ -15,6 +15,29 @@ function eventStream(events: AgentRuntimeEvent[]): ReadableStream<AgentRuntimeEv
 describe('StreamRegistry typed runtime events', () => {
   afterEach(() => getStreamRegistry().dispose());
 
+  it('retains terminal generations and binds completion waiters to their original generation', async () => {
+    const registry = getStreamRegistry();
+    let firstController!: ReadableStreamDefaultController<AgentRuntimeEvent>;
+    const first = registry.register('shared', () => new ReadableStream({
+      start(controller) { firstController = controller; },
+    }), { sdkSessionId: '' });
+    const waiting = registry.waitForCompletion('shared');
+    const second = registry.register('shared', () => eventStream([{ type: 'text', data: 'second' }]), { sdkSessionId: '' });
+    firstController.enqueue({ type: 'text', data: 'first' });
+    firstController.close();
+    const [firstSeq, secondSeq, firstSnapshot] = await Promise.all([
+      first.generation.terminalObserved, second.generation.terminalObserved, waiting,
+    ]);
+    assert.notEqual(first.generation.generationId, second.generation.generationId);
+    assert.equal(firstSnapshot?.streamingContent, 'first');
+    assert.equal(registry.getSnapshot('shared', first.generation.generationId)?.streamingContent, 'first');
+    assert.equal(registry.getSnapshot('shared')?.streamingContent, 'second');
+    assert.equal(registry.getSequence('shared', first.generation.generationId), firstSeq);
+    assert.equal(registry.getSequence('shared', second.generation.generationId), secondSeq);
+    registry.remove('shared', first.generation.generationId);
+    assert.equal(registry.getSnapshot('shared')?.streamingContent, 'second');
+  });
+
   it('tees typed events to the collector and builds a final snapshot', async () => {
     const registry = getStreamRegistry();
     const events: AgentRuntimeEvent[] = [

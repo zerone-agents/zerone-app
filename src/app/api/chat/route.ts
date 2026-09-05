@@ -9,6 +9,7 @@ import type { AgentStreamOptions } from '@/types';
 import { validateChatRequestAsync, releaseResources } from './_request-validator';
 import { processFileAttachments, resolveStreamFiles } from './_file-attachments';
 import { collectStreamResponse } from './_stream-collector';
+import { getDb, StreamGenerationStore } from '@/lib/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -82,7 +83,7 @@ export async function POST(request: NextRequest) {
     // owns the AbortController — renderer disconnect does NOT abort the agent.
     // The registry tees the agent stream internally and returns a collector
     // branch that route.ts uses for DB persistence.
-    const { collectorStream } = registry.register(
+    const { collectorStream, generation } = registry.register(
       sessionId,
       (abortController) => streamChat({
         prompt: finalPrompt,
@@ -126,7 +127,7 @@ export async function POST(request: NextRequest) {
           return interrupted;
         },
       }),
-      { sdkSessionId: session.sdk_session_id || '' },
+      { sdkSessionId: session.sdk_session_id || '', lifecycle: new StreamGenerationStore(getDb()) },
     );
 
     // DB collector consumes independently — agent keeps running even if the
@@ -145,7 +146,7 @@ export async function POST(request: NextRequest) {
       setSessionRuntimeStatus(sessionId, 'idle');
     };
 
-    const collectPromise = collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, onCollectorComplete);
+    const collectPromise = collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, onCollectorComplete, generation);
     setPendingCollect(sessionId, collectPromise);
 
     return NextResponse.json({ sessionId, started: true });
