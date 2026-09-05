@@ -1,4 +1,5 @@
 import type { AgentDefinition, AgentOptions, ToolDefinition } from '@zerone-agent/agent-sdk';
+import { defaultRegistry, filterSkillsByAllowlist, loadSkillsFromFilesystem, SkillRegistry } from '@zerone-agent/agent-sdk';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
 import { getAgentConfig, getAgentSkills, getSetting, updateSdkSessionId } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';
@@ -15,6 +16,7 @@ import { createMemorySearchTool } from '../memory/memory-search-tool';
 import type { TelegramNotifyOptions } from '../telegram-bot';
 import { buildToolSubprocessEnv } from '../tool-subprocess-env';
 import { buildSkillConfigurationPromptBlock, ensureSkillExample } from '../skill-configuration';
+import { createSdkDiagnostics } from './diagnostics';
 
 const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'Memory', 'MemorySearch', 'SessionSearch'];
 const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
@@ -27,7 +29,7 @@ export function resolveAvailableSkills(agentId: string): string[] {
 }
 
 export interface ResolvedAgentConfig {
-  agentOptions: AgentOptions & { contextWindow?: number };
+  agentOptions: AgentOptions;
   shouldResume: boolean;
   resolvedWorkingDirectory: { path: string; source: string };
   resolved: ResolvedProvider;
@@ -101,7 +103,7 @@ function resolveDbSubagentDefs(subagentIds: string[]): Record<string, AgentDefin
       description: desc?.en || desc?.zh || sub.id,
       prompt: String(cfg.systemPrompt ?? ''),
       ...(Array.isArray(cfg.allowedTools) && (cfg.allowedTools as string[]).length > 0
-        ? { allowedTools: cfg.allowedTools as string[] }
+        ? { capabilities: { allowedTools: cfg.allowedTools as string[] } }
         : {}),
       availableSkills: resolveAvailableSkills(sub.id),
       ...(cfg.maxTurns ? { maxTurns: Number(cfg.maxTurns) } : {}),
@@ -208,11 +210,12 @@ export async function resolveAgentStreamConfig(
     options.modelSelectionId,
   );
 
-  const agentOptions: AgentOptions & { contextWindow?: number } = {
+  const agentOptions: AgentOptions = {
+    logger: createSdkDiagnostics(),
     cwd: resolvedWorkingDirectory.path,
     abortController,
     permissionMode: permissionRuntime.permissionMode,
-    settingSources: ['user', 'project'] as AgentOptions['settingSources'],
+    settingSources: ['user', 'project'],
     apiKey: resolved.provider?.api_key ?? undefined,
     baseURL: resolved.provider?.base_url ?? undefined,
     apiType: resolved.apiType,
@@ -266,7 +269,7 @@ export async function resolveAgentStreamConfig(
     prompt: resolvedRemoteConfig?.systemPrompt || '',
     appendPrompt: appendedPrompt,
     ...(resolvedRemoteConfig?.allowedTools.length
-      ? { allowedTools: resolvedRemoteConfig.allowedTools }
+      ? { capabilities: { allowedTools: resolvedRemoteConfig.allowedTools } }
       : {}),
     ...(agentId
       ? { availableSkills: resolveAvailableSkills(agentId) }
@@ -289,6 +292,14 @@ export async function resolveAgentStreamConfig(
       agentId,
     );
     if (subagentDefinitions) {
+      const registry = new SkillRegistry(defaultRegistry);
+      await loadSkillsFromFilesystem(
+        resolvedWorkingDirectory.path,
+        agentOptions.settingSources,
+        { extraUserSkillDirs: agentOptions.extraUserSkillDirs },
+        registry,
+      );
+      materializeSubagentSkills(subagentDefinitions, registry);
       agentOptions.subAgents = subagentDefinitions;
     }
   }
@@ -347,6 +358,18 @@ export function wrapMemorySnapshot(snapshot: string): string {
   return snapshot ? `<memories>\n${snapshot}\n</memories>` : '';
 }
 
+export function materializeSubagentSkills(
+  definitions: Record<string, AgentDefinition>,
+  registry: SkillRegistry,
+): void {
+  for (const definition of Object.values(definitions)) {
+    definition.capabilities = {
+      ...definition.capabilities,
+      skills: filterSkillsByAllowlist(registry.getUserInvocable(), definition.availableSkills),
+    };
+  }
+}
+
 function buildCustomTools(provider: FileMemoryProvider): ToolDefinition[] {
   return [createMemoryTool(provider), createMemorySearchTool(provider), createSessionSearchTool(provider)];
 }
@@ -356,7 +379,9 @@ export function canDelegateToSubagents(
   hasExplicitToolConfig: boolean,
 ): boolean {
   if (!hasExplicitToolConfig) return true;
-  return allowedTools?.some((tool) => SUBAGENT_DELEGATION_TOOLS.has(tool)) ?? false;
+  return allowedTools?.some((tool) => tool === '*' || [...SUBAGENT_DELEGATION_TOOLS].some(
+    (name) => name === tool || (tool.endsWith('*') && name.startsWith(tool.slice(0, -1))),
+  )) ?? false;
 }
 
 export function buildSubagentDefinitions(
@@ -366,11 +391,11 @@ export function buildSubagentDefinitions(
 ): Record<string, AgentDefinition> | undefined {
   const result: Record<string, AgentDefinition> = {};
   for (const [key, def] of Object.entries(defs)) {
-    result[key] = applySubagentPolicy(def, mainDefinition.allowedTools);
+    result[key] = applySubagentPolicy(def, mainDefinition.capabilities?.allowedTools);
   }
 
   if (agentId) {
-    result[agentId] = applySubagentPolicy(mainDefinition, mainDefinition.allowedTools);
+    result[agentId] = applySubagentPolicy(mainDefinition, mainDefinition.capabilities?.allowedTools);
   }
 
   return Object.keys(result).length > 0 ? result : undefined;
@@ -381,10 +406,11 @@ function normalizeSubagentDefinitions(
 ): Record<string, AgentDefinition> {
   if (!defs) return {};
   return Object.fromEntries(
-    Object.entries(defs).map(([name, definition]) => [
+    Object.entries(defs).map(([name, { allowedTools, disallowedTools, ...definition }]) => [
       name,
       {
         ...definition,
+        capabilities: { allowedTools, disallowedTools },
         prompt: definition.prompt ?? '',
       },
     ]),
@@ -397,16 +423,19 @@ function applySubagentPolicy(
 ): AgentDefinition {
   return {
     ...definition,
-    ...(definition.allowedTools && definition.allowedTools.length > 0
-      ? {}
-      : inheritedAllowedTools
-        ? { allowedTools: inheritedAllowedTools }
-        : {}),
-    disallowedTools: [
-      ...new Set([
-        ...(definition.disallowedTools ?? []),
-        ...SUBAGENT_DISALLOWED_TOOLS,
-      ]),
-    ],
+    capabilities: {
+      ...definition.capabilities,
+      ...(definition.capabilities?.allowedTools && definition.capabilities.allowedTools.length > 0
+        ? {}
+        : inheritedAllowedTools
+          ? { allowedTools: inheritedAllowedTools }
+          : {}),
+      disallowedTools: [
+        ...new Set([
+          ...(definition.capabilities?.disallowedTools ?? []),
+          ...SUBAGENT_DISALLOWED_TOOLS,
+        ]),
+      ],
+    },
   };
 }

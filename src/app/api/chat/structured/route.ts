@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { query } from '@zerone-agent/agent-sdk';
 import type { AgentOptions, SDKMessage, SDKResultMessage } from '@zerone-agent/agent-sdk';
 import { buildToolSubprocessEnv } from '@/lib/tool-subprocess-env';
+import { createSdkDiagnostics } from '@/lib/agent-client/diagnostics';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -72,7 +73,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const queryOptions: Partial<AgentOptions> = {
+    const queryOptions: AgentOptions = {
+      logger: createSdkDiagnostics(),
       cwd: options?.cwd || process.cwd(),
       model: options?.model,
       outputFormat,
@@ -80,7 +82,7 @@ export async function POST(request: NextRequest) {
       toolEnvInherit: false,
     };
 
-    const stream = query({ prompt, options: queryOptions as AgentOptions });
+    const stream = query({ prompt, options: queryOptions });
     const { text, structured } = await accumulateFromStream(stream);
 
     return NextResponse.json({ result: formatResult(text, structured) });

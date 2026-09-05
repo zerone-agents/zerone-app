@@ -72,6 +72,37 @@ function deferredExecutor(): CronHeadlessExecutor & {
 const neverEndingExecutor: CronHeadlessExecutor = () => new Promise(() => {});
 
 describe('cron execution coordination', () => {
+  it('returns an immutable pending claim while execution runs, then waits for completion', async () => {
+    useTemporaryDatabase();
+    const executor = deferredExecutor();
+    const coordinator = new CronExecutionCoordinator({ executor, publish: () => {} });
+    const claim = await coordinator.enqueue(task, 1234);
+    assert.equal(claim.status, 'pending');
+    assert.equal(getCronExecution(claim.id)?.status, 'running');
+    let completed = false;
+    const completion = coordinator.waitForExecution(claim.id).then(() => { completed = true; });
+    await Promise.resolve();
+    assert.equal(completed, false);
+    const skipped = await coordinator.enqueue(task, 1235);
+    assert.equal(skipped.status, 'skipped');
+    const duplicate = await coordinator.enqueue(task, 1234);
+    assert.equal(duplicate.id, claim.id);
+    executor.resolve({ output: 'done' });
+    await completion;
+    assert.equal(getCronExecution(claim.id)?.status, 'succeeded');
+    assert.equal(claim.status, 'pending');
+    await coordinator.stop({ drainMs: 0 });
+  });
+  it('persists manual enqueue without consuming a scheduled occurrence', async () => {
+    useTemporaryDatabase();
+    const coordinator = new CronExecutionCoordinator({ executor: async () => ({ output: 'done' }), publish: () => {} });
+    const claim = await coordinator.enqueue(task, 1234, 'manual');
+    assert.equal(claim.scheduled_fire_time, null);
+    await coordinator.waitForExecution(claim.id);
+    const next = await coordinator.enqueue(task, 1234, 'manual');
+    assert.notEqual(next.id, claim.id);
+    await coordinator.stop({ drainMs: 100 });
+  });
   it('waits for the registered chat runtime after the API acknowledges startup', async () => {
     useTemporaryDatabase();
     const executionId = createCronExecution(task.id, null, task.prompt);

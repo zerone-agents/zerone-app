@@ -66,6 +66,20 @@ export class CronService {
     return result.executionId;
   }
 
+  async enqueueNow(taskId: string): Promise<CronExecution> {
+    const task = await this.getTask(taskId);
+    if (!task) throw new Error(`Task ${taskId} not found`);
+    return this.runtime.enqueue(task, Date.now());
+  }
+
+  async runNow(taskId: string): Promise<CronExecution> {
+    const claimed = await this.enqueueNow(taskId);
+    await this.runtime.waitForExecution(claimed.id);
+    const execution = getCronExecution(claimed.id);
+    if (!execution) throw new Error(`Cron execution ${claimed.id} was not persisted`);
+    return execution;
+  }
+
   async updateTask(id: string, updates: {
     name?: string;
     prompt?: string;
@@ -142,10 +156,10 @@ export function getSdkCronService(): SdkCronService {
     },
     delete: (taskId) => service.deleteTask(taskId),
     async runNow(taskId) {
-      const executionId = await service.fireNow(taskId);
-      const execution = getCronExecution(executionId);
-      if (!execution) throw new Error(`Cron execution ${executionId} was not persisted`);
-      return toSdkCronExecution(execution);
+      return toSdkCronExecution(await service.runNow(taskId));
+    },
+    async enqueueNow(taskId) {
+      return toSdkCronExecution(await service.enqueueNow(taskId));
     },
     async listExecutions(query: CronExecutionQuery = {}) {
       if (!query.cronTaskId) {

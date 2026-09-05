@@ -1,6 +1,6 @@
 import type { CronTask } from '@zerone-agent/agent-sdk';
-import { claimCronExecution, updateCronExecution } from '@/lib/db';
-import type { CronExecutionStatus } from '@/types';
+import { claimCronExecution, getCronExecution, updateCronExecution } from '@/lib/db';
+import type { CronExecution, CronExecutionStatus } from '@/types';
 import { SYSTEM_SLEEP_INTERRUPTED_REASON } from './execution-reasons';
 
 export type CronHeadlessExecutor = (
@@ -60,6 +60,11 @@ export class CronExecutionCoordinator {
   }
 
   async submit(task: CronTask, scheduledFireTime: number): Promise<CronExecutionResult> {
+    const execution = await this.enqueue(task, scheduledFireTime);
+    return { executionId: execution.id, status: execution.status };
+  }
+
+  async enqueue(task: CronTask, scheduledFireTime: number, trigger: 'scheduled' | 'manual' = 'scheduled'): Promise<CronExecution> {
     if (!this.accepting) {
       throw new Error('Cron execution coordinator is no longer accepting submissions');
     }
@@ -67,16 +72,19 @@ export class CronExecutionCoordinator {
     const claim = claimCronExecution({
       cronTaskId: task.id,
       prompt: task.prompt,
-      scheduledFireTime,
+      scheduledFireTime: trigger === 'manual' ? null : scheduledFireTime,
     });
+    const execution = getCronExecution(claim.executionId);
+    if (!execution) throw new Error(`Cron execution ${claim.executionId} was not persisted`);
+    const snapshot = { ...execution };
 
     if (claim.kind === 'duplicate') {
-      return { executionId: claim.executionId, status: claim.status };
+      return snapshot;
     }
 
     if (claim.kind === 'skipped') {
       this.publishEvent(task, claim.executionId, scheduledFireTime, 'skipped');
-      return { executionId: claim.executionId, status: 'skipped' };
+      return snapshot;
     }
 
     const controller = new AbortController();
@@ -92,8 +100,14 @@ export class CronExecutionCoordinator {
       scheduledFireTime,
       controller,
     );
+    void activeExecution.completion.catch(() => {});
 
-    return { executionId: claim.executionId, status: 'pending' };
+    return snapshot;
+  }
+
+  async waitForExecution(executionId: string): Promise<void> {
+    const active = [...this.active.values()].find((execution) => execution.executionId === executionId);
+    await active?.completion;
   }
 
   async stop(options: { drainMs: number }): Promise<void> {
