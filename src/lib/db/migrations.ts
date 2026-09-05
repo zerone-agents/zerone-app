@@ -570,6 +570,33 @@ function runMigrations(db: Database.Database): void {
 
   addColumnIfMissing(db, 'chat_sessions', "effort TEXT NOT NULL DEFAULT ''");
 
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS stream_session_revisions (
+      session_id TEXT PRIMARY KEY REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL CHECK(revision >= 0),
+      active_generation_id TEXT
+    );
+    CREATE TABLE IF NOT EXISTS stream_generations (
+      session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      generation_id TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('running', 'terminal-awaiting-persist', 'persisted-awaiting-reconciliation', 'reconciled')),
+      started_at INTEGER NOT NULL,
+      terminal_seq INTEGER,
+      commit_token TEXT,
+      committed_through_seq INTEGER,
+      reconciled_at INTEGER,
+      PRIMARY KEY(session_id, generation_id)
+    );
+    CREATE TABLE IF NOT EXISTS stream_generation_messages (
+      session_id TEXT NOT NULL,
+      generation_id TEXT NOT NULL,
+      message_id TEXT NOT NULL UNIQUE REFERENCES messages(id) ON DELETE CASCADE,
+      ordinal INTEGER NOT NULL,
+      PRIMARY KEY(session_id, generation_id, ordinal),
+      FOREIGN KEY(session_id, generation_id) REFERENCES stream_generations(session_id, generation_id) ON DELETE CASCADE
+    );
+  `);
+
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');
   addColumnIfMissing(db, 'memory_audit_events', "scope TEXT NOT NULL DEFAULT 'global'");

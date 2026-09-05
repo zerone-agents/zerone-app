@@ -3,6 +3,7 @@
 
 export { getDb, closeDb } from './connection';
 export * from './sessions';
+export * from './stream-generations';
 export * from './messages';
 export * from './settings';
 export * from './tasks';

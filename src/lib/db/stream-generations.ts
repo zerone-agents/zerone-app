@@ -1,0 +1,144 @@
+import type Database from 'better-sqlite3';
+import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
+
+interface GenerationRow {
+  session_id: string;
+  generation_id: string;
+  state: GenerationDescriptor['state'] | 'reconciled';
+  started_at: number;
+  terminal_seq: number | null;
+  commit_token: string | null;
+  committed_through_seq: number | null;
+  reconciled_at: number | null;
+}
+
+function identifier(value: string): void {
+  if (typeof value !== 'string' || !value.length) throw new Error('Invalid stream identifier');
+}
+function sequence(value: number): void {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid stream sequence');
+}
+
+/** Durable authority. All callbacks run synchronously on the supplied database connection. */
+export class StreamGenerationStore {
+  constructor(private readonly db: Database.Database) {}
+
+  private row(sessionId: string, generationId: string): GenerationRow | undefined {
+    return this.db.prepare('SELECT * FROM stream_generations WHERE session_id = ? AND generation_id = ?')
+      .get(sessionId, generationId) as GenerationRow | undefined;
+  }
+
+  private advance(sessionId: string): void {
+    const result = this.db.prepare('UPDATE stream_session_revisions SET revision = revision + 1 WHERE session_id = ? AND revision < ?')
+      .run(sessionId, Number.MAX_SAFE_INTEGER);
+    if (result.changes !== 1) throw new Error('Missing or exhausted inventory revision');
+  }
+
+  registerStreamGeneration(sessionId: string, generationId: string, startedAt: number): void {
+    identifier(sessionId); identifier(generationId); sequence(startedAt);
+    this.db.transaction(() => {
+      const existing = this.row(sessionId, generationId);
+      if (existing) {
+        if (existing.started_at !== startedAt) throw new Error('Generation identity conflict');
+        return;
+      }
+      this.db.prepare('INSERT OR IGNORE INTO stream_session_revisions(session_id, revision) VALUES (?, 0)').run(sessionId);
+      this.db.prepare("INSERT INTO stream_generations(session_id, generation_id, state, started_at) VALUES (?, ?, 'running', ?)")
+        .run(sessionId, generationId, startedAt);
+      this.db.prepare('UPDATE stream_session_revisions SET active_generation_id = ? WHERE session_id = ?').run(generationId, sessionId);
+      this.advance(sessionId);
+    }).immediate();
+  }
+
+  markGenerationTerminal(sessionId: string, generationId: string, terminalSeq: number): void {
+    sequence(terminalSeq);
+    this.db.transaction(() => {
+      const row = this.row(sessionId, generationId);
+      if (!row) throw new Error('Unknown generation');
+      if (row.terminal_seq !== null) {
+        if (row.terminal_seq !== terminalSeq) throw new Error('Conflicting terminal sequence');
+        return;
+      }
+      this.db.prepare("UPDATE stream_generations SET state = 'terminal-awaiting-persist', terminal_seq = ? WHERE session_id = ? AND generation_id = ?")
+        .run(terminalSeq, sessionId, generationId);
+      this.advance(sessionId);
+    }).immediate();
+  }
+
+  commitGenerationMessages(proof: PersistedProof, writeMessages: (db: Database.Database) => string[]): void {
+    identifier(proof.commitToken); sequence(proof.committedThroughSeq);
+    this.db.transaction(() => {
+      const row = this.row(proof.sessionId, proof.generationId);
+      if (!row || row.terminal_seq !== proof.committedThroughSeq) throw new Error('Proof does not match terminal sequence');
+      if (row.commit_token !== null) {
+        if (row.commit_token !== proof.commitToken) throw new Error('Conflicting commit token');
+        return;
+      }
+      const messageIds = writeMessages(this.db);
+      if (!Array.isArray(messageIds)) throw new Error('Message writer must return message IDs synchronously');
+      messageIds.forEach((messageId, ordinal) => {
+        identifier(messageId);
+        if (!this.db.prepare('SELECT 1 FROM messages WHERE id = ? AND session_id = ?').get(messageId, proof.sessionId)) {
+          throw new Error('Generation message is missing or belongs to another session');
+        }
+        this.db.prepare('INSERT INTO stream_generation_messages(session_id, generation_id, message_id, ordinal) VALUES (?, ?, ?, ?)')
+          .run(proof.sessionId, proof.generationId, messageId, ordinal);
+      });
+      this.db.prepare("UPDATE stream_generations SET state = 'persisted-awaiting-reconciliation', commit_token = ?, committed_through_seq = ? WHERE session_id = ? AND generation_id = ?")
+        .run(proof.commitToken, proof.committedThroughSeq, proof.sessionId, proof.generationId);
+      this.advance(proof.sessionId);
+    }).immediate();
+  }
+
+  readPersistedGeneration(sessionId: string, generationId: string): {
+    proof: PersistedProof; messageIds: string[]; reconciledAt: number | null;
+  } | null {
+    return this.db.transaction(() => {
+      const row = this.row(sessionId, generationId);
+      if (!row || row.commit_token === null || row.committed_through_seq === null) return null;
+      const messages = this.db.prepare('SELECT message_id FROM stream_generation_messages WHERE session_id = ? AND generation_id = ? ORDER BY ordinal')
+        .all(sessionId, generationId) as { message_id: string }[];
+      return {
+        proof: { sessionId, generationId, committedThroughSeq: row.committed_through_seq, commitToken: row.commit_token },
+        messageIds: messages.map(message => message.message_id), reconciledAt: row.reconciled_at,
+      };
+    })();
+  }
+
+  reconcileGeneration(sessionId: string, generationId: string, commitToken: string): StreamReconciledAck {
+    return this.db.transaction((): StreamReconciledAck => {
+      const row = this.row(sessionId, generationId);
+      if (!row || row.commit_token === null || row.commit_token !== commitToken) throw new Error('Invalid reconciliation token');
+      const reconciledAt = row.reconciled_at ?? Date.now();
+      if (row.reconciled_at === null) {
+        this.db.prepare("UPDATE stream_generations SET state = 'reconciled', reconciled_at = ? WHERE session_id = ? AND generation_id = ?")
+          .run(reconciledAt, sessionId, generationId);
+        this.db.prepare('UPDATE stream_session_revisions SET active_generation_id = NULL WHERE session_id = ? AND active_generation_id = ?')
+          .run(sessionId, generationId);
+        this.advance(sessionId);
+      }
+      return { type: 'stream.reconciled-ack', sessionId, generationId, commitToken, reconciledAt };
+    }).immediate();
+  }
+
+  listGenerationInventory(sessionId: string): StreamGenerationInventory {
+    return this.db.transaction((): StreamGenerationInventory => {
+      const version = this.db.prepare('SELECT revision, active_generation_id FROM stream_session_revisions WHERE session_id = ?')
+        .get(sessionId) as { revision: number; active_generation_id: string | null } | undefined;
+      const rows = this.db.prepare("SELECT * FROM stream_generations WHERE session_id = ? AND state != 'reconciled' ORDER BY started_at, generation_id")
+        .all(sessionId) as GenerationRow[];
+      const descriptor = (row: GenerationRow): GenerationDescriptor => ({
+        generationId: row.generation_id, state: row.state as GenerationDescriptor['state'],
+        startedAt: row.started_at, headSeq: row.terminal_seq,
+        persistedProof: row.commit_token !== null && row.committed_through_seq !== null
+          ? { committedThroughSeq: row.committed_through_seq, commitToken: row.commit_token } : null,
+      });
+      const active = rows.find(row => row.generation_id === version?.active_generation_id);
+      return {
+        type: 'stream.generation-inventory', sessionId, inventoryRevision: version?.revision ?? 0,
+        activeGeneration: active ? descriptor(active) : null,
+        unreconciledGenerations: rows.filter(row => row !== active).map(descriptor),
+      };
+    })();
+  }
+}
