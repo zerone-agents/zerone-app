@@ -236,6 +236,12 @@ describe('toSdkMcpConfig', () => {
 });
 
 describe('buildMcpConfigurationPromptBlock', () => {
+  it('preserves the SDK stdio stderr policy', () => {
+    assert.deepEqual(toSdkMcpConfig({ quiet: { command: 'node', stderr: 'ignore' } }).quiet,
+      { command: 'node', args: undefined, env: undefined, stderr: 'ignore' });
+    assert.deepEqual(toSdkMcpConfig({ loud: { command: 'node', stderr: 'inherit' } }).loud,
+      { command: 'node', args: undefined, env: undefined, stderr: 'inherit' });
+  });
   it('instructs the model how to modify global and project MCP files', () => {
     const block = buildMcpConfigurationPromptBlock({
       globalPath: '/Users/example/.zerone/mcp.json',

@@ -10,7 +10,7 @@ export type ClaimCronExecutionResult =
 export interface ClaimCronExecutionInput {
   cronTaskId: string;
   prompt: string;
-  scheduledFireTime: number;
+  scheduledFireTime: number | null;
 }
 
 export function claimCronExecution(input: ClaimCronExecutionInput): ClaimCronExecutionResult {
@@ -65,8 +65,9 @@ export function claimCronExecution(input: ClaimCronExecutionInput): ClaimCronExe
 function consumeScheduledFire(
   db: ReturnType<typeof getDb>,
   cronTaskId: string,
-  scheduledFireTime: number,
+  scheduledFireTime: number | null,
 ): void {
+  if (scheduledFireTime === null) return;
   db.prepare(
     `UPDATE cron_tasks
      SET last_fired_at = CASE

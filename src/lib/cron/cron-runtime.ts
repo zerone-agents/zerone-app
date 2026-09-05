@@ -119,6 +119,17 @@ export class CronRuntime {
     return this.coordinator.submit(task, scheduledFireTime);
   }
 
+  async enqueue(task: CronTask, scheduledFireTime: number) {
+    if (this.closing) throw new Error('Cron runtime is shutting down');
+    await this.start();
+    if (this.closing || !this.coordinator) throw new Error('Cron runtime is shutting down');
+    return this.coordinator.enqueue(task, scheduledFireTime, 'manual');
+  }
+
+  async waitForExecution(executionId: string): Promise<void> {
+    await this.coordinator?.waitForExecution(executionId);
+  }
+
   async stop(options: { drainMs?: number } = {}): Promise<void> {
     if (this.stopPromise) return this.stopPromise;
 

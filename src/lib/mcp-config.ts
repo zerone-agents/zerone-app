@@ -208,6 +208,7 @@ export function toSdkMcpConfig(
           command: config.command,
           args: config.args,
           env: config.env,
+          ...(config.stderr === 'inherit' || config.stderr === 'ignore' ? { stderr: config.stderr } : {}),
         };
         if (config.retryPolicy) {
           stdioConfig.retryPolicy = config.retryPolicy;

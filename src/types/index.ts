@@ -773,6 +773,8 @@ export interface McpRetryPolicy {
 }
 
 export interface MCPServerConfig {
+  /** SDK policy for stdio server diagnostics; omitted keeps the SDK default. */
+  stderr?: 'inherit' | 'ignore';
   command?: string;
   args?: string[];
   env?: Record<string, string>;

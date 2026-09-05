@@ -1,4 +1,4 @@
-import type { ContentBlockParam } from '@zerone-agent/agent-sdk';
+import type { AgentInput } from '@zerone-agent/agent-sdk';
 import type { FileAttachment } from '@/types';
 import { isImageFile } from '@/types';
 import fs from 'fs';
@@ -80,7 +80,7 @@ export interface BuildFinalPromptOptions {
   workingDirectory: string;
 }
 
-export async function buildFinalPrompt(opts: BuildFinalPromptOptions): Promise<string | ContentBlockParam[]> {
+export async function buildFinalPrompt(opts: BuildFinalPromptOptions): Promise<AgentInput> {
   const { prompt, files, imageAgentMode, useHistory, conversationHistory, workingDirectory } = opts;
 
   const basePrompt = useHistory
@@ -143,7 +143,7 @@ export async function buildFinalPrompt(opts: BuildFinalPromptOptions): Promise<s
 
     contentBlocks.push({ type: 'text', text: textWithImageRefs });
 
-    return contentBlocks as ContentBlockParam[];
+    return contentBlocks;
   }
 
   return textPrompt;

@@ -1,4 +1,5 @@
 import { createAgent } from '@zerone-agent/agent-sdk';
+import { createSdkDiagnostics } from './agent-client/diagnostics';
 import type { Agent } from '@zerone-agent/agent-sdk';
 import { EventEmitter } from 'node:events';
 import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
@@ -67,6 +68,7 @@ export function initMemorySummaryScheduler(): void {
     callAgent: async (systemPrompt, userPrompt, context, options) => {
       const resolved = resolveForAgentRuntime();
       const agent = createAgent({
+        logger: createSdkDiagnostics(),
         apiKey: resolved.provider?.api_key ?? undefined,
         baseURL: resolved.provider?.base_url ?? undefined,
         apiType: resolved.apiType,
@@ -76,7 +78,7 @@ export function initMemorySummaryScheduler(): void {
         agent: {
           description: 'Workspace memory summarizer',
           prompt: systemPrompt,
-          allowedTools: context.allowedTools,
+          capabilities: { allowedTools: context.allowedTools },
           maxTurns: 10,
         },
       });
@@ -139,6 +141,7 @@ export function initDreamScheduler(): void {
     callAgent: async (systemPrompt, userPrompt, options) => {
       const resolved = resolveForAgentRuntime();
       const agent = createAgent({
+        logger: createSdkDiagnostics(),
         apiKey: resolved.provider?.api_key ?? undefined,
         baseURL: resolved.provider?.base_url ?? undefined,
         apiType: resolved.apiType,
@@ -148,7 +151,7 @@ export function initDreamScheduler(): void {
         agent: {
           description: 'Global memory dreaming agent',
           prompt: systemPrompt,
-          allowedTools: ['Memory', 'MemorySearch'],
+          capabilities: { allowedTools: ['Memory', 'MemorySearch'] },
           maxTurns: 20,
         },
       });
@@ -375,7 +378,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           sdkVersion: process.env.AGENT_SDK_VERSION || 'unknown',
         });
         const conversation = traceLlmRequestSession(sessionId, activeAgent.query(
-          finalPrompt as unknown as string,
+          finalPrompt,
         ));
 
         let sdkUserIdCaptured = false;
@@ -411,7 +414,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
             break;
           }
 
-          switch ((message as { type: string }).type) {
+          switch (message.type) {
             case 'user': {
               const userMsg = message as import('@zerone-agent/agent-sdk').SDKUserMessage;
               if (!sdkUserIdCaptured && currentUserMessageId && userMsg.uuid) {
@@ -482,7 +485,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
             }
 
             case 'compact': {
-              compactHandler(message as unknown as { type: 'compact'; phase: string; text?: string; summary?: string }, streamCtx);
+              compactHandler(message, streamCtx);
               break;
             }
 

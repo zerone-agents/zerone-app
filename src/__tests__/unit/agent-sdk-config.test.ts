@@ -2,10 +2,12 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import type { AgentDefinition } from '@zerone-agent/agent-sdk';
+import { SkillRegistry } from '@zerone-agent/agent-sdk';
 import {
   buildSubagentDefinitions,
   canDelegateToSubagents,
   wrapMemorySnapshot,
+  materializeSubagentSkills,
 } from '../../lib/agent-client/resolve-config';
 
 describe('SDK memory prompt block', () => {
@@ -18,6 +20,13 @@ describe('SDK memory prompt block', () => {
 });
 
 describe('SDK Subagent delegation availability', () => {
+  it('supports the SDK allow-side wildcard rules', () => {
+    assert.equal(canDelegateToSubagents(['*'], true), true);
+    assert.equal(canDelegateToSubagents(['Multi*'], true), true);
+    assert.equal(canDelegateToSubagents(['Ta*'], true), true);
+    assert.equal(canDelegateToSubagents(['Read*'], true), false);
+    assert.equal(canDelegateToSubagents(['*Task'], true), false);
+  });
   it('does not attach Subagents when an explicit tool list omits delegation tools', () => {
     assert.equal(canDelegateToSubagents(['Read', 'Bash'], true), false);
   });
@@ -40,10 +49,24 @@ describe('SDK Subagent delegation availability', () => {
 });
 
 describe('SDK Subagent configuration', () => {
+  it('materializes each child skill selection without copying other child skills', () => {
+    const registry = new SkillRegistry();
+    for (const name of ['read', 'write']) {
+      registry.register({ name, description: name, getPrompt: async () => [{ type: 'text', text: name }] });
+    }
+    const definitions: Record<string, AgentDefinition> = {
+      reader: { description: '', prompt: '', availableSkills: ['read'] },
+      disabled: { description: '', prompt: '', availableSkills: ['__zerone_no_enabled_skills__'] },
+    };
+    materializeSubagentSkills(definitions, registry);
+    assert.deepEqual(definitions.reader.capabilities?.skills?.map((skill) => skill.name), ['read']);
+    assert.deepEqual(definitions.disabled.capabilities?.skills, []);
+    assert.equal(registry.getAll().length, 2);
+  });
   const mainDefinition: AgentDefinition = {
     description: 'Main Agent',
     prompt: 'Main prompt',
-    allowedTools: ['Read', 'Bash', 'Memory', 'Task'],
+    capabilities: { allowedTools: ['Read', 'Bash', 'Memory', 'Task'] },
     availableSkills: ['main-skill'],
     maxTurns: 50,
   };
@@ -52,8 +75,8 @@ describe('SDK Subagent configuration', () => {
     const definitions = buildSubagentDefinitions({}, mainDefinition, 'main-agent');
 
     assert.equal(definitions?.['main-agent']?.prompt, 'Main prompt');
-    assert.deepEqual(definitions?.['main-agent']?.allowedTools, mainDefinition.allowedTools);
-    assert.deepEqual(definitions?.['main-agent']?.disallowedTools, [
+    assert.deepEqual(definitions?.['main-agent']?.capabilities?.allowedTools, mainDefinition.capabilities?.allowedTools);
+    assert.deepEqual(definitions?.['main-agent']?.capabilities?.disallowedTools, [
       'Task',
       'MultiTask',
       'Memory',
@@ -70,7 +93,7 @@ describe('SDK Subagent configuration', () => {
       },
     }, mainDefinition, 'main-agent');
 
-    assert.deepEqual(definitions?.researcher.allowedTools, mainDefinition.allowedTools);
+    assert.deepEqual(definitions?.researcher.capabilities?.allowedTools, mainDefinition.capabilities?.allowedTools);
   });
 
   it('treats an empty Subagent allowlist as missing instead of granting every tool', () => {
@@ -78,11 +101,11 @@ describe('SDK Subagent configuration', () => {
       researcher: {
         description: 'Researcher',
         prompt: 'Research carefully',
-        allowedTools: [],
+        capabilities: { allowedTools: [] },
       },
     }, mainDefinition, 'main-agent');
 
-    assert.deepEqual(definitions?.researcher.allowedTools, mainDefinition.allowedTools);
+    assert.deepEqual(definitions?.researcher.capabilities?.allowedTools, mainDefinition.capabilities?.allowedTools);
   });
 
   it('preserves an explicit Subagent allowlist and merges denied tools', () => {
@@ -90,13 +113,12 @@ describe('SDK Subagent configuration', () => {
       reviewer: {
         description: 'Reviewer',
         prompt: 'Review carefully',
-        allowedTools: ['Read', 'Grep'],
-        disallowedTools: ['Bash'],
+        capabilities: { allowedTools: ['Read', 'Grep'], disallowedTools: ['Bash'] },
       },
     }, mainDefinition, 'main-agent');
 
-    assert.deepEqual(definitions?.reviewer.allowedTools, ['Read', 'Grep']);
-    assert.deepEqual(definitions?.reviewer.disallowedTools, [
+    assert.deepEqual(definitions?.reviewer.capabilities?.allowedTools, ['Read', 'Grep']);
+    assert.deepEqual(definitions?.reviewer.capabilities?.disallowedTools, [
       'Bash',
       'Task',
       'MultiTask',
