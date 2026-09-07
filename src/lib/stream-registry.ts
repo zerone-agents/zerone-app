@@ -2,7 +2,8 @@ import type { RuntimeStreamEvent, ServerStreamState } from './stream-registry/ty
 import type { AgentRuntimeEvent, SessionStreamSnapshot } from '@/types';
 import { applyRuntimeEvent } from './stream-registry/apply-runtime-event';
 import { buildServerSnapshot } from './stream-registry/snapshot';
-import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS, EVENT_LOG_LIMIT } from './stream-registry/types';
+import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS } from './stream-registry/types';
+import { StreamReplayLog, type ReplaySlice } from './stream-registry/replay-log';
 import { markBlocksComplete } from './stream-session-manager/stream-blocks';
 import { assembleFinalContent } from './stream-session-manager/final-content';
 import type { StreamGenerationStore } from './db/stream-generations';
@@ -15,6 +16,7 @@ export interface StreamGenerationHandle {
 }
 
 interface RegisteredStreamState extends ServerStreamState {
+  replayLog: StreamReplayLog;
   generationId: string;
   resolveTerminal: (sequence: number) => void;
   rejectTerminal: (error: unknown) => void;
@@ -81,6 +83,7 @@ export class StreamRegistry {
     // Registration callers may attach their collector after synchronous lifecycle failure.
     void terminalObserved.catch(() => {});
     const state: RegisteredStreamState = {
+      replayLog: new StreamReplayLog(generationId),
       generationId,
       resolveTerminal,
       rejectTerminal,
@@ -145,8 +148,7 @@ export class StreamRegistry {
   private recordEvent(state: RegisteredStreamState, event: AgentRuntimeEvent): void {
     state.sequence += 1;
     const runtimeEvent = { generationId: state.generationId, seq: state.sequence, startedAt: state.startedAt, event };
-    state.eventLog.push(runtimeEvent);
-    if (state.eventLog.length > EVENT_LOG_LIMIT) state.eventLog.shift();
+    state.replayLog.append(runtimeEvent);
     for (const listener of state.runtimeListeners) listener(runtimeEvent);
   }
 
@@ -383,7 +385,11 @@ export class StreamRegistry {
   }
 
   getEventsSince(sessionId: string, sinceSeq: number, generationId?: string): RuntimeStreamEvent[] {
-    return this.findState(sessionId, generationId)?.eventLog.filter((item) => item.seq > sinceSeq) ?? [];
+    return this.findState(sessionId, generationId)?.replayLog.replay(sinceSeq)?.events ?? [];
+  }
+
+  getReplay(sessionId: string, generationId: string, sinceSeq: number): ReplaySlice | null {
+    return this.findState(sessionId, generationId)?.replayLog.replay(sinceSeq) ?? null;
   }
 
   subscribeRuntime(
