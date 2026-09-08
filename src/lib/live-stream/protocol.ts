@@ -1,4 +1,5 @@
 import type { AgentRuntimeEvent, AgentRuntimeEventType } from '@/types';
+import type { CanonicalRuntimeEvent } from '../stream-registry/types';
 
 export const STREAM_PROTOCOL_VERSION = 2 as const;
 export const MAX_DATA_FRAME_BYTES = 64 * 1024;
@@ -16,7 +17,7 @@ export interface StreamCursor extends StreamIdentity {
 export interface DeltaOperation {
   fromSeq: number;
   throughSeq: number;
-  kind: AgentRuntimeEventType | 'runtime_fragment';
+  kind: CanonicalRuntimeEvent['type'] | 'runtime_fragment';
   payload: Omit<AgentRuntimeEvent, 'type'> & { fragmentId?: string; partIndex?: number; partCount?: number };
 }
 
@@ -130,7 +131,7 @@ const eventTypes = new Set<DeltaOperation['kind']>([
   'tool_timeout', 'compact', 'status', 'result', 'usage', 'error', 'permission_request',
   'permission_resolved', 'user_question', 'question_resolved', 'mode_changed',
   'task_update', 'subagent_done', 'keep_alive', 'stopped', 'assistant_uuid', 'done',
-  'runtime_fragment',
+  'runtime_fragment', 'stream_terminal',
 ]);
 const coalescibleTypes = new Set<AgentRuntimeEventType>(['text', 'reasoning', 'tool_output']);
 const encoder = new TextEncoder();
@@ -153,12 +154,30 @@ function sequence(value: unknown): value is number {
 export type DeltaValidation = { ok: true; throughSeq: number } | { ok: false };
 
 /** Runtime shape validation is independent of the wire-frame size after fragment assembly. */
-export function isRuntimeEvent(value: unknown): value is AgentRuntimeEvent {
+export function isCanonicalRuntimeEvent(value: unknown): value is CanonicalRuntimeEvent {
   return record(value) && value.type !== 'runtime_fragment' && eventTypes.has(value.type as AgentRuntimeEventType)
     && typeof value.data === 'string'
     && (value.parent_tool_use_id === undefined || typeof value.parent_tool_use_id === 'string')
     && (value.task_index === undefined || sequence(value.task_index))
-    && (value.task_description === undefined || typeof value.task_description === 'string');
+    && (value.task_description === undefined || typeof value.task_description === 'string')
+    && (value.type !== 'stream_terminal' || parseTerminalState(value.data) !== null);
+}
+
+export interface TerminalState {
+  phase: 'completed' | 'stopped' | 'error'; completedAt: number;
+  error: string | null; errorCode: string | null; errorParams: Record<string, string | number> | null;
+  isUserStopped: boolean; isSteered?: boolean;
+}
+export function parseTerminalState(data: string): TerminalState | null {
+  try {
+    const value: unknown = JSON.parse(data);
+    if (!record(value) || !['completed', 'stopped', 'error'].includes(String(value.phase)) || !sequence(value.completedAt)
+      || (value.error !== null && typeof value.error !== 'string') || (value.errorCode !== null && typeof value.errorCode !== 'string')
+      || typeof value.isUserStopped !== 'boolean' || (value.isSteered !== undefined && typeof value.isSteered !== 'boolean')
+      || (value.errorParams !== null && (!record(value.errorParams) || !Object.values(value.errorParams).every(item =>
+        typeof item === 'string' || (typeof item === 'number' && Number.isFinite(item)))))) return null;
+    return value as unknown as TerminalState;
+  } catch { return null; }
 }
 
 /** Validate the entire envelope and all spans before a caller mutates its document. */
@@ -183,6 +202,7 @@ export function validateDeltaBatch(value: unknown, cursor: StreamCursor): DeltaV
     if (operation.fromSeq !== operation.throughSeq
       && !coalescibleTypes.has(operation.kind as AgentRuntimeEventType)) return invalid;
     const payload = operation.payload;
+    if (operation.kind === 'stream_terminal' && !parseTerminalState(payload.data as string)) return invalid;
     if (operation.kind === 'runtime_fragment' && (typeof payload.fragmentId !== 'string' || !payload.fragmentId
       || !sequence(payload.partIndex) || !sequence(payload.partCount) || payload.partCount < 1
       || payload.partIndex >= payload.partCount)) return invalid;

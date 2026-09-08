@@ -4,8 +4,11 @@ export interface RuntimeStreamEvent {
   generationId: string;
   seq: number;
   startedAt: number;
-  event: AgentRuntimeEvent | RuntimeFragment;
+  event: CanonicalRuntimeEvent | RuntimeFragment;
 }
+
+export interface RuntimeTerminal { type: 'stream_terminal'; data: string }
+export type CanonicalRuntimeEvent = AgentRuntimeEvent | RuntimeTerminal;
 
 /** One original event, encoded as JSON, split before assigning canonical sequence numbers. */
 export interface RuntimeFragment {

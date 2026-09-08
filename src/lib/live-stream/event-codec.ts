@@ -1,9 +1,8 @@
-import type { AgentRuntimeEvent } from '@/types';
-import type { RuntimeStreamEvent } from '../stream-registry/types';
+import type { CanonicalRuntimeEvent, RuntimeStreamEvent } from '../stream-registry/types';
 import { encodedFrameBytes, MAX_DATA_FRAME_BYTES, type StreamDeltaBatch, type StreamIdentity } from './protocol';
 
 /** Preserve original event boundaries (notably tool_output JSON/progress and newline semantics). */
-export function encodeRuntimeEvent(event: AgentRuntimeEvent, generationId: string, startedAt: number, firstSeq: number): RuntimeStreamEvent[] {
+export function encodeRuntimeEvent(event: CanonicalRuntimeEvent, generationId: string, startedAt: number, firstSeq: number): RuntimeStreamEvent[] {
   const encoded = JSON.stringify(event);
   if (encoded.length <= 8000) return [{ generationId, startedAt, seq: firstSeq, event }];
   const partCount = Math.ceil(encoded.length / 8000);

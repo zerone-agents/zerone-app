@@ -1,5 +1,5 @@
-import type { AgentRuntimeEvent } from '@/types';
-import { isRuntimeEvent, validateDeltaBatch, type StreamCursor, type StreamDeltaBatch } from './protocol';
+import type { CanonicalRuntimeEvent } from '../stream-registry/types';
+import { isCanonicalRuntimeEvent, validateDeltaBatch, type StreamCursor, type StreamDeltaBatch } from './protocol';
 
 interface PartialEvent {
   id: string;
@@ -15,17 +15,17 @@ export class DeltaEventDecoder {
   constructor(private readonly maxEventBytes = 64 * 1024 * 1024) {}
   get bufferedBytes(): number { return this.partial?.bytes ?? 0; }
 
-  accept(value: unknown, cursor: StreamCursor): { events: AgentRuntimeEvent[]; throughSeq: number } {
+  accept(value: unknown, cursor: StreamCursor): { events: CanonicalRuntimeEvent[]; throughSeq: number } {
     const validation = validateDeltaBatch(value, cursor);
     if (!validation.ok) throw new Error('Invalid delta batch');
     const batch = value as StreamDeltaBatch;
     let partial = this.partial ? { ...this.partial, parts: [...this.partial.parts] } : null;
-    const events: AgentRuntimeEvent[] = [];
+    const events: CanonicalRuntimeEvent[] = [];
     for (const operation of batch.operations) {
       const { kind, payload } = operation;
       if (kind !== 'runtime_fragment') {
         if (partial) throw new Error('Interrupted runtime fragment');
-        events.push({ type: kind, ...payload });
+        events.push({ ...payload, type: kind });
         continue;
       }
       partial ??= { id: payload.fragmentId!, nextPart: 0, partCount: payload.partCount!, parts: [], bytes: 0 };
@@ -38,7 +38,7 @@ export class DeltaEventDecoder {
       partial.nextPart++;
       if (partial.nextPart === partial.partCount) {
         const event: unknown = JSON.parse(partial.parts.join(''));
-        if (!isRuntimeEvent(event)) throw new Error('Invalid reconstructed event');
+        if (!isCanonicalRuntimeEvent(event)) throw new Error('Invalid reconstructed event');
         events.push(event);
         partial = null;
       }

@@ -1,6 +1,6 @@
-import type { RuntimeStreamEvent, ServerStreamState } from './stream-registry/types';
+import type { CanonicalRuntimeEvent, RuntimeStreamEvent, ServerStreamState } from './stream-registry/types';
 import type { AgentRuntimeEvent, SessionStreamSnapshot } from '@/types';
-import { applyRuntimeEvent } from './stream-registry/apply-runtime-event';
+import { applyIncrementalRuntimeEvent } from './live-stream/incremental-state';
 import { buildServerSnapshot } from './stream-registry/snapshot';
 import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS } from './stream-registry/types';
 import { StreamReplayLog, type ReplaySlice } from './stream-registry/replay-log';
@@ -151,7 +151,7 @@ export class StreamRegistry {
     return { collectorStream: forCollector, generation: { generationId, terminalObserved } };
   }
 
-  private recordEvent(state: RegisteredStreamState, event: AgentRuntimeEvent, terminal = false): void {
+  private recordEvent(state: RegisteredStreamState, event: CanonicalRuntimeEvent, terminal = false): void {
     const events = encodeRuntimeEvent(event, state.generationId, state.startedAt, state.sequence + 1);
     // Publish only after the whole original event is in canonical state: snapshots cannot
     // contain its final value labelled with an intermediate fragment sequence.
@@ -203,7 +203,7 @@ export class StreamRegistry {
         if (done) break;
         state.lastEventTime = Date.now();
         if (event.type === 'stopped') sourceStopped = true;
-        applyRuntimeEvent(state, event);
+        applyIncrementalRuntimeEvent(state, event);
         this.recordEvent(state, event);
       }
       this.complete(state, {
@@ -252,8 +252,10 @@ export class StreamRegistry {
       isSteered: state.snapshot.isSteered,
     };
     this.recordEvent(state, {
-      type: overrides.phase === 'stopped' ? 'stopped' : overrides.phase === 'error' ? 'error' : 'done',
-      data: overrides.error ?? '',
+      type: 'stream_terminal',
+      data: JSON.stringify({ phase: state.snapshot.phase, completedAt: state.snapshot.completedAt,
+        error: state.snapshot.error, errorCode: state.snapshot.errorCode, errorParams: state.snapshot.errorParams,
+        isUserStopped: state.snapshot.isUserStopped, isSteered: state.snapshot.isSteered }),
     }, true);
     try {
       state.lifecycle?.markGenerationTerminal(state.sessionId, state.generationId, state.sequence);

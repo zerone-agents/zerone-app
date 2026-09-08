@@ -48,7 +48,7 @@ describe('stream-registry to websocket forwarding', () => {
     const operations = frames.flatMap(frame => JSON.parse(frame).operations);
     const encoded = operations.filter(operation => operation.kind === 'runtime_fragment').map(operation => operation.payload.data).join('');
     assert.deepEqual(JSON.parse(encoded), original);
-    assert.equal(operations.at(-1).kind, 'done');
+    assert.equal(operations.at(-1).kind, 'stream_terminal');
     handleWebSocketMessage(ws, { type: 'stream.data-unsubscribe', sessionId: 'chunked-data',
       generationId: stream.generation.generationId, subscriptionEpoch: 'e' });
   });
