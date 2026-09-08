@@ -22,6 +22,13 @@
 
 ## File map
 
+### Execution checkpoint — 2026-09-08
+
+- Implemented: generation/proof SQLite transactions and post-commit inventory publication; generation-scoped registry retention; exact-generation message reads; independent control subscription, signals, and ACK deadlines.
+- Implemented: bounded canonical event fragments preserving original runtime payloads; delta frame packing and atomic fragment decoding; data-role WebSocket routing; foreground-prioritized shared scheduler; per-subscription epoch recovery, replay barriers, snapshot recovery, and transport stall detection.
+- Task 3 refinement: split the encoded original event into singleton `runtime_fragment` events rather than changing raw tool-output boundaries. Reassembly preserves progress JSON and newline semantics. The collector still receives the original SDK events.
+- Still required: incremental normalized document reducer; renderer control/data connection lifecycle, inventory revision checks, foreground-only publication and persisted reconciliation; removal of the legacy snapshot path; long-content windowing; full integration, performance, packaged-app, and adversarial acceptance gates. The overall optimization is not complete.
+
 - Create `src/lib/live-stream/protocol.ts`: v2 wire types, constants, validators, encoded-size checks.
 - Create `src/lib/live-stream/delta-reducer.ts`: pure normalized document reducer.
 - Create `src/lib/live-stream/data-send-scheduler.ts`: sole data-socket writer and priority/fairness policy.

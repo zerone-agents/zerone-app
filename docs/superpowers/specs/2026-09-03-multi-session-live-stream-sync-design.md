@@ -242,6 +242,8 @@ The control connection establishes the authoritative inventory before any data s
 
 ### Ordered events and immediate signals
 
+Oversized original runtime events are JSON-encoded into consecutive `runtime_fragment` canonical events before sequence assignment. Each fragment has a `fragmentId`, `partIndex`, and `partCount`, and occupies a singleton operation span. The renderer checkpoints an unfinished fragment assembly with its applied sequence, then validates and applies the original event exactly once after assembly. This preserves tool-output newline/progress semantics and also bounds structural events with large tool inputs/results. Snapshot capture observes the complete original event and its final fragment sequence atomically. Fragment operations are never coalesced.
+
 `StreamSignal.action` separates newly requested work from resolution-only summary updates, including when other questions remain pending. Only `requested` and `terminal` actions generate user notifications; `resolved` updates the sidebar without generating another request notification. A source terminal event and the registry's final terminal event share one stable generation-scoped notification ID, so immediate notice does not wait for stream closure or cause a duplicate notification during finalization.
 
 `StreamDeltaBatch` is the canonical ordered input to the renderer reducer. Before mutating the document, the renderer validates all of the following:

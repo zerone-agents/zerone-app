@@ -4,7 +4,16 @@ export interface RuntimeStreamEvent {
   generationId: string;
   seq: number;
   startedAt: number;
-  event: AgentRuntimeEvent;
+  event: AgentRuntimeEvent | RuntimeFragment;
+}
+
+/** One original event, encoded as JSON, split before assigning canonical sequence numbers. */
+export interface RuntimeFragment {
+  type: 'runtime_fragment';
+  data: string;
+  fragmentId: string;
+  partIndex: number;
+  partCount: number;
 }
 
 /** server 侧 stream 状态核心字段（与 ActiveStream 的共享部分同构） */

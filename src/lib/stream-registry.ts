@@ -9,6 +9,7 @@ import { assembleFinalContent } from './stream-session-manager/final-content';
 import type { StreamGenerationStore } from './db/stream-generations';
 import { RegistrySignals } from './live-stream/registry-signals';
 import type { StreamSignal } from './live-stream/protocol';
+import { encodeRuntimeEvent } from './live-stream/event-codec';
 
 const GLOBAL_KEY = '__streamRegistry__' as const;
 
@@ -151,16 +152,18 @@ export class StreamRegistry {
   }
 
   private recordEvent(state: RegisteredStreamState, event: AgentRuntimeEvent, terminal = false): void {
-    state.sequence += 1;
-    const runtimeEvent = { generationId: state.generationId, seq: state.sequence, startedAt: state.startedAt, event };
-    state.replayLog.append(runtimeEvent);
+    const events = encodeRuntimeEvent(event, state.generationId, state.startedAt, state.sequence + 1);
+    // Publish only after the whole original event is in canonical state: snapshots cannot
+    // contain its final value labelled with an intermediate fragment sequence.
+    for (const item of events) { state.sequence = item.seq; state.replayLog.append(item); }
+    const runtimeEvent = { ...events[events.length - 1], event };
     const signal = state.signals.observe(state.sessionId, runtimeEvent, state.snapshot, terminal);
     if (signal) {
       for (const listener of this.signalListeners.get(state.sessionId) ?? []) {
         try { listener(structuredClone(signal)); } catch { /* Transport failure must not stop collection. */ }
       }
     }
-    for (const listener of state.runtimeListeners) listener(runtimeEvent);
+    for (const item of events) for (const listener of state.runtimeListeners) listener(item);
   }
 
   private freshSnapshot(sessionId: string): SessionStreamSnapshot {

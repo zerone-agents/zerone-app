@@ -12,7 +12,8 @@ function createMockWebSocket(): WebSocket {
   const sent: string[] = [];
   const ws = {
     readyState: 1,
-    send: (data: string) => sent.push(data),
+    bufferedAmount: 0,
+    send: (data: string, callback?: () => void) => { sent.push(data); callback?.(); },
     on: () => {},
     terminate: () => {},
     close: () => {},
@@ -24,6 +25,32 @@ function createMockWebSocket(): WebSocket {
 describe('stream-registry to websocket forwarding', () => {
   beforeEach(() => {
     getStreamRegistry().dispose();
+  });
+
+  it('serves bounded v2 data frames from actual registry events while preserving the collector payload', async t => {
+    const registry = getStreamRegistry();
+    const ws = createMockWebSocket();
+    registerClient(ws);
+    t.after(() => { cleanupClient(ws); registry.dispose(); });
+    const original: AgentRuntimeEvent = { type: 'tool_output', data: '日志😀\n'.repeat(50000) };
+    const stream = registry.register('chunked-data', () => new ReadableStream({
+      start(controller) { controller.enqueue(original); controller.close(); },
+    }), { sdkSessionId: '' });
+    const reader = stream.collectorStream.getReader();
+    assert.deepEqual((await reader.read()).value, original);
+    await stream.generation.terminalObserved;
+    handleWebSocketMessage(ws, { type: 'stream.data-subscribe', protocolVersion: 2, sessionId: 'chunked-data',
+      generationId: stream.generation.generationId, subscriptionEpoch: 'e', mode: 'foreground', sinceSeq: 0 });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    const frames = (ws as unknown as { _sent: string[] })._sent;
+    assert.ok(frames.length > 1);
+    assert.ok(frames.every(frame => Buffer.byteLength(frame) <= 65536));
+    const operations = frames.flatMap(frame => JSON.parse(frame).operations);
+    const encoded = operations.filter(operation => operation.kind === 'runtime_fragment').map(operation => operation.payload.data).join('');
+    assert.deepEqual(JSON.parse(encoded), original);
+    assert.equal(operations.at(-1).kind, 'done');
+    handleWebSocketMessage(ws, { type: 'stream.data-unsubscribe', sessionId: 'chunked-data',
+      generationId: stream.generation.generationId, subscriptionEpoch: 'e' });
   });
 
   it('sends inventory before actionable signals, restores each outstanding question, and ACKs independently of data', async t => {

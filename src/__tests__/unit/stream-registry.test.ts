@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { getStreamRegistry } from '../../lib/stream-registry';
 import type { AgentRuntimeEvent } from '../../types';
 import type { StreamSignal } from '../../lib/live-stream/protocol';
+import type { RuntimeStreamEvent } from '../../lib/stream-registry/types';
 
 function eventStream(events: AgentRuntimeEvent[]): ReadableStream<AgentRuntimeEvent> {
   return new ReadableStream({
@@ -96,7 +97,7 @@ describe('StreamRegistry typed runtime events', () => {
       start(value) { controller = value; },
     }), { sdkSessionId: 'sdk-2' });
     const collectorReader = collectorStream.getReader();
-    const received: AgentRuntimeEvent[] = [];
+    const received: RuntimeStreamEvent['event'][] = [];
     registry.subscribeRuntime('live-session', ({ event }) => received.push(event));
 
     controller?.enqueue({ type: 'status', data: JSON.stringify({ title: 'Running' }) });

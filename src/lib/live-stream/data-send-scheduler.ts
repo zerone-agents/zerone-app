@@ -24,10 +24,23 @@ export class DataSendScheduler {
   private bytes = 0;
   private lastWasAged = false;
   private backgroundTurn: string | undefined;
+  private lastProgressAt = 0;
   constructor(private readonly socket: DataSocket, private readonly now: () => number = Date.now,
     private readonly onTransportError: (error: Error) => void = () => {}) {}
 
   get queuedBytes(): number { return this.bytes; }
+  isStalled(timeoutMs: number): boolean {
+    return (this.inFlight || this.bytes > 0) && this.now() - this.lastProgressAt >= timeoutMs;
+  }
+
+  reprioritize(key: string, priority: DataPriority): void {
+    for (const frame of this.queues.get(key) ?? []) frame.priority = priority;
+  }
+
+  remove(key: string): void {
+    this.replaceEpoch(key, '');
+    this.epochs.delete(key);
+  }
 
   replaceEpoch(key: string, epoch: string): void {
     for (const frame of this.queues.get(key) ?? []) this.bytes -= frame.bytes;
@@ -47,6 +60,7 @@ export class DataSendScheduler {
     const sessionBytes = queue.reduce((total, frame) => total + frame.bytes, 0);
     if (bytes > MAX_DATA_FRAME_BYTES || this.bytes + bytes > CONNECTION_BUDGET
       || sessionBytes + bytes > SUBSCRIPTION_BUDGET) return false;
+    if (!this.inFlight && !this.bytes) this.lastProgressAt = this.now();
     queue.push({ key, epoch, priority, encoded, bytes, at: this.now(), complete });
     this.queues.set(key, queue);
     this.bytes += bytes;
@@ -76,6 +90,7 @@ export class DataSendScheduler {
     const done = (error?: Error) => {
       if (settled) return;
       settled = true;
+      this.lastProgressAt = this.now();
       this.inFlight = false;
       if (this.disposed) return;
       if (error) {
@@ -83,9 +98,13 @@ export class DataSendScheduler {
         this.onTransportError(error);
         return;
       }
-      if (this.epochs.get(frame.key) === frame.epoch) frame.complete?.();
-      if (sending) queueMicrotask(() => this.pump());
-      else this.pump();
+      const advance = () => {
+        if (this.disposed) return;
+        if (this.epochs.get(frame.key) === frame.epoch) frame.complete?.();
+        this.pump();
+      };
+      if (sending) queueMicrotask(advance);
+      else advance();
     };
     try { this.socket.send(frame.encoded, done); } catch (error) {
       done(error instanceof Error ? error : new Error(String(error)));
