@@ -8,6 +8,8 @@ import {
   registerClient,
 } from '../../lib/ws-server';
 import type { CronExecution } from '../../types';
+import { getDb } from '../../lib/db/connection';
+import { StreamGenerationStore } from '../../lib/db/stream-generations';
 
 function createMockWebSocket(): WebSocket {
   const sent: string[] = [];
@@ -31,6 +33,30 @@ describe('runtime websocket', () => {
   afterEach(() => {
     for (const ws of registeredClients) cleanupClient(ws);
     registeredClients.length = 0;
+  });
+
+  it('routes control inventories without enabling legacy snapshots and cleans up on disconnect', () => {
+    const db = getDb();
+    db.prepare("INSERT OR IGNORE INTO chat_sessions(id) VALUES ('control-route')").run();
+    const store = new StreamGenerationStore(db);
+    const ws = createMockWebSocket();
+    registeredClients.push(ws);
+    registerClient(ws);
+    handleWebSocketMessage(ws, { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: ['control-route'] });
+    store.registerStreamGeneration('control-route', 'a', 1);
+    handleWebSocketMessage(ws, { type: 'subscribe', sessionId: 'control-route' });
+    store.markGenerationTerminal('control-route', 'a', 10);
+    assert.deepEqual(received(ws).map(m => m.inventoryRevision), [0, 1, 2]);
+    cleanupClient(ws);
+    store.registerStreamGeneration('control-route', 'b', 2);
+    assert.equal(received(ws).length, 3);
+
+    const legacy = createMockWebSocket();
+    registeredClients.push(legacy);
+    registerClient(legacy);
+    handleWebSocketMessage(legacy, { type: 'subscribe', sessionId: 'control-route' });
+    handleWebSocketMessage(legacy, { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: ['control-route'] });
+    assert.deepEqual(received(legacy), []);
   });
 
   it('broadcasts a cron execution event only to cron topic subscribers', () => {

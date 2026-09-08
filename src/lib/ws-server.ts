@@ -1,6 +1,9 @@
 import { WebSocket, WebSocketServer } from 'ws';
 import { getStreamRegistry } from './stream-registry';
 import { createFilesystemSubscription } from './filesystem-subscriptions';
+import { getDb } from './db/connection';
+import { StreamGenerationStore } from './db/stream-generations';
+import { StreamControlSession } from './live-stream/control-session';
 import type { RuntimeStreamEvent } from './stream-registry/types';
 import type {
   CronExecution,
@@ -14,6 +17,8 @@ interface ClientState {
   ws: WebSocket;
   pongReceived: boolean;
   subscriptions: Map<string, () => void>;
+  streamRole?: 'legacy' | 'control';
+  control?: StreamControlSession;
 }
 
 const HEARTBEAT_INTERVAL_MS = 5_000;
@@ -123,6 +128,7 @@ export function registerClient(ws: WebSocket): void {
 export function cleanupClient(ws: WebSocket): void {
   const state = clients.get(ws);
   if (state) {
+    state.control?.dispose();
     for (const unsubscribe of state.subscriptions.values()) unsubscribe();
     state.subscriptions.clear();
   }
@@ -231,10 +237,33 @@ export function handleWebSocketMessage(
     subscriptionId?: string;
     resource?: 'filesystem';
     params?: FilesystemSubscriptionParams;
+    protocolVersion?: number;
+    sessionIds?: string[];
+    generationId?: string;
+    commitToken?: string;
   },
 ): void {
   const state = clients.get(ws);
   if (!state) return;
+  if (message.type?.startsWith('stream.')) {
+    if (state.streamRole === 'legacy') return;
+    if (!state.control) {
+      if (message.type !== 'stream.control-subscribe') return;
+      const control = new StreamControlSession(new StreamGenerationStore(getDb()), payload => {
+        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+      });
+      state.control = control;
+      state.streamRole = 'control';
+      if (!control.handle(message)) {
+        control.dispose();
+        state.control = undefined;
+        state.streamRole = undefined;
+      }
+    } else {
+      state.control.handle(message);
+    }
+    return;
+  }
   if (message.type === 'resource.subscribe'
     && message.subscriptionId
     && message.resource === 'filesystem'
@@ -251,6 +280,8 @@ export function handleWebSocketMessage(
     state.subscriptions.get(subscriptionKey)?.();
     state.subscriptions.delete(subscriptionKey);
   } else if (message.type === 'subscribe' && message.sessionId) {
+    if (state.streamRole === 'control') return;
+    state.streamRole = 'legacy';
     handleSubscribe(ws, message.sessionId, message.sinceSeq ?? 0);
   } else if (message.type === 'unsubscribe' && message.sessionId) {
     const subscriptionKey = sessionSubscriptionKey(message.sessionId);
