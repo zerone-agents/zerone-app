@@ -56,6 +56,19 @@ function ScrollOnStream({ isStreaming, messageCount, skipNextAutoScrollRef }: { 
   return null;
 }
 
+function FocusSearchMessage({ messageId }: { messageId?: string | null }) {
+  const { stopScroll, scrollRef } = useStickToBottomContext();
+  useEffect(() => {
+    if (!messageId) return;
+    // Search is explicit navigation, including when a windowed row changes height.
+    // Release the bottom lock before scrolling so resize handling cannot reclaim it.
+    stopScroll();
+    scrollRef.current?.querySelector<HTMLElement>(`[id="msg-${CSS.escape(messageId)}"]`)
+      ?.scrollIntoView({ block: 'center', behavior: 'instant' });
+  }, [messageId, stopScroll, scrollRef]);
+  return null;
+}
+
 interface MessageListProps {
   messages: Message[];
   streamingBlocks: StreamingBlock[];
@@ -261,6 +274,7 @@ export function MessageList({
     <Conversation initial={initialScrollBehavior}>
       <WorkDetailProvider>
         <CloseWorkDetailsOnConversationChange isStreaming={isStreaming} sessionId={sessionId} />
+        <FocusSearchMessage messageId={activeSearchMessageId} />
         <ScrollOnStream isStreaming={isStreaming} messageCount={messages.length} skipNextAutoScrollRef={skipNextAutoScrollRef} />
         <ConversationContent className="mx-auto max-w-[840px] w-full px-8 pt-6 pb-10 gap-3">
         {hasMore && (
