@@ -19,9 +19,67 @@ function sequence(value: number): void {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid stream sequence');
 }
 
+type InventoryListener = (inventory: StreamGenerationInventory) => void;
+interface InventoryBus {
+  listeners: Map<string, Set<InventoryListener>>;
+  pending: StreamGenerationInventory[];
+  publishing: boolean;
+}
+const inventoryBuses = new WeakMap<Database.Database, InventoryBus>();
+
 /** Durable authority. All callbacks run synchronously on the supplied database connection. */
 export class StreamGenerationStore {
   constructor(private readonly db: Database.Database) {}
+
+  private bus(): InventoryBus {
+    let bus = inventoryBuses.get(this.db);
+    if (!bus) {
+      bus = { listeners: new Map(), pending: [], publishing: false };
+      inventoryBuses.set(this.db, bus);
+    }
+    return bus;
+  }
+
+  /** Notifications are process-local; reconnect inventory reads remain database-authoritative. */
+  subscribeInventory(sessionId: string, listener: InventoryListener): () => void {
+    const bus = this.bus();
+    let listeners = bus.listeners.get(sessionId);
+    if (!listeners) bus.listeners.set(sessionId, listeners = new Set());
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+      if (!listeners.size) bus.listeners.delete(sessionId);
+    };
+  }
+
+  private mutate<T>(sessionId: string, mutation: () => T): T {
+    // Nested commits cannot safely publish until an unknown outer transaction commits.
+    if (this.db.inTransaction) throw new Error('Generation mutation requires an outermost transaction');
+    const { result, inventory } = this.db.transaction(() => {
+      const before = this.listGenerationInventory(sessionId).inventoryRevision;
+      const result = mutation();
+      const after = this.listGenerationInventory(sessionId);
+      return { result, inventory: after.inventoryRevision > before ? after : null };
+    }).immediate();
+    if (inventory) {
+      const bus = this.bus();
+      bus.pending.push(inventory);
+      if (!bus.publishing) {
+        bus.publishing = true;
+        try {
+          while (bus.pending.length) {
+            const next = bus.pending.shift()!;
+            for (const listener of [...(bus.listeners.get(next.sessionId) ?? [])]) {
+              try { listener(structuredClone(next)); } catch {
+                // A failed transport subscriber cannot undo a committed lifecycle transition.
+              }
+            }
+          }
+        } finally { bus.publishing = false; }
+      }
+    }
+    return result;
+  }
 
   private row(sessionId: string, generationId: string): GenerationRow | undefined {
     return this.db.prepare('SELECT * FROM stream_generations WHERE session_id = ? AND generation_id = ?')
@@ -36,7 +94,7 @@ export class StreamGenerationStore {
 
   registerStreamGeneration(sessionId: string, generationId: string, startedAt: number): void {
     identifier(sessionId); identifier(generationId); sequence(startedAt);
-    this.db.transaction(() => {
+    this.mutate(sessionId, () => {
       const existing = this.row(sessionId, generationId);
       if (existing) {
         if (existing.started_at !== startedAt) throw new Error('Generation identity conflict');
@@ -47,12 +105,12 @@ export class StreamGenerationStore {
         .run(sessionId, generationId, startedAt);
       this.db.prepare('UPDATE stream_session_revisions SET active_generation_id = ? WHERE session_id = ?').run(generationId, sessionId);
       this.advance(sessionId);
-    }).immediate();
+    });
   }
 
   markGenerationTerminal(sessionId: string, generationId: string, terminalSeq: number): void {
     sequence(terminalSeq);
-    this.db.transaction(() => {
+    this.mutate(sessionId, () => {
       const row = this.row(sessionId, generationId);
       if (!row) throw new Error('Unknown generation');
       if (row.terminal_seq !== null) {
@@ -62,12 +120,12 @@ export class StreamGenerationStore {
       this.db.prepare("UPDATE stream_generations SET state = 'terminal-awaiting-persist', terminal_seq = ? WHERE session_id = ? AND generation_id = ?")
         .run(terminalSeq, sessionId, generationId);
       this.advance(sessionId);
-    }).immediate();
+    });
   }
 
   commitGenerationMessages(proof: PersistedProof, writeMessages: (db: Database.Database) => string[]): void {
     identifier(proof.commitToken); sequence(proof.committedThroughSeq);
-    this.db.transaction(() => {
+    this.mutate(proof.sessionId, () => {
       const row = this.row(proof.sessionId, proof.generationId);
       if (!row || row.terminal_seq !== proof.committedThroughSeq) throw new Error('Proof does not match terminal sequence');
       if (row.commit_token !== null) {
@@ -87,7 +145,7 @@ export class StreamGenerationStore {
       this.db.prepare("UPDATE stream_generations SET state = 'persisted-awaiting-reconciliation', commit_token = ?, committed_through_seq = ? WHERE session_id = ? AND generation_id = ?")
         .run(proof.commitToken, proof.committedThroughSeq, proof.sessionId, proof.generationId);
       this.advance(proof.sessionId);
-    }).immediate();
+    });
   }
 
   readPersistedGeneration(sessionId: string, generationId: string): {
@@ -106,7 +164,7 @@ export class StreamGenerationStore {
   }
 
   reconcileGeneration(sessionId: string, generationId: string, commitToken: string): StreamReconciledAck {
-    return this.db.transaction((): StreamReconciledAck => {
+    return this.mutate(sessionId, (): StreamReconciledAck => {
       const row = this.row(sessionId, generationId);
       if (!row || row.commit_token === null || row.commit_token !== commitToken) throw new Error('Invalid reconciliation token');
       const reconciledAt = row.reconciled_at ?? Date.now();
@@ -118,7 +176,7 @@ export class StreamGenerationStore {
         this.advance(sessionId);
       }
       return { type: 'stream.reconciled-ack', sessionId, generationId, commitToken, reconciledAt };
-    }).immediate();
+    });
   }
 
   listGenerationInventory(sessionId: string): StreamGenerationInventory {

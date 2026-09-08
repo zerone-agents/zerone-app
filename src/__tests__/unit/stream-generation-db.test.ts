@@ -19,6 +19,44 @@ describe('stream generation database', () => {
   });
   afterEach(() => db.close());
   const proof = { sessionId: 's', generationId: 'a', committedThroughSeq: 10, commitToken: 'commit-a' };
+  it('publishes committed revisions across stores and isolates subscriber errors', () => {
+    const revisions: number[] = [];
+    const observer = new StreamGenerationStore(db);
+    const stopBroken = observer.subscribeInventory('s', () => { throw new Error('broken subscriber'); });
+    const stop = observer.subscribeInventory('s', inventory => {
+      assert.equal(db.inTransaction, false);
+      revisions.push(inventory.inventoryRevision);
+    });
+    terminal();
+    store.commitGenerationMessages(proof, writeMessage);
+    store.reconcileGeneration('s', 'a', proof.commitToken);
+    store.reconcileGeneration('s', 'a', proof.commitToken);
+    assert.deepEqual(revisions, [1, 2, 3, 4]);
+    stop(); stopBroken();
+    store.registerStreamGeneration('s', 'b', 2);
+    assert.deepEqual(revisions, [1, 2, 3, 4]);
+  });
+  it('does not publish a transaction that rolls back', () => {
+    terminal();
+    const revisions: number[] = [];
+    store.subscribeInventory('s', inventory => revisions.push(inventory.inventoryRevision));
+    assert.throws(() => store.commitGenerationMessages(proof, () => { throw new Error('rollback'); }));
+    assert.deepEqual(revisions, []);
+  });
+  it('serializes reentrant updates and gives each subscriber an independent inventory', () => {
+    const observed: number[] = [];
+    store.subscribeInventory('s', inventory => {
+      if (inventory.inventoryRevision === 1) store.markGenerationTerminal('s', 'a', 10);
+      inventory.inventoryRevision = 999;
+    });
+    store.subscribeInventory('s', inventory => observed.push(inventory.inventoryRevision));
+    store.registerStreamGeneration('s', 'a', 1);
+    assert.deepEqual(observed, [1, 2]);
+  });
+  it('rejects an outer transaction rather than publishing uncommitted state', () => {
+    assert.throws(() => db.transaction(() => store.registerStreamGeneration('s', 'a', 1))(), /outermost/);
+    assert.equal(store.listGenerationInventory('s').inventoryRevision, 0);
+  });
   function terminal() {
     store.registerStreamGeneration('s', 'a', 1);
     store.markGenerationTerminal('s', 'a', 10);
