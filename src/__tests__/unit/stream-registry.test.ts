@@ -2,6 +2,7 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { getStreamRegistry } from '../../lib/stream-registry';
 import type { AgentRuntimeEvent } from '../../types';
+import type { StreamSignal } from '../../lib/live-stream/protocol';
 
 function eventStream(events: AgentRuntimeEvent[]): ReadableStream<AgentRuntimeEvent> {
   return new ReadableStream({
@@ -14,6 +15,29 @@ function eventStream(events: AgentRuntimeEvent[]): ReadableStream<AgentRuntimeEv
 
 describe('StreamRegistry typed runtime events', () => {
   afterEach(() => getStreamRegistry().dispose());
+
+  it('reports runtime failure immediately and never reclassifies it as a successful completion', async t => {
+    const registry = getStreamRegistry();
+    const signals: StreamSignal[] = [];
+    const broken = registry.subscribeSignals('failed', () => { throw new Error('closed transport'); });
+    const stop = registry.subscribeSignals('failed', signal => signals.push(signal));
+    t.after(() => { broken(); stop(); });
+    let controller!: ReadableStreamDefaultController<AgentRuntimeEvent>;
+    const stream = registry.register('failed', () => new ReadableStream({
+      start(value) { controller = value; },
+    }), { sdkSessionId: '' });
+    t.after(() => { try { controller.close(); } catch { /* already closed */ } });
+    controller.enqueue({ type: 'error', data: 'upstream failed' });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(signals[0].kind, 'failed');
+    assert.equal(signals[0].summary.phase, 'error');
+    assert.equal(registry.getSignals('failed', stream.generation.generationId)[0].summary.phase, 'error');
+    controller.close();
+    await stream.generation.terminalObserved;
+    assert.equal(registry.getSnapshot('failed')?.phase, 'error');
+    assert.equal(new Set(signals.map(signal => signal.eventId)).size, 1);
+    assert.ok(signals.every(signal => signal.kind === 'failed'));
+  });
 
   it('retains terminal generations and binds completion waiters to their original generation', async () => {
     const registry = getStreamRegistry();

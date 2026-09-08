@@ -105,6 +105,7 @@ export interface StreamSignal extends StreamIdentity {
   eventId: string;
   eventSeq: number;
   kind: 'permission' | 'question' | 'failed' | 'completed';
+  action: 'requested' | 'resolved' | 'terminal';
   emittedAt: number;
   deliveryDeadlineAt: number;
   summary: SessionStreamSummary;

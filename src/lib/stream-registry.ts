@@ -7,6 +7,8 @@ import { StreamReplayLog, type ReplaySlice } from './stream-registry/replay-log'
 import { markBlocksComplete } from './stream-session-manager/stream-blocks';
 import { assembleFinalContent } from './stream-session-manager/final-content';
 import type { StreamGenerationStore } from './db/stream-generations';
+import { RegistrySignals } from './live-stream/registry-signals';
+import type { StreamSignal } from './live-stream/protocol';
 
 const GLOBAL_KEY = '__streamRegistry__' as const;
 
@@ -16,6 +18,7 @@ export interface StreamGenerationHandle {
 }
 
 interface RegisteredStreamState extends ServerStreamState {
+  signals: RegistrySignals;
   replayLog: StreamReplayLog;
   generationId: string;
   resolveTerminal: (sequence: number) => void;
@@ -34,6 +37,7 @@ interface RegisteredStreamState extends ServerStreamState {
  * The registry is a process-wide singleton via `getStreamRegistry()`.
  */
 export class StreamRegistry {
+  private signalListeners = new Map<string, Set<(signal: StreamSignal) => void>>();
   // The session index selects the active/latest generation; retained generations have independent ownership.
   private states = new Map<string, RegisteredStreamState>();
   private generations = new Map<string, Map<string, RegisteredStreamState>>();
@@ -83,6 +87,7 @@ export class StreamRegistry {
     // Registration callers may attach their collector after synchronous lifecycle failure.
     void terminalObserved.catch(() => {});
     const state: RegisteredStreamState = {
+      signals: new RegistrySignals(),
       replayLog: new StreamReplayLog(generationId),
       generationId,
       resolveTerminal,
@@ -145,10 +150,16 @@ export class StreamRegistry {
     return { collectorStream: forCollector, generation: { generationId, terminalObserved } };
   }
 
-  private recordEvent(state: RegisteredStreamState, event: AgentRuntimeEvent): void {
+  private recordEvent(state: RegisteredStreamState, event: AgentRuntimeEvent, terminal = false): void {
     state.sequence += 1;
     const runtimeEvent = { generationId: state.generationId, seq: state.sequence, startedAt: state.startedAt, event };
     state.replayLog.append(runtimeEvent);
+    const signal = state.signals.observe(state.sessionId, runtimeEvent, state.snapshot, terminal);
+    if (signal) {
+      for (const listener of this.signalListeners.get(state.sessionId) ?? []) {
+        try { listener(structuredClone(signal)); } catch { /* Transport failure must not stop collection. */ }
+      }
+    }
     for (const listener of state.runtimeListeners) listener(runtimeEvent);
   }
 
@@ -181,19 +192,21 @@ export class StreamRegistry {
     stream: ReadableStream<AgentRuntimeEvent>,
   ): Promise<void> {
     const reader = stream.getReader();
+    let sourceStopped = false;
 
     try {
       while (true) {
         const { done, value: event } = await reader.read();
         if (done) break;
         state.lastEventTime = Date.now();
+        if (event.type === 'stopped') sourceStopped = true;
         applyRuntimeEvent(state, event);
         this.recordEvent(state, event);
       }
       this.complete(state, {
-        phase: state.abortController.signal.aborted
+        phase: state.abortController.signal.aborted || sourceStopped
           ? 'stopped'
-          : state.snapshot.errorCode
+          : state.snapshot.errorCode || state.snapshot.error
             ? 'error'
             : 'completed',
       });
@@ -238,7 +251,7 @@ export class StreamRegistry {
     this.recordEvent(state, {
       type: overrides.phase === 'stopped' ? 'stopped' : overrides.phase === 'error' ? 'error' : 'done',
       data: overrides.error ?? '',
-    });
+    }, true);
     try {
       state.lifecycle?.markGenerationTerminal(state.sessionId, state.generationId, state.sequence);
       state.resolveTerminal(state.sequence);
@@ -329,6 +342,7 @@ export class StreamRegistry {
    * test teardown; production code uses the singleton for the process lifetime.
    */
   dispose(): void {
+    this.signalListeners.clear();
     if (this.idleTimer) {
       clearInterval(this.idleTimer);
       this.idleTimer = null;
@@ -401,6 +415,21 @@ export class StreamRegistry {
     if (!state) return null;
     state.runtimeListeners.add(listener);
     return () => state.runtimeListeners.delete(listener);
+  }
+
+  subscribeSignals(sessionId: string, listener: (signal: StreamSignal) => void): () => void {
+    let listeners = this.signalListeners.get(sessionId);
+    if (!listeners) this.signalListeners.set(sessionId, listeners = new Set());
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+      if (!listeners.size) this.signalListeners.delete(sessionId);
+    };
+  }
+
+  getSignals(sessionId: string, generationId: string): StreamSignal[] {
+    const state = this.findState(sessionId, generationId);
+    return state?.signals.current(state.snapshot) ?? [];
   }
 
   /**

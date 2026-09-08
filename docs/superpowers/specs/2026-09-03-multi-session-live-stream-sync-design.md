@@ -177,6 +177,7 @@ type StreamSignal = {
   eventId: string;
   eventSeq: number;
   kind: 'permission' | 'question' | 'failed' | 'completed';
+  action: 'requested' | 'resolved' | 'terminal';
   emittedAt: number;
   deliveryDeadlineAt: number;
   summary: SessionStreamSummary;
@@ -240,6 +241,8 @@ The renderer stores `lastInventoryRevision` per session. It accepts a greater re
 The control connection establishes the authoritative inventory before any data subscription is activated. A data message received before that declaration is buffered only within a small fixed handshake bound; if the declaration does not arrive, only the data connection is restarted. This prevents cross-connection scheduling from making the first data batch look authoritative on its own.
 
 ### Ordered events and immediate signals
+
+`StreamSignal.action` separates newly requested work from resolution-only summary updates, including when other questions remain pending. Only `requested` and `terminal` actions generate user notifications; `resolved` updates the sidebar without generating another request notification. A source terminal event and the registry's final terminal event share one stable generation-scoped notification ID, so immediate notice does not wait for stream closure or cause a duplicate notification during finalization.
 
 `StreamDeltaBatch` is the canonical ordered input to the renderer reducer. Before mutating the document, the renderer validates all of the following:
 

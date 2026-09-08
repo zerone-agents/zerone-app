@@ -66,6 +66,10 @@ describe('runtime websocket', () => {
     registerClient(clientA);
     registerClient(chatOnlyClient);
     handleWebSocketMessage(clientA, { type: 'subscribe', topic: 'cron' });
+    // Neither direction may mix potentially unbounded topic traffic into a control connection.
+    handleWebSocketMessage(clientA, { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: [] });
+    handleWebSocketMessage(chatOnlyClient, { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: [] });
+    handleWebSocketMessage(chatOnlyClient, { type: 'subscribe', topic: 'cron' });
 
     const execution: CronExecution = {
       id: 'execution-1',

@@ -4,6 +4,9 @@ import { getStreamRegistry } from '../../lib/stream-registry';
 import { registerClient, handleWebSocketMessage, cleanupClient } from '../../lib/ws-server';
 import type { WebSocket } from 'ws';
 import type { AgentRuntimeEvent } from '../../types';
+import type { StreamSignal } from '../../lib/live-stream/protocol';
+import { getDb } from '../../lib/db/connection';
+import { StreamGenerationStore } from '../../lib/db/stream-generations';
 
 function createMockWebSocket(): WebSocket {
   const sent: string[] = [];
@@ -21,6 +24,60 @@ function createMockWebSocket(): WebSocket {
 describe('stream-registry to websocket forwarding', () => {
   beforeEach(() => {
     getStreamRegistry().dispose();
+  });
+
+  it('sends inventory before actionable signals, restores each outstanding question, and ACKs independently of data', async t => {
+    const registry = getStreamRegistry();
+    const db = getDb();
+    db.prepare("INSERT OR IGNORE INTO chat_sessions(id) VALUES ('signal-ws')").run();
+    const lifecycle = new StreamGenerationStore(db);
+    const ws = createMockWebSocket();
+    registerClient(ws);
+    t.after(() => { cleanupClient(ws); registry.dispose(); });
+    const sent = (ws as unknown as { _sent: string[] })._sent;
+    const signals = () => sent.map(item => JSON.parse(item)).filter(item => item.type === 'stream.signal') as StreamSignal[];
+    const acknowledge = () => {
+      for (const signal of signals()) handleWebSocketMessage(ws, { ...signal, type: 'stream.signal-ack' });
+    };
+    handleWebSocketMessage(ws, { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: ['signal-ws'] });
+    let controller!: ReadableStreamDefaultController<AgentRuntimeEvent>;
+    const { collectorStream, generation } = registry.register('signal-ws', () => new ReadableStream({
+      start(value) { controller = value; },
+    }), { sdkSessionId: 'sdk-signal', lifecycle });
+    const reader = collectorStream.getReader();
+    const drain = (async () => { while (!(await reader.read()).done) { /* drain collector branch */ } })();
+    t.after(() => { try { controller.close(); } catch { /* already closed */ } return drain; });
+    controller.enqueue({ type: 'user_question', data: JSON.stringify({ questionId: 'q1', question: 'one' }) });
+    controller.enqueue({ type: 'user_question', data: JSON.stringify({ questionId: 'q2', question: 'two' }) });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    acknowledge();
+    const firstSignals = signals();
+    assert.equal(firstSignals.length, 2);
+    assert.equal(firstSignals[1].summary.pendingQuestions, 2);
+    assert.equal(JSON.parse(sent[1]).activeGeneration.generationId, generation.generationId);
+    assert.equal(JSON.parse(sent[2]).type, 'stream.signal');
+
+    handleWebSocketMessage(ws, { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: ['signal-ws'] });
+    assert.deepEqual(signals().slice(-2).map(signal => signal.eventId), firstSignals.map(signal => signal.eventId));
+    acknowledge();
+    controller.enqueue({ type: 'question_resolved', data: JSON.stringify({ questionId: 'q1' }) });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(signals().at(-1)?.action, 'resolved');
+    assert.equal(signals().at(-1)?.summary.pendingQuestions, 1);
+    acknowledge();
+    assert.deepEqual(registry.getSignals('signal-ws', generation.generationId).map(signal => signal.eventId), [firstSignals[1].eventId]);
+
+    controller.enqueue({ type: 'done', data: '' });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(signals().at(-1)?.action, 'terminal', 'notify before the source closes');
+    acknowledge();
+    controller.close();
+    const terminalSeq = await generation.terminalObserved;
+    acknowledge();
+    assert.equal(new Set(signals().filter(signal => signal.action === 'terminal').map(signal => signal.eventId)).size, 1);
+    assert.equal(signals().at(-1)?.eventSeq, terminalSeq);
+    assert.equal(signals().at(-1)?.summary.phase, 'completed');
+    assert.equal(registry.getSignals('signal-ws', generation.generationId).length, 1);
   });
 
   it('forwards throttled snapshots from registry to websocket', async () => {

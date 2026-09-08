@@ -4,6 +4,7 @@ import { createFilesystemSubscription } from './filesystem-subscriptions';
 import { getDb } from './db/connection';
 import { StreamGenerationStore } from './db/stream-generations';
 import { StreamControlSession } from './live-stream/control-session';
+import { ControlDelivery } from './live-stream/control-delivery';
 import type { RuntimeStreamEvent } from './stream-registry/types';
 import type {
   CronExecution,
@@ -19,6 +20,7 @@ interface ClientState {
   subscriptions: Map<string, () => void>;
   streamRole?: 'legacy' | 'control';
   control?: StreamControlSession;
+  controlDelivery?: ControlDelivery;
 }
 
 const HEARTBEAT_INTERVAL_MS = 5_000;
@@ -105,7 +107,8 @@ function startHeartbeat(): void {
         continue;
       }
       state.pongReceived = false;
-      ws.send(JSON.stringify({ type: 'ping' }));
+      if (state.controlDelivery) state.controlDelivery.send({ type: 'ping' });
+      else ws.send(JSON.stringify({ type: 'ping' }));
     }
     if (activeClients === 0 && heartbeatTimer) {
       clearInterval(heartbeatTimer);
@@ -129,6 +132,7 @@ export function cleanupClient(ws: WebSocket): void {
   const state = clients.get(ws);
   if (state) {
     state.control?.dispose();
+    state.controlDelivery?.dispose();
     for (const unsubscribe of state.subscriptions.values()) unsubscribe();
     state.subscriptions.clear();
   }
@@ -241,21 +245,32 @@ export function handleWebSocketMessage(
     sessionIds?: string[];
     generationId?: string;
     commitToken?: string;
+    eventId?: string;
   },
 ): void {
   const state = clients.get(ws);
   if (!state) return;
   if (message.type?.startsWith('stream.')) {
     if (state.streamRole === 'legacy') return;
+    if (message.type === 'stream.signal-ack') {
+      state.controlDelivery?.acknowledge(message);
+      return;
+    }
     if (!state.control) {
       if (message.type !== 'stream.control-subscribe') return;
-      const control = new StreamControlSession(new StreamGenerationStore(getDb()), payload => {
-        if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+      if (state.subscriptions.size) return;
+      const delivery = new ControlDelivery(ws, () => {
+        cleanupClient(ws);
+        ws.terminate();
       });
+      const control = new StreamControlSession(new StreamGenerationStore(getDb()), payload => delivery.send(payload), getStreamRegistry());
+      state.controlDelivery = delivery;
       state.control = control;
       state.streamRole = 'control';
       if (!control.handle(message)) {
         control.dispose();
+        delivery.dispose();
+        state.controlDelivery = undefined;
         state.control = undefined;
         state.streamRole = undefined;
       }
@@ -264,6 +279,8 @@ export function handleWebSocketMessage(
     }
     return;
   }
+  // Control sockets never carry filesystem, cron, or legacy snapshot payloads.
+  if (state.streamRole === 'control' && message.type !== 'pong') return;
   if (message.type === 'resource.subscribe'
     && message.subscriptionId
     && message.resource === 'filesystem'

@@ -4,13 +4,13 @@ import Database from 'better-sqlite3';
 import { initDb } from '../../lib/db/migrations';
 import { StreamGenerationStore } from '../../lib/db/stream-generations';
 import { StreamControlSession } from '../../lib/live-stream/control-session';
-import type { StreamGenerationInventory, StreamReconciledAck } from '../../lib/live-stream/protocol';
+import type { StreamGenerationInventory, StreamReconciledAck, StreamSignal, StreamPersisted } from '../../lib/live-stream/protocol';
 
 describe('live stream control session', () => {
   let db: Database.Database;
   let store: StreamGenerationStore;
   let control: StreamControlSession;
-  let messages: Array<StreamGenerationInventory | StreamReconciledAck>;
+  let messages: Array<StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted>;
   beforeEach(() => {
     db = new Database(':memory:');
     initDb(db);
@@ -31,7 +31,9 @@ describe('live stream control session', () => {
     store.markGenerationTerminal('s', 'a', 10);
     store.commitGenerationMessages({ sessionId: 's', generationId: 'a', committedThroughSeq: 10, commitToken: 'token' }, () => []);
     store.registerStreamGeneration('s', 'b', 2);
-    assert.deepEqual(messages.map(m => 'inventoryRevision' in m && m.inventoryRevision), [0, 1, 2, 3, 4]);
+    assert.deepEqual(messages.filter(m => m.type === 'stream.generation-inventory').map(m => m.inventoryRevision), [0, 1, 2, 3, 4]);
+    const persistedIndex = messages.findIndex(m => m.type === 'stream.persisted');
+    assert.equal((messages[persistedIndex - 1] as StreamGenerationInventory).inventoryRevision, 3);
     control.dispose();
     messages = [];
     control = new StreamControlSession(new StreamGenerationStore(db), message => messages.push(message));

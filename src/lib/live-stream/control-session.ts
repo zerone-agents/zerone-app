@@ -1,7 +1,8 @@
 import type { StreamGenerationStore } from '../db/stream-generations';
-import type { StreamGenerationInventory, StreamReconciledAck } from './protocol';
+import type { StreamGenerationInventory, StreamReconciledAck, StreamSignal, StreamPersisted } from './protocol';
+import type { StreamRegistry } from '../stream-registry';
 
-type ControlMessage = StreamGenerationInventory | StreamReconciledAck;
+type ControlMessage = StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted;
 
 /** One control connection. SQLite is authoritative, including after renderer restart. */
 export class StreamControlSession {
@@ -11,6 +12,7 @@ export class StreamControlSession {
   constructor(
     private readonly store: StreamGenerationStore,
     private readonly send: (message: ControlMessage) => void,
+    private readonly registry?: Pick<StreamRegistry, 'subscribeSignals' | 'getSignals'>,
   ) {}
 
   handle(value: Record<string, unknown>): boolean {
@@ -24,13 +26,18 @@ export class StreamControlSession {
         if (!ids.has(id)) { stop(); this.subscriptions.delete(id); }
       }
       for (const id of ids) {
+        if (this.disposed) return true;
         if (!this.subscriptions.has(id)) {
-          this.subscriptions.set(id, this.store.subscribeInventory(id, inventory => {
-            if (!this.disposed && this.subscriptions.has(id)) this.send(inventory);
-          }));
+          const stopInventory = this.store.subscribeInventory(id, inventory => {
+            if (!this.disposed && this.subscriptions.has(id)) this.publishInventory(inventory, false);
+          });
+          const stopSignals = this.registry?.subscribeSignals(id, signal => {
+            if (!this.disposed && this.subscriptions.has(id)) this.send(signal);
+          });
+          this.subscriptions.set(id, () => { stopInventory(); stopSignals?.(); });
         }
         // Subscribe before reading: no lifecycle change can fall between read and listener setup.
-        this.send(this.store.listGenerationInventory(id));
+        this.publishInventory(this.store.listGenerationInventory(id), true);
       }
       return true;
     }
@@ -44,6 +51,21 @@ export class StreamControlSession {
       return true;
     }
     return false;
+  }
+
+  private publishInventory(inventory: StreamGenerationInventory, reconstruct: boolean): void {
+    this.send(inventory);
+    const generations = [...inventory.unreconciledGenerations, ...(inventory.activeGeneration ? [inventory.activeGeneration] : [])];
+    for (const generation of generations) {
+      if (this.disposed) return;
+      if (reconstruct) {
+        for (const signal of this.registry?.getSignals(inventory.sessionId, generation.generationId) ?? []) this.send(signal);
+      }
+      if (generation.persistedProof) this.send({
+        type: 'stream.persisted', sessionId: inventory.sessionId, generationId: generation.generationId,
+        ...generation.persistedProof,
+      });
+    }
   }
 
   dispose(): void {
