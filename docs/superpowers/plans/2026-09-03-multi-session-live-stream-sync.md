@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-Latest CPU diagnostic rerun after word-level Markdown animation: all four sequences converged and foreground final content rendered; TaskDuration was 8.62 s legacy versus 1.86 s delta (78.4% reduction). This clears the component text-workload target, not the full application / 10 MiB workload / packaged App Nap acceptance gates.
+Latest CPU mixed-workload rerun after word-level Markdown animation: all four sequences converged and foreground final content rendered; TaskDuration was 15.11 s legacy versus 1.85 s delta (87.7% reduction). This clears the component mixed-workload target, not full application or packaged App Nap acceptance.
 
 - Protocol version is exactly `2`; never run legacy snapshots and v2 simultaneously.
 - Data frames are at most 64 KiB; foreground batches target 50–100 ms and background batches at most 1,000 ms.
@@ -25,6 +25,8 @@ Latest CPU diagnostic rerun after word-level Markdown animation: all four sequen
 ## File map
 
 ### CPU hotspot verification — word-level streaming animation
+
+Mixed-workload extension: run `node scripts/benchmark-stream-cpu.mjs /private/tmp/zerone-stream-baseline-HpYi0q/checkout 32 mixed`. Both implementations receive identical English/Chinese text, reasoning, and a 10 MiB background tool output. Two converged runs showed 85.6% and 87.7% renderer TaskDuration reduction. The legacy snapshot retains only 5,000 tool-output characters; delta retains 10,485,760, so the report explicitly exposes that semantic difference. Latest delta frame maximum was 17,881 bytes and socket buffered peak 8,320 bytes; CPU reduction ≥60%, frames ≤64 KiB, and buffered bytes <256 KiB are executable assertions. Artifacts: `/var/folders/c7/_pty5pcs77nbzvxy66h7fwk80000gn/T/zerone-stream-cpu-NjdCRk/report.json`. The baseline harness now implements the production 5-second heartbeat and initial/reconnect snapshot restore. Earlier high-load nonconvergence without these behaviors was a fixture omission, not evidence of a product defect. The last legacy run reconnected once and recovered; delta used one connection with no reconnect. Full application UI/native power behavior remain outside this harness.
 
 The apparent `scrollTop` hotspot was predominantly pending style work, not scrolling math: the pre-fix delta run spent 2.13 s recalculating styles versus 0.18 s in layout. Lobe Markdown defaults to an animated span per character. `MarkdownContent` now selects its supported `word` granularity (including Intl.Segmenter-based CJK segmentation), preserving fade-in while reducing animated nodes. The browser regression failed on the original character mode (251 nodes for 251 characters) and passed after the change. Two converged historical comparisons measured approximately 78.4% TaskDuration reduction; the independent rerun is at `/var/folders/c7/_pty5pcs77nbzvxy66h7fwk80000gn/T/zerone-stream-cpu-6pkOfV/report.json` with both CPU profiles and screenshots. Style recalculation fell to 0.60 s. The benchmark now reports layout/style/script counters. Verification: 1249 unit tests, 21 browser runs, typecheck, targeted lint, and diff checks pass. No change to App Nap or automatic scrolling behavior was retained.
 
