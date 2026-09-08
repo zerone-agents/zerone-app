@@ -115,6 +115,7 @@ export interface StreamSignal extends StreamIdentity {
   emittedAt: number;
   deliveryDeadlineAt: number;
   summary: SessionStreamSummary;
+  preview?: string;
 }
 
 export type StreamSignalAck = StreamIdentity & { type: 'stream.signal-ack'; eventId: string };

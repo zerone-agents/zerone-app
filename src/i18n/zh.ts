@@ -1220,6 +1220,8 @@ const zh: Record<TranslationKey, string> = {
   'notification.permissionRequest': '权限请求',
   'notification.userQuestion': '用户提问',
   'notification.completed': '会话已完成',
+  'notification.failed': '会话执行失败',
+  'notification.stopped': '会话已停止',
   'notification.goToSession': '跳转',
 };
 

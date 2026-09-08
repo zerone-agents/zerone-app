@@ -33,6 +33,9 @@ export class RegistrySignals {
       eventId: `${event.generationId}:${terminalNotice ? 'terminal' : event.seq}`, eventSeq: event.seq, kind,
       action: terminalNotice ? 'terminal' : type.endsWith('_resolved') ? 'resolved' : 'requested',
       emittedAt, deliveryDeadlineAt: emittedAt + CONTROL_ACK_TIMEOUT_MS, summary,
+      preview: kind === 'permission' ? [snapshot.pendingPermission?.toolName, snapshot.pendingPermission?.description].filter(Boolean).join(': ').slice(0, 512)
+        : kind === 'question' ? (typeof snapshot.pendingQuestions.at(-1)?.question === 'string' ? snapshot.pendingQuestions.at(-1)!.question.slice(0, 512) : undefined)
+          : kind === 'failed' && typeof snapshot.error === 'string' ? snapshot.error.slice(0, 512) : undefined,
     };
     // The UI summary represents current actionable state; resolved requests do not replay on reconnect.
     if (terminalNotice) {

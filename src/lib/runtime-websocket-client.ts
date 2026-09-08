@@ -5,6 +5,7 @@ import type {
   RuntimeWebSocketMessage,
   SessionStreamSnapshot,
 } from '@/types';
+import { getLiveConnectionState, hasLiveSubscriptions, subscribeLiveConnection } from './live-stream/browser-runtime';
 
 type MessageHandler = (message: RuntimeWebSocketMessage) => void;
 type CronMessageHandler = (event: CronRuntimeWebSocketEvent) => void;
@@ -324,16 +325,17 @@ export function resetChatWebSocketSequence(sessionId: string, minimumStartedAt?:
 }
 
 export function getRuntimeWebSocketConnected(): boolean {
-  return connectionState === 'connected';
+  return getRuntimeWebSocketConnectionState() === 'connected';
 }
 
 export function getRuntimeWebSocketConnectionState(): RuntimeWebSocketConnectionState {
-  return connectionState;
+  return hasLiveSubscriptions() ? getLiveConnectionState() : connectionState;
 }
 
 export function subscribeRuntimeWebSocketConnection(listener: () => void): () => void {
   connectionListeners.add(listener);
-  return () => connectionListeners.delete(listener);
+  const unsubscribe = subscribeLiveConnection(listener);
+  return () => { connectionListeners.delete(listener); unsubscribe(); };
 }
 
 /** Invoked after the shared runtime WebSocket successfully opens or reconnects. */

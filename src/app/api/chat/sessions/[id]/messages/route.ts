@@ -45,8 +45,11 @@ export async function GET(
         if (!persisted) return { status: 404, body: { error: 'Persisted generation not found' } };
         if (persisted.proof.commitToken !== commitToken) return { status: 409, body: { error: 'Commit token mismatch' } };
         const messages = persisted.messageIds.map(messageId => {
-          const message = db.prepare('SELECT * FROM messages WHERE id = ? AND session_id = ?').get(messageId, id) as Message | undefined;
+          const message = db.prepare('SELECT *, rowid as _rowid FROM messages WHERE id = ? AND session_id = ?').get(messageId, id) as Message | undefined;
           if (!message) throw new Error('Committed generation message missing');
+          if (typeof message.token_usage === 'string') {
+            try { message.token_usage = JSON.parse(message.token_usage); } catch { message.token_usage = null; }
+          }
           return { ...message, content: stripFileData(message.content) };
         });
         return { status: 200, body: { messages, hasMore: false, proof: persisted.proof } };

@@ -9,7 +9,13 @@ import {
 import {
   getSessionSnapshot,
   subscribeSessionLifecycle,
+  subscribeSessionView,
+  subscribeSessionReconciled,
+  getSessionGenerationId,
+  isLiveSessionSnapshot,
 } from '@/lib/session-stream-store';
+import { subscribeLiveSession, setLiveForeground } from '@/lib/live-stream/browser-runtime';
+import { mergeLiveMessages } from '@/lib/live-stream/reconcile-cache';
 import { isFinalizedStreamGeneration } from '@/lib/stream-generation';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getSessionCache, setSessionCache } from '@/lib/session-cache';
@@ -175,7 +181,10 @@ export function useStreamSubscription({
 
   useEffect(() => {
     const abortController = new AbortController();
-    const UI_PUMP_INTERVAL_MS = 100;
+    const unsubscribeLive = subscribeLiveSession(sessionId, () => {});
+    const visibility = () => setLiveForeground(document.visibilityState === 'hidden' ? null : sessionId);
+    visibility();
+    document.addEventListener('visibilitychange', visibility);
     finalizedStartedAtRef.current = null;
     pumpedStartedAtRef.current = null;
 
@@ -186,6 +195,11 @@ export function useStreamSubscription({
     };
 
     const finalizeSnapshot = (snapshot: SessionStreamSnapshot) => {
+      if (isLiveSessionSnapshot(sessionId, snapshot)) {
+        publishSnapshot(snapshot);
+        setStreamingSessionId(''); setPendingApprovalSessionId('');
+        return;
+      }
       if (isFinalizedStreamGeneration(snapshot.startedAt, finalizedStartedAtRef.current)) return;
       finalizedStartedAtRef.current = snapshot.startedAt;
 
@@ -234,6 +248,7 @@ export function useStreamSubscription({
     if (existing) {
       activeStreamStartedAtRef.current = existing.startedAt || 0;
       if (existing.phase === 'active' || existing.phase === 'reconnecting') {
+        if (isLiveSessionSnapshot(sessionId, existing)) resumeWebSocketStream(sessionId, existing.startedAt);
         publishSnapshot(existing);
         setStreamingSessionId(sessionId);
         if (existing.pendingPermission && !existing.permissionResolved) {
@@ -306,6 +321,7 @@ export function useStreamSubscription({
       )) return;
       if (snapshot.startedAt && snapshot.startedAt < activeStreamStartedAtRef.current) return;
       if (snapshot.phase === 'active' || snapshot.phase === 'reconnecting') {
+        if (isLiveSessionSnapshot(sessionId, snapshot)) resumeWebSocketStream(sessionId, snapshot.startedAt);
         if (pumpedStartedAtRef.current !== snapshot.startedAt) {
           pumpedStartedAtRef.current = snapshot.startedAt;
         }
@@ -315,12 +331,29 @@ export function useStreamSubscription({
         );
         publishSnapshot(snapshot);
         setStreamingSessionId(sessionId);
+        setPendingApprovalSessionId(snapshot.pendingPermission && !snapshot.permissionResolved ? sessionId : '');
+      } else if (isLiveSessionSnapshot(sessionId, snapshot)) {
+        publishSnapshot(snapshot); setStreamingSessionId(''); setPendingApprovalSessionId('');
       }
     };
-    const pumpTimer = setInterval(pumpSnapshot, UI_PUMP_INTERVAL_MS);
+    const unsubscribeView = subscribeSessionView(sessionId, pumpSnapshot);
+    const unsubscribeReconciled = subscribeSessionReconciled(identity => {
+      if (identity.sessionId !== sessionId) return;
+      const cached = getSessionCache(sessionId);
+      if (cached) setMessages(previous => mergeLiveMessages(previous, cached.messages));
+      const snapshot = getSessionSnapshot(sessionId);
+      if (getSessionGenerationId(sessionId) === identity.generationId && (!snapshot || isLiveSessionSnapshot(sessionId, snapshot))) {
+        setStreamSnapshot(null); setStreamingSessionId(''); setPendingApprovalSessionId('');
+      }
+    });
 
     const unsubscribeLifecycle = subscribeSessionLifecycle((event) => {
       if (event.sessionId !== sessionId) return;
+      if (event.signal) {
+        if (event.type === 'completed') setStreamingSessionId('');
+        if (event.type === 'permission-request') setPendingApprovalSessionId(sessionId);
+        return;
+      }
       if (event.type === 'permission-request') {
         publishSnapshot(event.snapshot);
         setPendingApprovalSessionId(sessionId);
@@ -333,7 +366,8 @@ export function useStreamSubscription({
     return () => {
       unsubscribeLifecycle();
       abortController.abort();
-      clearInterval(pumpTimer);
+      unsubscribeView(); unsubscribeReconciled(); unsubscribeLive();
+      document.removeEventListener('visibilitychange', visibility); setLiveForeground(null);
     };
   }, [sessionId, setStreamingSessionId, setPendingApprovalSessionId, setStreamSnapshot, setMessages, t]);
 }

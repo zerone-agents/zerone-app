@@ -1223,6 +1223,8 @@ const en = {
   'notification.permissionRequest': 'Permission Request',
   'notification.userQuestion': 'User Question',
   'notification.completed': 'Session completed',
+  'notification.failed': 'Session failed',
+  'notification.stopped': 'Session stopped',
   'notification.goToSession': 'Go to',
 } as const;
 

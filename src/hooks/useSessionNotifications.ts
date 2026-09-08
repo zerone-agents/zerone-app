@@ -13,6 +13,7 @@ import {
 } from '@/lib/notification-queue';
 import { shouldEnqueueInAppNotification } from '@/lib/session-notification-policy';
 import { subscribeSessionLifecycle } from '@/lib/session-stream-store';
+import { getSessionCache } from '@/lib/session-cache';
 
 export type { NotificationItem };
 
@@ -68,6 +69,24 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
     const unsubscribeLifecycle = subscribeSessionLifecycle((event) => {
       const sessionId = event.sessionId;
       const snap = event.snapshot;
+      if (event.signal) {
+        const signal = event.signal;
+        const type = signal.kind === 'permission' ? 'permission' : signal.kind === 'question' ? 'question' : 'completed';
+        const label = tRef.current(type === 'permission' ? 'notification.permissionRequest'
+          : type === 'question' ? 'notification.userQuestion' : signal.summary.phase === 'error' ? 'notification.failed'
+            : signal.summary.phase === 'stopped' ? 'notification.stopped' : 'notification.completed');
+        const title = getSessionCache(sessionId)?.sessionInfo.title || '';
+        const item: NotificationItem = { id: `stream-${signal.generationId}-${signal.eventId}`, type, sessionId,
+          sessionTitle: title, projectName: '', summary: signal.preview || label, timestamp: Date.now() };
+        if (shouldEnqueueInAppNotification(sessionId, activeSessionIdRef.current)) { enqueueNotification(item); syncCurrent(); }
+        // Enqueue native notification before returning the control ACK; metadata fetching is not a delivery barrier.
+        void api?.notification?.show?.({ title: title ? `${label} - ${title}` : label, body: item.summary, sessionId });
+        void fetchSessionMeta(sessionId).then(({ title: sessionTitle, projectName }) => {
+          updateCurrent(current => current.id === item.id ? { ...current, sessionTitle, projectName } : current);
+          syncCurrent();
+        });
+        return;
+      }
 
       if (event.type === 'permission-request') {
         const perm = snap.pendingPermission;

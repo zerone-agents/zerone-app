@@ -24,6 +24,7 @@ export function isGenerationInventory(value: unknown): value is StreamGeneration
 }
 export function isStreamSignal(value: unknown): value is StreamSignal {
   if (!isRecord(value) || value.type !== 'stream.signal' || !id(value.sessionId) || !id(value.generationId) || !id(value.eventId)
+    || (value.preview !== undefined && (typeof value.preview !== 'string' || value.preview.length > 512))
     || !seq(value.eventSeq) || !seq(value.emittedAt) || !seq(value.deliveryDeadlineAt) || value.deliveryDeadlineAt < value.emittedAt
     || !isRecord(value.summary) || !['active', 'completed', 'error', 'stopped'].includes(String(value.summary.phase))
     || typeof value.summary.pendingPermission !== 'boolean' || !seq(value.summary.pendingQuestions)) return false;

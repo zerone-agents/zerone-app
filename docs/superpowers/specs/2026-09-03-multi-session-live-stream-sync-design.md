@@ -181,6 +181,7 @@ type StreamSignal = {
   emittedAt: number;
   deliveryDeadlineAt: number;
   summary: SessionStreamSummary;
+  preview?: string; // Notification-only text, bounded to 512 UTF-16 code units; never full tool input/output.
 };
 
 type StreamSnapshotChunk = {

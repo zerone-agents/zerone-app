@@ -8,16 +8,18 @@ import {
 } from './stream-session-manager/stream-blocks';
 import { assembleFinalContent } from './stream-session-manager/final-content';
 import {
-  refreshChatWebSocketSubscription,
-  resetChatWebSocketSequence,
-  subscribeChatWebSocket,
-} from './runtime-websocket-client';
+  refreshLiveSession,
+  resetLiveSession,
+  subscribeLiveSession,
+} from './live-stream/browser-runtime';
 import {
   getSessionSnapshot,
   getSessionSequence,
   getSessionStreamSummaries,
   removeSessionSnapshot,
   setSessionSnapshot,
+  getSessionGenerationId,
+  isLiveSessionSnapshot,
 } from './session-stream-store';
 
 export type { ActiveStream, StartStreamParams } from './stream-session-manager/stream-blocks';
@@ -98,6 +100,7 @@ function finishLocalStream(stream: ActiveStream): void {
  * the session idle. This recovers from a missed terminal WebSocket snapshot.
  */
 export function recoverStaleStream(sessionId: string): boolean {
+  if (getSessionGenerationId(sessionId)) return false;
   const stream = getStreamsMap().get(sessionId);
   if (!stream || (stream.snapshot.phase !== 'active' && stream.snapshot.phase !== 'reconnecting')) {
     return false;
@@ -166,15 +169,6 @@ function applyWebSocketSnapshot(
     });
     return;
   }
-  if (!setSessionSnapshot(stream.sessionId, sequence, snapshot)) {
-    console.warn('[stream-trace] manager store rejected snapshot', {
-      sessionId: stream.sessionId,
-      seq: sequence,
-      phase: snapshot.phase,
-      startedAt: snapshot.startedAt,
-    });
-    return;
-  }
 
   stream.snapshot = snapshot;
   stream.accumulatedText = snapshot.streamingContent;
@@ -186,7 +180,7 @@ function applyWebSocketSnapshot(
   stream.lastEventTime = Date.now();
 
   if (snapshot.phase === 'completed' || snapshot.phase === 'stopped' || snapshot.phase === 'error') {
-    finishLocalStream(stream);
+    stopPowerBlocker(stream.sessionId);
     return;
   }
 }
@@ -233,11 +227,16 @@ function handleWebSocketUiEvent(params: StartStreamParams, event: Record<string,
 
 function attachWebSocketStream(stream: ActiveStream, params?: StartStreamParams): void {
   websocketSubscriptions.get(stream.sessionId)?.();
-  const unsubscribe = subscribeChatWebSocket(stream.sessionId, (message) => {
-    if (message.type === 'snapshot' && message.snapshot) {
+  const unsubscribe = subscribeLiveSession(stream.sessionId, (message) => {
+    if (message.type === 'view') {
       applyWebSocketSnapshot(stream, message.snapshot, message.seq ?? 0);
     } else if (params && message.type === 'event' && message.event) {
       handleWebSocketUiEvent(params, message.event);
+    } else if (message.type === 'terminal') {
+      stopPowerBlocker(stream.sessionId);
+    } else if (message.type === 'reconciled' && getSessionGenerationId(stream.sessionId) === message.generationId) {
+      stream.snapshot = { ...stream.snapshot, phase: getSessionStreamSummaries().get(stream.sessionId)?.phase ?? 'completed' };
+      finishLocalStream(stream);
     }
   });
   websocketSubscriptions.set(stream.sessionId, unsubscribe);
@@ -297,7 +296,7 @@ async function startBackendStream(stream: ActiveStream, params: StartStreamParam
       if (body.code === 'SESSION_BUSY') Object.assign(error, { code: 'SESSION_BUSY' });
       throw error;
     }
-    refreshChatWebSocketSubscription(stream.sessionId);
+    refreshLiveSession();
     return true;
   } catch (error) {
     if (stream.abortController.signal.aborted && stream.isUserStopped) return false;
@@ -324,7 +323,7 @@ export async function startRegisteredStream(
   getStreamsMap().set(sessionId, stream);
   setSessionSnapshot(sessionId, 0, stream.snapshot);
   startPowerBlocker(sessionId);
-  resetChatWebSocketSequence(sessionId, stream.snapshot.startedAt);
+  resetLiveSession(sessionId, stream.snapshot.startedAt);
   if (typeof window !== 'undefined') attachWebSocketStream(stream);
 
   try {
@@ -335,7 +334,7 @@ export async function startRegisteredStream(
       if (body.code) Object.assign(error, { code: body.code });
       throw error;
     }
-    if (typeof window !== 'undefined') refreshChatWebSocketSubscription(sessionId);
+    if (typeof window !== 'undefined') refreshLiveSession();
     return true;
   } catch (error) {
     if (stream.abortController.signal.aborted && stream.isUserStopped) return false;
@@ -357,19 +356,22 @@ export function startStream(params: StartStreamParams): Promise<boolean> {
   getStreamsMap().set(params.sessionId, stream);
   setSessionSnapshot(params.sessionId, 0, stream.snapshot);
   startPowerBlocker(params.sessionId);
-  resetChatWebSocketSequence(params.sessionId, stream.snapshot.startedAt);
+  resetLiveSession(params.sessionId, stream.snapshot.startedAt);
   attachWebSocketStream(stream, params);
   return startBackendStream(stream, params);
 }
 
 export function resumeWebSocketStream(sessionId: string, startedAt?: number): boolean {
-  if (getStreamsMap().has(sessionId)) return false;
+  const existing = getStreamsMap().get(sessionId);
+  if (existing && (startedAt === undefined || existing.snapshot.startedAt === startedAt)
+    && (existing.snapshot.phase === 'active' || existing.snapshot.phase === 'reconnecting')) return false;
+  if (existing) { cleanupTimers(existing); websocketSubscriptions.get(sessionId)?.(); }
   const stream = createLocalStream(sessionId, 'reconnecting', startedAt || Date.now());
   getStreamsMap().set(sessionId, stream);
   setSessionSnapshot(sessionId, 0, stream.snapshot);
-  resetChatWebSocketSequence(sessionId, stream.snapshot.startedAt);
+  resetLiveSession(sessionId, stream.snapshot.startedAt);
   attachWebSocketStream(stream);
-  refreshChatWebSocketSubscription(sessionId);
+  refreshLiveSession();
   startPowerBlocker(sessionId);
   return true;
 }
@@ -381,7 +383,7 @@ export async function stopStream(sessionId: string): Promise<void> {
     stream.abortController.abort();
     const snapshot = createUserStoppedSnapshot(buildSnapshot(stream));
     stream.snapshot = snapshot;
-    setSessionSnapshot(sessionId, getSessionSequence(sessionId), snapshot);
+    setSessionSnapshot(sessionId, getSessionSequence(sessionId), snapshot, !isLiveSessionSnapshot(sessionId, snapshot));
     finishLocalStream(stream);
   }
   try {
@@ -416,8 +418,9 @@ export async function respondToPermission(
   denyMessage?: string,
 ): Promise<void> {
   const stream = getStreamsMap().get(sessionId);
-  if (!stream?.snapshot.pendingPermission) return;
-  const permission = stream.snapshot.pendingPermission;
+  const snapshot = getSessionSnapshot(sessionId) ?? stream?.snapshot;
+  if (!snapshot?.pendingPermission) return;
+  const permission = snapshot.pendingPermission;
   const body = {
     permissionRequestId: permission.permissionRequestId,
     decision: decision === 'deny'
@@ -431,11 +434,12 @@ export async function respondToPermission(
       },
   };
 
-  stream.snapshot = {
-    ...stream.snapshot,
+  const updated: SessionStreamSnapshot = {
+    ...snapshot,
     permissionResolved: decision === 'deny' ? 'deny' : 'allow',
   };
-  setSessionSnapshot(sessionId, getSessionSequence(sessionId), stream.snapshot);
+  if (stream) stream.snapshot = updated;
+  setSessionSnapshot(sessionId, getSessionSequence(sessionId), updated, !isLiveSessionSnapshot(sessionId, updated));
   try {
     await fetch('/api/chat/permission', {
       method: 'POST',
@@ -448,9 +452,11 @@ export async function respondToPermission(
 
   const answeredId = permission.permissionRequestId;
   setTimeout(() => {
-    if (stream.snapshot.pendingPermission?.permissionRequestId !== answeredId) return;
-    stream.snapshot = { ...stream.snapshot, pendingPermission: null, permissionResolved: null };
-    setSessionSnapshot(sessionId, getSessionSequence(sessionId), stream.snapshot);
+    const current = getSessionSnapshot(sessionId);
+    if (current?.pendingPermission?.permissionRequestId !== answeredId) return;
+    const resolved = { ...current, pendingPermission: null, permissionResolved: null };
+    if (stream) stream.snapshot = resolved;
+    setSessionSnapshot(sessionId, getSessionSequence(sessionId), resolved, !isLiveSessionSnapshot(sessionId, resolved));
   }, 1000);
 }
 

@@ -252,6 +252,7 @@ export class LiveStreamSync {
     entry.reconcileAbort?.abort(); entry.assembly.reset(); this.entries.delete(key);
   }
   getDocument(identity: StreamIdentity): StreamDocument | undefined { return this.entries.get(keyOf(identity))?.document; }
+  hasGenerations(sessionId: string): boolean { return [...this.entries.values()].some(entry => entry.document.identity.sessionId === sessionId); }
   dispose(): void {
     this.disposed = true;
     for (const [key, entry] of this.entries) this.remove(key, entry);
