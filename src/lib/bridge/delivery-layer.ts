@@ -30,7 +30,9 @@ const INTER_CHUNK_DELAY_MS = 300;
 const rateLimiter = new ChatRateLimiter();
 
 // Periodically clean up idle rate limiter buckets (every 5 minutes).
-setInterval(() => { rateLimiter.cleanup(); }, 5 * 60_000);
+const cleanupTimer = setInterval(() => { rateLimiter.cleanup(); }, 5 * 60_000);
+// Maintenance must not keep an otherwise idle server/test process alive.
+cleanupTimer.unref();
 
 /**
  * Split text into chunks that fit within a platform's message size limit.

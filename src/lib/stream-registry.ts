@@ -25,6 +25,7 @@ interface RegisteredStreamState extends ServerStreamState {
   resolveTerminal: (sequence: number) => void;
   rejectTerminal: (error: unknown) => void;
   lifecycle?: StreamGenerationStore;
+  stopRetention?: () => void;
 }
 
 /**
@@ -32,8 +33,8 @@ interface RegisteredStreamState extends ServerStreamState {
  *   - registers streams keyed by sessionId,
  *   - consumes the upstream and fans raw chunks out to all subscribers,
  *   - tracks idle time and aborts stale streams,
- *   - retains the final snapshot for a short GC window so late
- *     `subscribe()` calls (reconnection) can restore UI state.
+   *   - retains durable generations until database-confirmed reconciliation,
+   *     so reconnects never lose their only unpersisted content.
  *
  * The registry is a process-wide singleton via `getStreamRegistry()`.
  */
@@ -333,9 +334,16 @@ export class StreamRegistry {
 
   /** Evict a retained terminal snapshot without interrupting active work. */
   remove(sessionId: string, generationId?: string): void {
+    // Explicit session deletion must release all completed generations, not only the latest.
+    if (generationId === undefined) {
+      for (const id of [...(this.generations.get(sessionId)?.keys() ?? [])]) this.remove(sessionId, id);
+      return;
+    }
     const state = this.findState(sessionId, generationId);
     if (!state || state.snapshot.phase === 'active') return;
 
+    state.stopRetention?.();
+    state.stopRetention = undefined;
     state.runtimeListeners.clear();
     this.generations.get(sessionId)?.delete(state.generationId);
     if (this.generations.get(sessionId)?.size === 0) this.generations.delete(sessionId);
@@ -357,6 +365,8 @@ export class StreamRegistry {
     this.pendingInterruptions.clear();
     this.pendingSteers.clear();
     for (const state of [...this.generations.values()].flatMap(generations => [...generations.values()])) {
+      state.stopRetention?.();
+      state.stopRetention = undefined;
       try {
         state.abortController.abort();
       } catch {
@@ -519,8 +529,19 @@ export class StreamRegistry {
     this.idleTimer.unref?.();
   }
 
-  /** Remove the completed session after the GC delay. */
+  /** Durable generations have a reconciliation barrier, never a wall-clock eviction deadline. */
   private scheduleGC(completedState: RegisteredStreamState): void {
+    if (this.findState(completedState.sessionId, completedState.generationId) !== completedState) return;
+    if (completedState.lifecycle) {
+      const lifecycle = completedState.lifecycle;
+      const releaseReconciled = () => {
+        const persisted = lifecycle.readPersistedGeneration(completedState.sessionId, completedState.generationId);
+        if (persisted?.reconciledAt != null) this.remove(completedState.sessionId, completedState.generationId);
+      };
+      completedState.stopRetention = lifecycle.subscribeInventory(completedState.sessionId, releaseReconciled);
+      releaseReconciled();
+      return;
+    }
     const handle = setTimeout(
       () => {
         this.gcTimers.delete(handle);
@@ -531,6 +552,7 @@ export class StreamRegistry {
       GC_DELAY_MS,
     );
     this.gcTimers.add(handle);
+    completedState.stopRetention = () => { clearTimeout(handle); this.gcTimers.delete(handle); };
     // Don't keep the process alive solely for GC.
     handle.unref?.();
   }
