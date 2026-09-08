@@ -94,7 +94,7 @@ function RecordList({ scope, workingDirectory }: { scope: MemoryScope; workingDi
     if (result) { setNewContent(''); setNewImportance(50); }
   };
 
-  return <div className="space-y-3 overflow-auto pr-1">
+  return <div className="h-full min-h-0 space-y-3 overflow-auto pr-1">
     <div className="rounded-md border p-3 space-y-2">
       <Textarea value={newContent} onChange={(event) => setNewContent(event.target.value)} placeholder={t('memory.newPlaceholder')} />
       <div className="flex gap-2 items-center">
