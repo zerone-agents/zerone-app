@@ -127,9 +127,12 @@ try {
       const {profile}=await cdp.send('Profiler.stop');
       await writeFile(path.join(artifacts,`${mode}.cpuprofile`),JSON.stringify(profile));
       const duration=metrics=>metrics.metrics.find(metric=>metric.name==='TaskDuration').value;
+      const layoutMetrics=Object.fromEntries(['LayoutCount','LayoutDuration','RecalcStyleCount','RecalcStyleDuration','ScriptDuration'].map(name=>[name,
+        after.metrics.find(metric=>metric.name===name).value-before.metrics.find(metric=>metric.name===name).value]));
       if(errors.length)throw new Error(errors.join('\n'));
       results.push({mode,revision:versions[mode],componentBundleSha256:createHash('sha256').update(bundle.outputFiles[0].text).digest('hex'),
-        rendererTaskSeconds:duration(after)-duration(before),transportBytes:bytes});
+        rendererTaskSeconds:duration(after)-duration(before),transportBytes:bytes,layoutMetrics});
+      await page.screenshot({path:path.join(artifacts,`${mode}.png`)});
       console.log(JSON.stringify(results.at(-1)));
     } finally {
       await page.close();for(const server of servers)server.dispose();for(const socket of connections)socket.terminate();

@@ -78,6 +78,11 @@ test('four generation documents retain large background output without publishin
   await page.goto(`${url}/stream`);
   await page.waitForFunction(() => !!window.streamRendererFixture);
   await page.evaluate(() => window.streamRendererFixture.seed());
+  const animation = await page.locator('.stream-char').evaluateAll(nodes => ({
+    nodes: nodes.length, characters: nodes.reduce((sum, node) => sum + (node.textContent?.length ?? 0), 0),
+  }));
+  expect(animation.characters).toBeGreaterThan(100);
+  expect(animation.nodes).toBeLessThan(animation.characters * 0.65);
   const before = await page.evaluate(() => window.streamRendererFixture.metrics());
   await page.evaluate(() => window.streamRendererFixture.background());
   const after = await page.evaluate(() => window.streamRendererFixture.metrics());

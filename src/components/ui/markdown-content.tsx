@@ -81,6 +81,7 @@ export function MarkdownContent({
         variant="chat"
         enableStream={!isSimple}
         animated={animated}
+        streamAnimationGranularity="word"
         streamSmoothingPreset={streamSmoothingPreset}
         enableLatex={variant === 'full'}
         enableMermaid={variant === 'full'}

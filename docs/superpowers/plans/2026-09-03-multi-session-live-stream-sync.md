@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-Latest CPU diagnostic rerun: all four sequences converged and foreground final content rendered; TaskDuration was 8.08 s legacy versus 5.94 s delta (26.5% reduction). This reinforces that the 60% acceptance gate is still unmet; the component benchmark is diagnostic, not a substitute for full application acceptance.
+Latest CPU diagnostic rerun after word-level Markdown animation: all four sequences converged and foreground final content rendered; TaskDuration was 8.62 s legacy versus 1.86 s delta (78.4% reduction). This clears the component text-workload target, not the full application / 10 MiB workload / packaged App Nap acceptance gates.
 
 - Protocol version is exactly `2`; never run legacy snapshots and v2 simultaneously.
 - Data frames are at most 64 KiB; foreground batches target 50–100 ms and background batches at most 1,000 ms.
@@ -23,6 +23,10 @@ Latest CPU diagnostic rerun: all four sequences converged and foreground final c
 - Preserve unrelated worktree files.
 
 ## File map
+
+### CPU hotspot verification — word-level streaming animation
+
+The apparent `scrollTop` hotspot was predominantly pending style work, not scrolling math: the pre-fix delta run spent 2.13 s recalculating styles versus 0.18 s in layout. Lobe Markdown defaults to an animated span per character. `MarkdownContent` now selects its supported `word` granularity (including Intl.Segmenter-based CJK segmentation), preserving fade-in while reducing animated nodes. The browser regression failed on the original character mode (251 nodes for 251 characters) and passed after the change. Two converged historical comparisons measured approximately 78.4% TaskDuration reduction; the independent rerun is at `/var/folders/c7/_pty5pcs77nbzvxy66h7fwk80000gn/T/zerone-stream-cpu-6pkOfV/report.json` with both CPU profiles and screenshots. Style recalculation fell to 0.60 s. The benchmark now reports layout/style/script counters. Verification: 1249 unit tests, 21 browser runs, typecheck, targeted lint, and diff checks pass. No change to App Nap or automatic scrolling behavior was retained.
 
 ### Execution checkpoint — 2026-09-08
 
