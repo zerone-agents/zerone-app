@@ -6,35 +6,27 @@ import { StreamGenerationStore } from './db/stream-generations';
 import { StreamControlSession } from './live-stream/control-session';
 import { ControlDelivery } from './live-stream/control-delivery';
 import { StreamSyncServer } from './live-stream/sync-server';
-import type { RuntimeStreamEvent } from './stream-registry/types';
 import type {
   CronExecution,
   CronRuntimeWebSocketEvent,
   CronTask,
   FilesystemSubscriptionParams,
-  SessionStreamSnapshot,
 } from '@/types';
 
 interface ClientState {
   ws: WebSocket;
   pongReceived: boolean;
   subscriptions: Map<string, () => void>;
-  streamRole?: 'legacy' | 'control' | 'data';
+  streamRole?: 'control' | 'data';
   control?: StreamControlSession;
   controlDelivery?: ControlDelivery;
   data?: StreamSyncServer;
 }
 
 const HEARTBEAT_INTERVAL_MS = 5_000;
-const SNAPSHOT_THROTTLE_MS = 100;
-const UI_EVENT_TYPES = new Set(['mode_changed', 'task_update', 'init_meta', 'status']);
 const clients = new Map<WebSocket, ClientState>();
 let wss: WebSocketServer | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-
-function sessionSubscriptionKey(sessionId: string): string {
-  return `session:${sessionId}`;
-}
 
 function topicSubscriptionKey(topic: 'cron'): string {
   return `topic:${topic}`;
@@ -143,80 +135,6 @@ export function cleanupClient(ws: WebSocket): void {
   clients.delete(ws);
 }
 
-function sendSnapshot(
-  ws: WebSocket,
-  sessionId: string,
-  seq: number,
-  snapshot: SessionStreamSnapshot,
-): void {
-  if (ws.readyState !== WebSocket.OPEN) return;
-  ws.send(JSON.stringify({ type: 'snapshot', sessionId, seq, snapshot }));
-}
-
-function sendUiEvent(ws: WebSocket, sessionId: string, runtimeEvent: RuntimeStreamEvent): void {
-  if (ws.readyState !== WebSocket.OPEN || !UI_EVENT_TYPES.has(runtimeEvent.event.type)) return;
-  ws.send(JSON.stringify({
-    type: 'event',
-    sessionId,
-    seq: runtimeEvent.seq,
-    startedAt: runtimeEvent.startedAt,
-    event: runtimeEvent.event,
-  }));
-}
-
-function handleSubscribe(ws: WebSocket, sessionId: string, sinceSeq = 0): void {
-  const state = clients.get(ws);
-  if (!state) return;
-  const subscriptionKey = sessionSubscriptionKey(sessionId);
-  state.subscriptions.get(subscriptionKey)?.();
-  state.subscriptions.delete(subscriptionKey);
-
-  const registry = getStreamRegistry();
-  const initialSnapshot = registry.getSnapshot(sessionId);
-  if (!initialSnapshot) {
-    return;
-  }
-  let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
-  let lastSnapshotAt = 0;
-  const flushSnapshot = () => {
-    if (snapshotTimer) clearTimeout(snapshotTimer);
-    snapshotTimer = null;
-    lastSnapshotAt = Date.now();
-    const snapshot = registry.getSnapshot(sessionId);
-    if (snapshot) sendSnapshot(ws, sessionId, registry.getSequence(sessionId), snapshot);
-  };
-  const scheduleSnapshot = () => {
-    const remaining = SNAPSHOT_THROTTLE_MS - (Date.now() - lastSnapshotAt);
-    if (remaining <= 0) {
-      flushSnapshot();
-    } else if (!snapshotTimer) {
-      snapshotTimer = setTimeout(flushSnapshot, remaining);
-    }
-  };
-
-  const unsubscribeRuntime = registry.subscribeRuntime(sessionId, (runtimeEvent) => {
-    sendUiEvent(ws, sessionId, runtimeEvent);
-    const snapshot = registry.getSnapshot(sessionId);
-    if (snapshot && ['completed', 'stopped', 'error'].includes(snapshot.phase)) {
-      flushSnapshot();
-    } else {
-      scheduleSnapshot();
-    }
-  });
-  if (!unsubscribeRuntime) return;
-
-  const unsubscribe = () => {
-    if (snapshotTimer) clearTimeout(snapshotTimer);
-    unsubscribeRuntime();
-  };
-  state.subscriptions.set(subscriptionKey, unsubscribe);
-
-  for (const runtimeEvent of registry.getEventsSince(sessionId, sinceSeq)) {
-    sendUiEvent(ws, sessionId, runtimeEvent);
-  }
-  sendSnapshot(ws, sessionId, registry.getSequence(sessionId), initialSnapshot);
-}
-
 function broadcastCronEvent(event: CronRuntimeWebSocketEvent): void {
   const subscriptionKey = topicSubscriptionKey('cron');
   const serialized = JSON.stringify(event);
@@ -258,7 +176,6 @@ export function handleWebSocketMessage(
   const state = clients.get(ws);
   if (!state) return;
   if (message.type?.startsWith('stream.')) {
-    if (state.streamRole === 'legacy') return;
     if (['stream.data-subscribe', 'stream.data-unsubscribe', 'stream.catchup', 'stream.set-mode'].includes(message.type)) {
       if (state.streamRole === 'control') return;
       if (!state.data) {
@@ -313,14 +230,6 @@ export function handleWebSocketMessage(
     state.subscriptions.set(topicSubscriptionKey(message.topic), () => undefined);
   } else if (message.type === 'unsubscribe' && message.topic === 'cron') {
     const subscriptionKey = topicSubscriptionKey(message.topic);
-    state.subscriptions.get(subscriptionKey)?.();
-    state.subscriptions.delete(subscriptionKey);
-  } else if (message.type === 'subscribe' && message.sessionId) {
-    if (state.streamRole === 'control') return;
-    state.streamRole = 'legacy';
-    handleSubscribe(ws, message.sessionId, message.sinceSeq ?? 0);
-  } else if (message.type === 'unsubscribe' && message.sessionId) {
-    const subscriptionKey = sessionSubscriptionKey(message.sessionId);
     state.subscriptions.get(subscriptionKey)?.();
     state.subscriptions.delete(subscriptionKey);
   } else if (message.type === 'pong') {

@@ -51,12 +51,14 @@ describe('runtime websocket', () => {
     store.registerStreamGeneration('control-route', 'b', 2);
     assert.equal(received(ws).length, 3);
 
-    const legacy = createMockWebSocket();
-    registeredClients.push(legacy);
-    registerClient(legacy);
-    handleWebSocketMessage(legacy, { type: 'subscribe', sessionId: 'control-route' });
-    handleWebSocketMessage(legacy, { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: ['control-route'] });
-    assert.deepEqual(received(legacy), []);
+    const fresh = createMockWebSocket();
+    registeredClients.push(fresh);
+    registerClient(fresh);
+    handleWebSocketMessage(fresh, { type: 'subscribe', sessionId: 'control-route' });
+    assert.deepEqual(received(fresh), [], 'removed protocol cannot activate a snapshot subscription');
+    handleWebSocketMessage(fresh, { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: ['control-route'] });
+    assert.deepEqual(received(fresh).map(message => message.type), ['stream.generation-inventory']);
+    assert.equal(received(fresh)[0].inventoryRevision, 3);
   });
 
   it('broadcasts a cron execution event only to cron topic subscribers', () => {

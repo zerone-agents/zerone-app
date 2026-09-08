@@ -107,108 +107,46 @@ describe('stream-registry to websocket forwarding', () => {
     assert.equal(registry.getSignals('signal-ws', generation.generationId).length, 1);
   });
 
-  it('forwards throttled snapshots from registry to websocket', async () => {
-    const registry = getStreamRegistry();
-    const ws = createMockWebSocket();
+  it('ignores removed chat subscriptions without emitting cumulative snapshots', async t => {
+    const registry = getStreamRegistry(), ws = createMockWebSocket();
     registerClient(ws);
-
-    const { collectorStream } = registry.register('session-ws', () => {
-      return new ReadableStream<AgentRuntimeEvent>({
-        start(controller) {
-          controller.enqueue({ type: 'text', data: 'hello' });
-          setTimeout(() => controller.close(), 10);
-        },
-      });
-    }, { sdkSessionId: 'sdk-1' });
-
-    // Consume collector so the registry stream can complete
-    const reader = collectorStream.getReader();
-    reader.read().catch(() => {});
-
-    handleWebSocketMessage(ws, { type: 'subscribe', sessionId: 'session-ws' });
-
-    await new Promise(r => setTimeout(r, 50));
-
-    const sent = (ws as unknown as { _sent: string[] })._sent;
-    const snapshotEvents = sent.filter(s => s.includes('"type":"snapshot"'));
-    const snapshotEvent = snapshotEvents[0];
-
-    assert.ok(snapshotEvent, 'expected snapshot event');
-    assert.ok(snapshotEvent.includes('"sessionId":"session-ws"'), 'expected session id in snapshot');
-    const finalEvent = JSON.parse(snapshotEvents.at(-1)!) as {
-      snapshot: { phase: string; finalMessageContent: string | null };
-    };
-    assert.equal(finalEvent.snapshot.phase, 'completed');
-    assert.match(finalEvent.snapshot.finalMessageContent ?? '', /hello/);
-
-    cleanupClient(ws);
-    await reader.cancel().catch(() => {});
+    t.after(() => { cleanupClient(ws); registry.dispose(); });
+    const stream = registry.register('removed-protocol', () => new ReadableStream({
+      start(controller) { controller.enqueue({ type: 'text', data: 'hello' }); controller.close(); },
+    }), { sdkSessionId: '' });
+    const reader = stream.collectorStream.getReader();
+    const drain = (async () => { while (!(await reader.read()).done) { /* drain collector */ } })();
+    handleWebSocketMessage(ws, { type: 'subscribe', sessionId: 'removed-protocol' });
+    await stream.generation.terminalObserved; await drain;
+    assert.deepEqual((ws as unknown as { _sent: string[] })._sent, []);
   });
 
-  it('labels forwarded UI events with their runtime generation', async () => {
-    const registry = getStreamRegistry();
-    const ws = createMockWebSocket();
+  it('isolates generation subscriptions and unsubscribe on the shared v2 data connection', async t => {
+    const registry = getStreamRegistry(), ws = createMockWebSocket();
     registerClient(ws);
-    let controller: ReadableStreamDefaultController<AgentRuntimeEvent> | undefined;
-    const { collectorStream } = registry.register('session-event-generation', () => new ReadableStream<AgentRuntimeEvent>({
-      start(streamController) { controller = streamController; },
-    }), { sdkSessionId: 'sdk-event-generation' });
-    const reader = collectorStream.getReader();
-
-    handleWebSocketMessage(ws, { type: 'subscribe', sessionId: 'session-event-generation' });
-    controller?.enqueue({ type: 'mode_changed', data: 'plan' });
-    await new Promise(r => setTimeout(r, 10));
-
-    const sent = (ws as unknown as { _sent: string[] })._sent;
-    const event = sent.map(item => JSON.parse(item) as {
-      type: string;
-      startedAt?: number;
-    }).find(item => item.type === 'event');
-    assert.equal(event?.startedAt, registry.getSnapshot('session-event-generation')?.startedAt);
-
-    cleanupClient(ws);
-    controller?.close();
-    await reader.cancel().catch(() => {});
-  });
-
-  it('supports multiple session subscriptions and unsubscribe on one connection', async () => {
-    const registry = getStreamRegistry();
-    const ws = createMockWebSocket();
-    registerClient(ws);
-
-    let firstController: ReadableStreamDefaultController<AgentRuntimeEvent> | undefined;
-    let secondController: ReadableStreamDefaultController<AgentRuntimeEvent> | undefined;
-    const first = registry.register('session-a', () => new ReadableStream<AgentRuntimeEvent>({
-      start(controller) { firstController = controller; },
-    }), { sdkSessionId: 'sdk-a' });
-    const second = registry.register('session-b', () => new ReadableStream<AgentRuntimeEvent>({
-      start(controller) { secondController = controller; },
-    }), { sdkSessionId: 'sdk-b' });
-    const firstCollector = first.collectorStream.getReader();
-    const secondCollector = second.collectorStream.getReader();
-
-    handleWebSocketMessage(ws, { type: 'subscribe', sessionId: 'session-a' });
-    handleWebSocketMessage(ws, { type: 'subscribe', sessionId: 'session-b' });
-    await new Promise(r => setTimeout(r, 10));
-
-    const sent = (ws as unknown as { _sent: string[] })._sent;
-    assert.ok(sent.some(s => s.includes('"sessionId":"session-a"')));
-    assert.ok(sent.some(s => s.includes('"sessionId":"session-b"')));
-
-    handleWebSocketMessage(ws, { type: 'unsubscribe', sessionId: 'session-a' });
-    const sentBeforeUpdate = sent.length;
-    firstController?.enqueue({ type: 'text', data: 'ignored' });
-    secondController?.enqueue({ type: 'text', data: 'visible' });
-    await new Promise(r => setTimeout(r, 120));
-
-    const newMessages = sent.slice(sentBeforeUpdate);
-    assert.ok(!newMessages.some(s => s.includes('"sessionId":"session-a"')));
-    assert.ok(newMessages.some(s => s.includes('"sessionId":"session-b"')));
-
-    cleanupClient(ws);
-    firstController?.close();
-    secondController?.close();
-    await firstCollector.cancel().catch(() => {});
-    await secondCollector.cancel().catch(() => {});
+    t.after(() => { cleanupClient(ws); registry.dispose(); });
+    const controllers: ReadableStreamDefaultController<AgentRuntimeEvent>[] = [];
+    const streams = ['a', 'b'].map(sessionId => registry.register(sessionId, () => new ReadableStream({
+      start(controller) { controllers.push(controller); },
+    }), { sdkSessionId: '' }));
+    const drains = streams.map(async stream => {
+      const reader = stream.collectorStream.getReader();
+      while (!(await reader.read()).done) { /* drain collector */ }
+    });
+    t.after(async () => { controllers.forEach(controller => controller.close()); await Promise.all(drains); });
+    for (const [index, sessionId] of ['a', 'b'].entries()) {
+      handleWebSocketMessage(ws, { type: 'stream.data-subscribe', protocolVersion: 2, sessionId,
+        generationId: streams[index].generation.generationId, subscriptionEpoch: sessionId, mode: 'foreground', sinceSeq: 0 });
+    }
+    handleWebSocketMessage(ws, { type: 'stream.data-unsubscribe', sessionId: 'a',
+      generationId: streams[0].generation.generationId, subscriptionEpoch: 'a' });
+    controllers[0].enqueue({ type: 'text', data: 'ignored' });
+    controllers[1].enqueue({ type: 'mode_changed', data: 'plan' });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    const frames = (ws as unknown as { _sent: string[] })._sent.map(frame => JSON.parse(frame));
+    assert.ok(frames.length);
+    assert.ok(frames.every(frame => frame.type === 'stream.delta-batch' && frame.sessionId === 'b'
+      && frame.generationId === streams[1].generation.generationId && frame.subscriptionEpoch === 'b'));
+    assert.equal(frames.flatMap(frame => frame.operations)[0].kind, 'mode_changed');
   });
 });
