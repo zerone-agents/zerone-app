@@ -88,12 +88,15 @@ test('four generation documents retain large background output without publishin
   expect(await page.evaluate(() => window.streamRendererFixture.metrics())).toMatchObject({ notifications: 1, acknowledgements: 2 });
   const cachedPaintMs = await page.evaluate(() => window.streamRendererFixture.select('fixture-b'));
   await expect(page.getByText('background 29', { exact: false })).toBeVisible();
-  const large = await page.evaluate(() => window.streamRendererFixture.document('fixture-d'));
-  expect(large.toolOutputLength).toBe(10 * 1024 * 1024);
-  expect(large.appliedSeq).toBe(large.expectedSeq);
   expect(errors).toEqual([]);
   await info.attach('renderer-metrics', { body: JSON.stringify({ before, after, cachedPaintMs }), contentType: 'application/json' });
   console.info('renderer-metrics', JSON.stringify({ before, after, cachedPaintMs }));
   expect(cachedPaintMs).toBeLessThanOrEqual(50);
+  const largeSessionPaintMs = await page.evaluate(() => window.streamRendererFixture.select('fixture-d'));
+  console.info('large-session-paint-ms', largeSessionPaintMs);
+  expect(largeSessionPaintMs).toBeLessThanOrEqual(50);
+  const large = await page.evaluate(() => window.streamRendererFixture.document('fixture-d'));
+  expect(large.toolOutputLength).toBe(10 * 1024 * 1024);
+  expect(large.appliedSeq).toBe(large.expectedSeq);
   await page.evaluate(() => window.streamRendererFixture.dispose());
 });
