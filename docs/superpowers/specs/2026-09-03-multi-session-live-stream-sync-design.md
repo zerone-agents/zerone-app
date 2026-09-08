@@ -327,6 +327,8 @@ If the server cannot replay a contiguous interval, it captures one recovery snap
 
 ## Renderer stream documents
 
+Canonical runtime events carry a registry-assigned `projectionClock` (`id = generationId:firstSeq`, `time = ingestion time`). The metadata is attached only to the registry branch; the collector receives the unchanged SDK event. Both server and renderer derive display block identifiers and elapsed times from this clock, never from the replaying machine's wall clock. JSON fragmentation preserves the clock with the original event. A recovery snapshot followed by deltas must retain the same block identities. Block-local text/reasoning buffers contain only their own segment; aggregate transcript buffers must not be copied into every subsequent block.
+
 The renderer stores normalized incremental documents instead of repeated complete snapshots. Documents are keyed by `(sessionId, generationId)`, while a separate `activeGenerationBySession` index identifies which generation navigation and foreground rendering should select:
 
 ```ts

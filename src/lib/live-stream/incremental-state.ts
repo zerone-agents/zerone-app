@@ -2,6 +2,7 @@ import type { AgentRuntimeEvent, StreamingBlock } from '@/types';
 import type { ServerStreamState } from '../stream-registry/types';
 import { applyRuntimeEvent } from '../stream-registry/apply-runtime-event';
 import { updateOrAppendChildTextBlock, updateOrAppendTextBlock } from '../stream-session-manager/stream-blocks';
+import type { ProjectionClock } from './projection-clock';
 
 /** Joins only when a view or a structural boundary actually reads the value. */
 class ChunkedText {
@@ -73,10 +74,23 @@ class IncrementalState {
       const key = `${path}:${event.type}`;
       let buffer = this.buffers.get(key);
       if (!buffer) this.buffers.set(key, buffer = this.create());
-      buffer.append(event.data);
       this.metrics.appendedCodeUnits += event.data.length;
       const tail = this.tails.get(path);
-      if (tail?.kind === event.type && tail.block.isStreaming && tail.buffer === buffer) return;
+      if (tail?.kind === event.type && tail.block.isStreaming) {
+        buffer.append(event.data);
+        if (tail.buffer !== buffer) tail.buffer.append(event.data);
+        return;
+      }
+      const previous = event.parent_tool_use_id
+        ? this.state.streamingBlocksArray.find(item => item.type === 'tool_use' && item.toolId === event.parent_tool_use_id)
+          ?.children?.findLast(item => item.taskIndex === event.task_index)
+        : this.state.streamingBlocksArray.at(-1);
+      // The aggregate spans all text of this kind, but a displayed block owns only its segment.
+      // A recovered streaming tail seeds from its block, not from the aggregate transcript.
+      const seed = previous?.type === event.type && previous.isStreaming ? previous.content : '';
+      const segment = !seed && buffer.length === 0 ? buffer : this.create(seed);
+      buffer.append(event.data);
+      if (segment !== buffer) segment.append(event.data);
       let block: StreamingBlock | undefined;
       if (event.parent_tool_use_id) {
         updateOrAppendChildTextBlock(this.state, event.parent_tool_use_id, event.type, '', event.task_index, event.task_description);
@@ -87,9 +101,9 @@ class IncrementalState {
         block = this.state.streamingBlocksArray.at(-1);
       }
       if (block) {
-        const content = buffer;
+        const content = segment;
         Object.defineProperty(block, 'content', { enumerable: true, configurable: true, get: () => content.read() });
-        this.tails.set(path, { kind: event.type, block, buffer });
+        this.tails.set(path, { kind: event.type, block, buffer: segment });
       }
       return;
     }
@@ -117,7 +131,8 @@ class IncrementalState {
 }
 
 const states = new WeakMap<ServerStreamState, IncrementalState>();
-export function applyIncrementalRuntimeEvent(state: ServerStreamState, event: AgentRuntimeEvent): void {
+export function applyIncrementalRuntimeEvent(state: ServerStreamState, event: AgentRuntimeEvent & { projectionClock?: ProjectionClock }): void {
+  state.projectionClock = event.projectionClock;
   let incremental = states.get(state);
   if (!incremental) states.set(state, incremental = new IncrementalState(state));
   incremental.apply(event);

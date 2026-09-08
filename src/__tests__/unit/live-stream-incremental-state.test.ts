@@ -62,6 +62,16 @@ describe('incremental stream state', () => {
     assert.deepEqual(structuredClone(buildServerSnapshot(current)), structuredClone(buildServerSnapshot(old)));
   });
 
+  it('keeps alternating reasoning/text segments separate instead of copying previous segments into each new block', () => {
+    const current = state();
+    for (const [type, data] of [['reasoning', 'think-a'], ['text', 'text-a'], ['reasoning', 'think-b'], ['text', 'text-b']] as const) {
+      applyIncrementalRuntimeEvent(current, { type, data });
+    }
+    assert.deepEqual(current.streamingBlocksArray.map(block => block.content), ['think-a', 'text-a', 'think-b', 'text-b']);
+    assert.equal(current.accumulatedText, 'text-atext-b');
+    assert.equal(current.accumulatedReasoning, 'think-athink-b');
+  });
+
   it('retains complete 10MiB tool output, newline boundaries and progress semantics without joining in background', () => {
     const current = state();
     const chunk = 'x'.repeat(1024 * 1024);

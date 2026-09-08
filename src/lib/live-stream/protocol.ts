@@ -1,5 +1,6 @@
 import type { AgentRuntimeEvent, AgentRuntimeEventType } from '@/types';
 import type { CanonicalRuntimeEvent } from '../stream-registry/types';
+import type { ProjectionClock } from './projection-clock';
 
 export const STREAM_PROTOCOL_VERSION = 2 as const;
 export const MAX_DATA_FRAME_BYTES = 64 * 1024;
@@ -18,7 +19,7 @@ export interface DeltaOperation {
   fromSeq: number;
   throughSeq: number;
   kind: CanonicalRuntimeEvent['type'] | 'runtime_fragment';
-  payload: Omit<AgentRuntimeEvent, 'type'> & { fragmentId?: string; partIndex?: number; partCount?: number };
+  payload: Omit<AgentRuntimeEvent, 'type'> & { projectionClock?: ProjectionClock; fragmentId?: string; partIndex?: number; partCount?: number };
 }
 
 export interface StreamDeltaBatch extends StreamIdentity {
@@ -157,11 +158,16 @@ export type DeltaValidation = { ok: true; throughSeq: number } | { ok: false };
 /** Runtime shape validation is independent of the wire-frame size after fragment assembly. */
 export function isCanonicalRuntimeEvent(value: unknown): value is CanonicalRuntimeEvent {
   return record(value) && value.type !== 'runtime_fragment' && eventTypes.has(value.type as AgentRuntimeEventType)
+    && validProjectionClock(value.projectionClock)
     && typeof value.data === 'string'
     && (value.parent_tool_use_id === undefined || typeof value.parent_tool_use_id === 'string')
     && (value.task_index === undefined || sequence(value.task_index))
     && (value.task_description === undefined || typeof value.task_description === 'string')
     && (value.type !== 'stream_terminal' || parseTerminalState(value.data) !== null);
+}
+
+function validProjectionClock(value: unknown): boolean {
+  return value === undefined || (record(value) && typeof value.id === 'string' && value.id.length > 0 && value.id.length <= 256 && sequence(value.time));
 }
 
 export interface TerminalState {
@@ -203,6 +209,7 @@ export function validateDeltaBatch(value: unknown, cursor: StreamCursor): DeltaV
     if (operation.fromSeq !== operation.throughSeq
       && !coalescibleTypes.has(operation.kind as AgentRuntimeEventType)) return invalid;
     const payload = operation.payload;
+    if (!validProjectionClock(payload.projectionClock)) return invalid;
     if (operation.kind === 'stream_terminal' && !parseTerminalState(payload.data as string)) return invalid;
     if (operation.kind === 'runtime_fragment' && (typeof payload.fragmentId !== 'string' || !payload.fragmentId
       || !sequence(payload.partIndex) || !sequence(payload.partCount) || payload.partCount < 1

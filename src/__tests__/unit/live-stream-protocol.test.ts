@@ -33,6 +33,12 @@ describe('live stream protocol', () => {
       assert.equal(validateDeltaBatch({ ...batch, fromSeq }, cursor).ok, false);
     }
   });
+  it('validates canonical projection clocks before accepting a batch', () => {
+    for (const projectionClock of [{ id: '', time: 1 }, { id: 'g:5', time: -1 }, { id: 'g:5', time: NaN }, { id: 'g:5' }]) {
+      assert.equal(validateDeltaBatch({ ...batch, operations: [{ ...batch.operations[0], payload: { data: 'x', projectionClock } }] }, cursor).ok, false);
+    }
+    assert.equal(validateDeltaBatch({ ...batch, operations: [{ ...batch.operations[0], payload: { data: 'x', projectionClock: { id: 'g:5', time: 100 } } }] }, cursor).ok, true);
+  });
   it('rejects missing spans, empty batches, and coalesced structural events', () => {
     for (const operations of [[],
       [{ fromSeq: 5, throughSeq: 6, kind: 'text', payload: { data: 'x' } }],

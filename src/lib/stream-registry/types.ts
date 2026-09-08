@@ -1,4 +1,5 @@
 import type { AgentRuntimeEvent, StreamingBlock, SessionStreamSnapshot, ToolUseInfo, ToolResultInfo } from '@/types';
+import type { ProjectionClock } from '../live-stream/projection-clock';
 
 export interface RuntimeStreamEvent {
   generationId: string;
@@ -8,7 +9,7 @@ export interface RuntimeStreamEvent {
 }
 
 export interface RuntimeTerminal { type: 'stream_terminal'; data: string }
-export type CanonicalRuntimeEvent = AgentRuntimeEvent | RuntimeTerminal;
+export type CanonicalRuntimeEvent = (AgentRuntimeEvent | RuntimeTerminal) & { projectionClock?: ProjectionClock };
 
 /** One original event, encoded as JSON, split before assigning canonical sequence numbers. */
 export interface RuntimeFragment {
@@ -21,6 +22,7 @@ export interface RuntimeFragment {
 
 /** server 侧 stream 状态核心字段（与 ActiveStream 的共享部分同构） */
 export interface ServerStreamState {
+  projectionClock?: ProjectionClock;
   sessionId: string;
   sdkSessionId: string;
   snapshot: SessionStreamSnapshot;

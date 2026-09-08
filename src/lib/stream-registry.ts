@@ -204,8 +204,9 @@ export class StreamRegistry {
         if (done) break;
         state.lastEventTime = Date.now();
         if (event.type === 'stopped') sourceStopped = true;
-        applyIncrementalRuntimeEvent(state, event);
-        this.recordEvent(state, event);
+        const canonical = { ...event, projectionClock: { id: `${state.generationId}:${state.sequence + 1}`, time: Date.now() } };
+        applyIncrementalRuntimeEvent(state, canonical);
+        this.recordEvent(state, canonical);
       }
       this.complete(state, {
         phase: state.abortController.signal.aborted || sourceStopped
