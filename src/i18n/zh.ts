@@ -223,6 +223,8 @@ const zh: Record<TranslationKey, string> = {
   'workProcess.loadedSkill': '加载技能',
   'workProcess.accessedWeb': '访问网络',
   'workProcess.calledTools': '工具调用',
+  'workProcess.memoryRecords': '记忆记录',
+  'workProcess.updatedProgress': '更新进度',
   'assistantOutput.workingFor': '工作中 {duration}',
   'assistantOutput.workedFor': '工作耗时 {duration}',
 
