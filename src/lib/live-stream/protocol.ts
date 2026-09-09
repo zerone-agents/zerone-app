@@ -156,7 +156,7 @@ function sequence(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
-export type DeltaValidation = { ok: true; throughSeq: number } | { ok: false };
+export type DeltaValidation = { ok: true; throughSeq: number; duplicate?: true } | { ok: false };
 
 /** Runtime shape validation is independent of the wire-frame size after fragment assembly. */
 export function isCanonicalRuntimeEvent(value: unknown): value is CanonicalRuntimeEvent {
@@ -197,8 +197,10 @@ export function validateDeltaBatch(value: unknown, cursor: StreamCursor): DeltaV
     || value.sessionId !== cursor.sessionId || value.generationId !== cursor.generationId
     || value.subscriptionEpoch !== cursor.subscriptionEpoch || !sequence(cursor.appliedSeq)
     || !sequence(value.fromSeq) || !sequence(value.throughSeq)
-    || value.fromSeq !== cursor.appliedSeq + 1 || value.throughSeq < value.fromSeq
+    || value.fromSeq < 1 || value.throughSeq < value.fromSeq
     || !Array.isArray(value.operations) || value.operations.length === 0) return invalid;
+  if (value.throughSeq <= cursor.appliedSeq) return { ok: true, throughSeq: cursor.appliedSeq, duplicate: true };
+  if (value.fromSeq !== cursor.appliedSeq + 1) return invalid;
   try {
     if (encodedFrameBytes(value) > MAX_DATA_FRAME_BYTES) return invalid;
   } catch { return invalid; }

@@ -27,6 +27,39 @@ function fixture(reconcile: (proof: PersistedProof) => Promise<PersistedProof> =
 }
 
 describe('live stream sync client', () => {
+  it('ignores already applied batches without replay or duplicated content', t => {
+    const f = fixture(); t.after(() => f.client.dispose());
+    f.client.setForeground('s'); f.client.acceptControl(inventory('s', 'a'));
+    const batch = f.batch('s', 'a', 'once');
+    assert.equal(f.client.acceptData(batch), true);
+    const sent = f.data.length;
+    assert.equal(f.client.acceptData(batch), true);
+    assert.equal(f.data.length, sent);
+    const document = f.client.getDocument({ sessionId: 's', generationId: 'a' })!;
+    assert.equal(document.appliedSeq, 1);
+    assert.equal(document.view().streamingContent, 'once');
+    assert.equal(f.client.acceptData(f.batch('s', 'a', ' next', 2)), true);
+    assert.equal(document.view().streamingContent, 'once next');
+    assert.equal(f.client.acceptData({ ...batch, subscriptionEpoch: 'stale' }), false);
+    assert.equal(f.client.acceptData({ ...batch, generationId: 'unknown' }), false);
+    assert.equal(f.data.length, sent);
+    assert.equal(f.client.acceptData({ ...batch, throughSeq: 3 }), false);
+    assert.equal(document.appliedSeq, 2);
+  });
+  it('keeps a fragmented event intact when a previously applied fragment is repeated', t => {
+    const f = fixture(); t.after(() => f.client.dispose());
+    f.client.setForeground('s'); f.client.acceptControl(inventory('s', 'a'));
+    const text = 'fragmented answer'.repeat(10000);
+    const batches = [...encodeDeltaBatches(encodeRuntimeEvent({ type: 'text', data: text }, 'a', 1, 1),
+      { sessionId: 's', generationId: 'a', subscriptionEpoch: f.epoch('s', 'a') })];
+    assert.ok(batches.length > 1);
+    for (const batch of batches) {
+      assert.equal(f.client.acceptData(batch), true);
+      assert.equal(f.client.acceptData(batch), true);
+    }
+    assert.equal(f.client.getDocument({ sessionId: 's', generationId: 'a' })!.view().streamingContent, text);
+    assert.equal(f.data.some(message => message.type === 'stream.catchup'), false);
+  });
   it('notifies an old interrupted generation once without changing the new generation summary', t => {
     const f = fixture(); t.after(() => f.client.dispose());
     const old: GenerationDescriptor = { ...running('a'), state: 'interrupted', interruptedAt: 100 };

@@ -309,6 +309,36 @@ function readWithTimeout(reader: ReadableStreamDefaultReader<AgentRuntimeEvent>,
   });
 }
 
+/** Retain the completed payload until saved. Timers do not keep the process alive.
+ * This is process-local recovery, not a crash-durable journal.
+ */
+function persistGenerationWithRetry(sessionId: string, state: CollectorState, generationId: string, terminalSeq: number) {
+  const db = getDb();
+  const store = new StreamGenerationStore(db);
+  const proof = { sessionId, generationId, committedThroughSeq: terminalSeq, commitToken: crypto.randomUUID() };
+  let delay = 1000;
+  const attempt = () => {
+    // A closed/replaced database ends this database lifecycle. Never write a
+    // retained answer into a different database, or resurrect a deleted session.
+    if (!db.open) return;
+    try {
+      if (getDb() !== db) return;
+      if (!db.prepare('SELECT 1 FROM chat_sessions WHERE id = ?').get(sessionId)) return;
+      store.commitGenerationMessages(proof, () => {
+        const messageIds = persistCollectedContent(sessionId, state);
+        if (state.hasError) messageIds.push(addMessage(sessionId, 'error', state.errorMessage).id);
+        return messageIds;
+      });
+    } catch (error) {
+      console.error('[collectStreamResponse] Persistence failed; retry scheduled:', error);
+      const timer = setTimeout(attempt, delay);
+      timer.unref?.();
+      delay = Math.min(delay * 2, 30000);
+    }
+  };
+  attempt();
+}
+
 export async function collectStreamResponse(
   stream: ReadableStream<AgentRuntimeEvent>,
   sessionId: string,
@@ -362,10 +392,7 @@ export async function collectStreamResponse(
       flushText(state);
       if (generation) {
         const terminalSeq = await generation.terminalObserved;
-        const store = new StreamGenerationStore(getDb());
-        store.commitGenerationMessages({ sessionId, generationId: generation.generationId,
-          committedThroughSeq: terminalSeq, commitToken: crypto.randomUUID() },
-        () => persistCollectedContent(sessionId, state));
+        persistGenerationWithRetry(sessionId, state, generation.generationId, terminalSeq);
       } else if (state.hasError) {
         persistOnError(sessionId, state);
       } else {

@@ -18,6 +18,7 @@ export class DeltaEventDecoder {
   accept(value: unknown, cursor: StreamCursor): { events: CanonicalRuntimeEvent[]; throughSeq: number } {
     const validation = validateDeltaBatch(value, cursor);
     if (!validation.ok) throw new Error('Invalid delta batch');
+    if (validation.duplicate) return { events: [], throughSeq: cursor.appliedSeq };
     const batch = value as StreamDeltaBatch;
     let partial = this.partial ? { ...this.partial, parts: [...this.partial.parts] } : null;
     const events: CanonicalRuntimeEvent[] = [];

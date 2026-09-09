@@ -4,6 +4,7 @@ import { StreamDocument } from './delta-reducer';
 import { SnapshotAssembly } from './snapshot-codec';
 import { inventoryFingerprint, isGenerationInventory, isPersistedProof, isRecord, isStreamSignal } from './control-validation';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamIdentity, StreamSignal } from './protocol';
+import { validateDeltaBatch } from './protocol';
 
 interface Entry {
   document: StreamDocument;
@@ -181,6 +182,10 @@ export class LiveStreamSync {
     if (!entry || entry.descriptor.state === 'interrupted' || value.subscriptionEpoch !== entry.epoch) return false;
     try {
       if (value.type === 'stream.delta-batch') {
+        if (typeof value.throughSeq === 'number' && value.throughSeq <= entry.document.appliedSeq) {
+          const validation = validateDeltaBatch(value, { ...entry.document.identity, subscriptionEpoch: entry.epoch, appliedSeq: entry.document.appliedSeq });
+          if (validation.ok && validation.duplicate) return true;
+        }
         if (entry.assembly.bufferedBytes) throw new Error('Delta interleaved with recovery snapshot');
         const events = entry.document.applyBatch(value, entry.epoch);
         entry.recoverAttempts = 0;

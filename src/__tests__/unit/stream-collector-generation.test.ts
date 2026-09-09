@@ -1,11 +1,29 @@
 import assert from 'node:assert/strict';
 import { afterEach, it } from 'node:test';
-import { getDb, StreamGenerationStore } from '../../lib/db';
+import { getDb, getMessages, StreamGenerationStore } from '../../lib/db';
 import { getStreamRegistry } from '../../lib/stream-registry';
 import { collectStreamResponse } from '../../app/api/chat/_stream-collector';
 import type { AgentRuntimeEvent } from '../../types';
 
 afterEach(() => getStreamRegistry().dispose());
+
+it('persists an error-only generation in its proved message history', async () => {
+  const sessionId = crypto.randomUUID();
+  getDb().prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  const store = new StreamGenerationStore(getDb());
+  const { collectorStream, generation } = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
+    start(controller) {
+      controller.enqueue({ type: 'error', data: 'provider unavailable' });
+      controller.close();
+    },
+  }), { sdkSessionId: '', lifecycle: store });
+  await collectStreamResponse(collectorStream, sessionId, {}, undefined, generation);
+  const messages = getMessages(sessionId).messages;
+  assert.deepEqual(messages.map(({ role, content }) => ({ role, content })), [
+    { role: 'error', content: 'provider unavailable' },
+  ]);
+  assert.deepEqual(store.readPersistedGeneration(sessionId, generation.generationId)?.messageIds, messages.map(({ id }) => id));
+});
 
 it('collector commits generation messages and proof before its completion callback', async () => {
   const db = getDb();
@@ -32,7 +50,8 @@ it('collector commits generation messages and proof before its completion callba
   assert.equal(store.listGenerationInventory(sessionId).inventoryRevision, 3);
 });
 
-it('collector failure cannot publish a proof or leave a partial assistant message', async () => {
+it('collector rolls back failed persistence and retries after the database recovers', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const db = getDb();
   const sessionId = crypto.randomUUID();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
@@ -44,12 +63,42 @@ it('collector failure cannot publish a proof or leave a partial assistant messag
     },
   }), { sdkSessionId: '', lifecycle: store });
   db.exec("CREATE TEMP TRIGGER reject_generation_link BEFORE INSERT ON stream_generation_messages BEGIN SELECT RAISE(ABORT, 'simulated proof write failure'); END");
+  let completions = 0;
   try {
-    await collectStreamResponse(collectorStream, sessionId, {}, undefined, generation);
+    await collectStreamResponse(collectorStream, sessionId, {}, () => { completions++; }, generation);
     assert.equal(store.readPersistedGeneration(sessionId, generation.generationId), null);
     assert.equal((db.prepare('SELECT count(*) AS n FROM messages WHERE session_id = ?').get(sessionId) as { n: number }).n, 0);
     assert.equal(store.listGenerationInventory(sessionId).activeGeneration?.state, 'terminal-awaiting-persist');
+    t.mock.timers.tick(1000);
+    assert.equal(store.readPersistedGeneration(sessionId, generation.generationId), null);
   } finally {
     db.exec('DROP TRIGGER reject_generation_link');
   }
+  t.mock.timers.tick(2000);
+  const persisted = store.readPersistedGeneration(sessionId, generation.generationId);
+  assert.equal(persisted?.messageIds.length, 1);
+  assert.equal(getMessages(sessionId).messages[0]?.content, 'must roll back');
+  t.mock.timers.tick(60000);
+  assert.equal(getMessages(sessionId).messages.length, 1);
+  assert.equal(completions, 1);
+});
+
+it('persists partial assistant content followed by the original structured runtime error', async () => {
+  const sessionId = crypto.randomUUID();
+  getDb().prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  const store = new StreamGenerationStore(getDb());
+  const error = JSON.stringify({ errorCode: 'chat.error.streamInterrupted' });
+  const { collectorStream, generation } = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
+    start(controller) {
+      controller.enqueue({ type: 'text', data: 'partial answer' });
+      controller.enqueue({ type: 'error', data: error });
+      controller.close();
+    },
+  }), { sdkSessionId: '', lifecycle: store });
+  await collectStreamResponse(collectorStream, sessionId, {}, undefined, generation);
+  const messages = getMessages(sessionId).messages;
+  assert.deepEqual(messages.map(({ role, content }) => ({ role, content })), [
+    { role: 'assistant', content: 'partial answer' }, { role: 'error', content: error },
+  ]);
+  assert.deepEqual(store.readPersistedGeneration(sessionId, generation.generationId)?.messageIds, messages.map(({ id }) => id));
 });
