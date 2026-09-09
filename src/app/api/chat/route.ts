@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { streamChat } from '@/lib/agent-client';
 import { expireTerminalSdkTasks, getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
+import { createRuntimeCallbacks } from './_runtime-callbacks';
 import { setPendingCollect, deletePendingCollect } from '@/lib/pending-collects';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { getStreamRegistry } from '@/lib/stream-registry';
@@ -107,32 +108,14 @@ export async function POST(request: NextRequest) {
         autoTrigger: !!autoTrigger,
         currentUserMessageId: userMessageId,
         agentId: session.agent_id || undefined,
-        onRuntimeStatusChange: (status: string) => {
-          try {
-            // Do not overwrite a cross-worker Steer request while the Agent is
-            // still progressing toward its next safe interruption boundary.
-            if (getSession(sessionId)?.runtime_status !== 'steering') {
-              setSessionRuntimeStatus(sessionId, status);
-            }
-          } catch { /* best effort */ }
-        },
-        onSafeBoundary: (boundary) => {
-          const interrupted = getSession(sessionId)?.runtime_status === 'steering';
-          if (interrupted && boundary !== 'thinking_delta') {
-            // The SDK generator is paused after persisting this turn's state,
-            // so the next steering message can safely acquire the runtime now.
-            releaseSessionLock(sessionId, lockId);
-            setSessionRuntimeStatus(sessionId, 'idle');
-          }
-          return interrupted;
-        },
+        ...createRuntimeCallbacks(sessionId),
       }),
       { sdkSessionId: session.sdk_session_id || '', lifecycle: new StreamGenerationStore(getDb()) },
     );
 
     // DB collector consumes independently — agent keeps running even if the
     // renderer disconnects mid-stream. The lock is only released when the
-    // collector finishes (agent done / error). Renderer disconnect does NOT
+    // collector finishes persistence (including retries). Renderer disconnect does NOT
     // release the lock so users cannot send a new message while the old agent
     // is still running; they must wait for resume or finalization.
     const lockRenewalInterval = setInterval(() => {

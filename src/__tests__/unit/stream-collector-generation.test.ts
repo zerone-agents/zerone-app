@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, it } from 'node:test';
-import { getDb, getMessages, StreamGenerationStore } from '../../lib/db';
+import { acquireSessionLock, addMessage, getDb, getMessages, getSession, releaseSessionLock, setSessionRuntimeStatus, StreamGenerationStore } from '../../lib/db';
+import { createRuntimeCallbacks } from '../../app/api/chat/_runtime-callbacks';
 import { getStreamRegistry } from '../../lib/stream-registry';
 import { collectStreamResponse } from '../../app/api/chat/_stream-collector';
 import type { AgentRuntimeEvent } from '../../types';
@@ -50,11 +51,14 @@ it('collector commits generation messages and proof before its completion callba
   assert.equal(store.listGenerationInventory(sessionId).inventoryRevision, 3);
 });
 
-it('collector rolls back failed persistence and retries after the database recovers', async t => {
+for (const boundary of [undefined, 'assistant_complete', 'tool_results_complete', 'thinking_delta'] as const) {
+it(`collector retains ownership and history order across retries (${boundary ?? 'normal send'})`, async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const db = getDb();
   const sessionId = crypto.randomUUID();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  assert.equal(acquireSessionLock(sessionId, 'a', 'test'), true);
+  addMessage(sessionId, 'user', 'question A');
   const store = new StreamGenerationStore(db);
   const { collectorStream, generation } = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
     start(controller) {
@@ -64,23 +68,80 @@ it('collector rolls back failed persistence and retries after the database recov
   }), { sdkSessionId: '', lifecycle: store });
   db.exec("CREATE TEMP TRIGGER reject_generation_link BEFORE INSERT ON stream_generation_messages BEGIN SELECT RAISE(ABORT, 'simulated proof write failure'); END");
   let completions = 0;
+  if (boundary) {
+    const callbacks = createRuntimeCallbacks(sessionId);
+    assert.equal(callbacks.onSafeBoundary(boundary), false);
+    setSessionRuntimeStatus(sessionId, 'steering');
+    assert.equal(callbacks.onSafeBoundary(boundary), true);
+    callbacks.onRuntimeStatusChange('running');
+  }
+  const collecting = collectStreamResponse(collectorStream, sessionId, {}, () => {
+    completions++;
+    releaseSessionLock(sessionId, 'a');
+  }, generation);
   try {
-    await collectStreamResponse(collectorStream, sessionId, {}, () => { completions++; }, generation);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(completions, 0, 'failed persistence must retain collector ownership');
+    assert.equal(acquireSessionLock(sessionId, 'b', 'test'), false, 'B cannot append before A is saved');
+    if (boundary) assert.equal(getSession(sessionId)?.runtime_status, 'steering');
     assert.equal(store.readPersistedGeneration(sessionId, generation.generationId), null);
-    assert.equal((db.prepare('SELECT count(*) AS n FROM messages WHERE session_id = ?').get(sessionId) as { n: number }).n, 0);
+    assert.deepEqual(getMessages(sessionId).messages.map(message => message.content), ['question A']);
     assert.equal(store.listGenerationInventory(sessionId).activeGeneration?.state, 'terminal-awaiting-persist');
     t.mock.timers.tick(1000);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(completions, 0);
     assert.equal(store.readPersistedGeneration(sessionId, generation.generationId), null);
   } finally {
     db.exec('DROP TRIGGER reject_generation_link');
   }
   t.mock.timers.tick(2000);
+  await collecting;
   const persisted = store.readPersistedGeneration(sessionId, generation.generationId);
   assert.equal(persisted?.messageIds.length, 1);
-  assert.equal(getMessages(sessionId).messages[0]?.content, 'must roll back');
+  assert.equal(getMessages(sessionId).messages[1]?.content, 'must roll back');
   t.mock.timers.tick(60000);
-  assert.equal(getMessages(sessionId).messages.length, 1);
+  assert.equal(getMessages(sessionId).messages.length, 2);
   assert.equal(completions, 1);
+  assert.equal(acquireSessionLock(sessionId, 'b', 'test'), true);
+  addMessage(sessionId, 'user', 'question B');
+  const next = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
+    start(controller) {
+      controller.enqueue({ type: 'text', data: 'answer B' });
+      controller.close();
+    },
+  }), { sdkSessionId: '', lifecycle: store });
+  await collectStreamResponse(next.collectorStream, sessionId, {}, () => { releaseSessionLock(sessionId, 'b'); }, next.generation);
+  assert.deepEqual(getMessages(sessionId).messages.map(message => message.content),
+    ['question A', 'must roll back', 'question B', 'answer B']);
+});
+}
+
+it('ends persistence waiting without resurrecting a deleted session', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const db = getDb();
+  const sessionId = crypto.randomUUID();
+  db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  const store = new StreamGenerationStore(db);
+  const { collectorStream, generation } = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
+    start(controller) {
+      controller.enqueue({ type: 'text', data: 'unsaved' });
+      controller.close();
+    },
+  }), { sdkSessionId: '', lifecycle: store });
+  db.exec("CREATE TEMP TRIGGER reject_deleted_generation BEFORE INSERT ON stream_generation_messages BEGIN SELECT RAISE(ABORT, 'save unavailable'); END");
+  let completed = false;
+  const collecting = collectStreamResponse(collectorStream, sessionId, {}, () => { completed = true; }, generation);
+  try {
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.equal(completed, false);
+    db.prepare('DELETE FROM chat_sessions WHERE id = ?').run(sessionId);
+    t.mock.timers.tick(1000);
+    await collecting;
+    assert.equal(completed, true);
+    assert.deepEqual(getMessages(sessionId).messages, []);
+  } finally {
+    db.exec('DROP TRIGGER reject_deleted_generation');
+  }
 });
 
 it('persists partial assistant content followed by the original structured runtime error', async () => {

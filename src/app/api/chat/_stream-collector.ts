@@ -312,12 +312,12 @@ function readWithTimeout(reader: ReadableStreamDefaultReader<AgentRuntimeEvent>,
 /** Retain the completed payload until saved. Timers do not keep the process alive.
  * This is process-local recovery, not a crash-durable journal.
  */
-function persistGenerationWithRetry(sessionId: string, state: CollectorState, generationId: string, terminalSeq: number) {
+async function persistGenerationWithRetry(sessionId: string, state: CollectorState, generationId: string, terminalSeq: number) {
   const db = getDb();
   const store = new StreamGenerationStore(db);
   const proof = { sessionId, generationId, committedThroughSeq: terminalSeq, commitToken: crypto.randomUUID() };
   let delay = 1000;
-  const attempt = () => {
+  while (true) {
     // A closed/replaced database ends this database lifecycle. Never write a
     // retained answer into a different database, or resurrect a deleted session.
     if (!db.open) return;
@@ -329,14 +329,16 @@ function persistGenerationWithRetry(sessionId: string, state: CollectorState, ge
         if (state.hasError) messageIds.push(addMessage(sessionId, 'error', state.errorMessage).id);
         return messageIds;
       });
+      return;
     } catch (error) {
       console.error('[collectStreamResponse] Persistence failed; retry scheduled:', error);
-      const timer = setTimeout(attempt, delay);
-      timer.unref?.();
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, delay);
+        timer.unref?.();
+      });
       delay = Math.min(delay * 2, 30000);
     }
-  };
-  attempt();
+  }
 }
 
 export async function collectStreamResponse(
@@ -392,7 +394,9 @@ export async function collectStreamResponse(
       flushText(state);
       if (generation) {
         const terminalSeq = await generation.terminalObserved;
-        persistGenerationWithRetry(sessionId, state, generation.generationId, terminalSeq);
+        // onComplete releases the session lock: keep ownership across retries
+        // so a later query cannot append its messages ahead of this answer.
+        await persistGenerationWithRetry(sessionId, state, generation.generationId, terminalSeq);
       } else if (state.hasError) {
         persistOnError(sessionId, state);
       } else {
