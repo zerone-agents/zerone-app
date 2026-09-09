@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { runPackagedStressAcceptance } from './packaged-stress-acceptance.mjs';
 
-export async function runPackagedChatAcceptance(page, evaluate, profile) {
+export async function runPackagedChatAcceptance(page, evaluate, profile, stress = false) {
   // Force the status fallback to arrive after the live replay: it must not erase it.
   await page.route('**/stream-status', async route => {
     const response = await route.fetch();
@@ -9,9 +10,21 @@ export async function runPackagedChatAcceptance(page, evaluate, profile) {
     await route.fulfill({ response });
   });
   const frames = [];
+  const wireStats = { dataFrames: 0, dataBytes: 0, maxDataFrameBytes: 0 };
+  function record(direction, frame) {
+    const payload = String(frame.payload);
+    const value = JSON.parse(payload);
+    if (direction === 'received' && ['stream.delta-batch', 'stream.snapshot-chunk'].includes(value.type)) {
+      wireStats.dataFrames++; wireStats.dataBytes += Buffer.byteLength(payload);
+      wireStats.maxDataFrameBytes = Math.max(wireStats.maxDataFrameBytes, Buffer.byteLength(payload));
+    }
+    frames.push({ direction, payload: payload.slice(0, 2000), bytes: Buffer.byteLength(payload),
+      type: value.type, sessionId: value.sessionId, generationId: value.generationId, at: performance.now() });
+    if (frames.length > 2000) frames.shift();
+  }
   page.on('websocket', socket => {
-    socket.on('framesent', frame => frames.push({ direction: 'sent', payload: String(frame.payload).slice(0, 2000) }));
-    socket.on('framereceived', frame => frames.push({ direction: 'received', payload: String(frame.payload).slice(0, 2000) }));
+    socket.on('framesent', frame => record('sent', frame));
+    socket.on('framereceived', frame => record('received', frame));
   });
   await evaluate("require('electron').BrowserWindow.getAllWindows()[0].showInactive()");
   const base = new URL(page.url()).origin;
@@ -100,7 +113,8 @@ export async function runPackagedChatAcceptance(page, evaluate, profile) {
   assert.deepEqual([...reconciled].sort(), [...ids].sort(), 'All generations must complete durable reconciliation');
   await page.getByText('Native session 0 round 9', { exact: false }).waitFor({ timeout: 10000 });
   await page.screenshot({ path: path.join(profile, 'full-chat-reconciled.png') });
+  const stressReport = stress ? await runPackagedStressAcceptance({ page, evaluate, profile, ids, post, deliver, frames, wireStats }) : undefined;
   return { sessions: ids, historyRows: historical.length, mountedHistoryRows: mounted, streamedRounds: 10,
     switches, switchTimingScope: 'Driver click-to-visible elapsed time, including automation overhead; not a cached-paint benchmark',
-    reconciledSessions: [...reconciled] };
+    reconciledSessions: [...reconciled], stress: stressReport };
 }

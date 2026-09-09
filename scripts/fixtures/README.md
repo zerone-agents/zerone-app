@@ -31,6 +31,38 @@ arrive: an HTTP reconnect placeholder must never erase already-applied replay.
 Switch timings include Playwright/CDP overhead; they are not the 50 ms cached
 paint benchmark. This is not full-app CPU, thermal or long-duration leak evidence.
 
+## Bounded stress and memory diagnostics
+
+```sh
+node scripts/smoke-packaged-native.mjs /absolute/path/Zerone.app --stress --cycles=24
+node scripts/smoke-packaged-native.mjs /absolute/path/Zerone.app --stress --hardware-acceleration
+```
+
+Stress mode includes chat smoke, then reuses four sessions for 1–60 cycles
+(default 6), appending real history. The first cycle generates 10 MiB of tool
+output inside the server process, not inside the inspector expression. Every
+cycle checks durable reconciliation, zero retained registry generations, closed
+source controllers, and a 64 KiB data-frame bound. Global byte/frame counters are
+separate from the bounded diagnostic ring, so large replays cannot evict the
+evidence used for those checks.
+
+`stress-samples.json` is updated after each cycle. `stress-report.json` records
+renderer heap before/after forced GC, DOM counters, server memory, process CPU
+and working sets, and a 10-second completed-chat idle window. CPU percentages in
+the derived idle report mean percent of one core, calculated from cumulative CPU
+seconds, not Electron's machine-normalized percentage. The final full navigation
+to settings discards the renderer's chat caches. Growing persisted history is
+intentional; this is a bounded retention test, not proof against all leaks.
+The second idle window pauses Web Animations only inside the test renderer as a
+diagnostic intervention. The script then navigates away; no product animation
+policy is changed. `rendererClickToPaintMs` measures click to marker visibility
+through an animation frame, not proof that every large-output fragment has applied.
+
+`--hardware-acceleration` seeds only the isolated profile's existing acceleration
+configuration before startup. It does not modify application defaults, the user's
+profile, or App Nap. Run comparisons sequentially to avoid concurrent test loads.
+OS thermal state, when available, is not a measurement of laptop surface temperature.
+
 The fixture caught a production-only boundary bug: Next instrumentation and route
 bundles had separate inventory listener maps and SQLite handles. A new generation
 was committed without notifying the already-subscribed renderer. The companion

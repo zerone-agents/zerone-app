@@ -25,9 +25,21 @@ Object.defineProperty(globalThis, '__streamRegistry__', {
 });
 console.log('[native-acceptance] controlled SDK source installed');
 process.parentPort.on('message', ({ data }) => {
+  if (data.type === 'acceptance-inspect') {
+    process.parentPort.postMessage({ type: 'acceptance-state', requestId: data.requestId,
+      state: { sourceControllers: controllers.size,
+        retainedGenerations: registry ? [...registry.generations.values()].reduce((sum, values) => sum + values.size, 0) : 0,
+        memory: process.memoryUsage() } });
+    return;
+  }
   if (data.type !== 'acceptance-stream') return;
   const controller = controllers.get(data.sessionId);
   if (!controller) throw new Error('Missing fixture stream ' + data.sessionId);
+  if (data.fixtureOutputBytes !== undefined) {
+    assert.equal(data.event.type, 'tool_output');
+    assert.ok(Number.isInteger(data.fixtureOutputBytes) && data.fixtureOutputBytes > 0 && data.fixtureOutputBytes <= 10 * 1024 * 1024);
+    data.event.data = 'x'.repeat(data.fixtureOutputBytes);
+  }
   controller.enqueue(data.event);
   if (data.event.type === 'done') { controllers.delete(data.sessionId); controller.close(); }
 });

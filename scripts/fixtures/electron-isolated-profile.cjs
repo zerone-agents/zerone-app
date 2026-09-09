@@ -22,6 +22,9 @@ for (const key of ['home', 'appData', 'userData', 'sessionData', 'logs']) {
   fs.mkdirSync(directory, { recursive: true });
   app.setPath(key, directory);
 }
+if (process.env.ZERONE_ACCEPTANCE_ACCELERATION === '1') {
+  fs.writeFileSync(path.join(app.getPath('userData'), 'hardware-acceleration.json'), JSON.stringify({ enabled: true }));
+}
 process.env.ZERONE_DATA_DIR = path.join(realRoot, '.zerone');
 fs.mkdirSync(process.env.ZERONE_DATA_DIR, { recursive: true });
 // Seed completed maintenance so this fresh profile does not invoke unrelated Dreaming agents.

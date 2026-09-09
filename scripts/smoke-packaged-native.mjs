@@ -17,11 +17,12 @@ await access(executable);
 const profile = await realpath(await mkdtemp(path.join(tmpdir(), 'zerone-native-acceptance-')));
 await writeFile(path.join(profile, 'acceptance-profile'), 'isolated-native-acceptance');
 const bootstrap = path.resolve('scripts/fixtures/electron-isolated-profile.cjs');
-const chat = process.argv.includes('--chat');
+const stress = process.argv.includes('--stress');
+const chat = stress || process.argv.includes('--chat');
 // --require is parsed only by the default app. Pause before packaged application code instead.
 const child = spawn(executable, ['--inspect-brk=0', '--remote-debugging-port=0', '--user-data-dir=' + path.join(profile, 'userData')], {
   env: { PATH: process.env.PATH, TMPDIR: tmpdir(), LANG: 'en_US.UTF-8', ZERONE_ACCEPTANCE_PROFILE: profile,
-    ZERONE_ACCEPTANCE_CHAT: chat ? '1' : '0' },
+    ZERONE_ACCEPTANCE_CHAT: chat ? '1' : '0', ZERONE_ACCEPTANCE_ACCELERATION: process.argv.includes('--hardware-acceleration') ? '1' : '0' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 const closed = once(child, 'close');
@@ -117,7 +118,7 @@ try {
   await page.evaluate(() => window.electronAPI.stream.powerBlockerStop('a'));
   await check('duplicate end remains idle', 0);
   await evaluate("require('electron').BrowserWindow.getAllWindows()[0].show()");
-  const chatReport = chat ? await runPackagedChatAcceptance(page, evaluate, profile) : undefined;
+  const chatReport = chat ? await runPackagedChatAcceptance(page, evaluate, profile, stress) : undefined;
   if (chat) await check('chat reconciled and idle', 0);
   const report = { appPath, profile, identity, checkpoints, nativePower: await powerState(), chat: chatReport,
     scope: 'Signed artifact unchanged. Test-only process bootstrap isolates directories and suppresses OS registrations. Chat mode mocks login/cloud sync and SDK input only; real UI/routes/collector/SQLite/WebSockets. Native blocker policy and chat correctness, not OS-selected sleep duration or full-app CPU/thermal acceptance.' };

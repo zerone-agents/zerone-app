@@ -24,6 +24,45 @@ Latest CPU mixed-workload rerun after word-level Markdown animation: all four se
 
 ## File map
 
+### Bounded packaged stress and idle rendering — 2026-09-09
+
+`scripts/smoke-packaged-native.mjs .../Zerone.app --stress --cycles=24` passed
+24 four-session cycles (96 completed streams), including a 10 MiB background
+tool output, in 176 seconds. Every cycle ended with zero registry generations and
+source controllers. Renderer post-GC heap: 20.9 MiB baseline, 31.8 MiB after the
+large output, 22.1 MiB next cycle, 25.1 MiB after 24 cycles of appended history,
+and 15.1 MiB after full navigation to settings. Server RSS also fell from its
+310 MiB sampled peak to 163 MiB at the end. Completed-chat DOM remained at
+2300–2328 nodes / 445–450 listeners. This is evidence of release and bounded
+retention in this workload, not a long-duration leak-free certification.
+
+The large-output cycle transferred 10,960,976 data bytes in 1319 frames, maximum
+10,029 bytes, through the actual application sockets. Overall 96-switch driver
+p95 was 155.8 ms. The large-output first switch took 359 ms externally. A follow-up
+renderer-instrumented run measured 217 ms click-to-marker-paint (385 ms externally)
+for that switch, and 45–65 ms for other selections; marker paint is not an exact
+full-document catch-up proof or a statistically sufficient cached-paint gate.
+
+Idle diagnostics found two infinite loading animations (model placeholder and
+closed preview spinner) in the account-without-model fixture. GPU-process CPU
+was 49–52% of one core with software rendering, versus 13.6% with the existing
+hardware-acceleration setting enabled only in a temporary profile. Pausing Web
+Animations in the same isolated renderer reduced it to 3.8–4.2% software / 1.2%
+accelerated. These are CPU seconds, not GPU utilization or measured watts. The
+accelerated run reported nominal thermal state; one later software run included
+fair state, but serial runs and ambient workload do not establish thermal causality.
+No production acceleration default, animation policy, App Nap setting or user
+profile changed. Still required: realistic configured-model idle validation,
+isolation of the closed preview's contribution, longer-duration/thermal coverage,
+and remaining full-app performance criteria.
+
+Reports (each profile contains `stress-report.json` and per-cycle samples):
+
+- `/private/var/folders/c7/_pty5pcs77nbzvxy66h7fwk80000gn/T/zerone-native-acceptance-HbuwI2` — 24-cycle retention and software baseline.
+- `/private/var/folders/c7/_pty5pcs77nbzvxy66h7fwk80000gn/T/zerone-native-acceptance-O4fwsi` — accelerated rendering and paused-animation control.
+- `/private/var/folders/c7/_pty5pcs77nbzvxy66h7fwk80000gn/T/zerone-native-acceptance-BpokQt` — software paused-animation control.
+- `/private/var/folders/c7/_pty5pcs77nbzvxy66h7fwk80000gn/T/zerone-native-acceptance-puhqa7` — renderer paint instrumentation and repeated software control.
+
 ### Packaged application acceptance — 2026-09-09
 
 The native main/preload/server/UI now run with a guarded temporary profile via
