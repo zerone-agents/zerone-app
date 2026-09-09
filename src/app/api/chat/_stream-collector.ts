@@ -5,6 +5,7 @@ import { notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
 import type { AgentRuntimeEvent, MessageContentBlock, TokenUsage } from '@/types';
 import { getDb, StreamGenerationStore } from '@/lib/db';
 import type { StreamGenerationHandle } from '@/lib/stream-registry';
+import { setPendingCollect, deletePendingCollect } from '@/lib/pending-collects';
 
 interface CollectorState {
   contentBlocks: MessageContentBlock[];
@@ -341,7 +342,23 @@ async function persistGenerationWithRetry(sessionId: string, state: CollectorSta
   }
 }
 
-export async function collectStreamResponse(
+export function collectStreamResponse(
+  stream: ReadableStream<AgentRuntimeEvent>,
+  sessionId: string,
+  telegramOpts: { sessionId?: string; sessionTitle?: string; workingDirectory?: string },
+  onComplete?: () => void,
+  generation?: StreamGenerationHandle,
+): Promise<void> {
+  const pending = collectResponse(stream, sessionId, telegramOpts, onComplete, generation);
+  setPendingCollect(sessionId, pending);
+  // Register every caller, including compaction, until persistence AND its
+  // completion callback settle. Never remove another generation's pending work.
+  const cleanup = () => deletePendingCollect(sessionId, pending);
+  void pending.then(cleanup, cleanup);
+  return pending;
+}
+
+async function collectResponse(
   stream: ReadableStream<AgentRuntimeEvent>,
   sessionId: string,
   telegramOpts: { sessionId?: string; sessionTitle?: string; workingDirectory?: string },

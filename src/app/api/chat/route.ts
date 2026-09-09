@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { streamChat } from '@/lib/agent-client';
 import { expireTerminalSdkTasks, getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
 import { createRuntimeCallbacks } from './_runtime-callbacks';
-import { setPendingCollect, deletePendingCollect } from '@/lib/pending-collects';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { notifySessionStart } from '@/lib/telegram-bot';
@@ -123,14 +122,12 @@ export async function POST(request: NextRequest) {
     }, 60_000);
 
     const onCollectorComplete = () => {
-      deletePendingCollect(sessionId);
       clearInterval(lockRenewalInterval);
       releaseSessionLock(sessionId, lockId);
       setSessionRuntimeStatus(sessionId, 'idle');
     };
 
-    const collectPromise = collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, onCollectorComplete, generation);
-    setPendingCollect(sessionId, collectPromise);
+    collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, onCollectorComplete, generation);
 
     return NextResponse.json({ sessionId, started: true });
   } catch (error) {

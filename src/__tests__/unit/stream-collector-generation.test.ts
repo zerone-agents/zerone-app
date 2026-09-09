@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, it } from 'node:test';
+import { NextRequest } from 'next/server';
+import { POST as stop } from '../../app/api/chat/interrupt/route';
 import { acquireSessionLock, addMessage, getDb, getMessages, getSession, releaseSessionLock, setSessionRuntimeStatus, StreamGenerationStore } from '../../lib/db';
 import { createRuntimeCallbacks } from '../../app/api/chat/_runtime-callbacks';
 import { getStreamRegistry } from '../../lib/stream-registry';
@@ -51,13 +53,14 @@ it('collector commits generation messages and proof before its completion callba
   assert.equal(store.listGenerationInventory(sessionId).inventoryRevision, 3);
 });
 
-for (const boundary of [undefined, 'assistant_complete', 'tool_results_complete', 'thinking_delta'] as const) {
+for (const boundary of [undefined, 'assistant_complete', 'tool_results_complete', 'thinking_delta', 'stop'] as const) {
 it(`collector retains ownership and history order across retries (${boundary ?? 'normal send'})`, async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const db = getDb();
   const sessionId = crypto.randomUUID();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
   assert.equal(acquireSessionLock(sessionId, 'a', 'test'), true);
+  setSessionRuntimeStatus(sessionId, 'running');
   addMessage(sessionId, 'user', 'question A');
   const store = new StreamGenerationStore(db);
   const { collectorStream, generation } = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
@@ -68,7 +71,7 @@ it(`collector retains ownership and history order across retries (${boundary ?? 
   }), { sdkSessionId: '', lifecycle: store });
   db.exec("CREATE TEMP TRIGGER reject_generation_link BEFORE INSERT ON stream_generation_messages BEGIN SELECT RAISE(ABORT, 'simulated proof write failure'); END");
   let completions = 0;
-  if (boundary) {
+  if (boundary && boundary !== 'stop') {
     const callbacks = createRuntimeCallbacks(sessionId);
     assert.equal(callbacks.onSafeBoundary(boundary), false);
     setSessionRuntimeStatus(sessionId, 'steering');
@@ -78,12 +81,19 @@ it(`collector retains ownership and history order across retries (${boundary ?? 
   const collecting = collectStreamResponse(collectorStream, sessionId, {}, () => {
     completions++;
     releaseSessionLock(sessionId, 'a');
+    setSessionRuntimeStatus(sessionId, 'idle');
   }, generation);
   try {
     await new Promise<void>(resolve => setImmediate(resolve));
+    if (boundary === 'stop') {
+      const response = await stop(new NextRequest('http://localhost/api/chat/interrupt', {
+        method: 'POST', body: JSON.stringify({ sessionId }), headers: { 'Content-Type': 'application/json' },
+      }));
+      assert.equal(response.status, 200);
+    }
     assert.equal(completions, 0, 'failed persistence must retain collector ownership');
     assert.equal(acquireSessionLock(sessionId, 'b', 'test'), false, 'B cannot append before A is saved');
-    if (boundary) assert.equal(getSession(sessionId)?.runtime_status, 'steering');
+    if (boundary) assert.equal(getSession(sessionId)?.runtime_status, boundary === 'stop' ? 'running' : 'steering');
     assert.equal(store.readPersistedGeneration(sessionId, generation.generationId), null);
     assert.deepEqual(getMessages(sessionId).messages.map(message => message.content), ['question A']);
     assert.equal(store.listGenerationInventory(sessionId).activeGeneration?.state, 'terminal-awaiting-persist');
@@ -102,6 +112,7 @@ it(`collector retains ownership and history order across retries (${boundary ?? 
   t.mock.timers.tick(60000);
   assert.equal(getMessages(sessionId).messages.length, 2);
   assert.equal(completions, 1);
+  assert.equal(getSession(sessionId)?.runtime_status, 'idle');
   assert.equal(acquireSessionLock(sessionId, 'b', 'test'), true);
   addMessage(sessionId, 'user', 'question B');
   const next = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
