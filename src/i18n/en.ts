@@ -226,6 +226,8 @@ const en = {
   'workProcess.loadedSkill': 'Loaded SKILL',
   'workProcess.accessedWeb': 'Accessed web',
   'workProcess.calledTools': 'Called tools',
+  'workProcess.memoryRecords': 'Memory records',
+  'workProcess.updatedProgress': 'Updated progress',
   'assistantOutput.workingFor': 'Working for {duration}',
   'assistantOutput.workedFor': 'Worked for {duration}',
 

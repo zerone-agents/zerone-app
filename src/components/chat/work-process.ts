@@ -10,7 +10,7 @@ const isProcessBlock = (block: StreamingBlock) =>
 const isStandaloneTaskBlock = (block: StreamingBlock) =>
   block.type === 'tool_use' && block.toolName?.toLowerCase() === 'task';
 
-export type WorkProcessSummary = 'editedFiles' | 'readFiles' | 'ranCommands' | 'loadedSkill' | 'accessedWeb' | 'calledTools';
+export type WorkProcessSummary = 'editedFiles' | 'readFiles' | 'ranCommands' | 'loadedSkill' | 'accessedWeb' | 'memoryRecords' | 'updatedProgress' | 'calledTools';
 export type WorkProcessIconKind = 'edit' | 'command' | 'read' | 'skill' | 'web' | 'tool';
 
 export function formatLiveWorkStatus(status: string): string {
@@ -42,6 +42,8 @@ export function getWorkProcessSummaries(blocks: StreamingBlock[]): WorkProcessSu
   if (toolNames.some((name) => name === 'read' || name === 'grep' || name === 'glob')) summaries.push('readFiles');
   if (toolNames.includes('bash')) summaries.push('ranCommands');
   if (toolNames.includes('skill')) summaries.push('loadedSkill');
+  if (toolNames.includes('memory')) summaries.push('memoryRecords');
+  if (toolNames.includes('todowrite')) summaries.push('updatedProgress');
   if (toolNames.some((name) => name === 'webfetch' || name === 'websearch')) summaries.push('accessedWeb');
   return summaries.length > 0 ? summaries : ['calledTools'];
 }
