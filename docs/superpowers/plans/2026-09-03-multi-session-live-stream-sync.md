@@ -24,6 +24,35 @@ Latest CPU mixed-workload rerun after word-level Markdown animation: all four se
 
 ## File map
 
+### Packaged application acceptance — 2026-09-09
+
+The native main/preload/server/UI now run with a guarded temporary profile via
+`scripts/smoke-packaged-native.mjs .../Zerone.app --chat`; no real login credentials
+or user data are used. Authentication/cloud sync and SDK input are fixtures;
+transport, lifecycle, persistence and rendering are real. See
+`scripts/fixtures/README.md` for scope and reproduction.
+
+This exposed a real packaged boundary defect: module-local, connection-keyed
+inventory buses do not join independently bundled instrumentation/routes with
+separate SQLite handles. Two regression tests failed with zero notifications.
+The bus is now process-global and keyed by canonical database file, with isolated
+in-memory databases, ordered post-commit publication and idle listener cleanup.
+The same real packaged repro now passes: 100 historical rows, 4 mounted message
+regions, 4 concurrent streams, 8 route switches (63–126 ms driver click-to-visible,
+not cached-paint timing), and all 4 durable reconciliation ACKs. Screenshot review
+confirms the final answer is retained after reconciliation. Report:
+`/private/var/folders/c7/_pty5pcs77nbzvxy66h7fwk80000gn/T/zerone-native-acceptance-W5BaUB/report.json`.
+Repeated testing exposed another race: a late `stream-status` HTTP response
+replaced already-applied replay with an empty reconnect placeholder. The native
+fixture now delays that response by 300 ms and checks content after arrival;
+the original hook fails this assertion. Re-reading the current store before
+publishing a fallback fixes it. The final report includes this regression.
+Native power checks verify both keepalive settings and own-process macOS
+assertions; the shared streaming lock is released after the final session.
+Unit suite: 1255/1255; production build/NFT/signature checks pass. This closes
+basic packaged UI and native power-policy smoke, not long-duration memory/thermal
+measurement, full-app CPU comparison, or heavy-output packaged acceptance.
+
 ### Implemented correctness extension — restart before commit
 
 The user approved explicit interruption for a generation lost before commit. Startup now durably records `interrupted_at` and advances inventory revision for uncommitted rows, leaving committed proofs intact. Renderer cancels replay and fragment assembly, preserves applied content/sequence, shows localized interruption copy, and receives a reconstructable control notification. Old-generation notifications cannot change a newer generation's summary. No persistence proof or reconciliation ACK is synthesized. `scripts/repro-uncommitted-stream-restart.ts` now passes through the actual startup entry: 0 resyncs / 0 catch-ups in 750 ms, versus the original 3 / 2. Native regression verifies idempotence, closed/reopened SQLite recovery and forbidden resurrection; browser regression verifies both empty and populated interrupted views. `npm test`: 1253/1253; lint: no errors, four existing warnings. Full application/native App Nap acceptance remains open. Detailed steps: `2026-09-09-interrupted-stream-recovery.md`.

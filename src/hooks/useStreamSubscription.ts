@@ -280,6 +280,9 @@ export function useStreamSubscription({
           // best effort
         }
         if (abortController.signal.aborted) return;
+        // Live replay or another stream may have populated the store while this
+        // fallback request was pending. Never replace it with an empty placeholder.
+        if (getSessionSnapshot(sessionId)) return;
 
         if (status.active && status.registryActive) {
           activeStreamStartedAtRef.current = status.startedAt || Date.now();

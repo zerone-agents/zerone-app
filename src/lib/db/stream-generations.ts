@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { realpathSync } from 'node:fs';
 import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
 
 interface GenerationRow {
@@ -26,19 +27,44 @@ interface InventoryBus {
   pending: StreamGenerationInventory[];
   publishing: boolean;
 }
-const inventoryBuses = new WeakMap<Database.Database, InventoryBus>();
+interface InventoryBuses {
+  memory: WeakMap<Database.Database, InventoryBus>;
+  files: Map<string, InventoryBus>;
+  paths: WeakMap<Database.Database, string>;
+}
+// Next instrumentation and route bundles can evaluate this module independently
+// and open distinct handles for the same SQLite file. Neither module nor handle
+// identity is a valid boundary for process-local lifecycle delivery.
+const globalState = globalThis as typeof globalThis & { __zeroneInventoryBusesV1?: InventoryBuses };
+const inventoryBuses = globalState.__zeroneInventoryBusesV1 ??= {
+  memory: new WeakMap(), files: new Map(), paths: new WeakMap(),
+};
 
 /** Durable authority. All callbacks run synchronously on the supplied database connection. */
 export class StreamGenerationStore {
   constructor(private readonly db: Database.Database) {}
 
+  private fileKey(): string | undefined {
+    if (this.db.memory || !this.db.name) return undefined;
+    let key = inventoryBuses.paths.get(this.db);
+    if (!key) { key = realpathSync(this.db.name); inventoryBuses.paths.set(this.db, key); }
+    return key;
+  }
+
   private bus(): InventoryBus {
-    let bus = inventoryBuses.get(this.db);
+    const key = this.fileKey();
+    let bus = key ? inventoryBuses.files.get(key) : inventoryBuses.memory.get(this.db);
     if (!bus) {
       bus = { listeners: new Map(), pending: [], publishing: false };
-      inventoryBuses.set(this.db, bus);
+      if (key) inventoryBuses.files.set(key, bus); else inventoryBuses.memory.set(this.db, bus);
     }
     return bus;
+  }
+
+  private releaseBus(bus: InventoryBus): void {
+    if (bus.listeners.size || bus.publishing || bus.pending.length) return;
+    const key = this.fileKey();
+    if (key && inventoryBuses.files.get(key) === bus) inventoryBuses.files.delete(key);
   }
 
   /** Notifications are process-local; reconnect inventory reads remain database-authoritative. */
@@ -49,7 +75,8 @@ export class StreamGenerationStore {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
-      if (!listeners.size) bus.listeners.delete(sessionId);
+      if (!listeners.size && bus.listeners.get(sessionId) === listeners) bus.listeners.delete(sessionId);
+      this.releaseBus(bus);
     };
   }
 
@@ -76,7 +103,7 @@ export class StreamGenerationStore {
               }
             }
           }
-        } finally { bus.publishing = false; }
+        } finally { bus.publishing = false; this.releaseBus(bus); }
       }
     }
     return result;
