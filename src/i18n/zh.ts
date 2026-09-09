@@ -1005,6 +1005,7 @@ const zh: Record<TranslationKey, string> = {
   'streamError.idleTimeout': '连接超时 — {seconds}秒内无响应。连接可能已断开。',
   'streamError.toolTimeout': '工具 "{tool}" 在 {seconds}秒后超时。正在尝试其他方式...',
   'streamError.general': '发生错误：{message}',
+  'chat.error.streamInterrupted': '应用服务重启，生成已中断。已接收的内容保留在此，未保存的内容无法恢复。你可以发送新消息继续。',
   'streamError.connectionFailed': '网络连接失败，请检查网络后重试。\n\n原始错误：{message}',
   'streamError.generationStopped': '生成已停止。',
   'streamError.sessionBusy': '会话正在处理其他请求，请稍后重试。',

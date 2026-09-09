@@ -37,9 +37,11 @@ export interface PersistedProof extends StreamIdentity {
 
 export interface GenerationDescriptor {
   generationId: string;
-  state: 'running' | 'terminal-awaiting-persist' | 'persisted-awaiting-reconciliation';
+  state: 'running' | 'terminal-awaiting-persist' | 'persisted-awaiting-reconciliation' | 'interrupted';
   headSeq: number | null;
   startedAt: number;
+  /** Durable process-restart marker. Present only for interrupted, uncommitted generations. */
+  interruptedAt?: number;
   persistedProof: Pick<PersistedProof, 'committedThroughSeq' | 'commitToken'> | null;
 }
 
@@ -117,6 +119,7 @@ export interface StreamSignal extends StreamIdentity {
   deliveryDeadlineAt: number;
   summary: SessionStreamSummary;
   preview?: string;
+  reason?: 'server-restart';
 }
 
 export type StreamSignalAck = StreamIdentity & { type: 'stream.signal-ack'; eventId: string };

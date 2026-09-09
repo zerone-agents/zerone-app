@@ -1008,6 +1008,7 @@ const en = {
   'streamError.idleTimeout': 'Connection timed out — no response for {seconds}s. The connection may have dropped.',
   'streamError.toolTimeout': 'Tool "{tool}" timed out after {seconds}s. Trying a different approach...',
   'streamError.general': 'An error occurred: {message}',
+  'chat.error.streamInterrupted': 'Generation was interrupted when the app service restarted. Content already received is kept here; unsaved content could not be recovered. You can send another message to continue.',
   'streamError.connectionFailed': 'Network connection failed. Check your connection and try again.\n\nOriginal error: {message}',
   'streamError.generationStopped': 'Generation stopped.',
   'streamError.sessionBusy': 'Session is busy processing another request. Please try again in a moment.',

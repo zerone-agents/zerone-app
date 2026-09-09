@@ -596,6 +596,7 @@ function runMigrations(db: Database.Database): void {
       FOREIGN KEY(session_id, generation_id) REFERENCES stream_generations(session_id, generation_id) ON DELETE CASCADE
     );
   `);
+  addColumnIfMissing(db, 'stream_generations', 'interrupted_at INTEGER');
 
   addColumnIfMissing(db, 'cron_tasks', 'validation_error TEXT');
   addColumnIfMissing(db, 'cron_tasks', 'next_run_at INTEGER');

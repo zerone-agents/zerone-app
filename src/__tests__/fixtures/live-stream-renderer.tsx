@@ -44,6 +44,13 @@ const painted = () => new Promise<void>(resolve => requestAnimationFrame(() => r
 
 const harness = {
   metrics: () => ({ ...metrics }),
+  async interrupt() {
+    const sessionId = FOUR_SESSION_IDS[0];
+    sync.acceptControl({ type: 'stream.generation-inventory', sessionId, inventoryRevision: 2,
+      activeGeneration: { generationId: `${sessionId}-generation`, startedAt: 1, state: 'interrupted',
+        interruptedAt: Date.now(), headSeq: null, persistedProof: null }, unreconciledGenerations: [] });
+    await painted();
+  },
   async seed() {
     for (const { sessionId, event } of fourSessionEvents()) {
       if (event.type !== 'done') deliver(sessionId, event);
@@ -96,7 +103,7 @@ function Fixture() {
   }, []);
   return <I18nProvider><div style={{ display: 'flex', flexDirection: 'column', height: 600, width: 840 }}>
     <MessageList messages={[]} streamingBlocks={snapshot?.streamingBlocks ?? []} streamSnapshot={snapshot}
-      isStreaming={true} onRollback={() => {}} />
+      isStreaming={snapshot?.phase === 'active'} onRollback={() => {}} />
   </div></I18nProvider>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture />);

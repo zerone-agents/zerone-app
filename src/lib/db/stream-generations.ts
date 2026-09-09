@@ -10,6 +10,7 @@ interface GenerationRow {
   commit_token: string | null;
   committed_through_seq: number | null;
   reconciled_at: number | null;
+  interrupted_at: number | null;
 }
 
 function identifier(value: string): void {
@@ -113,6 +114,7 @@ export class StreamGenerationStore {
     this.mutate(sessionId, () => {
       const row = this.row(sessionId, generationId);
       if (!row) throw new Error('Unknown generation');
+      if (row.interrupted_at !== null) throw new Error('Interrupted generation cannot become terminal');
       if (row.terminal_seq !== null) {
         if (row.terminal_seq !== terminalSeq) throw new Error('Conflicting terminal sequence');
         return;
@@ -128,6 +130,7 @@ export class StreamGenerationStore {
     this.mutate(proof.sessionId, () => {
       const row = this.row(proof.sessionId, proof.generationId);
       if (!row || row.terminal_seq !== proof.committedThroughSeq) throw new Error('Proof does not match terminal sequence');
+      if (row.interrupted_at !== null) throw new Error('Interrupted generation cannot be committed');
       if (row.commit_token !== null) {
         if (row.commit_token !== proof.commitToken) throw new Error('Conflicting commit token');
         return;
@@ -146,6 +149,23 @@ export class StreamGenerationStore {
         .run(proof.commitToken, proof.committedThroughSeq, proof.sessionId, proof.generationId);
       this.advance(proof.sessionId);
     });
+  }
+
+  /** Mark every generation whose live producer vanished before durable commit. */
+  interruptUncommittedGenerations(interruptedAt: number): number {
+    sequence(interruptedAt);
+    const sessions = this.db.prepare("SELECT DISTINCT session_id FROM stream_generations WHERE interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running', 'terminal-awaiting-persist')")
+      .all() as { session_id: string }[];
+    let changed = 0;
+    for (const { session_id: sessionId } of sessions) {
+      changed += this.mutate(sessionId, () => {
+        const result = this.db.prepare("UPDATE stream_generations SET interrupted_at = ? WHERE session_id = ? AND interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running', 'terminal-awaiting-persist')")
+          .run(interruptedAt, sessionId);
+        if (result.changes) this.advance(sessionId);
+        return result.changes;
+      });
+    }
+    return changed;
   }
 
   readPersistedGeneration(sessionId: string, generationId: string): {
@@ -186,8 +206,9 @@ export class StreamGenerationStore {
       const rows = this.db.prepare("SELECT * FROM stream_generations WHERE session_id = ? AND state != 'reconciled' ORDER BY started_at, generation_id")
         .all(sessionId) as GenerationRow[];
       const descriptor = (row: GenerationRow): GenerationDescriptor => ({
-        generationId: row.generation_id, state: row.state as GenerationDescriptor['state'],
+        generationId: row.generation_id, state: row.interrupted_at === null ? row.state as GenerationDescriptor['state'] : 'interrupted',
         startedAt: row.started_at, headSeq: row.terminal_seq,
+        ...(row.interrupted_at === null ? {} : { interruptedAt: row.interrupted_at }),
         persistedProof: row.commit_token !== null && row.committed_through_seq !== null
           ? { committedThroughSeq: row.committed_through_seq, commitToken: row.commit_token } : null,
       });

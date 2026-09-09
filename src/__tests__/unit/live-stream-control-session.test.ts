@@ -24,6 +24,22 @@ describe('live stream control session', () => {
   });
   afterEach(() => { control.dispose(); db.close(); });
   const subscribe = { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: ['s'] };
+  it('reconstructs interruption notifications from durable inventory with a fresh delivery deadline', () => {
+    store.registerStreamGeneration('s', 'a', 1);
+    store.interruptUncommittedGenerations(100);
+    control.handle(subscribe);
+    const signal = messages.find(m => m.type === 'stream.signal');
+    assert.ok(signal && signal.type === 'stream.signal');
+    assert.equal(signal.kind, 'failed');
+    assert.equal(signal.reason, 'server-restart');
+    assert.equal(signal.emittedAt, 100);
+    assert.ok(signal.deliveryDeadlineAt > Date.now());
+    assert.equal(messages.some(m => m.type === 'stream.persisted'), false);
+    control.dispose(); messages.length = 0;
+    control = new StreamControlSession(new StreamGenerationStore(db), message => messages.push(message));
+    control.handle(subscribe);
+    assert.equal(messages.find(m => m.type === 'stream.signal')?.eventId, signal.eventId);
+  });
 
   it('pushes lifecycle revisions and rediscovers old persisted generations on reconnect', () => {
     assert.equal(control.handle(subscribe), true);

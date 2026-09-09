@@ -44,7 +44,9 @@ export function acceptSessionInventory(inventory: StreamGenerationInventory): vo
   const changed = liveGenerations.get(inventory.sessionId) !== generation.generationId;
   liveGenerations.set(inventory.sessionId, generation.generationId);
   liveStarts.set(inventory.sessionId, generation.startedAt);
-  if (changed && generation.state === 'running') setSummary({ sessionId: inventory.sessionId, phase: 'active', active: true,
+  if (generation.state === 'interrupted') setSummary({ sessionId: inventory.sessionId, phase: 'error', active: false,
+    needsApproval: false, hasPendingQuestion: false, completedAt: generation.interruptedAt ?? null });
+  else if (changed && generation.state === 'running') setSummary({ sessionId: inventory.sessionId, phase: 'active', active: true,
     needsApproval: false, hasPendingQuestion: false, completedAt: null });
   else if (changed) setSummary({ sessionId: inventory.sessionId, phase: 'completed', active: false,
     needsApproval: false, hasPendingQuestion: false, completedAt: null });

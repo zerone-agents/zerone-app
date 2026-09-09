@@ -19,6 +19,32 @@ describe('stream generation database', () => {
   });
   afterEach(() => db.close());
   const proof = { sessionId: 's', generationId: 'a', committedThroughSeq: 10, commitToken: 'commit-a' };
+  it('durably interrupts only uncommitted generations on startup and cannot resurrect them', () => {
+    terminal();
+    store.commitGenerationMessages(proof, writeMessage);
+    store.registerStreamGeneration('s', 'b', 2);
+    store.markGenerationTerminal('s', 'b', 12);
+    store.registerStreamGeneration('s', 'c', 3);
+    const before = store.listGenerationInventory('s').inventoryRevision;
+    const revisions: number[] = [];
+    store.subscribeInventory('s', inventory => revisions.push(inventory.inventoryRevision));
+    assert.equal(store.interruptUncommittedGenerations(100), 2);
+    const inventory = new StreamGenerationStore(db).listGenerationInventory('s');
+    assert.equal(inventory.inventoryRevision, before + 1);
+    assert.deepEqual(revisions, [before + 1]);
+    assert.equal(inventory.activeGeneration?.state, 'interrupted');
+    assert.equal(inventory.activeGeneration?.interruptedAt, 100);
+    assert.equal(inventory.activeGeneration?.headSeq, null);
+    assert.equal(inventory.activeGeneration?.persistedProof, null);
+    assert.equal(inventory.unreconciledGenerations[1].headSeq, 12);
+    assert.deepEqual(store.readPersistedGeneration('s', 'a')?.proof, proof);
+    assert.equal(store.interruptUncommittedGenerations(200), 0);
+    assert.deepEqual(store.listGenerationInventory('s'), inventory);
+    assert.throws(() => store.markGenerationTerminal('s', 'c', 1), /Interrupted/);
+    assert.throws(() => store.commitGenerationMessages({ ...proof, generationId: 'b', committedThroughSeq: 12 }, () => []), /Interrupted/);
+    store.registerStreamGeneration('s', 'd', 300);
+    assert.equal(store.listGenerationInventory('s').activeGeneration?.state, 'running');
+  });
   it('publishes committed revisions across stores and isolates subscriber errors', () => {
     const revisions: number[] = [];
     const observer = new StreamGenerationStore(db);
@@ -132,6 +158,16 @@ describe('stream generation database', () => {
       assert.deepEqual(store.readPersistedGeneration('s', 'a')?.messageIds, ['m']);
       store.reconcileGeneration('s', 'a', proof.commitToken);
       assert.equal(store.listGenerationInventory('s').inventoryRevision, 5);
+      store.interruptUncommittedGenerations(100);
+      const interrupted = store.listGenerationInventory('s');
+      db.close();
+      db = new Database(join(directory, 'state.sqlite'));
+      initDb(db);
+      store = new StreamGenerationStore(db);
+      assert.deepEqual(store.listGenerationInventory('s'), interrupted);
+      assert.equal(interrupted.activeGeneration?.state, 'interrupted');
+      assert.equal(interrupted.activeGeneration?.interruptedAt, 100);
+      assert.equal(store.interruptUncommittedGenerations(200), 0);
     } finally {
       db.close();
       db = new Database(':memory:');

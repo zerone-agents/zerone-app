@@ -1,6 +1,7 @@
 import type { StreamGenerationStore } from '../db/stream-generations';
 import type { StreamGenerationInventory, StreamReconciledAck, StreamSignal, StreamPersisted } from './protocol';
 import type { StreamRegistry } from '../stream-registry';
+import { createHash } from 'node:crypto';
 
 type ControlMessage = StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted;
 
@@ -58,6 +59,14 @@ export class StreamControlSession {
     const generations = [...inventory.unreconciledGenerations, ...(inventory.activeGeneration ? [inventory.activeGeneration] : [])];
     for (const generation of generations) {
       if (this.disposed) return;
+      if (generation.state === 'interrupted') {
+        const eventId = createHash('sha256').update(JSON.stringify([inventory.sessionId, generation.generationId, 'server-restart'])).digest('hex');
+        this.send({ type: 'stream.signal', sessionId: inventory.sessionId, generationId: generation.generationId,
+          eventId, eventSeq: generation.headSeq ?? 0, kind: 'failed', action: 'terminal', reason: 'server-restart',
+          emittedAt: generation.interruptedAt!, deliveryDeadlineAt: Date.now() + 250,
+          summary: { phase: 'error', pendingPermission: false, pendingQuestions: 0 } });
+        continue;
+      }
       if (reconstruct) {
         for (const signal of this.registry?.getSignals(inventory.sessionId, generation.generationId) ?? []) this.send(signal);
       }

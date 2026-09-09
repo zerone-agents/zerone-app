@@ -18,6 +18,7 @@ interface Entry {
   reconcileAbort?: AbortController;
   proof?: PersistedProof;
   awaitingAck: boolean;
+  interrupted?: boolean;
   ackTimer?: ReturnType<typeof setTimeout>;
 }
 export interface LiveStreamSyncOptions {
@@ -61,7 +62,7 @@ export class LiveStreamSync {
     if (this.disposed) return;
     this.foreground = sessionId;
     for (const entry of this.entries.values()) {
-      if (this.dataConnected) this.options.sendData({ type: 'stream.set-mode', ...entry.document.identity,
+      if (this.dataConnected && entry.descriptor.state !== 'interrupted') this.options.sendData({ type: 'stream.set-mode', ...entry.document.identity,
         subscriptionEpoch: entry.epoch, sinceSeq: entry.document.appliedSeq, mode: this.mode(entry) });
     }
     const entry = sessionId ? this.getActiveEntry(sessionId) : undefined;
@@ -99,7 +100,7 @@ export class LiveStreamSync {
       this.inventories.set(value.sessionId, { revision: value.inventoryRevision, fingerprint });
       if (value.activeGeneration) this.active.set(value.sessionId, value.activeGeneration.generationId);
       else this.active.delete(value.sessionId);
-      for (const entry of this.entries.values()) if (this.dataConnected && entry.document.identity.sessionId === value.sessionId) {
+      for (const entry of this.entries.values()) if (this.dataConnected && entry.descriptor.state !== 'interrupted' && entry.document.identity.sessionId === value.sessionId) {
         this.options.sendData({ type: 'stream.set-mode', ...entry.document.identity, subscriptionEpoch: entry.epoch,
           sinceSeq: entry.document.appliedSeq, mode: this.mode(entry) });
       }
@@ -115,6 +116,17 @@ export class LiveStreamSync {
           this.entries.set(key, entry);
           if (this.dataConnected && !descriptor.persistedProof) this.subscribeData(entry);
         } else entry.descriptor = descriptor;
+        if (descriptor.state === 'interrupted') {
+          if (entry.recoverTimer) clearTimeout(entry.recoverTimer);
+          entry.recoverTimer = undefined;
+          entry.assembly.reset();
+          if (!entry.interrupted) {
+            entry.interrupted = true;
+            if (this.dataConnected) this.options.sendData({ type: 'stream.data-unsubscribe', ...identity, subscriptionEpoch: entry.epoch });
+            entry.epoch = crypto.randomUUID();
+            entry.document.interrupt(descriptor.interruptedAt!);
+          }
+        }
         if (descriptor.persistedProof) this.persisted(entry, { ...identity, ...descriptor.persistedProof });
       }
       const active = this.getActiveEntry(value.sessionId);
@@ -126,11 +138,19 @@ export class LiveStreamSync {
       if (!isStreamSignal(value)) return false;
       const entry = this.entries.get(keyOf(value));
       if (!entry) return false;
+      const interruption = value.reason === 'server-restart' && entry.descriptor.state === 'interrupted';
+      if (entry.descriptor.state === 'interrupted' && !interruption) {
+        this.options.sendControl({ type: 'stream.signal-ack', sessionId: value.sessionId, generationId: value.generationId, eventId: value.eventId });
+        return true;
+      }
       if (this.active.get(value.sessionId) === value.generationId) {
-        if (value.eventSeq >= entry.summarySeq) { this.options.onSummary(value); entry.summarySeq = value.eventSeq; }
+        if (interruption || value.eventSeq >= entry.summarySeq) { this.options.onSummary(value); entry.summarySeq = value.eventSeq; }
         if (value.action !== 'resolved' && !entry.notified.has(value.eventId)) {
           this.options.onNotification(value); entry.notified.add(value.eventId);
         }
+      }
+      else if (interruption && !entry.notified.has(value.eventId)) {
+        this.options.onNotification(value); entry.notified.add(value.eventId);
       }
       this.options.sendControl({ type: 'stream.signal-ack', sessionId: value.sessionId, generationId: value.generationId, eventId: value.eventId });
       return true;
@@ -138,7 +158,7 @@ export class LiveStreamSync {
     if (value.type === 'stream.persisted') {
       if (!isPersistedProof(value)) return false;
       const entry = this.entries.get(keyOf(value));
-      if (!entry) return false;
+      if (!entry || entry.descriptor.state === 'interrupted') return false;
       this.persisted(entry, value); return true;
     }
     if (value.type === 'stream.reconciled-ack') {
@@ -158,7 +178,7 @@ export class LiveStreamSync {
   acceptData(value: unknown): boolean {
     if (this.disposed || !isRecord(value) || typeof value.sessionId !== 'string' || typeof value.generationId !== 'string') return false;
     const entry = this.entries.get(keyOf({ sessionId: value.sessionId, generationId: value.generationId }));
-    if (!entry || value.subscriptionEpoch !== entry.epoch) return false;
+    if (!entry || entry.descriptor.state === 'interrupted' || value.subscriptionEpoch !== entry.epoch) return false;
     try {
       if (value.type === 'stream.delta-batch') {
         if (entry.assembly.bufferedBytes) throw new Error('Delta interleaved with recovery snapshot');
@@ -190,7 +210,7 @@ export class LiveStreamSync {
     if (this.mode(entry) === 'foreground') this.options.onView(entry.document.identity, entry.document.view(), entry.document.appliedSeq);
   }
   private subscribeData(entry: Entry): void {
-    if (entry.descriptor.persistedProof) return;
+    if (entry.descriptor.persistedProof || entry.descriptor.state === 'interrupted') return;
     if (entry.recoverTimer) clearTimeout(entry.recoverTimer);
     entry.recoverTimer = undefined;
     entry.epoch = crypto.randomUUID();
@@ -199,7 +219,7 @@ export class LiveStreamSync {
       subscriptionEpoch: entry.epoch, sinceSeq: entry.document.appliedSeq, mode: this.mode(entry) });
   }
   private recover(entry: Entry): void {
-    if (entry.recoverTimer || !this.dataConnected) return;
+    if (entry.recoverTimer || !this.dataConnected || entry.descriptor.state === 'interrupted') return;
     const replacesSubscriptionEpoch = entry.epoch;
     entry.epoch = crypto.randomUUID();
     entry.assembly = new SnapshotAssembly({ ...entry.document.identity, subscriptionEpoch: entry.epoch });

@@ -34,6 +34,21 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { if (server) await new Promise<void>(resolve => server!.close(() => resolve())); });
 
+test('interrupted stream shows a durable error notice with or without received content', async ({ page }) => {
+  await page.goto(`${url}/stream`);
+  await page.waitForFunction(() => !!window.streamRendererFixture);
+  await page.evaluate(() => window.streamRendererFixture.interrupt());
+  await expect(page.getByRole('alert')).toContainText('Generation was interrupted');
+  await page.reload();
+  await page.waitForFunction(() => !!window.streamRendererFixture);
+  await page.evaluate(() => window.streamRendererFixture.seed());
+  const before = await page.evaluate(() => window.streamRendererFixture.document('fixture-a'));
+  await page.evaluate(() => window.streamRendererFixture.interrupt());
+  await expect(page.getByRole('alert')).toContainText('Generation was interrupted');
+  expect(await page.evaluate(() => window.streamRendererFixture.document('fixture-a'))).toEqual(before);
+  await expect(page.getByText(before.content.slice(-60).trim(), { exact: false }).first()).toBeVisible();
+});
+
 test('real MessageList mounts bounded history and highlights a previously unmounted search target', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));

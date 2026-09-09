@@ -94,6 +94,17 @@ export class StreamDocument {
     this.cachedView = null;
   }
 
+  /** Preserve the last applied checkpoint; interruption is not a synthetic stream event. */
+  interrupt(interruptedAt: number): void {
+    this.decoder.reset();
+    markBlocksComplete(this.state);
+    this.state.snapshot = { ...this.state.snapshot, phase: 'error', completedAt: interruptedAt,
+      error: null, errorCode: 'chat.error.streamInterrupted', errorParams: null,
+      pendingPermission: null, permissionResolved: null, pendingQuestions: [], statusText: undefined,
+      finalMessageContent: assembleFinalContent(this.state, this.state.accumulatedText) || null };
+    this.cachedView = null;
+  }
+
   view(): SessionStreamSnapshot {
     return this.cachedView ??= structuredClone(buildServerSnapshot(this.state));
   }

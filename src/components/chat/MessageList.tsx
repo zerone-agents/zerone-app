@@ -261,7 +261,7 @@ export function MessageList({
     prevMessageCountRef.current = messages.length;
   }, [messages]);
 
-  if (messages.length === 0 && !isStreaming && streamingBlocks.length === 0) {
+  if (messages.length === 0 && !isStreaming && streamingBlocks.length === 0 && !streamSnapshot?.errorCode) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center p-8">
         <h1 className="text-lg font-semibold">{t('chat.empty.welcome')}</h1>
@@ -291,6 +291,10 @@ export function MessageList({
           </div>
         )}
         {renderedMessages}
+
+        {streamSnapshot?.errorCode === 'chat.error.streamInterrupted' && (
+          <p role="alert" className="text-sm text-destructive">{t('chat.error.streamInterrupted')}</p>
+        )}
 
         {(isStreaming || streamingBlocks.length > 0) && (
           <StreamingMessage

@@ -27,6 +27,50 @@ function fixture(reconcile: (proof: PersistedProof) => Promise<PersistedProof> =
 }
 
 describe('live stream sync client', () => {
+  it('notifies an old interrupted generation once without changing the new generation summary', t => {
+    const f = fixture(); t.after(() => f.client.dispose());
+    const old: GenerationDescriptor = { ...running('a'), state: 'interrupted', interruptedAt: 100 };
+    f.client.acceptControl(inventory('s', 'b', 2, [old]));
+    const signal: StreamSignal = { type: 'stream.signal', sessionId: 's', generationId: 'a', eventId: 'restart-a', eventSeq: 0,
+      kind: 'failed', action: 'terminal', reason: 'server-restart', emittedAt: 100, deliveryDeadlineAt: 1250,
+      summary: { phase: 'error', pendingPermission: false, pendingQuestions: 0 } };
+    f.client.acceptControl(signal); f.client.acceptControl(signal);
+    f.client.acceptControl({ ...signal, reason: undefined, kind: 'permission', action: 'requested', eventId: 'late-permission',
+      summary: { phase: 'active', pendingPermission: true, pendingQuestions: 0 } });
+    assert.equal(f.notifications.length, 1);
+    assert.equal(f.summaries.length, 0);
+    assert.equal(f.control.filter(m => m.type === 'stream.signal-ack').length, 3);
+    assert.equal(f.data.filter(m => m.type === 'stream.data-subscribe').length, 1);
+    assert.equal(f.client.acceptControl({ type: 'stream.persisted', sessionId: 's', generationId: 'a', committedThroughSeq: 0, commitToken: 'fake' }), false);
+  });
+  it('stops recovery after durable interruption while retaining received content and sequence', t => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const f = fixture(); t.after(() => f.client.dispose());
+    f.client.setForeground('s'); f.client.acceptControl(inventory('s', 'a'));
+    f.client.acceptData(f.batch('s', 'a', 'received content'));
+    f.client.acceptData(f.batch('s', 'a', 'gap', 3));
+    const recovery = f.data.findLast(m => m.type === 'stream.catchup')!;
+    f.client.acceptData({ type: 'stream.resync-required', sessionId: 's', generationId: 'a', subscriptionEpoch: recovery.subscriptionEpoch });
+    const interrupted = { ...inventory('s', 'a', 2), activeGeneration: { ...running('a'), state: 'interrupted', interruptedAt: 100 } };
+    assert.equal(f.client.acceptControl({ ...interrupted, activeGeneration: { ...interrupted.activeGeneration, interruptedAt: undefined } }), false);
+    assert.equal(f.client.acceptControl(interrupted), true);
+    assert.equal(f.client.acceptControl({ ...interrupted, activeGeneration: { ...interrupted.activeGeneration, interruptedAt: 101 } }), false);
+    const document = f.client.getDocument({ sessionId: 's', generationId: 'a' })!;
+    assert.equal(document.appliedSeq, 1);
+    assert.equal(document.view().streamingContent, 'received content');
+    assert.equal(document.view().phase, 'error');
+    assert.equal(document.view().errorCode, 'chat.error.streamInterrupted');
+    assert.ok(f.data.some(m => m.type === 'stream.data-unsubscribe'));
+    f.data.length = 0;
+    t.mock.timers.tick(10000);
+    f.client.dataClosed(); f.client.dataOpened(); f.client.setForeground('s');
+    assert.equal(f.client.acceptControl(interrupted), true);
+    assert.deepEqual(f.data, []);
+    assert.equal(f.client.acceptData(f.batch('s', 'a', 'late', 2, recovery.subscriptionEpoch as string)), false);
+    assert.equal(document.view().streamingContent, 'received content');
+    assert.equal(f.control.some(m => m.type === 'stream.reconciled'), false);
+  });
+
   it('rejects old revisions and equal-revision conflicts while retaining coexisting generations', t => {
     const f = fixture(); t.after(() => f.client.dispose());
     f.client.acceptControl(inventory('s', 'a'));

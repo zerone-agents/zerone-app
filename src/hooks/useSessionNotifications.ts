@@ -72,7 +72,7 @@ export function useSessionNotifications(activeSessionId: string, onSessionRead?:
       if (event.signal) {
         const signal = event.signal;
         const type = signal.kind === 'permission' ? 'permission' : signal.kind === 'question' ? 'question' : 'completed';
-        const label = tRef.current(type === 'permission' ? 'notification.permissionRequest'
+        const label = tRef.current(signal.reason === 'server-restart' ? 'chat.error.streamInterrupted' : type === 'permission' ? 'notification.permissionRequest'
           : type === 'question' ? 'notification.userQuestion' : signal.summary.phase === 'error' ? 'notification.failed'
             : signal.summary.phase === 'stopped' ? 'notification.stopped' : 'notification.completed');
         const title = getSessionCache(sessionId)?.sessionInfo.title || '';

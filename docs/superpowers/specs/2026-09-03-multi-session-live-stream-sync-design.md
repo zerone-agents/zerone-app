@@ -153,9 +153,10 @@ type StreamDeltaBatch = {
 
 type GenerationDescriptor = {
   generationId: string;
-  state: 'running' | 'terminal-awaiting-persist' | 'persisted-awaiting-reconciliation';
+  state: 'running' | 'terminal-awaiting-persist' | 'persisted-awaiting-reconciliation' | 'interrupted';
   headSeq: number | null;
   startedAt: number;
+  interruptedAt?: number; // Present only for durable, uncommitted process-restart interruption.
   persistedProof: null | {
     committedThroughSeq: number;
     commitToken: string;
@@ -447,6 +448,7 @@ For each tracked session, the renderer first requests its control inventory. It 
 - **Control deadline exceeded:** close and reconnect the control socket, then reconstruct current actionable state; do not queue it behind content.
 - **Persistence fails or is delayed:** retain the live document and expose terminal-but-uncommitted state until a valid `stream.persisted` proof arrives.
 - **Renderer or server restart after database commit:** the control inventory returns every proof row with `reconciledAt IS NULL` and republishes its persisted state even if the pre-crash registry never observed `markPersisted` or the renderer lost all checkpoints.
+- **Server restart before database commit (approved extension):** startup persists `interruptedAt` for every uncommitted generation and atomically advances its session inventory revision. Inventory exposes `state: interrupted`, the original nullable terminal sequence, and no persisted proof. The active pointer remains available for displaying its last checkpoint until the next generation starts. Renderer cancels that generation's recovery timer, fragment/snapshot assembly and data subscription, rejects late data, and retains its received content and applied sequence with an error presentation. It never fabricates terminal events or acknowledges reconciliation. The control channel reconstructs a stable failed signal with `reason: server-restart`, original interruption time, and a fresh 250 ms delivery deadline; duplicate notifications are suppressed, and an old generation's notification cannot overwrite the new active summary. A renderer restart can rediscover the interruption but cannot recover content that existed only in the crashed renderer. Interrupted rows remain discoverable until session removal; no automatic content deletion is introduced.
 - **Permission resolves before delayed content arrives:** signals update the summary immediately; canonical ordered events later converge the document without generating duplicate notifications.
 - **Protocol mismatch:** stop live synchronization and request reload. Never run legacy high-frequency snapshots alongside v2.
 
