@@ -1,4 +1,4 @@
-import type { AgentDefinition, AgentOptions, ToolDefinition } from '@zerone-agent/agent-sdk';
+import type { AgentDefinition, AgentOptions } from '@zerone-agent/agent-sdk';
 import { defaultRegistry, filterSkillsByAllowlist, loadSkillsFromFilesystem, SkillRegistry } from '@zerone-agent/agent-sdk';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
 import { getAgentConfig, getAgentSkills, getSetting, updateSdkSessionId } from '../db';
@@ -10,9 +10,8 @@ import { buildMcpConfigurationPromptBlock, loadMcpConfig, toSdkMcpConfig } from 
 import path from 'path';
 import os from 'os';
 import type { FileMemoryProvider } from '../memory/file-provider';
-import { createMemoryTool } from '../memory/memory-tool';
 import { createSessionSearchTool } from '../memory/session-search-tool';
-import { createMemorySearchTool } from '../memory/memory-search-tool';
+import { bindMemorySession, getMemoryService, restrictMemoryService } from '../memory/service';
 import type { TelegramNotifyOptions } from '../telegram-bot';
 import { buildToolSubprocessEnv } from '../tool-subprocess-env';
 import { buildSkillConfigurationPromptBlock, ensureSkillExample } from '../skill-configuration';
@@ -190,6 +189,20 @@ export async function resolveAgentStreamConfig(
     memoryProvider.setWorkspaceDir(undefined);
   }
 
+  const memoryService = await getMemoryService();
+  const agentMemoryService = restrictMemoryService(
+    memoryService,
+    {},
+    undefined,
+    memoryProvider.getWorkspaceDir() ?? null,
+    500,
+  );
+  const memorySession = await bindMemorySession({
+    actor: 'session',
+    sessionId,
+    ...(memoryProvider.getWorkspaceDir() ? { workspace: memoryProvider.getWorkspaceDir() } : {}),
+  });
+
   const apiKey = resolved.provider?.api_key;
   if (!apiKey && !resolved.hasCredentials) {
     console.warn('[agent-client] No API key configured — proceeding without authentication. Some endpoints may reject the request.');
@@ -223,7 +236,8 @@ export async function resolveAgentStreamConfig(
     contextWindow,
     includePartialMessages: true,
     agentId,
-    customTools: buildCustomTools(memoryProvider),
+    customTools: [createSessionSearchTool(memoryProvider)],
+    memoryService: agentMemoryService,
     toolEnv: buildToolSubprocessEnv(),
     toolEnvInherit: false,
   };
@@ -254,7 +268,7 @@ export async function resolveAgentStreamConfig(
 
   let memorySnapshot: string;
   try {
-    memorySnapshot = await memoryProvider.renderSnapshot();
+    memorySnapshot = await memorySession.renderContext();
   } catch (err) {
     console.warn('[agent-client] Failed to render memory snapshot, degrading to empty:', err);
     memorySnapshot = '';
@@ -355,7 +369,8 @@ export async function resolveAgentStreamConfig(
 }
 
 export function wrapMemorySnapshot(snapshot: string): string {
-  return snapshot ? `<memories>\n${snapshot}\n</memories>` : '';
+  if (!snapshot) return '';
+  return snapshot.includes('<memories>') ? snapshot : `<memories>\n${snapshot}\n</memories>`;
 }
 
 export function materializeSubagentSkills(
@@ -368,10 +383,6 @@ export function materializeSubagentSkills(
       skills: filterSkillsByAllowlist(registry.getUserInvocable(), definition.availableSkills),
     };
   }
-}
-
-function buildCustomTools(provider: FileMemoryProvider): ToolDefinition[] {
-  return [createMemoryTool(provider), createMemorySearchTool(provider), createSessionSearchTool(provider)];
 }
 
 export function canDelegateToSubagents(
