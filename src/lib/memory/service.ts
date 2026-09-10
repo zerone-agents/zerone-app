@@ -64,14 +64,18 @@ export function restrictMemoryService(
   source: MemoryService,
   policy: MemoryAccessPolicy,
   actor?: MemoryInvocationContext['actor'],
-  workspace?: string,
+  workspace?: string | null,
 ): MemoryService {
   return {
     start: () => source.start(),
     stop: () => source.stop(),
     admin: source.admin,
     bind: (context, requestedPolicy) => source.bind(
-      { ...context, ...(actor ? { actor } : {}), ...(workspace ? { workspace } : {}) },
+      {
+        ...context,
+        ...(actor ? { actor } : {}),
+        ...(workspace !== undefined ? { workspace: workspace ?? undefined } : {}),
+      },
       {
         ...requestedPolicy,
         writableScopes: policy.writableScopes?.filter((scope) =>

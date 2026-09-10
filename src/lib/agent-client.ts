@@ -2,6 +2,8 @@ import { createAgent } from '@zerone-agent/agent-sdk';
 import { createSdkDiagnostics } from './agent-client/diagnostics';
 import type { Agent } from '@zerone-agent/agent-sdk';
 import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
+import { createMemoryTool } from './memory/memory-tool';
+import { createMemorySearchTool } from './memory/memory-search-tool';
 import { createSessionSearchTool } from './memory/session-search-tool';
 import { MemorySummary } from './memory/summary';
 import { getMemoryService, memoryEvents, restrictMemoryService } from './memory/service';
@@ -42,6 +44,8 @@ const summaryMemoryProvider = new FileMemoryProvider(undefined, { footprintSourc
 const dreamingMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'dreaming', events: sharedMemoryEvents });
 
 const summarySessionSearchTool = createSessionSearchTool(summaryMemoryProvider);
+const dreamingMemoryTool = createMemoryTool(dreamingMemoryProvider, { allowExplicitWorkspace: true });
+const dreamingMemorySearchTool = createMemorySearchTool(dreamingMemoryProvider);
 
 const MEMORY_SUMMARY_INTERVAL_MS = 60 * 60 * 1000;
 const MEMORY_SUMMARY_INACTIVITY_MS = 30 * 60 * 1000;
@@ -138,7 +142,6 @@ export function initDreamScheduler(): void {
     memoryProvider: dreamingMemoryProvider,
     callAgent: async (systemPrompt, userPrompt, options) => {
       const resolved = resolveForAgentRuntime();
-      const memoryService = restrictMemoryService(await getMemoryService(), { writableScopes: ['global', 'user', 'workspace'] }, 'dreaming');
       const agent = createAgent({
         logger: createSdkDiagnostics(),
         apiKey: resolved.provider?.api_key ?? undefined,
@@ -146,7 +149,7 @@ export function initDreamScheduler(): void {
         apiType: resolved.apiType,
         model: resolved.model,
         permissionMode: 'bypassPermissions',
-        memoryService,
+        customTools: [dreamingMemoryTool, dreamingMemorySearchTool],
         agent: {
           description: 'Global memory dreaming agent',
           prompt: systemPrompt,

@@ -94,11 +94,11 @@ Prefer three concise records such as "SubAgent bindings automatically mount Task
           const replacement = normalizeMemoryContent(input.new_text ?? input.content ?? '');
           const lengthError = validateRecordLength(replacement);
           if (lengthError) return lengthError;
-          return providerResult(provider.updateRecord(input.record_id, input.expected_revision, replacement, importance));
+          return providerResult(await provider.updateRecord(input.record_id, input.expected_revision, replacement, importance));
         }
         case 'remove':
           if (typeof input.record_id !== 'string' || typeof input.expected_revision !== 'number') return toolError('remove requires record_id and expected_revision.');
-          return providerResult(provider.removeRecord(input.record_id, input.expected_revision));
+          return providerResult(await provider.removeRecord(input.record_id, input.expected_revision));
         default:
           return toolError(`Unknown action: ${input.action}`);
       }

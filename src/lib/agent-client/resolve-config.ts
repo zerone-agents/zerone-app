@@ -11,7 +11,7 @@ import path from 'path';
 import os from 'os';
 import type { FileMemoryProvider } from '../memory/file-provider';
 import { createSessionSearchTool } from '../memory/session-search-tool';
-import { bindMemorySession, getMemoryService } from '../memory/service';
+import { bindMemorySession, getMemoryService, restrictMemoryService } from '../memory/service';
 import type { TelegramNotifyOptions } from '../telegram-bot';
 import { buildToolSubprocessEnv } from '../tool-subprocess-env';
 import { buildSkillConfigurationPromptBlock, ensureSkillExample } from '../skill-configuration';
@@ -190,6 +190,12 @@ export async function resolveAgentStreamConfig(
   }
 
   const memoryService = await getMemoryService();
+  const agentMemoryService = restrictMemoryService(
+    memoryService,
+    {},
+    undefined,
+    memoryProvider.getWorkspaceDir() ?? null,
+  );
   const memorySession = await bindMemorySession({
     actor: 'session',
     sessionId,
@@ -230,7 +236,7 @@ export async function resolveAgentStreamConfig(
     includePartialMessages: true,
     agentId,
     customTools: [createSessionSearchTool(memoryProvider)],
-    memoryService,
+    memoryService: agentMemoryService,
     toolEnv: buildToolSubprocessEnv(),
     toolEnvInherit: false,
   };

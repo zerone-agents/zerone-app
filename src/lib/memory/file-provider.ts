@@ -82,11 +82,16 @@ export class FileMemoryProvider {
     return matches.length;
   }
 
-  updateRecord(id: string, expectedRevision: number, content: string, importance?: number): { ok: boolean; message: string } {
+  async updateRecord(id: string, expectedRevision: number, content: string, importance?: number): Promise<{ ok: boolean; message: string }> {
     try {
-      const record = this.store.get(id);
+      const service = await getMemoryService();
+      const record = (await service.admin.queryRecords({})).find((candidate) => candidate.id === id);
       if (!record) return { ok: false, message: 'Memory record not found. Use MemorySearch to find the current record.' };
-      const updated = this.store.update(id, expectedRevision, { content, importance }, this.context(record.workspaceId ?? undefined));
+      const result = await service.admin.mutate(
+        { type: 'update', recordId: id, expectedRevision, changes: { content, importance: importance as 25 | 50 | 75 | 100 | undefined } },
+        { actor: this.actor(), sessionId: this.sessionId },
+      );
+      const updated = result.record!;
       return { ok: true, message: `Memory record updated. id=${updated.id} revision=${updated.revision} scope=${updated.scope}` };
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -98,11 +103,16 @@ export class FileMemoryProvider {
     return this.store.search(query, workspaceId ? ['global', 'user', 'workspace'] : ['global', 'user'], workspaceId, limit);
   }
 
-  removeRecord(id: string, expectedRevision: number): { ok: boolean; message: string } {
+  async removeRecord(id: string, expectedRevision: number): Promise<{ ok: boolean; message: string }> {
     try {
-      const record = this.store.get(id);
+      const service = await getMemoryService();
+      const record = (await service.admin.queryRecords({})).find((candidate) => candidate.id === id);
       if (!record) return { ok: false, message: 'Memory record not found. Use MemorySearch to find the current record.' };
-      const removed = this.store.delete(id, expectedRevision, this.context(record.workspaceId ?? undefined));
+      const result = await service.admin.mutate(
+        { type: 'delete', recordId: id, expectedRevision },
+        { actor: this.actor(), sessionId: this.sessionId },
+      );
+      const removed = result.record!;
       return { ok: true, message: `Memory record removed. id=${removed.id}` };
     } catch (error) {
       return { ok: false, message: error instanceof Error ? error.message : String(error) };
@@ -184,12 +194,14 @@ export class FileMemoryProvider {
     content = normalizeMemoryContent(content);
     if (!content) return { ok: false, message: 'Memory content cannot be empty.' };
     try {
-      const workspace = this.store.listWorkspaces().find((candidate) => candidate.canonicalPath === canonicalizeWorkspacePath(workDir));
+      const service = await getMemoryService();
+      const workspace = (await service.admin.queryWorkspaces()).find((candidate) => candidate.canonicalPath === canonicalizeWorkspacePath(workDir));
       if (!workspace) return { ok: false, message: 'The specified workspace does not exist, so workspace memory cannot be written.' };
-      const record = this.store.create(
-        { scope: 'workspace', workspaceId: workspace.id, content, importance },
-        this.context(workspace.id),
+      const result = await service.admin.mutate(
+        { scope: 'workspace', type: 'create', workspaceId: workspace.id, content, importance: importance as 25 | 50 | 75 | 100 },
+        { actor: this.actor(), sessionId: this.sessionId, workspace: workDir },
       );
+      const record = result.record!;
       return { ok: true, message: `Memory record added. id=${record.id} revision=${record.revision} scope=${record.scope}` };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
