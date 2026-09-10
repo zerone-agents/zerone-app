@@ -347,7 +347,7 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
             // Inline onWarning (renderer-only callback): append a warning block
             state.streamingBlocksArray = [
               ...state.streamingBlocksArray,
-              { type: 'warning', id: `warning-${Date.now()}`, content: statusData.message },
+              { type: 'warning', id: `warning-${state.projectionClock?.id ?? Date.now()}`, content: statusData.message },
             ];
           } else if (statusData.title === 'Retrying' && typeof statusData.attempt === 'number') {
             // Inline handleRetry (ActiveStream-only; replicate on StreamCore)

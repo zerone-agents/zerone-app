@@ -1,0 +1,85 @@
+import type { StreamGenerationStore } from '../db/stream-generations';
+import type { StreamGenerationInventory, StreamReconciledAck, StreamSignal, StreamPersisted } from './protocol';
+import type { StreamRegistry } from '../stream-registry';
+import { createHash } from 'node:crypto';
+
+type ControlMessage = StreamGenerationInventory | StreamReconciledAck | StreamSignal | StreamPersisted;
+
+/** One control connection. SQLite is authoritative, including after renderer restart. */
+export class StreamControlSession {
+  private subscriptions = new Map<string, () => void>();
+  private disposed = false;
+
+  constructor(
+    private readonly store: StreamGenerationStore,
+    private readonly send: (message: ControlMessage) => void,
+    private readonly registry?: Pick<StreamRegistry, 'subscribeSignals' | 'getSignals'>,
+  ) {}
+
+  handle(value: Record<string, unknown>): boolean {
+    if (this.disposed) return false;
+    if (value.type === 'stream.control-subscribe') {
+      if (value.protocolVersion !== 2 || !Array.isArray(value.sessionIds)
+        || value.sessionIds.length > 1024
+        || !value.sessionIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 1024)) return false;
+      const ids = new Set(value.sessionIds as string[]);
+      for (const [id, stop] of this.subscriptions) {
+        if (!ids.has(id)) { stop(); this.subscriptions.delete(id); }
+      }
+      for (const id of ids) {
+        if (this.disposed) return true;
+        if (!this.subscriptions.has(id)) {
+          const stopInventory = this.store.subscribeInventory(id, inventory => {
+            if (!this.disposed && this.subscriptions.has(id)) this.publishInventory(inventory, false);
+          });
+          const stopSignals = this.registry?.subscribeSignals(id, signal => {
+            if (!this.disposed && this.subscriptions.has(id)) this.send(signal);
+          });
+          this.subscriptions.set(id, () => { stopInventory(); stopSignals?.(); });
+        }
+        // Subscribe before reading: no lifecycle change can fall between read and listener setup.
+        this.publishInventory(this.store.listGenerationInventory(id), true);
+      }
+      return true;
+    }
+    if (value.type === 'stream.reconciled') {
+      if (typeof value.sessionId !== 'string' || !this.subscriptions.has(value.sessionId)
+        || typeof value.generationId !== 'string' || !value.generationId
+        || typeof value.commitToken !== 'string' || !value.commitToken) return false;
+      // Persist before ACK. Duplicate requests receive the same durable acknowledgement.
+      const ack = this.store.reconcileGeneration(value.sessionId, value.generationId, value.commitToken);
+      this.send(ack);
+      return true;
+    }
+    return false;
+  }
+
+  private publishInventory(inventory: StreamGenerationInventory, reconstruct: boolean): void {
+    this.send(inventory);
+    const generations = [...inventory.unreconciledGenerations, ...(inventory.activeGeneration ? [inventory.activeGeneration] : [])];
+    for (const generation of generations) {
+      if (this.disposed) return;
+      if (generation.state === 'interrupted') {
+        const eventId = createHash('sha256').update(JSON.stringify([inventory.sessionId, generation.generationId, 'server-restart'])).digest('hex');
+        this.send({ type: 'stream.signal', sessionId: inventory.sessionId, generationId: generation.generationId,
+          eventId, eventSeq: generation.headSeq ?? 0, kind: 'failed', action: 'terminal', reason: 'server-restart',
+          emittedAt: generation.interruptedAt!, deliveryDeadlineAt: Date.now() + 250,
+          summary: { phase: 'error', pendingPermission: false, pendingQuestions: 0 } });
+        continue;
+      }
+      if (reconstruct) {
+        for (const signal of this.registry?.getSignals(inventory.sessionId, generation.generationId) ?? []) this.send(signal);
+      }
+      if (generation.persistedProof) this.send({
+        type: 'stream.persisted', sessionId: inventory.sessionId, generationId: generation.generationId,
+        ...generation.persistedProof,
+      });
+    }
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    for (const stop of this.subscriptions.values()) stop();
+    this.subscriptions.clear();
+  }
+}

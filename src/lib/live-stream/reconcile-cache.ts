@@ -1,0 +1,63 @@
+import type { ChatSession, Message, MessagesResponse } from '@/types';
+import { getSessionCache, setSessionCache } from '../session-cache';
+import { MESSAGE_PAGE_SIZE } from '../constants';
+import { isPersistedProof, isRecord } from './control-validation';
+import type { PersistedProof } from './protocol';
+
+/** Merge by durable identity; preserve newer optimistic messages while replacing matched user echoes. */
+export function mergeLiveMessages(previous: Message[], incoming: Message[]): Message[] {
+  const previousIds = new Set(previous.map(message => message.id));
+  const echoes = incoming.filter(message => message.role === 'user' && !previousIds.has(message.id));
+  const remaining = previous.filter(message => {
+    if (!message.id.startsWith('temp-') || message.role !== 'user') return true;
+    const index = echoes.findIndex(echo => echo.content === message.content);
+    if (index < 0) return true;
+    echoes.splice(index, 1); return false;
+  });
+  const merged = new Map(remaining.map(message => [message.id, message]));
+  for (const message of incoming) merged.set(message.id, message);
+  return [...merged.values()].sort((a, b) => {
+    if (typeof a._rowid === 'number' && typeof b._rowid === 'number') return a._rowid - b._rowid;
+    if (a.id.startsWith('temp-') !== b.id.startsWith('temp-')) return a.id.startsWith('temp-') ? 1 : -1;
+    return a.created_at.localeCompare(b.created_at);
+  });
+}
+
+export async function reconcileGenerationCache(proof: PersistedProof, signal: AbortSignal): Promise<PersistedProof> {
+  const sessionUrl = `/api/chat/sessions/${encodeURIComponent(proof.sessionId)}`;
+  const response = await fetch(`${sessionUrl}/messages?generationId=${encodeURIComponent(proof.generationId)}&commitToken=${encodeURIComponent(proof.commitToken)}`, { signal, cache: 'no-store' });
+  if (!response.ok) throw new Error('Generation messages unavailable');
+  const result: unknown = await response.json();
+  if (!isRecord(result) || !isPersistedProof(result.proof) || result.proof.sessionId !== proof.sessionId
+    || result.proof.generationId !== proof.generationId || result.proof.commitToken !== proof.commitToken
+    || result.proof.committedThroughSeq !== proof.committedThroughSeq || !Array.isArray(result.messages)
+    || !result.messages.every(message => isRecord(message) && typeof message.id === 'string' && message.session_id === proof.sessionId
+      && ['user', 'assistant', 'error'].includes(String(message.role)) && typeof message.content === 'string' && typeof message.created_at === 'string')) {
+    throw new Error('Invalid generation persistence proof');
+  }
+  const exact = result.messages as Message[];
+  const pageResponse = await fetch(`${sessionUrl}/messages?limit=${MESSAGE_PAGE_SIZE}`, { signal, cache: 'no-store' });
+  if (!pageResponse.ok) throw new Error('Session history unavailable');
+  const page = await pageResponse.json() as MessagesResponse;
+  if (!Array.isArray(page.messages)) throw new Error('Invalid session history');
+  let existing = getSessionCache(proof.sessionId);
+  let session: ChatSession | undefined;
+  if (!existing) {
+    const sessionResponse = await fetch(sessionUrl, { signal, cache: 'no-store' });
+    if (!sessionResponse.ok) throw new Error('Session metadata unavailable');
+    session = (await sessionResponse.json() as { session?: ChatSession }).session;
+    if (!session || session.id !== proof.sessionId) throw new Error('Invalid session metadata');
+  }
+  if (signal.aborted) throw new Error('Reconciliation cancelled');
+  // Re-read after awaiting: another generation or the page loader may have updated the cache.
+  existing = getSessionCache(proof.sessionId) ?? existing;
+  const info = existing?.sessionInfo ?? {
+    title: session!.title, model: session!.model || '', modelSelectionId: session!.model_selection_id || '',
+    effort: session!.effort || '', providerId: session!.provider_id || '', workspaceDirectory: session!.workspace_directory || '',
+    workingDirectory: session!.working_directory || '', permissionProfile: session!.permission_profile || 'default',
+    agentId: session!.agent_id || '', isUserBound: session!.is_user_bound || false,
+  };
+  setSessionCache(proof.sessionId, { sessionInfo: info, hasMore: existing?.hasMore ?? page.hasMore ?? false,
+    messages: mergeLiveMessages(existing?.messages ?? [], mergeLiveMessages(page.messages, exact)), cachedAt: Date.now() });
+  return result.proof;
+}

@@ -1,25 +1,48 @@
-import type { RuntimeStreamEvent, ServerStreamState } from './stream-registry/types';
+import type { CanonicalRuntimeEvent, RuntimeStreamEvent, ServerStreamState } from './stream-registry/types';
 import type { AgentRuntimeEvent, SessionStreamSnapshot } from '@/types';
-import { applyRuntimeEvent } from './stream-registry/apply-runtime-event';
+import { applyIncrementalRuntimeEvent } from './live-stream/incremental-state';
 import { buildServerSnapshot } from './stream-registry/snapshot';
-import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS, EVENT_LOG_LIMIT } from './stream-registry/types';
+import { STREAM_IDLE_TIMEOUT_MS, GC_DELAY_MS } from './stream-registry/types';
+import { StreamReplayLog, type ReplaySlice } from './stream-registry/replay-log';
 import { markBlocksComplete } from './stream-session-manager/stream-blocks';
 import { assembleFinalContent } from './stream-session-manager/final-content';
+import type { StreamGenerationStore } from './db/stream-generations';
+import { RegistrySignals } from './live-stream/registry-signals';
+import type { StreamSignal } from './live-stream/protocol';
+import { encodeRuntimeEvent } from './live-stream/event-codec';
 
 const GLOBAL_KEY = '__streamRegistry__' as const;
+
+export interface StreamGenerationHandle {
+  generationId: string;
+  terminalObserved: Promise<number>;
+}
+
+interface RegisteredStreamState extends ServerStreamState {
+  signals: RegistrySignals;
+  replayLog: StreamReplayLog;
+  generationId: string;
+  resolveTerminal: (sequence: number) => void;
+  rejectTerminal: (error: unknown) => void;
+  lifecycle?: StreamGenerationStore;
+  stopRetention?: () => void;
+}
 
 /**
  * StreamRegistry owns agent streams on the server (main) side. It:
  *   - registers streams keyed by sessionId,
  *   - consumes the upstream and fans raw chunks out to all subscribers,
  *   - tracks idle time and aborts stale streams,
- *   - retains the final snapshot for a short GC window so late
- *     `subscribe()` calls (reconnection) can restore UI state.
+   *   - retains durable generations until database-confirmed reconciliation,
+   *     so reconnects never lose their only unpersisted content.
  *
  * The registry is a process-wide singleton via `getStreamRegistry()`.
  */
 export class StreamRegistry {
-  private states = new Map<string, ServerStreamState>();
+  private signalListeners = new Map<string, Set<(signal: StreamSignal) => void>>();
+  // The session index selects the active/latest generation; retained generations have independent ownership.
+  private states = new Map<string, RegisteredStreamState>();
+  private generations = new Map<string, Map<string, RegisteredStreamState>>();
   private pendingInterruptions = new Map<string, unknown>();
   private pendingSteers = new Map<string, number>();
   private idleTimer: ReturnType<typeof setInterval> | null = null;
@@ -49,8 +72,8 @@ export class StreamRegistry {
   register(
     sessionId: string,
     createStream: (abortController: AbortController) => ReadableStream<AgentRuntimeEvent>,
-    opts: { sdkSessionId: string },
-  ): { collectorStream: ReadableStream<AgentRuntimeEvent> } {
+    opts: { sdkSessionId: string; lifecycle?: StreamGenerationStore },
+  ): { collectorStream: ReadableStream<AgentRuntimeEvent>; generation: StreamGenerationHandle } {
     if (this.states.get(sessionId)?.snapshot.phase === 'active') {
       this.interrupt(sessionId);
     }
@@ -59,7 +82,19 @@ export class StreamRegistry {
     const interruptBeforeStart = this.pendingInterruptions.has(sessionId);
     const pendingInterruptReason = this.pendingInterruptions.get(sessionId);
     this.pendingInterruptions.delete(sessionId);
-    const state: ServerStreamState = {
+    const generationId = crypto.randomUUID();
+    let resolveTerminal!: (sequence: number) => void;
+    let rejectTerminal!: (error: unknown) => void;
+    const terminalObserved = new Promise<number>((resolve, reject) => { resolveTerminal = resolve; rejectTerminal = reject; });
+    // Registration callers may attach their collector after synchronous lifecycle failure.
+    void terminalObserved.catch(() => {});
+    const state: RegisteredStreamState = {
+      signals: new RegistrySignals(),
+      replayLog: new StreamReplayLog(generationId),
+      generationId,
+      resolveTerminal,
+      rejectTerminal,
+      lifecycle: opts.lifecycle,
       sessionId,
       sdkSessionId: opts.sdkSessionId,
       snapshot: this.freshSnapshot(sessionId),
@@ -78,7 +113,11 @@ export class StreamRegistry {
       eventLog: [],
       runtimeListeners: new Set(),
     };
+    opts.lifecycle?.registerStreamGeneration(sessionId, generationId, state.startedAt);
     this.states.set(sessionId, state);
+    let generations = this.generations.get(sessionId);
+    if (!generations) this.generations.set(sessionId, generations = new Map());
+    generations.set(generationId, state);
     this.startIdleCheck();
 
     // Tee the agent stream: registry consumes one branch for fan-out, the
@@ -97,23 +136,35 @@ export class StreamRegistry {
         },
       });
     } else {
-      sourceStream = createStream(abortController);
+      try {
+        sourceStream = createStream(abortController);
+      } catch (error) {
+        this.complete(state, { phase: 'error', error: error instanceof Error ? error.message : String(error), errorCode: 'streamError.general' });
+        throw error;
+      }
     }
     const [forRegistry, forCollector] = sourceStream.tee();
 
-    this.consumeStream(sessionId, forRegistry).catch((err) => {
+    this.consumeStream(state, forRegistry).catch((err) => {
       console.error(`[StreamRegistry] consume error for ${sessionId}:`, err);
     });
 
-    return { collectorStream: forCollector };
+    return { collectorStream: forCollector, generation: { generationId, terminalObserved } };
   }
 
-  private recordEvent(state: ServerStreamState, event: AgentRuntimeEvent): void {
-    state.sequence += 1;
-    const runtimeEvent = { seq: state.sequence, startedAt: state.startedAt, event };
-    state.eventLog.push(runtimeEvent);
-    if (state.eventLog.length > EVENT_LOG_LIMIT) state.eventLog.shift();
-    for (const listener of state.runtimeListeners) listener(runtimeEvent);
+  private recordEvent(state: RegisteredStreamState, event: CanonicalRuntimeEvent, terminal = false): void {
+    const events = encodeRuntimeEvent(event, state.generationId, state.startedAt, state.sequence + 1);
+    // Publish only after the whole original event is in canonical state: snapshots cannot
+    // contain its final value labelled with an intermediate fragment sequence.
+    for (const item of events) { state.sequence = item.seq; state.replayLog.append(item); }
+    const runtimeEvent = { ...events[events.length - 1], event };
+    const signal = state.signals.observe(state.sessionId, runtimeEvent, state.snapshot, terminal);
+    if (signal) {
+      for (const listener of this.signalListeners.get(state.sessionId) ?? []) {
+        try { listener(structuredClone(signal)); } catch { /* Transport failure must not stop collection. */ }
+      }
+    }
+    for (const item of events) for (const listener of state.runtimeListeners) listener(item);
   }
 
   private freshSnapshot(sessionId: string): SessionStreamSnapshot {
@@ -141,25 +192,26 @@ export class StreamRegistry {
   }
 
   private async consumeStream(
-    sessionId: string,
+    state: RegisteredStreamState,
     stream: ReadableStream<AgentRuntimeEvent>,
   ): Promise<void> {
-    const state = this.states.get(sessionId);
-    if (!state) return;
     const reader = stream.getReader();
+    let sourceStopped = false;
 
     try {
       while (true) {
         const { done, value: event } = await reader.read();
         if (done) break;
         state.lastEventTime = Date.now();
-        applyRuntimeEvent(state, event);
-        this.recordEvent(state, event);
+        if (event.type === 'stopped') sourceStopped = true;
+        const canonical = { ...event, projectionClock: { id: `${state.generationId}:${state.sequence + 1}`, time: Date.now() } };
+        applyIncrementalRuntimeEvent(state, canonical);
+        this.recordEvent(state, canonical);
       }
       this.complete(state, {
-        phase: state.abortController.signal.aborted
+        phase: state.abortController.signal.aborted || sourceStopped
           ? 'stopped'
-          : state.snapshot.errorCode
+          : state.snapshot.errorCode || state.snapshot.error
             ? 'error'
             : 'completed',
       });
@@ -181,7 +233,7 @@ export class StreamRegistry {
 
   /** Apply a terminal phase to the authoritative snapshot. */
   private complete(
-    state: ServerStreamState,
+    state: RegisteredStreamState,
     overrides: Partial<Pick<SessionStreamSnapshot, 'phase' | 'error' | 'errorCode'>> & {
       phase: SessionStreamSnapshot['phase'];
     },
@@ -202,9 +254,17 @@ export class StreamRegistry {
       isSteered: state.snapshot.isSteered,
     };
     this.recordEvent(state, {
-      type: overrides.phase === 'stopped' ? 'stopped' : overrides.phase === 'error' ? 'error' : 'done',
-      data: overrides.error ?? '',
-    });
+      type: 'stream_terminal',
+      data: JSON.stringify({ phase: state.snapshot.phase, completedAt: state.snapshot.completedAt,
+        error: state.snapshot.error, errorCode: state.snapshot.errorCode, errorParams: state.snapshot.errorParams,
+        isUserStopped: state.snapshot.isUserStopped, isSteered: state.snapshot.isSteered }),
+    }, true);
+    try {
+      state.lifecycle?.markGenerationTerminal(state.sessionId, state.generationId, state.sequence);
+      state.resolveTerminal(state.sequence);
+    } catch (error) {
+      state.rejectTerminal(error);
+    }
     this.scheduleGC(state);
   }
 
@@ -274,12 +334,21 @@ export class StreamRegistry {
   }
 
   /** Evict a retained terminal snapshot without interrupting active work. */
-  remove(sessionId: string): void {
-    const state = this.states.get(sessionId);
+  remove(sessionId: string, generationId?: string): void {
+    // Explicit session deletion must release all completed generations, not only the latest.
+    if (generationId === undefined) {
+      for (const id of [...(this.generations.get(sessionId)?.keys() ?? [])]) this.remove(sessionId, id);
+      return;
+    }
+    const state = this.findState(sessionId, generationId);
     if (!state || state.snapshot.phase === 'active') return;
 
+    state.stopRetention?.();
+    state.stopRetention = undefined;
     state.runtimeListeners.clear();
-    this.states.delete(sessionId);
+    this.generations.get(sessionId)?.delete(state.generationId);
+    if (this.generations.get(sessionId)?.size === 0) this.generations.delete(sessionId);
+    if (this.states.get(sessionId) === state) this.states.delete(sessionId);
   }
 
   /**
@@ -287,6 +356,7 @@ export class StreamRegistry {
    * test teardown; production code uses the singleton for the process lifetime.
    */
   dispose(): void {
+    this.signalListeners.clear();
     if (this.idleTimer) {
       clearInterval(this.idleTimer);
       this.idleTimer = null;
@@ -295,7 +365,9 @@ export class StreamRegistry {
     this.gcTimers.clear();
     this.pendingInterruptions.clear();
     this.pendingSteers.clear();
-    for (const state of this.states.values()) {
+    for (const state of [...this.generations.values()].flatMap(generations => [...generations.values()])) {
+      state.stopRetention?.();
+      state.stopRetention = undefined;
       try {
         state.abortController.abort();
       } catch {
@@ -303,6 +375,7 @@ export class StreamRegistry {
       }
     }
     this.states.clear();
+    this.generations.clear();
   }
 
   /** Check whether a session has an active (running) stream. */
@@ -328,27 +401,51 @@ export class StreamRegistry {
   }
 
   /** Get the current snapshot for a session (or null if unknown). */
-  getSnapshot(sessionId: string): SessionStreamSnapshot | null {
-    const state = this.states.get(sessionId);
+  private findState(sessionId: string, generationId?: string): RegisteredStreamState | undefined {
+    return generationId === undefined ? this.states.get(sessionId) : this.generations.get(sessionId)?.get(generationId);
+  }
+
+  getSnapshot(sessionId: string, generationId?: string): SessionStreamSnapshot | null {
+    const state = this.findState(sessionId, generationId);
     return state ? buildServerSnapshot(state) : null;
   }
 
-  getSequence(sessionId: string): number {
-    return this.states.get(sessionId)?.sequence ?? 0;
+  getSequence(sessionId: string, generationId?: string): number {
+    return this.findState(sessionId, generationId)?.sequence ?? 0;
   }
 
-  getEventsSince(sessionId: string, sinceSeq: number): RuntimeStreamEvent[] {
-    return this.states.get(sessionId)?.eventLog.filter((item) => item.seq > sinceSeq) ?? [];
+  getEventsSince(sessionId: string, sinceSeq: number, generationId?: string): RuntimeStreamEvent[] {
+    return this.findState(sessionId, generationId)?.replayLog.replay(sinceSeq)?.events ?? [];
+  }
+
+  getReplay(sessionId: string, generationId: string, sinceSeq: number): ReplaySlice | null {
+    return this.findState(sessionId, generationId)?.replayLog.replay(sinceSeq) ?? null;
   }
 
   subscribeRuntime(
     sessionId: string,
     listener: (event: RuntimeStreamEvent) => void,
+    generationId?: string,
   ): (() => void) | null {
-    const state = this.states.get(sessionId);
+    const state = this.findState(sessionId, generationId);
     if (!state) return null;
     state.runtimeListeners.add(listener);
     return () => state.runtimeListeners.delete(listener);
+  }
+
+  subscribeSignals(sessionId: string, listener: (signal: StreamSignal) => void): () => void {
+    let listeners = this.signalListeners.get(sessionId);
+    if (!listeners) this.signalListeners.set(sessionId, listeners = new Set());
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+      if (!listeners.size) this.signalListeners.delete(sessionId);
+    };
+  }
+
+  getSignals(sessionId: string, generationId: string): StreamSignal[] {
+    const state = this.findState(sessionId, generationId);
+    return state?.signals.current(state.snapshot) ?? [];
   }
 
   /**
@@ -361,8 +458,9 @@ export class StreamRegistry {
     sessionId: string,
     options: { signal?: AbortSignal } = {},
   ): Promise<SessionStreamSnapshot | null> {
+    const state = this.states.get(sessionId);
     const getTerminalSnapshot = (): SessionStreamSnapshot | null | undefined => {
-      const current = this.states.get(sessionId);
+      const current = state;
       if (!current) return null;
       return current.snapshot.phase === 'active'
         ? undefined
@@ -373,7 +471,6 @@ export class StreamRegistry {
     if (initial !== undefined) return initial;
 
     return new Promise<SessionStreamSnapshot | null>((resolve, reject) => {
-      const state = this.states.get(sessionId);
       if (!state) {
         resolve(null);
         return;
@@ -433,18 +530,30 @@ export class StreamRegistry {
     this.idleTimer.unref?.();
   }
 
-  /** Remove the completed session after the GC delay. */
-  private scheduleGC(completedState: ServerStreamState): void {
+  /** Durable generations have a reconciliation barrier, never a wall-clock eviction deadline. */
+  private scheduleGC(completedState: RegisteredStreamState): void {
+    if (this.findState(completedState.sessionId, completedState.generationId) !== completedState) return;
+    if (completedState.lifecycle) {
+      const lifecycle = completedState.lifecycle;
+      const releaseReconciled = () => {
+        const persisted = lifecycle.readPersistedGeneration(completedState.sessionId, completedState.generationId);
+        if (persisted?.reconciledAt != null) this.remove(completedState.sessionId, completedState.generationId);
+      };
+      completedState.stopRetention = lifecycle.subscribeInventory(completedState.sessionId, releaseReconciled);
+      releaseReconciled();
+      return;
+    }
     const handle = setTimeout(
       () => {
         this.gcTimers.delete(handle);
-        const currentState = this.states.get(completedState.sessionId);
+        const currentState = this.findState(completedState.sessionId, completedState.generationId);
         if (currentState !== completedState) return;
-        this.states.delete(completedState.sessionId);
+        this.remove(completedState.sessionId, completedState.generationId);
       },
       GC_DELAY_MS,
     );
     this.gcTimers.add(handle);
+    completedState.stopRetention = () => { clearTimeout(handle); this.gcTimers.delete(handle); };
     // Don't keep the process alive solely for GC.
     handle.unref?.();
   }

@@ -16,6 +16,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { showToast } from '@/hooks/useToast';
 import { cn } from '@/lib/utils';
 import { getSessionCache, setSessionCache, type CachedSessionInfo } from '@/lib/session-cache';
+import { mergeLiveMessages } from '@/lib/live-stream/reconcile-cache';
 import { resolveSessionDirectory } from '@/lib/session-directory';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
@@ -201,11 +202,18 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
 
     async function revalidate() {
       try {
+        const cacheAtRequest = getSessionCache(id);
         const [sessionRes, msgRes] = await Promise.all([
           fetch(`/api/chat/sessions/${id}`).then(r => r.ok ? r.json() as Promise<{ session: ChatSession }> : null),
           fetch(`/api/chat/sessions/${id}/messages?limit=${MESSAGE_PAGE_SIZE}`).then(r => r.ok ? r.json() as Promise<MessagesResponse> : null),
         ]);
         if (cancelled) return;
+        const latestCache = getSessionCache(id);
+        if (msgRes?.messages && latestCache && latestCache !== cacheAtRequest) {
+          // A generation may have reconciled while this older history request was in flight.
+          msgRes.messages = mergeLiveMessages(msgRes.messages, latestCache.messages);
+          msgRes.hasMore = msgRes.hasMore || latestCache.hasMore;
+        }
 
         if (!sessionRes && !msgRes) {
           setError('Session not found');

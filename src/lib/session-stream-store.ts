@@ -1,4 +1,6 @@
 import type { SessionStreamSnapshot } from '@/types';
+import type { StreamGenerationInventory, StreamIdentity, StreamSignal } from './live-stream/protocol';
+import { emptyStreamSnapshot } from './live-stream/delta-reducer';
 
 export interface SessionStreamSummary {
   sessionId: string;
@@ -13,6 +15,7 @@ export interface SessionStreamLifecycleEvent {
   type: 'permission-request' | 'user-question' | 'completed';
   sessionId: string;
   snapshot: SessionStreamSnapshot;
+  signal?: StreamSignal;
 }
 
 interface StoredSnapshot {
@@ -24,6 +27,62 @@ const snapshots = new Map<string, StoredSnapshot>();
 let summaries = new Map<string, SessionStreamSummary>();
 const summaryListeners = new Set<() => void>();
 const lifecycleListeners = new Set<(event: SessionStreamLifecycleEvent) => void>();
+const viewListeners = new Map<string, Set<() => void>>();
+const liveGenerations = new Map<string, string>();
+const liveStarts = new Map<string, number>();
+const reconciledListeners = new Set<(identity: StreamIdentity) => void>();
+
+function emitView(sessionId: string): void { for (const listener of viewListeners.get(sessionId) ?? []) listener(); }
+function setSummary(summary: SessionStreamSummary): void {
+  if (summariesEqual(summaries.get(summary.sessionId), summary)) return;
+  summaries = new Map(summaries).set(summary.sessionId, summary);
+  for (const listener of summaryListeners) listener();
+}
+export function acceptSessionInventory(inventory: StreamGenerationInventory): void {
+  const generation = inventory.activeGeneration;
+  if (!generation) return;
+  const changed = liveGenerations.get(inventory.sessionId) !== generation.generationId;
+  liveGenerations.set(inventory.sessionId, generation.generationId);
+  liveStarts.set(inventory.sessionId, generation.startedAt);
+  if (generation.state === 'interrupted') setSummary({ sessionId: inventory.sessionId, phase: 'error', active: false,
+    needsApproval: false, hasPendingQuestion: false, completedAt: generation.interruptedAt ?? null });
+  else if (changed && generation.state === 'running') setSummary({ sessionId: inventory.sessionId, phase: 'active', active: true,
+    needsApproval: false, hasPendingQuestion: false, completedAt: null });
+  else if (changed) setSummary({ sessionId: inventory.sessionId, phase: 'completed', active: false,
+    needsApproval: false, hasPendingQuestion: false, completedAt: null });
+}
+export function acceptSessionSignal(signal: StreamSignal): void {
+  setSummary({ sessionId: signal.sessionId, phase: signal.summary.phase, active: signal.summary.phase === 'active',
+    needsApproval: signal.summary.pendingPermission, hasPendingQuestion: signal.summary.pendingQuestions > 0,
+    completedAt: signal.action === 'terminal' ? signal.emittedAt : null });
+}
+export function notifySessionSignal(signal: StreamSignal): void {
+  const snapshot = { ...emptyStreamSnapshot(signal.sessionId, signal.emittedAt), phase: signal.summary.phase };
+  emitLifecycle({ sessionId: signal.sessionId, signal, snapshot,
+    type: signal.kind === 'permission' ? 'permission-request' : signal.kind === 'question' ? 'user-question' : 'completed' });
+}
+export function getSessionGenerationId(sessionId: string): string | undefined { return liveGenerations.get(sessionId); }
+export function isLiveSessionSnapshot(sessionId: string, snapshot: SessionStreamSnapshot): boolean { return liveStarts.get(sessionId) === snapshot.startedAt; }
+export function setSessionLiveView(identity: StreamIdentity, sequence: number, snapshot: SessionStreamSnapshot): boolean {
+  if (liveGenerations.get(identity.sessionId) !== identity.generationId) return false;
+  snapshots.set(identity.sessionId, { sequence, snapshot }); emitView(identity.sessionId); return true;
+}
+export function subscribeSessionView(sessionId: string, listener: () => void): () => void {
+  let listeners = viewListeners.get(sessionId);
+  if (!listeners) viewListeners.set(sessionId, listeners = new Set());
+  listeners.add(listener);
+  return () => { listeners.delete(listener); if (!listeners.size) viewListeners.delete(sessionId); };
+}
+export function notifySessionReconciled(identity: StreamIdentity): void {
+  for (const listener of reconciledListeners) listener(identity);
+  if (liveGenerations.get(identity.sessionId) === identity.generationId) {
+    if (snapshots.get(identity.sessionId)?.snapshot.startedAt === liveStarts.get(identity.sessionId)) snapshots.delete(identity.sessionId);
+    liveGenerations.delete(identity.sessionId); liveStarts.delete(identity.sessionId); emitView(identity.sessionId);
+  }
+}
+export function subscribeSessionReconciled(listener: (identity: StreamIdentity) => void): () => void {
+  reconciledListeners.add(listener); return () => reconciledListeners.delete(listener);
+}
 
 function makeSummary(snapshot: SessionStreamSnapshot): SessionStreamSummary {
   return {
@@ -53,6 +112,7 @@ export function setSessionSnapshot(
   sessionId: string,
   sequence: number,
   snapshot: SessionStreamSnapshot,
+  deriveLifecycle = true,
 ): boolean {
   const previous = snapshots.get(sessionId);
   const isNewerGeneration = !!previous
@@ -69,6 +129,8 @@ export function setSessionSnapshot(
   }
 
   snapshots.set(sessionId, { sequence, snapshot });
+  emitView(sessionId);
+  if (!deriveLifecycle) return true;
   const nextSummary = makeSummary(snapshot);
   const previousSummary = summaries.get(sessionId);
   if (!summariesEqual(previousSummary, nextSummary)) {
@@ -125,6 +187,7 @@ export function subscribeSessionLifecycle(
 
 export function removeSessionSnapshot(sessionId: string): void {
   if (!snapshots.delete(sessionId)) return;
+  emitView(sessionId);
   if (summaries.has(sessionId)) {
     summaries = new Map(summaries);
     summaries.delete(sessionId);
@@ -135,4 +198,6 @@ export function removeSessionSnapshot(sessionId: string): void {
 export function clearSessionStreamStore(): void {
   snapshots.clear();
   summaries = new Map();
+  liveGenerations.clear();
+  liveStarts.clear();
 }

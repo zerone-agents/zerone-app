@@ -3,6 +3,9 @@ import { wasSessionInterrupted } from '@/lib/conversation-registry';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 import { notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
 import type { AgentRuntimeEvent, MessageContentBlock, TokenUsage } from '@/types';
+import { getDb, StreamGenerationStore } from '@/lib/db';
+import type { StreamGenerationHandle } from '@/lib/stream-registry';
+import { setPendingCollect, deletePendingCollect } from '@/lib/pending-collects';
 
 interface CollectorState {
   contentBlocks: MessageContentBlock[];
@@ -241,8 +244,8 @@ function processRuntimeEvent(sessionId: string, state: CollectorState, event: Ag
   return false;
 }
 
-function persistCollectedContent(sessionId: string, state: CollectorState): void {
-  if (state.contentBlocks.length === 0) return;
+function persistCollectedContent(sessionId: string, state: CollectorState): string[] {
+  if (state.contentBlocks.length === 0) return [];
 
   const hasStructuredBlocks = state.contentBlocks.some(
     (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning' || b.type === 'compact' || b.type === 'warning'
@@ -257,19 +260,17 @@ function persistCollectedContent(sessionId: string, state: CollectorState): void
       .trim();
 
   if (content) {
-    try {
-      const msg = addMessage(sessionId, 'assistant', content, state.tokenUsage);
-      if (state.assistantSdkUuid) {
-        try {
-          updateMessageSdkId(msg.id, state.assistantSdkUuid);
-        } catch {
-          // best effort — fork still works without it (DB-only fallback)
-        }
+    const msg = addMessage(sessionId, 'assistant', content, state.tokenUsage);
+    if (state.assistantSdkUuid) {
+      try {
+        updateMessageSdkId(msg.id, state.assistantSdkUuid);
+      } catch {
+        // best effort — fork still works without it (DB-only fallback)
       }
-    } catch (dbError) {
-      console.warn('[collectStreamResponse] Failed to save assistant message (session may have been deleted):', dbError instanceof Error ? dbError.message : dbError);
     }
+    return [msg.id];
   }
+  return [];
 }
 
 function persistOnError(sessionId: string, state: CollectorState): void {
@@ -309,11 +310,60 @@ function readWithTimeout(reader: ReadableStreamDefaultReader<AgentRuntimeEvent>,
   });
 }
 
-export async function collectStreamResponse(
+/** Retain the completed payload until saved. Timers do not keep the process alive.
+ * This is process-local recovery, not a crash-durable journal.
+ */
+async function persistGenerationWithRetry(sessionId: string, state: CollectorState, generationId: string, terminalSeq: number) {
+  const db = getDb();
+  const store = new StreamGenerationStore(db);
+  const proof = { sessionId, generationId, committedThroughSeq: terminalSeq, commitToken: crypto.randomUUID() };
+  let delay = 1000;
+  while (true) {
+    // A closed/replaced database ends this database lifecycle. Never write a
+    // retained answer into a different database, or resurrect a deleted session.
+    if (!db.open) return;
+    try {
+      if (getDb() !== db) return;
+      if (!db.prepare('SELECT 1 FROM chat_sessions WHERE id = ?').get(sessionId)) return;
+      store.commitGenerationMessages(proof, () => {
+        const messageIds = persistCollectedContent(sessionId, state);
+        if (state.hasError) messageIds.push(addMessage(sessionId, 'error', state.errorMessage).id);
+        return messageIds;
+      });
+      return;
+    } catch (error) {
+      console.error('[collectStreamResponse] Persistence failed; retry scheduled:', error);
+      await new Promise<void>(resolve => {
+        const timer = setTimeout(resolve, delay);
+        timer.unref?.();
+      });
+      delay = Math.min(delay * 2, 30000);
+    }
+  }
+}
+
+export function collectStreamResponse(
   stream: ReadableStream<AgentRuntimeEvent>,
   sessionId: string,
   telegramOpts: { sessionId?: string; sessionTitle?: string; workingDirectory?: string },
   onComplete?: () => void,
+  generation?: StreamGenerationHandle,
+): Promise<void> {
+  const pending = collectResponse(stream, sessionId, telegramOpts, onComplete, generation);
+  setPendingCollect(sessionId, pending);
+  // Register every caller, including compaction, until persistence AND its
+  // completion callback settle. Never remove another generation's pending work.
+  const cleanup = () => deletePendingCollect(sessionId, pending);
+  void pending.then(cleanup, cleanup);
+  return pending;
+}
+
+async function collectResponse(
+  stream: ReadableStream<AgentRuntimeEvent>,
+  sessionId: string,
+  telegramOpts: { sessionId?: string; sessionTitle?: string; workingDirectory?: string },
+  onComplete?: () => void,
+  generation?: StreamGenerationHandle,
 ) {
   const reader = stream.getReader();
   const state = createState();
@@ -352,12 +402,28 @@ export async function collectStreamResponse(
     closeReasoningBlock(state);
     flushText(state);
     flushPendingTaskSyncs();
-    persistCollectedContent(sessionId, state);
   } catch (e) {
     state.hasError = true;
     state.errorMessage = e instanceof Error ? e.message : 'Stream reading error';
-    persistOnError(sessionId, state);
   } finally {
+    try {
+      closeReasoningBlock(state);
+      flushText(state);
+      if (generation) {
+        const terminalSeq = await generation.terminalObserved;
+        // onComplete releases the session lock: keep ownership across retries
+        // so a later query cannot append its messages ahead of this answer.
+        await persistGenerationWithRetry(sessionId, state, generation.generationId, terminalSeq);
+      } else if (state.hasError) {
+        persistOnError(sessionId, state);
+      } else {
+        persistCollectedContent(sessionId, state);
+      }
+    } catch (error) {
+      state.hasError = true;
+      state.errorMessage = error instanceof Error ? error.message : String(error);
+      console.error('[collectStreamResponse] Persistence failed:', state.errorMessage);
+    }
     if (state.hasError) {
       notifySessionError(state.errorMessage, telegramOpts).catch(() => {});
     } else {

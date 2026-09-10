@@ -8,6 +8,7 @@ import type {
   FileAttachment,
   TokenUsage,
 } from '@/types';
+import { projectionKey, projectionTime, type ProjectionClock } from '../live-stream/projection-clock';
 
 export interface ActiveStream {
   sessionId: string;
@@ -38,6 +39,7 @@ export interface ActiveStream {
  * emit machinery.
  */
 export type StreamCore = {
+  projectionClock?: ProjectionClock;
   streamingBlocksArray: StreamingBlock[];
   toolUsesArray: ToolUseInfo[];
   toolResultsArray: ToolResultInfo[];
@@ -206,7 +208,7 @@ export function closeLastStreamingBlock(stream: StreamCore): void {
     const last = arr[lastIdx];
     const closed: typeof last = { ...last, isStreaming: false };
     if (last._startedAt) {
-      closed.durationMs = Date.now() - last._startedAt;
+      closed.durationMs = projectionTime(stream) - last._startedAt;
     }
     stream.streamingBlocksArray = [
       ...arr.slice(0, lastIdx),
@@ -232,10 +234,10 @@ export function updateOrAppendTextBlock(
       ...stream.streamingBlocksArray,
       {
         type,
-        id: `${type}-${Date.now()}`,
+        id: `${type}-${projectionKey(stream)}`,
         content,
         isStreaming: true,
-        _startedAt: Date.now(),
+        _startedAt: projectionTime(stream),
       },
     ];
   }
@@ -291,7 +293,7 @@ export function insertPendingToolUseBlock(
     ...stream.streamingBlocksArray,
     {
       type: 'tool_use',
-      id: `tu-pending-${pending.tool_use_id}-${Date.now()}`,
+      id: `tu-pending-${pending.tool_use_id}-${projectionKey(stream)}`,
       toolName: pending.tool_name,
       toolId: pending.tool_use_id,
       content: '',
@@ -318,7 +320,7 @@ export function insertPendingChildToolUseBlock(
     : children;
   updateParentChildren(stream, parentToolUseId, [...closed, {
     type: 'tool_use',
-    id: `tu-pending-sub-${pending.tool_use_id}-${Date.now()}`,
+    id: `tu-pending-sub-${pending.tool_use_id}-${projectionKey(stream)}`,
     toolName: pending.tool_name,
     toolId: pending.tool_use_id,
     content: '',
@@ -415,10 +417,10 @@ export function updateOrAppendChildTextBlock(
         ...after,
         {
           type,
-          id: `${type}-sub-${parentToolUseId}-${taskIndex ?? 'x'}-${Date.now()}`,
+          id: `${type}-sub-${parentToolUseId}-${taskIndex ?? 'x'}-${projectionKey(stream)}`,
           content,
           isStreaming: true,
-          _startedAt: Date.now(),
+          _startedAt: projectionTime(stream),
           parentToolUseId,
           taskIndex,
           taskDescription,
@@ -427,10 +429,10 @@ export function updateOrAppendChildTextBlock(
     } else {
       updateParentChildren(stream, parentToolUseId, [...children, {
         type,
-        id: `${type}-sub-${parentToolUseId}-${taskIndex ?? 'x'}-${Date.now()}`,
+        id: `${type}-sub-${parentToolUseId}-${taskIndex ?? 'x'}-${projectionKey(stream)}`,
         content,
         isStreaming: true,
-        _startedAt: Date.now(),
+        _startedAt: projectionTime(stream),
         parentToolUseId,
         taskIndex,
         taskDescription,
@@ -475,7 +477,7 @@ export function insertChildToolUseBlock(
   }
   updateParentChildren(stream, parentToolUseId, [...nextChildren, {
     type: 'tool_use',
-    id: `tu-sub-${tool.id}-${Date.now()}`,
+    id: `tu-sub-${tool.id}-${projectionKey(stream)}`,
     toolName: tool.name,
     toolId: tool.id,
     content: JSON.stringify(tool.input),
@@ -508,7 +510,7 @@ export function insertChildToolResultBlock(
   updated[fallbackIdx] = { ...updated[fallbackIdx], isStreaming: false, isPending: false };
   updated.splice(fallbackIdx + 1, 0, {
     type: 'tool_result',
-    id: `tr-sub-${result.tool_use_id}-${Date.now()}`,
+    id: `tr-sub-${result.tool_use_id}-${projectionKey(stream)}`,
     toolId: result.tool_use_id,
     content: result.content,
     isError: result.is_error,
@@ -544,7 +546,7 @@ export function markChildTaskDone(
       ? { ...b, isStreaming: false }
       : b
   );
-  const markerId = `done-${parentToolUseId}-${taskIndex === undefined ? 'x' : taskIndex}-${Date.now()}`;
+  const markerId = `done-${parentToolUseId}-${taskIndex === undefined ? 'x' : taskIndex}-${projectionKey(stream)}`;
   updateParentChildren(stream, parentToolUseId, [...closed, {
     type: 'tool_result',
     id: markerId,
@@ -582,7 +584,7 @@ export function updateOrCreateCompactBlock(
       updated.compactPhase = 'end';
       updated.compactSummary = summary || '';
       if (existing._startedAt) {
-        updated.durationMs = Date.now() - existing._startedAt;
+        updated.durationMs = projectionTime(stream) - existing._startedAt;
       }
     }
     const newBlocks = [...stream.streamingBlocksArray];
@@ -596,11 +598,11 @@ export function updateOrCreateCompactBlock(
       ...stream.streamingBlocksArray,
       {
         type: 'compact',
-        id: `compact-${Date.now()}`,
+        id: `compact-${projectionKey(stream)}`,
         content: text || '',
         isStreaming: true,
         compactPhase: phase as 'start' | 'progress',
-        _startedAt: Date.now(),
+        _startedAt: projectionTime(stream),
       },
     ];
   }

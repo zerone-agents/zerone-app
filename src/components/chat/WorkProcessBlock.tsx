@@ -17,14 +17,17 @@ import {
   hasWorkProcessToolCalls,
 } from './work-process';
 import type { StreamingBlock } from '@/types';
+import { MeasuredWindow } from './MeasuredWindow';
 
 interface WorkProcessBlockProps {
+  windowKey: string;
+  pinContent?: boolean;
   blocks: StreamingBlock[];
   isWorking: boolean;
   isAwaitingModelResponse: boolean;
 }
 
-export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse }: WorkProcessBlockProps) {
+export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse, windowKey, pinContent = false }: WorkProcessBlockProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const unresolvedTools = blocks.filter((block) =>
@@ -106,7 +109,8 @@ export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse }:
               transition={{ duration: 0.12, ease: 'easeOut' }}
               className="p-2 text-sm text-muted-foreground outline-none"
             >
-              {visibleBlocks.map((block) => {
+              {visibleBlocks.map((block, index) => <MeasuredWindow key={block.id} cacheKey={`${windowKey}:${block.id}`}
+                pinned={pinContent || (isWorking && index === visibleBlocks.length - 1)}>{() => {
                 if (block.type === 'reasoning') {
                   return (
                     <Reasoning key={block.id} isStreaming={block.isStreaming}>
@@ -132,7 +136,7 @@ export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse }:
                   );
                 }
                 return null;
-              })}
+              }}</MeasuredWindow>)}
               <CollapseFooter onCollapse={() => setExpanded(false)} />
             </motion.div>
           </motion.div>

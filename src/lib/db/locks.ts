@@ -1,4 +1,5 @@
 import { getDb } from './connection';
+import { StreamGenerationStore } from './stream-generations';
 
 export function acquireSessionLock(
   sessionId: string,
@@ -72,14 +73,16 @@ export function setSessionRuntimeStatus(
  */
 export function resetStaleRuntimeState(): void {
   const db = getDb();
-  const now = new Date().toISOString().replace('T', ' ').split('.')[0];
+  const nowMs = Date.now();
+  const now = new Date(nowMs).toISOString().replace('T', ' ').split('.')[0];
   const statusResult = db.prepare(
     "UPDATE chat_sessions SET runtime_status = 'idle', runtime_updated_at = ?, runtime_error = ? WHERE runtime_status != 'idle'"
   ).run(now, 'Server process restarted');
   const locksResult = db.prepare('DELETE FROM session_runtime_locks').run();
-  if (statusResult.changes > 0 || locksResult.changes > 0) {
+  const interrupted = new StreamGenerationStore(db).interruptUncommittedGenerations(nowMs);
+  if (statusResult.changes > 0 || locksResult.changes > 0 || interrupted > 0) {
     console.log(
-      `[db] reset stale runtime state: sessions=${statusResult.changes}, locks=${locksResult.changes}`
+      `[db] reset stale runtime state: sessions=${statusResult.changes}, locks=${locksResult.changes}, streams=${interrupted}`
     );
   }
 }

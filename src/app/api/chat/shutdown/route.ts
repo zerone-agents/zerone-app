@@ -18,9 +18,9 @@ function waitForShutdown(tasks: Promise<unknown>[]): Promise<boolean> {
 
   return new Promise((resolve) => {
     const timeout = setTimeout(() => resolve(false), SHUTDOWN_DRAIN_MS);
-    Promise.allSettled(tasks).then(() => {
+    Promise.allSettled(tasks).then((results) => {
       clearTimeout(timeout);
-      resolve(true);
+      resolve(results.every(result => result.status === 'fulfilled'));
     });
   });
 }
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
 
   const registry = getStreamRegistry();
   const sessionIds = registry.getActiveSessionIds();
-  const collectors = getPendingCollects(sessionIds);
+  const collectors = getPendingCollects();
   const completions = sessionIds.map((sessionId) => registry.waitForCompletion(sessionId));
 
   for (const sessionId of sessionIds) registry.interrupt(sessionId);

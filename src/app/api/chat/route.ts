@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { streamChat } from '@/lib/agent-client';
 import { expireTerminalSdkTasks, getSession, updateSessionModel, updateSessionProvider, updateSessionProviderId, getSetting, renewSessionLock, releaseSessionLock, setSessionRuntimeStatus } from '@/lib/db';
-import { setPendingCollect, deletePendingCollect } from '@/lib/pending-collects';
+import { createRuntimeCallbacks } from './_runtime-callbacks';
 import { resolveProvider as resolveProviderUnified } from '@/lib/provider-resolver';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { notifySessionStart } from '@/lib/telegram-bot';
@@ -9,6 +9,7 @@ import type { AgentStreamOptions } from '@/types';
 import { validateChatRequestAsync, releaseResources } from './_request-validator';
 import { processFileAttachments, resolveStreamFiles } from './_file-attachments';
 import { collectStreamResponse } from './_stream-collector';
+import { getDb, StreamGenerationStore } from '@/lib/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -82,7 +83,7 @@ export async function POST(request: NextRequest) {
     // owns the AbortController — renderer disconnect does NOT abort the agent.
     // The registry tees the agent stream internally and returns a collector
     // branch that route.ts uses for DB persistence.
-    const { collectorStream } = registry.register(
+    const { collectorStream, generation } = registry.register(
       sessionId,
       (abortController) => streamChat({
         prompt: finalPrompt,
@@ -106,32 +107,14 @@ export async function POST(request: NextRequest) {
         autoTrigger: !!autoTrigger,
         currentUserMessageId: userMessageId,
         agentId: session.agent_id || undefined,
-        onRuntimeStatusChange: (status: string) => {
-          try {
-            // Do not overwrite a cross-worker Steer request while the Agent is
-            // still progressing toward its next safe interruption boundary.
-            if (getSession(sessionId)?.runtime_status !== 'steering') {
-              setSessionRuntimeStatus(sessionId, status);
-            }
-          } catch { /* best effort */ }
-        },
-        onSafeBoundary: (boundary) => {
-          const interrupted = getSession(sessionId)?.runtime_status === 'steering';
-          if (interrupted && boundary !== 'thinking_delta') {
-            // The SDK generator is paused after persisting this turn's state,
-            // so the next steering message can safely acquire the runtime now.
-            releaseSessionLock(sessionId, lockId);
-            setSessionRuntimeStatus(sessionId, 'idle');
-          }
-          return interrupted;
-        },
+        ...createRuntimeCallbacks(sessionId),
       }),
-      { sdkSessionId: session.sdk_session_id || '' },
+      { sdkSessionId: session.sdk_session_id || '', lifecycle: new StreamGenerationStore(getDb()) },
     );
 
     // DB collector consumes independently — agent keeps running even if the
     // renderer disconnects mid-stream. The lock is only released when the
-    // collector finishes (agent done / error). Renderer disconnect does NOT
+    // collector finishes persistence (including retries). Renderer disconnect does NOT
     // release the lock so users cannot send a new message while the old agent
     // is still running; they must wait for resume or finalization.
     const lockRenewalInterval = setInterval(() => {
@@ -139,14 +122,12 @@ export async function POST(request: NextRequest) {
     }, 60_000);
 
     const onCollectorComplete = () => {
-      deletePendingCollect(sessionId);
       clearInterval(lockRenewalInterval);
       releaseSessionLock(sessionId, lockId);
       setSessionRuntimeStatus(sessionId, 'idle');
     };
 
-    const collectPromise = collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, onCollectorComplete);
-    setPendingCollect(sessionId, collectPromise);
+    collectStreamResponse(collectorStream, sessionId, telegramNotifyOpts, onCollectorComplete, generation);
 
     return NextResponse.json({ sessionId, started: true });
   } catch (error) {

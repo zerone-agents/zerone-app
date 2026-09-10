@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
-import { getMessages, getMessagesAround, getSession, addMessage } from '@/lib/db';
+import { getMessages, getMessagesAround, getSession, addMessage, getDb, StreamGenerationStore } from '@/lib/db';
+import type { Message } from '@/types';
 import type { MessagesResponse } from '@/types';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
@@ -31,6 +32,30 @@ export async function GET(
     }
 
     const searchParams = request.nextUrl.searchParams;
+    if (searchParams.has('generationId') || searchParams.has('commitToken')) {
+      const generationId = searchParams.get('generationId');
+      const commitToken = searchParams.get('commitToken');
+      if (!generationId || !commitToken || ['limit', 'before', 'around'].some(key => searchParams.has(key))) {
+        return Response.json({ error: 'Generation reads require a commit token and cannot be paginated' }, { status: 400 });
+      }
+      const db = getDb();
+      // Read the proof and its exact messages from a single SQLite snapshot.
+      const result = db.transaction(() => {
+        const persisted = new StreamGenerationStore(db).readPersistedGeneration(id, generationId);
+        if (!persisted) return { status: 404, body: { error: 'Persisted generation not found' } };
+        if (persisted.proof.commitToken !== commitToken) return { status: 409, body: { error: 'Commit token mismatch' } };
+        const messages = persisted.messageIds.map(messageId => {
+          const message = db.prepare('SELECT *, rowid as _rowid FROM messages WHERE id = ? AND session_id = ?').get(messageId, id) as Message | undefined;
+          if (!message) throw new Error('Committed generation message missing');
+          if (typeof message.token_usage === 'string') {
+            try { message.token_usage = JSON.parse(message.token_usage); } catch { message.token_usage = null; }
+          }
+          return { ...message, content: stripFileData(message.content) };
+        });
+        return { status: 200, body: { messages, hasMore: false, proof: persisted.proof } };
+      })();
+      return Response.json(result.body, { status: result.status, headers: { 'Cache-Control': 'no-store' } });
+    }
     const limitParam = searchParams.get('limit');
     const beforeParam = searchParams.get('before');
     const aroundMessageId = searchParams.get('around');

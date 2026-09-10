@@ -3,12 +3,81 @@ import assert from 'node:assert/strict';
 
 import { getStreamRegistry } from '@/lib/stream-registry';
 import type { AgentRuntimeEvent } from '@/types';
+import { getDb, StreamGenerationStore } from '@/lib/db';
+import { collectStreamResponse } from '@/app/api/chat/_stream-collector';
+import { deletePendingCollect, getPendingCollect, getPendingCollects, setPendingCollect } from '@/lib/pending-collects';
 
 const originalShutdownToken = process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
 const originalNodeEnv = process.env.NODE_ENV;
 const env = process.env as Record<string, string | undefined>;
 
 describe('chat shutdown API', () => {
+  it('retains other pending generations when one collector completes', () => {
+    const sessionId = crypto.randomUUID();
+    const first = Promise.resolve(); const second = Promise.resolve();
+    setPendingCollect(sessionId, first); setPendingCollect(sessionId, second);
+    try {
+      deletePendingCollect(sessionId, first);
+      assert.deepEqual(getPendingCollects([sessionId]), [second]);
+      assert.ok(getPendingCollects().includes(second));
+    } finally { deletePendingCollect(sessionId); }
+  });
+
+  it('does not report a rejected collector as drained', async () => {
+    const { POST } = await import('@/app/api/chat/shutdown/route');
+    const sessionId = crypto.randomUUID();
+    const failed = Promise.reject(new Error('collector failed'));
+    setPendingCollect(sessionId, failed);
+    try {
+      const response = await POST(new Request('http://localhost/api/chat/shutdown', {
+        method: 'POST', headers: { authorization: 'Bearer test-shutdown-token' },
+      }));
+      assert.equal((await response.json()).drained, false);
+    } finally { deletePendingCollect(sessionId, failed); }
+  });
+  for (const eventType of ['text', 'compact'] as const) {
+    for (const recover of [true, false]) it(`waits for terminal ${eventType} persistence (recover=${recover})`, async t => {
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      const { POST } = await import('@/app/api/chat/shutdown/route');
+      const db = getDb(); const sessionId = crypto.randomUUID();
+      db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+      const store = new StreamGenerationStore(db);
+      const { collectorStream, generation } = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
+        start(controller) {
+          controller.enqueue({ type: eventType, data: eventType === 'text' ? 'unsaved answer' : JSON.stringify({ phase: 'complete', summary: 'summary' }) });
+          controller.close();
+        },
+      }), { sdkSessionId: '', lifecycle: store });
+      db.exec("CREATE TEMP TRIGGER reject_shutdown_save BEFORE UPDATE OF commit_token ON stream_generations BEGIN SELECT RAISE(ABORT, 'save unavailable'); END");
+      const collecting = collectStreamResponse(collectorStream, sessionId, {}, undefined, generation);
+      let replied = false;
+      try {
+        await new Promise<void>(resolve => setImmediate(resolve));
+        assert.deepEqual(getStreamRegistry().getActiveSessionIds(), []);
+        assert.equal(store.readPersistedGeneration(sessionId, generation.generationId), null);
+        const shutdown = POST(new Request('http://localhost/api/chat/shutdown', {
+          method: 'POST', headers: { authorization: 'Bearer test-shutdown-token' },
+        })).then(response => { replied = true; return response; });
+        await new Promise<void>(resolve => setImmediate(resolve));
+        assert.equal(replied, false, 'terminal-but-unsaved collector must delay shutdown');
+        if (recover) db.exec('DROP TRIGGER reject_shutdown_save');
+        t.mock.timers.tick(recover ? 1000 : 4000);
+        const body = await (await shutdown).json();
+        assert.equal(body.drained, recover);
+        if (recover) {
+          assert.ok(store.readPersistedGeneration(sessionId, generation.generationId));
+          assert.equal(getPendingCollect(sessionId), undefined);
+        } else {
+          assert.equal(store.readPersistedGeneration(sessionId, generation.generationId), null);
+          assert.ok(getPendingCollect(sessionId));
+        }
+      } finally {
+        db.exec('DROP TRIGGER IF EXISTS reject_shutdown_save');
+        t.mock.timers.tick(30000);
+        await collecting;
+      }
+    });
+  }
   beforeEach(() => {
     env.ZERONE_CRON_SHUTDOWN_TOKEN = 'test-shutdown-token';
     getStreamRegistry().dispose();

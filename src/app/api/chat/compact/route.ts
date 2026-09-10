@@ -7,8 +7,9 @@ import {
 import { getSession, acquireSessionLock, releaseSessionLock, setSessionRuntimeStatus, addMessage } from '@/lib/db';
 import { resolveForAgentRuntime } from '@/lib/provider-resolver';
 import { getStreamRegistry } from '@/lib/stream-registry';
-import { collectStreamResponse } from '../_stream-collector';
+import { collectCompactStream } from './_collect-compact-stream';
 import type { AgentRuntimeEvent } from '@/types';
+import { getDb, StreamGenerationStore } from '@/lib/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -107,23 +108,13 @@ export async function POST(request: NextRequest) {
     });
 
     const registry = getStreamRegistry();
-    const { collectorStream } = registry.register(
+    const { collectorStream, generation } = registry.register(
       sessionId,
       () => stream,
-      { sdkSessionId: session.sdk_session_id },
+      { sdkSessionId: session.sdk_session_id, lifecycle: new StreamGenerationStore(getDb()) },
     );
 
-    collectStreamResponse(
-      collectorStream,
-      sessionId,
-      {},
-      () => {
-        if (lockId) {
-          releaseSessionLock(sessionId!, lockId);
-          setSessionRuntimeStatus(sessionId!, 'idle');
-        }
-      },
-    );
+    collectCompactStream(collectorStream, sessionId, lockId, generation);
 
     return NextResponse.json({ sessionId, started: true });
   } catch (error) {

@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { CopyButton, FeedbackButtons, ForkButton } from './message-actions';
 import { parsedToStreamingBlocks } from './message-parsers';
 import { WorkProcessBlock } from './WorkProcessBlock';
+import { MeasuredWindow } from './MeasuredWindow';
 import { groupWorkProcessBlocks, type WorkProcessEntry } from './work-process';
 import { formatOutputDuration, resolveOutputTime, splitCompletedAssistantBlocks } from './assistant-output-status';
 import { parseDBDate, cn } from '@/lib/utils';
@@ -37,6 +38,7 @@ interface StreamingMessageProps {
   alwaysShowActions?: boolean;
   showActions?: boolean;
   workProcessBlocksEnabled?: boolean;
+  pinContent?: boolean;
 }
 
 function StreamingMessageImpl({
@@ -54,6 +56,7 @@ function StreamingMessageImpl({
   alwaysShowActions,
   showActions = true,
   workProcessBlocksEnabled = true,
+  pinContent = false,
 }: StreamingMessageProps) {
   const { t } = useTranslation();
   const [now, setNow] = useState(() => Date.now());
@@ -114,12 +117,14 @@ function StreamingMessageImpl({
       : `${String(sentAt.getMonth() + 1).padStart(2, '0')}/${String(sentAt.getDate()).padStart(2, '0')} ${time}`;
   }, [completedAt]);
 
-  const renderEntries = (entries: WorkProcessEntry[], allowWorking: boolean) => entries.map((entry, entryIndex) => {
+  const renderEntry = (entry: WorkProcessEntry, allowWorking: boolean, isLast: boolean) => {
     if (entry.kind === 'process') {
-      const entryIsWorking = allowWorking && entryIndex === entries.length - 1;
+      const entryIsWorking = allowWorking && isLast;
       return (
         <WorkProcessBlock
           key={entry.id}
+          windowKey={`${sessionId}:${messageId ?? startedAt}:${entry.id}`}
+          pinContent={pinContent}
           blocks={entry.blocks}
           isWorking={entryIsWorking}
           isAwaitingModelResponse={entryIsWorking && isAwaitingModelResponse}
@@ -128,6 +133,11 @@ function StreamingMessageImpl({
     }
     const block = entry.block;
     switch (block.type) {
+      case 'reasoning':
+        return <Reasoning isStreaming={block.isStreaming}>
+          <ReasoningTrigger />
+          <ReasoningContent>{block.content}</ReasoningContent>
+        </Reasoning>;
       case 'text':
         return <Fragment key={block.id}>{renderTextBlock(block, allowWorking)}</Fragment>;
       case 'compact':
@@ -162,36 +172,18 @@ function StreamingMessageImpl({
       default:
         return null;
     }
+  };
+
+  const renderEntries = (entries: WorkProcessEntry[], allowWorking: boolean) => entries.map((entry, index) => {
+    const id = entry.kind === 'process' ? entry.id : entry.block.id;
+    return <MeasuredWindow key={id} cacheKey={`${sessionId}:${messageId ?? startedAt}:${id}`} pinned={pinContent || (allowWorking && index === entries.length - 1)}>
+      {() => renderEntry(entry, allowWorking, index === entries.length - 1)}
+    </MeasuredWindow>;
   });
 
-  const renderOriginalBlocks = () => streamingBlocks
-    .filter((block) => block.type !== 'tool_result')
-    .map((block) => {
-      if (block.type === 'reasoning') {
-        return (
-          <Reasoning key={block.id} isStreaming={block.isStreaming}>
-            <ReasoningTrigger />
-            <ReasoningContent>{block.content}</ReasoningContent>
-          </Reasoning>
-        );
-      }
-      if (block.type === 'tool_use') {
-        if (block.isPending) return <PendingToolIndicator key={block.id} toolName={block.toolName!} />;
-        const result = streamingBlocks.find((candidate) => candidate.type === 'tool_result' && candidate.toolId === block.toolId);
-        return (
-          <ToolCallBlock
-            key={block.id}
-            toolName={block.toolName!}
-            input={JSON.parse(block.content)}
-            status={!result ? (isStreaming ? 'running' : 'error') : result.isError ? 'error' : 'success'}
-            result={result?.content}
-            metadata={result?.metadata}
-            subagentChildren={block.children}
-          />
-        );
-      }
-      return renderEntries([{ kind: 'block', block }], isStreaming);
-    });
+  const renderOriginalBlocks = () => renderEntries(streamingBlocks
+    .filter(block => block.type !== 'tool_result')
+    .map(block => ({ kind: 'block' as const, block })), isStreaming);
 
   return (
     <AIMessage from="assistant" className="group">

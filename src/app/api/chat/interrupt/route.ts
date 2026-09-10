@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getConversation, markSessionInterrupted } from '@/lib/conversation-registry';
 import { getStreamRegistry } from '@/lib/stream-registry';
-import { setSessionRuntimeStatus } from '@/lib/db';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -35,22 +34,10 @@ export async function POST(request: NextRequest) {
       // ignore
     }
 
-    // 3. Always clear the DB runtime status and release any session lock so the
-    // session is no longer considered busy, even if the above in-memory steps
-    // failed or ran in a different worker.
-    try {
-      setSessionRuntimeStatus(sessionId, 'idle');
-    } catch {
-      // ignore
-    }
-    try {
-      // Release all locks for this session — we don't know which lock_id was used
-      // in the other worker, so delete by session_id.
-      const db = (await import('@/lib/db/connection')).getDb();
-      db.prepare('DELETE FROM session_runtime_locks WHERE session_id = ?').run(sessionId);
-    } catch {
-      // ignore
-    }
+    // Stopping the producer is not a persistence barrier. The collector retains
+    // the lock (including across save retries) and sets idle after committing.
+    // Missing local runtime state does not prove another worker has finished;
+    // stale ownership is handled by startup recovery and lock expiry instead.
 
     return NextResponse.json({ interrupted });
   } catch (error) {

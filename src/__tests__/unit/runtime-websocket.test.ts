@@ -8,6 +8,8 @@ import {
   registerClient,
 } from '../../lib/ws-server';
 import type { CronExecution } from '../../types';
+import { getDb } from '../../lib/db/connection';
+import { StreamGenerationStore } from '../../lib/db/stream-generations';
 
 function createMockWebSocket(): WebSocket {
   const sent: string[] = [];
@@ -33,6 +35,32 @@ describe('runtime websocket', () => {
     registeredClients.length = 0;
   });
 
+  it('routes control inventories without enabling legacy snapshots and cleans up on disconnect', () => {
+    const db = getDb();
+    db.prepare("INSERT OR IGNORE INTO chat_sessions(id) VALUES ('control-route')").run();
+    const store = new StreamGenerationStore(db);
+    const ws = createMockWebSocket();
+    registeredClients.push(ws);
+    registerClient(ws);
+    handleWebSocketMessage(ws, { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: ['control-route'] });
+    store.registerStreamGeneration('control-route', 'a', 1);
+    handleWebSocketMessage(ws, { type: 'subscribe', sessionId: 'control-route' });
+    store.markGenerationTerminal('control-route', 'a', 10);
+    assert.deepEqual(received(ws).map(m => m.inventoryRevision), [0, 1, 2]);
+    cleanupClient(ws);
+    store.registerStreamGeneration('control-route', 'b', 2);
+    assert.equal(received(ws).length, 3);
+
+    const fresh = createMockWebSocket();
+    registeredClients.push(fresh);
+    registerClient(fresh);
+    handleWebSocketMessage(fresh, { type: 'subscribe', sessionId: 'control-route' });
+    assert.deepEqual(received(fresh), [], 'removed protocol cannot activate a snapshot subscription');
+    handleWebSocketMessage(fresh, { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: ['control-route'] });
+    assert.deepEqual(received(fresh).map(message => message.type), ['stream.generation-inventory']);
+    assert.equal(received(fresh)[0].inventoryRevision, 3);
+  });
+
   it('broadcasts a cron execution event only to cron topic subscribers', () => {
     const clientA = createMockWebSocket();
     const chatOnlyClient = createMockWebSocket();
@@ -40,6 +68,10 @@ describe('runtime websocket', () => {
     registerClient(clientA);
     registerClient(chatOnlyClient);
     handleWebSocketMessage(clientA, { type: 'subscribe', topic: 'cron' });
+    // Neither direction may mix potentially unbounded topic traffic into a control connection.
+    handleWebSocketMessage(clientA, { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: [] });
+    handleWebSocketMessage(chatOnlyClient, { type: 'stream.control-subscribe', protocolVersion: 2, sessionIds: [] });
+    handleWebSocketMessage(chatOnlyClient, { type: 'subscribe', topic: 'cron' });
 
     const execution: CronExecution = {
       id: 'execution-1',

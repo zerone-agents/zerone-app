@@ -1096,15 +1096,6 @@ export interface SessionStreamSnapshot {
   lastUsage?: TokenUsage | null;
 }
 
-export interface RuntimeWebSocketMessage {
-  type: 'ping' | 'pong' | 'event' | 'snapshot' | 'unsubscribed';
-  sessionId?: string;
-  seq?: number;
-  startedAt?: number;
-  event?: Record<string, unknown>;
-  snapshot?: SessionStreamSnapshot;
-}
-
 export interface FilesystemSubscriptionParams {
   kind: 'file' | 'directory';
   path: string;

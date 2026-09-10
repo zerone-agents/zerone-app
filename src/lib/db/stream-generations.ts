@@ -1,0 +1,250 @@
+import type Database from 'better-sqlite3';
+import { realpathSync } from 'node:fs';
+import type { GenerationDescriptor, PersistedProof, StreamGenerationInventory, StreamReconciledAck } from '../live-stream/protocol';
+
+interface GenerationRow {
+  session_id: string;
+  generation_id: string;
+  state: GenerationDescriptor['state'] | 'reconciled';
+  started_at: number;
+  terminal_seq: number | null;
+  commit_token: string | null;
+  committed_through_seq: number | null;
+  reconciled_at: number | null;
+  interrupted_at: number | null;
+}
+
+function identifier(value: string): void {
+  if (typeof value !== 'string' || !value.length) throw new Error('Invalid stream identifier');
+}
+function sequence(value: number): void {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid stream sequence');
+}
+
+type InventoryListener = (inventory: StreamGenerationInventory) => void;
+interface InventoryBus {
+  listeners: Map<string, Set<InventoryListener>>;
+  pending: StreamGenerationInventory[];
+  publishing: boolean;
+}
+interface InventoryBuses {
+  memory: WeakMap<Database.Database, InventoryBus>;
+  files: Map<string, InventoryBus>;
+  paths: WeakMap<Database.Database, string>;
+}
+// Next instrumentation and route bundles can evaluate this module independently
+// and open distinct handles for the same SQLite file. Neither module nor handle
+// identity is a valid boundary for process-local lifecycle delivery.
+const globalState = globalThis as typeof globalThis & { __zeroneInventoryBusesV1?: InventoryBuses };
+const inventoryBuses = globalState.__zeroneInventoryBusesV1 ??= {
+  memory: new WeakMap(), files: new Map(), paths: new WeakMap(),
+};
+
+/** Durable authority. All callbacks run synchronously on the supplied database connection. */
+export class StreamGenerationStore {
+  constructor(private readonly db: Database.Database) {}
+
+  private fileKey(): string | undefined {
+    if (this.db.memory || !this.db.name) return undefined;
+    let key = inventoryBuses.paths.get(this.db);
+    if (!key) { key = realpathSync(this.db.name); inventoryBuses.paths.set(this.db, key); }
+    return key;
+  }
+
+  private bus(): InventoryBus {
+    const key = this.fileKey();
+    let bus = key ? inventoryBuses.files.get(key) : inventoryBuses.memory.get(this.db);
+    if (!bus) {
+      bus = { listeners: new Map(), pending: [], publishing: false };
+      if (key) inventoryBuses.files.set(key, bus); else inventoryBuses.memory.set(this.db, bus);
+    }
+    return bus;
+  }
+
+  private releaseBus(bus: InventoryBus): void {
+    if (bus.listeners.size || bus.publishing || bus.pending.length) return;
+    const key = this.fileKey();
+    if (key && inventoryBuses.files.get(key) === bus) inventoryBuses.files.delete(key);
+  }
+
+  /** Notifications are process-local; reconnect inventory reads remain database-authoritative. */
+  subscribeInventory(sessionId: string, listener: InventoryListener): () => void {
+    const bus = this.bus();
+    let listeners = bus.listeners.get(sessionId);
+    if (!listeners) bus.listeners.set(sessionId, listeners = new Set());
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+      if (!listeners.size && bus.listeners.get(sessionId) === listeners) bus.listeners.delete(sessionId);
+      this.releaseBus(bus);
+    };
+  }
+
+  private mutate<T>(sessionId: string, mutation: () => T): T {
+    // Nested commits cannot safely publish until an unknown outer transaction commits.
+    if (this.db.inTransaction) throw new Error('Generation mutation requires an outermost transaction');
+    const { result, inventory } = this.db.transaction(() => {
+      const before = this.listGenerationInventory(sessionId).inventoryRevision;
+      const result = mutation();
+      const after = this.listGenerationInventory(sessionId);
+      return { result, inventory: after.inventoryRevision > before ? after : null };
+    }).immediate();
+    if (inventory) {
+      const bus = this.bus();
+      bus.pending.push(inventory);
+      if (!bus.publishing) {
+        bus.publishing = true;
+        try {
+          while (bus.pending.length) {
+            const next = bus.pending.shift()!;
+            for (const listener of [...(bus.listeners.get(next.sessionId) ?? [])]) {
+              try { listener(structuredClone(next)); } catch {
+                // A failed transport subscriber cannot undo a committed lifecycle transition.
+              }
+            }
+          }
+        } finally { bus.publishing = false; this.releaseBus(bus); }
+      }
+    }
+    return result;
+  }
+
+  private row(sessionId: string, generationId: string): GenerationRow | undefined {
+    return this.db.prepare('SELECT * FROM stream_generations WHERE session_id = ? AND generation_id = ?')
+      .get(sessionId, generationId) as GenerationRow | undefined;
+  }
+
+  private advance(sessionId: string): void {
+    const result = this.db.prepare('UPDATE stream_session_revisions SET revision = revision + 1 WHERE session_id = ? AND revision < ?')
+      .run(sessionId, Number.MAX_SAFE_INTEGER);
+    if (result.changes !== 1) throw new Error('Missing or exhausted inventory revision');
+  }
+
+  registerStreamGeneration(sessionId: string, generationId: string, startedAt: number): void {
+    identifier(sessionId); identifier(generationId); sequence(startedAt);
+    this.mutate(sessionId, () => {
+      const existing = this.row(sessionId, generationId);
+      if (existing) {
+        if (existing.started_at !== startedAt) throw new Error('Generation identity conflict');
+        return;
+      }
+      this.db.prepare('INSERT OR IGNORE INTO stream_session_revisions(session_id, revision) VALUES (?, 0)').run(sessionId);
+      this.db.prepare("INSERT INTO stream_generations(session_id, generation_id, state, started_at) VALUES (?, ?, 'running', ?)")
+        .run(sessionId, generationId, startedAt);
+      this.db.prepare('UPDATE stream_session_revisions SET active_generation_id = ? WHERE session_id = ?').run(generationId, sessionId);
+      this.advance(sessionId);
+    });
+  }
+
+  markGenerationTerminal(sessionId: string, generationId: string, terminalSeq: number): void {
+    sequence(terminalSeq);
+    this.mutate(sessionId, () => {
+      const row = this.row(sessionId, generationId);
+      if (!row) throw new Error('Unknown generation');
+      if (row.interrupted_at !== null) throw new Error('Interrupted generation cannot become terminal');
+      if (row.terminal_seq !== null) {
+        if (row.terminal_seq !== terminalSeq) throw new Error('Conflicting terminal sequence');
+        return;
+      }
+      this.db.prepare("UPDATE stream_generations SET state = 'terminal-awaiting-persist', terminal_seq = ? WHERE session_id = ? AND generation_id = ?")
+        .run(terminalSeq, sessionId, generationId);
+      this.advance(sessionId);
+    });
+  }
+
+  commitGenerationMessages(proof: PersistedProof, writeMessages: (db: Database.Database) => string[]): void {
+    identifier(proof.commitToken); sequence(proof.committedThroughSeq);
+    this.mutate(proof.sessionId, () => {
+      const row = this.row(proof.sessionId, proof.generationId);
+      if (!row || row.terminal_seq !== proof.committedThroughSeq) throw new Error('Proof does not match terminal sequence');
+      if (row.interrupted_at !== null) throw new Error('Interrupted generation cannot be committed');
+      if (row.commit_token !== null) {
+        if (row.commit_token !== proof.commitToken) throw new Error('Conflicting commit token');
+        return;
+      }
+      const messageIds = writeMessages(this.db);
+      if (!Array.isArray(messageIds)) throw new Error('Message writer must return message IDs synchronously');
+      messageIds.forEach((messageId, ordinal) => {
+        identifier(messageId);
+        if (!this.db.prepare('SELECT 1 FROM messages WHERE id = ? AND session_id = ?').get(messageId, proof.sessionId)) {
+          throw new Error('Generation message is missing or belongs to another session');
+        }
+        this.db.prepare('INSERT INTO stream_generation_messages(session_id, generation_id, message_id, ordinal) VALUES (?, ?, ?, ?)')
+          .run(proof.sessionId, proof.generationId, messageId, ordinal);
+      });
+      this.db.prepare("UPDATE stream_generations SET state = 'persisted-awaiting-reconciliation', commit_token = ?, committed_through_seq = ? WHERE session_id = ? AND generation_id = ?")
+        .run(proof.commitToken, proof.committedThroughSeq, proof.sessionId, proof.generationId);
+      this.advance(proof.sessionId);
+    });
+  }
+
+  /** Mark every generation whose live producer vanished before durable commit. */
+  interruptUncommittedGenerations(interruptedAt: number): number {
+    sequence(interruptedAt);
+    const sessions = this.db.prepare("SELECT DISTINCT session_id FROM stream_generations WHERE interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running', 'terminal-awaiting-persist')")
+      .all() as { session_id: string }[];
+    let changed = 0;
+    for (const { session_id: sessionId } of sessions) {
+      changed += this.mutate(sessionId, () => {
+        const result = this.db.prepare("UPDATE stream_generations SET interrupted_at = ? WHERE session_id = ? AND interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running', 'terminal-awaiting-persist')")
+          .run(interruptedAt, sessionId);
+        if (result.changes) this.advance(sessionId);
+        return result.changes;
+      });
+    }
+    return changed;
+  }
+
+  readPersistedGeneration(sessionId: string, generationId: string): {
+    proof: PersistedProof; messageIds: string[]; reconciledAt: number | null;
+  } | null {
+    return this.db.transaction(() => {
+      const row = this.row(sessionId, generationId);
+      if (!row || row.commit_token === null || row.committed_through_seq === null) return null;
+      const messages = this.db.prepare('SELECT message_id FROM stream_generation_messages WHERE session_id = ? AND generation_id = ? ORDER BY ordinal')
+        .all(sessionId, generationId) as { message_id: string }[];
+      return {
+        proof: { sessionId, generationId, committedThroughSeq: row.committed_through_seq, commitToken: row.commit_token },
+        messageIds: messages.map(message => message.message_id), reconciledAt: row.reconciled_at,
+      };
+    })();
+  }
+
+  reconcileGeneration(sessionId: string, generationId: string, commitToken: string): StreamReconciledAck {
+    return this.mutate(sessionId, (): StreamReconciledAck => {
+      const row = this.row(sessionId, generationId);
+      if (!row || row.commit_token === null || row.commit_token !== commitToken) throw new Error('Invalid reconciliation token');
+      const reconciledAt = row.reconciled_at ?? Date.now();
+      if (row.reconciled_at === null) {
+        this.db.prepare("UPDATE stream_generations SET state = 'reconciled', reconciled_at = ? WHERE session_id = ? AND generation_id = ?")
+          .run(reconciledAt, sessionId, generationId);
+        this.db.prepare('UPDATE stream_session_revisions SET active_generation_id = NULL WHERE session_id = ? AND active_generation_id = ?')
+          .run(sessionId, generationId);
+        this.advance(sessionId);
+      }
+      return { type: 'stream.reconciled-ack', sessionId, generationId, commitToken, reconciledAt };
+    });
+  }
+
+  listGenerationInventory(sessionId: string): StreamGenerationInventory {
+    return this.db.transaction((): StreamGenerationInventory => {
+      const version = this.db.prepare('SELECT revision, active_generation_id FROM stream_session_revisions WHERE session_id = ?')
+        .get(sessionId) as { revision: number; active_generation_id: string | null } | undefined;
+      const rows = this.db.prepare("SELECT * FROM stream_generations WHERE session_id = ? AND state != 'reconciled' ORDER BY started_at, generation_id")
+        .all(sessionId) as GenerationRow[];
+      const descriptor = (row: GenerationRow): GenerationDescriptor => ({
+        generationId: row.generation_id, state: row.interrupted_at === null ? row.state as GenerationDescriptor['state'] : 'interrupted',
+        startedAt: row.started_at, headSeq: row.terminal_seq,
+        ...(row.interrupted_at === null ? {} : { interruptedAt: row.interrupted_at }),
+        persistedProof: row.commit_token !== null && row.committed_through_seq !== null
+          ? { committedThroughSeq: row.committed_through_seq, commitToken: row.commit_token } : null,
+      });
+      const active = rows.find(row => row.generation_id === version?.active_generation_id);
+      return {
+        type: 'stream.generation-inventory', sessionId, inventoryRevision: version?.revision ?? 0,
+        activeGeneration: active ? descriptor(active) : null,
+        unreconciledGenerations: rows.filter(row => row !== active).map(descriptor),
+      };
+    })();
+  }
+}
