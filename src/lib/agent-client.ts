@@ -65,7 +65,7 @@ export function initMemorySummaryScheduler(): void {
     callAgent: async (systemPrompt, userPrompt, context, options) => {
       const resolved = resolveForAgentRuntime();
       const memoryService = restrictMemoryService(
-        await getMemoryService(), { writableScopes: ['workspace'] }, 'summary', context.workspace,
+        await getMemoryService(), { writableScopes: ['workspace'] }, 'summary', context.workspace, 500,
       );
       const agent = createAgent({
         logger: createSdkDiagnostics(),

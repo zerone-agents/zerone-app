@@ -1,5 +1,6 @@
 import {
   createMemoryService,
+  MemoryValidationError,
   type MemoryAccessPolicy,
   type MemoryInvocationContext,
   type MemoryService,
@@ -9,6 +10,7 @@ import { EventEmitter } from 'node:events';
 import { MEMORY_AUDIT_EVENT_LIMIT, MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
 import { scheduleMemoryProjection } from './projection';
 import { SqliteMemoryStorage } from './sqlite-storage';
+import { weightedMemoryLength } from './length';
 
 let service: MemoryService | null = null;
 let startPromise: Promise<MemoryService> | null = null;
@@ -65,22 +67,40 @@ export function restrictMemoryService(
   policy: MemoryAccessPolicy,
   actor?: MemoryInvocationContext['actor'],
   workspace?: string | null,
+  maxRecordChars?: number,
 ): MemoryService {
   return {
     start: () => source.start(),
     stop: () => source.stop(),
     admin: source.admin,
-    bind: (context, requestedPolicy) => source.bind(
-      {
+    bind: async (context, requestedPolicy) => {
+      const session = await source.bind({
         ...context,
         ...(actor ? { actor } : {}),
         ...(workspace !== undefined ? { workspace: workspace ?? undefined } : {}),
-      },
-      {
+      }, {
         ...requestedPolicy,
         writableScopes: policy.writableScopes?.filter((scope) =>
           requestedPolicy?.writableScopes ? requestedPolicy.writableScopes.includes(scope) : true),
-      },
-    ),
+      });
+      const validate = (content: string | undefined) => {
+        if (content === undefined || maxRecordChars === undefined || weightedMemoryLength(content) <= maxRecordChars) return;
+        throw new MemoryValidationError([{
+          code: 'content.exceeds_agent_record_limit',
+          severity: 'error',
+          message: `Memory content exceeds the Agent record limit (${maxRecordChars} weighted characters).`,
+        }]);
+      };
+      return {
+        add: async (input) => { validate(input.content); return session.add(input); },
+        search: (query) => session.search(query),
+        replace: async (recordId, expectedRevision, changes) => {
+          validate(changes.content);
+          return session.replace(recordId, expectedRevision, changes);
+        },
+        remove: (recordId, expectedRevision) => session.remove(recordId, expectedRevision),
+        renderContext: () => session.renderContext(),
+      };
+    },
   };
 }

@@ -195,6 +195,7 @@ export async function resolveAgentStreamConfig(
     {},
     undefined,
     memoryProvider.getWorkspaceDir() ?? null,
+    500,
   );
   const memorySession = await bindMemorySession({
     actor: 'session',

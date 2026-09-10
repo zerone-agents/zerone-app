@@ -13,6 +13,7 @@ let memoryProvider: import('../../lib/memory/file-provider').FileMemoryProvider;
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { FileMemoryProvider } = require('../../lib/memory/file-provider') as typeof import('../../lib/memory/file-provider');
 const { MemoryStore } = require('../../lib/memory/store') as typeof import('../../lib/memory/store');
+const { memoryEvents } = require('../../lib/memory/service') as typeof import('../../lib/memory/service');
 
 describe('FileMemoryProvider (global memory)', () => {
   before(() => {
@@ -38,11 +39,12 @@ describe('FileMemoryProvider (global memory)', () => {
       assert.match(result.message, /^Memory record added\. id=.+ revision=1 scope=user$/);
     });
 
-    it('allows duplicate content as independent structured records', async () => {
+    it('rejects duplicate content through SDK validation', async () => {
       const result = await memoryProvider.add('memory', '项目使用 React');
-      assert.equal(result.ok, true);
+      assert.equal(result.ok, false);
+      assert.match(result.message, /identical record/i);
       const entries = await memoryProvider.getAll('memory');
-      assert.equal(entries.filter((entry) => entry.content === '项目使用 React').length, 2);
+      assert.equal(entries.filter((entry) => entry.content === '项目使用 React').length, 1);
     });
 
     it('shares memory across all agents (single global store)', async () => {
@@ -51,6 +53,19 @@ describe('FileMemoryProvider (global memory)', () => {
       const all1 = await memoryProvider.getAll('memory');
       const all2 = await memoryProvider.getAll('memory');
       assert.equal(all1.length, all2.length);
+    });
+
+    it('emits the SDK post-commit event for Dreaming-style global additions', async () => {
+      let changes = 0;
+      const onChange = () => { changes += 1; };
+      memoryEvents.on('memory-changed', onChange);
+      try {
+        const provider = new FileMemoryProvider(undefined, { footprintSource: 'dreaming' });
+        assert.equal((await provider.add('memory', 'dreaming event fact', 50)).ok, true);
+        assert.equal(changes, 1);
+      } finally {
+        memoryEvents.off('memory-changed', onChange);
+      }
     });
 
     it('archives lower-importance entries when over MEMORY_LIMIT', async () => {
@@ -67,7 +82,7 @@ describe('FileMemoryProvider (global memory)', () => {
     it('rejects single entry exceeding MEMORY_LIMIT', async () => {
       const result = await memoryProvider.add('memory', 'x'.repeat(25000));
       assert.equal(result.ok, false);
-      assert.match(result.message!, /exceeds the 22000 weighted-character scope budget/);
+      assert.match(result.message!, /exceeds the global budget \(22000\)/);
     });
   });
 

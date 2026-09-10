@@ -179,11 +179,20 @@ export class FileMemoryProvider {
     content = normalizeMemoryContent(content);
     if (!content) return { ok: false, message: 'Memory content cannot be empty.' };
     try {
-      const workspaceId = target === 'workspace'
-        ? (this.workspaceDir ? this.store.ensureWorkspace(this.workspaceDir) : undefined)
+      const service = await getMemoryService();
+      const workspaceId = target === 'workspace' && this.workspaceDir
+        ? (await defaultMemoryWorkspaceResolver(this.workspaceDir)).id
         : undefined;
       if (target === 'workspace' && !workspaceId) return { ok: false, message: 'The current session has no associated workspace directory, so workspace memory is unavailable.' };
-      const record = this.store.create({ scope: this.toScope(target), workspaceId, content, importance }, this.context(workspaceId));
+      if (target === 'workspace') await service.bind({ actor: this.actor(), workspace: this.workspaceDir });
+      const result = await service.admin.mutate(
+        {
+          type: 'create', scope: this.toScope(target), workspaceId, content,
+          importance: (importance ?? 50) as 25 | 50 | 75 | 100,
+        },
+        { actor: this.actor(), sessionId: this.sessionId, ...(this.workspaceDir ? { workspace: this.workspaceDir } : {}) },
+      );
+      const record = result.record!;
       return { ok: true, message: `Memory record added. id=${record.id} revision=${record.revision} scope=${record.scope}` };
     } catch (err) {
       return { ok: false, message: err instanceof Error ? err.message : String(err) };
@@ -198,7 +207,7 @@ export class FileMemoryProvider {
       const workspace = (await service.admin.queryWorkspaces()).find((candidate) => candidate.canonicalPath === canonicalizeWorkspacePath(workDir));
       if (!workspace) return { ok: false, message: 'The specified workspace does not exist, so workspace memory cannot be written.' };
       const result = await service.admin.mutate(
-        { scope: 'workspace', type: 'create', workspaceId: workspace.id, content, importance: importance as 25 | 50 | 75 | 100 },
+        { scope: 'workspace', type: 'create', workspaceId: workspace.id, content, importance: (importance ?? 50) as 25 | 50 | 75 | 100 },
         { actor: this.actor(), sessionId: this.sessionId, workspace: workDir },
       );
       const record = result.record!;
