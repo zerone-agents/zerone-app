@@ -87,8 +87,11 @@ export function groupSessionsByProject(
     });
   }
 
-  // Sort groups by most recently active first
-  groups.sort((a, b) => b.latestUpdatedAt - a.latestUpdatedAt);
+  // Sort projects by display name, with the working directory as a stable tie-breaker.
+  groups.sort((a, b) => (
+    a.displayName.localeCompare(b.displayName)
+    || a.workingDirectory.localeCompare(b.workingDirectory)
+  ));
   return groups;
 }
 
