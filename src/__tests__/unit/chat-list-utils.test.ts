@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { getArchiveDestination, updateSessionTitleInList } from '../../components/layout/chat-list-utils';
+import {
+  getArchiveDestination,
+  groupSessionsByProject,
+  updateSessionTitleInList,
+} from '../../components/layout/chat-list-utils';
 import type { ChatSession } from '../../types';
 
 function session(id: string, title: string): ChatSession {
@@ -34,5 +38,45 @@ describe('getArchiveDestination', () => {
       getArchiveDestination('only', [{ ...session('only', 'Only'), working_directory: '/project', updated_at: '2026-07-17 09:00:00' }]),
       '/chat',
     );
+  });
+});
+
+describe('groupSessionsByProject', () => {
+  it('sorts project groups by display name instead of recent activity', () => {
+    const groups = groupSessionsByProject([
+      {
+        ...session('alpha', 'Alpha session'),
+        working_directory: '/projects/alpha',
+        project_name: 'Alpha',
+        updated_at: '2026-07-17 08:00:00',
+      },
+      {
+        ...session('zeta', 'Zeta session'),
+        working_directory: '/projects/zeta',
+        project_name: 'Zeta',
+        updated_at: '2026-07-17 10:00:00',
+      },
+    ], key => key === 'chatList.noProject' ? 'No Project' : key);
+
+    assert.deepEqual(groups.map(group => group.displayName), ['Alpha', 'Zeta']);
+  });
+
+  it('keeps sessions within each project sorted by most recent activity', () => {
+    const groups = groupSessionsByProject([
+      {
+        ...session('older', 'Older session'),
+        working_directory: '/projects/alpha',
+        project_name: 'Alpha',
+        updated_at: '2026-07-17 08:00:00',
+      },
+      {
+        ...session('newer', 'Newer session'),
+        working_directory: '/projects/alpha',
+        project_name: 'Alpha',
+        updated_at: '2026-07-17 10:00:00',
+      },
+    ], key => key === 'chatList.noProject' ? 'No Project' : key);
+
+    assert.deepEqual(groups[0].sessions.map(item => item.id), ['newer', 'older']);
   });
 });
