@@ -112,12 +112,8 @@ export function SessionListItem({
               </span>
             </div>
 
-        {/* Right: timestamp + pin + delete */}
-        <div className="relative w-[56px] h-4 shrink-0">
-          <>
-            <span className="absolute inset-0 flex items-center justify-end text-[11px] text-muted-foreground truncate opacity-100 group-hover:opacity-0 transition-opacity">
-              {formatRelativeTime(session.updated_at, t)}
-            </span>
+        {/* Right: pin + archive */}
+        <div className="relative h-4 w-9 shrink-0">
             <div className="absolute right-0 top-0 flex items-center gap-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity">
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -147,13 +143,19 @@ export function SessionListItem({
                 <TooltipContent side="top">{t('sessions.archive')}</TooltipContent>
               </Tooltip>
             </div>
-          </>
         </div>
           </Link>
         </TooltipTrigger>
         <TooltipContent side="right" className="max-w-sm p-3">
           <div className="space-y-2">
-            <p className="font-medium text-foreground break-words">{session.title}</p>
+            <div className="flex items-start gap-3">
+              <p className="min-w-0 flex-1 whitespace-normal break-words font-medium leading-4 text-foreground">
+                {session.title}
+              </p>
+              <span className="shrink-0 whitespace-nowrap leading-4 text-muted-foreground">
+                {formatRelativeTime(session.updated_at, t)}
+              </span>
+            </div>
             {workspaceName && (
               <div className="flex items-center gap-2 text-muted-foreground">
                 <Folder size={16} className="shrink-0" />
