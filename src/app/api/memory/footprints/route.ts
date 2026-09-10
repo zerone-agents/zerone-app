@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { MemoryStore } from '@/lib/memory/store';
+import { getMemoryService } from '@/lib/memory/service';
 
 // Compatibility endpoint during client upgrades; the product UI uses /audit.
 export async function GET() {
-  return NextResponse.json({ events: new MemoryStore().listAudit() });
+  return NextResponse.json({ events: await (await getMemoryService()).admin.queryAudit({ limit: 50 }) });
 }

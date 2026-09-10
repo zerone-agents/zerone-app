@@ -1,13 +1,10 @@
 import { createAgent } from '@zerone-agent/agent-sdk';
 import { createSdkDiagnostics } from './agent-client/diagnostics';
 import type { Agent } from '@zerone-agent/agent-sdk';
-import { EventEmitter } from 'node:events';
 import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
-import { createMemoryTool } from './memory/memory-tool';
-import { createMemorySearchTool } from './memory/memory-search-tool';
 import { createSessionSearchTool } from './memory/session-search-tool';
 import { MemorySummary } from './memory/summary';
-import type { MemoryTarget } from './memory/types';
+import { getMemoryService, memoryEvents, restrictMemoryService } from './memory/service';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
 import { isImageFile } from '@/types';
 import { getSdkCronService } from './cron/cron-service';
@@ -39,16 +36,12 @@ import {
 
 // ── Module-level init ──
 
-const sharedMemoryEvents = new EventEmitter();
+const sharedMemoryEvents = memoryEvents;
 
 const summaryMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'summary', events: sharedMemoryEvents });
 const dreamingMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'dreaming', events: sharedMemoryEvents });
 
-const summaryMemoryTool = createMemoryTool(summaryMemoryProvider, { allowedTargets: ['workspace'] as MemoryTarget[] });
-const summaryMemorySearchTool = createMemorySearchTool(summaryMemoryProvider);
 const summarySessionSearchTool = createSessionSearchTool(summaryMemoryProvider);
-const dreamingMemoryTool = createMemoryTool(dreamingMemoryProvider, { allowExplicitWorkspace: true });
-const dreamingMemorySearchTool = createMemorySearchTool(dreamingMemoryProvider);
 
 const MEMORY_SUMMARY_INTERVAL_MS = 60 * 60 * 1000;
 const MEMORY_SUMMARY_INACTIVITY_MS = 30 * 60 * 1000;
@@ -64,17 +57,22 @@ export function initMemorySummaryScheduler(): void {
     intervalMs: MEMORY_SUMMARY_INTERVAL_MS,
     inactivityThresholdMs: MEMORY_SUMMARY_INACTIVITY_MS,
     memoryProvider: summaryMemoryProvider,
-    tools: [summaryMemoryTool, summaryMemorySearchTool, summarySessionSearchTool],
+    tools: [summarySessionSearchTool],
     callAgent: async (systemPrompt, userPrompt, context, options) => {
       const resolved = resolveForAgentRuntime();
+      const memoryService = restrictMemoryService(
+        await getMemoryService(), { writableScopes: ['workspace'] }, 'summary', context.workspace,
+      );
       const agent = createAgent({
         logger: createSdkDiagnostics(),
         apiKey: resolved.provider?.api_key ?? undefined,
         baseURL: resolved.provider?.base_url ?? undefined,
         apiType: resolved.apiType,
         model: resolved.model,
+        cwd: context.workspace,
         permissionMode: 'bypassPermissions',
         customTools: context.tools,
+        memoryService,
         agent: {
           description: 'Workspace memory summarizer',
           prompt: systemPrompt,
@@ -140,6 +138,7 @@ export function initDreamScheduler(): void {
     memoryProvider: dreamingMemoryProvider,
     callAgent: async (systemPrompt, userPrompt, options) => {
       const resolved = resolveForAgentRuntime();
+      const memoryService = restrictMemoryService(await getMemoryService(), { writableScopes: ['global', 'user', 'workspace'] }, 'dreaming');
       const agent = createAgent({
         logger: createSdkDiagnostics(),
         apiKey: resolved.provider?.api_key ?? undefined,
@@ -147,7 +146,7 @@ export function initDreamScheduler(): void {
         apiType: resolved.apiType,
         model: resolved.model,
         permissionMode: 'bypassPermissions',
-        customTools: [dreamingMemoryTool, dreamingMemorySearchTool],
+        memoryService,
         agent: {
           description: 'Global memory dreaming agent',
           prompt: systemPrompt,

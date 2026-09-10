@@ -8,10 +8,12 @@ import type {
   SessionInfo,
   MessageInfo,
 } from './types';
-import { canonicalizeWorkspacePath, MemoryStore, type MemoryActor } from './store';
+import { canonicalizeWorkspacePath, MemoryStore } from './store';
 import { MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
 import { normalizeMemoryContent, totalWeightedMemoryLength } from './length';
 import { formatMemoryRecordProjection } from './record-format';
+import { defaultMemoryWorkspaceResolver } from '@zerone-agent/agent-sdk';
+import { getMemoryService } from './service';
 
 type MemoryFootprintSource = 'session' | 'summary' | 'dreaming';
 
@@ -66,10 +68,16 @@ export class FileMemoryProvider {
   }
 
   async removeWorkspaceContents(workDir: string, contents: string[]): Promise<number> {
-    const workspaceId = this.store.ensureWorkspace(workDir);
-    const matches = this.store.list('workspace', workspaceId).filter((record) => contents.includes(record.content));
+    const service = await getMemoryService();
+    const workspace = await defaultMemoryWorkspaceResolver(workDir);
+    await service.bind({ actor: this.actor(), workspace: workDir });
+    const matches = (await service.admin.queryRecords({ scope: 'workspace', workspaceId: workspace.id, status: 'active' }))
+      .filter((record) => contents.includes(record.content));
     for (const record of matches) {
-      this.store.delete(record.id, record.revision, this.context(workspaceId));
+      await service.admin.mutate(
+        { type: 'delete', recordId: record.id, expectedRevision: record.revision },
+        { actor: this.actor(), sessionId: this.sessionId, workspace: workDir },
+      );
     }
     return matches.length;
   }
@@ -244,7 +252,7 @@ export class FileMemoryProvider {
     return target === 'memory' ? 'global' : target;
   }
 
-  private actor(): MemoryActor {
+  private actor(): 'session' | 'summary' | 'dreaming' {
     return this.footprintSource === 'summary' ? 'summary' : this.footprintSource === 'dreaming' ? 'dreaming' : 'session';
   }
 

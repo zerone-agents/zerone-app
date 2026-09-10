@@ -17,7 +17,7 @@ export interface SummaryConfig {
   callAgent: (
     systemPrompt: string,
     userPrompt: string,
-    context: { tools: ToolDefinition[]; allowedTools: string[] },
+    context: { tools: ToolDefinition[]; allowedTools: string[]; workspace: string },
     options?: { abortSignal?: AbortSignal },
   ) => Promise<QueryResult | null>;
 }
@@ -211,7 +211,7 @@ export class MemorySummary {
         const systemPrompt = buildSummarySystemPrompt(workspaceSnapshot);
         const userPrompt = buildSummaryUserPrompt(workDir, transcript);
 
-        const result = await this.callAgentWithRetry(systemPrompt, userPrompt, abortSignal);
+        const result = await this.callAgentWithRetry(systemPrompt, userPrompt, workDir, abortSignal);
         if (!result) {
           await this.auditLogger.save({
             timestamp: new Date().toISOString(),
@@ -284,8 +284,8 @@ export class MemorySummary {
       .run(sessionId, summarizedThrough);
   }
 
-  private async callAgentWithRetry(systemPrompt: string, userPrompt: string, abortSignal: AbortSignal): Promise<QueryResult | null> {
-    const toolNames = this.config.tools.map((t) => t.name);
+  private async callAgentWithRetry(systemPrompt: string, userPrompt: string, workspace: string, abortSignal: AbortSignal): Promise<QueryResult | null> {
+    const toolNames = ['Memory', 'MemorySearch', ...this.config.tools.map((t) => t.name)];
     if (!toolNames.includes('Memory') || !toolNames.includes('MemorySearch') || !toolNames.includes('SessionSearch')) {
       console.error(TAG, 'Missing required tools: Memory, MemorySearch, and SessionSearch. Refusing to summarize.');
       return null;
@@ -297,6 +297,7 @@ export class MemorySummary {
         const result = await this.config.callAgent(systemPrompt, userPrompt, {
           tools: this.config.tools,
           allowedTools: toolNames,
+          workspace,
         }, { abortSignal });
         if (result) {
           const hasAnalysis = result.text.trim().length > 0;

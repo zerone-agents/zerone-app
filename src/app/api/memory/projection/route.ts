@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { MemoryStore } from '@/lib/memory/store';
+import { defaultMemoryWorkspaceResolver } from '@zerone-agent/agent-sdk';
+import { getMemoryService } from '@/lib/memory/service';
 import { memoryProjectionContent, projectMemoryMarkdown, workspaceProjectionPath } from '@/lib/memory/projection';
-
-const store = new MemoryStore();
 
 /** Returns a read-only Markdown projection for file-preview consumers. */
 export async function GET(request: NextRequest) {
@@ -15,7 +14,8 @@ export async function GET(request: NextRequest) {
   if (scope === 'workspace' && !workingDirectory) return NextResponse.json({ error: 'workingDirectory is required' }, { status: 400 });
 
   try {
-    const workspaceId = scope === 'workspace' ? store.ensureWorkspace(workingDirectory!) : undefined;
+    const workspaceId = scope === 'workspace' ? (await defaultMemoryWorkspaceResolver(workingDirectory!)).id : undefined;
+    if (scope === 'workspace') await (await getMemoryService()).bind({ actor: 'host', workspace: workingDirectory! });
     const content = memoryProjectionContent(scope as 'global' | 'user' | 'workspace', workspaceId, locale);
     if (!workspaceId) return NextResponse.json({ content });
     projectMemoryMarkdown();
