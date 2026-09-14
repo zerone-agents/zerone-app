@@ -1,19 +1,6 @@
 {
   "fill" : {
-    "linear-gradient" : [
-      "extended-gray:1.00000,1.00000",
-      "extended-gray:1.00000,1.00000"
-    ],
-    "orientation" : {
-      "start" : {
-        "x" : 0.5,
-        "y" : 0
-      },
-      "stop" : {
-        "x" : 0.5,
-        "y" : 0.7
-      }
-    }
+    "automatic-gradient" : "extended-srgb:0.85098,0.43529,0.30980,1.00000"
   },
   "groups" : [
     {
@@ -29,10 +16,10 @@
             }
           ],
           "hidden" : false,
-          "image-name" : "icon.png",
-          "name" : "icon",
+          "image-name" : "icon-foreground.png",
+          "name" : "Zerone Hub mark",
           "position" : {
-            "scale" : 0.95,
+            "scale" : 1,
             "translation-in-points" : [
               0,
               0
