@@ -25,6 +25,7 @@ test('keeps every configured platform and tray icon asset', () => {
     'build/icon.icon/icon.json',
     'build/icon.icon/Assets/icon-foreground.svg',
     'build/icon.icon/Assets/icon-foreground.png',
+    'build/icon-tray.svg',
     'build/icon-template.png',
     'build/icon-tray.png',
   ];
@@ -48,6 +49,11 @@ test('keeps the shared Zerone Hub artwork as the icon source', () => {
   const source = readFileSync(join(root, 'build/icon.svg'), 'utf8');
   assert.match(source, /fill="#D96F4F"/);
   assert.match(source, /points="27,39 31,43 51,23 47,19"/);
+});
+
+test('keeps the tray mark enlarged to the menu bar canvas', () => {
+  const source = readFileSync(join(root, 'build/icon-tray.svg'), 'utf8');
+  assert.match(source, /viewBox="5\.333 5\.333 53\.334 53\.334"/);
 });
 
 function readPngSize(relativePath: string) {
