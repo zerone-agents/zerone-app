@@ -105,11 +105,12 @@ test('a completed session restores its cached process capsule on the first frame
   await expect(page.getByText('1 / 2', { exact: false })).toBeVisible({ timeout: 100 });
 });
 
-test('switching sessions mounts every message window visible in the new viewport without user scrolling', async ({ page }) => {
+test('switching to a streaming session mounts its complete cached page without user scrolling', async ({ page }) => {
   await page.goto(url);
   await page.getByRole('button', { name: 'Switch session' }).click();
   await expect(page.locator('#msg-next-history-19')).toContainText('Next session message 19');
   await expect(page.locator('[id^="msg-next-history-"][data-message-window="mounted"]')).toHaveCount(20);
+  await expect(page.getByText('Active streaming response')).toBeVisible();
 });
 
 test('four generation documents retain large background output without publishing or committing background content', async ({ page }, info) => {

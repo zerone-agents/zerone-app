@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { MessageList } from '../../components/chat/MessageList';
 import { SessionTodoCapsule } from '../../components/chat/SessionTodoCapsule';
 import { I18nProvider } from '../../components/layout/I18nProvider';
-import type { Message } from '../../types';
+import type { Message, StreamingBlock } from '../../types';
 
 const messages: Message[] = Array.from({ length: 200 }, (_, index) => ({
   id: `history-${index}`, session_id: 'fixture', role: index % 2 ? 'assistant' : 'user',
@@ -17,6 +17,12 @@ const nextMessages: Message[] = Array.from({ length: 20 }, (_, index) => ({
     : `Next session message ${index}`,
   created_at: '2026-09-09T00:00:00.000Z',
 }));
+const activeStreamingBlocks: StreamingBlock[] = [{
+  id: 'active-stream-text',
+  type: 'text',
+  content: 'Active streaming response',
+  isStreaming: true,
+}];
 function Fixture() {
   const [target, setTarget] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState('fixture');
@@ -35,7 +41,9 @@ function Fixture() {
     <button onClick={() => setSessionId('fixture')}>Return session</button>
     <div style={{ display: 'flex', flexDirection: 'column', height: 600, width: 840 }}>
       <div className="flex min-h-0 flex-1">
-        <MessageList key={sessionId} sessionId={sessionId} messages={visibleMessages} streamingBlocks={[]} isStreaming={false} onRollback={() => {}}
+        <MessageList key={sessionId} sessionId={sessionId} messages={visibleMessages}
+          streamingBlocks={sessionId === 'next-fixture' ? activeStreamingBlocks : []}
+          isStreaming={sessionId === 'next-fixture'} onRollback={() => {}}
           searchQuery={target ? 'searchable' : ''} searchMatchIds={target ? new Set([target]) : undefined} activeSearchMessageId={target} />
       </div>
       {showTodoShiftFixture && <SessionTodoCapsule key={sessionId} sessionId={sessionId} />}
