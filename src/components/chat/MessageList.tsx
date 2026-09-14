@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { useTranslation } from '@/hooks/useTranslation';
+import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { Button } from '@/components/ui/button';
 import type { Message, StreamingBlock, SessionStreamSnapshot } from '@/types';
@@ -182,7 +183,9 @@ export function MessageList({
     return visible.map((message, index) => {
       const windowProps = {
         cacheKey: `${sessionId}:${message.id}`,
-        pinned: index >= visible.length - 2 || activeSearchMessageId === message.id,
+        pinned: visible.length <= MESSAGE_PAGE_SIZE
+          || index >= visible.length - 2
+          || activeSearchMessageId === message.id,
         onMount: searchMatchIds?.has(message.id)
           ? () => applySearchHighlights(searchQuery, new Set([message.id]), activeSearchMessageId)
           : undefined,
