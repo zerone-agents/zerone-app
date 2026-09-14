@@ -22,6 +22,13 @@ test.beforeAll(async () => {
       response.setHeader('Content-Type', 'text/javascript'); response.end(bundle.outputFiles[0].text);
     } else if (request.url === '/fixture.css') {
       response.setHeader('Content-Type', 'text/css'); response.end(styles.css);
+    } else if (request.url?.startsWith('/api/tasks')) {
+      response.setHeader('Content-Type', 'application/json');
+      const tasks = request.url.includes('session_id=fixture') ? [
+        { id: 'todo-1', session_id: 'fixture', title: 'First task', status: 'completed', source: 'sdk', sort_order: 0, created_at: '', updated_at: '' },
+        { id: 'todo-2', session_id: 'fixture', title: 'Second task', status: 'in_progress', source: 'sdk', sort_order: 1, created_at: '', updated_at: '' },
+      ] : [];
+      setTimeout(() => response.end(JSON.stringify({ tasks })), 500);
     } else if (request.url?.startsWith('/api/')) {
       response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify({ settings: { locale: 'en' } }));
     } else {
@@ -85,6 +92,33 @@ test('copy reads the complete model and is unaffected by windowed history', asyn
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'copiedFixtureText')))
     .toBe(`Message 198: complete searchable content.\n\n${'Paragraph for measured message layout. '.repeat(15)}`);
   await expect(page.locator('#msg-history-11')).toHaveAttribute('data-message-window', 'placeholder');
+});
+
+test('a completed session restores its cached process capsule on the first frame', async ({ page }) => {
+  await page.goto(`${url}/todo-shift`);
+  await expect(page.getByText('1 / 2', { exact: false })).toBeVisible();
+  const emptyTodosLoaded = page.waitForResponse((response) => response.url().includes('/api/tasks?session_id=next-fixture'));
+  await page.getByRole('button', { name: 'Switch session' }).click();
+  await emptyTodosLoaded;
+  await expect(page.getByText('1 / 2', { exact: false })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Return session' }).click();
+  await expect(page.getByText('1 / 2', { exact: false })).toBeVisible({ timeout: 100 });
+});
+
+test('switching to a streaming session mounts its complete cached page without user scrolling', async ({ page }) => {
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Switch session' }).click();
+  await expect(page.locator('#msg-next-history-19')).toContainText('Next session message 19');
+  await expect(page.locator('[id^="msg-next-history-"][data-message-window="mounted"]')).toHaveCount(20);
+  await expect(page.getByText('Active streaming response')).toBeVisible();
+});
+
+test('switching to a just-completed session mounts the latest page plus its local tail', async ({ page }) => {
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Switch completed session' }).click();
+  await expect(page.locator('#msg-completed-history-21')).toContainText('Recently completed message 21');
+  await expect(page.locator('[id^="msg-completed-history-"][data-message-window="mounted"]')).toHaveCount(20);
+  await expect(page.locator('#msg-completed-history-2')).toContainText('Recently completed message 2');
 });
 
 test('four generation documents retain large background output without publishing or committing background content', async ({ page }, info) => {

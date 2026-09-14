@@ -1,21 +1,66 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MessageList } from '../../components/chat/MessageList';
+import { SessionTodoCapsule } from '../../components/chat/SessionTodoCapsule';
 import { I18nProvider } from '../../components/layout/I18nProvider';
-import type { Message } from '../../types';
+import type { Message, StreamingBlock } from '../../types';
 
 const messages: Message[] = Array.from({ length: 200 }, (_, index) => ({
   id: `history-${index}`, session_id: 'fixture', role: index % 2 ? 'assistant' : 'user',
   content: `Message ${index}: complete searchable content.\n\n${'Paragraph for measured message layout. '.repeat(15)}`,
   created_at: '2026-09-08T00:00:00.000Z',
 }));
+const nextMessages: Message[] = Array.from({ length: 20 }, (_, index) => ({
+  id: `next-history-${index}`, session_id: 'next-fixture', role: index % 2 ? 'assistant' : 'user',
+  content: index < 28
+    ? `Next session message ${index}\n\n${'Expanded cached message content. '.repeat(120)}`
+    : `Next session message ${index}`,
+  created_at: '2026-09-09T00:00:00.000Z',
+}));
+const recentlyCompletedMessages: Message[] = Array.from({ length: 22 }, (_, index) => ({
+  id: `completed-history-${index}`,
+  session_id: 'completed-fixture',
+  role: index % 2 ? 'assistant' : 'user',
+  content: `Recently completed message ${index}\n\n${'Cached completed content. '.repeat(40)}`,
+  created_at: '2026-09-09T00:00:00.000Z',
+}));
+const activeStreamingBlocks: StreamingBlock[] = [{
+  id: 'active-stream-text',
+  type: 'text',
+  content: 'Active streaming response',
+  isStreaming: true,
+}];
 function Fixture() {
   const [target, setTarget] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState('fixture');
+  const [visibleMessages, setVisibleMessages] = useState(messages);
+  const showTodoShiftFixture = window.location.pathname === '/todo-shift';
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setVisibleMessages(
+        sessionId === 'next-fixture'
+          ? nextMessages
+          : sessionId === 'completed-fixture'
+            ? recentlyCompletedMessages
+            : messages,
+      ),
+      0,
+    );
+    return () => window.clearTimeout(timer);
+  }, [sessionId]);
   return <I18nProvider>
     <button onClick={() => setTarget('history-11')}>Find earlier message</button>
+    <button onClick={() => setSessionId('next-fixture')}>Switch session</button>
+    <button onClick={() => setSessionId('completed-fixture')}>Switch completed session</button>
+    <button onClick={() => setSessionId('fixture')}>Return session</button>
     <div style={{ display: 'flex', flexDirection: 'column', height: 600, width: 840 }}>
-      <MessageList messages={messages} streamingBlocks={[]} isStreaming={false} onRollback={() => {}}
-        searchQuery={target ? 'searchable' : ''} searchMatchIds={target ? new Set([target]) : undefined} activeSearchMessageId={target} />
+      <div className="flex min-h-0 flex-1">
+        <MessageList key={sessionId} sessionId={sessionId} messages={visibleMessages}
+          streamingBlocks={sessionId === 'next-fixture' ? activeStreamingBlocks : []}
+          isStreaming={sessionId === 'next-fixture'} onRollback={() => {}}
+          searchQuery={target ? 'searchable' : ''} searchMatchIds={target ? new Set([target]) : undefined} activeSearchMessageId={target} />
+      </div>
+      {showTodoShiftFixture && <SessionTodoCapsule key={sessionId} sessionId={sessionId} />}
     </div>
   </I18nProvider>;
 }
