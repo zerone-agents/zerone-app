@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 const root = process.cwd();
+const mainSource = readFileSync(join(root, 'electron/main.ts'), 'utf8');
 const electronIcon = join(
   root,
   'node_modules/electron/dist/Electron.app/Contents/Resources/electron.icns',
@@ -54,6 +55,13 @@ test('keeps the shared Zerone Hub artwork as the icon source', () => {
 test('keeps the tray mark enlarged to the menu bar canvas', () => {
   const source = readFileSync(join(root, 'build/icon-tray.svg'), 'utf8');
   assert.match(source, /viewBox="5\.333 5\.333 53\.334 53\.334"/);
+});
+
+test('renders the macOS tray icon at a visually balanced size', () => {
+  assert.match(
+    mainSource,
+    /process\.platform === 'darwin'[\s\S]*?resize\(\{ width: 20, height: 20 \}\)/,
+  );
 });
 
 function readPngSize(relativePath: string) {

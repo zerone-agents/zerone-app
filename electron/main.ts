@@ -505,6 +505,8 @@ function ensureTray(): void {
     const scaleFactor = screen.getPrimaryDisplay().scaleFactor;
     const traySize = Math.ceil(16 * scaleFactor);
     trayIcon = nativeImage.createFromPath(iconPath).resize({ width: traySize, height: traySize });
+  } else if (process.platform === 'darwin') {
+    trayIcon = nativeImage.createFromPath(iconPath).resize({ width: 20, height: 20 });
   } else {
     trayIcon = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 });
   }
