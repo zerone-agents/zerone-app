@@ -107,7 +107,7 @@ export function WorkProcessBlock({ blocks, isWorking, isAwaitingModelResponse, w
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
               transition={{ duration: 0.12, ease: 'easeOut' }}
-              className="p-2 text-sm text-muted-foreground outline-none"
+              className="ml-1.5 border-l-2 border-border/50 py-1 pl-3 pr-2 text-sm text-muted-foreground outline-none"
             >
               {visibleBlocks.map((block, index) => <MeasuredWindow key={block.id} cacheKey={`${windowKey}:${block.id}`}
                 pinned={pinContent || (isWorking && index === visibleBlocks.length - 1)}>{() => {

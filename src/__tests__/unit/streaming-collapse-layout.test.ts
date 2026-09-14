@@ -29,6 +29,7 @@ test('concrete work blocks use the chat-region detail view while work overviews 
   assert.doesNotMatch(compact, /title=\{\([\s\S]*?font-mono[\s\S]*?\)\}/);
   assert.match(detail, /props\.showContentGuide !== false && 'ml-3 border-l-2 border-border\/50 py-1 pl-3'/);
   assert.match(workProcess, /<AnimatePresence initial=\{false\}>/);
+  assert.match(workProcess, /ml-1\.5 border-l-2 border-border\/50 py-1 pl-3 pr-2/);
   assert.match(workProcess, /<CollapseFooter onCollapse=\{\(\) => setExpanded\(false\)\} \/>/);
   assert.doesNotMatch(workProcess, /<ControlledWorkDetailView/);
   assert.doesNotMatch(toolCall, /"border-l-2 pl-3 py-1"/);
