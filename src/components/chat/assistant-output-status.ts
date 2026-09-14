@@ -24,3 +24,16 @@ export function splitCompletedAssistantBlocks(blocks: StreamingBlock[]): {
     finalText: blocks[finalTextIndex],
   };
 }
+
+export function getAssistantTextForCopy(
+  blocks: StreamingBlock[],
+  workProcessBlocksEnabled: boolean,
+): string {
+  if (workProcessBlocksEnabled) {
+    return splitCompletedAssistantBlocks(blocks).finalText?.content.trim() ?? '';
+  }
+  return blocks
+    .filter((block) => block.type === 'text')
+    .map((block) => block.content.trim())
+    .join('\n');
+}

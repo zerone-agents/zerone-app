@@ -19,7 +19,7 @@ import { parsedToStreamingBlocks } from './message-parsers';
 import { WorkProcessBlock } from './WorkProcessBlock';
 import { MeasuredWindow } from './MeasuredWindow';
 import { groupWorkProcessBlocks, type WorkProcessEntry } from './work-process';
-import { formatOutputDuration, resolveOutputTime, splitCompletedAssistantBlocks } from './assistant-output-status';
+import { formatOutputDuration, getAssistantTextForCopy, resolveOutputTime, splitCompletedAssistantBlocks } from './assistant-output-status';
 import { parseDBDate, cn } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
 
@@ -78,10 +78,7 @@ function StreamingMessageImpl({
     [completedBlocks.details],
   );
 
-  const textForCopy = streamingBlocks
-    .filter(b => b.type === 'text')
-    .map(b => b.content.trim())
-    .join('\n');
+  const textForCopy = getAssistantTextForCopy(streamingBlocks, workProcessBlocksEnabled);
 
   const isAwaitingModelResponse = isStreaming && !isWebSocketReconnecting && !streamingBlocks.some((block) => {
     if (block.isStreaming || block.isPending) return true;
