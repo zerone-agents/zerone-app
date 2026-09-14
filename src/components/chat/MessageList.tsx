@@ -183,8 +183,7 @@ export function MessageList({
     return visible.map((message, index) => {
       const windowProps = {
         cacheKey: `${sessionId}:${message.id}`,
-        pinned: visible.length <= MESSAGE_PAGE_SIZE
-          || index >= visible.length - 2
+        pinned: index >= visible.length - MESSAGE_PAGE_SIZE
           || activeSearchMessageId === message.id,
         onMount: searchMatchIds?.has(message.id)
           ? () => applySearchHighlights(searchQuery, new Set([message.id]), activeSearchMessageId)

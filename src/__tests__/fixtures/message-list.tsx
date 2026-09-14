@@ -17,6 +17,13 @@ const nextMessages: Message[] = Array.from({ length: 20 }, (_, index) => ({
     : `Next session message ${index}`,
   created_at: '2026-09-09T00:00:00.000Z',
 }));
+const recentlyCompletedMessages: Message[] = Array.from({ length: 22 }, (_, index) => ({
+  id: `completed-history-${index}`,
+  session_id: 'completed-fixture',
+  role: index % 2 ? 'assistant' : 'user',
+  content: `Recently completed message ${index}\n\n${'Cached completed content. '.repeat(40)}`,
+  created_at: '2026-09-09T00:00:00.000Z',
+}));
 const activeStreamingBlocks: StreamingBlock[] = [{
   id: 'active-stream-text',
   type: 'text',
@@ -30,7 +37,13 @@ function Fixture() {
   const showTodoShiftFixture = window.location.pathname === '/todo-shift';
   useEffect(() => {
     const timer = window.setTimeout(
-      () => setVisibleMessages(sessionId === 'next-fixture' ? nextMessages : messages),
+      () => setVisibleMessages(
+        sessionId === 'next-fixture'
+          ? nextMessages
+          : sessionId === 'completed-fixture'
+            ? recentlyCompletedMessages
+            : messages,
+      ),
       0,
     );
     return () => window.clearTimeout(timer);
@@ -38,6 +51,7 @@ function Fixture() {
   return <I18nProvider>
     <button onClick={() => setTarget('history-11')}>Find earlier message</button>
     <button onClick={() => setSessionId('next-fixture')}>Switch session</button>
+    <button onClick={() => setSessionId('completed-fixture')}>Switch completed session</button>
     <button onClick={() => setSessionId('fixture')}>Return session</button>
     <div style={{ display: 'flex', flexDirection: 'column', height: 600, width: 840 }}>
       <div className="flex min-h-0 flex-1">

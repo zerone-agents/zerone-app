@@ -113,6 +113,14 @@ test('switching to a streaming session mounts its complete cached page without u
   await expect(page.getByText('Active streaming response')).toBeVisible();
 });
 
+test('switching to a just-completed session mounts the latest page plus its local tail', async ({ page }) => {
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Switch completed session' }).click();
+  await expect(page.locator('#msg-completed-history-21')).toContainText('Recently completed message 21');
+  await expect(page.locator('[id^="msg-completed-history-"][data-message-window="mounted"]')).toHaveCount(20);
+  await expect(page.locator('#msg-completed-history-2')).toContainText('Recently completed message 2');
+});
+
 test('four generation documents retain large background output without publishing or committing background content', async ({ page }, info) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
