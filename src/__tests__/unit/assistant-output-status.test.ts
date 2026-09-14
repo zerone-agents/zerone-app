@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatOutputDuration, resolveOutputTime, splitCompletedAssistantBlocks } from '@/components/chat/assistant-output-status';
+import { formatOutputDuration, getAssistantTextForCopy, resolveOutputTime, splitCompletedAssistantBlocks } from '@/components/chat/assistant-output-status';
 import type { StreamingBlock } from '@/types';
 
 test('formats whole assistant output duration in seconds and minutes', () => {
@@ -25,4 +25,23 @@ test('keeps only the last text block outside completed work details', () => {
   const split = splitCompletedAssistantBlocks(blocks);
   assert.deepEqual(split.details.map((block) => block.id), ['reasoning', 'middle', 'tool']);
   assert.equal(split.finalText?.id, 'final');
+});
+
+test('copies only the final text when work process blocks are enabled', () => {
+  const blocks: StreamingBlock[] = [
+    { id: 'draft', type: 'text', content: ' intermediate answer ' },
+    { id: 'tool', type: 'tool_use', content: '{}', toolName: 'Read', toolId: 'read-1' },
+    { id: 'final', type: 'text', content: ' final answer ' },
+  ];
+
+  assert.equal(getAssistantTextForCopy(blocks, true), 'final answer');
+  assert.equal(getAssistantTextForCopy(blocks, false), 'intermediate answer\nfinal answer');
+});
+
+test('returns empty copy text when work process blocks contain no final text', () => {
+  const blocks: StreamingBlock[] = [
+    { id: 'tool', type: 'tool_use', content: '{}', toolName: 'Read', toolId: 'read-1' },
+  ];
+
+  assert.equal(getAssistantTextForCopy(blocks, true), '');
 });
