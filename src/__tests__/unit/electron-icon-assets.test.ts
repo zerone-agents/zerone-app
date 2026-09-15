@@ -28,6 +28,7 @@ test('keeps every configured platform and tray icon asset', () => {
     'build/icon.icon/Assets/icon-foreground.png',
     'build/icon-tray.svg',
     'build/icon-template.png',
+    'build/icon-template@2x.png',
     'build/icon-tray.png',
   ];
 
@@ -60,6 +61,10 @@ test('keeps the tray mark enlarged to the menu bar canvas', () => {
 test('renders the macOS tray icon at a visually balanced size', () => {
   assert.match(
     mainSource,
+    /process\.platform === 'darwin'[\s\S]*?nativeImage\.createFromPath\(iconPath\);/,
+  );
+  assert.doesNotMatch(
+    mainSource,
     /process\.platform === 'darwin'[\s\S]*?resize\(\{ width: 20, height: 20 \}\)/,
   );
 });
@@ -76,8 +81,15 @@ test('keeps PNG application and tray assets at their required dimensions', () =>
     width: 1024,
     height: 1024,
   });
-  assert.deepEqual(readPngSize('build/icon-template.png'), { width: 32, height: 32 });
+  assert.deepEqual(readPngSize('build/icon-template.png'), { width: 20, height: 20 });
+  assert.deepEqual(readPngSize('build/icon-template@2x.png'), { width: 40, height: 40 });
   assert.deepEqual(readPngSize('build/icon-tray.png'), { width: 32, height: 32 });
+});
+
+test('packages both macOS tray scale representations', () => {
+  const builderConfig = readFileSync(join(root, 'electron-builder.yml'), 'utf8');
+  assert.match(builderConfig, /- "icon-template\.\*"/);
+  assert.match(builderConfig, /- "icon-template@2x\.\*"/);
 });
 
 test('keeps the Windows application icon in ICO format', () => {
