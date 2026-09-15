@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { MessageList } from '../../components/chat/MessageList';
 import { SessionTodoCapsule } from '../../components/chat/SessionTodoCapsule';
 import { I18nProvider } from '../../components/layout/I18nProvider';
@@ -24,12 +25,40 @@ const recentlyCompletedMessages: Message[] = Array.from({ length: 22 }, (_, inde
   content: `Recently completed message ${index}\n\n${'Cached completed content. '.repeat(40)}`,
   created_at: '2026-09-09T00:00:00.000Z',
 }));
-const activeStreamingBlocks: StreamingBlock[] = [{
-  id: 'active-stream-text',
-  type: 'text',
-  content: 'Active streaming response',
-  isStreaming: true,
-}];
+const activeStreamingBlocks: StreamingBlock[] = [
+  {
+    id: 'active-reasoning',
+    type: 'reasoning',
+    content: 'Active working details',
+    isStreaming: false,
+  },
+  {
+    id: 'active-tool',
+    type: 'tool_use',
+    toolId: 'active-tool-call',
+    toolName: 'Read',
+    content: '{}',
+    isStreaming: false,
+  },
+  {
+    id: 'active-tool-result',
+    type: 'tool_result',
+    toolId: 'active-tool-call',
+    content: 'Read complete',
+    isStreaming: false,
+  },
+  {
+    id: 'active-stream-text',
+    type: 'text',
+    content: 'Active streaming response',
+    isStreaming: true,
+  },
+];
+declare global {
+  interface Window {
+    messageListFixture: { switchSession: (sessionId: string) => void };
+  }
+}
 function Fixture() {
   const [target, setTarget] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState('fixture');
@@ -48,6 +77,11 @@ function Fixture() {
     );
     return () => window.clearTimeout(timer);
   }, [sessionId]);
+  useEffect(() => {
+    window.messageListFixture = {
+      switchSession: (nextSessionId) => flushSync(() => setSessionId(nextSessionId)),
+    };
+  }, []);
   return <I18nProvider>
     <button onClick={() => setTarget('history-11')}>Find earlier message</button>
     <button onClick={() => setSessionId('next-fixture')}>Switch session</button>

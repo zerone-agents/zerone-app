@@ -173,7 +173,8 @@ function StreamingMessageImpl({
 
   const renderEntries = (entries: WorkProcessEntry[], allowWorking: boolean) => entries.map((entry, index) => {
     const id = entry.kind === 'process' ? entry.id : entry.block.id;
-    return <MeasuredWindow key={id} cacheKey={`${sessionId}:${messageId ?? startedAt}:${id}`} pinned={pinContent || (allowWorking && index === entries.length - 1)}>
+    return <MeasuredWindow key={id} id={!messageId && isStreaming ? `active-stream-entry-${id}` : undefined}
+      cacheKey={`${sessionId}:${messageId ?? startedAt}:${id}`} pinned={pinContent || allowWorking}>
       {() => renderEntry(entry, allowWorking, index === entries.length - 1)}
     </MeasuredWindow>;
   });
