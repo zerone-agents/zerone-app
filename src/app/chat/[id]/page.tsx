@@ -211,7 +211,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         const latestCache = getSessionCache(id);
         if (msgRes?.messages && latestCache && latestCache !== cacheAtRequest) {
           // A generation may have reconciled while this older history request was in flight.
-          msgRes.messages = mergeLiveMessages(msgRes.messages, latestCache.messages);
+          msgRes.messages = mergeLiveMessages(latestCache.messages, msgRes.messages);
           msgRes.hasMore = msgRes.hasMore || latestCache.hasMore;
         }
 

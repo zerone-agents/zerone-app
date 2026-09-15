@@ -7,7 +7,16 @@ import type { PersistedProof } from './protocol';
 /** Merge by durable identity; preserve newer optimistic messages while replacing matched user echoes. */
 export function mergeLiveMessages(previous: Message[], incoming: Message[]): Message[] {
   const previousIds = new Set(previous.map(message => message.id));
-  const echoes = incoming.filter(message => message.role === 'user' && !previousIds.has(message.id));
+  const incomingIds = new Set(incoming.map(message => message.id));
+  const lastPreviousAssistant = previous.findLastIndex(message => message.role === 'assistant');
+  const echoes = [
+    ...incoming.filter(message => message.role === 'user' && !previousIds.has(message.id)),
+    ...previous.slice(lastPreviousAssistant + 1).filter(message =>
+      message.role === 'user'
+      && !message.id.startsWith('temp-')
+      && incomingIds.has(message.id),
+    ),
+  ];
   const remaining = previous.filter(message => {
     if (!message.id.startsWith('temp-') || message.role !== 'user') return true;
     const index = echoes.findIndex(echo => echo.content === message.content);
