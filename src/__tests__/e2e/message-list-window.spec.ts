@@ -118,6 +118,17 @@ test('switching to a streaming session mounts its complete cached page without u
   await expect(page.getByText('Active streaming response')).toBeVisible();
 });
 
+test('a switched streaming session shows its static answer when the stream completes', async ({ page }) => {
+  await page.goto(url);
+  await page.evaluate(() => {
+    window.messageListFixture.switchSession('next-fixture');
+    window.messageListFixture.switchSession('fixture');
+    window.messageListFixture.switchSession('next-fixture');
+    window.messageListFixture.completeStream();
+  });
+  await expect(page.getByText('Completed static response')).toBeVisible();
+});
+
 test('switching to a just-completed session mounts the latest page plus its local tail', async ({ page }) => {
   await page.goto(url);
   await page.getByRole('button', { name: 'Switch completed session' }).click();

@@ -298,9 +298,10 @@ export function MessageList({
           <p role="alert" className="text-sm text-destructive">{t('chat.error.streamInterrupted')}</p>
         )}
 
-        {(isStreaming || streamingBlocks.length > 0) && (
+        {(isStreaming || streamingBlocks.length > 0 || !!streamSnapshot?.finalMessageContent) && (
           <StreamingMessage
-            streamingBlocks={streamingBlocks}
+            content={!isStreaming ? streamSnapshot?.finalMessageContent ?? undefined : undefined}
+            streamingBlocks={!isStreaming && streamSnapshot?.finalMessageContent ? undefined : streamingBlocks}
             isStreaming={isStreaming}
             workProcessBlocksEnabled={workProcessBlocksEnabled}
             startedAt={streamSnapshot?.startedAt}
