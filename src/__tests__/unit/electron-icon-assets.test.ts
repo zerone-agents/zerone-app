@@ -50,7 +50,8 @@ test('uses the layered Icon Composer format for macOS', () => {
 test('keeps the shared Zerone Hub artwork as the icon source', () => {
   const source = readFileSync(join(root, 'build/icon.svg'), 'utf8');
   assert.match(source, /fill="#D96F4F"/);
-  assert.match(source, /points="27,39 31,43 51,23 47,19"/);
+  assert.match(source, /points="27,40 31,44 51,24 47,20"/);
+  assert.match(source, /circle cx="29" cy="42" r="5"/);
 });
 
 test('keeps the tray mark enlarged to the menu bar canvas', () => {
