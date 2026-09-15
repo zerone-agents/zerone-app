@@ -24,6 +24,24 @@ describe('generation cache reconciliation', () => {
     assert.deepEqual(mergeLiveMessages(merged, persisted), merged);
   });
 
+  it('removes an already-cached optimistic echo when the generation assistant arrives', () => {
+    const previous = [
+      message('old-u', 'older question', 'user', 1),
+      message('old-a', 'older answer', 'assistant', 2),
+      message('u', '[{"type":"text","text":"current question"}]', 'user', 3),
+      message('temp-current', '[{"type":"text","text":"current question"}]', 'user'),
+    ];
+    const incoming = [
+      message('u', '[{"type":"text","text":"current question"}]', 'user', 3),
+      message('a', 'current answer', 'assistant', 4),
+    ];
+
+    assert.deepEqual(
+      mergeLiveMessages(previous, incoming).map(item => item.id),
+      ['old-u', 'old-a', 'u', 'a'],
+    );
+  });
+
   it('validates exact proof before changing cache and rereads concurrent cache updates after fetch', async () => {
     setSessionCache('s', { ...base, messages: [message('old', 'older', 'assistant', 1)] });
     globalThis.fetch = (async input => {
