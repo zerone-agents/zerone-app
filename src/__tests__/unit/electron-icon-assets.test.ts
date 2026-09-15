@@ -55,7 +55,7 @@ test('keeps the shared Zerone Hub artwork as the icon source', () => {
 
 test('keeps the tray mark enlarged to the menu bar canvas', () => {
   const source = readFileSync(join(root, 'build/icon-tray.svg'), 'utf8');
-  assert.match(source, /viewBox="8 8 49 49"/);
+  assert.match(source, /viewBox="8 6\.469 49 49"/);
 });
 
 test('renders the macOS tray icon at a visually balanced size', () => {
