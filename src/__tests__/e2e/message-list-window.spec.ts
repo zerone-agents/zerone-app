@@ -107,10 +107,26 @@ test('a completed session restores its cached process capsule on the first frame
 
 test('switching to a streaming session mounts its complete cached page without user scrolling', async ({ page }) => {
   await page.goto(url);
-  await page.getByRole('button', { name: 'Switch session' }).click();
+  const firstCommitState = await page.evaluate(() => {
+    window.messageListFixture.switchSession('next-fixture');
+    return document.querySelector('#active-stream-entry-process-active-reasoning')
+      ?.getAttribute('data-message-window') ?? 'missing';
+  });
+  expect(firstCommitState).toBe('mounted');
   await expect(page.locator('#msg-next-history-19')).toContainText('Next session message 19');
   await expect(page.locator('[id^="msg-next-history-"][data-message-window="mounted"]')).toHaveCount(20);
   await expect(page.getByText('Active streaming response')).toBeVisible();
+});
+
+test('a switched streaming session shows its static answer when the stream completes', async ({ page }) => {
+  await page.goto(url);
+  await page.evaluate(() => {
+    window.messageListFixture.switchSession('next-fixture');
+    window.messageListFixture.switchSession('fixture');
+    window.messageListFixture.switchSession('next-fixture');
+    window.messageListFixture.completeStream();
+  });
+  await expect(page.getByText('Completed static response')).toBeVisible();
 });
 
 test('switching to a just-completed session mounts the latest page plus its local tail', async ({ page }) => {
