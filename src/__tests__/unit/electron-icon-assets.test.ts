@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 const root = process.cwd();
+const mainSource = readFileSync(join(root, 'electron/main.ts'), 'utf8');
 const electronIcon = join(
   root,
   'node_modules/electron/dist/Electron.app/Contents/Resources/electron.icns',
@@ -25,7 +26,9 @@ test('keeps every configured platform and tray icon asset', () => {
     'build/icon.icon/icon.json',
     'build/icon.icon/Assets/icon-foreground.svg',
     'build/icon.icon/Assets/icon-foreground.png',
+    'build/icon-tray.svg',
     'build/icon-template.png',
+    'build/icon-template@2x.png',
     'build/icon-tray.png',
   ];
 
@@ -47,7 +50,24 @@ test('uses the layered Icon Composer format for macOS', () => {
 test('keeps the shared Zerone Hub artwork as the icon source', () => {
   const source = readFileSync(join(root, 'build/icon.svg'), 'utf8');
   assert.match(source, /fill="#D96F4F"/);
-  assert.match(source, /points="27,39 31,43 51,23 47,19"/);
+  assert.match(source, /points="27,40 31,44 51,24 47,20"/);
+  assert.match(source, /circle cx="29" cy="42" r="5"/);
+});
+
+test('keeps the tray mark enlarged to the menu bar canvas', () => {
+  const source = readFileSync(join(root, 'build/icon-tray.svg'), 'utf8');
+  assert.match(source, /viewBox="8 6\.469 49 49"/);
+});
+
+test('renders the macOS tray icon at a visually balanced size', () => {
+  assert.match(
+    mainSource,
+    /process\.platform === 'darwin'[\s\S]*?nativeImage\.createFromPath\(iconPath\);/,
+  );
+  assert.doesNotMatch(
+    mainSource,
+    /process\.platform === 'darwin'[\s\S]*?resize\(\{ width: 20, height: 20 \}\)/,
+  );
 });
 
 function readPngSize(relativePath: string) {
@@ -62,8 +82,15 @@ test('keeps PNG application and tray assets at their required dimensions', () =>
     width: 1024,
     height: 1024,
   });
-  assert.deepEqual(readPngSize('build/icon-template.png'), { width: 32, height: 32 });
+  assert.deepEqual(readPngSize('build/icon-template.png'), { width: 20, height: 20 });
+  assert.deepEqual(readPngSize('build/icon-template@2x.png'), { width: 40, height: 40 });
   assert.deepEqual(readPngSize('build/icon-tray.png'), { width: 32, height: 32 });
+});
+
+test('packages both macOS tray scale representations', () => {
+  const builderConfig = readFileSync(join(root, 'electron-builder.yml'), 'utf8');
+  assert.match(builderConfig, /- "icon-template\.\*"/);
+  assert.match(builderConfig, /- "icon-template@2x\.\*"/);
 });
 
 test('keeps the Windows application icon in ICO format', () => {
