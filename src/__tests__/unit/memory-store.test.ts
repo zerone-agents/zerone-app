@@ -3,29 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { ToolContext } from '@zerone-agent/agent-sdk';
 import { MemoryConflictError, MemoryStore, workspaceIdForPath } from '../../lib/memory/store';
 import { MEMORY_AUDIT_EVENT_LIMIT } from '../../lib/memory/format';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
-import { createMemorySearchTool } from '../../lib/memory/memory-search-tool';
-import { createMemoryTool, MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS } from '../../lib/memory/memory-tool';
 import { closeDb, createSession } from '../../lib/db';
 
 let tempDir = '';
-
-function createToolContext(agentId: string): ToolContext {
-  return {
-    cwd: tempDir,
-    agentId,
-    subprocessEnv: {},
-    services: {
-      askUser: null,
-      findTool: { deferredTools: [], activatedTools: new Set() },
-      config: new Map(),
-      cron: null,
-    },
-  };
-}
 
 describe('MemoryStore', () => {
   beforeEach(() => {
@@ -46,166 +29,6 @@ describe('MemoryStore', () => {
     assert.equal(store.listAudit()[0]?.afterContent, '使用 TypeScript');
     assert.equal(store.listAudit()[0]?.scope, 'global');
     assert.equal(store.listAudit()[0]?.sessionId, 'session-1');
-  });
-
-  it('creates Memory tool records with the requested importance', async () => {
-    const tool = createMemoryTool(new FileMemoryProvider());
-    const result = await tool.call(
-      { action: 'add', target: 'memory', content: '优先保留这条记忆', importance: 'high' },
-      createToolContext('test-agent'),
-    );
-    const record = new MemoryStore().list('global')[0];
-    assert.equal(record?.importance, 75);
-    assert.equal(result.content, `Memory record added. id=${record?.id} revision=1 scope=global`);
-  });
-
-  it('requires an importance level for Memory additions', async () => {
-    const tool = createMemoryTool(new FileMemoryProvider());
-    const result = await tool.call(
-      { action: 'add', target: 'memory', content: '缺少重要度' },
-      createToolContext('test-agent'),
-    );
-
-    assert.equal(result.is_error, true);
-    assert.equal(result.content, 'add requires importance.');
-  });
-
-  it('rejects oversized additions before writing a record', async () => {
-    const tool = createMemoryTool(new FileMemoryProvider());
-    const content = `${'a'.repeat(MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS - 1)}中`;
-    const result = await tool.call(
-      { action: 'add', target: 'memory', content, importance: 'high' },
-      createToolContext('test-agent'),
-    );
-
-    assert.equal(result.is_error, true);
-    assert.match(String(result.content), /501 weighted characters, exceeding the limit of 500/);
-    assert.match(String(result.content), /genuine reuse value/);
-    assert.match(String(result.content), /skip this memory operation/);
-    assert.deepEqual(new MemoryStore().list('global'), []);
-  });
-
-  it('validates additions after applying persistence whitespace normalization', async () => {
-    const tool = createMemoryTool(new FileMemoryProvider());
-    const content = `${'a'.repeat(MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS)}\n`;
-    const result = await tool.call(
-      { action: 'add', target: 'memory', content, importance: 'medium' },
-      createToolContext('test-agent'),
-    );
-
-    assert.equal(result.is_error, false);
-    assert.equal(new MemoryStore().list('global')[0]?.content, 'a'.repeat(MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS));
-  });
-
-  it('rejects oversized replacements without changing the existing record', async () => {
-    const store = new MemoryStore();
-    const record = store.create({ scope: 'global', content: 'keep this' }, { actor: 'ui' });
-    const tool = createMemoryTool(new FileMemoryProvider());
-    const result = await tool.call(
-      {
-        action: 'replace',
-        record_id: record.id,
-        expected_revision: record.revision,
-        new_text: '中'.repeat((MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS / 2) + 1),
-        importance: 'medium',
-      },
-      createToolContext('test-agent'),
-    );
-
-    assert.equal(result.is_error, true);
-    assert.match(String(result.content), /502 weighted characters, exceeding the limit of 500/);
-    assert.equal(store.get(record.id)?.content, 'keep this');
-    assert.equal(store.get(record.id)?.revision, 1);
-  });
-
-  it('validates replacements after applying persistence whitespace normalization', async () => {
-    const store = new MemoryStore();
-    const record = store.create({ scope: 'global', content: 'old' }, { actor: 'ui' });
-    const tool = createMemoryTool(new FileMemoryProvider());
-    const replacement = `${'b'.repeat(MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS)}\n`;
-    const result = await tool.call(
-      {
-        action: 'replace',
-        record_id: record.id,
-        expected_revision: record.revision,
-        new_text: replacement,
-        importance: 'medium',
-      },
-      createToolContext('test-agent'),
-    );
-
-    assert.equal(result.is_error, false);
-    assert.equal(store.get(record.id)?.content, 'b'.repeat(MEMORY_TOOL_MAX_WEIGHTED_CHARACTERS));
-  });
-
-  it('returns a structured tool error when workspace memory is unavailable', async () => {
-    const tool = createMemoryTool(new FileMemoryProvider());
-    const result = await tool.call(
-      { action: 'add', target: 'workspace', content: '不应写入任何工作区', importance: 'low' },
-      createToolContext('test-agent'),
-    );
-    assert.equal(result.content, 'The current session has no associated workspace directory, so workspace memory is unavailable.');
-    assert.equal(result.is_error, true);
-    assert.deepEqual(new MemoryStore().listWorkspaces(), []);
-  });
-
-  it('directs the model to MemorySearch when a record id is not found', async () => {
-    const tool = createMemoryTool(new FileMemoryProvider());
-    const result = await tool.call(
-      { action: 'remove', record_id: 'missing-record', expected_revision: 1 },
-      createToolContext('test-agent'),
-    );
-
-    assert.equal(result.is_error, true);
-    assert.equal(result.content, 'Memory record not found. Use MemorySearch to find the current record.');
-  });
-
-  it('returns the current record metadata after replace and the id after remove', async () => {
-    const tool = createMemoryTool(new FileMemoryProvider());
-    const added = await tool.call(
-      { action: 'add', target: 'user', content: 'original', importance: 'medium' },
-      createToolContext('test-agent'),
-    );
-    const record = new MemoryStore().list('user')[0]!;
-    assert.equal(added.content, `Memory record added. id=${record.id} revision=1 scope=user`);
-
-    const replaced = await tool.call(
-      { action: 'replace', record_id: record.id, expected_revision: 1, new_text: 'updated', importance: 'high' },
-      createToolContext('test-agent'),
-    );
-    assert.equal(replaced.content, `Memory record updated. id=${record.id} revision=2 scope=user`);
-
-    const removed = await tool.call(
-      { action: 'remove', record_id: record.id, expected_revision: 2 },
-      createToolContext('test-agent'),
-    );
-    assert.equal(removed.content, `Memory record removed. id=${record.id}`);
-  });
-
-  it('routes Dreaming workspace additions to the explicitly selected workspace', async () => {
-    const store = new MemoryStore();
-    const firstPath = path.join(tempDir, 'workspace-a');
-    const secondPath = path.join(tempDir, 'workspace-b');
-    const firstId = store.ensureWorkspace(firstPath);
-    const secondId = store.ensureWorkspace(secondPath);
-    const tool = createMemoryTool(new FileMemoryProvider(), { allowExplicitWorkspace: true });
-
-    const result = await tool.call(
-      {
-        action: 'add',
-        target: 'workspace',
-        working_directory: secondPath,
-        content: '仅属于 workspace-b',
-        importance: 'high',
-      },
-      createToolContext('dreaming-agent'),
-    );
-
-    assert.equal(result.is_error, false);
-    assert.equal(store.list('workspace', firstId).length, 0);
-    assert.equal(store.list('workspace', secondId)[0]?.content, '仅属于 workspace-b');
-    assert.equal(store.list('workspace', secondId)[0]?.importance, 75);
-    assert.equal(store.listAudit()[0]?.workspacePath, secondPath);
   });
 
   it('keeps only the most recent audit events', () => {
@@ -332,26 +155,4 @@ describe('MemoryStore', () => {
     assert.equal(store.search('EC2 服务器 ec2-china', ['global'])[0]?.id, record.id);
   });
 
-  it('finds workspace memory using natural-language terms containing a hyphen', async () => {
-    const provider = new FileMemoryProvider();
-    provider.setWorkspaceDir(path.join(tempDir, 'agent-hub'));
-    const memoryTool = createMemoryTool(provider);
-    const searchTool = createMemorySearchTool(provider);
-    const content = 'zerone-agents monorepo 集合的本地绝对路径：agent-hub';
-
-    await memoryTool.call(
-      { action: 'add', target: 'workspace', content, importance: 'medium' },
-      createToolContext('test-agent'),
-    );
-
-    const result = await searchTool.call(
-      { query: 'zerone-agents monorepo 集合的本地绝对路径', limit: 5 },
-      createToolContext('test-agent'),
-    );
-
-    assert.equal(typeof result.content, 'string');
-    if (typeof result.content !== 'string') return;
-    assert.match(result.content, /scope=workspace/);
-    assert.match(result.content, new RegExp(content));
-  });
 });

@@ -8,7 +8,5 @@ export { MemorySummary } from './summary';
 export type { SummaryConfig } from './summary';
 export { MemoryStore, MemoryConflictError, canonicalizeWorkspacePath, workspaceIdForPath } from './store';
 export type { MemoryRecord, MemoryAuditEvent, MemoryScope, MemoryStatus } from './store';
-export { createMemoryTool } from './memory-tool';
 export { createSessionSearchTool } from './session-search-tool';
-export { createMemorySearchTool } from './memory-search-tool';
 export type { MemoryTarget, MemoryEntry, MemoryStats, MemorySearchResult, SessionInfo, MessageInfo } from './types';
