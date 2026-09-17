@@ -61,6 +61,18 @@ describe('generation cache reconciliation', () => {
     );
   });
 
+  it('replaces an optimistic compact command stored later as plain text', () => {
+    const displayMessage = 'Compress context(/compact)';
+
+    assert.deepEqual(
+      mergeLiveMessages(
+        [message('temp-compact', JSON.stringify([{ type: 'text', text: displayMessage }]), 'user')],
+        [message('compact-user', displayMessage, 'user', 1)],
+      ).map(item => item.id),
+      ['compact-user'],
+    );
+  });
+
   it('validates exact proof before changing cache and rereads concurrent cache updates after fetch', async () => {
     setSessionCache('s', { ...base, messages: [message('old', 'older', 'assistant', 1)] });
     globalThis.fetch = (async input => {

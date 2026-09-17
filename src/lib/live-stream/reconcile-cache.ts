@@ -27,13 +27,20 @@ function normalizeAttachmentComment(text: string): string {
 function userEchoKey(content: string): string {
   try {
     const blocks: unknown = JSON.parse(content);
-    if (!Array.isArray(blocks)) return normalizeAttachmentComment(content);
-    return JSON.stringify(blocks.map(block => {
+    if (!Array.isArray(blocks)) return `text:${normalizeAttachmentComment(content)}`;
+    const normalizedBlocks = blocks.map(block => {
       if (!isRecord(block) || block.type !== 'text' || typeof block.text !== 'string') return block;
       return { ...block, text: normalizeAttachmentComment(block.text) };
-    }));
+    });
+    if (normalizedBlocks.length === 1) {
+      const block = normalizedBlocks[0];
+      if (isRecord(block) && block.type === 'text' && typeof block.text === 'string') {
+        return `text:${block.text}`;
+      }
+    }
+    return `blocks:${JSON.stringify(normalizedBlocks)}`;
   } catch {
-    return normalizeAttachmentComment(content);
+    return `text:${normalizeAttachmentComment(content)}`;
   }
 }
 
