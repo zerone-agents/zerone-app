@@ -71,7 +71,7 @@ export interface RuntimeEventCallbacks {
   onSubagentDone?: (info: SubagentDoneInfo) => void;
   onToolOutput: (data: string) => void;
   onToolProgress: (toolName: string, elapsedSeconds: number) => void;
-  onCompact: (data: { phase: string; text?: string; summary?: string }) => void;
+  onCompact: (data: { phase: string; text?: string; summary?: string; error?: string }) => void;
   onStatus: (text: string | undefined) => void;
   onWarning?: (message: string) => void;
   onRetry?: (retry: { attempt: number; errorType: string; delayMs: number }) => void;
@@ -228,6 +228,7 @@ export function handleRuntimeEvent(
           phase: compactData.phase,
           text: compactData.text,
           summary: compactData.summary,
+          error: compactData.error,
         });
       } catch {
         // skip malformed compact data

@@ -41,6 +41,7 @@ export function assembleFinalContent(stream: StreamCore, accumulated: string): s
           summary: block.compactSummary,
           content: block.content,
           duration: Math.ceil((block.durationMs ?? 0) / 1000) || undefined,
+          ...(block.compactError ? { error: block.compactError } : {}),
         });
       } else if (block.type === 'warning') {
         contentBlocks.push({ type: 'warning', content: block.content });

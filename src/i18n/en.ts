@@ -847,6 +847,8 @@ const en = {
 
   'compact.title': 'Compressing context...',
   'compact.completed': 'Context compressed',
+  'compact.failed': 'Context compression failed',
+  'compact.errorDetails': 'Error details',
   'compact.summary': 'Summary',
   'compact.inProgress': 'Generating compressed summary...',
   'compact.trigger': 'Compress context',

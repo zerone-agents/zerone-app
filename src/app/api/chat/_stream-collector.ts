@@ -112,7 +112,7 @@ function handleCompactEvent(state: CollectorState, event: AgentRuntimeEvent): vo
   try {
     const compactData = JSON.parse(event.data);
     const existingIdx = state.contentBlocks.findIndex(
-      (b) => b.type === 'compact' && b.phase !== 'end'
+      (b) => b.type === 'compact' && b.phase !== 'end' && b.phase !== 'failed'
     );
     if (existingIdx >= 0) {
       const block = state.contentBlocks[existingIdx];
@@ -122,6 +122,10 @@ function handleCompactEvent(state: CollectorState, event: AgentRuntimeEvent): vo
           block.phase = 'end';
           block.summary = compactData.summary ?? '';
         }
+        if (compactData.phase === 'failed') {
+          block.phase = 'failed';
+          block.error = compactData.error ?? '';
+        }
       }
     } else {
       state.contentBlocks.push({
@@ -129,6 +133,7 @@ function handleCompactEvent(state: CollectorState, event: AgentRuntimeEvent): vo
         phase: compactData.phase,
         summary: compactData.summary,
         content: compactData.text,
+        error: compactData.error,
       });
     }
   } catch {

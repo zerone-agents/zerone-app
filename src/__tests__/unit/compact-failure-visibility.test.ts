@@ -1,0 +1,283 @@
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+import type { CompactSessionResult, SDKCompactMessage } from '@zerone-agent/agent-sdk';
+import { createCompactRuntimeStream } from '@/app/api/chat/compact/_compact-event-stream';
+import { collectCompactStream } from '@/app/api/chat/compact/_collect-compact-stream';
+import { getStreamRegistry } from '@/lib/stream-registry';
+import {
+  acquireSessionLock,
+  getDb,
+  getMessages,
+  getSession,
+  setSessionRuntimeStatus,
+  StreamGenerationStore,
+} from '@/lib/db';
+import {
+  updateOrCreateCompactBlock,
+  type StreamCore,
+} from '@/lib/stream-session-manager/stream-blocks';
+import {
+  parseContentBlocks,
+  parsedToStreamingBlocks,
+} from '@/components/chat/message-parsers';
+import type { AgentRuntimeEvent } from '@/types';
+
+/** Issue #195: a failed manual /compact must surface a visible error state and
+ * must never render the success label. SDK 3.5.0 carries the failure reason on
+ * the terminal compact event and the session result (`error?: string`). */
+
+const RATE_LIMIT_ERROR = 'OpenAI API error: 429 Too Many Requests: rate limit exceeded, retry after 12s';
+
+function baseResult(over: Partial<CompactSessionResult>): CompactSessionResult {
+  return {
+    summary: '',
+    compacted: false,
+    messages: [],
+    state: {
+      compacted: false,
+      turnCounter: 0,
+      consecutiveFailures: 1,
+      lastInputTokens: 0,
+      lastOutputTokens: 0,
+    },
+    ...over,
+  };
+}
+
+async function* fakeCompactStream(
+  msgs: SDKCompactMessage[],
+  result: CompactSessionResult,
+): AsyncGenerator<SDKCompactMessage, CompactSessionResult> {
+  for (const msg of msgs) yield msg;
+  return result;
+}
+
+async function drainEvents(stream: ReadableStream<AgentRuntimeEvent>): Promise<AgentRuntimeEvent[]> {
+  const reader = stream.getReader();
+  const events: AgentRuntimeEvent[] = [];
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) break;
+    events.push(next.value);
+  }
+  return events;
+}
+
+function compactPhases(events: AgentRuntimeEvent[]): string[] {
+  return events
+    .filter((e) => e.type === 'compact')
+    .map((e) => (JSON.parse(e.data) as { phase: string }).phase);
+}
+
+function compactPayloads(events: AgentRuntimeEvent[]): Array<Record<string, unknown>> {
+  return events
+    .filter((e) => e.type === 'compact')
+    .map((e) => JSON.parse(e.data) as Record<string, unknown>);
+}
+
+function makeStreamCore(): StreamCore {
+  return {
+    sessionId: 'compact-failure-test',
+    streamingBlocksArray: [],
+    toolUsesArray: [],
+    toolResultsArray: [],
+    accumulatedText: '',
+    accumulatedReasoning: '',
+    toolOutputAccumulated: '',
+    toolTimeoutInfo: null,
+    isIdleTimeout: false,
+  };
+}
+
+it('translates a failed SDK compaction into a failed phase and never emits a success end', async () => {
+  const gen = fakeCompactStream([
+    { type: 'compact', phase: 'start' },
+    { type: 'compact', phase: 'progress', text: 'partial summary ' },
+    { type: 'compact', phase: 'end', summary: '', error: RATE_LIMIT_ERROR },
+  ], baseResult({ error: RATE_LIMIT_ERROR }));
+
+  const events = await drainEvents(createCompactRuntimeStream(gen));
+
+  assert.deepEqual(compactPhases(events), ['start', 'progress', 'failed']);
+  const failed = compactPayloads(events).at(-1)!;
+  assert.equal(failed.error, RATE_LIMIT_ERROR);
+  assert.equal(failed.summary, undefined);
+  assert.ok(events.some((e) => e.type === 'done'), 'stream must still terminate normally');
+});
+
+it('forwards a successful compaction end unchanged', async () => {
+  const gen = fakeCompactStream([
+    { type: 'compact', phase: 'start' },
+    { type: 'compact', phase: 'progress', text: 'summ ' },
+    { type: 'compact', phase: 'end', summary: 'the summary' },
+  ], baseResult({ summary: 'the summary', compacted: true }));
+
+  const events = await drainEvents(createCompactRuntimeStream(gen));
+
+  assert.deepEqual(compactPhases(events), ['start', 'progress', 'end']);
+  const end = compactPayloads(events).at(-1)!;
+  assert.equal(end.summary, 'the summary');
+  assert.equal(end.error, undefined);
+  assert.ok(events.some((e) => e.type === 'done'));
+});
+
+it('forwards an end without error as-is (nothing-to-compact is not a failure)', async () => {
+  const gen = fakeCompactStream([
+    { type: 'compact', phase: 'end', summary: '' },
+  ], baseResult({}));
+
+  const events = await drainEvents(createCompactRuntimeStream(gen));
+
+  assert.deepEqual(compactPhases(events), ['end']);
+});
+
+it('marks the compact block failed when the generator throws', async () => {
+  async function* gen(): AsyncGenerator<SDKCompactMessage, CompactSessionResult> {
+    yield { type: 'compact', phase: 'start' };
+    throw new Error('Session not found: abc');
+  }
+
+  const events = await drainEvents(createCompactRuntimeStream(gen()));
+
+  assert.deepEqual(compactPhases(events), ['start', 'failed']);
+  const failed = compactPayloads(events).at(-1)!;
+  assert.match(String(failed.error), /Session not found: abc/);
+  assert.ok(events.some((e) => e.type === 'error'), 'hard errors keep the error event');
+});
+
+it('falls back to the failed result when the SDK ends without a terminal event', async () => {
+  const gen = fakeCompactStream(
+    [{ type: 'compact', phase: 'start' }],
+    baseResult({ error: 'boom' }),
+  );
+
+  const events = await drainEvents(createCompactRuntimeStream(gen));
+
+  assert.deepEqual(compactPhases(events), ['start', 'failed']);
+  assert.equal(compactPayloads(events).at(-1)!.error, 'boom');
+  assert.ok(events.some((e) => e.type === 'done'));
+});
+
+it('falls back to a success end when the SDK result is compacted without a terminal event', async () => {
+  const gen = fakeCompactStream(
+    [{ type: 'compact', phase: 'start' }],
+    baseResult({ summary: 'late summary', compacted: true }),
+  );
+
+  const events = await drainEvents(createCompactRuntimeStream(gen));
+
+  assert.deepEqual(compactPhases(events), ['start', 'end']);
+  assert.equal(compactPayloads(events).at(-1)!.summary, 'late summary');
+});
+
+it('persists a failed compact block with its error and returns the session to idle', async () => {
+  const db = getDb();
+  const sessionId = crypto.randomUUID();
+  const registry = getStreamRegistry();
+  db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  const store = new StreamGenerationStore(db);
+  assert.equal(acquireSessionLock(sessionId, 'compact-fail', 'test', 600), true);
+  setSessionRuntimeStatus(sessionId, 'compacting');
+
+  const gen = fakeCompactStream([
+    { type: 'compact', phase: 'start' },
+    { type: 'compact', phase: 'end', summary: '', error: RATE_LIMIT_ERROR },
+  ], baseResult({ error: RATE_LIMIT_ERROR }));
+  const { collectorStream, generation } = registry.register(
+    sessionId,
+    () => createCompactRuntimeStream(gen),
+    { sdkSessionId: '', lifecycle: store },
+  );
+
+  await collectCompactStream(collectorStream, sessionId, 'compact-fail', generation);
+
+  const { messages } = getMessages(sessionId);
+  const assistant = messages.find((m) => m.role === 'assistant');
+  assert.ok(assistant, 'a failed compact attempt is still persisted for history');
+  const blocks = JSON.parse(assistant.content) as Array<Record<string, unknown>>;
+  assert.equal(blocks[0]?.type, 'compact');
+  assert.equal(blocks[0]?.phase, 'failed');
+  assert.equal(blocks[0]?.error, RATE_LIMIT_ERROR);
+  assert.ok(
+    !messages.some((m) => m.role === 'error'),
+    'a graceful provider failure must not be recorded as a stream error message',
+  );
+  assert.equal(getSession(sessionId)?.runtime_status, 'idle');
+  registry.dispose();
+});
+
+it('persists a successful compact block with its summary through the same pipeline', async () => {
+  const db = getDb();
+  const sessionId = crypto.randomUUID();
+  const registry = getStreamRegistry();
+  db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  const store = new StreamGenerationStore(db);
+  assert.equal(acquireSessionLock(sessionId, 'compact-ok', 'test', 600), true);
+  setSessionRuntimeStatus(sessionId, 'compacting');
+
+  const gen = fakeCompactStream([
+    { type: 'compact', phase: 'start' },
+    { type: 'compact', phase: 'progress', text: 'summ ' },
+    { type: 'compact', phase: 'end', summary: 'success summary' },
+  ], baseResult({ summary: 'success summary', compacted: true }));
+  const { collectorStream, generation } = registry.register(
+    sessionId,
+    () => createCompactRuntimeStream(gen),
+    { sdkSessionId: '', lifecycle: store },
+  );
+
+  await collectCompactStream(collectorStream, sessionId, 'compact-ok', generation);
+
+  const { messages } = getMessages(sessionId);
+  const assistant = messages.find((m) => m.role === 'assistant');
+  assert.ok(assistant);
+  const blocks = JSON.parse(assistant.content) as Array<Record<string, unknown>>;
+  assert.equal(blocks[0]?.type, 'compact');
+  assert.equal(blocks[0]?.phase, 'end');
+  assert.equal(blocks[0]?.summary, 'success summary');
+  assert.equal(blocks[0]?.error, undefined);
+  assert.equal(getSession(sessionId)?.runtime_status, 'idle');
+  registry.dispose();
+});
+
+it('finalizes a streaming compact block into the failed state', () => {
+  const stream = makeStreamCore();
+  updateOrCreateCompactBlock(stream, 'start');
+  updateOrCreateCompactBlock(stream, 'progress', 'partial ');
+  updateOrCreateCompactBlock(stream, 'failed', undefined, undefined, 'rate limited');
+
+  const block = stream.streamingBlocksArray[0];
+  assert.equal(block.type, 'compact');
+  assert.equal(block.isStreaming, false);
+  assert.equal(block.compactPhase, 'failed');
+  assert.equal(block.compactError, 'rate limited');
+  assert.equal(block.compactSummary, undefined);
+  assert.equal(block.content, 'partial ');
+});
+
+it('creates a failed compact block when no streaming block exists', () => {
+  const stream = makeStreamCore();
+  updateOrCreateCompactBlock(stream, 'failed', undefined, undefined, 'boom');
+
+  const block = stream.streamingBlocksArray.at(-1)!;
+  assert.equal(block.type, 'compact');
+  assert.equal(block.compactPhase, 'failed');
+  assert.equal(block.compactError, 'boom');
+  assert.equal(block.isStreaming, false);
+});
+
+it('replays a persisted failed compact block with its error', () => {
+  const content = JSON.stringify([
+    { type: 'compact', phase: 'failed', summary: '', content: '', error: 'rate limited' },
+  ]);
+
+  const parsed = parseContentBlocks(content);
+  assert.equal(parsed[0]?.type, 'compact');
+  assert.equal((parsed[0] as { error?: string }).error, 'rate limited');
+
+  const blocks = parsedToStreamingBlocks(content);
+  assert.equal(blocks[0]?.type, 'compact');
+  assert.equal(blocks[0]?.compactPhase, 'failed');
+  assert.equal(blocks[0]?.compactError, 'rate limited');
+  assert.equal(blocks[0]?.isStreaming, false);
+});

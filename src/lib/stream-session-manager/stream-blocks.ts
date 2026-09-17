@@ -568,6 +568,7 @@ export function updateOrCreateCompactBlock(
   phase: string,
   text?: string,
   summary?: string,
+  error?: string,
 ): void {
   const existingIdx = stream.streamingBlocksArray.findIndex(
     b => b.type === 'compact' && b.isStreaming
@@ -587,6 +588,14 @@ export function updateOrCreateCompactBlock(
         updated.durationMs = projectionTime(stream) - existing._startedAt;
       }
     }
+    if (phase === 'failed') {
+      updated.isStreaming = false;
+      updated.compactPhase = 'failed';
+      updated.compactError = error || '';
+      if (existing._startedAt) {
+        updated.durationMs = projectionTime(stream) - existing._startedAt;
+      }
+    }
     const newBlocks = [...stream.streamingBlocksArray];
     newBlocks[existingIdx] = updated;
     stream.streamingBlocksArray = newBlocks;
@@ -602,6 +611,24 @@ export function updateOrCreateCompactBlock(
         content: text || '',
         isStreaming: true,
         compactPhase: phase as 'start' | 'progress',
+        _startedAt: projectionTime(stream),
+      },
+    ];
+  } else if (phase === 'failed') {
+    // A failure without a streaming predecessor (e.g. the generator threw
+    // before yielding start) still needs a visible terminal block.
+    if (stream.streamingBlocksArray.length > 0) {
+      closeLastStreamingBlock(stream);
+    }
+    stream.streamingBlocksArray = [
+      ...stream.streamingBlocksArray,
+      {
+        type: 'compact',
+        id: `compact-${projectionKey(stream)}`,
+        content: '',
+        isStreaming: false,
+        compactPhase: 'failed',
+        compactError: error || '',
         _startedAt: projectionTime(stream),
       },
     ];

@@ -312,8 +312,9 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
           phase: string;
           text?: string;
           summary?: string;
+          error?: string;
         };
-        updateOrCreateCompactBlock(state, compactData.phase, compactData.text, compactData.summary);
+        updateOrCreateCompactBlock(state, compactData.phase, compactData.text, compactData.summary, compactData.error);
       } catch {
         // malformed compact data — skip
       }
