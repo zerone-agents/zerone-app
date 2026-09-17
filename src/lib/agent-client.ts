@@ -41,7 +41,7 @@ const sharedMemoryEvents = memoryEvents;
 const summaryMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'summary', events: sharedMemoryEvents });
 const dreamingMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'dreaming', events: sharedMemoryEvents });
 
-const summarySessionSearchTool = createSessionSearchTool(summaryMemoryProvider);
+const summarySessionSearchTool = createSessionSearchTool(summaryMemoryProvider, { deferred: false });
 
 const MEMORY_SUMMARY_INTERVAL_MS = 60 * 60 * 1000;
 const MEMORY_SUMMARY_INACTIVITY_MS = 30 * 60 * 1000;
