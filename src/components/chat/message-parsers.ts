@@ -1,11 +1,11 @@
-import type { FileAttachment, StreamingBlock } from '@/types';
+import type { CompactPhase, FileAttachment, StreamingBlock } from '@/types';
 
 export type ParsedContentBlock =
   | { type: 'text'; content: string }
   | { type: 'reasoning'; content: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean; metadata?: unknown }
-  | { type: 'compact'; phase?: string; summary?: string; content?: string }
+  | { type: 'compact'; phase?: string; summary?: string; content?: string; error?: string; compacted?: boolean }
   | { type: 'warning'; content: string }
   | { type: 'skill'; name: string };
 
@@ -22,6 +22,8 @@ interface RawBlock {
   metadata?: unknown;
   phase?: string;
   summary?: string;
+  error?: string;
+  compacted?: boolean;
 }
 
 function parseRawBlocks(json: string): RawBlock[] | null {
@@ -35,7 +37,7 @@ function toParsedBlock(block: RawBlock): ParsedContentBlock | null {
   if (block.type === 'reasoning' && block.reasoning) return { type: 'reasoning', content: block.reasoning };
   if (block.type === 'tool_use' && block.id && block.name) return { type: 'tool_use', id: block.id, name: block.name, input: block.input ?? {} };
   if (block.type === 'tool_result' && block.tool_use_id) return { type: 'tool_result', tool_use_id: block.tool_use_id, content: block.content ?? '', is_error: block.is_error, metadata: block.metadata };
-  if (block.type === 'compact') return { type: 'compact', phase: block.phase, summary: block.summary, content: block.content };
+  if (block.type === 'compact') return { type: 'compact', phase: block.phase, summary: block.summary, content: block.content, error: block.error, compacted: block.compacted };
   if (block.type === 'warning' && block.content) return { type: 'warning', content: block.content };
   if (block.type === 'skill' && block.name) return { type: 'skill', name: block.name };
   return null;
@@ -110,8 +112,10 @@ export function parsedToStreamingBlocks(content: string): StreamingBlock[] {
           id: `compact-${index}`,
           content: block.content || '',
           isStreaming: false,
-          compactPhase: (block.phase as 'start' | 'progress' | 'end' | 'boundary') ?? 'end',
+          compactPhase: (block.phase as CompactPhase | undefined) ?? 'end',
           compactSummary: block.summary,
+          compactError: block.error,
+          compacted: block.compacted,
         };
       case 'warning':
         return {

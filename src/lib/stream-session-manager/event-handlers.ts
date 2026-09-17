@@ -102,7 +102,7 @@ export function createEventHandlers(deps: EventHandlerParams): RuntimeEventCallb
     },
     onCompact: (data) => {
       markActive();
-      updateOrCreateCompactBlock(stream, data.phase, data.text, data.summary);
+      updateOrCreateCompactBlock(stream, data);
       const lastBlock = stream.streamingBlocksArray[stream.streamingBlocksArray.length - 1];
       if (lastBlock?.type === 'compact') {
         stream.snapshot = {

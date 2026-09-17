@@ -1,4 +1,4 @@
-import type { AgentRuntimeEvent, PermissionRequestEvent, TokenUsage } from '@/types';
+import type { AgentRuntimeEvent, CompactStreamPayload, PermissionRequestEvent, TokenUsage } from '@/types';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 
 interface RawSdkUsage {
@@ -71,7 +71,7 @@ export interface RuntimeEventCallbacks {
   onSubagentDone?: (info: SubagentDoneInfo) => void;
   onToolOutput: (data: string) => void;
   onToolProgress: (toolName: string, elapsedSeconds: number) => void;
-  onCompact: (data: { phase: string; text?: string; summary?: string }) => void;
+  onCompact: (data: CompactStreamPayload) => void;
   onStatus: (text: string | undefined) => void;
   onWarning?: (message: string) => void;
   onRetry?: (retry: { attempt: number; errorType: string; delayMs: number }) => void;
@@ -223,12 +223,7 @@ export function handleRuntimeEvent(
 
     case 'compact': {
       try {
-        const compactData = JSON.parse(event.data);
-        callbacks.onCompact({
-          phase: compactData.phase,
-          text: compactData.text,
-          summary: compactData.summary,
-        });
+        callbacks.onCompact(JSON.parse(event.data) as CompactStreamPayload);
       } catch {
         // skip malformed compact data
       }

@@ -8,7 +8,7 @@ import { getSession, acquireSessionLock, releaseSessionLock, setSessionRuntimeSt
 import { resolveForAgentRuntime } from '@/lib/provider-resolver';
 import { getStreamRegistry } from '@/lib/stream-registry';
 import { collectCompactStream } from './_collect-compact-stream';
-import type { AgentRuntimeEvent } from '@/types';
+import { createCompactRuntimeStream } from './_compact-event-stream';
 import { getDb, StreamGenerationStore } from '@/lib/db';
 
 export const runtime = 'nodejs';
@@ -68,44 +68,13 @@ export async function POST(request: NextRequest) {
       baseURL: resolved.provider?.base_url ?? undefined,
     });
 
-    const stream = new ReadableStream<AgentRuntimeEvent>({
-      async start(controller) {
-        const generator = compactSessionStream({
-          sessionId: session.sdk_session_id!,
-          provider,
-          model: currentModel ?? 'claude-sonnet-4-6',
-        });
-        try {
-          while (true) {
-            const next = await generator.next();
-            if (next.done) {
-              break;
-            }
-            const msg = next.value;
-            controller.enqueue({
-              type: 'compact',
-              data: JSON.stringify({
-                phase: msg.phase,
-                text: msg.text,
-                summary: msg.summary,
-              }),
-            });
-          }
-
-          controller.enqueue({ type: 'done', data: '' });
-        } catch (err) {
-          console.error('[compact] Stream error:', err);
-          try {
-            controller.enqueue({ type: 'error', data: String(err) });
-          } catch {
-            // controller already closed
-          }
-        } finally {
-          await generator.return(undefined as never).catch(() => {});
-          try { controller.close(); } catch { /* already closed */ }
-        }
-      },
-    });
+    const stream = createCompactRuntimeStream(
+      compactSessionStream({
+        sessionId: session.sdk_session_id!,
+        provider,
+        model: currentModel ?? 'claude-sonnet-4-6',
+      }),
+    );
 
     const registry = getStreamRegistry();
     const { collectorStream, generation } = registry.register(

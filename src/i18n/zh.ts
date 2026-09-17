@@ -844,6 +844,8 @@ const zh: Record<TranslationKey, string> = {
 
   'compact.title': '正在压缩上下文...',
   'compact.completed': '上下文已压缩',
+  'compact.failed': '上下文压缩失败',
+  'compact.errorDetails': '错误详情',
   'compact.summary': '摘要',
   'compact.inProgress': '正在生成压缩摘要...',
   'compact.trigger': '压缩上下文',
