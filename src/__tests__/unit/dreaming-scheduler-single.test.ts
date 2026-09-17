@@ -327,14 +327,14 @@ describe('DreamScheduler (single-instance global)', () => {
         },
       ]),
     };
-    let capturedUserPrompt = '';
+    const capturedUserPrompts: string[] = [];
     const scheduler = new DreamScheduler({
       schedule: '0 3 * * *',
       memoriesDir,
       legacyLastRunFile: path.join(memoriesDir, 'workspace-last-run.json'),
       memoryProvider: provider as never,
       callAgent: (_systemPrompt, userPrompt) => {
-        capturedUserPrompt = userPrompt;
+        capturedUserPrompts.push(userPrompt);
         return Promise.resolve(emptyQueryResult());
       },
       systemPrompt: '',
@@ -343,10 +343,14 @@ describe('DreamScheduler (single-instance global)', () => {
 
     await scheduler.runAll();
 
+    assert.equal(capturedUserPrompts.length, 3);
+    const capturedUserPrompt = capturedUserPrompts.join('\n');
     assert.match(capturedUserPrompt, /工作区记忆 \/projects\/a：80% 已用（8000\/10000 加权字符）/);
     assert.match(capturedUserPrompt, /工作区记忆 \/projects\/b：2% 已用（200\/10000 加权字符）/);
-    assert.match(capturedUserPrompt, /### \/projects\/a/);
-    assert.match(capturedUserPrompt, /### \/projects\/b/);
+    assert.match(capturedUserPrompts[1]!, /### \/projects\/a/);
+    assert.doesNotMatch(capturedUserPrompts[1]!, /### \/projects\/b/);
+    assert.match(capturedUserPrompts[2]!, /### \/projects\/b/);
+    assert.doesNotMatch(capturedUserPrompts[2]!, /### \/projects\/a/);
     assert.match(capturedUserPrompt, /\[Updated: 2026-08-01\]/);
     assert.match(capturedUserPrompt, /\[Updated: 2026-09-02\]/);
     scheduler.stop();
