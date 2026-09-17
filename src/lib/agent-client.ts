@@ -43,7 +43,7 @@ const sharedMemoryEvents = memoryEvents;
 const summaryMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'summary', events: sharedMemoryEvents });
 const dreamingMemoryProvider = new FileMemoryProvider(undefined, { footprintSource: 'dreaming', events: sharedMemoryEvents });
 
-const summarySessionSearchTool = createSessionSearchTool(summaryMemoryProvider);
+const summarySessionSearchTool = createSessionSearchTool(summaryMemoryProvider, { deferred: false });
 const dreamingMemoryTool = createMemoryTool(dreamingMemoryProvider, { allowExplicitWorkspace: true });
 const dreamingMemorySearchTool = createMemorySearchTool(dreamingMemoryProvider);
 
