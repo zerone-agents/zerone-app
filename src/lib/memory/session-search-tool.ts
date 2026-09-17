@@ -1,8 +1,8 @@
 import { defineTool } from '@zerone-agent/agent-sdk';
 import type { FileMemoryProvider } from './file-provider';
 
-export function createSessionSearchTool(provider: FileMemoryProvider) {
-  return defineTool({
+export function createSessionSearchTool(provider: FileMemoryProvider, options?: { deferred?: boolean }) {
+  const tool = defineTool({
     name: 'SessionSearch',
     description: `搜索或浏览历史会话记录。
 操作类型：
@@ -70,4 +70,10 @@ export function createSessionSearchTool(provider: FileMemoryProvider) {
       }
     },
   });
+
+  return {
+    ...tool,
+    shortDescription: 'Search and browse previous conversation history',
+    deferred: options?.deferred ?? true,
+  };
 }
