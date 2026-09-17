@@ -77,10 +77,10 @@ export function SessionListItem({
               onNavigate?.(session.id);
             }}
             className={cn(
-              "flex items-center gap-1 rounded-md px-2 py-1.5 transition-all duration-150 min-w-0",
+              "relative flex items-center gap-1 rounded-md px-2 py-1.5 transition-all duration-150 min-w-0",
               isActive
                 ? "bg-primary/10 text-primary font-medium"
-                : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                : "text-sidebar-foreground hover:bg-sidebar-accent focus-within:bg-sidebar-accent hover:text-sidebar-foreground"
             )}
           >
         {/* Left indicator */}
@@ -113,8 +113,15 @@ export function SessionListItem({
             </div>
 
         {/* Right: pin + archive */}
-        <div className="relative h-4 w-9 shrink-0">
-            <div className="absolute right-0 top-0 flex items-center gap-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-opacity">
+        <div
+          className={cn(
+            "absolute right-2 top-1/2 -translate-y-1/2 pl-1 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto group-focus-within:opacity-100 group-focus-within:pointer-events-auto transition-opacity",
+            isActive
+              ? "bg-[color-mix(in_oklab,var(--primary)_10%,var(--sidebar))]"
+              : "bg-sidebar-accent"
+          )}
+        >
+            <div className="flex items-center gap-1">
               <Tooltip>
                 <TooltipTrigger asChild>
                   <Button
