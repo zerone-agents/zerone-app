@@ -4,6 +4,46 @@ import { MESSAGE_PAGE_SIZE } from '../constants';
 import { isPersistedProof, isRecord } from './control-validation';
 import type { PersistedProof } from './protocol';
 
+function normalizeAttachmentComment(text: string): string {
+  const match = text.match(/^<!--files:(.*?)-->/);
+  if (!match) return text;
+  try {
+    const files: unknown = JSON.parse(match[1]);
+    if (!Array.isArray(files)) return text;
+    const identities = files.map(file => {
+      if (!isRecord(file)) return file;
+      if (typeof file.id === 'string' && file.id) return { id: file.id };
+      return {
+        name: typeof file.name === 'string' ? file.name : '',
+        type: typeof file.type === 'string' ? file.type : '',
+      };
+    });
+    return `<!--files:${JSON.stringify(identities)}-->${text.slice(match[0].length)}`;
+  } catch {
+    return text;
+  }
+}
+
+function userEchoKey(content: string): string {
+  try {
+    const blocks: unknown = JSON.parse(content);
+    if (!Array.isArray(blocks)) return `text:${normalizeAttachmentComment(content)}`;
+    const normalizedBlocks = blocks.map(block => {
+      if (!isRecord(block) || block.type !== 'text' || typeof block.text !== 'string') return block;
+      return { ...block, text: normalizeAttachmentComment(block.text) };
+    });
+    if (normalizedBlocks.length === 1) {
+      const block = normalizedBlocks[0];
+      if (isRecord(block) && block.type === 'text' && typeof block.text === 'string') {
+        return `text:${block.text}`;
+      }
+    }
+    return `blocks:${JSON.stringify(normalizedBlocks)}`;
+  } catch {
+    return `text:${normalizeAttachmentComment(content)}`;
+  }
+}
+
 /** Merge by durable identity; preserve newer optimistic messages while replacing matched user echoes. */
 export function mergeLiveMessages(previous: Message[], incoming: Message[]): Message[] {
   const previousIds = new Set(previous.map(message => message.id));
@@ -19,7 +59,8 @@ export function mergeLiveMessages(previous: Message[], incoming: Message[]): Mes
   ];
   const remaining = previous.filter(message => {
     if (!message.id.startsWith('temp-') || message.role !== 'user') return true;
-    const index = echoes.findIndex(echo => echo.content === message.content);
+    const key = userEchoKey(message.content);
+    const index = echoes.findIndex(echo => userEchoKey(echo.content) === key);
     if (index < 0) return true;
     echoes.splice(index, 1); return false;
   });

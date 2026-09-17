@@ -42,6 +42,37 @@ describe('generation cache reconciliation', () => {
     );
   });
 
+  it('replaces an optimistic attachment message after persisted file metadata changes', () => {
+    const optimisticContent = JSON.stringify([{
+      type: 'text',
+      text: '<!--files:[{"id":"file-1","name":"brief.md","type":"text/markdown","size":12}]-->make slides',
+    }]);
+    const persistedContent = JSON.stringify([{
+      type: 'text',
+      text: '<!--files:[{"id":"file-1","name":"brief.md","type":"text/markdown","size":17,"filePath":"/uploads/brief.md"}]-->make slides',
+    }]);
+
+    assert.deepEqual(
+      mergeLiveMessages(
+        [message('temp-file', optimisticContent, 'user')],
+        [message('file-user', persistedContent, 'user', 1)],
+      ).map(item => item.id),
+      ['file-user'],
+    );
+  });
+
+  it('replaces an optimistic compact command stored later as plain text', () => {
+    const displayMessage = 'Compress context(/compact)';
+
+    assert.deepEqual(
+      mergeLiveMessages(
+        [message('temp-compact', JSON.stringify([{ type: 'text', text: displayMessage }]), 'user')],
+        [message('compact-user', displayMessage, 'user', 1)],
+      ).map(item => item.id),
+      ['compact-user'],
+    );
+  });
+
   it('validates exact proof before changing cache and rereads concurrent cache updates after fetch', async () => {
     setSessionCache('s', { ...base, messages: [message('old', 'older', 'assistant', 1)] });
     globalThis.fetch = (async input => {
