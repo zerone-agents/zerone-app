@@ -34,8 +34,7 @@ ${input.systemPrompt}
 工作区晋升要求：必须保持待晋升条目文本与原文完全一致，
 引擎会在 add 成功后自动从工作区中删除被晋升的源条目。
 如需改写，请使用 remove 旧条 + add 新条 的两步方式。
-向 workspace 新增条目时，必须传入该条目所属分组标题中的 working_directory；
-不得猜测路径或把一个工作区的信息写入另一个工作区。
+每次运行只处理当前绑定的 workspace；不得猜测路径或把一个工作区的信息写入另一个工作区。
 
 如果阶段一的结论是无需变更，则不调用任何工具，直接结束。`;
 }
@@ -63,7 +62,7 @@ export function buildDreamingUserPrompt(input: DreamPromptInput): string {
     parts.push('## 工作区记忆');
     parts.push(input.workspaceSnapshot);
     parts.push('（每组以工作区绝对路径分隔。质量足够高的条目可晋升为全局记忆，add 时保持原文一致可触发自动清理源条目。）');
-    parts.push('（如需向某个 workspace 新增条目，Memory add 必须传入该组标题中的 working_directory。）');
+    parts.push('（本次运行只允许向当前绑定的 workspace 写入；其他 workspace 会在各自独立运行中处理。）');
   }
 
   parts.push('');

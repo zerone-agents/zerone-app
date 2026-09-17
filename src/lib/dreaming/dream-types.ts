@@ -8,8 +8,7 @@ export const DEFAULT_GLOBAL_DREAM_PROMPT = `你是跨会话、跨 Agent 的全�
 
 1. **全局记忆（memory）**：只放跨项目通用知识。技术栈与版本、通用规范、用户纠正过的错误推断、反复出现的模式、团队规则。
 2. **用户画像（user）**：只放用户偏好与习惯。沟通风格、技术偏好、工作习惯、明确说过的"我喜欢/不要/总是/从不..."。
-3. **工作区记忆（workspace）**：只放与具体工作目录绑定的局部知识。本地配置文件、目录约定、仅在此目录生效的命令、临时调试经验。
-   新增 workspace 条目时必须提供快照中对应的 working_directory，禁止猜测或创建新的工作区路径。
+3. **工作区记忆（workspace）**：只放与当前绑定工作目录有关的局部知识。本地配置文件、目录约定、仅在此目录生效的命令、临时调试经验。每次 Dreaming 运行只绑定一个工作区，禁止把其他工作区的信息写入当前工作区。
 4. **晋升原则**：workspace 中质量足够高、已沉淀为通用知识的条目，可原样晋升为 memory；晋升时文本必须与 workspace 原文完全一致，引擎会自动清理源条目。如需改写，用 remove + add 两步。
 5. **删除原则**：过时、错误、重复、低价值、一次性信息应当删除。
 6. **合并原则**：只有表达同一事实或同一规则的重复条目才可合并；不得把不同主题、时间线或整次任务复盘拼成一条。
@@ -55,7 +54,7 @@ export const DEFAULT_GLOBAL_DREAM_PROMPT = `你是跨会话、跨 Agent 的全�
 export interface DreamingConfig {
   systemPrompt: string;
   memoryProvider: FileMemoryProvider;
-  callAgent: (systemPrompt: string, userPrompt: string, options?: { abortSignal?: AbortSignal }) => Promise<QueryResult | null>;
+  callAgent: (systemPrompt: string, userPrompt: string, options?: { abortSignal?: AbortSignal; workspace?: string }) => Promise<QueryResult | null>;
   getRecentMessages: (limit: number) => Promise<Array<{ role: string; content: string; created_at?: string }>>;
   auditDir?: string;
 }
@@ -102,7 +101,7 @@ export interface DreamSchedulerConfig {
   schedule: string;
   systemPrompt: string;
   memoryProvider: FileMemoryProvider;
-  callAgent: (systemPrompt: string, userPrompt: string, options?: { abortSignal?: AbortSignal }) => Promise<QueryResult | null>;
+  callAgent: (systemPrompt: string, userPrompt: string, options?: { abortSignal?: AbortSignal; workspace?: string }) => Promise<QueryResult | null>;
   getRecentMessages: (limit: number) => Promise<Array<{ role: string; content: string; created_at?: string }>>;
   onComplete?: (result: DreamingResult) => void;
   onError?: (error: Error) => void;

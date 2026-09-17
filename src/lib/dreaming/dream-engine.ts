@@ -81,13 +81,6 @@ export class DreamEngine {
     const workspaceEntries = (Array.isArray(workspaceGroups) ? workspaceGroups : []).flatMap((g) =>
       (g.entries ?? []).map((e) => ({ workDir: g.workDir, id: e.id, revision: e.revision, content: e.content })),
     );
-    const workspaceSnapshot = workspaceGroups
-      .filter((group) => group.entries.length > 0)
-      .map((group) => [
-        `### ${group.workDir}`,
-        group.entries.map((entry) => formatMemoryRecordProjection(entry.content, entry.importance ?? 50, entry.updatedAt)).join('\n\n---\n\n'),
-      ].join('\n'))
-      .join('\n\n');
     const workspaceStats = workspaceGroups.map((group) => {
       const used = totalWeightedMemoryLength(group.entries.map((entry) => entry.content));
       return {
@@ -104,24 +97,35 @@ export class DreamEngine {
       .map((m) => `[${m.role}]: ${m.content}`)
       .join('\n');
 
-    const promptInput = {
-      systemPrompt: this.config.systemPrompt,
-      memorySnapshot,
-      userSnapshot,
-      workspaceSnapshot: workspaceSnapshot || undefined,
-      recentMessages: recentMessagesText,
-      stats: { memory: memoryStats, user: userStats, workspaces: workspaceStats },
-    };
+    const groupsToProcess = workspaceGroups.filter((group) => group.entries.length > 0);
+    const passes: Array<typeof groupsToProcess[number] | undefined> = [undefined, ...groupsToProcess];
+    const passResults: QueryResult[] = [];
 
-    const systemPrompt = buildDreamingSystemPrompt(promptInput);
-    const userPrompt = buildDreamingUserPrompt(promptInput);
+    for (const group of passes) {
+      if (options.abortSignal?.aborted) return null;
+      const passWorkspaceSnapshot = group
+        ? [`### ${group.workDir}`, group.entries.map((entry) => formatMemoryRecordProjection(entry.content, entry.importance ?? 50, entry.updatedAt)).join('\n\n---\n\n')].join('\n')
+        : undefined;
+      const promptInput = {
+        systemPrompt: this.config.systemPrompt,
+        memorySnapshot,
+        userSnapshot,
+        workspaceSnapshot: passWorkspaceSnapshot,
+        recentMessages: recentMessagesText,
+        stats: { memory: memoryStats, user: userStats, workspaces: group ? [workspaceStats.find((stat) => stat.workDir === group.workDir)!] : [] },
+      };
+      const result = await this.config.callAgent(
+        buildDreamingSystemPrompt(promptInput),
+        buildDreamingUserPrompt(promptInput),
+        { ...options, ...(group ? { workspace: group.workDir } : {}) },
+      );
+      if (result) passResults.push(result);
+    }
 
-    const result = await this.config.callAgent(systemPrompt, userPrompt, options);
+    if (passResults.length === 0) return null;
 
-    if (!result) return null;
-
-    const rawToolCalls = extractToolCallResults(result);
-    const analysisText = result.text?.trim() ?? '';
+    const rawToolCalls = passResults.flatMap(extractToolCallResults);
+    const analysisText = passResults.map((result) => result.text?.trim() ?? '').filter(Boolean).join('\n\n');
     if (!analysisText && rawToolCalls.length === 0) {
       console.warn(TAG, `${GLOBAL_AGENT_ID} Agent 返回空结果，不记录为成功`);
       return null;
