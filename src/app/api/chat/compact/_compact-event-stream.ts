@@ -10,66 +10,55 @@ function compactEvent(payload: Record<string, unknown>): AgentRuntimeEvent {
 /**
  * Translate an SDK compaction generator into runtime stream events (issue #195).
  *
- * SDK 3.5.0 (agent-sdk#109) carries a sanitized `error` on the terminal `end`
- * event and the final result when compaction failed. Failures are re-emitted
- * as a `failed` compact phase so downstream consumers can never mistake them
- * for a success `end` — the block pipeline finalizes `failed` into a visible
- * error state instead of the "Context compressed" label.
+ * The SDK's terminal `end` event is HELD BACK — the authoritative
+ * `CompactSessionResult` alone decides the terminal state, so a success `end`
+ * can only ever be emitted when the SDK reports `compacted: true`:
  *
- * - Provider failure (`end` with `error`) → `{phase: 'failed', error}` + `done`
- * - Success (`end` without `error`) → forwarded unchanged + `done`
- * - `end` without `error` and empty summary (nothing-to-compact identity
- *   path) → forwarded as `end`, matching pre-existing semantics
- * - Generator throw → `failed` compact event + a hard `error` event, then close
- * - Contract violation (no terminal `end` yielded) → the authoritative
- *   `CompactSessionResult` decides the outcome
+ * - `compacted: true`             → `{phase: 'end', summary}` (success)
+ * - `compacted: false` + `error`  → `{phase: 'failed', error}` (visible error state)
+ * - `compacted: false`, no error  → `{phase: 'end', compacted: false}`
+ *   (nothing-to-compact neutral — explicitly not a success)
+ * - Generator throw               → `failed` compact event + a hard `error`
+ *   event, then close
+ *
+ * The sanitized provider error comes from SDK 3.5.0 (zerone-agents/agent-sdk#109).
  */
 export function createCompactRuntimeStream(generator: CompactGenerator): ReadableStream<AgentRuntimeEvent> {
   return new ReadableStream<AgentRuntimeEvent>({
     async start(controller) {
-      let terminalEmitted = false;
-      const emitFailed = (error: string) => {
-        controller.enqueue(compactEvent({ phase: 'failed', error }));
+      const emitTerminal = (result?: CompactSessionResult) => {
+        if (result?.compacted) {
+          controller.enqueue(compactEvent({ phase: 'end', summary: result.summary ?? '' }));
+        } else if (result?.error) {
+          controller.enqueue(compactEvent({ phase: 'failed', error: result.error }));
+        } else {
+          controller.enqueue(compactEvent({ phase: 'end', summary: '', compacted: false }));
+        }
       };
       try {
         for (;;) {
           const next = await generator.next();
           if (next.done) {
-            const result = next.value;
-            // Defensive only: the SDK always yields a terminal end event, but
-            // honor the authoritative result if it never arrived.
-            if (!terminalEmitted) {
-              if (result && result.compacted === false && result.error) {
-                emitFailed(result.error);
-              } else {
-                controller.enqueue(compactEvent({ phase: 'end', summary: result?.summary ?? '' }));
-              }
-            }
+            emitTerminal(next.value);
             controller.enqueue({ type: 'done', data: '' });
             break;
           }
           const msg = next.value;
           if (msg.phase === 'end') {
-            terminalEmitted = true;
-            if (msg.error) {
-              emitFailed(msg.error);
-            } else {
-              controller.enqueue(compactEvent({ phase: 'end', summary: msg.summary ?? '' }));
-            }
-          } else {
-            controller.enqueue(compactEvent({
-              phase: msg.phase,
-              ...(msg.text !== undefined ? { text: msg.text } : {}),
-            }));
+            // Held back: the SDK's end event is not authoritative — the final
+            // result decides, so nothing-to-compact can never render as success.
+            continue;
           }
+          controller.enqueue(compactEvent({
+            phase: msg.phase,
+            ...(msg.text !== undefined ? { text: msg.text } : {}),
+          }));
         }
       } catch (err) {
         console.error('[compact] Stream error:', err);
         const message = err instanceof Error ? err.message : String(err);
         try {
-          if (!terminalEmitted) {
-            emitFailed(message);
-          }
+          controller.enqueue(compactEvent({ phase: 'failed', error: message }));
           controller.enqueue({ type: 'error', data: message });
         } catch {
           // controller already closed

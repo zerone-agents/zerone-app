@@ -332,9 +332,28 @@ export type MessageContentBlock =
   | { type: 'tool_use'; id: string; name: string; input: unknown }
   | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean; metadata?: unknown }
   | { type: 'code'; language: string; code: string }
-  | { type: 'compact'; phase?: string; summary?: string; content?: string; error?: string; duration?: number }
+  | { type: 'compact'; phase?: string; summary?: string; content?: string; error?: string; compacted?: boolean; duration?: number }
   | { type: 'warning'; content: string }
   | { type: 'skill'; name: string };
+
+/** Compact streaming phases. `boundary` marks an auto-compact replay boundary; `failed` a failed compaction (#195). */
+export type CompactPhase = 'start' | 'progress' | 'end' | 'boundary' | 'failed';
+
+/** Payload carried by `compact` runtime events and compact block updates (#195). */
+export interface CompactStreamPayload {
+  phase: CompactPhase;
+  text?: string;
+  summary?: string;
+  /** Sanitized provider error — present only on a failed terminal. */
+  error?: string;
+  /** `false` on a nothing-to-compact terminal — the success label requires `compacted: true`. */
+  compacted?: boolean;
+}
+
+/** Terminal compact phases — a compact block reaching either is finalized. */
+export function isTerminalCompactPhase(phase: string | undefined): boolean {
+  return phase === 'end' || phase === 'failed';
+}
 
 // Helper to parse message content - returns blocks or wraps plain text
 export function parseMessageContent(content: string): MessageContentBlock[] {
@@ -1049,9 +1068,11 @@ export interface StreamingBlock {
   subtaskStatus?: 'completed' | 'failed' | 'aborted';
   children?: StreamingBlock[];
   agentName?: string;
-  compactPhase?: 'start' | 'progress' | 'end' | 'boundary' | 'failed';
+  compactPhase?: CompactPhase;
   compactSummary?: string;
   compactError?: string;
+  /** `false` marks a nothing-to-compact terminal — never a success. */
+  compacted?: boolean;
   metadata?: unknown;
 }
 

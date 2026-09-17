@@ -1,5 +1,6 @@
 import type { ServerStreamState } from './types';
 import type {
+  CompactStreamPayload,
   PermissionRequestEvent,
   AgentRuntimeEvent,
   TokenUsage,
@@ -308,13 +309,7 @@ export function applyRuntimeEvent(state: ServerStreamState, event: AgentRuntimeE
 
     case 'compact': {
       try {
-        const compactData = JSON.parse(event.data) as {
-          phase: string;
-          text?: string;
-          summary?: string;
-          error?: string;
-        };
-        updateOrCreateCompactBlock(state, compactData.phase, compactData.text, compactData.summary, compactData.error);
+        updateOrCreateCompactBlock(state, JSON.parse(event.data) as CompactStreamPayload);
       } catch {
         // malformed compact data — skip
       }

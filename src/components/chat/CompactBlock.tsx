@@ -13,14 +13,29 @@ interface CompactBlockProps {
   block: StreamingBlock;
 }
 
+const truncate = (value: string) => (value.length > 80 ? `${value.slice(0, 77)}...` : value);
+
 export function CompactBlock({ block }: CompactBlockProps) {
   const { t } = useTranslation();
   const detail = useWorkDetailTrigger();
   const isStreaming = block.isStreaming ?? false;
   const isComplete = block.compactPhase === 'end';
   const isFailed = block.compactPhase === 'failed';
+  const isNoop = isComplete && block.compacted === false;
   const summary = block.compactSummary;
   const errorText = block.compactError;
+  const tone = isFailed
+    ? 'text-status-error-foreground'
+    : isNoop
+      ? 'text-muted-foreground'
+      : 'text-primary';
+  const label = isStreaming
+    ? t('compact.title')
+    : isFailed
+      ? t('compact.failed')
+      : isNoop
+        ? t('compact.noHistory')
+        : t('compact.completed');
 
   return (
     <div className="w-full">
@@ -38,23 +53,19 @@ export function CompactBlock({ block }: CompactBlockProps) {
         />
         <ArrowsInLineVertical
           size={14}
-          className={cn('shrink-0', isFailed ? 'text-status-error-foreground' : 'text-primary')}
+          className={cn('shrink-0', tone)}
         />
-        <span className={cn('font-medium shrink-0', isFailed ? 'text-status-error-foreground' : 'text-primary')}>
-          {isStreaming
-            ? <Shimmer>{t('compact.title')}</Shimmer>
-            : isFailed
-              ? t('compact.failed')
-              : t('compact.completed')}
+        <span className={cn('font-medium shrink-0', tone)}>
+          {isStreaming ? <Shimmer>{t('compact.title')}</Shimmer> : label}
         </span>
         {isComplete && summary && (
           <span className="font-mono text-muted-foreground/60 truncate flex-1">
-            {summary.length > 80 ? summary.slice(0, 77) + '...' : summary}
+            {truncate(summary)}
           </span>
         )}
         {isFailed && errorText && (
           <span className="font-mono text-status-error-foreground/60 truncate flex-1">
-            {errorText.length > 80 ? errorText.slice(0, 77) + '...' : errorText}
+            {truncate(errorText)}
           </span>
         )}
         {isStreaming ? (
@@ -62,7 +73,7 @@ export function CompactBlock({ block }: CompactBlockProps) {
         ) : isFailed ? (
           <XCircle size={14} className="shrink-0 text-status-error-foreground" />
         ) : (
-          <CheckCircle size={14} className="shrink-0 text-status-success-foreground" />
+          <CheckCircle size={14} className={cn('shrink-0', isNoop ? 'text-muted-foreground' : 'text-status-success-foreground')} />
         )}
       </Button>
 
@@ -73,10 +84,10 @@ export function CompactBlock({ block }: CompactBlockProps) {
           <span className="flex min-w-0 items-center gap-2">
             <ArrowsInLineVertical
               size={14}
-              className={cn('shrink-0', isFailed ? 'text-status-error-foreground' : 'text-primary')}
+              className={cn('shrink-0', tone)}
             />
-            <span className={cn('shrink-0 font-medium', isFailed ? 'text-status-error-foreground' : 'text-primary')}>
-              {isStreaming ? t('compact.title') : isFailed ? t('compact.failed') : t('compact.completed')}
+            <span className={cn('shrink-0 font-medium', tone)}>
+              {label}
             </span>
             {summary && <span className="truncate text-muted-foreground/60">{summary}</span>}
           </span>

@@ -121,14 +121,32 @@ it('forwards a successful compaction end unchanged', async () => {
   assert.ok(events.some((e) => e.type === 'done'));
 });
 
-it('forwards an end without error as-is (nothing-to-compact is not a failure)', async () => {
+it('renders nothing-to-compact as a neutral terminal, never a success', async () => {
   const gen = fakeCompactStream([
+    { type: 'compact', phase: 'start' },
     { type: 'compact', phase: 'end', summary: '' },
   ], baseResult({}));
 
   const events = await drainEvents(createCompactRuntimeStream(gen));
 
-  assert.deepEqual(compactPhases(events), ['end']);
+  assert.deepEqual(compactPhases(events), ['start', 'end']);
+  const end = compactPayloads(events).at(-1)!;
+  assert.equal(end.compacted, false, 'nothing-to-compact must be explicitly marked compacted: false');
+  assert.equal(end.summary, '');
+  assert.equal(end.error, undefined);
+});
+
+it('gates the terminal on the authoritative result, not the end event', async () => {
+  const gen = fakeCompactStream([
+    { type: 'compact', phase: 'start' },
+    { type: 'compact', phase: 'progress', text: 'looks done ' },
+    { type: 'compact', phase: 'end', summary: 'premature summary' },
+  ], baseResult({ error: RATE_LIMIT_ERROR }));
+
+  const events = await drainEvents(createCompactRuntimeStream(gen));
+
+  assert.deepEqual(compactPhases(events), ['start', 'progress', 'failed']);
+  assert.equal(compactPayloads(events).at(-1)!.error, RATE_LIMIT_ERROR);
 });
 
 it('marks the compact block failed when the generator throws', async () => {
@@ -242,9 +260,9 @@ it('persists a successful compact block with its summary through the same pipeli
 
 it('finalizes a streaming compact block into the failed state', () => {
   const stream = makeStreamCore();
-  updateOrCreateCompactBlock(stream, 'start');
-  updateOrCreateCompactBlock(stream, 'progress', 'partial ');
-  updateOrCreateCompactBlock(stream, 'failed', undefined, undefined, 'rate limited');
+  updateOrCreateCompactBlock(stream, { phase: 'start' });
+  updateOrCreateCompactBlock(stream, { phase: 'progress', text: 'partial ' });
+  updateOrCreateCompactBlock(stream, { phase: 'failed', error: 'rate limited' });
 
   const block = stream.streamingBlocksArray[0];
   assert.equal(block.type, 'compact');
@@ -257,13 +275,31 @@ it('finalizes a streaming compact block into the failed state', () => {
 
 it('creates a failed compact block when no streaming block exists', () => {
   const stream = makeStreamCore();
-  updateOrCreateCompactBlock(stream, 'failed', undefined, undefined, 'boom');
+  updateOrCreateCompactBlock(stream, { phase: 'failed', error: 'boom' });
 
   const block = stream.streamingBlocksArray.at(-1)!;
   assert.equal(block.type, 'compact');
   assert.equal(block.compactPhase, 'failed');
   assert.equal(block.compactError, 'boom');
   assert.equal(block.isStreaming, false);
+});
+
+it('stores the neutral compacted marker on a nothing-to-compact end block', () => {
+  const stream = makeStreamCore();
+  updateOrCreateCompactBlock(stream, { phase: 'start' });
+  updateOrCreateCompactBlock(stream, { phase: 'end', summary: '', compacted: false });
+
+  const block = stream.streamingBlocksArray[0];
+  assert.equal(block.compactPhase, 'end');
+  assert.equal(block.compacted, false);
+});
+
+it('keeps success end blocks without a compacted marker', () => {
+  const stream = makeStreamCore();
+  updateOrCreateCompactBlock(stream, { phase: 'start' });
+  updateOrCreateCompactBlock(stream, { phase: 'end', summary: 'ok' });
+
+  assert.equal(stream.streamingBlocksArray[0].compacted, undefined);
 });
 
 it('replays a persisted failed compact block with its error', () => {
@@ -280,4 +316,14 @@ it('replays a persisted failed compact block with its error', () => {
   assert.equal(blocks[0]?.compactPhase, 'failed');
   assert.equal(blocks[0]?.compactError, 'rate limited');
   assert.equal(blocks[0]?.isStreaming, false);
+});
+
+it('replays a persisted nothing-to-compact block as neutral', () => {
+  const content = JSON.stringify([
+    { type: 'compact', phase: 'end', summary: '', content: '', compacted: false },
+  ]);
+
+  const blocks = parsedToStreamingBlocks(content);
+  assert.equal(blocks[0]?.compactPhase, 'end');
+  assert.equal(blocks[0]?.compacted, false);
 });

@@ -2,7 +2,8 @@ import { addMessage, updateMessageSdkId, updateSdkSessionId, updateSessionModel,
 import { wasSessionInterrupted } from '@/lib/conversation-registry';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 import { notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
-import type { AgentRuntimeEvent, MessageContentBlock, TokenUsage } from '@/types';
+import type { AgentRuntimeEvent, CompactStreamPayload, MessageContentBlock, TokenUsage } from '@/types';
+import { isTerminalCompactPhase } from '@/types';
 import { getDb, StreamGenerationStore } from '@/lib/db';
 import type { StreamGenerationHandle } from '@/lib/stream-registry';
 import { setPendingCollect, deletePendingCollect } from '@/lib/pending-collects';
@@ -110,9 +111,9 @@ function handleToolResultEvent(state: CollectorState, event: AgentRuntimeEvent):
 function handleCompactEvent(state: CollectorState, event: AgentRuntimeEvent): void {
   flushText(state);
   try {
-    const compactData = JSON.parse(event.data);
+    const compactData = JSON.parse(event.data) as CompactStreamPayload;
     const existingIdx = state.contentBlocks.findIndex(
-      (b) => b.type === 'compact' && b.phase !== 'end' && b.phase !== 'failed'
+      (b) => b.type === 'compact' && !isTerminalCompactPhase(b.phase)
     );
     if (existingIdx >= 0) {
       const block = state.contentBlocks[existingIdx];
@@ -121,6 +122,7 @@ function handleCompactEvent(state: CollectorState, event: AgentRuntimeEvent): vo
         if (compactData.phase === 'end') {
           block.phase = 'end';
           block.summary = compactData.summary ?? '';
+          if (compactData.compacted === false) block.compacted = false;
         }
         if (compactData.phase === 'failed') {
           block.phase = 'failed';
@@ -134,6 +136,7 @@ function handleCompactEvent(state: CollectorState, event: AgentRuntimeEvent): vo
         summary: compactData.summary,
         content: compactData.text,
         error: compactData.error,
+        ...(compactData.compacted === false ? { compacted: false } : {}),
       });
     }
   } catch {

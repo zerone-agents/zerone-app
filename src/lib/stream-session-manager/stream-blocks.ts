@@ -1,4 +1,5 @@
 import type {
+  CompactStreamPayload,
   ToolUseInfo,
   ToolResultInfo,
   StreamingBlock,
@@ -8,6 +9,7 @@ import type {
   FileAttachment,
   TokenUsage,
 } from '@/types';
+import { isTerminalCompactPhase } from '@/types';
 import { projectionKey, projectionTime, type ProjectionClock } from '../live-stream/projection-clock';
 
 export interface ActiveStream {
@@ -565,11 +567,9 @@ export function markChildTaskDone(
 
 export function updateOrCreateCompactBlock(
   stream: StreamCore,
-  phase: string,
-  text?: string,
-  summary?: string,
-  error?: string,
+  payload: CompactStreamPayload,
 ): void {
+  const { phase } = payload;
   const existingIdx = stream.streamingBlocksArray.findIndex(
     b => b.type === 'compact' && b.isStreaming
   );
@@ -577,21 +577,18 @@ export function updateOrCreateCompactBlock(
   if (existingIdx !== -1) {
     const existing = stream.streamingBlocksArray[existingIdx];
     const updated = { ...existing };
-    if (text) {
-      updated.content = existing.content + text;
+    if (payload.text) {
+      updated.content = existing.content + payload.text;
     }
-    if (phase === 'end') {
+    if (isTerminalCompactPhase(phase)) {
       updated.isStreaming = false;
-      updated.compactPhase = 'end';
-      updated.compactSummary = summary || '';
-      if (existing._startedAt) {
-        updated.durationMs = projectionTime(stream) - existing._startedAt;
+      updated.compactPhase = phase;
+      if (phase === 'end') {
+        updated.compactSummary = payload.summary || '';
+        if (payload.compacted === false) updated.compacted = false;
+      } else {
+        updated.compactError = payload.error || '';
       }
-    }
-    if (phase === 'failed') {
-      updated.isStreaming = false;
-      updated.compactPhase = 'failed';
-      updated.compactError = error || '';
       if (existing._startedAt) {
         updated.durationMs = projectionTime(stream) - existing._startedAt;
       }
@@ -599,22 +596,7 @@ export function updateOrCreateCompactBlock(
     const newBlocks = [...stream.streamingBlocksArray];
     newBlocks[existingIdx] = updated;
     stream.streamingBlocksArray = newBlocks;
-  } else if (phase === 'start' || phase === 'progress') {
-    if (stream.streamingBlocksArray.length > 0) {
-      closeLastStreamingBlock(stream);
-    }
-    stream.streamingBlocksArray = [
-      ...stream.streamingBlocksArray,
-      {
-        type: 'compact',
-        id: `compact-${projectionKey(stream)}`,
-        content: text || '',
-        isStreaming: true,
-        compactPhase: phase as 'start' | 'progress',
-        _startedAt: projectionTime(stream),
-      },
-    ];
-  } else if (phase === 'failed') {
+  } else if (phase === 'start' || phase === 'progress' || phase === 'failed') {
     // A failure without a streaming predecessor (e.g. the generator threw
     // before yielding start) still needs a visible terminal block.
     if (stream.streamingBlocksArray.length > 0) {
@@ -622,15 +604,20 @@ export function updateOrCreateCompactBlock(
     }
     stream.streamingBlocksArray = [
       ...stream.streamingBlocksArray,
-      {
-        type: 'compact',
-        id: `compact-${projectionKey(stream)}`,
-        content: '',
-        isStreaming: false,
-        compactPhase: 'failed',
-        compactError: error || '',
-        _startedAt: projectionTime(stream),
-      },
+      makeCompactBlock(stream, payload),
     ];
   }
+}
+
+function makeCompactBlock(stream: StreamCore, payload: CompactStreamPayload): StreamingBlock {
+  const failed = payload.phase === 'failed';
+  return {
+    type: 'compact',
+    id: `compact-${projectionKey(stream)}`,
+    content: failed ? '' : payload.text || '',
+    isStreaming: !failed,
+    compactPhase: payload.phase,
+    ...(failed ? { compactError: payload.error || '' } : {}),
+    _startedAt: projectionTime(stream),
+  };
 }
