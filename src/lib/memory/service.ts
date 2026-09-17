@@ -88,7 +88,7 @@ export function restrictMemoryService(
         throw new MemoryValidationError([{
           code: 'content.exceeds_agent_record_limit',
           severity: 'error',
-          message: `Memory content exceeds the Agent record limit (${maxRecordChars} weighted characters).`,
+          message: `Memory content exceeds the Agent record limit (${maxRecordChars} weighted characters). Shorten it to only durable information with genuine future value. Remove activity logs, implementation details, and facts that are cheap to rediscover. If nothing essential remains, skip this memory operation.`,
         }]);
       };
       return {

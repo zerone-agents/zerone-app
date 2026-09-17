@@ -18,6 +18,12 @@ import { buildSkillConfigurationPromptBlock, ensureSkillExample } from '../skill
 import { createSdkDiagnostics } from './diagnostics';
 
 const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'Memory', 'MemorySearch', 'SessionSearch'];
+export const MEMORY_AGENT_GUIDANCE = [
+  'Memory records written by this app are limited to 500 weighted characters per record.',
+  'ASCII characters count as 1; all other Unicode characters count as 2.',
+  'Keep each record to one independently searchable idea in 1–3 sentences.',
+  'Record only durable information with genuine future value; do not store activity logs, temporary status, or details that are cheap to rediscover.',
+].join('\n');
 const SUBAGENT_DELEGATION_TOOLS = new Set(['Task', 'MultiTask']);
 
 export function resolveAvailableSkills(agentId: string): string[] {
@@ -274,7 +280,7 @@ export async function resolveAgentStreamConfig(
     memorySnapshot = '';
   }
   const memoryPromptBlock = wrapMemorySnapshot(memorySnapshot);
-  const appendedPrompt = [appendSystemPrompt, skillConfigurationPromptBlock, mcpPromptBlock, memoryPromptBlock]
+  const appendedPrompt = [appendSystemPrompt, MEMORY_AGENT_GUIDANCE, skillConfigurationPromptBlock, mcpPromptBlock, memoryPromptBlock]
     .filter((part): part is string => !!part)
     .join('\n\n') || undefined;
 

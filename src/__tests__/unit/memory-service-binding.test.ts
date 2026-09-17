@@ -51,12 +51,22 @@ describe('restricted MemoryService workspace binding', () => {
     try {
       const service = restrictMemoryService(source, {}, undefined, null, 500);
       const session = await service.bind({ actor: 'session', workspace: '/' });
+      const expectedMessage = 'Memory content exceeds the Agent record limit (500 weighted characters). Shorten it to only durable information with genuine future value. Remove activity logs, implementation details, and facts that are cheap to rediscover. If nothing essential remains, skip this memory operation.';
       await assert.rejects(
         () => session.add({ scope: 'global', content: '中'.repeat(251), importance: 50 }),
         (error) => error instanceof MemoryValidationError
-          && error.findings.some((finding) => finding.code === 'content.exceeds_agent_record_limit'),
+          && error.findings.some((finding) => finding.code === 'content.exceeds_agent_record_limit'
+            && finding.message === expectedMessage),
       );
-      assert.equal((await source.admin.queryRecords({})).length, 0);
+      const added = await session.add({ scope: 'global', content: 'durable fact', importance: 50 });
+      assert.ok(added.record);
+      await assert.rejects(
+        () => session.replace(added.record!.id, added.record!.revision, { content: '中'.repeat(251) }),
+        (error) => error instanceof MemoryValidationError
+          && error.findings.some((finding) => finding.code === 'content.exceeds_agent_record_limit'
+            && finding.message === expectedMessage),
+      );
+      assert.equal((await source.admin.queryRecords({})).length, 1);
     } finally {
       await source.stop();
     }

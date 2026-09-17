@@ -6,10 +6,7 @@ import os from 'os';
 import type { QueryResult } from '@zerone-agent/agent-sdk';
 import { MemorySummary } from '../../lib/memory/summary';
 import type { SummaryConfig } from '../../lib/memory/summary';
-import { createMemoryTool } from '../../lib/memory/memory-tool';
-import { createMemorySearchTool } from '../../lib/memory/memory-search-tool';
 import { createSessionSearchTool } from '../../lib/memory/session-search-tool';
-import type { MemoryTarget } from '../../lib/memory/types';
 import type { ChatSession } from '@/types';
 
 let tmpDir: string;
@@ -37,11 +34,7 @@ function createProvider(): import('../../lib/memory/file-provider').FileMemoryPr
 }
 
 function createTools(provider: import('../../lib/memory/file-provider').FileMemoryProvider) {
-  return [
-    createMemoryTool(provider, { allowedTargets: ['workspace'] as MemoryTarget[] }),
-    createMemorySearchTool(provider),
-    createSessionSearchTool(provider),
-  ];
+  return [createSessionSearchTool(provider)];
 }
 
 function makeSession(overrides: Partial<ChatSession> = {}): ChatSession {
@@ -189,7 +182,7 @@ describe('MemorySummary', () => {
       getLatestMessage: () => ({ createdAt: toDbTime(new Date(Date.now() - 20 * 60 * 1000).toISOString()) }),
       getRecentMessages: async () => [{ role: 'user', content: 'hello' }],
       memoryProvider: provider,
-      tools: [createMemoryTool(provider, { allowedTargets: ['workspace'] as MemoryTarget[] })],
+      tools: [],
     });
 
     const summary = new MemorySummary(config);
@@ -207,7 +200,6 @@ describe('MemorySummary', () => {
       getRecentMessages: async () => [{ role: 'user', content: 'hello' }],
       memoryProvider: provider,
       tools: [
-        createMemoryTool(provider, { allowedTargets: ['workspace'] as MemoryTarget[] }),
         createSessionSearchTool(provider),
       ],
     });
@@ -255,7 +247,7 @@ describe('MemorySummary', () => {
     assert.ok(captured[0].userPrompt.includes(path.join(tmpDir, 'project')));
   });
 
-  it('summarizes inactive sessions with new messages via Memory tool', async () => {
+  it('summarizes inactive sessions with new messages', async () => {
     const oldDate = toDbTime(new Date(Date.now() - 20 * 60 * 1000).toISOString());
     const captured: { systemPrompt: string; userPrompt: string; tools: string[] }[] = [];
     const config = makeConfig({
@@ -267,17 +259,8 @@ describe('MemorySummary', () => {
       ],
       callAgent: async (systemPrompt, userPrompt, context) => {
         captured.push({ systemPrompt, userPrompt, tools: context.tools.map((t) => t.name) });
-        const memoryTool = context.tools.find((t) => t.name === 'Memory');
-        if (memoryTool) {
-          await (memoryTool as unknown as { call: (input: unknown) => Promise<unknown> }).call({
-            action: 'add',
-            target: 'workspace',
-            content: '用户打招呼，助手回应',
-            importance: 'medium',
-          });
-        }
         return {
-          text: '已记录工作区记忆',
+          text: '无需更新',
           num_turns: 1,
           messages: [],
           summary: { toolCallCount: 1 },
@@ -290,12 +273,7 @@ describe('MemorySummary', () => {
     await (summary as unknown as { tick(): Promise<void> }).tick();
 
     assert.equal(captured.length, 1);
-    assert.deepEqual(captured[0].tools.sort(), ['Memory', 'MemorySearch', 'SessionSearch']);
-
-    const events = new MemoryStore().listAudit();
-    assert.ok(events.length >= 1);
-    assert.equal(events[0].actor, 'summary');
-    assert.ok(events.some((event) => event.afterContent === '用户打招呼，助手回应'));
+    assert.deepEqual(captured[0].tools, ['SessionSearch']);
   });
 
   it('writes a compact summary audit record without the conversation transcript', async () => {
