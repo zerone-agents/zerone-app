@@ -149,7 +149,8 @@ function buildResolution(
   const protocol = provider.protocol as Protocol;
   const authStyle = inferAuthStyleFromProvider(provider);
 
-  // Get available models: DB provider_models take priority, then catalog defaults
+  // Match the UI catalog: preserve selections sharing a wire model ID and
+  // use DB rows only for custom models absent from the remote catalog.
   let availableModels: CatalogModel[];
   if (provider.is_builtin) {
     const builtinPreset = getVendorPresets().find(p => p.key === provider.preset_key);
@@ -157,10 +158,17 @@ function buildResolution(
   } else {
     availableModels = getDefaultModelsForProvider(provider.preset_key);
   }
+  const selectionIds = new Set<string>();
+  availableModels = availableModels.filter((model) => {
+    const selectionId = model.selectionId || model.modelId;
+    if (selectionIds.has(selectionId)) return false;
+    selectionIds.add(selectionId);
+    return true;
+  }).map((model) => ({ ...model, selectionId: model.selectionId || model.modelId }));
   try {
     const dbModels = getModelsForProvider(provider.id);
     if (dbModels.length > 0) {
-      // Convert DB rows to CatalogModel and merge (DB models override catalog by modelId)
+      // Legacy DB rows are unique by modelId and cannot represent variants.
       const dbCatalog: CatalogModel[] = dbModels.map(m => {
         let ctx: number | undefined;
         try {
@@ -169,13 +177,13 @@ function buildResolution(
         } catch { /* ignore */ }
         return {
           modelId: m.model_id,
+          selectionId: m.model_id,
           displayName: m.display_name || m.model_id,
           contextWindow: ctx,
         };
       });
-      // Merge: DB models first, then catalog models not already in DB
-      const dbIds = new Set(dbCatalog.map(m => m.modelId));
-      availableModels = [...dbCatalog, ...availableModels.filter(m => !dbIds.has(m.modelId))];
+      const catalogIds = new Set(availableModels.map(m => m.modelId));
+      availableModels = [...availableModels, ...dbCatalog.filter(m => !catalogIds.has(m.modelId))];
     }
   } catch { /* provider_models table may not exist in old DBs */ }
 

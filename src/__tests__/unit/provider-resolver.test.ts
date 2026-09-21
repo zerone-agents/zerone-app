@@ -114,6 +114,9 @@ describe('Provider Catalog', () => {
 });
 
 import { resolveForAgentRuntime, resolveProvider } from '../../lib/provider-resolver';
+import { getAllModelGroups } from '../../lib/provider-service';
+import { resolveSelectedModelContextWindow } from '../../lib/agent-client/resolve-config';
+import { getAutoCompactThreshold } from '@zerone-agent/agent-sdk';
 import { getSetting, setSetting, createProvider, getAllProviders, deleteProvider, closeDb, upsertProviderModel } from '../../lib/db';
 
 before(() => {
@@ -133,6 +136,39 @@ after(() => {
 });
 
 describe('Entry Point Consistency', () => {
+  it('preserves both K3 selections despite a stale DB model and matches UI compaction windows', () => {
+    const preset: Parameters<typeof replaceProviderPresets>[0][number] = {
+      id: 99, key: 'kimi-selection-test', name: 'Kimi', description: '', descriptionEn: '',
+      protocol: 'anthropic', authStyle: 'api_key', baseUrl: '',
+      defaultModels: [
+        { modelId: 'k3', selectionId: 'k3', displayName: 'K3', contextWindow: 256_000 },
+        { modelId: 'k3', selectionId: 'k3-1m', displayName: 'K3 (1M)', contextWindow: 1_000_000 },
+      ],
+      fields: [], iconKey: 'kimi', builtin: false, lockedApiKey: '', createdAt: '', updatedAt: '',
+    };
+    replaceProviderPresets([preset]);
+    const provider = createProvider({ name: 'Kimi selection test', protocol: 'anthropic', preset_key: preset.key });
+    try {
+      upsertProviderModel({ provider_id: provider.id, model_id: 'k3', display_name: 'Stale K3 (1M)', capabilities_json: JSON.stringify({ contextWindow: 1_000_000 }) });
+      upsertProviderModel({ provider_id: provider.id, model_id: 'custom-model', display_name: 'Custom', capabilities_json: JSON.stringify({ contextWindow: 128_000 }) });
+      const runtime = resolveForAgentRuntime(provider, { model: 'k3' });
+      const ui = getAllModelGroups().find(group => group.provider_id === provider.id)!;
+      assert.equal(runtime.availableModels.filter(model => model.modelId === 'k3').length, 2);
+      for (const model of ui.models) {
+        assert.equal(resolveSelectedModelContextWindow(runtime.availableModels, model.value, model.selectionId), model.contextWindow);
+      }
+      const small = resolveSelectedModelContextWindow(runtime.availableModels, 'k3', 'k3')!;
+      const large = resolveSelectedModelContextWindow(runtime.availableModels, 'k3', 'k3-1m')!;
+      assert.equal(small, 256_000);
+      assert.equal(large, 1_000_000);
+      assert.ok(235_141 >= getAutoCompactThreshold('k3', small));
+      assert.ok(235_141 < getAutoCompactThreshold('k3', large));
+    } finally {
+      deleteProvider(provider.id);
+      seedPresetCache();
+    }
+  });
+
   it('resolves the agent runtime through the unified provider resolver', () => {
     const opts = { skipFallback: true };
     const runtimeResolved = resolveForAgentRuntime(undefined, opts);
