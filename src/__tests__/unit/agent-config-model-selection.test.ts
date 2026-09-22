@@ -1,7 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { resolveSelectedModelContextWindow } from '../../lib/agent-client/resolve-config';
+import { resolveAutoCompactionRetention, resolveSelectedModelContextWindow } from '../../lib/agent-client/resolve-config';
+
+test('automatic compaction retention follows the selected window with an exact 1M boundary', () => {
+  for (const window of [128_000, 256_000, 999_999]) {
+    assert.deepEqual(resolveAutoCompactionRetention('kimi-k3', window), {
+      autoCompactionProtectedQueries: 2, autoCompactionToolProtectedQueries: 1,
+    });
+  }
+  for (const window of [1_000_000, 2_000_000]) {
+    assert.deepEqual(resolveAutoCompactionRetention('kimi-k3', window), {
+      autoCompactionProtectedQueries: 4, autoCompactionToolProtectedQueries: 2,
+    });
+  }
+});
+
+test('automatic compaction retention uses SDK fallback only when selection metadata is missing', () => {
+  assert.equal(resolveAutoCompactionRetention('gpt-4-1', undefined).autoCompactionProtectedQueries, 4);
+  assert.equal(resolveAutoCompactionRetention('gpt-4-1', 256_000).autoCompactionProtectedQueries, 2);
+  assert.equal(resolveAutoCompactionRetention(undefined, undefined).autoCompactionProtectedQueries, 2);
+});
 
 test('runtime context window resolves the persisted model selection ID before duplicate model IDs', () => {
   const availableModels = [
