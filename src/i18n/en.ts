@@ -243,6 +243,8 @@ const en = {
   'settings.description': 'Manage Zerone settings',
   'settings.general': 'General',
   'settings.showTodoCapsule': 'Show TodoList above the message input',
+  'settings.showMemoryFootprintsBadge': 'Memory footprint notifications',
+  'settings.showMemoryFootprintsBadgeDesc': 'Show an unread dot when memory footprints change. Off by default; footprint history is still recorded.',
   'settings.showTodoCapsuleDesc': 'Show session TodoList progress in a capsule between messages and the message input. Turn off to show it in the file sidebar.',
   'settings.personalization': 'Personalization',
   'settings.personalizationDesc': 'Edit the personal instructions Agents follow across all workspaces',

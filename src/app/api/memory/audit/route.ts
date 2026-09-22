@@ -6,6 +6,7 @@ import { getMemoryService } from '@/lib/memory/service';
 const FOOTPRINTS_SEEN_CURSOR_SETTING = 'memory_footprints_seen_cursor';
 
 function unreadStatus() {
+  if (getSetting('show_memory_footprints_badge') !== 'true') return { unread: false };
   const latestCursor = Number((getDb().prepare('SELECT COALESCE(MAX(rowid), 0) AS cursor FROM memory_audit_events').get() as { cursor: number }).cursor);
   const savedCursor = getSetting(FOOTPRINTS_SEEN_CURSOR_SETTING);
   if (savedCursor === undefined) {

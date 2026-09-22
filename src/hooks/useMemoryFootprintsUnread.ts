@@ -34,10 +34,12 @@ export function useMemoryFootprintsUnread() {
     const intervalId = window.setInterval(() => { void reload(); }, 10_000);
     const handleChanged = () => { void reload(); };
     window.addEventListener('memory-footprints-changed', handleChanged);
+    window.addEventListener('app-settings-changed', handleChanged);
     return () => {
       window.clearTimeout(initialReloadId);
       window.clearInterval(intervalId);
       window.removeEventListener('memory-footprints-changed', handleChanged);
+      window.removeEventListener('app-settings-changed', handleChanged);
     };
   }, [reload]);
 

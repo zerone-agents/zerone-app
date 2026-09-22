@@ -240,6 +240,8 @@ const zh: Record<TranslationKey, string> = {
   'settings.description': '管理 Zerone 设置',
   'settings.general': '通用',
   'settings.showTodoCapsule': '在输入框上方显示 TodoList',
+  'settings.showMemoryFootprintsBadge': '记忆足迹提醒',
+  'settings.showMemoryFootprintsBadgeDesc': '记忆足迹变化时显示未读小圆点。默认关闭，不影响足迹记录。',
   'settings.showTodoCapsuleDesc': '在消息区与输入框之间以胶囊显示会话 TodoList 进度；关闭后改为显示在文件侧边栏。',
   'settings.personalization': '个性化',
   'settings.personalizationDesc': '编辑 Agent 在所有工作区中遵循的个人指令',
