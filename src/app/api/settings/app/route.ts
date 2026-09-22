@@ -20,6 +20,7 @@ const ALLOWED_KEYS = [
   'app_activity_keepalive',
   'work_process_blocks',
   'show_todo_capsule',
+  'show_memory_footprints_badge',
 ];
 
 export async function GET() {

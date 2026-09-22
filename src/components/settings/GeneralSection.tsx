@@ -34,6 +34,7 @@ export function GeneralSection() {
   const [collapseSessionList, setCollapseSessionList] = useState(false);
   const [workProcessBlocks, setWorkProcessBlocks] = useState(true);
   const [showTodoCapsule, setShowTodoCapsule] = useState(true);
+  const [showMemoryFootprintsBadge, setShowMemoryFootprintsBadge] = useState(false);
   const [hardwareAcceleration, setHardwareAcceleration] = useState(false);
   const [hardwareAccelerationRestartRequired, setHardwareAccelerationRestartRequired] = useState(false);
   const [hardwareAccelerationAvailable, setHardwareAccelerationAvailable] = useState(false);
@@ -68,6 +69,7 @@ export function GeneralSection() {
         setCollapseSessionList(appSettings.collapse_session_list === "true");
         setWorkProcessBlocks(appSettings.work_process_blocks !== "false");
         setShowTodoCapsule(appSettings.show_todo_capsule !== "false");
+        setShowMemoryFootprintsBadge(appSettings.show_memory_footprints_badge === "true");
       }
     } catch {
       // ignore
@@ -151,6 +153,22 @@ export function GeneralSection() {
       if (res.ok) {
         setShowTodoCapsule(checked);
         window.dispatchEvent(new Event(TODO_DISPLAY_PREFERENCE_CHANGED_EVENT));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleMemoryFootprintsBadgeToggle = async (checked: boolean) => {
+    try {
+      const res = await fetch("/api/settings/app", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: { show_memory_footprints_badge: checked ? "true" : "false" } }),
+      });
+      if (res.ok) {
+        setShowMemoryFootprintsBadge(checked);
+        window.dispatchEvent(new CustomEvent('app-settings-changed'));
       }
     } catch {
       // ignore
@@ -249,6 +267,16 @@ export function GeneralSection() {
           <Switch
             checked={showTodoCapsule}
             onCheckedChange={handleTodoCapsuleToggle}
+          />
+        </FieldRow>
+        <FieldRow
+          label={t('settings.showMemoryFootprintsBadge')}
+          description={t('settings.showMemoryFootprintsBadgeDesc')}
+          separator
+        >
+          <Switch
+            checked={showMemoryFootprintsBadge}
+            onCheckedChange={handleMemoryFootprintsBadgeToggle}
           />
         </FieldRow>
 
