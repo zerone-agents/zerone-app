@@ -1,5 +1,5 @@
 import type { AgentDefinition, AgentOptions } from '@zerone-agent/agent-sdk';
-import { defaultRegistry, filterSkillsByAllowlist, loadSkillsFromFilesystem, SkillRegistry } from '@zerone-agent/agent-sdk';
+import { defaultRegistry, filterSkillsByAllowlist, getContextWindowSize, loadSkillsFromFilesystem, SkillRegistry } from '@zerone-agent/agent-sdk';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
 import { getAgentConfig, getAgentSkills, getSetting, updateSdkSessionId } from '../db';
 import { resolveForAgentRuntime } from '../provider-resolver';
@@ -54,6 +54,19 @@ export function resolveSelectedModelContextWindow(
     : undefined;
   return selectedModel?.contextWindow
     ?? availableModels.find((candidate) => candidate.modelId === model)?.contextWindow;
+}
+
+export function resolveAutoCompactionRetention(
+  model: string | undefined,
+  contextWindow: number | undefined,
+): Pick<AgentOptions, 'autoCompactionProtectedQueries' | 'autoCompactionToolProtectedQueries'> {
+  // Prefer the selected variant's window; otherwise match the SDK's fallback.
+  const effectiveWindow = contextWindow ?? getContextWindowSize(model ?? 'claude-sonnet-4-6');
+  const smallWindow = effectiveWindow < 1_000_000;
+  return {
+    autoCompactionProtectedQueries: smallWindow ? 2 : 4,
+    autoCompactionToolProtectedQueries: smallWindow ? 1 : 2,
+  };
 }
 
 export function resolvePermissionRuntimeConfig(
@@ -240,6 +253,7 @@ export async function resolveAgentStreamConfig(
     apiType: resolved.apiType,
     model: currentModel,
     contextWindow,
+    ...resolveAutoCompactionRetention(currentModel, contextWindow),
     includePartialMessages: true,
     agentId,
     customTools: [createSessionSearchTool(memoryProvider)],
