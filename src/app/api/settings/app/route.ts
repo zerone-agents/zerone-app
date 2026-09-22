@@ -21,6 +21,8 @@ const ALLOWED_KEYS = [
   'work_process_blocks',
   'show_todo_capsule',
   'show_memory_footprints_badge',
+  'sidebar_navigation_state',
+  'last_active_session_id',
 ];
 
 export async function GET() {

@@ -3,21 +3,17 @@ import type { ChatSession } from "@/types";
 import type { TranslationKey } from "@/i18n";
 
 const COLLAPSED_PROJECTS_KEY = "zerone:collapsed-projects";
-export const COLLAPSED_INITIALIZED_KEY = "zerone:collapsed-initialized";
 
 export function loadCollapsedProjects(): Set<string> {
   if (typeof window === 'undefined') return new Set();
   try {
     const raw = localStorage.getItem(COLLAPSED_PROJECTS_KEY);
-    if (raw) return new Set(JSON.parse(raw));
+    const values: unknown = raw ? JSON.parse(raw) : undefined;
+    if (Array.isArray(values) && values.every(value => typeof value === 'string')) return new Set(values);
   } catch {
     // ignore
   }
   return new Set();
-}
-
-export function saveCollapsedProjects(collapsed: Set<string>) {
-  localStorage.setItem(COLLAPSED_PROJECTS_KEY, JSON.stringify([...collapsed]));
 }
 
 export interface ProjectGroup {

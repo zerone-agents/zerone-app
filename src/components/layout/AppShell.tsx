@@ -19,6 +19,8 @@ import { AntdProvider } from './AntdProvider';
 import { useTranslation } from "@/hooks/useTranslation";
 import { GlobalSessionSearch } from "@/components/search/GlobalSessionSearch";
 import { navigateToNewChat } from "@/lib/new-chat-navigation";
+import { LAST_ACTIVE_SESSION_KEY } from '@/lib/navigation-state';
+import { persistNavigationSettings } from '@/lib/navigation-state-client';
 
 
 const getPreviewOpenKey = (sid: string) => `zerone:preview-open:${sid}`;
@@ -28,6 +30,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
+
+  useEffect(() => {
+    const match = pathname.match(/^\/chat\/([^/]+)$/);
+    if (!match) return;
+    void persistNavigationSettings({ [LAST_ACTIVE_SESSION_KEY]: decodeURIComponent(match[1]) })
+      .catch(() => {});
+  }, [pathname]);
 
   const [platform] = useState(() => {
     if (typeof window === 'undefined') return '';
