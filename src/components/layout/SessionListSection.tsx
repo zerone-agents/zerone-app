@@ -18,9 +18,6 @@ import { ChatListHeader } from "./ChatListHeader";
 import {
   formatRelativeTime,
   groupSessionsByProject,
-  loadCollapsedProjects,
-  saveCollapsedProjects,
-  COLLAPSED_INITIALIZED_KEY,
   getArchiveDestination,
   updateSessionTitleInList,
 } from "./chat-list-utils";
@@ -29,6 +26,7 @@ import { useLastConversationConfig } from "@/hooks/useLastConversationConfig";
 import { loadLastConversationConfig } from "@/lib/last-conversation-config-client";
 import { buildProjectSessionRequest } from "@/lib/project-session-config";
 import type { ChatSession } from "@/types";
+import { useSidebarNavigation } from './use-sidebar-navigation';
 
 interface SessionListSectionProps {
   onSessionSelected?: () => void;
@@ -54,30 +52,19 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [archivingSession, setArchivingSession] = useState<string | null>(null);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
-  const [collapsedProjects, setCollapsedProjects] = useState<Set<string>>(
-    () => loadCollapsedProjects()
-  );
+  const { collapsedProjects, setCollapsedProjects, expandedProjects, setExpandedProjects,
+    sectionCollapsed, setSectionCollapsed, navigationReady } = useSidebarNavigation();
   const [hoveredFolder, setHoveredFolder] = useState<string | null>(null);
   const lastAutoExpandedPathRef = useRef<string | null>(null);
-  const [expandedProjects, setExpandedProjects] = useState<Set<string>>(new Set());
   const [collapseSessionList, setCollapseSessionList] = useState(false);
   const [, setRelativeTimeVersion] = useState(0);
-
-  const [sectionCollapsed, setSectionCollapsed] = useState<Record<string, boolean>>(() => {
-    if (typeof window === 'undefined') return {};
-    try {
-      const saved = localStorage.getItem('zerone:section-collapsed');
-      return saved ? JSON.parse(saved) : {};
-    } catch { return {}; }
-  });
 
   const toggleSection = useCallback((key: string) => {
     setSectionCollapsed(prev => {
       const next = { ...prev, [key]: !prev[key] };
-      localStorage.setItem('zerone:section-collapsed', JSON.stringify(next));
       return next;
     });
-  }, []);
+  }, [setSectionCollapsed]);
 
   const SESSION_COLLAPSE_THRESHOLD = collapseSessionList ? 5 : Infinity;
 
@@ -104,11 +91,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
       else next.add(wd);
       return next;
     });
-  }, []);
-
-  useEffect(() => {
-    setExpandedProjects(new Set());
-  }, [pathname]);
+  }, [setExpandedProjects]);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
@@ -179,10 +162,9 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
       const next = new Set(prev);
       if (next.has(wd)) next.delete(wd);
       else next.add(wd);
-      saveCollapsedProjects(next);
       return next;
     });
-  }, []);
+  }, [setCollapsedProjects]);
 
   const abortRef = useRef<AbortController | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -229,12 +211,12 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
       if (!prev.has(wd)) return prev;
       const next = new Set(prev);
       next.delete(wd);
-      saveCollapsedProjects(next);
       return next;
     });
-  }, []);
+  }, [setCollapsedProjects]);
 
   useEffect(() => {
+    if (!navigationReady) return;
     const match = pathname.match(/^\/chat\/([^/]+)$/);
     if (!match) return;
     if (lastAutoExpandedPathRef.current === pathname) return;
@@ -243,7 +225,9 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
     if (!session) return;
     lastAutoExpandedPathRef.current = pathname;
     expandProject(session.working_directory || "__no_project");
-  }, [pathname, sessions, expandProject]);
+    const section = session.pinned ? 'pinned' : session.working_directory ? 'projects' : 'chats';
+    setSectionCollapsed(prev => prev[section] ? { ...prev, [section]: false } : prev);
+  }, [pathname, sessions, expandProject, navigationReady, setSectionCollapsed]);
 
   useEffect(() => {
     const handleCreated = (e: Event) => {
@@ -355,21 +339,9 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const collapseAllProjects = useCallback(() => {
     setCollapsedProjects(() => {
       const next = new Set(realProjectGroups.map(g => g.workingDirectory));
-      saveCollapsedProjects(next);
       return next;
     });
-  }, [realProjectGroups]);
-
-  useEffect(() => {
-    if (realProjectGroups.length <= 1) return;
-    if (localStorage.getItem(COLLAPSED_INITIALIZED_KEY)) return;
-    const toCollapse = new Set(
-      realProjectGroups.slice(1).map((g) => g.workingDirectory)
-    );
-    setCollapsedProjects(toCollapse);
-    saveCollapsedProjects(toCollapse);
-    localStorage.setItem(COLLAPSED_INITIALIZED_KEY, "1");
-  }, [realProjectGroups]);
+  }, [realProjectGroups, setCollapsedProjects]);
 
   const handleSessionNavigate = () => {
     onSessionSelected?.();
@@ -406,7 +378,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
         />
 
       <ScrollArea className="flex-1 min-h-0 pl-2 pr-3">
-        <div className="flex flex-col pb-3">
+        <div className={navigationReady ? 'flex flex-col pb-3' : 'hidden'}>
           {pinnedSessions.length > 0 && (
             <div className="mb-3">
               <div
