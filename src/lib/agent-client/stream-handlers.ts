@@ -205,13 +205,15 @@ export function subagentHandler(msg: SDKSubagentMessage, ctx: StreamContext): vo
   }
 }
 
-export function compactHandler(msg: { type: 'compact'; phase: string; text?: string; summary?: string }, ctx: StreamContext): void {
+export function compactHandler(msg: { type: 'compact'; phase: string; text?: string; summary?: string; error?: string }, ctx: StreamContext): void {
   ctx.enqueue({
     type: 'compact',
     data: JSON.stringify({
-      phase: msg.phase,
+      phase: msg.phase === 'end' && msg.error ? 'failed' : msg.phase,
       text: msg.text,
       summary: msg.summary,
+      error: msg.error,
+      ...(msg.phase === 'end' && !msg.error && !msg.summary?.trim() ? { compacted: false } : {}),
     }),
   });
 }
