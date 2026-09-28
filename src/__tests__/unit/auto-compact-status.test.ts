@@ -5,7 +5,15 @@ import type { AgentRuntimeEvent } from '@/types';
 
 function forward(message: Parameters<typeof compactHandler>[0]) {
   const events: AgentRuntimeEvent[] = [];
-  compactHandler(message, { enqueue: event => events.push(event) } as StreamContext);
+  const context: StreamContext = {
+    enqueue: event => { events.push(event); },
+    sessionId: 'auto-compact-test',
+    agentRef: { current: null },
+    agentOptions: {},
+    providerId: 'test-provider',
+    telegramOpts: {},
+  };
+  compactHandler(message, context);
   return JSON.parse(events[0].data);
 }
 
