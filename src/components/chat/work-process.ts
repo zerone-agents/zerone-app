@@ -8,7 +8,7 @@ const isProcessBlock = (block: StreamingBlock) =>
   block.type === 'reasoning' || block.type === 'tool_use';
 
 const isStandaloneTaskBlock = (block: StreamingBlock) =>
-  block.type === 'tool_use' && block.toolName?.toLowerCase() === 'task';
+  block.type === 'tool_use' && ['task', 'multitask'].includes(block.toolName?.toLowerCase() ?? '');
 
 export type WorkProcessSummary = 'editedFiles' | 'readFiles' | 'ranCommands' | 'loadedSkill' | 'accessedWeb' | 'memoryRecords' | 'updatedProgress' | 'calledTools';
 export type WorkProcessIconKind = 'edit' | 'command' | 'read' | 'skill' | 'web' | 'tool';

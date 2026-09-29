@@ -34,12 +34,13 @@ test('groups consecutive reasoning and tool calls around intermediate text and c
   assert.deepEqual(entries[0].kind === 'process' ? entries[0].blocks.map((item) => item.id) : [], ['r1', 't1', 'tr1']);
 });
 
-test('renders Task outside work process groups like compaction', () => {
+for (const toolName of ['Task', 'MultiTask', 'multitask']) {
+test(`renders ${toolName} outside work process groups like compaction`, () => {
   const entries = groupWorkProcessBlocks([
     block('r1', 'reasoning'),
     block('read', 'tool_use', { toolName: 'Read', toolId: 'read-1' }),
     block('read-result', 'tool_result', { toolId: 'read-1' }),
-    block('task', 'tool_use', { toolName: 'Task', toolId: 'task-1' }),
+    block('task', 'tool_use', { toolName, toolId: 'task-1' }),
     block('task-result', 'tool_result', { toolId: 'task-1' }),
     block('r2', 'reasoning'),
     block('bash', 'tool_use', { toolName: 'Bash', toolId: 'bash-1' }),
@@ -54,6 +55,7 @@ test('renders Task outside work process groups like compaction', () => {
     'r2', 'bash',
   ]);
 });
+}
 
 test('adds one trailing ellipsis to every live work status', () => {
   assert.equal(formatLiveWorkStatus('思考中'), '思考中...');
