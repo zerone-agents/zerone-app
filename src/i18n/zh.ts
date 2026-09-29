@@ -1213,7 +1213,6 @@ const zh: Record<TranslationKey, string> = {
   'tool.pending.mcp': '正在调用 MCP 工具...',
   'tool.pending.default': '正在调用 {tool}...',
   'tool.result': '结果',
-  'tool.input': '输入',
   'tool.showMore': '更多',
   'tool.diff.original': '修改前',
   'tool.diff.modified': '修改后',

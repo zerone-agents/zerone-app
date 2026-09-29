@@ -30,7 +30,6 @@ function getMultiTaskTasks(input: Record<string, unknown>): unknown[] {
 
 /** Shared by ToolCall and permission cards so MultiTask inputs stay identical. */
 export function MultiTaskInputDisplay({ input }: { input: unknown }) {
-  const { t } = useTranslation();
   const record = input && typeof input === 'object' && !Array.isArray(input)
     ? input as Record<string, unknown> : {};
   const tasks = getMultiTaskTasks(record);
@@ -38,7 +37,6 @@ export function MultiTaskInputDisplay({ input }: { input: unknown }) {
 
   return (
     <div className="min-w-0 max-w-full space-y-2 pb-2">
-      <div className="text-xs font-bold">{t('tool.input')}</div>
       {tasks.length === 0 ? (
         <pre className="whitespace-pre-wrap break-words rounded-md bg-muted/50 px-3 py-2 font-mono text-xs">
           {JSON.stringify(input, null, 2) ?? String(input)}

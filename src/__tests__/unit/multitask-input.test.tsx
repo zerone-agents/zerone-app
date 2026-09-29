@@ -29,16 +29,16 @@ test('MultiTask preserves task prompts, aggregate and unrecognized metadata', ()
     tasks: [{ prompt: 'Review the code', description: 'Audit' }, { prompt: { malformed: 'keep-this' } }],
     aggregate: false, extra: 'keep-extra',
   } }));
-  for (const value of ['Input', 'Review the code', 'Audit', 'aggregate', 'false', 'keep-extra', 'keep-this']) {
+  for (const value of ['Review the code', 'Audit', 'aggregate', 'false', 'keep-extra', 'keep-this']) {
     assert.ok(html.includes(value), value);
   }
 });
 const MultiTaskInputDisplay = exports.MultiTaskInputDisplay;
 
-test('MultiTask keeps an Input section for empty and malformed inputs', () => {
+test('MultiTask displays empty and malformed inputs without a special Input heading', () => {
   for (const input of [{}, { tasks: 'invalid', extra: 'preserve-me' }]) {
     const html = renderToStaticMarkup(createElement(MultiTaskInputDisplay, { input }));
-    assert.match(html, /Input/);
+    assert.doesNotMatch(html, />Input</);
     assert.match(html, input.tasks ? /preserve-me/ : /\{\}/);
   }
 });

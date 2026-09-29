@@ -1216,7 +1216,6 @@ const en = {
   'tool.pending.mcp': 'Calling MCP tool...',
   'tool.pending.default': 'Calling {tool}...',
   'tool.result': 'Result',
-  'tool.input': 'Input',
   'tool.showMore': 'Show more',
   'tool.diff.original': 'Original',
   'tool.diff.modified': 'Modified',
