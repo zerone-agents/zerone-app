@@ -29,19 +29,22 @@ function getMultiTaskTasks(input: Record<string, unknown>): unknown[] {
 }
 
 /** Shared by ToolCall and permission cards so MultiTask inputs stay identical. */
-export function MultiTaskInputDisplay({ input }: { input: Record<string, unknown> }) {
-  const tasks = getMultiTaskTasks(input);
-  const aggregate = Object.prototype.hasOwnProperty.call(input, 'aggregate')
-    ? input.aggregate
-    : undefined;
-  if (tasks.length === 0 && aggregate === undefined) return null;
+export function MultiTaskInputDisplay({ input }: { input: unknown }) {
+  const record = input && typeof input === 'object' && !Array.isArray(input)
+    ? input as Record<string, unknown> : {};
+  const tasks = getMultiTaskTasks(record);
+  const metadata = Object.fromEntries(Object.entries(record).filter(([key]) => key !== 'tasks'));
 
   return (
     <div className="min-w-0 max-w-full space-y-2 pb-2">
-      {aggregate !== undefined && (
+      {tasks.length === 0 ? (
+        <pre className="whitespace-pre-wrap break-words rounded-md bg-muted/50 px-3 py-2 font-mono text-xs">
+          {JSON.stringify(input, null, 2) ?? String(input)}
+        </pre>
+      ) : Object.keys(metadata).length > 0 && (
         <div className="text-xs">
           <MarkdownContent variant="simple">
-            {buildToolInputMarkdown({ aggregate })}
+            {buildToolInputMarkdown(metadata, { includeDescription: true })}
           </MarkdownContent>
         </div>
       )}
@@ -51,7 +54,7 @@ export function MultiTaskInputDisplay({ input }: { input: Record<string, unknown
           : { value: task };
         const prompt = typeof fields.prompt === 'string' ? fields.prompt : '';
         const metadata = Object.fromEntries(
-          Object.entries(fields).filter(([key]) => key !== 'prompt'),
+          Object.entries(fields).filter(([key, value]) => key !== 'prompt' || typeof value !== 'string'),
         );
 
         return (
