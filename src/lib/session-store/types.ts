@@ -10,4 +10,4 @@ export type ForkAttemptAuthorization = {
 export type MessageIdentity = { sessionId: string; branchId: string; messageId: string; recordId: string };
 export type MessageWriteResult = { identity: MessageIdentity; receipt: OperationReceipt };
 export type GenerationKey = { appSessionId: string; generationId: string };
-export type RecoveryOutcome = 'handed-off' | 'conflict' | 'unknown' | 'recycled' | 'interrupted';
+export type RecoveryOutcome = 'handed-off' | 'committed' | 'conflict' | 'unknown' | 'recycled' | 'interrupted';
