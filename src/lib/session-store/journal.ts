@@ -17,6 +17,10 @@ export function createOperationJournal(db:Database.Database,generation?:Generati
           if(row.state==='cancelled') throw new OperationConflictError('operation cancelled; replay forbidden');
           return;
         }
+        if(binding){
+          const control=db.prepare('SELECT sealed FROM sdk_generation_control WHERE app_session_id=? AND generation_id=?').get(binding.appSessionId,binding.generationId) as {sealed:number}|undefined;
+          if(!control||control.sealed) throw new Error('generation missing or sealed');
+        }
         db.prepare('INSERT INTO sdk_operation_journal VALUES (?,?,?,?,?,?,?,?)').run(p.operationId,p.sessionId,p.fingerprint,JSON.stringify(p),binding?.appSessionId??null,binding?.generationId??null,'prepared',Date.now());
         if(binding) db.prepare('INSERT INTO sdk_generation_operations (app_session_id,generation_id,operation_id,session_id) VALUES (?,?,?,?)').run(binding.appSessionId,binding.generationId,p.operationId,p.sessionId);
       }).immediate();

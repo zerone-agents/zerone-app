@@ -115,6 +115,17 @@ export function installSessionStoreSchema(db: Database.Database): void {
       state TEXT NOT NULL DEFAULT 'prepared' CHECK (state IN ('prepared','committed','handed-off','cancelled')),
       PRIMARY KEY (app_session_id, generation_id, operation_id)
     );
+    CREATE TABLE IF NOT EXISTS sdk_generation_control (
+      app_session_id TEXT NOT NULL, generation_id TEXT NOT NULL,
+      sealed INTEGER NOT NULL DEFAULT 0 CHECK (sealed IN (0,1)),
+      PRIMARY KEY (app_session_id,generation_id)
+    );
+    CREATE TABLE IF NOT EXISTS sdk_generation_producers (
+      app_session_id TEXT NOT NULL, generation_id TEXT NOT NULL, producer_id TEXT NOT NULL,
+      ended INTEGER NOT NULL DEFAULT 0 CHECK (ended IN (0,1)),
+      PRIMARY KEY (app_session_id,generation_id,producer_id),
+      FOREIGN KEY (app_session_id,generation_id) REFERENCES sdk_generation_control(app_session_id,generation_id)
+    );
     CREATE TABLE IF NOT EXISTS sdk_generation_records (
       app_session_id TEXT NOT NULL, generation_id TEXT NOT NULL, ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
       session_id TEXT NOT NULL, branch_id TEXT NOT NULL, record_id TEXT NOT NULL REFERENCES sdk_message_records(record_id),
