@@ -24,7 +24,7 @@ test('committed operation survives failed journal release and recovers without d
     assert.equal((await store.loadHistory('s','b')).records.length,1);
     const changed=structuredClone(p);
     changed.payload={kind:'checkpoint',branchId:'other',newRecords:[]};
-    changed.fingerprint=fingerprintOperation('s',changed.kind,changed.payload,changed.expectedRevision);
+    changed.fingerprint=fingerprintOperation('s',changed.kind,changed.payload,'expectedRevision' in changed?changed.expectedRevision:undefined);
     await assert.rejects(journal.persist(changed),/conflict/i);
   }finally{db.close();}
 });

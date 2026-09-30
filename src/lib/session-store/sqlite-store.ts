@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3';
 import {
-  assertIntentShape, fingerprintOperation, OwnershipMismatchError, SessionConflictError,
+  assertIntentShape, fingerprintOperation, canonicalJSON, OperationConflictError, OwnershipMismatchError, SessionConflictError,
   SessionDataInvalidError, WriteNotAuthorizedError,
   type SessionStore, type PreparedOperation, type OperationIntent, type SessionOwnership,
   type CommitEntryOpts, type OperationReceipt,
@@ -10,6 +10,20 @@ import { applyChangeSetSQL, deleteSessionData } from './apply';
 import { deduplicate, lookupReceipt, saveReceipt, recycleReceipts } from './receipts';
 import { assertSessionStoreReady } from './cutover';
 import { assertRootAuthorization } from './leases';
+import type { ForkAttemptAuthorization } from './types';
+
+const forkBindings=new WeakMap<SessionStore,(attempt:ForkAttemptAuthorization)=>SessionStore>();
+const snapshotReaders=new WeakMap<SessionStore,(sid:string,bid:string)=>{state:NonNullable<ReturnType<typeof readState>>;branch:ReturnType<typeof requireBranch>['branch'];records:Map<string,ReturnType<typeof requireRecord>>}>();
+
+export function readBranchSnapshot(store:SessionStore,sid:string,bid:string){
+  const read=snapshotReaders.get(store);
+  if(!read) throw new Error('operation requires SQLite snapshot reader');
+  return read(sid,bid);
+}
+export function bindSQLiteForkAttempt(store:SessionStore,attempt:ForkAttemptAuthorization):SessionStore {
+  const bind=forkBindings.get(store);if(!bind) throw new Error('operation requires SQLite store');
+  return bind(structuredClone(attempt));
+}
 
 export interface SQLiteStoreOptions {
   now:()=>number;
@@ -60,6 +74,10 @@ function ensureRow(db:Database.Database,p:PreparedOperation,o:SessionOwnership,n
 }
 
 export function createSQLiteSessionStore(db:Database.Database,options:SQLiteStoreOptions):SessionStore {
+  return createStore(db,{...options});
+}
+
+function createStore(db:Database.Database,options:SQLiteStoreOptions,forkAttempt?:ForkAttemptAuthorization):SessionStore {
   if(options.authorization==='test-disabled' && process.env.NODE_ENV!=='test') throw new Error('test-disabled authorization is restricted to tests');
   const snapshot=<T>(read:()=>T):T=>db.transaction(read)();
   async function write(sid:string,input:PreparedOperation,entry:'commit'|'save-todos'|'delete',opts?:CommitEntryOpts):Promise<OperationReceipt>{
@@ -75,7 +93,16 @@ export function createSQLiteSessionStore(db:Database.Database,options:SQLiteStor
         assertSessionStoreReady(db);
         if(!db.prepare('SELECT 1 FROM sdk_session_bindings WHERE session_id=? AND root_session_id=?').get(ownership.rootSessionId,ownership.rootSessionId)) throw new WriteNotAuthorizedError('fencing: root binding required');
         assertRootAuthorization(db,ownership.rootSessionId,auth,nowMs);
-        if(p.kind==='fork') throw new WriteNotAuthorizedError('fencing: fork requires operation-bound dual authorization');
+        if(p.kind==='fork'){
+          if(!forkAttempt) throw new WriteNotAuthorizedError('fencing: fork requires operation-bound dual authorization');
+          const cs=p.payload;
+          if(cs.kind!=='fork'||forkAttempt.operationId!==p.operationId||forkAttempt.fingerprint!==p.fingerprint||forkAttempt.sourceSessionId!==cs.source.sessionId||forkAttempt.targetSessionId!==sid||forkAttempt.target.rootSessionId!==ownership.rootSessionId) throw new WriteNotAuthorizedError('fencing: fork attempt identity mismatch');
+          const source=readSessionRow(db,cs.source.sessionId);
+          if(source?.root_session_id!==forkAttempt.source.rootSessionId) throw new WriteNotAuthorizedError('fencing: source root mismatch');
+          const targetAuth=forkAttempt.target.auth;
+          if(!auth||auth.ownerId!==targetAuth.ownerId||auth.epoch!==targetAuth.epoch||auth.leaseToken!==targetAuth.leaseToken) throw new WriteNotAuthorizedError('fencing: target authorization differs from attempt');
+          assertRootAuthorization(db,forkAttempt.source.rootSessionId,forkAttempt.source.auth,nowMs);
+        }
       }
       if(row?.deleted_at && p.kind!=='delete') throw new WriteNotAuthorizedError('session deleted (tombstone)');
       if(p.kind!=='delete'||(row&&!row.deleted_at)) checkAncestors(db,sid,ownership);
@@ -113,7 +140,7 @@ export function createSQLiteSessionStore(db:Database.Database,options:SQLiteStor
       saveReceipt(db,receipt,nowMs);return structuredClone(receipt);
     }).immediate();
   }
-  return {
+  const store:SessionStore={
     async loadSession(sid){return snapshot(()=>readState(db,sid));},
     async loadRecords(sid,ids){return snapshot(()=>{
       if(!readState(db,sid)) return ids.map(()=>null);
@@ -143,4 +170,19 @@ export function createSQLiteSessionStore(db:Database.Database,options:SQLiteStor
     async queryOperation(sid,id){return db.transaction(()=>{recycleReceipts(db,options.now(),options.receiptRetentionMs);return lookupReceipt(db,sid,id);}).immediate();},
     commit:(sid,p,opts)=>write(sid,p,'commit',opts),saveTodos:(sid,p,opts)=>write(sid,p,'save-todos',opts),deleteSession:(sid,p,opts)=>write(sid,p,'delete',opts),
   };
+  forkBindings.set(store,attempt=>{
+    const encoded=canonicalJSON(attempt);
+    db.transaction(()=>{
+      const existing=db.prepare('SELECT authorization_json FROM sdk_fork_attempts WHERE attempt_id=?').pluck().get(attempt.attemptId);
+      if(existing!==undefined && existing!==encoded) throw new OperationConflictError('fork attempt identity conflict');
+      db.prepare('INSERT OR IGNORE INTO sdk_fork_attempts VALUES (?,?,?,?)').run(attempt.attemptId,attempt.operationId,attempt.fingerprint,encoded);
+    }).immediate();
+    return createStore(db,options,attempt);
+  });
+  snapshotReaders.set(store,(sid,bid)=>snapshot(()=>{
+    const {state,branch}=requireBranch(db,sid,bid);
+    const ids=new Set([...branch.records,...branch.context.segments.flatMap(s=>s.kind==='records'?s.recordIds:[s.summaryRecordId,...s.covers.recordIds])]);
+    return {state,branch,records:new Map([...ids].map(id=>[id,requireRecord(db,sid,id)]))};
+  }));
+  return store;
 }

@@ -101,6 +101,10 @@ export function installSessionStoreSchema(db: Database.Database): void {
       CHECK ((owner_id IS NULL AND lease_token IS NULL AND expires_at_ms IS NULL)
         OR (owner_id IS NOT NULL AND lease_token IS NOT NULL AND expires_at_ms IS NOT NULL))
     );
+    CREATE TABLE IF NOT EXISTS sdk_fork_attempts (
+      attempt_id TEXT PRIMARY KEY, operation_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
+      authorization_json TEXT NOT NULL CHECK (json_valid(authorization_json))
+    );
     CREATE TABLE IF NOT EXISTS sdk_session_bindings (
       session_id TEXT PRIMARY KEY, app_session_id TEXT NOT NULL, root_session_id TEXT NOT NULL
     );
