@@ -7,8 +7,9 @@ import {
 } from '@zerone-agent/agent-sdk/store';
 import { readSessionRow, readState, reachableRecord, readRecord, requireBranch, requireRecord } from './reads';
 import { applyChangeSetSQL, deleteSessionData } from './apply';
-import { deduplicate, lookupReceipt, saveReceipt } from './receipts';
+import { deduplicate, lookupReceipt, saveReceipt, recycleReceipts } from './receipts';
 import { assertSessionStoreReady } from './cutover';
+import { assertRootAuthorization } from './leases';
 
 export interface SQLiteStoreOptions {
   now:()=>number;
@@ -72,9 +73,9 @@ export function createSQLiteSessionStore(db:Database.Database,options:SQLiteStor
       const row=readSessionRow(db,sid),ownership=ownershipFor(db,p);
       if(options.authorization==='required'){
         assertSessionStoreReady(db);
-        // Fail closed until the persistent lease implementation is wired in T3.
-        void auth;
-        throw new WriteNotAuthorizedError('fencing: production authorization not configured');
+        if(!db.prepare('SELECT 1 FROM sdk_session_bindings WHERE session_id=? AND root_session_id=?').get(ownership.rootSessionId,ownership.rootSessionId)) throw new WriteNotAuthorizedError('fencing: root binding required');
+        assertRootAuthorization(db,ownership.rootSessionId,auth,nowMs);
+        if(p.kind==='fork') throw new WriteNotAuthorizedError('fencing: fork requires operation-bound dual authorization');
       }
       if(row?.deleted_at && p.kind!=='delete') throw new WriteNotAuthorizedError('session deleted (tombstone)');
       if(p.kind!=='delete'||(row&&!row.deleted_at)) checkAncestors(db,sid,ownership);
@@ -139,7 +140,7 @@ export function createSQLiteSessionStore(db:Database.Database,options:SQLiteStor
       const ids=db.prepare('SELECT session_id FROM sdk_sessions WHERE deleted_at IS NULL ORDER BY updated_at DESC').pluck().all() as string[];
       return ids.map(id=>readState(db,id)!).filter(s=>(!filter?.rootSessionId||s.ownership.rootSessionId===filter.rootSessionId)&&(!filter?.parentSessionId||s.ownership.parentSessionId===filter.parentSessionId)).map(s=>s.metadata);
     });},
-    async queryOperation(sid,id){return lookupReceipt(db,sid,id);},
+    async queryOperation(sid,id){return db.transaction(()=>{recycleReceipts(db,options.now(),options.receiptRetentionMs);return lookupReceipt(db,sid,id);}).immediate();},
     commit:(sid,p,opts)=>write(sid,p,'commit',opts),saveTodos:(sid,p,opts)=>write(sid,p,'save-todos',opts),deleteSession:(sid,p,opts)=>write(sid,p,'delete',opts),
   };
 }
