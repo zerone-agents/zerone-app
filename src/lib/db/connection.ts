@@ -40,7 +40,7 @@ export function getDb(): Database.Database {
 
     db = new Database(dbPath);
     db.pragma('journal_mode = WAL');
-    db.pragma('synchronous = NORMAL');
+    db.pragma('synchronous = FULL');
     db.pragma('foreign_keys = ON');
     db.pragma('busy_timeout = 5000');
     try {

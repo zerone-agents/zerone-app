@@ -1,9 +1,13 @@
 import Database from 'better-sqlite3';
 import { createDiagnosticLogger } from '../diagnostic-log';
 import { extractCleanText } from './utils';
-import { setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './schema-version';
+import { getSchemaVersion, setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './schema-version';
+import { installSessionStoreSchema } from '../session-store/schema';
 
 function initDb(db: Database.Database): void {
+  if (getSchemaVersion(db) > CANONICAL_SCHEMA_VERSION) {
+    throw new Error('Database uses a newer schema; refusing to downgrade');
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS _migration_lock (
       id INTEGER PRIMARY KEY CHECK(id = 1),
@@ -20,6 +24,7 @@ function initDb(db: Database.Database): void {
   try {
     runMigrations(db);
     ensureFtsIntegrity(db);
+    installSessionStoreSchema(db);
     setSchemaVersion(db, CANONICAL_SCHEMA_VERSION);
   } finally {
     db.prepare("UPDATE _migration_lock SET locked = 0 WHERE id = 1").run();
