@@ -126,12 +126,14 @@ describe('MemorySummary', () => {
 
   it('does not start summary work while sleeping and runs a pending scan on resume', async () => {
     let calls = 0;
+    let sourceSessionId: string | undefined;
     const now = toDbTime(new Date(Date.now() - 60_000).toISOString());
     const summary = new MemorySummary(makeConfig({
       getSessions: () => [makeSession()],
       getLatestMessage: () => ({ createdAt: now }),
       getRecentMessages: async () => [{ role: 'user', content: 'remember this' }],
-      callAgent: async () => {
+      callAgent: async (_system, _user, context) => {
+        sourceSessionId = context.sessionId;
         calls++;
         return {
           text: '无需更新', usage: { input_tokens: 0, output_tokens: 0 }, num_turns: 1, duration_ms: 0, messages: [],
@@ -147,6 +149,7 @@ describe('MemorySummary', () => {
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(calls, 1);
     summary.stop();
+    assert.equal(sourceSessionId, 'session-1');
   });
 
   it('records a sleep interruption without advancing the summary checkpoint', async () => {

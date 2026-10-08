@@ -1,4 +1,5 @@
 import { createAgent } from '@zerone-agent/agent-sdk';
+import { createAppSessionRuntime, runBackgroundAgent, type SessionRuntime } from './session-store/runtime';
 import { createSdkDiagnostics } from './agent-client/diagnostics';
 import type { Agent } from '@zerone-agent/agent-sdk';
 import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
@@ -10,7 +11,7 @@ import { isImageFile } from '@/types';
 import { getSdkCronService } from './cron/cron-service';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
 import { setCachedMcpStatus } from './agent-sdk-capabilities';
-import { updateSdkSessionId, getAllSessions, getLatestMessage, getMessages, getMessagesAfterTime, updateMessageSdkId } from './db';
+import { getAllSessions, getLatestMessage, getMessagesAfterTime } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { rejectPendingQuestionsForSession } from './question-registry';
 import { resolveForAgentRuntime } from './provider-resolver';
@@ -63,7 +64,7 @@ export function initMemorySummaryScheduler(): void {
       const memoryService = restrictMemoryService(
         await getMemoryService(), { writableScopes: ['workspace'] }, 'summary', context.workspace, 500,
       );
-      const agent = createAgent({
+      return runBackgroundAgent({ kind: 'chat', appSessionId: context.sessionId }, {
         logger: createSdkDiagnostics(),
         apiKey: resolved.provider?.api_key ?? undefined,
         baseURL: resolved.provider?.base_url ?? undefined,
@@ -79,18 +80,7 @@ export function initMemorySummaryScheduler(): void {
           capabilities: { allowedTools: context.allowedTools },
           maxTurns: 10,
         },
-      });
-      try {
-        const result = await agent.prompt(userPrompt, {
-          abortSignal: combineAbortSignals(options?.abortSignal, BACKGROUND_AGENT_TIMEOUT_MS),
-        });
-        return result;
-      } catch (err) {
-        console.warn('[memory-summary] callAgent error', { error: String(err) });
-        return null;
-      } finally {
-        agent.close().catch(() => {});
-      }
+      }, userPrompt, { abortSignal: combineAbortSignals(options?.abortSignal, BACKGROUND_AGENT_TIMEOUT_MS) });
     },
     getSessions: () => getAllSessions(),
     getLatestMessage: (sessionId) => getLatestMessage(sessionId),
@@ -141,7 +131,7 @@ export function initDreamScheduler(): void {
       const memoryService = restrictMemoryService(
         await getMemoryService(), {}, 'dreaming', options?.workspace ?? null, 500,
       );
-      const agent = createAgent({
+      return runBackgroundAgent({ kind: 'system', name: 'dreaming' }, {
         logger: createSdkDiagnostics(),
         apiKey: resolved.provider?.api_key ?? undefined,
         baseURL: resolved.provider?.base_url ?? undefined,
@@ -156,14 +146,7 @@ export function initDreamScheduler(): void {
           capabilities: { allowedTools: ['Memory', 'MemorySearch'] },
           maxTurns: 20,
         },
-      });
-      try {
-        return await agent.prompt(userPrompt, {
-          abortSignal: combineAbortSignals(options?.abortSignal, BACKGROUND_AGENT_TIMEOUT_MS),
-        });
-      } finally {
-        agent.close().catch(() => {});
-      }
+      }, userPrompt, { abortSignal: combineAbortSignals(options?.abortSignal, BACKGROUND_AGENT_TIMEOUT_MS) });
     },
     getRecentMessages: async (limit) => {
       const db = (await import('./db')).getDb();
@@ -261,12 +244,13 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
     onRuntimeStatusChange,
     onSafeBoundary,
     effort,
-    currentUserMessageId,
   } = options;
 
   return new ReadableStream<AgentRuntimeEvent>({
     async start(controller) {
       let sdkAgent: Agent | null = null;
+      let sessionRuntime: SessionRuntime | undefined;
+      let conversationRegistered = false;
       let forceClosed = false;
       let interruptCheckInterval: ReturnType<typeof setInterval> | undefined;
       let sessionStartedAt: number | null = null;
@@ -277,6 +261,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
         const actionLabel = event.action === 'add' ? '已记住'
           : event.action === 'replace' ? '已更新'
           : '已遗忘';
+        if (forceClosed) return;
         controller.enqueue({
           type: 'status',
           data: JSON.stringify({
@@ -292,7 +277,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
       sharedMemoryEvents.on('memory-changed', onMemoryChanged);
 
       const enqueue = (event: AgentRuntimeEvent) => {
-        controller.enqueue(event);
+        if (!forceClosed) controller.enqueue(event);
       };
 
       let resolved: (Awaited<ReturnType<typeof resolveAgentStreamConfig>>)['resolved'] | undefined;
@@ -304,7 +289,10 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           sessionId,
         });
         const config = await resolveAgentStreamConfig(options, requestMemoryProvider, enqueue);
-        const { agentOptions, shouldResume, resolvedWorkingDirectory, skipPermissions, telegramOpts } = config;
+        const { agentOptions, resolvedWorkingDirectory, skipPermissions, telegramOpts } = config;
+        if (!options.generationId) throw new Error('Agent generation identity is required');
+        sessionRuntime = await createAppSessionRuntime(sessionId, options.generationId);
+        Object.assign(agentOptions, sessionRuntime.agentOptions);
         resolved = config.resolved;
         agentOptions.toolServices = createAgentToolServices(
           createAskUserHandler(sessionId, enqueue),
@@ -341,29 +329,15 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
         }
 
         // ── Step 3: Build prompt ──
-        // 只在非 resume（首次对话 / revert fallback / 工作目录丢失）时才查 DB 取对话
-        // 历史。resume 场景 SDK 自行管理历史，无需客户端传入，避免每次发消息都白查 50 条。
-        let conversationHistory: Array<{ role: 'user' | 'assistant'; content: string }> = [];
-        if (!shouldResume && options.sessionId) {
-          const { messages: recentMsgs } = getMessages(options.sessionId, { limit: 50 });
-          conversationHistory = recentMsgs.slice(0, -1).map(m => ({
-            role: m.role as 'user' | 'assistant',
-            content: m.content,
-          }));
-        }
         const finalPrompt = await buildFinalPrompt({
           prompt,
           files,
           imageAgentMode: options.imageAgentMode,
-          useHistory: !shouldResume,
-          conversationHistory,
+          useHistory: false,
           workingDirectory: resolvedWorkingDirectory.path,
         });
-        if (shouldResume) {
-          agentOptions.resume = options.sdkSessionId;
-        }
-
         sdkAgent = createAgent(agentOptions);
+        sessionRuntime.attach(sdkAgent);
         const activeAgent = sdkAgent;
         const pendingMcpStatus = Object.keys(agentOptions.mcpServers || {}).map((name) => ({
           name,
@@ -371,7 +345,8 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           toolCount: 0,
         }));
         setCachedMcpStatus(resolved.provider?.id || '', pendingMcpStatus);
-        registerConversation(sessionId, sdkAgent);
+        registerConversation(sessionId, sdkAgent, sessionRuntime.close);
+        conversationRegistered = true;
 
         // ── Step 4: Stream conversation ──
         sessionStartedAt = Date.now();
@@ -383,7 +358,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           finalPrompt,
         ));
 
-        let sdkUserIdCaptured = false;
         let pendingToolUseIds = new Set<string>();
 
         interruptCheckInterval = sessionId ? setInterval(() => {
@@ -410,6 +384,7 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           requestedModel: options.model,
         };
 
+        await sessionRuntime.run(async () => {
         streamLoop: for await (const message of conversation) {
           if (abortController?.signal.aborted) {
             sessionOutcome = 'aborted';
@@ -418,15 +393,6 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
 
           switch (message.type) {
             case 'user': {
-              const userMsg = message as import('@zerone-agent/agent-sdk').SDKUserMessage;
-              if (!sdkUserIdCaptured && currentUserMessageId && userMsg.uuid) {
-                sdkUserIdCaptured = true;
-                try {
-                  updateMessageSdkId(currentUserMessageId, userMsg.uuid);
-                } catch (e) {
-                  console.warn('[agent-client] Failed to persist sdk_message_id', e);
-                }
-              }
               break;
             }
 
@@ -509,23 +475,16 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
             }
           }
         }
+        });
 
         if (sessionId && wasSessionInterrupted(sessionId)) {
           clearSessionInterrupted(sessionId);
         }
 
-        if (!forceClosed) {
-          controller.enqueue({ type: 'done', data: '' });
-          controller.close();
-        }
       } catch (error) {
         if (error instanceof DOMException && error.name === 'AbortError') {
           sessionOutcome = 'aborted';
           console.info('[agent-client] Stream aborted by client (stop button)');
-          if (!forceClosed) {
-            try { controller.enqueue({ type: 'done', data: '' }); } catch {}
-            try { controller.close(); } catch {}
-          }
           return;
         }
         const isAbort = abortController?.signal.aborted ||
@@ -537,20 +496,12 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
         if (isAbort) {
           sessionOutcome = 'aborted';
           console.info('[agent-client] Stream aborted (detected via signal or message)');
-          if (!forceClosed) {
-            try { controller.enqueue({ type: 'done', data: '' }); } catch {}
-            try { controller.close(); } catch {}
-          }
           return;
         }
         if (sessionId && wasSessionInterrupted(sessionId)) {
           sessionOutcome = 'interrupted';
           clearSessionInterrupted(sessionId);
           console.info('[agent-client] Stream interrupted via interrupt API (stop button)');
-          if (!forceClosed) {
-            try { controller.enqueue({ type: 'done', data: '' }); } catch {}
-            try { controller.close(); } catch {}
-          }
           return;
         }
 
@@ -590,22 +541,19 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
               _formattedMessage: errorMessage,
             }),
           });
-          controller.enqueue({ type: 'done', data: '' });
         }
 
-        if (sessionId) {
-          try {
-            updateSdkSessionId(sessionId, '');
-            console.warn('[agent-client] Cleared stale sdk_session_id for session', sessionId);
-          } catch {
-            // best effort
+      } finally {
+        try {
+          if (conversationRegistered) await unregisterConversation(sessionId);
+          else await sessionRuntime?.close();
+        } catch (error) {
+          sessionOutcome = 'error';
+          diagnosticLog.error('session.persistence-failed', { sessionId, error: String(error) });
+          if (!forceClosed) {
+            controller.enqueue({ type: 'error', data: JSON.stringify({ rawMessage: String(error), category: 'persistence' }) });
           }
         }
-
-        if (!forceClosed) {
-          controller.close();
-        }
-      } finally {
         if (sessionStartedAt !== null) {
           diagnosticLog.info('session.end', {
             sessionId,
@@ -619,9 +567,11 @@ export function streamChat(options: AgentStreamOptions): ReadableStream<AgentRun
           rejectPendingQuestionsForSession(sessionId);
         }
         sharedMemoryEvents.off('memory-changed', onMemoryChanged);
-        unregisterConversation(sessionId);
         SessionApprovedRegistry.clear(sessionId);
-        sdkAgent?.close().catch(() => { });
+        if (!forceClosed) {
+          controller.enqueue({ type: 'done', data: '' });
+          controller.close();
+        }
       }
     },
 

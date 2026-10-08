@@ -85,9 +85,10 @@ export async function POST(request: NextRequest) {
     // branch that route.ts uses for DB persistence.
     const { collectorStream, generation } = registry.register(
       sessionId,
-      (abortController) => streamChat({
+      (abortController, generationId) => streamChat({
         prompt: finalPrompt,
         sessionId,
+        generationId,
         sdkSessionId: session.sdk_session_id || undefined,
         model: resolved.model || effectiveModel,
         modelSelectionId: session.model_selection_id || undefined,

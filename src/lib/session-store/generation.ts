@@ -36,6 +36,23 @@ export function finalizeGeneration(db:Database.Database,key:GenerationKey):void 
   const row=db.prepare('SELECT terminal_seq,commit_token FROM stream_generations WHERE session_id=? AND generation_id=?').get(key.appSessionId,key.generationId) as {terminal_seq:number|null;commit_token:string|null}|undefined;
   if(!row||row.terminal_seq===null) throw new Error('generation not terminal');
   new StreamGenerationStore(db).commitGenerationReferences({sessionId:key.appSessionId,generationId:key.generationId,committedThroughSeq:row.terminal_seq,commitToken:row.commit_token??randomUUID()},()=>{
+    handoffGeneration(db,key);
+  });
+}
+
+/** Background runs have no UI stream terminal, but require the same receipt proof. */
+export function finalizeBackgroundGeneration(db:Database.Database,key:GenerationKey):void {
+  db.transaction(()=>{
+    const row=db.prepare('SELECT terminal_at,settled_at FROM sdk_background_generations WHERE scope_id=? AND generation_id=?').get(key.appSessionId,key.generationId) as {terminal_at:number|null;settled_at:number|null}|undefined;
+    if(!row||row.terminal_at===null) throw new Error('background generation not terminal');
+    if(row.settled_at!==null) return;
+    handoffGeneration(db,key);
+    db.prepare('UPDATE sdk_background_generations SET settled_at=? WHERE scope_id=? AND generation_id=?').run(Date.now(),key.appSessionId,key.generationId);
+  }).immediate();
+}
+
+/** Caller owns the transaction containing both references and terminal state. */
+function handoffGeneration(db:Database.Database,key:GenerationKey):void {
     assertNoProducers(db,key);
     if(db.prepare('SELECT sealed FROM sdk_generation_control WHERE app_session_id=? AND generation_id=?').pluck().get(key.appSessionId,key.generationId)!==1) throw new Error('generation not sealed');
     const ops=db.prepare(`SELECT j.* FROM sdk_generation_operations g JOIN sdk_operation_journal j ON j.operation_id=g.operation_id AND j.session_id=g.session_id
@@ -62,5 +79,4 @@ export function finalizeGeneration(db:Database.Database,key:GenerationKey):void 
       db.prepare(`UPDATE sdk_generation_operations SET state='handed-off',commit_seq=(SELECT commit_seq FROM sdk_operation_receipts WHERE session_id=? AND operation_id=?)
         WHERE app_session_id=? AND generation_id=? AND operation_id=?`).run(op.session_id,op.operation_id,key.appSessionId,key.generationId,op.operation_id);
     }
-  });
 }

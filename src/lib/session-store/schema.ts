@@ -109,6 +109,15 @@ export function installSessionStoreSchema(db: Database.Database): void {
       session_id TEXT PRIMARY KEY, app_session_id TEXT NOT NULL, root_session_id TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS sdk_bindings_app ON sdk_session_bindings(app_session_id);
+    CREATE TABLE IF NOT EXISTS sdk_system_scopes (
+      scope_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sdk_background_generations (
+      scope_id TEXT NOT NULL, generation_id TEXT NOT NULL,
+      terminal_at INTEGER, settled_at INTEGER,
+      PRIMARY KEY (scope_id,generation_id),
+      CHECK (settled_at IS NULL OR terminal_at IS NOT NULL)
+    );
     CREATE TABLE IF NOT EXISTS sdk_generation_operations (
       app_session_id TEXT NOT NULL, generation_id TEXT NOT NULL, operation_id TEXT NOT NULL,
       session_id TEXT NOT NULL, commit_seq INTEGER REFERENCES sdk_operation_receipts(commit_seq),

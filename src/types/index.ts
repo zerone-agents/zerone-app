@@ -1158,6 +1158,8 @@ export type StreamEventListener = (event: StreamEvent) => void;
 export interface AgentStreamOptions {
   prompt: string;
   sessionId: string;
+  /** Durable generation identity allocated by the server before the Agent starts. */
+  generationId?: string;
   sdkSessionId?: string; // SDK session ID for resuming conversations
   model?: string;
   /** Stable provider-catalog entry identity; model remains the LLM wire value. */
