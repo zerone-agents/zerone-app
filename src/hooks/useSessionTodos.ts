@@ -4,12 +4,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { shouldApplyTodoFetchResult, shouldClearTodosOnNextTurn, TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
 import type { TaskItem } from '@/types';
 
-interface OptimisticTodo {
-  id: string;
-  content: string;
-  status: string;
-}
-
 const MAX_CACHED_SESSIONS = 10;
 const GLOBAL_TODO_CACHE_KEY = '__zerone_session_todo_cache__' as const;
 const todoCache: Map<string, TaskItem[]> =
@@ -32,15 +26,6 @@ function cacheTasks(sessionId: string, tasks: TaskItem[]): TaskItem[] {
   return tasks;
 }
 
-function mapStatus(status: string): TaskItem['status'] {
-  switch (status) {
-    case 'completed': return 'completed';
-    case 'in_progress': return 'in_progress';
-    case 'cancelled': return 'cancelled';
-    default: return 'pending';
-  }
-}
-
 export function useSessionTodos(sessionId: string | undefined, enabled = true) {
   const [taskState, setTaskState] = useState<{ sessionId: string | undefined; tasks: TaskItem[] }>(() => ({
     sessionId,
@@ -51,7 +36,7 @@ export function useSessionTodos(sessionId: string | undefined, enabled = true) {
 
   const fetchTasks = useCallback(async () => {
     if (!sessionId || !enabled) return;
-    const requestGeneration = fetchGeneration.current;
+    const requestGeneration = ++fetchGeneration.current;
     try {
       const response = await fetch(`/api/tasks?session_id=${encodeURIComponent(sessionId)}`);
       if (!response.ok) return;
@@ -64,29 +49,11 @@ export function useSessionTodos(sessionId: string | undefined, enabled = true) {
     }
   }, [enabled, sessionId]);
 
-  const applyOptimisticTodos = useCallback((todos: OptimisticTodo[]) => {
-    if (!sessionId || !enabled) return;
-    const now = new Date().toISOString();
-    const nextTasks = todos.map((todo, index) => ({
-      id: `sdk-${sessionId}-${todo.id}`,
-      session_id: sessionId,
-      title: todo.content,
-      status: mapStatus(todo.status),
-      description: null,
-      source: 'sdk' as const,
-      sort_order: index,
-      created_at: now,
-      updated_at: now,
-    }));
-    setTaskState({ sessionId, tasks: cacheTasks(sessionId, nextTasks) });
-  }, [enabled, sessionId]);
-
   useEffect(() => {
     if (!enabled) return;
     const handleTasksUpdated = (event: Event) => {
-      const detail = (event as CustomEvent).detail as { sessionId?: string; todos?: OptimisticTodo[] } | undefined;
+      const detail = (event as CustomEvent).detail as { sessionId?: string } | undefined;
       if (detail?.sessionId !== sessionId) return;
-      if (detail?.todos) applyOptimisticTodos(detail.todos);
       void fetchTasks();
     };
     const animationFrame = requestAnimationFrame(() => void fetchTasks());
@@ -95,7 +62,7 @@ export function useSessionTodos(sessionId: string | undefined, enabled = true) {
       cancelAnimationFrame(animationFrame);
       window.removeEventListener('tasks-updated', handleTasksUpdated);
     };
-  }, [applyOptimisticTodos, enabled, fetchTasks, sessionId]);
+  }, [enabled, fetchTasks, sessionId]);
 
   useEffect(() => {
     if (!enabled || !sessionId) return;

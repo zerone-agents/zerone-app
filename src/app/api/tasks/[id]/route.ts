@@ -20,6 +20,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       );
     }
 
+    if (existing.source === 'sdk') {
+      return NextResponse.json<ErrorResponse>({error:'SDK todos are managed by SessionStore'}, {status:409});
+    }
     const updated = updateTask(id, body);
     if (!updated) {
       return NextResponse.json<ErrorResponse>(
@@ -41,6 +44,9 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
   const { id } = await context.params;
 
   try {
+    if (getTask(id)?.source === 'sdk') {
+      return NextResponse.json<ErrorResponse>({error:'SDK todos are managed by SessionStore'}, {status:409});
+    }
     const deleted = deleteTask(id);
     if (!deleted) {
       return NextResponse.json<ErrorResponse>(
