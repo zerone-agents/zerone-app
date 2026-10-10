@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import { readAppHistory, HistoryReloadRequired } from './app-history';
 
-function searchableText(content: string): string {
+export function searchableText(content: string): string {
   try {
     const blocks: unknown = JSON.parse(content);
     if (Array.isArray(blocks)) return blocks.flatMap(block=>block?.type==='text' && typeof block.text==='string' ? [block.text] : []).join('\n');
