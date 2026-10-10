@@ -152,7 +152,9 @@ export function PresetConnectDialog({
         body: JSON.stringify({
           preset_key: preset.key,
           base_url: baseUrl.trim() || preset.baseUrl,
-          api_key: apiKey,
+          ...(isEdit && !apiKeyChanged
+            ? { provider_id: editProvider?.id }
+            : { api_key: apiKey }),
           model: testModel,
         }),
       });
