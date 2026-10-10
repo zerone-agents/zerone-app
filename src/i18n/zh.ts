@@ -871,13 +871,13 @@ const zh: Record<TranslationKey, string> = {
 
   // ── SDK Capabilities: Rewind ──────────────────────────────
   'messageList.rollbackToHere': '回退到此处',
-  'messageList.rollbackPreview': '将删除此消息之后的所有消息',
+  'messageList.rollbackPreview': '将回退此轮及之后的对话，工作区文件不会恢复',
   'messageList.rollbackConfirm': '确认回退',
   'messageList.rollbackCancel': '取消',
   'messageList.rollbackDone': '回退完成',
 
   'undo.trigger': '撤销上一次对话',
-  'undo.triggerDescription': '回退到上一次对话',
+  'undo.triggerDescription': '撤销上一次对话，不恢复工作区文件',
   'undo.noHistory': '没有可撤销的内容',
 
   // ── SDK Capabilities: Fork ────────────────────────────────

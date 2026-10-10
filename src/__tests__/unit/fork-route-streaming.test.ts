@@ -6,13 +6,13 @@ import path from 'node:path';
 import type { NextRequest } from 'next/server';
 
 import {
-  acquireSessionLock,
-  addMessage,
   closeDb,
   createSession,
   getDb,
-  getMessages,
 } from '../../lib/db';
+
+import { appendAppMessage } from '../../lib/session-store/app-operations';
+import { createAppOperationRuntime } from '../../lib/session-store/runtime';
 
 let tmpDir: string;
 const originalDataDir = process.env.ZERONE_DATA_DIR;
@@ -36,32 +36,20 @@ afterEach(() => {
   else process.env.ZERONE_DATA_DIR = originalDataDir;
 });
 
-test('forks a completed message while the source session is streaming', async () => {
+test('rejects a fork while the source runtime holds its SDK lease', async () => {
   const forkRoute = await import('../../app/api/chat/fork/route');
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
   const source = createSession('Streaming source');
-  addMessage(source.id, 'user', 'completed prompt');
-  const completed = addMessage(source.id, 'assistant', 'completed response');
-  const row = getDb().prepare('SELECT rowid FROM messages WHERE id = ?').get(completed.id) as { rowid: number };
-
-  assert.equal(acquireSessionLock(source.id, 'active-stream', 'test', 300), true);
-
-  const response = await forkRoute.POST(makeRequest('http://localhost/api/chat/fork', {
-    method: 'POST',
-    body: JSON.stringify({ sessionId: source.id, rowid: row.rowid }),
-  }));
-  const body = await response.json() as {
-    success: boolean;
-    newSessionId: string;
-    copiedCount: number;
-    sdkForked: boolean;
-  };
-
-  assert.equal(response.status, 200);
-  assert.equal(body.success, true);
-  assert.equal(body.copiedCount, 2);
-  assert.equal(body.sdkForked, false);
-  assert.deepEqual(
-    getMessages(body.newSessionId, { limit: 100 }).messages.map((message) => message.content),
-    ['completed prompt', 'completed response'],
-  );
+  await appendAppMessage(source.id, 'user', 'completed prompt');
+  const completed = await appendAppMessage(source.id, 'assistant', 'completed response');
+  const active = await createAppOperationRuntime(source.id);
+  try {
+    const response = await forkRoute.POST(makeRequest('http://localhost/api/chat/fork', {
+      method: 'POST',
+      body: JSON.stringify({ sessionId: source.id, source: completed.sources[0] }),
+    }));
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).success, false);
+    assert.equal(getDb().prepare('SELECT count(*) FROM chat_sessions').pluck().get(), 1);
+  } finally { await active.close(); }
 });

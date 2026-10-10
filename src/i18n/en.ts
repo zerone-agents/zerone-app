@@ -874,13 +874,13 @@ const en = {
 
   // ── SDK Capabilities: Rewind ──────────────────────────────
   'messageList.rollbackToHere': 'Rollback to here',
-  'messageList.rollbackPreview': 'This will delete messages after this point',
+  'messageList.rollbackPreview': 'Undo this turn and later conversation. Workspace files will not be restored.',
   'messageList.rollbackConfirm': 'Confirm rollback',
   'messageList.rollbackCancel': 'Cancel',
   'messageList.rollbackDone': 'Rollback completed',
 
   'undo.trigger': 'Undo last turn',
-  'undo.triggerDescription': 'Revert to the previous conversation turn',
+  'undo.triggerDescription': 'Undo the last turn without restoring workspace files',
   'undo.noHistory': 'Nothing to undo',
 
   // ── SDK Capabilities: Fork ────────────────────────────────

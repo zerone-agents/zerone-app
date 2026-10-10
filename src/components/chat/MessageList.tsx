@@ -79,7 +79,7 @@ interface MessageListProps {
   loadingMore?: boolean;
   onLoadMore?: () => void;
   sessionId?: string;
-  onRollback: (keepUpToRowid: number) => void;
+  onRollback: (promptToRestore?: string | null) => void;
   streamSnapshot?: SessionStreamSnapshot | null;
   searchMatchIds?: Set<string>;
   activeSearchMessageId?: string | null;

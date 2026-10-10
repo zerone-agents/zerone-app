@@ -8,11 +8,13 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
+const source = {sessionId:'sdk-1',branchId:'b1',messageId:'m1',recordId:'r1'};
+
 const originalFetch = globalThis.fetch;
 
 describe('triggerUndo', () => {
   const fetchCalls: Array<{ url: string; init: RequestInit }> = [];
-  const onRollbackCalls: Array<{ rowid: number; promptToRestore: string | null | undefined }> = [];
+  const onRollbackCalls: Array<{ promptToRestore: string | null | undefined }> = [];
 
   before(() => {
     globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -30,19 +32,19 @@ describe('triggerUndo', () => {
     globalThis.fetch = originalFetch;
   });
 
-  it('does nothing when there is no last user rowid', async () => {
+  it('does nothing when there is no last user SDK identity', async () => {
     const { triggerUndo } = await import('../../lib/undo-trigger');
     await triggerUndo('sess-1', () => null, () => {});
     assert.equal(fetchCalls.length, 0);
   });
 
-  it('calls rollback with the last user rowid and invokes onRollback', async () => {
+  it('calls rollback with the last user SDK identity and invokes onRollback', async () => {
     const { triggerUndo } = await import('../../lib/undo-trigger');
     await triggerUndo(
       'sess-1',
-      () => 42,
-      (rowid, promptToRestore) => {
-        onRollbackCalls.push({ rowid, promptToRestore });
+      () => source,
+      (promptToRestore) => {
+        onRollbackCalls.push({ promptToRestore });
       },
     );
 
@@ -50,10 +52,10 @@ describe('triggerUndo', () => {
     assert.ok(fetchCalls[0].url.includes('/api/chat/rollback'));
     const body = JSON.parse(fetchCalls[0].init.body as string);
     assert.equal(body.sessionId, 'sess-1');
-    assert.equal(body.rowid, 42);
+    assert.deepEqual(body.source, source);
+    assert.equal(body.rowid, undefined);
 
     assert.equal(onRollbackCalls.length, 1);
-    assert.equal(onRollbackCalls[0].rowid, 42);
     assert.equal(onRollbackCalls[0].promptToRestore, 'hello');
   });
 
@@ -67,7 +69,7 @@ describe('triggerUndo', () => {
 
     const { triggerUndo } = await import('../../lib/undo-trigger');
     let called = false;
-    await triggerUndo('sess-1', () => 7, () => {
+    await triggerUndo('sess-1', () => source, () => {
       called = true;
     });
 

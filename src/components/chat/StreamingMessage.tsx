@@ -52,7 +52,6 @@ function StreamingMessageImpl({
   startedAt,
   messageId,
   sources,
-  rowid,
   sessionId,
   feedback,
   onFeedbackChange,
@@ -247,8 +246,8 @@ function StreamingMessageImpl({
           alwaysShowActions ? "opacity-100" : "opacity-0 group-hover:opacity-100"
         )}>
           {messageId && <CopyButton text={textForCopy} />}
-          {sessionId && rowid && (
-            <ForkButton sessionId={sessionId} rowid={rowid} />
+          {sessionId && sources?.length && (
+            <ForkButton sessionId={sessionId} source={sources[sources.length - 1]} />
           )}
           {messageId && onFeedbackChange && (
             sessionId && sources?.length ? <FeedbackButtons sessionId={sessionId} sources={sources} feedback={feedback ?? null} onChange={onFeedbackChange} /> : null

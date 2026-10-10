@@ -428,7 +428,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
 
   const stopStreaming = useCallback(() => { stopStream(sessionId); }, [sessionId]);
 
-  const handleRollback = useCallback(async (keepUpToRowid: number, promptToRestore?: string | null) => {
+  const handleRollback = useCallback(async (promptToRestore?: string | null) => {
     if (isStreaming) {
       stopStream(sessionId);
     }
@@ -440,6 +440,8 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
       const data = res.ok ? await res.json() : null;
       if (data?.messages) {
         setMessages(data.messages);
+        setHasMore(Boolean(data.hasMore));
+        setNextCursor(data.nextCursor);
       }
     } catch { }
     window.dispatchEvent(new CustomEvent('session-updated'));
