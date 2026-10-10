@@ -32,6 +32,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [messagesVersion, setMessagesVersion] = useState(0);
   const [hasMore, setHasMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sessionModel, setSessionModel] = useState<string>('');
@@ -167,6 +168,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     if (cached) {
       applyMessages(cached.messages);
       setHasMore(cached.hasMore);
+      setNextCursor(cached.nextCursor);
       setSessionModel(cached.sessionInfo.model);
       setSessionModelSelectionId(cached.sessionInfo.modelSelectionId || '');
       setSessionModelDisplayName(cached.sessionInfo.modelDisplayName || '');
@@ -198,6 +200,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       setLoading(true);
       applyMessages([]);
       setHasMore(false);
+      setNextCursor(undefined);
     }
 
     async function revalidate() {
@@ -263,12 +266,14 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         if (msgRes?.messages) {
           applyMessages(msgRes.messages);
           setHasMore(msgRes.hasMore ?? false);
+          setNextCursor(msgRes.nextCursor);
         }
 
         if (sessionInfo) {
           setSessionCache(id, {
             messages: msgRes?.messages ?? cached?.messages ?? [],
             hasMore: msgRes?.hasMore ?? false,
+            nextCursor: msgRes?.nextCursor,
             sessionInfo,
             cachedAt: Date.now(),
           });
@@ -312,7 +317,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
                 <SpinnerGap size={32} className="animate-spin text-muted-foreground" />
               </div>
             ) : (
-              <ChatView key={id} sessionId={id} initialMessages={messages} messagesVersion={messagesVersion} initialHasMore={hasMore} modelName={sessionModel} modelSelectionId={sessionModelSelectionId} modelDisplayName={sessionModelDisplayName} initialEffort={sessionEffort} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} isUserBound={isUserBound} />
+              <ChatView key={id} sessionId={id} initialMessages={messages} messagesVersion={messagesVersion} initialHasMore={hasMore} initialNextCursor={nextCursor} modelName={sessionModel} modelSelectionId={sessionModelSelectionId} modelDisplayName={sessionModelDisplayName} initialEffort={sessionEffort} providerId={sessionProviderId} initialPermissionProfile={sessionPermissionProfile} agentId={sessionAgentId} isUserBound={isUserBound} />
             )}
           </Suspense>
         </div>

@@ -89,6 +89,8 @@ function createStore(db:Database.Database,options:SQLiteStoreOptions,forkAttempt
       const existing=deduplicate(db,p);if(existing) return existing;
       const nowMs=options.now(),now=new Date(nowMs).toISOString();
       const row=readSessionRow(db,sid),ownership=ownershipFor(db,p);
+      const scope=row?.app_scope_id??(db.prepare('SELECT app_session_id FROM sdk_session_bindings WHERE session_id=?').pluck().get(ownership.rootSessionId) as string|undefined);
+      if(p.kind!=='delete'&&scope&&db.prepare('SELECT 1 FROM sdk_deleted_scopes WHERE app_scope_id=?').get(scope)) throw new WriteNotAuthorizedError('App scope deleted or deleting');
       if(options.authorization==='required'){
         assertSessionStoreReady(db);
         if(!db.prepare('SELECT 1 FROM sdk_session_bindings WHERE session_id=? AND root_session_id=?').get(ownership.rootSessionId,ownership.rootSessionId)) throw new WriteNotAuthorizedError('fencing: root binding required');

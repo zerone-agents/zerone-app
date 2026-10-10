@@ -3,7 +3,8 @@ import { afterEach, beforeEach, test } from 'node:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { closeDb, createSession, getMessages } from '../../lib/db';
+import { closeDb, createSession, getDb } from '../../lib/db';
+import { readSessionEvents } from '../../lib/session-store/events';
 
 let tmpDir: string;
 const originalDataDir = process.env.ZERONE_DATA_DIR;
@@ -30,7 +31,7 @@ afterEach(() => {
   else process.env.ZERONE_DATA_DIR = originalDataDir;
 });
 
-test('persists one error message per stream generation', async () => {
+test('persists one runtime error event per generation without adding SDK or App message bodies', async () => {
   const route = await import('../../app/api/chat/messages/route');
   const session = createSession('Error persistence');
   const requestBody = {
@@ -55,10 +56,12 @@ test('persists one error message per stream generation', async () => {
   const secondBody = await second.json() as { message: { id: string } };
   assert.equal(firstBody.message.id, secondBody.message.id);
 
-  const errors = getMessages(session.id, { limit: 100 }).messages.filter((message) => message.role === 'error');
+  const errors = readSessionEvents(getDb(),session.id);
   assert.equal(errors.length, 2);
   assert.deepEqual(errors.map((message) => message.content), [
     'usage limit reached',
     'usage limit reached',
   ]);
+  assert.equal(getDb().prepare('SELECT count(*) FROM messages').pluck().get(),0);
+  assert.equal(getDb().prepare('SELECT count(*) FROM sdk_message_records').pluck().get(),0);
 });

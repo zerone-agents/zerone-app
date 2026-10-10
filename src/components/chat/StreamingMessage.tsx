@@ -22,6 +22,7 @@ import { groupWorkProcessBlocks, type WorkProcessEntry } from './work-process';
 import { formatOutputDuration, getAssistantTextForCopy, resolveOutputTime, splitCompletedAssistantBlocks } from './assistant-output-status';
 import { parseDBDate, cn } from '@/lib/utils';
 import type { StreamingBlock } from '@/types';
+import type { MessageIdentity } from '@/lib/session-store/types';
 
 interface StreamingMessageProps {
   content?: string;
@@ -31,6 +32,7 @@ interface StreamingMessageProps {
   completedAt?: string;
   startedAt?: string | number;
   messageId?: string;
+  sources?: MessageIdentity[];
   rowid?: number;
   sessionId?: string;
   feedback?: 'positive' | 'negative' | null;
@@ -49,6 +51,7 @@ function StreamingMessageImpl({
   completedAt,
   startedAt,
   messageId,
+  sources,
   rowid,
   sessionId,
   feedback,
@@ -248,7 +251,7 @@ function StreamingMessageImpl({
             <ForkButton sessionId={sessionId} rowid={rowid} />
           )}
           {messageId && onFeedbackChange && (
-            <FeedbackButtons messageId={messageId} feedback={feedback ?? null} onChange={onFeedbackChange} />
+            sessionId && sources?.length ? <FeedbackButtons sessionId={sessionId} sources={sources} feedback={feedback ?? null} onChange={onFeedbackChange} /> : null
           )}
           {timestamp && <span className="p-1.5 text-xs text-muted-foreground opacity-0 group-hover:opacity-100">{timestamp}</span>}
         </div>

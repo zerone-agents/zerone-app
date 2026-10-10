@@ -1,12 +1,12 @@
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import { deleteSession as deleteSdkSession } from '@zerone-agent/agent-sdk';
+import { purgeSDKScope } from '@/lib/session-store/purge';
 
 import type { ChatSession } from '@/types';
-import { purgeSessionDatabase } from '@/lib/db';
+import { purgeSessionDatabase,getDb } from '@/lib/db';
 import { unregisterConversation, clearSessionInterrupted } from '@/lib/conversation-registry';
-import { deletePendingCollect } from '@/lib/pending-collects';
+import { deletePendingCollect,getPendingCollect } from '@/lib/pending-collects';
 import { SessionApprovedRegistry } from '@/lib/permission-policy';
 import { rejectPendingPermissionsForSession } from '@/lib/permission-registry';
 import { rejectPendingQuestionsForSession } from '@/lib/question-registry';
@@ -48,9 +48,9 @@ async function removeWorkspace(workspacePath: string): Promise<void> {
   await fs.rm(workspacePath, { recursive: true, force: true });
 }
 
-function clearSessionRuntime(sessionId: string): void {
+async function clearSessionRuntime(sessionId: string): Promise<void> {
   getStreamRegistry().remove(sessionId);
-  unregisterConversation(sessionId);
+  await unregisterConversation(sessionId);
   clearSessionInterrupted(sessionId);
   rejectPendingPermissionsForSession(sessionId);
   rejectPendingQuestionsForSession(sessionId);
@@ -62,8 +62,9 @@ function clearSessionRuntime(sessionId: string): void {
 /**
  * Remove every local resource owned by an archived session.
  *
- * Filesystem cleanup intentionally happens before the database mutation. A
- * failure leaves the archived row intact so the user can retry the operation.
+ * Freeze/tombstone SDK roots before filesystem cleanup, then remove the App row.
+ * A failure leaves the archived row and deletion intent intact for a safe retry.
+ * Legacy JSON is retained; the import tombstone prevents resurrection.
  */
 export async function purgeArchivedSession(session: ChatSession): Promise<void> {
   if (session.status !== 'archived') {
@@ -71,13 +72,15 @@ export async function purgeArchivedSession(session: ChatSession): Promise<void> 
   }
 
   const workspacePath = getOwnedWorkspacePath(session);
-  if (session.sdk_session_id) {
-    const deleted = await deleteSdkSession(session.sdk_session_id);
-    if (!deleted) throw new Error('Failed to delete SDK session transcript');
-  }
+  getStreamRegistry().interrupt(session.id);
+  rejectPendingPermissionsForSession(session.id);
+  rejectPendingQuestionsForSession(session.id);
+  await unregisterConversation(session.id);
+  await getPendingCollect(session.id);
+  await purgeSDKScope(getDb(),session.id);
   if (workspacePath) await removeWorkspace(workspacePath);
 
-  clearSessionRuntime(session.id);
+  await clearSessionRuntime(session.id);
   if (!purgeSessionDatabase(session.id)) {
     throw new Error('Failed to delete session database records');
   }

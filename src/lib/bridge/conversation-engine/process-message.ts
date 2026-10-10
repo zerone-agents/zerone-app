@@ -4,7 +4,8 @@ import os from 'os';
 import crypto from 'crypto';
 import { streamChat } from '../../agent-client';
 import {
-  addMessage,
+  getDb,
+  StreamGenerationStore,
   acquireSessionLock,
   renewSessionLock,
   releaseSessionLock,
@@ -17,6 +18,9 @@ import {
 import { resolveProvider as resolveProviderUnified } from '../../provider-resolver';
 import { consumeStream } from './consume-stream';
 import type { ConversationResult, ProcessMessageOptions } from './types';
+import { getStreamRegistry } from '../../stream-registry';
+import { settleStreamGeneration } from '../../session-store/stream-settlement';
+import { setPendingCollect,deletePendingCollect } from '../../pending-collects';
 
 function resolveWorkingDirectory(...candidates: (string | undefined | null)[]): string {
   for (const dir of candidates) {
@@ -76,7 +80,6 @@ export async function processMessage(options: ProcessMessageOptions): Promise<Co
         savedContent = `[${files.length} image(s) attached] ${text}`;
       }
     }
-    addMessage(sessionId, 'user', savedContent);
 
     const resolved = resolveProviderUnified({
       sessionProviderId: session?.provider_id || undefined,
@@ -105,33 +108,22 @@ export async function processMessage(options: ProcessMessageOptions): Promise<Co
 
     const bypassPermissions = session?.permission_profile === 'full_access';
 
-    const abortController = new AbortController();
-    if (abortSignal) {
-      if (abortSignal.aborted) {
-        abortController.abort();
-      } else {
-        abortSignal.addEventListener('abort', () => abortController.abort(), { once: true });
-      }
-    }
-
     const effectiveCwd = resolveWorkingDirectory(
       binding.workingDirectory,
       session?.working_directory,
       getSetting('bridge_default_work_dir'),
     );
 
-    const originalCwd = binding.workingDirectory || session?.working_directory;
-    const cwdChanged = originalCwd && effectiveCwd !== originalCwd;
-    const effectiveSdkSessionId = cwdChanged ? undefined : (binding.sdkSessionId || undefined);
-
-    if (cwdChanged) {
-      console.log(`[conversation-engine] CWD changed from "${originalCwd}" to "${effectiveCwd}", clearing sdkSessionId`);
-    }
-
-    const stream = streamChat({
-      prompt: text,
+    let removeAbortListener = () => {};
+    const {collectorStream,generation}=getStreamRegistry().register(sessionId,(abortController,generationId)=>{
+      const abort=()=>abortController.abort(abortSignal?.reason);
+      if(abortSignal?.aborted) abort();
+      else abortSignal?.addEventListener('abort',abort,{once:true});
+      removeAbortListener=()=>abortSignal?.removeEventListener('abort',abort);
+      return streamChat({
+      prompt: savedContent,
       sessionId,
-      sdkSessionId: effectiveSdkSessionId,
+      generationId,
       model: effectiveModel,
       modelSelectionId: session?.model_selection_id || undefined,
       appendSystemPrompt: (() => {
@@ -150,9 +142,23 @@ export async function processMessage(options: ProcessMessageOptions): Promise<Co
       onRuntimeStatusChange: (status: string) => {
         try { setSessionRuntimeStatus(sessionId, status); } catch { /* best effort */ }
       },
-    });
-
-    return await consumeStream({ stream, sessionId, callbacks });
+      });
+    },{sdkSessionId:session?.sdk_session_id||'',lifecycle:new StreamGenerationStore(getDb())});
+    const completion=(async()=>{
+      const result=await consumeStream({stream:collectorStream,sessionId,callbacks});
+      try {
+        await settleStreamGeneration(sessionId,generation,result.hasError?result.errorMessage:undefined);
+      } catch(error) {
+        // Leave the durable journal pending; never acknowledge unproved persistence.
+        return {...result,hasError:true,errorMessage:error instanceof Error?error.message:String(error),sdkSessionId:getSession(sessionId)?.sdk_session_id||null};
+      }
+      return {...result,sdkSessionId:getSession(sessionId)?.sdk_session_id||null};
+    })();
+    const pending=completion.then(()=>{});
+    setPendingCollect(sessionId,pending);
+    // Attach both handlers so a failed consumer cannot leave an unhandled promise.
+    void pending.then(()=>deletePendingCollect(sessionId,pending),()=>deletePendingCollect(sessionId,pending));
+    try {return await completion;} finally {removeAbortListener();}
   } finally {
     clearInterval(renewalInterval);
     releaseSessionLock(sessionId, lockId);

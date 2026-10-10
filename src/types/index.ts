@@ -312,6 +312,8 @@ export interface TokenUsage {
 }
 
 export interface Message {
+  /** Exact SDK versions represented by this display unit; absent for runtime events. */
+  sources?: import('../lib/session-store/types').MessageIdentity[];
   id: string;
   session_id: string;
   role: 'user' | 'assistant' | 'error';
@@ -603,6 +605,7 @@ export interface SessionResponse {
 export interface MessagesResponse {
   messages: Message[];
   hasMore?: boolean;
+  nextCursor?: string;
 }
 
 export interface SuccessResponse {

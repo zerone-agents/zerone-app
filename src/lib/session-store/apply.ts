@@ -7,6 +7,8 @@ function writeContext(db:Database.Database,sid:string,bid:string,context:Context
   context.segments.forEach((segment,index)=>{
     const summary=segment.kind==='summary';
     if(summary && requireRecord(db,sid,segment.summaryRecordId).kind!=='summary') throw new SessionDataInvalidError(sid,'context summary must reference summary kind');
+    // Retain the SDK's semantic summary identity even after a later compact replaces context.
+    if(summary) db.prepare('INSERT OR IGNORE INTO sdk_summary_records VALUES (?)').run(segment.summaryRecordId);
     db.prepare('INSERT INTO sdk_context_segments VALUES (?,?,?,?,?,?)').run(sid,bid,index,segment.kind,summary?segment.summaryRecordId:null,summary?segment.covers.branchId:null);
     const ids=summary?segment.covers.recordIds:segment.recordIds;
     ids.forEach((rid,ordinal)=>{

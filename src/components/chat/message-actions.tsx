@@ -7,15 +7,18 @@ import { Button } from "@/components/ui/button";
 import { Copy, Check, Rewind, SpinnerGap, ThumbsUp, ThumbsDown, GitFork } from "@/components/ui/icon";
 import { useTranslation } from '@/hooks/useTranslation';
 import type { TranslationKey } from '@/i18n';
+import type { MessageIdentity } from '@/lib/session-store/types';
 
 const ACTION_BUTTON_CLASS = "inline-flex items-center gap-1 !p-1.5 text-xs text-muted-foreground hover:text-muted-foreground h-auto";
 
 export function FeedbackButtons({
-  messageId,
+  sessionId,
+  sources,
   feedback,
   onChange,
 }: {
-  messageId: string;
+  sessionId: string;
+  sources: MessageIdentity[];
   feedback?: 'positive' | 'negative' | null;
   onChange: (feedback: 'positive' | 'negative' | null) => void;
 }) {
@@ -28,7 +31,7 @@ export function FeedbackButtons({
       const res = await fetch('/api/chat/messages', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message_id: messageId, feedback: next }),
+        body: JSON.stringify({ session_id: sessionId, sources, attributes: { feedback: next } }),
       });
       if (res.ok) {
         onChange(next);
@@ -38,7 +41,7 @@ export function FeedbackButtons({
     } finally {
       setLoading(false);
     }
-  }, [messageId, feedback, onChange]);
+  }, [sessionId, sources, feedback, onChange]);
 
   return (
     <>

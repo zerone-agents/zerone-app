@@ -39,8 +39,16 @@ export function installSessionStoreSchema(db: Database.Database): void {
       created_at TEXT NOT NULL,
       message_json TEXT NOT NULL CHECK (json_valid(message_json))
     );
+    CREATE TABLE IF NOT EXISTS sdk_summary_records (
+      record_id TEXT PRIMARY KEY REFERENCES sdk_message_records(record_id) ON DELETE CASCADE
+    );
     CREATE TRIGGER IF NOT EXISTS sdk_records_immutable BEFORE UPDATE ON sdk_message_records
     BEGIN SELECT RAISE(ABORT, 'SDK message records are immutable'); END;
+    CREATE VIRTUAL TABLE IF NOT EXISTS sdk_history_search USING fts5(record_id UNINDEXED, content);
+    CREATE TRIGGER IF NOT EXISTS sdk_history_search_insert AFTER INSERT ON sdk_message_records
+    BEGIN INSERT INTO sdk_history_search(record_id,content) VALUES (new.record_id,json_extract(new.message_json,'$.content')); END;
+    CREATE TRIGGER IF NOT EXISTS sdk_history_search_delete AFTER DELETE ON sdk_message_records
+    BEGIN DELETE FROM sdk_history_search WHERE record_id=old.record_id; END;
     CREATE TABLE IF NOT EXISTS sdk_branches (
       session_id TEXT NOT NULL REFERENCES sdk_sessions(session_id),
       branch_id TEXT NOT NULL,
@@ -111,6 +119,15 @@ export function installSessionStoreSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS sdk_bindings_app ON sdk_session_bindings(app_session_id);
     CREATE TABLE IF NOT EXISTS sdk_system_scopes (
       scope_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sdk_deleted_scopes (
+      app_scope_id TEXT PRIMARY KEY, started_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS session_runtime_events (
+      id TEXT PRIMARY KEY, app_session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+      generation_id TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('error','compact-failed')),
+      content TEXT NOT NULL, created_at TEXT NOT NULL,
+      UNIQUE(app_session_id,generation_id,kind)
     );
     CREATE TABLE IF NOT EXISTS sdk_background_generations (
       scope_id TEXT NOT NULL, generation_id TEXT NOT NULL,

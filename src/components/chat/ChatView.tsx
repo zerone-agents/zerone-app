@@ -44,6 +44,7 @@ interface ChatViewProps {
   initialMessages?: Message[];
   messagesVersion?: number;
   initialHasMore?: boolean;
+  initialNextCursor?: string;
   modelName?: string;
   modelSelectionId?: string;
   modelDisplayName?: string;
@@ -55,7 +56,7 @@ interface ChatViewProps {
   showFolderPicker?: boolean;
 }
 
-export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, modelName, modelSelectionId, modelDisplayName, initialEffort, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
+export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0, initialHasMore = false, initialNextCursor, modelName, modelSelectionId, modelDisplayName, initialEffort, providerId, initialPermissionProfile, agentId, isUserBound = false, showFolderPicker = false }: ChatViewProps) {
   const reduceMotion = useReducedMotion();
   const { setStreamingSessionId, workingDirectory, setWorkingDirectory, setPendingApprovalSessionId, setIsUserBound: setPanelIsUserBound } = usePanel();
   const [localIsUserBound, setLocalIsUserBound] = useState(isUserBound);
@@ -79,6 +80,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   const [permissionProfile, setPermissionProfile] = useState<'default' | 'relaxed' | 'full_access'>(initialPermissionProfile || 'default');
 
   const [hasMore, setHasMore] = useState(initialHasMore);
+  const [nextCursor, setNextCursor] = useState(initialNextCursor);
   const [loadingMore, setLoadingMore] = useState(false);
   const loadingMoreRef = useRef(false);
   const [mode, setMode] = useState('code');
@@ -303,6 +305,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   }, [messagesVersion, initialMessages]);
 
   useEffect(() => { setHasMore(initialHasMore); }, [initialHasMore]);
+  useEffect(() => { setNextCursor(initialNextCursor); }, [initialNextCursor, messagesVersion]);
 
   const focusSearchMessage = useCallback(async (messageId: string) => {
     let element = document.getElementById(`msg-${messageId}`);
@@ -312,6 +315,7 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
       const data = await response.json();
       setMessages(data.messages ?? []);
       setHasMore(Boolean(data.hasMore));
+      setNextCursor(data.nextCursor);
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       element = document.getElementById(`msg-${messageId}`);
     }
@@ -400,25 +404,27 @@ export function ChatView({ sessionId, initialMessages = [], messagesVersion = 0,
   }, [focusSearchMessage, sessionSearchIndex, sessionSearchMatches]);
 
   const loadEarlierMessages = useCallback(async () => {
-    if (loadingMoreRef.current || !hasMore || messages.length === 0) return;
+    if (loadingMoreRef.current || !hasMore || !nextCursor) return;
     loadingMoreRef.current = true;
     setLoadingMore(true);
     try {
-      const earliest = messages[0];
-      const earliestRowId = (earliest as Message & { _rowid?: number })._rowid;
-      if (!earliestRowId) return;
-      const res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=${MESSAGE_PAGE_SIZE}&before=${earliestRowId}`);
+      let res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=${MESSAGE_PAGE_SIZE}&cursor=${encodeURIComponent(nextCursor)}`);
+      const reload = res.status === 409;
+      if (reload) res = await fetch(`/api/chat/sessions/${sessionId}/messages?limit=${MESSAGE_PAGE_SIZE}`);
       if (!res.ok) return;
       const data: MessagesResponse = await res.json();
       setHasMore(data.hasMore ?? false);
-      if (data.messages.length > 0) {
+      setNextCursor(data.nextCursor);
+      if (reload) {
+        setMessages(data.messages);
+      } else if (data.messages.length > 0) {
         setMessages(prev => [...data.messages, ...prev]);
       }
     } finally {
       loadingMoreRef.current = false;
       setLoadingMore(false);
     }
-  }, [sessionId, messages, hasMore]);
+  }, [sessionId, nextCursor, hasMore]);
 
   const stopStreaming = useCallback(() => { stopStream(sessionId); }, [sessionId]);
 

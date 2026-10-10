@@ -6,6 +6,8 @@ import type { AgentRuntimeEvent } from '@/types';
 import { getDb, StreamGenerationStore } from '@/lib/db';
 import { collectStreamResponse } from '@/app/api/chat/_stream-collector';
 import { deletePendingCollect, getPendingCollect, getPendingCollects, setPendingCollect } from '@/lib/pending-collects';
+import { createAppSessionRuntime } from '@/lib/session-store/runtime';
+import { appendSessionMessage } from '@/lib/session-store/operations';
 
 const originalShutdownToken = process.env.ZERONE_CRON_SHUTDOWN_TOKEN;
 const originalNodeEnv = process.env.NODE_ENV;
@@ -41,14 +43,27 @@ describe('chat shutdown API', () => {
       const { POST } = await import('@/app/api/chat/shutdown/route');
       const db = getDb(); const sessionId = crypto.randomUUID();
       db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+      db.exec("UPDATE sdk_store_control SET cutover_state='active'");
       const store = new StreamGenerationStore(db);
-      const { collectorStream, generation } = getStreamRegistry().register(sessionId, () => new ReadableStream<AgentRuntimeEvent>({
-        start(controller) {
-          controller.enqueue({ type: eventType, data: eventType === 'text' ? 'unsaved answer' : JSON.stringify({ phase: 'complete', summary: 'summary' }) });
-          controller.close();
+      const { collectorStream, generation } = getStreamRegistry().register(sessionId, (_abort,generationId) => new ReadableStream<AgentRuntimeEvent>({
+        async start(controller) {
+          try {
+            const runtime=await createAppSessionRuntime(sessionId,generationId);
+            const sid=runtime.agentOptions.sessionId!;
+            try {
+              await runtime.run(()=>appendSessionMessage(runtime.store,runtime.coordinator,{appSessionId:sessionId,sessionId:sid,rootSessionId:sid},{role:'assistant',content:'durable SDK result'},true));
+            } finally {await runtime.close();}
+            controller.enqueue({ type: eventType, data: eventType === 'text' ? 'unsaved answer' : JSON.stringify({ phase: 'end', summary: 'summary' }) });
+            controller.close();
+          } catch(error){controller.error(error);}
         },
       }), { sdkSessionId: '', lifecycle: store });
-      db.exec("CREATE TEMP TRIGGER reject_shutdown_save BEFORE UPDATE OF commit_token ON stream_generations BEGIN SELECT RAISE(ABORT, 'save unavailable'); END");
+      let unavailable=true;
+      const prepare=db.prepare;
+      t.mock.method(db,'prepare',function(sql:string){
+        if(unavailable&&sql.startsWith('UPDATE stream_generations SET state=')&&sql.includes('commit_token=')) throw Object.assign(new Error('simulated SQLite busy'),{code:'SQLITE_BUSY'});
+        return prepare.call(db,sql);
+      });
       const collecting = collectStreamResponse(collectorStream, sessionId, {}, undefined, generation);
       let replied = false;
       try {
@@ -60,7 +75,7 @@ describe('chat shutdown API', () => {
         })).then(response => { replied = true; return response; });
         await new Promise<void>(resolve => setImmediate(resolve));
         assert.equal(replied, false, 'terminal-but-unsaved collector must delay shutdown');
-        if (recover) db.exec('DROP TRIGGER reject_shutdown_save');
+        if (recover) unavailable=false;
         t.mock.timers.tick(recover ? 1000 : 4000);
         const body = await (await shutdown).json();
         assert.equal(body.drained, recover);
@@ -72,7 +87,7 @@ describe('chat shutdown API', () => {
           assert.ok(getPendingCollect(sessionId));
         }
       } finally {
-        db.exec('DROP TRIGGER IF EXISTS reject_shutdown_save');
+        unavailable=false;
         t.mock.timers.tick(30000);
         await collecting;
       }

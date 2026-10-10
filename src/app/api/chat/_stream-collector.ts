@@ -1,10 +1,12 @@
-import { addMessage, updateMessageSdkId, updateSdkSessionId, updateSessionModel, syncSdkTasks, flushPendingTaskSyncs } from '@/lib/db';
+import { updateSessionModel } from '@/lib/db';
 import { wasSessionInterrupted } from '@/lib/conversation-registry';
 import { getSdkResultErrorMessage, isSdkResultError } from '@/lib/error-classifier';
 import { notifySessionComplete, notifySessionError } from '@/lib/telegram-bot';
 import type { AgentRuntimeEvent, CompactStreamPayload, MessageContentBlock, TokenUsage } from '@/types';
 import { isTerminalCompactPhase } from '@/types';
-import { getDb, StreamGenerationStore } from '@/lib/db';
+import { getDb } from '@/lib/db';
+import { settleStreamGeneration } from '@/lib/session-store/stream-settlement';
+import { recordCompactFailure } from '@/lib/session-store/events';
 import type { StreamGenerationHandle } from '@/lib/stream-registry';
 import { setPendingCollect, deletePendingCollect } from '@/lib/pending-collects';
 
@@ -147,9 +149,6 @@ function handleCompactEvent(state: CollectorState, event: AgentRuntimeEvent): vo
 function handleStatusEvent(sessionId: string, state: CollectorState, event: AgentRuntimeEvent): void {
   try {
     const statusData = JSON.parse(event.data);
-    if (statusData.session_id) {
-      updateSdkSessionId(sessionId, statusData.session_id);
-    }
     if (statusData.model) {
       updateSessionModel(sessionId, statusData.model);
     }
@@ -158,17 +157,6 @@ function handleStatusEvent(sessionId: string, state: CollectorState, event: Agen
     }
   } catch {
     // skip malformed status data
-  }
-}
-
-function handleTaskUpdateEvent(event: AgentRuntimeEvent): void {
-  try {
-    const taskData = JSON.parse(event.data);
-    if (taskData.session_id && taskData.todos) {
-      syncSdkTasks(taskData.session_id, taskData.todos);
-    }
-  } catch {
-    // skip malformed task_update data
   }
 }
 
@@ -185,9 +173,6 @@ function handleResultEvent(sessionId: string, state: CollectorState, event: Agen
       const rawError = resultData.errors?.join('\n') || getSdkResultErrorMessage(resultData.subtype, resultData.num_turns);
       state.errorMessage = rawError;
       flushText(state);
-    }
-    if (resultData.session_id) {
-      updateSdkSessionId(sessionId, resultData.session_id);
     }
     if (resultData.usage) {
       state.tokenUsage = {
@@ -234,7 +219,7 @@ function processRuntimeEvent(sessionId: string, state: CollectorState, event: Ag
         handleStatusEvent(sessionId, state, event);
         break;
       case 'task_update':
-        handleTaskUpdateEvent(event);
+        // SDK TodoWrite owns persistence; this stream is only a preview.
         break;
       case 'error':
         handleErrorEvent(state, event);
@@ -252,60 +237,6 @@ function processRuntimeEvent(sessionId: string, state: CollectorState, event: Ag
   return false;
 }
 
-function persistCollectedContent(sessionId: string, state: CollectorState): string[] {
-  if (state.contentBlocks.length === 0) return [];
-
-  const hasStructuredBlocks = state.contentBlocks.some(
-    (b) => b.type === 'tool_use' || b.type === 'tool_result' || b.type === 'reasoning' || b.type === 'compact' || b.type === 'warning'
-  );
-
-  const content = hasStructuredBlocks
-    ? JSON.stringify(state.contentBlocks)
-    : state.contentBlocks
-      .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
-      .map((b) => b.text)
-      .join('')
-      .trim();
-
-  if (content) {
-    const msg = addMessage(sessionId, 'assistant', content, state.tokenUsage);
-    if (state.assistantSdkUuid) {
-      try {
-        updateMessageSdkId(msg.id, state.assistantSdkUuid);
-      } catch {
-        // best effort — fork still works without it (DB-only fallback)
-      }
-    }
-    return [msg.id];
-  }
-  return [];
-}
-
-function persistOnError(sessionId: string, state: CollectorState): void {
-  if (state.currentText.trim()) {
-    state.contentBlocks.push({ type: 'text', text: state.currentText });
-  }
-  if (state.contentBlocks.length === 0) return;
-
-  const hasToolBlocks = state.contentBlocks.some(
-    (b) => b.type === 'tool_use' || b.type === 'tool_result'
-  );
-  const content = hasToolBlocks
-    ? JSON.stringify(state.contentBlocks)
-    : state.contentBlocks
-      .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')
-      .map((b) => b.text)
-      .join('')
-      .trim();
-  if (content) {
-    try {
-      addMessage(sessionId, 'assistant', content, state.tokenUsage);
-    } catch {
-      // Session deleted during streaming — nothing to save
-    }
-  }
-}
-
 function readWithTimeout(reader: ReadableStreamDefaultReader<AgentRuntimeEvent>, ms: number) {
   return new Promise<ReadableStreamReadResult<AgentRuntimeEvent>>((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -318,13 +249,9 @@ function readWithTimeout(reader: ReadableStreamDefaultReader<AgentRuntimeEvent>,
   });
 }
 
-/** Retain the completed payload until saved. Timers do not keep the process alive.
- * This is process-local recovery, not a crash-durable journal.
- */
+/** Retry SQLite availability failures without copying the preview into history. */
 async function persistGenerationWithRetry(sessionId: string, state: CollectorState, generationId: string, terminalSeq: number) {
   const db = getDb();
-  const store = new StreamGenerationStore(db);
-  const proof = { sessionId, generationId, committedThroughSeq: terminalSeq, commitToken: crypto.randomUUID() };
   let delay = 1000;
   while (true) {
     // A closed/replaced database ends this database lifecycle. Never write a
@@ -333,13 +260,14 @@ async function persistGenerationWithRetry(sessionId: string, state: CollectorSta
     try {
       if (getDb() !== db) return;
       if (!db.prepare('SELECT 1 FROM chat_sessions WHERE id = ?').get(sessionId)) return;
-      store.commitGenerationMessages(proof, () => {
-        const messageIds = persistCollectedContent(sessionId, state);
-        if (state.hasError) messageIds.push(addMessage(sessionId, 'error', state.errorMessage).id);
-        return messageIds;
-      });
+      const failed=state.contentBlocks.find(block=>block.type==='compact'&&block.phase==='failed');
+      if(failed?.type==='compact') recordCompactFailure(db,sessionId,generationId,failed.error??'');
+      await settleStreamGeneration(sessionId,{generationId,terminalObserved:Promise.resolve(terminalSeq)},state.hasError?state.errorMessage:undefined);
       return;
     } catch (error) {
+      // Invalid/missing SDK proof requires recovery, not an endless local retry.
+      if (!(error instanceof Error) || !('code' in error) ||
+          !/^SQLITE_(BUSY|LOCKED|IOERR|FULL)/.test(String(error.code))) throw error;
       console.error('[collectStreamResponse] Persistence failed; retry scheduled:', error);
       await new Promise<void>(resolve => {
         const timer = setTimeout(resolve, delay);
@@ -409,7 +337,6 @@ async function collectResponse(
 
     closeReasoningBlock(state);
     flushText(state);
-    flushPendingTaskSyncs();
   } catch (e) {
     state.hasError = true;
     state.errorMessage = e instanceof Error ? e.message : 'Stream reading error';
@@ -422,18 +349,17 @@ async function collectResponse(
         // onComplete releases the session lock: keep ownership across retries
         // so a later query cannot append its messages ahead of this answer.
         await persistGenerationWithRetry(sessionId, state, generation.generationId, terminalSeq);
-      } else if (state.hasError) {
-        persistOnError(sessionId, state);
       } else {
-        persistCollectedContent(sessionId, state);
+        throw new Error('SDK generation identity required for stream settlement');
       }
     } catch (error) {
       state.hasError = true;
       state.errorMessage = error instanceof Error ? error.message : String(error);
       console.error('[collectStreamResponse] Persistence failed:', state.errorMessage);
     }
-    if (state.hasError) {
-      notifySessionError(state.errorMessage, telegramOpts).catch(() => {});
+    const failedCompact=state.contentBlocks.find(block=>block.type==='compact'&&block.phase==='failed');
+    if (state.hasError || failedCompact) {
+      notifySessionError(state.errorMessage || (failedCompact?.type==='compact'?failedCompact.error??'':''), telegramOpts).catch(() => {});
     } else {
       const textSummary = state.contentBlocks
         .filter((b): b is Extract<MessageContentBlock, { type: 'text' }> => b.type === 'text')

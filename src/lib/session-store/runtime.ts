@@ -62,6 +62,19 @@ export async function createBackgroundSessionRuntime(scope: BackgroundScope, opt
 
 export async function createAppSessionRuntime(appSessionId: string, generationId: string, options: SessionRuntimeOptions = {}): Promise<SessionRuntime> {
   const db = options.db ?? getDb();
+  const binding = appBinding(db,appSessionId);
+  return createSessionRuntime(binding, { appSessionId, generationId }, { db });
+}
+
+/** Explicit App operation: same main root, independently settled non-stream run. */
+export async function createAppOperationRuntime(appSessionId: string, options: SessionRuntimeOptions = {}): Promise<SessionRuntime> {
+  const db = options.db ?? getDb();
+  const binding = appBinding(db,appSessionId);
+  return trackRuntimeCreation(() => createRuntime(binding, { appSessionId,generationId:randomUUID() }, { db }, 'chat', true));
+}
+
+function appBinding(db: Database.Database, appSessionId: string): SessionBinding {
+  if(db.prepare('SELECT 1 FROM sdk_deleted_scopes WHERE app_scope_id=?').get(appSessionId)) throw new Error('App scope is being deleted');
   assertSessionStoreReady(db);
   const sessionId = db.transaction(() => {
     const row = db.prepare('SELECT sdk_session_id FROM chat_sessions WHERE id=?').get(appSessionId) as { sdk_session_id: string } | undefined;
@@ -71,7 +84,7 @@ export async function createAppSessionRuntime(appSessionId: string, generationId
     db.prepare('UPDATE chat_sessions SET sdk_session_id=? WHERE id=?').run(id, appSessionId);
     return id;
   }).immediate();
-  return createSessionRuntime({ appSessionId, sessionId, rootSessionId: sessionId }, { appSessionId, generationId }, { db });
+  return { appSessionId, sessionId, rootSessionId: sessionId };
 }
 
 /** One root, one generation, one immutable authorization identity. */
