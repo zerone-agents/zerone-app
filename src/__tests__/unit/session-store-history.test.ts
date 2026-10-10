@@ -49,6 +49,7 @@ test('history cursors bind revision; annotations reject cross-session records an
 
 test('search index is rebuildable from SDK records and excludes other scopes', async () => {
   const db = new Database(':memory:'); db.pragma('foreign_keys=ON'); initDb(db);
+  db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('first','first')");
   const store = createTestSessionStore(db);
   try {
     await store.commit('first', prepareOperation('first', { kind: 'checkpoint', expectedRevision: null, changeSet: { kind: 'checkpoint', branchId: 'b', newRecords: [record('needle', 'user')] } }));
