@@ -189,10 +189,15 @@ export function PresetConnectDialog({
 
     setSaving(true);
     try {
-      const finalRoleModelsJson = showModelCatalog && customModels.length > 0
+      const finalRoleModelsJson = showModelCatalog
         ? (() => {
             const existing = (() => { try { return JSON.parse(roleModelsJson); } catch { return {}; } })();
-            return JSON.stringify({ ...existing, _custom_models: customModels.map(m => m.modelId) });
+            if (customModels.length > 0) {
+              existing._custom_models = customModels.map(m => m.modelId);
+            } else {
+              delete existing._custom_models;
+            }
+            return JSON.stringify(existing);
           })()
         : roleModelsJson;
 
@@ -202,7 +207,7 @@ export function PresetConnectDialog({
         base_url: baseUrl.trim(),
         api_key: apiKey,
         role_models_json: finalRoleModelsJson,
-        ...(showModelCatalog && customModels.length > 0 ? { custom_models: customModels } : {}),
+        ...(showModelCatalog ? { custom_models: customModels } : {}),
       });
       onOpenChange(false);
     } catch (err) {
