@@ -75,6 +75,11 @@ export function PresetConnectDialog({
   const [saving, setSaving] = useState(false);
   const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
   const [testError, setTestError] = useState<string | null>(null);
+  const [testedCredentials, setTestedCredentials] = useState<string | null>(null);
+  const credentials = JSON.stringify([apiKey, baseUrl.trim(), authStyle]);
+  const apiKeyChanged = isEdit && apiKey !== (editProvider?.api_key ?? '');
+  const requiresTest = !preset?.builtin && (!isEdit || apiKeyChanged);
+  const testPassed = testStatus === 'success' && testedCredentials === credentials;
   const { t } = useTranslation();
   const isZh = t('nav.settings') === '设置';
   const isBuiltinProvider = isEdit && editProvider?.is_builtin === 1;
@@ -85,6 +90,7 @@ export function PresetConnectDialog({
     setSaving(false);
     setTestStatus('idle');
     setTestError(null);
+    setTestedCredentials(null);
 
     if (isEdit && editProvider) {
       setName(editProvider.name);
@@ -146,12 +152,15 @@ export function PresetConnectDialog({
         body: JSON.stringify({
           preset_key: preset.key,
           base_url: baseUrl.trim() || preset.baseUrl,
-          api_key: apiKey,
+          ...(isEdit && !apiKeyChanged
+            ? { provider_id: editProvider?.id }
+            : { api_key: apiKey }),
           model: testModel,
         }),
       });
       const data = await res.json();
       if (data.ok) {
+        setTestedCredentials(credentials);
         setTestStatus('success');
       } else {
         setTestStatus('error');
@@ -166,6 +175,7 @@ export function PresetConnectDialog({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!preset) return;
+    if (requiresTest && !testPassed) return;
     setError(null);
 
     if (isEdit && authStyle !== initialAuthStyle && (!apiKey || apiKey.startsWith("***"))) {
@@ -189,10 +199,15 @@ export function PresetConnectDialog({
 
     setSaving(true);
     try {
-      const finalRoleModelsJson = showModelCatalog && customModels.length > 0
+      const finalRoleModelsJson = showModelCatalog
         ? (() => {
             const existing = (() => { try { return JSON.parse(roleModelsJson); } catch { return {}; } })();
-            return JSON.stringify({ ...existing, _custom_models: customModels.map(m => m.modelId) });
+            if (customModels.length > 0) {
+              existing._custom_models = customModels.map(m => m.modelId);
+            } else {
+              delete existing._custom_models;
+            }
+            return JSON.stringify(existing);
           })()
         : roleModelsJson;
 
@@ -202,7 +217,7 @@ export function PresetConnectDialog({
         base_url: baseUrl.trim(),
         api_key: apiKey,
         role_models_json: finalRoleModelsJson,
-        ...(showModelCatalog && customModels.length > 0 ? { custom_models: customModels } : {}),
+        ...(showModelCatalog ? { custom_models: customModels } : {}),
       });
       onOpenChange(false);
     } catch (err) {
@@ -455,7 +470,6 @@ export function PresetConnectDialog({
               >
                 {t('common.cancel')}
               </Button>
-              {!isEdit && !preset?.builtin && (
                 <Button
                   type="button"
                   variant="outline"
@@ -466,10 +480,9 @@ export function PresetConnectDialog({
                   {testStatus === 'testing' && <SpinnerGap size={16} className="animate-spin" />}
                   {testStatus === 'testing' ? t('provider.testing' as TranslationKey) : t('provider.test' as TranslationKey)}
                 </Button>
-              )}
               <Button
                 type="submit"
-                disabled={saving || (!isEdit && !preset?.builtin && testStatus !== 'success')}
+                disabled={saving || (requiresTest && !testPassed)}
                 className="gap-2"
               >
                 {saving && <SpinnerGap size={16} className="animate-spin" />}
@@ -479,7 +492,7 @@ export function PresetConnectDialog({
             {testError && (
               <p className="text-sm text-destructive">{testError}</p>
             )}
-            {testStatus === 'success' && (
+            {testPassed && (
               <p className="text-sm" style={{ color: 'var(--status-success-foreground)' }}>{t('provider.testSuccess' as TranslationKey)}</p>
             )}
           </form>
