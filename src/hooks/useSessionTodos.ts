@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { shouldApplyTodoFetchResult, shouldClearTodosOnNextTurn, TODO_TURN_STARTED_EVENT } from '@/lib/todo-panel-state';
+import { shouldApplyTodoFetchResult } from '@/lib/todo-panel-state';
+import { subscribeTodoRefresh } from '@/lib/todo-refresh';
 import type { TaskItem } from '@/types';
 
 const MAX_CACHED_SESSIONS = 10;
@@ -50,36 +51,15 @@ export function useSessionTodos(sessionId: string | undefined, enabled = true) {
   }, [enabled, sessionId]);
 
   useEffect(() => {
-    if (!enabled) return;
-    const handleTasksUpdated = (event: Event) => {
-      const detail = (event as CustomEvent).detail as { sessionId?: string } | undefined;
-      if (detail?.sessionId !== sessionId) return;
-      void fetchTasks();
-    };
+    if (!enabled || !sessionId) return;
+    const stop = subscribeTodoRefresh(window,sessionId,()=>void fetchTasks());
     const animationFrame = requestAnimationFrame(() => void fetchTasks());
-    window.addEventListener('tasks-updated', handleTasksUpdated);
     return () => {
+      fetchGeneration.current += 1;
       cancelAnimationFrame(animationFrame);
-      window.removeEventListener('tasks-updated', handleTasksUpdated);
+      stop();
     };
   }, [enabled, fetchTasks, sessionId]);
-
-  useEffect(() => {
-    if (!enabled || !sessionId) return;
-    const activeSessionId = sessionId;
-    const handleTurnStarted = (event: Event) => {
-      const detail = (event as CustomEvent<{ sessionId?: string }>).detail;
-      if (detail?.sessionId !== activeSessionId) return;
-      fetchGeneration.current += 1;
-      setTaskState((current) => {
-        const currentTasks = current.sessionId === activeSessionId ? current.tasks : readCachedTasks(activeSessionId);
-        const nextTasks = shouldClearTodosOnNextTurn(currentTasks) ? [] : currentTasks;
-        return { sessionId: activeSessionId, tasks: cacheTasks(activeSessionId, nextTasks) };
-      });
-    };
-    window.addEventListener(TODO_TURN_STARTED_EVENT, handleTurnStarted);
-    return () => window.removeEventListener(TODO_TURN_STARTED_EVENT, handleTurnStarted);
-  }, [enabled, sessionId]);
 
   return tasks;
 }
