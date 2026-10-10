@@ -1,4 +1,4 @@
-import { addMessage, updateSessionTitle } from '@/lib/db';
+import { updateSessionTitle } from '@/lib/db';
 import { normalizeAttachmentFilename } from '@/lib/file-utils';
 import { persistFileToUploadsDir, readImageBase64 } from '@/lib/file-upload';
 import { isPathInWorkspace } from '@/lib/permission-policy';
@@ -16,7 +16,7 @@ interface FileMeta {
 export interface ProcessedFileResult {
   savedContent: string;
   fileMeta: FileMeta[] | undefined;
-  userMessageId: string | undefined;
+  promptContent: string;
 }
 
 export function processFileAttachments(
@@ -73,14 +73,16 @@ export function processFileAttachments(
         savedContent = `<!--files:${JSON.stringify(fileMeta)}-->${content}`;
       }
   }
-  const userMessageId = addMessage(session.id, 'user', savedContent).id;
 
   if (session.title === 'New Chat') {
     const title = content.slice(0, 50) + (content.length > 50 ? '...' : '');
     updateSessionTitle(session.id, title);
   }
 
-  return { savedContent, fileMeta, userMessageId };
+  // Only SDK checkpointing persists the body. Display overrides remain transient;
+  // the actual prompt and attachment references share the SDK transcript.
+  const promptContent = fileMeta ? `<!--files:${JSON.stringify(fileMeta)}-->${content}` : content;
+  return { savedContent, fileMeta, promptContent };
 }
 
 export function resolveStreamFiles(

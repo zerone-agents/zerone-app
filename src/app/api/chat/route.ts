@@ -38,7 +38,7 @@ export async function POST(request: NextRequest) {
     };
     notifySessionStart(telegramNotifyOpts).catch(() => { });
 
-    const { fileMeta, userMessageId } = processFileAttachments(content, displayOverride, files, session);
+    const { fileMeta, promptContent } = processFileAttachments(content, displayOverride, files, session);
 
     const effectiveModel = model || session.model || getSetting('default_model') || undefined;
     if (effectiveModel && effectiveModel !== session.model) {
@@ -72,9 +72,9 @@ export async function POST(request: NextRequest) {
       finalSystemPrompt = (cliToolsCtx || '');
     } catch { /* CLI tools context injection failed — don't block chat */ }
 
-    let finalPrompt = content;
+    let finalPrompt = promptContent;
     if (userPromptAppend) {
-      finalPrompt = userPromptAppend + '\n\n' + content;
+      finalPrompt = userPromptAppend + '\n\n' + promptContent;
     }
 
     const registry = getStreamRegistry();
@@ -106,7 +106,6 @@ export async function POST(request: NextRequest) {
         effort: effort as AgentStreamOptions['effort'],
         enableFileCheckpointing: enableFileCheckpointing ?? true,
         autoTrigger: !!autoTrigger,
-        currentUserMessageId: userMessageId,
         agentId: session.agent_id || undefined,
         ...createRuntimeCallbacks(sessionId),
       }),

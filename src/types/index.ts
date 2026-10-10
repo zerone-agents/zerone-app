@@ -1210,8 +1210,6 @@ export interface AgentStreamOptions {
   autoTrigger?: boolean;
   /** Enable generative UI widget guidelines MCP server (default: true) */
   generativeUI?: boolean;
-  /** DB message ID of the current user message — used to persist SDK checkpoint UUID for rollback */
-  currentUserMessageId?: string;
 }
 
 // ==========================================

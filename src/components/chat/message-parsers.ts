@@ -58,11 +58,13 @@ export function parseContentBlocks(content: string): ParsedContentBlock[] {
 }
 
 export function parseMessageFiles(content: string): { files: FileAttachment[]; text: string } {
-  const match = content.match(/^<!--files:(.*?)-->\n?/);
+  const match = content.match(/<!--files:(.*?)-->\n?/);
   if (!match) return { files: [], text: content };
   try {
     const files = JSON.parse(match[1]);
-    const text = content.slice(match[0].length);
+    if (!Array.isArray(files)) return { files: [], text: content };
+    const index = match.index ?? 0;
+    const text = content.slice(0, index) + content.slice(index + match[0].length);
     return { files, text };
   } catch {
     return { files: [], text: content };
