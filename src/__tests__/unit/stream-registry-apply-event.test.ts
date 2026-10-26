@@ -27,6 +27,16 @@ function event(type: AgentRuntimeEvent['type'], data: unknown): AgentRuntimeEven
 }
 
 describe('applyRuntimeEvent', () => {
+  it('keeps cached input totals stable between intermediate usage and result', () => {
+    const current = state();
+    const raw = { input_tokens: 550000, output_tokens: 100, cache_read_input_tokens: 535000 };
+    applyRuntimeEvent(current, event('usage', { ...raw, totalInputTokens: 550000 }));
+    const intermediate = current.snapshot.lastUsage;
+    assert.equal(intermediate?.totalInputTokens, 550000);
+    applyRuntimeEvent(current, event('result', { usage: { ...raw, total_input_tokens: 550000 } }));
+    assert.deepEqual(current.snapshot.lastUsage, intermediate);
+  });
+
   it('accumulates text and reasoning deltas', () => {
     const current = state();
     applyRuntimeEvent(current, event('text', 'Hello'));

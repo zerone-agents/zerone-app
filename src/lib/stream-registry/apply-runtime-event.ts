@@ -3,7 +3,6 @@ import type {
   CompactStreamPayload,
   PermissionRequestEvent,
   AgentRuntimeEvent,
-  TokenUsage,
   ToolUseInfo,
   ToolResultInfo,
 } from '@/types';
@@ -51,27 +50,7 @@ function getSubAccumulators(state: ServerStreamState): SubAccumulators {
   return acc;
 }
 
-interface RawSdkUsage {
-  input_tokens?: number;
-  output_tokens?: number;
-  total_input_tokens?: number;
-  cache_read_input_tokens?: number;
-  cache_creation_input_tokens?: number;
-}
-
-function toTokenUsage(raw: RawSdkUsage): TokenUsage {
-  const totalInput = raw.total_input_tokens
-    || ((raw.input_tokens || 0)
-      + (raw.cache_read_input_tokens || 0)
-      + (raw.cache_creation_input_tokens || 0));
-  return {
-    inputTokens: raw.input_tokens ?? 0,
-    outputTokens: raw.output_tokens ?? 0,
-    totalInputTokens: totalInput,
-    cacheReadTokens: raw.cache_read_input_tokens ?? 0,
-    cacheCreationTokens: raw.cache_creation_input_tokens ?? 0,
-  };
-}
+import { toTokenUsage, type RawSdkUsage } from '@/lib/token-usage';
 
 const DIAGNOSTIC_CATEGORIES = new Set([
   'AUTH_REJECTED', 'AUTH_FORBIDDEN', 'AUTH_STYLE_MISMATCH',
