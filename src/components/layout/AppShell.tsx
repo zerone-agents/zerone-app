@@ -457,7 +457,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 "fixed top-0 left-0 h-screen flex overflow-hidden rounded-r-lg",
                 "transition-[width,opacity] duration-200",
                 "shadow-xl border-r border-border/30",
-                "z-40 pointer-events-auto",
+                "z-[51] pointer-events-auto",
               )}
               style={{
                 width: sidebarOverlayFading || (!sidebarOverlayLocked && sidebarOverlayVisible) ? SIDEBAR_WIDTH : 0,
