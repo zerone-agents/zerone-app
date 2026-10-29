@@ -1,6 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { getDb } from '../db';
 import { readAppHistory } from '../session-store/app-history';
+import { searchableText } from '../session-store/app-search';
+import { assertSessionStoreReady } from '../session-store/cutover';
 import type {
   MemoryEntry,
   MemorySearchResult,
@@ -381,6 +383,24 @@ export class FileMemoryProvider {
       createdAt: r.created_at,
       messageCount: (await this.getMessages(r.id, { limit: Number.MAX_SAFE_INTEGER })).length,
     })));
+  }
+
+  async getRecentMessages(limit: number): Promise<Array<{ role: string; content: string; created_at: string }>> {
+    const db = getDb();
+    assertSessionStoreReady(db);
+    if (!Number.isSafeInteger(limit) || limit < 0) throw new RangeError('Invalid recent-message limit');
+    if (limit === 0) return [];
+    const sessions = db.prepare("SELECT id FROM chat_sessions WHERE hidden=0 AND status='active' ORDER BY id").all() as Array<{ id: string }>;
+    const messages: MessageInfo[] = [];
+    for (const session of sessions) {
+      messages.push(...await this.getMessages(session.id, { limit: Number.MAX_SAFE_INTEGER }));
+    }
+    return messages
+      .map(message => ({ ...message, content: searchableText(message.content) }))
+      .filter(message => message.content.trim().length > 0)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
+      .slice(0, limit)
+      .map(message => ({ role: message.role, content: message.content, created_at: message.createdAt }));
   }
 
   async getMessages(sessionId: string, opts?: { dateFrom?: string; dateTo?: string; limit?: number }): Promise<MessageInfo[]> {

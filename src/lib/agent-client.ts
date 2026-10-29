@@ -148,36 +148,7 @@ export function initDreamScheduler(): void {
         },
       }, userPrompt, { abortSignal: combineAbortSignals(options?.abortSignal, BACKGROUND_AGENT_TIMEOUT_MS) });
     },
-    getRecentMessages: async (limit) => {
-      const db = (await import('./db')).getDb();
-      const rows = db
-        .prepare(
-          `SELECT m.role, m.content, m.created_at
-           FROM messages m
-           ORDER BY m.created_at DESC
-           LIMIT ?`
-        )
-        .all(limit) as Array<{
-          role: string;
-          content: string;
-          created_at: string;
-        }>;
-
-      return rows.map((m) => {
-        let content = m.content;
-        if (content.startsWith('[')) {
-          try {
-            const blocks = JSON.parse(content);
-            const parts: string[] = [];
-            for (const b of blocks) {
-              if (b.type === 'text' && b.text) parts.push(b.text);
-            }
-            content = parts.length > 0 ? parts.join('\n') : '';
-          } catch { /* not JSON, use as-is */ }
-        }
-        return { role: m.role, content, created_at: m.created_at };
-      });
-    },
+    getRecentMessages: (limit) => dreamingMemoryProvider.getRecentMessages(limit),
     onComplete: (result) => {
       diagnosticLog.info('dreaming-completed', {
         agentId: result.agentId,
