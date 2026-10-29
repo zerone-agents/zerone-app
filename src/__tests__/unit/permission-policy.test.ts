@@ -7,6 +7,7 @@ import {
   getRiskLevel,
   extractPathFromInput,
   isPathInWorkspace,
+  inspectRelaxedBashPaths,
   shouldAutoApproveTool,
   SessionApprovedRegistry,
   TOOL_RISK_LEVELS,
@@ -17,6 +18,24 @@ import {
 } from '../../lib/permission-registry';
 
 describe('permission-policy', () => {
+  describe('relaxed Bash path exceptions', () => {
+    const workspace = process.cwd();
+    it('accepts the requested directories and their descendants', () => {
+      for (const target of ['/tmp', '~/.zerone/test', '~/.agents/test']) {
+        assert.deepEqual(inspectRelaxedBashPaths(`ls ${target}`, workspace), { trusted: true, outsidePath: null });
+      }
+    });
+    it('checks every operand and directory boundaries', () => {
+      assert.equal(inspectRelaxedBashPaths('cp /tmp/a /etc/passwd', workspace)?.outsidePath, '/etc/passwd');
+      assert.equal(inspectRelaxedBashPaths('ls /tmp-other', workspace)?.trusted, false);
+      assert.equal(inspectRelaxedBashPaths('ls ~/.agents-other', workspace)?.trusted, false);
+    });
+    it('does not grant exceptions to dynamic or complex shell syntax', () => {
+      for (const command of ['ls /tmp/$NAME', 'ls /tmp/a; rm /etc/x', 'cat /tmp/*', 'python /tmp/x.py', 'ls "/tmp/a b"']) {
+        assert.equal(inspectRelaxedBashPaths(command, workspace), null);
+      }
+    });
+  });
   describe('pending permission registry', () => {
     it('rejects only pending permissions belonging to the purged session', async () => {
       assert.equal(typeof rejectPendingPermissionsForSession, 'function');
