@@ -12,7 +12,7 @@ export interface SummaryConfig {
   memoryProvider: FileMemoryProvider;
   tools: ToolDefinition[];
   getSessions: () => ChatSession[];
-  getLatestMessage: (sessionId: string) => { createdAt: string } | undefined;
+  getLatestMessage: (sessionId: string) => { createdAt: string } | undefined | Promise<{ createdAt: string } | undefined>;
   getRecentMessages: (sessionId: string, afterTime: string) => Promise<Array<{ role: string; content: string }>>;
   callAgent: (
     systemPrompt: string,
@@ -147,7 +147,7 @@ export class MemorySummary {
     for (const session of sessions) {
       if (!session.is_user_bound || !session.working_directory) continue;
 
-      const latest = this.config.getLatestMessage(session.id);
+      const latest = await this.config.getLatestMessage(session.id);
       if (!latest) continue;
 
       const lastActiveAt = new Date(latest.createdAt).getTime();

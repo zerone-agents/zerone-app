@@ -14,6 +14,9 @@ test('memory history reads SDK messages in order with date and limit filters', a
     const messages = await provider.getMessages('memory-history');
     assert.deepEqual(messages.map(message => message.content), ['SDK first', 'SDK second']);
     assert.equal(messages[0].id, first.id);
+    assert.equal((await provider.getLatestMessage('memory-history'))?.id, messages[1].id);
+    assert.deepEqual(await provider.getMessagesAfterTime('memory-history', messages[1].createdAt), []);
+    assert.deepEqual((await provider.getMessagesAfterTime('memory-history', '1970-01-01T00:00:00.000Z')).map(message => message.content), ['SDK first', 'SDK second']);
     const sessions = await provider.listSessions();
     assert.equal(sessions.find(session => session.id === 'memory-history')?.messageCount, 2);
     assert.deepEqual(await provider.getMessages('memory-history', { limit: 1 }), [messages[0]]);

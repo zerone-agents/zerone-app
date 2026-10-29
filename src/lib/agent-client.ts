@@ -11,7 +11,7 @@ import { isImageFile } from '@/types';
 import { getSdkCronService } from './cron/cron-service';
 import { registerConversation, unregisterConversation, wasSessionInterrupted, clearSessionInterrupted, getInterruptedTimestamp } from './conversation-registry';
 import { setCachedMcpStatus } from './agent-sdk-capabilities';
-import { getAllSessions, getLatestMessage, getMessagesAfterTime } from './db';
+import { getAllSessions } from './db';
 import { createCanUseToolHandler, SessionApprovedRegistry } from './permission-policy';
 import { rejectPendingQuestionsForSession } from './question-registry';
 import { resolveForAgentRuntime } from './provider-resolver';
@@ -83,24 +83,8 @@ export function initMemorySummaryScheduler(): void {
       }, userPrompt, { abortSignal: combineAbortSignals(options?.abortSignal, BACKGROUND_AGENT_TIMEOUT_MS) });
     },
     getSessions: () => getAllSessions(),
-    getLatestMessage: (sessionId) => getLatestMessage(sessionId),
-    getRecentMessages: async (sessionId, afterTime) => {
-      const { messages } = getMessagesAfterTime(sessionId, afterTime, { limit: 500 });
-      return messages.map((m) => {
-        let content = m.content;
-        if (content.startsWith('[')) {
-          try {
-            const blocks = JSON.parse(content);
-            const parts: string[] = [];
-            for (const b of blocks) {
-              if (b.type === 'text' && b.text) parts.push(b.text);
-            }
-            content = parts.length > 0 ? parts.join('\n') : '';
-          } catch { /* not JSON, use as-is */ }
-        }
-        return { role: m.role, content };
-      });
-    },
+    getLatestMessage: (sessionId) => summaryMemoryProvider.getLatestMessage(sessionId),
+    getRecentMessages: (sessionId, afterTime) => summaryMemoryProvider.getMessagesAfterTime(sessionId, afterTime),
   });
   memorySummaryScheduler.start();
 }

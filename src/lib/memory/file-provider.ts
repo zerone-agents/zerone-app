@@ -385,6 +385,21 @@ export class FileMemoryProvider {
     })));
   }
 
+  async getLatestMessage(sessionId: string): Promise<MessageInfo | undefined> {
+    const messages = await this.getMessages(sessionId, { limit: Number.MAX_SAFE_INTEGER });
+    return messages.reduce<MessageInfo | undefined>((latest, message) =>
+      !latest || Date.parse(message.createdAt) >= Date.parse(latest.createdAt) ? message : latest, undefined);
+  }
+
+  async getMessagesAfterTime(sessionId: string, afterTime: string): Promise<Array<{ role: string; content: string }>> {
+    const after = Date.parse(afterTime);
+    if (!Number.isFinite(after)) throw new RangeError('Invalid summary checkpoint');
+    const messages = await this.getMessages(sessionId, { limit: Number.MAX_SAFE_INTEGER });
+    return messages.filter(message => Date.parse(message.createdAt) > after)
+      .map(message => ({ role: message.role, content: searchableText(message.content) }))
+      .filter(message => message.content.trim().length > 0);
+  }
+
   async getRecentMessages(limit: number): Promise<Array<{ role: string; content: string; created_at: string }>> {
     const db = getDb();
     assertSessionStoreReady(db);
