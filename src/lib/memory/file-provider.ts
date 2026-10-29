@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { getDb } from '../db';
+import { readAppHistory } from '../session-store/app-history';
 import type {
   MemoryEntry,
   MemorySearchResult,
@@ -350,8 +351,7 @@ export class FileMemoryProvider {
 
   async listSessions(opts?: { dateFrom?: string; dateTo?: string; limit?: number; offset?: number }): Promise<SessionInfo[]> {
     const db = getDb();
-    let sql = `SELECT cs.id, cs.title, cs.model, cs.created_at AS created_at,
-      (SELECT COUNT(*) FROM messages m WHERE m.session_id = cs.id) AS message_count
+    let sql = `SELECT cs.id, cs.title, cs.model, cs.created_at AS created_at
       FROM chat_sessions cs
       WHERE cs.hidden = 0`;
     const params: (string | number)[] = [];
@@ -373,45 +373,29 @@ export class FileMemoryProvider {
       title: string;
       model: string;
       created_at: string;
-      message_count: number;
     }>;
-    return rows.map((r) => ({
+    return Promise.all(rows.map(async (r) => ({
       id: r.id,
       title: r.title,
       model: r.model || undefined,
       createdAt: r.created_at,
-      messageCount: r.message_count,
-    }));
+      messageCount: (await this.getMessages(r.id, { limit: Number.MAX_SAFE_INTEGER })).length,
+    })));
   }
 
   async getMessages(sessionId: string, opts?: { dateFrom?: string; dateTo?: string; limit?: number }): Promise<MessageInfo[]> {
-    const db = getDb();
-    let sql = 'SELECT id, role, content, created_at AS created_at FROM messages WHERE session_id = ?';
-    const params: (string | number)[] = [sessionId];
-
-    if (opts?.dateFrom) {
-      sql += ' AND created_at >= ?';
-      params.push(opts.dateFrom);
-    }
-    if (opts?.dateTo) {
-      sql += ' AND created_at <= ?';
-      params.push(opts.dateTo);
-    }
-
-    sql += ' ORDER BY created_at ASC LIMIT ?';
-    params.push(opts?.limit ?? 50);
-
-    const rows = db.prepare(sql).all(...params) as Array<{
-      id: string;
-      role: string;
-      content: string;
-      created_at: string;
-    }>;
-    return rows.map((r) => ({
-      id: r.id,
-      role: r.role,
-      content: r.content,
-      createdAt: r.created_at,
-    }));
+    const history = await readAppHistory(getDb(), sessionId, { limit: Number.MAX_SAFE_INTEGER });
+    return (history?.messages ?? [])
+      .filter(message => (message.role === 'user' || message.role === 'assistant')
+        && ('sources' in message)
+        && (!opts?.dateFrom || message.created_at >= opts.dateFrom)
+        && (!opts?.dateTo || message.created_at <= opts.dateTo))
+      .slice(0, opts?.limit ?? 50)
+      .map(message => ({
+        id: message.id,
+        role: message.role,
+        content: message.content,
+        createdAt: message.created_at,
+      }));
   }
 }
