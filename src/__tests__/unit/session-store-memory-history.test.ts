@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getDb, closeDb } from '../../lib/db';
-import { appendAppMessage } from '../../lib/session-store/app-operations';
+import { appendAppMessage, reviseAppMessage } from '../../lib/session-store/app-operations';
+import { writeAnnotation } from '../../lib/session-store/annotations';
 import { FileMemoryProvider } from '../../lib/memory/file-provider';
 
 test('memory history reads SDK messages in order with date and limit filters', async () => {
@@ -24,6 +25,30 @@ test('memory history reads SDK messages in order with date and limit filters', a
     assert.deepEqual(await provider.getMessages('memory-history', { dateTo: '0001-01-01' }), []);
   } finally {
     db.prepare("UPDATE chat_sessions SET status='archived' WHERE id='memory-history'").run();
+    closeDb();
+  }
+});
+
+test('memory search uses current SDK records with BM25 and literal fallback', async () => {
+  const db = getDb();
+  db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('memory-search')");
+  try {
+    const short = await appendAppMessage('memory-search', 'user', 'quartz');
+    await appendAppMessage('memory-search', 'user', `quartz ${'ordinary '.repeat(80)}`);
+    const cjk = await appendAppMessage('memory-search', 'user', '这里需要优化性能，进度 1/3');
+    const provider = new FileMemoryProvider();
+    assert.equal((await provider.search('quartz'))[0].messageId, short.id);
+    assert.equal((await provider.search('优化'))[0].messageId, cjk.id);
+    assert.equal((await provider.search('1/3'))[0].messageId, cjk.id);
+    assert.deepEqual(await provider.search('quartz', { dateFrom: '9999-01-01' }), []);
+    assert.deepEqual(await provider.search('quartz', { offset: 2 }), []);
+    const revised = await reviseAppMessage('memory-search', cjk.sources[0], 'replacementword');
+    assert.deepEqual(await provider.search('优化'), []);
+    assert.equal((await provider.search('replacementword')).length, 1);
+    writeAnnotation(db, 'memory-search', revised, { hidden: true });
+    assert.deepEqual(await provider.search('replacementword'), []);
+  } finally {
+    db.prepare("UPDATE chat_sessions SET status='archived' WHERE id='memory-search'").run();
     closeDb();
   }
 });

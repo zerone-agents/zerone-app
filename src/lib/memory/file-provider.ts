@@ -3,6 +3,7 @@ import { getDb } from '../db';
 import { readAppHistory } from '../session-store/app-history';
 import { searchableText } from '../session-store/app-search';
 import { assertSessionStoreReady } from '../session-store/cutover';
+import { searchMemoryHistory } from '../session-store/memory-search';
 import type {
   MemoryEntry,
   MemorySearchResult,
@@ -19,10 +20,6 @@ import { defaultMemoryWorkspaceResolver } from '@zerone-agent/agent-sdk';
 import { getMemoryService } from './service';
 
 type MemoryFootprintSource = 'session' | 'summary' | 'dreaming';
-
-function isFtsQuerySyntaxError(error: unknown): boolean {
-  return error instanceof Error && /fts5.*(?:syntax|parser)|syntax error near/i.test(error.message);
-}
 
 export interface MemoryChangedEvent {
   agentName: string;
@@ -291,64 +288,7 @@ export class FileMemoryProvider {
   }
 
   async search(query: string, opts?: { limit?: number; offset?: number; dateFrom?: string; dateTo?: string }): Promise<MemorySearchResult[]> {
-    const trimmed = query.trim();
-    if (!trimmed) {
-      throw new Error('Search query cannot be empty.');
-    }
-    try {
-      const db = getDb();
-      const conditions: string[] = [];
-      const params: (string | number)[] = [];
-
-      if (opts?.dateFrom) {
-        conditions.push('created_at >= ?');
-        params.push(opts.dateFrom);
-      }
-      if (opts?.dateTo) {
-        conditions.push('created_at <= ?');
-        params.push(opts.dateTo);
-      }
-
-      const limit = opts?.limit ?? 10;
-      const offset = opts?.offset ?? 0;
-      const search = (where: string, searchParams: (string | number)[], orderBy: string) => db.prepare(`
-        SELECT message_id, clean_text AS content, session_id, role, created_at
-        FROM message_texts
-        WHERE ${where}${conditions.length ? ` AND ${conditions.join(' AND ')}` : ''}
-        ORDER BY ${orderBy}
-        LIMIT ? OFFSET ?
-      `).all(...searchParams, ...params, limit, offset) as Array<{
-        message_id: string;
-        content: string | null;
-        session_id: string;
-        role: string | null;
-        created_at: string | null;
-      }>;
-
-      let rows: ReturnType<typeof search> = [];
-      try {
-        rows = search('message_texts MATCH ?', [trimmed], 'rank');
-      } catch (error) {
-        if (!isFtsQuerySyntaxError(error)) throw error;
-      }
-      if (!rows.length) {
-        // Fall back for CJK fragments and natural-language punctuation such as
-        // "1/3", which SQLite FTS5 otherwise treats as query syntax.
-        rows = search('instr(clean_text, ?) > 0', [trimmed], 'created_at DESC, message_id ASC');
-      }
-      return rows.map((r) => ({
-        messageId: r.message_id,
-        content: r.content ?? '',
-        sessionId: r.session_id,
-        role: r.role ?? '',
-        createdAt: r.created_at ?? '',
-      }));
-    } catch (err: unknown) {
-      if (err instanceof Error && /fts5|syntax error|no such column|unable to find|parser/i.test(err.message)) {
-        throw new Error(`Search syntax error: "${trimmed}" is not a valid search query. Use natural-language keywords such as "React" or "performance optimization".`);
-      }
-      throw err;
-    }
+    return searchMemoryHistory(getDb(), query, opts);
   }
 
   async listSessions(opts?: { dateFrom?: string; dateTo?: string; limit?: number; offset?: number }): Promise<SessionInfo[]> {
