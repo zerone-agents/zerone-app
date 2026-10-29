@@ -1,9 +1,10 @@
 import type Database from 'better-sqlite3';
 import type { MessageIdentity } from './types';
+import { searchTextSql } from './search-text';
 
 export function rebuildHistorySearch(db: Database.Database): void {
   db.transaction(() => {
-    db.exec("DELETE FROM sdk_history_search; INSERT INTO sdk_history_search(record_id,content) SELECT record_id,json_extract(message_json,'$.content') FROM sdk_message_records");
+    db.exec(`DELETE FROM sdk_history_search; INSERT INTO sdk_history_search(record_id,content) SELECT record_id,${searchTextSql('message_json')} FROM sdk_message_records`);
   }).immediate();
 }
 

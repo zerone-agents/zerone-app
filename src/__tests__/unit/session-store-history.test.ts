@@ -3,6 +3,7 @@ import test from 'node:test';
 import Database from 'better-sqlite3';
 import { prepareOperation, type MessageRecord } from '@zerone-agent/agent-sdk/store';
 import { initDb } from '../../lib/db/migrations';
+import { installSessionStoreSchema } from '../../lib/session-store/schema';
 import { createTestSessionStore } from './helpers/session-store-fixture';
 import { projectHistory, readHistoryPage } from '../../lib/session-store/history';
 import { writeAnnotation, readAnnotation } from '../../lib/session-store/annotations';
@@ -61,5 +62,36 @@ test('search index is rebuildable from SDK records and excludes other scopes', a
     db.exec('DELETE FROM sdk_history_search');
     rebuildHistorySearch(db);
     assert.deepEqual(searchHistory(db, 'first', 'needle'), result);
+  } finally { db.close(); }
+});
+
+test('live and rebuilt search indexes contain text blocks but not tool or thinking payloads', async () => {
+  const db = new Database(':memory:'); initDb(db);
+  db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('first','first')");
+  const store = createTestSessionStore(db);
+  try {
+    const message = record('blocks', 'assistant');
+    message.message.content = [
+      { type: 'text', text: 'visibleword' },
+      { type: 'thinking', thinking: 'privateword' },
+      { type: 'tool_use', id: 'tool', name: 'Read', input: { path: 'parameterword' } },
+    ];
+    await store.commit('first', prepareOperation('first', { kind: 'checkpoint', expectedRevision: null, changeSet: { kind: 'checkpoint', branchId: 'b', newRecords: [message] } }));
+    for (const rebuild of [false, true]) {
+      if (rebuild) rebuildHistorySearch(db);
+      assert.equal(searchHistory(db, 'first', 'visibleword').length, 1);
+      assert.deepEqual(searchHistory(db, 'first', 'privateword'), []);
+      assert.deepEqual(searchHistory(db, 'first', 'parameterword'), []);
+    }
+    // Reopen an existing development database with the original raw-JSON index.
+    db.exec(`DROP TRIGGER sdk_history_search_text_insert;
+      CREATE TRIGGER sdk_history_search_insert AFTER INSERT ON sdk_message_records
+      BEGIN INSERT INTO sdk_history_search(record_id,content) VALUES(new.record_id,json_extract(new.message_json,'$.content')); END;
+      DELETE FROM sdk_history_search;
+      INSERT INTO sdk_history_search(record_id,content) SELECT record_id,json_extract(message_json,'$.content') FROM sdk_message_records;`);
+    assert.equal(searchHistory(db, 'first', 'parameterword').length, 1);
+    installSessionStoreSchema(db);
+    assert.deepEqual(searchHistory(db, 'first', 'parameterword'), []);
+    assert.equal(searchHistory(db, 'first', 'visibleword').length, 1);
   } finally { db.close(); }
 });

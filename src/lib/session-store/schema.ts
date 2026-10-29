@@ -1,7 +1,9 @@
 import type Database from 'better-sqlite3';
+import { searchTextSql } from './search-text';
 
 /** Additive schema only. Installing it never activates the new writer. */
 export function installSessionStoreSchema(db: Database.Database): void {
+  const legacySearch = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='sdk_history_search_insert'").get();
   db.transaction(() => db.exec(`
     CREATE TABLE IF NOT EXISTS sdk_store_control (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -45,8 +47,10 @@ export function installSessionStoreSchema(db: Database.Database): void {
     CREATE TRIGGER IF NOT EXISTS sdk_records_immutable BEFORE UPDATE ON sdk_message_records
     BEGIN SELECT RAISE(ABORT, 'SDK message records are immutable'); END;
     CREATE VIRTUAL TABLE IF NOT EXISTS sdk_history_search USING fts5(record_id UNINDEXED, content);
-    CREATE TRIGGER IF NOT EXISTS sdk_history_search_insert AFTER INSERT ON sdk_message_records
-    BEGIN INSERT INTO sdk_history_search(record_id,content) VALUES (new.record_id,json_extract(new.message_json,'$.content')); END;
+    DROP TRIGGER IF EXISTS sdk_history_search_insert;
+    CREATE TRIGGER IF NOT EXISTS sdk_history_search_text_insert AFTER INSERT ON sdk_message_records
+    BEGIN INSERT INTO sdk_history_search(record_id,content) VALUES (new.record_id,${searchTextSql('new.message_json')}); END;
+    ${legacySearch ? `DELETE FROM sdk_history_search; INSERT INTO sdk_history_search(record_id,content) SELECT record_id,${searchTextSql('message_json')} FROM sdk_message_records;` : ''}
     CREATE TRIGGER IF NOT EXISTS sdk_history_search_delete AFTER DELETE ON sdk_message_records
     BEGIN DELETE FROM sdk_history_search WHERE record_id=old.record_id; END;
     CREATE TABLE IF NOT EXISTS sdk_branches (
