@@ -3,7 +3,7 @@ import { searchTextSql } from './search-text';
 
 /** Additive schema only. Installing it never activates the new writer. */
 export function installSessionStoreSchema(db: Database.Database): void {
-  const legacySearch = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='sdk_history_search_insert'").get();
+  const legacySearch = !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name IN ('sdk_history_search_insert','sdk_history_search_text_insert')").get();
   db.transaction(() => db.exec(`
     CREATE TABLE IF NOT EXISTS sdk_store_control (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -48,7 +48,8 @@ export function installSessionStoreSchema(db: Database.Database): void {
     BEGIN SELECT RAISE(ABORT, 'SDK message records are immutable'); END;
     CREATE VIRTUAL TABLE IF NOT EXISTS sdk_history_search USING fts5(record_id UNINDEXED, content);
     DROP TRIGGER IF EXISTS sdk_history_search_insert;
-    CREATE TRIGGER IF NOT EXISTS sdk_history_search_text_insert AFTER INSERT ON sdk_message_records
+    DROP TRIGGER IF EXISTS sdk_history_search_text_insert;
+    CREATE TRIGGER IF NOT EXISTS sdk_history_search_text_v2_insert AFTER INSERT ON sdk_message_records
     BEGIN INSERT INTO sdk_history_search(record_id,content) VALUES (new.record_id,${searchTextSql('new.message_json')}); END;
     ${legacySearch ? `DELETE FROM sdk_history_search; INSERT INTO sdk_history_search(record_id,content) SELECT record_id,${searchTextSql('message_json')} FROM sdk_message_records;` : ''}
     CREATE TRIGGER IF NOT EXISTS sdk_history_search_delete AFTER DELETE ON sdk_message_records
