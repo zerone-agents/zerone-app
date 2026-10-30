@@ -1,4 +1,5 @@
 import WebSocket from 'ws';
+import sharp from 'sharp';
 import type { StreamGenerationInventory, StreamSignal, StreamPersisted, StreamReconciledAck } from '../../lib/live-stream/protocol';
 import { test, expect } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -216,5 +217,51 @@ test('TodoWrite persists without a mirror and interrupted chat can resume',async
   expect(resumedHistory.messages.slice(resumeIndex+1).some((message:{role:string;content:string})=>message.role==='assistant'&&message.content.includes('SessionStore acceptance answer'))).toBe(true);
   expect((await (await request.get(tasksURL)).json()).tasks.map((task:{title:string})=>task.title)).toEqual(['SQLite todo acceptance']);
   const evidence=await (await request.get(evidenceURL)).json();
+  expect(evidence.legacyBodies).toBe(0);expect(evidence.files).toEqual([]);
+});
+
+
+test('uploaded image survives SDK persistence, restart and the next model request', async ({ request }) => {
+  const created = await request.post(`${ready.baseURL}/api/chat/sessions`, {data:{title:'Image acceptance',model:'acceptance-model',provider_id:ready.providerId}});
+  expect(created.status(), await created.text()).toBe(201);
+  const {session} = await created.json();
+  const png = await sharp({create:{width:80,height:60,channels:3,background:'#125a93'}}).png().toBuffer();
+  const upload = await request.post(`${ready.baseURL}/api/chat/files`, {data:{sessionId:session.id,files:[{id:'acceptance-image',name:'acceptance.png',type:'image/png',data:png.toString('base64')}]}});
+  expect(upload.ok(), await upload.text()).toBe(true);
+  const {files} = await upload.json();
+  expect(files).toHaveLength(1);
+  expect(files[0].filePath).toContain('.zerone-uploads');
+  const send = async (content:string, attachments?:unknown[]) => {
+    const sent = await request.post(`${ready.baseURL}/api/chat`, {data:{session_id:session.id,content,files:attachments,model:'acceptance-model',provider_id:ready.providerId,enableFileCheckpointing:false}});
+    expect(sent.ok(), await sent.text()).toBe(true);
+  };
+  const historyURL = `${ready.baseURL}/api/chat/sessions/${session.id}/messages`;
+  await send('Inspect acceptance image', files);
+  await expect.poll(async () => {
+    const history = await (await request.get(historyURL)).json();
+    return history.messages.filter((message:{role:string}) => message.role === 'assistant').length;
+  }, {timeout:45000}).toBe(1);
+  const original = await (await request.get(historyURL)).json();
+  const user = original.messages.find((message:{role:string}) => message.role === 'user');
+  const blocks = JSON.parse(user.content) as Array<{type:string;source?:{type:string;media_type:string;data:string};text?:string}>;
+  const image = blocks.find(block => block.type === 'image');
+  expect(image?.source?.type).toBe('base64');
+  expect(image?.source?.data.length).toBeGreaterThan(0);
+  const metadata = await sharp(Buffer.from(image!.source!.data,'base64')).metadata();
+  expect(metadata.width).toBe(80);expect(metadata.height).toBe(60);
+  expect(blocks.find(block => block.type === 'text')?.text).toContain('acceptance.png');
+  await expect.poll(async()=> (await (await request.get(`${ready.controlURL}/control/evidence?sessionId=${session.id}`)).json()).pending).toBe(0);
+  expect((await request.post(`${ready.controlURL}/control/restart`)).ok()).toBe(true);
+  expect((await (await request.get(historyURL)).json()).messages).toEqual(original.messages);
+  await send('Continue after image restart');
+  await expect.poll(async () => {
+    const history = await (await request.get(historyURL)).json();
+    return history.messages.filter((message:{role:string}) => message.role === 'assistant').length;
+  }, {timeout:45000}).toBe(2);
+  const evidence = await (await request.get(`${ready.controlURL}/control/evidence?sessionId=${session.id}`)).json();
+  const resumed = evidence.requests.find((body:unknown) => JSON.stringify(body).includes('Continue after image restart'));
+  expect(resumed).toBeDefined();
+  expect(JSON.stringify(resumed)).toContain('image_url');
+  expect(JSON.stringify(resumed)).toContain(image!.source!.data);
   expect(evidence.legacyBodies).toBe(0);expect(evidence.files).toEqual([]);
 });
