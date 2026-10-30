@@ -101,9 +101,12 @@ export async function ensureSessionImported(binding:SessionBinding,options:Impor
 
 export async function readLegacyArchive(appSessionId:string,options:{db?:Database.Database}={}):Promise<HistoryItem[]> {
   const db=options.db??getDb();
-  const row=db.prepare("SELECT manifest_json FROM sdk_imports WHERE app_session_id=? AND state='imported'").get(appSessionId) as {manifest_json:string}|undefined;
+  const row=db.prepare("SELECT manifest_json,manifest_hash FROM sdk_imports WHERE app_session_id=? AND state='imported'").get(appSessionId) as {manifest_json:string;manifest_hash:string}|undefined;
   if(!row)return [];
   const manifest=JSON.parse(row.manifest_json) as ImportManifest;
+  if (manifestDigest(manifest)!==row.manifest_hash || manifest.appSessionId!==appSessionId) throw new Error('Frozen archive manifest changed');
+  const current=legacyRows(db,appSessionId);
+  if (current.length!==manifest.rows.length || current.some((entry,index)=>entry.id!==manifest.rows[index].id || manifestDigest(entry)!==manifest.rows[index].hash)) throw new Error('Frozen archive rows changed');
   const unmapped=new Set(manifest.rows.filter(r=>!r.recordId).map(r=>r.id));
-  return legacyRows(db,appSessionId).filter(r=>unmapped.has(r.id)).map(r=>({id:r.id,sources:[],kind:'message',blocks:[r.content]}));
+  return current.filter(r=>unmapped.has(r.id)).map(r=>({id:r.id,sources:[],kind:'message',blocks:[r.content]}));
 }

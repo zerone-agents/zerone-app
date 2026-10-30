@@ -1,6 +1,18 @@
 import type { TranslationKey } from './en';
 
 const zh: Record<TranslationKey, string> = {
+  'legacy.archive': '旧档案',
+  'legacy.description': '无法映射到 SDK 历史的只读记录。这些内容不进入模型上下文，也不支持编辑。',
+  'legacy.entry': '旧记录',
+  'legacy.empty': '没有未映射的旧记录。',
+  'legacy.notReady': '此会话成功导入后，即可查看旧档案。',
+  'legacy.archiveFailed': '旧档案加载失败，请重试。',
+  'legacy.importRequired': '此会话未能完成导入。请检查原 SDK 会话文件是否存在且可读取，然后重试。现有数据未被替换。',
+  'legacy.historyFailed': '会话历史加载失败，请重试后再继续。',
+  'legacy.sessionMissing': '未找到此会话。',
+  'legacy.retry': '重试',
+  'legacy.more': '加载更多',
+  'legacy.newChat': '开始新会话',
   'cloudSync.title': '云端同步',
   'cloudSync.description': '将所选会话的展示副本上传到你的 Hub 账号。',
   'cloudSync.desktopOnly': '请在桌面应用中使用云端同步。',

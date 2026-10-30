@@ -4,6 +4,18 @@
  * Other locale files must implement `Record<TranslationKey, string>`.
  */
 const en = {
+  'legacy.archive': 'Legacy archive',
+  'legacy.description': 'Read-only entries that could not be mapped to SDK history. These are not used as model context and cannot be edited.',
+  'legacy.entry': 'Legacy entry',
+  'legacy.empty': 'No unmapped legacy entries.',
+  'legacy.notReady': 'The archive is available after this conversation has been successfully imported.',
+  'legacy.archiveFailed': 'Could not load the archive. Try again.',
+  'legacy.importRequired': 'This conversation could not be imported. Check that its original SDK session files are available and readable, then retry. Existing data has not been replaced.',
+  'legacy.historyFailed': 'Could not load conversation history. Retry before continuing.',
+  'legacy.sessionMissing': 'Conversation not found.',
+  'legacy.retry': 'Retry',
+  'legacy.more': 'Load more',
+  'legacy.newChat': 'Start a new chat',
   'cloudSync.title': 'Cloud sync',
   'cloudSync.description': 'Upload a display copy of selected conversations to your Hub account.',
   'cloudSync.desktopOnly': 'Cloud sync is available in the desktop app.',

@@ -2,6 +2,10 @@
 
 import { useEffect, useState, use, Suspense, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
+import { Button } from '@/components/ui/button';
+import { LegacyArchivePanel } from '@/components/chat/LegacyArchivePanel';
+import { requireHistoryResponse, SessionHistoryLoadError } from '@/lib/session-history-response';
+import type { TranslationKey } from '@/i18n';
 import type { Message, ChatSession, MessagesResponse } from '@/types';
 import { ChatView } from '@/components/chat/ChatView';
 import { ChatToolbar } from '@/components/chat/ChatToolbar';
@@ -34,7 +38,8 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [hasMore, setHasMore] = useState(false);
   const [nextCursor, setNextCursor] = useState<string>();
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<TranslationKey | null>(null);
+  const [reload, setReload] = useState(0);
   const [sessionModel, setSessionModel] = useState<string>('');
   const [sessionModelSelectionId, setSessionModelSelectionId] = useState<string>('');
   const [sessionModelDisplayName, setSessionModelDisplayName] = useState<string>('');
@@ -184,7 +189,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
       );
       setSessionId(id);
       setPanelSessionTitle(cached.sessionInfo.title || t('chat.newConversation'));
-      setLoading(false);
+      setLoading(true);
       setSessionInfoLoaded(true);
     } else {
       setSessionModel('');
@@ -208,7 +213,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         const cacheAtRequest = getSessionCache(id);
         const [sessionRes, msgRes] = await Promise.all([
           fetch(`/api/chat/sessions/${id}`).then(r => r.ok ? r.json() as Promise<{ session: ChatSession }> : null),
-          fetch(`/api/chat/sessions/${id}/messages?limit=${MESSAGE_PAGE_SIZE}`).then(r => r.ok ? r.json() as Promise<MessagesResponse> : null),
+          fetch(`/api/chat/sessions/${id}/messages?limit=${MESSAGE_PAGE_SIZE}`).then(requireHistoryResponse<MessagesResponse>),
         ]);
         if (cancelled) return;
         const latestCache = getSessionCache(id);
@@ -219,7 +224,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
         }
 
         if (!sessionRes && !msgRes) {
-          setError('Session not found');
+          setError('legacy.sessionMissing');
           return;
         }
         setError(null);
@@ -278,8 +283,8 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
             cachedAt: Date.now(),
           });
         }
-      } catch {
-        // Network error — keep cached data if available
+      } catch (failure) {
+        if (!cancelled) setError(failure instanceof SessionHistoryLoadError ? failure.translationKey : 'legacy.historyFailed');
       } finally {
         if (!cancelled) {
           setSessionInfoLoaded(true);
@@ -291,15 +296,17 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     revalidate();
 
     return () => { cancelled = true; };
-  }, [id, setSessionId, setPanelSessionTitle, setPanelIsUserBound, applyMessages, applySessionDirectories, t]);
+  }, [id, reload, setSessionId, setPanelSessionTitle, setPanelIsUserBound, applyMessages, applySessionDirectories, t]);
 
   if (error) {
     return (
       <div className="flex h-full items-center justify-center">
         <div className="text-center space-y-2">
-          <p className="text-destructive font-medium">{error}</p>
+          <p role="alert" className="text-destructive font-medium">{t(error)}</p>
+          <Button variant="outline" onClick={() => { setError(null); setLoading(true); setReload(value => value + 1); }}>{t('legacy.retry')}</Button>
+          <LegacyArchivePanel sessionId={id} />
           <Link href="/chat" className="text-sm text-muted-foreground hover:underline">
-            Start a new chat
+            {t('legacy.newChat')}
           </Link>
         </div>
       </div>
@@ -309,6 +316,7 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   return (
     <div className="flex h-full min-h-0 flex-col rounded-xl overflow-hidden border border-border/30 bg-background">
       <ChatToolbar />
+      <LegacyArchivePanel sessionId={id} />
       <div className="flex flex-1 min-h-0 overflow-hidden">
         <div className="flex flex-1 flex-col min-w-[320px]">
           <Suspense fallback={<div className="flex h-full items-center justify-center"><SpinnerGap size={32} className="animate-spin text-muted-foreground" /></div>}>

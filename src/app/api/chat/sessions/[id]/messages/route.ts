@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { getDb, getSession } from '@/lib/db';
 import { readAppHistory,readGenerationMessages,HistoryReloadRequired } from '@/lib/session-store/app-history';
 import { appendAppMessage } from '@/lib/session-store/app-operations';
+import { SessionImportRequiredError } from '@/lib/session-store/first-access';
 import { MESSAGE_PAGE_SIZE } from '@/lib/constants';
 
 export async function GET(request:NextRequest,{params}:{params:Promise<{id:string}>}) {
@@ -19,7 +20,10 @@ export async function GET(request:NextRequest,{params}:{params:Promise<{id:strin
     const result=await readAppHistory(getDb(),id,{limit,cursor:query.get('cursor')??query.get('before')??undefined,around:query.get('around')??undefined});
     if(!result) return Response.json({error:'Message not found'},{status:404});
     return Response.json(result,{headers:{'Cache-Control':'no-store'}});
-  } catch(error){return Response.json({error:error instanceof Error?error.message:String(error)},{status:error instanceof HistoryReloadRequired?409:500});}
+  } catch(error){
+    if (error instanceof SessionImportRequiredError) return Response.json({code:'SESSION_IMPORT_REQUIRED',reason:error.reason},{status:409,headers:{'Cache-Control':'no-store'}});
+    return Response.json({error:error instanceof Error?error.message:String(error)},{status:error instanceof HistoryReloadRequired?409:500});
+  }
 }
 
 export async function POST(request:NextRequest,{params}:{params:Promise<{id:string}>}) {
