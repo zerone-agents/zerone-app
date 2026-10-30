@@ -1,8 +1,8 @@
 import type Database from 'better-sqlite3';
 import type { MessageRecord } from '@zerone-agent/agent-sdk/store';
 import type { Message } from '@/types';
-import { foldEffectiveHistory, projectHistory } from './history';
-import { createSQLiteSessionStore } from './sqlite-store';
+import { projectHistory } from './history';
+import { indexHistoryPage } from './history-page-index';
 import { prepareAppSessionAccess } from './first-access';
 import { assertSessionStoreReady } from './cutover';
 import { readAnnotation, type MessageAnnotation } from './annotations';
@@ -38,39 +38,45 @@ export function projectRecordSnapshot(appId:string,sid:string,bid:string,records
 export async function readAppHistory(db:Database.Database,appId:string,options:{limit?:number;cursor?:string;around?:string}={}) {
   assertSessionStoreReady(db);
   await prepareAppSessionAccess(db, appId);
-  const sid=db.prepare('SELECT sdk_session_id FROM chat_sessions WHERE id=?').pluck().get(appId) as string|undefined;
-  const store=createSQLiteSessionStore(db,{now:Date.now,authorization:'required',receiptRetentionMs:Infinity});
-  const state=sid?await store.loadSession(sid):null;
-  if(!state?.branches.length) return {messages:readSessionEvents(db,appId),hasMore:false};
-  const bid=state.currentBranchId;
-  const branch=state.branches.find(value=>value.branchId===bid)!;
-  const {records}=await store.loadHistory(sid!,bid,{includeSuperseded:true});
-  const after=await store.loadSession(sid!);
-  if(!after||after.revision!==state.revision||after.currentBranchId!==bid) throw new HistoryReloadRequired('History changed; reload');
-  // Fold versions at the original message position; keep summary events separate.
-  const current=foldEffectiveHistory(records,branch.effective);
-  const messages:Message[]=projectAppRecords(db,appId,sid!,bid,current);
-  // SDK sequence remains authoritative; revision timestamps never reorder it.
-  for(const event of readSessionEvents(db,appId)) {
-    const index=messages.findIndex(message=>message.created_at>event.created_at);
-    messages.splice(index<0?messages.length:index,0,event);
-  }
-  let end=messages.length;
-  if(options.cursor){
-    try {
-      const c=JSON.parse(Buffer.from(options.cursor,'base64url').toString()) as {sid:string;bid:string;revision:number;end:number};
-      if(c.sid!==sid||c.bid!==bid||c.revision!==state.revision||!Number.isSafeInteger(c.end)||c.end<0||c.end>messages.length) throw new Error();
-      end=c.end;
-    } catch {throw new HistoryReloadRequired('Stale or invalid history cursor; reload');}
-  }
-  const limit=options.limit??50;
-  let start=Math.max(0,end-limit);
-  if(options.around){
-    const index=messages.findIndex(message=>message.id===options.around||(message as ProjectedMessage).sources?.some(source=>source.messageId===options.around||source.recordId===options.around));
-    if(index<0) return null;
-    start=Math.max(0,index-Math.floor(limit/2));end=Math.min(messages.length,start+limit);
-  }
-  return {messages:messages.slice(start,end),hasMore:start>0,nextCursor:start?Buffer.from(JSON.stringify({sid,bid,revision:state.revision,end:start})).toString('base64url'):undefined};
+  // One read transaction binds revision, grouping, annotations and bodies to
+  // the same SQLite snapshot, including writes from another app process.
+  return db.transaction(()=>{
+    const state=db.prepare(`SELECT s.session_id,s.current_branch_id,s.transcript_revision FROM chat_sessions c
+      LEFT JOIN sdk_sessions s ON s.session_id=c.sdk_session_id AND s.app_scope_id=c.id AND s.deleted_at IS NULL
+      WHERE c.id=?`).get(appId) as {session_id:string|null;current_branch_id:string|null;transcript_revision:number|null}|undefined;
+    const sid=state?.session_id,bid=state?.current_branch_id;
+    if(!sid||!bid) return {messages:readSessionEvents(db,appId),hasMore:false};
+    const revision=state.transcript_revision;
+    const {groups,timestamps}=indexHistoryPage(db,sid,bid);
+    type Entry={group:(typeof groups)[number];created_at:string}|{event:Message;created_at:string};
+    const entries:Entry[]=groups.map(group=>({group,created_at:timestamps.get(group.sources[0].recordId)!}));
+    for(const event of readSessionEvents(db,appId)) {
+      const index=entries.findIndex(entry=>entry.created_at>event.created_at);
+      entries.splice(index<0?entries.length:index,0,{event,created_at:event.created_at});
+    }
+    let end=entries.length;
+    if(options.cursor){
+      try {
+        const c=JSON.parse(Buffer.from(options.cursor,'base64url').toString()) as {sid:string;bid:string;revision:number;end:number};
+        if(c.sid!==sid||c.bid!==bid||c.revision!==revision||!Number.isSafeInteger(c.end)||c.end<0||c.end>entries.length) throw new Error();
+        end=c.end;
+      } catch {throw new HistoryReloadRequired('Stale or invalid history cursor; reload');}
+    }
+    const limit=options.limit??50;
+    let start=Math.max(0,end-limit);
+    if(options.around){
+      const index=entries.findIndex(entry=>'event' in entry?entry.event.id===options.around
+        :entry.group.id===options.around||entry.group.sources.some(source=>source.messageId===options.around||source.recordId===options.around));
+      if(index<0)return null;
+      start=Math.max(0,index-Math.floor(limit/2));end=Math.min(entries.length,start+limit);
+    }
+    const messages=entries.slice(start,end).flatMap(entry=>{
+      if('event' in entry)return [entry.event];
+      const records=entry.group.sources.map(source=>({...requireRecord(db,sid,source.recordId),createdAt:timestamps.get(source.recordId)!}));
+      return projectAppRecords(db,appId,sid,bid,records);
+    });
+    return {messages,hasMore:start>0,nextCursor:start?Buffer.from(JSON.stringify({sid,bid,revision,end:start})).toString('base64url'):undefined};
+  })();
 }
 
 /** Exact immutable records certified by this generation, not current/latest history. */
