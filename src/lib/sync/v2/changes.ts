@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import { getSourceId, parseVersion, readSyncState } from './state';
+import { cancelSessionSnapshots } from './outbox';
 
 export interface SyncChanges {
   touch(appSessionId: string): void;
@@ -57,6 +58,7 @@ export function withSyncChanges<T>(db: Database.Database, fn: (changes: SyncChan
             if (frame.deleted.has(id)) continue;
             throw new Error('Cannot change deleted sync session');
           }
+          if (frame.deleted.has(id)) cancelSessionSnapshots(db,id);
           if (previous) {
             const version = parseVersion(previous.version) + BigInt(1);
             parseVersion(version.toString());

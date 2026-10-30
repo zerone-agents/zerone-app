@@ -12,6 +12,7 @@ import { assertSessionStoreReady } from './cutover';
 import { assertRootAuthorization } from './leases';
 import type { ForkAttemptAuthorization } from './types';
 import { withSyncChanges } from '../sync/v2/changes';
+import { activateImportManifest } from './import-manifest';
 
 const forkBindings=new WeakMap<SessionStore,(attempt:ForkAttemptAuthorization)=>SessionStore>();
 const snapshotReaders=new WeakMap<SessionStore,(sid:string,bid:string)=>{state:NonNullable<ReturnType<typeof readState>>;branch:ReturnType<typeof requireBranch>['branch'];records:Map<string,ReturnType<typeof requireRecord>>}>();
@@ -148,7 +149,9 @@ function createStore(db:Database.Database,options:SQLiteStoreOptions,forkAttempt
           for(const id of apps) changes.touch(id);
         }
       }
-      saveReceipt(db,receipt,nowMs);return structuredClone(receipt);
+      saveReceipt(db,receipt,nowMs);
+      activateImportManifest(db,p,receipt,changes);
+      return structuredClone(receipt);
     });
   }
   const store:SessionStore={

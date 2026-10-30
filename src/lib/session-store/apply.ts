@@ -1,3 +1,4 @@
+import { collectUnreferencedRecords } from './gc';
 import type Database from 'better-sqlite3';
 import { foldEffective, SessionDataInvalidError, type ChangeSet, type ContextRef, type NewRecord } from '@zerone-agent/agent-sdk/store';
 import { readSessionRow, requireBranch, requireRecord } from './reads';
@@ -114,10 +115,5 @@ export function deleteSessionData(db:Database.Database,sid:string,now:string):vo
   db.prepare('DELETE FROM sdk_generation_records WHERE session_id=?').run(sid);
   db.prepare('DELETE FROM message_annotations WHERE session_id=?').run(sid);
   db.prepare('DELETE FROM sdk_branches WHERE session_id=?').run(sid);
-  db.exec(`DELETE FROM sdk_message_records WHERE
-    NOT EXISTS (SELECT 1 FROM sdk_branch_records b WHERE b.record_id=sdk_message_records.record_id)
-    AND NOT EXISTS (SELECT 1 FROM sdk_branch_effective e WHERE e.record_id=sdk_message_records.record_id)
-    AND NOT EXISTS (SELECT 1 FROM sdk_context_refs c WHERE c.record_id=sdk_message_records.record_id)
-    AND NOT EXISTS (SELECT 1 FROM sdk_context_segments s WHERE s.summary_record_id=sdk_message_records.record_id)
-    AND NOT EXISTS (SELECT 1 FROM sdk_generation_records g WHERE g.record_id=sdk_message_records.record_id)`);
+  collectUnreferencedRecords(db);
 }
