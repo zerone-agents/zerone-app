@@ -2,6 +2,24 @@ import type { HistoryPage, HistoryQuery, MessageRecord, SessionStore } from '@ze
 import type { HistoryItem } from './types';
 import { createHash } from 'node:crypto';
 
+/** Latest message versions retain their original history position and timestamp. */
+export function foldEffectiveHistory(records: MessageRecord[], effectiveIds: string[]): MessageRecord[] {
+  const map = new Map(records.map(record => [record.recordId, record]));
+  const effective = new Map(effectiveIds.map(id => {
+    const record = map.get(id);
+    if (!record) throw new Error(`Effective history record missing: ${id}`);
+    return [record.messageId, record];
+  }));
+  const seen = new Set<string>();
+  return records.flatMap(record => {
+    if (record.kind === 'summary') return [record];
+    if (seen.has(record.messageId)) return [];
+    seen.add(record.messageId);
+    const latest = effective.get(record.messageId);
+    return latest ? [{ ...latest, createdAt: record.createdAt }] : [];
+  });
+}
+
 /** Keep SDK version-bound cursor semantics intact at the public history seam. */
 export function readHistoryPage(store: SessionStore, sessionId: string, query: HistoryQuery & { branchId: string }): Promise<HistoryPage> {
   const { branchId, ...options } = query;
