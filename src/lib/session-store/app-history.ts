@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { createHash } from 'node:crypto';
 import type { MessageRecord } from '@zerone-agent/agent-sdk/store';
 import type { Message } from '@/types';
 import { projectHistory } from './history';
@@ -54,11 +55,14 @@ export async function readAppHistory(db:Database.Database,appId:string,options:{
       const index=entries.findIndex(entry=>entry.created_at>event.created_at);
       entries.splice(index<0?entries.length:index,0,{event,created_at:event.created_at});
     }
+    // Hidden annotations and runtime events change page positions without a
+    // transcript write. Bind the cursor to this visible ordered inventory too.
+    const inventory=createHash('sha256').update(JSON.stringify(entries.map(entry=>'event' in entry?['event',entry.event.id]:['group',entry.group.id]))).digest('hex');
     let end=entries.length;
     if(options.cursor){
       try {
-        const c=JSON.parse(Buffer.from(options.cursor,'base64url').toString()) as {sid:string;bid:string;revision:number;end:number};
-        if(c.sid!==sid||c.bid!==bid||c.revision!==revision||!Number.isSafeInteger(c.end)||c.end<0||c.end>entries.length) throw new Error();
+        const c=JSON.parse(Buffer.from(options.cursor,'base64url').toString()) as {sid:string;bid:string;revision:number;inventory:string;end:number};
+        if(c.sid!==sid||c.bid!==bid||c.revision!==revision||c.inventory!==inventory||!Number.isSafeInteger(c.end)||c.end<0||c.end>entries.length) throw new Error();
         end=c.end;
       } catch {throw new HistoryReloadRequired('Stale or invalid history cursor; reload');}
     }
@@ -75,7 +79,7 @@ export async function readAppHistory(db:Database.Database,appId:string,options:{
       const records=entry.group.sources.map(source=>({...requireRecord(db,sid,source.recordId),createdAt:timestamps.get(source.recordId)!}));
       return projectAppRecords(db,appId,sid,bid,records);
     });
-    return {messages,hasMore:start>0,nextCursor:start?Buffer.from(JSON.stringify({sid,bid,revision,end:start})).toString('base64url'):undefined};
+    return {messages,hasMore:start>0,nextCursor:start?Buffer.from(JSON.stringify({sid,bid,revision,inventory,end:start})).toString('base64url'):undefined};
   })();
 }
 

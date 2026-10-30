@@ -55,3 +55,22 @@ test('page materialization matches complete history across versions, groups, hid
     await assert.rejects(readAppHistory(db,session.id,{cursor:page.nextCursor}),/Stale|reload/);
   } finally {closeDb();}
 });
+
+test('history cursor refuses changed visible inventory even without transcript writes', async () => {
+  const db=getDb();db.exec("UPDATE sdk_store_control SET cutover_state='active'");
+  try {
+    const session=createSession('Presentation cursor');
+    const messages=[];
+    for(const content of ['A','B','C','D']) messages.push(await appendAppMessage(session.id,'user',content));
+    const first=await readAppHistory(db,session.id,{limit:2});assert.ok(first?.nextCursor);
+    assert.deepEqual(first.messages.map(message=>message.content),['C','D']);
+    writeAnnotation(db,session.id,messages[0].sources[0],{hidden:true});
+    await assert.rejects(readAppHistory(db,session.id,{limit:2,cursor:first.nextCursor}),/Stale|reload/);
+    const hidden=await readAppHistory(db,session.id,{limit:2});assert.ok(hidden?.nextCursor);
+    writeAnnotation(db,session.id,messages[0].sources[0],{hidden:false});
+    await assert.rejects(readAppHistory(db,session.id,{limit:2,cursor:hidden.nextCursor}),/Stale|reload/);
+    const restored=await readAppHistory(db,session.id,{limit:2});assert.ok(restored?.nextCursor);
+    recordSessionError(db,session.id,'late-event','new runtime error');
+    await assert.rejects(readAppHistory(db,session.id,{limit:2,cursor:restored.nextCursor}),/Stale|reload/);
+  } finally {closeDb();}
+});
