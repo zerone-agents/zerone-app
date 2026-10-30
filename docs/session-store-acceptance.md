@@ -34,6 +34,16 @@ npx playwright test --config playwright.session-store.config.ts
 
 `src/__tests__/unit/bridge-session-store-integration.test.ts` 在临时数据目录调用实际 `processMessage`，连接随机端口的本机模型服务，不 mock SDK、runtime 或存储。覆盖 App 已有历史进入 bridge 请求、附件和回复落入同一 SDK 会话、下一轮携带原历史、没有旧正文或 tasks 镜像，以及 journal/producer 结算。该测试不向真实渠道发送消息，不证明渠道投递或外部平台故障恢复。
 
+## 大历史测量
+
+```sh
+ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.mjs --import ./src/__tests__/unit/setup.ts src/__tests__/fixtures/session-store-performance.ts 10000
+```
+
+脚本强制使用测试 setup 创建的临时 HOME/数据库，使用实际带授权 runtime 一次 checkpoint 写入合成记录，然后读取最后 50 条。输出提交耗时、首次及五次重复读取耗时、写入前/后/读取后内存和数据库/WAL 大小；结束清理临时数据。不同规模应分别启动进程，避免上一组内存影响下一组。
+
+2026-10-30 本机独立 10,000 条记录、每条约 1.15 KB 文本：首次提交 1.30 s，最后 50 条首次读取 381 ms、重复读取 368–432 ms。RSS 从写入前约 137 MiB 增至写入后 618 MiB、六次读取后 1,046 MiB；最终 JS heapUsed 约 95 MiB。RSS 不是存活 JS 对象大小，不能据此断言内存泄漏；但当前全历史加载和逐记录投影成本显著，性能门槛尚未通过，需要优化后复测。该合成数据不包含图片或多分支，也不能代表其最坏情况。
+
 ## 证据边界
 
 这些是实际 HTTP/WebSocket、SDK、SQLite 和进程重启的集成测试，模型是确定性 fixture，尚不代表真实云模型或页面交互通过。
