@@ -30,10 +30,14 @@ npx playwright test --config playwright.session-store.config.ts
 
 该命令不会重新构建，因此不能作为源码改动后的最终验收命令。
 
+## Bridge 核心执行验收
+
+`src/__tests__/unit/bridge-session-store-integration.test.ts` 在临时数据目录调用实际 `processMessage`，连接随机端口的本机模型服务，不 mock SDK、runtime 或存储。覆盖 App 已有历史进入 bridge 请求、附件和回复落入同一 SDK 会话、下一轮携带原历史、没有旧正文或 tasks 镜像，以及 journal/producer 结算。该测试不向真实渠道发送消息，不证明渠道投递或外部平台故障恢复。
+
 ## 证据边界
 
 这些是实际 HTTP/WebSocket、SDK、SQLite 和进程重启的集成测试，模型是确定性 fixture，尚不代表真实云模型或页面交互通过。
 
 隔离生产服务的浏览器验收已覆盖：发送、刷新续聊、部分回答停止后刷新；文本附件卡片及用户正文在服务重启后保留；图片上传后的缩略图刷新后实际加载成功；TodoWrite 任务在刷新后悬停可见。附件展示仅隐藏与持久化元数据完全匹配的自动提示前缀，SDK 原始正文不变。模型仍为本机 fixture，不等同于真实云模型或打包桌面验收。
 
-仍需独立完成：导出和 bridge 全链路；真实打包桌面升级/失败重试；性能记录；App→Hub 服务联调；完整分支最终评审。文件历史恢复不在本次正文存储验收范围内，另由 issue #212 跟踪。
+仍需独立完成：导出范围确认、真实 bridge 渠道投递及故障恢复；真实打包桌面升级/失败重试；性能记录；App→Hub 服务联调；完整分支最终评审。文件历史恢复不在本次正文存储验收范围内，另由 issue #212 跟踪。
