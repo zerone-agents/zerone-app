@@ -35,6 +35,21 @@ test.afterAll(async()=>{
   try{await exit;}finally{clearTimeout(timer);}
 });
 
+test('production chat serves its referenced JavaScript and stylesheets', async ({ request }) => {
+  const response = await request.get(`${ready.baseURL}/chat`);
+  expect(response.ok()).toBe(true);
+  const html = await response.text();
+  const assets = [...new Set([...html.matchAll(/(?:src|href)="([^" ]*\/_next\/static\/[^" ]+\.(?:js|css)(?:\?[^" ]*)?)"/g)].map(match => match[1].replaceAll('&amp;', '&')))];
+  expect(assets.some(asset => /\.js(?:\?|$)/.test(asset))).toBe(true);
+  expect(assets.some(asset => /\.css(?:\?|$)/.test(asset))).toBe(true);
+  for (const asset of assets) {
+    const loaded = await request.get(new URL(asset, ready.baseURL).href);
+    expect(loaded.status(), `Missing production asset: ${asset}`).toBe(200);
+    expect(loaded.headers()['content-type']).toMatch(/javascript|css/);
+    expect((await loaded.body()).length).toBeGreaterThan(0);
+  }
+});
+
 test('production stream commits one history and resumes it after server restart',async({request})=>{
   const created=await request.post(`${ready.baseURL}/api/chat/sessions`,{data:{title:'Storage acceptance',model:'acceptance-model',provider_id:ready.providerId}});
   expect(created.status(),await created.text()).toBe(201);

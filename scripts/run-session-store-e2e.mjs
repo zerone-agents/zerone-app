@@ -19,6 +19,7 @@ for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => child?.kill
 try {
   if (!process.env.npm_execpath) throw new Error('Run via npm run test:session-store:e2e');
   await run([process.env.npm_execpath, 'run', 'build']);
+  await run([process.env.npm_execpath, 'run', 'electron:compile']);
   await run([resolve('node_modules/@playwright/test/cli.js'), 'test', '--config', 'playwright.session-store.config.ts', ...process.argv.slice(2)]);
 } catch (error) {
   console.error(error);

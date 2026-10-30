@@ -6,9 +6,11 @@
 npm run test:session-store:e2e
 ```
 
-该命令先在临时 HOME 和数据目录中构建生产产物，再启动独立的验收 host。测试不复用本机 3000 端口、开发服务器或用户数据库。host 使用随机本机端口、临时数据库、真实 SessionStore 激活、真实 Next standalone 服务，以及确定性的本机 OpenAI 协议模型 fixture；不会使用真实模型密钥或上传用户会话。
+该命令先在临时 HOME 和数据目录中构建生产产物并运行 `electron:compile` 复制桌面服务依赖的静态资源，再启动独立的验收 host。测试不复用本机 3000 端口、开发服务器或用户数据库。host 使用随机本机端口、临时数据库、真实 SessionStore 激活、真实 Next standalone 服务，以及确定性的本机 OpenAI 协议模型 fixture；不会使用真实模型密钥或上传用户会话。
 
 当前自动覆盖：
+
+- `/chat` 返回的 JavaScript 和 CSS 引用全部可读取，响应类型和正文有效；该检查不等同于浏览器渲染。
 
 - HTTP 发起真实 SDK Agent，WebSocket 接收增量；取得 persisted proof，按 generation/token 读回，完成 reconciliation。
 - 服务进程重启后读回同一历史，再发送消息，实际模型请求保留上一轮问题和回答。
