@@ -5,14 +5,6 @@ import vectors from '../fixtures/sync-v2-vectors.json';
 import { canonicalize, parseStrictJSON, parseEnvelope, digestEnvelope } from '../../lib/sync/v2/protocol';
 
 for(const vector of vectors.accept) {
-  if(vector.name==='replace-unicode-escapes') {
-    test.todo('Hub acceptance: replace-unicode-escapes (upstream raw contains invalid JSON escape \\^G; byte-identical fixture retained)');
-    test('invalid upstream Unicode raw is rejected; U+0007 correction matches its independent digest',()=>{
-      assert.throws(()=>parseEnvelope(vector.raw));
-      assert.equal(digestEnvelope(parseEnvelope(vector.raw.replace('\\^G','\\u0007'))),vector.digest);
-    });
-    continue;
-  }
   test(`Hub acceptance: ${vector.name}`,()=>{
   const envelope=parseEnvelope(vector.raw);
   assert.equal(envelope.version,vector.version);

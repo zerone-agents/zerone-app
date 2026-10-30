@@ -58,6 +58,12 @@ ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.
 
 2026-10-30 本机 64 MiB 样本：优化前后约 378/391 ms，结束时外部 Buffer 约 132/68 MiB；进程峰值 RSS 约 269/241 MiB。256 MiB 样本约 1.33 s，峰值 RSS 约 620 MiB，备份后 RSS 约 385 MiB。峰值包括原生 SQLite 序列化过程，不能只以 JS heap 或结束时 Buffer 判断峰值。当前同步迁移仍需要整库序列化，内存成本随库大小增长；这不是对任意大小数据库或低内存设备的通过声明。
 
+## Hub 共享协议向量
+
+2026-10-30 已核对 Hub PR #233 合并，并从 Hub main 同步 `internal/domain/chat/testdata/sync-v2-vectors.json` 的修正版。App 副本 Git blob 为 `7d1297081f44feed550a473629fb159398116c1d`，SHA-256 为 `046e3ad03bd1c11a86e2a632ffc9fde57db5783b98cc710a3938fc4484dd30f2`，与上游原文字节一致。Unicode 转义用例已作为正常接受向量运行，协议套件 38/38 通过，无 TODO 或本地修补向量。
+
+配置中的 `https://console.zerone.life/api/v2/chat/sync/capabilities` 无认证请求返回 401。该结果不能证明已部署协议能力或云端写入通过；认证测试身份、实际 claim/replace/delete/故障恢复联调仍未完成。
+
 ## 证据边界
 
 这些是实际 HTTP/WebSocket、SDK、SQLite 和进程重启的集成测试，模型是确定性 fixture，尚不代表真实云模型或页面交互通过。
