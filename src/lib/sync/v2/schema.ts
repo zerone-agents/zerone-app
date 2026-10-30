@@ -50,6 +50,19 @@ export function installCloudSyncSchema(db: Database.Database): void {
         PRIMARY KEY(target_key,app_session_id),
         FOREIGN KEY(target_key,app_session_id) REFERENCES cloud_sync_bindings(target_key,app_session_id)
       );
+      CREATE TABLE IF NOT EXISTS cloud_sync_delivery (
+        target_key TEXT NOT NULL,
+        app_session_id TEXT NOT NULL,
+        failure_count INTEGER NOT NULL DEFAULT 0 CHECK(failure_count>=0),
+        retry_after INTEGER NOT NULL DEFAULT 0 CHECK(retry_after>=0),
+        problem TEXT CHECK(problem IN ('network','conflict','oversize','invalid-snapshot')),
+        PRIMARY KEY(target_key,app_session_id),
+        FOREIGN KEY(target_key,app_session_id) REFERENCES cloud_sync_bindings(target_key,app_session_id)
+      );
+      CREATE TABLE IF NOT EXISTS cloud_sync_target_diagnostics (
+        target_key TEXT PRIMARY KEY REFERENCES cloud_sync_targets(target_key),
+        problem TEXT NOT NULL CHECK(problem IN ('unsupported','unauthorized','network'))
+      );
       CREATE TABLE IF NOT EXISTS cloud_sync_outbox (
         snapshot_id TEXT PRIMARY KEY,
         target_key TEXT NOT NULL,
