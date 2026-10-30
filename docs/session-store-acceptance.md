@@ -1,0 +1,34 @@
+# SessionStore 接入验收
+
+## 隔离生产服务验收
+
+```sh
+npm run test:session-store:e2e
+```
+
+该命令先在临时 HOME 和数据目录中构建生产产物，再启动独立的验收 host。测试不复用本机 3000 端口、开发服务器或用户数据库。host 使用随机本机端口、临时数据库、真实 SessionStore 激活、真实 Next standalone 服务，以及确定性的本机 OpenAI 协议模型 fixture；不会使用真实模型密钥或上传用户会话。
+
+当前自动覆盖：
+
+- HTTP 发起真实 SDK Agent，WebSocket 接收增量；取得 persisted proof，按 generation/token 读回，完成 reconciliation。
+- 服务进程重启后读回同一历史，再发送消息，实际模型请求保留上一轮问题和回答。
+- 正文直接追加后执行真实 SDK compact，原消息仍可读取；从压缩历史中间 fork，目标没有未来消息或越界摘要，源保持不变。
+- 精确版本修订、旧版本拒绝、feedback、搜索均读取 SDK records；fork 保持旧版本，源会话后续模型请求使用修订正文。
+- 真实 TodoWrite 工具写入后从 tasks 投影读回，无 `source=sdk` 的 tasks 镜像；中止未结束的模型流，等待 producer 和 journal 结算，再继续对话。
+- 上述运行不新增旧 messages 正文或 transcript/todos JSON。
+
+结果输出包含临时验收目录，其中保留 `server.log`、`fixture.log`、`model-requests.jsonl` 和独立数据库，便于排查失败。测试结束关闭 fixture 和服务子进程。构建临时目录自动删除；验收证据目录保留。只在确认不再需要证据后删除输出中列出的目录。
+
+单独复用已有产物进行诊断：
+
+```sh
+npx playwright test --config playwright.session-store.config.ts
+```
+
+该命令不会重新构建，因此不能作为源码改动后的最终验收命令。
+
+## 证据边界
+
+这些是实际 HTTP/WebSocket、SDK、SQLite 和进程重启的集成测试，模型是确定性 fixture，尚不代表真实云模型或页面交互通过。
+
+仍需独立完成：页面发送/刷新及流式展示；附件、导出和 bridge 全链路；真实打包桌面升级/失败重试；性能记录；App→Hub 服务联调；完整分支最终评审。文件历史恢复不在本次正文存储验收范围内，另由 issue #212 跟踪。
