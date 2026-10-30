@@ -1,3 +1,4 @@
+import { readCutoverState } from '../session-store/cutover';
 import { withSyncChanges } from '../sync/v2/changes';
 import { withSessionMetadata } from '../sync/v2/metadata';
 import crypto from 'crypto';
@@ -312,6 +313,7 @@ export function getMessageCountAfter(sessionId: string, keepUpToRowid: number): 
 
 export function clearSessionMessages(sessionId: string): void {
   const db = getDb();
+  if (readCutoverState(db) !== 'legacy') throw new Error('Legacy message writes are disabled');
   return withSessionMetadata(db, sessionId, () => {
     db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);
     db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run('', sessionId);
@@ -327,6 +329,7 @@ export function getMessageRowidsBySession(sessionId: string): Array<{ id: string
 
 export function truncateMessagesAfter(sessionId: string, keepUpToRowid: number): number {
   const db = getDb();
+  if (readCutoverState(db) !== 'legacy') throw new Error('Legacy message writes are disabled');
   return withSessionMetadata(db, sessionId, () => {
     const result = db.prepare(
       'DELETE FROM messages WHERE session_id = ? AND rowid > ?'
@@ -343,6 +346,7 @@ export function updateMessageSdkId(messageId: string, sdkMessageId: string): voi
 
 export function truncateMessagesAfterPreservingSdkSession(sessionId: string, keepUpToRowid: number): number {
   const db = getDb();
+  if (readCutoverState(db) !== 'legacy') throw new Error('Legacy message writes are disabled');
   const result = db.prepare(
     'DELETE FROM messages WHERE session_id = ? AND rowid > ?'
   ).run(sessionId, keepUpToRowid);

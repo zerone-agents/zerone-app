@@ -175,7 +175,7 @@ export function CronTaskHistory({ task, onBack }: CronTaskHistoryProps) {
       fetch(`/api/chat/sessions/${execution.session_id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ hidden: false, cron_prompt: execution.prompt, restore_workspace: true }),
+      body: JSON.stringify({ hidden: false, restore_workspace: true }),
       }),
       cronClient.markExecutionRead(execution.id),
     ]);
