@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import { getDb } from './connection';
 import type { CronExecution } from '@/types';
+import { updateSessionStatus } from './sessions';
+import { withSyncChanges } from '../sync/v2/changes';
 
 export type ClaimCronExecutionResult =
   | { kind: 'claimed'; executionId: string }
@@ -226,11 +228,19 @@ export function markCronTaskExecutionsRead(cronTaskId: string): void {
 }
 
 export function archiveCronExecution(id: string): void {
-  getDb().prepare("UPDATE chat_sessions SET status = 'archived', pinned = 0 WHERE id = (SELECT session_id FROM cron_executions WHERE id = ?)").run(id);
+  const db = getDb();
+  withSyncChanges(db, () => {
+    const sessionId = db.prepare('SELECT session_id FROM cron_executions WHERE id=?').pluck().get(id) as string | null | undefined;
+    if (sessionId) updateSessionStatus(sessionId,'archived');
+  });
 }
 
 export function archiveCronTaskExecutions(cronTaskId: string): void {
-  getDb().prepare("UPDATE chat_sessions SET status = 'archived', pinned = 0 WHERE id IN (SELECT session_id FROM cron_executions WHERE cron_task_id = ? AND session_id IS NOT NULL)").run(cronTaskId);
+  const db = getDb();
+  withSyncChanges(db, () => {
+    const ids = db.prepare('SELECT DISTINCT session_id FROM cron_executions WHERE cron_task_id=? AND session_id IS NOT NULL').pluck().all(cronTaskId) as string[];
+    for (const id of ids) updateSessionStatus(id,'archived');
+  });
 }
 
 export function getCronUnreadCounts(): { total: number; taskIds: string[] } {

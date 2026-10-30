@@ -34,7 +34,8 @@ test('source identity survives reopen and installation preserves history without
     finally { second.close(); }
     assert.deepEqual(db.prepare("SELECT title FROM chat_sessions WHERE id='old'").get(), { title: 'keep' });
     assert.deepEqual(db.prepare('SELECT cutover_state FROM sdk_store_control').get(), { cutover_state: 'legacy' });
-    assert.deepEqual(db.prepare('SELECT COUNT(*) AS n FROM cloud_sync_sessions').get(), { n: 0 });
+    assert.deepEqual(db.prepare('SELECT origin FROM cloud_sync_sessions WHERE app_session_id=?').get('old'), { origin: 'pending' });
+    assert.deepEqual(db.prepare('SELECT COUNT(*) AS n FROM cloud_sync_bindings').get(), { n: 0 });
   } finally { db.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 

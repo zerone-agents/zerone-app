@@ -27,6 +27,8 @@ function initDb(db: Database.Database): void {
     ensureFtsIntegrity(db);
     installSessionStoreSchema(db);
     installCloudSyncSchema(db);
+    db.exec(`INSERT OR IGNORE INTO cloud_sync_sessions(app_session_id,source_id,current_version,origin)
+      SELECT c.id,i.source_id,1,'pending' FROM chat_sessions c CROSS JOIN cloud_sync_identity i WHERE i.id=1`);
     setSchemaVersion(db, CANONICAL_SCHEMA_VERSION);
   } finally {
     db.prepare("UPDATE _migration_lock SET locked = 0 WHERE id = 1").run();

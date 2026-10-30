@@ -1,3 +1,5 @@
+import { withSyncChanges } from '../sync/v2/changes';
+import { withSessionMetadata } from '../sync/v2/metadata';
 import crypto from 'crypto';
 import { getDb } from './connection';
 import { extractCleanText } from './utils';
@@ -54,7 +56,7 @@ export function addMessage(
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
   const tokenUsageJson = tokenUsage ? JSON.stringify(tokenUsage) : null;
 
-  const writeMessage = db.transaction(() => {
+  const writeMessage = () => withSyncChanges(db, () => {
     db.prepare(
       'INSERT INTO messages (id, session_id, role, content, created_at, token_usage) VALUES (?, ?, ?, ?, ?, ?)'
     ).run(id, sessionId, role, content, now, tokenUsageJson);
@@ -67,7 +69,7 @@ export function addMessage(
     }
 
     if (role === 'user' || role === 'assistant') {
-      db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(now, sessionId);
+      withSessionMetadata(db, sessionId, () => db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(now, sessionId));
     }
   });
 
@@ -310,8 +312,10 @@ export function getMessageCountAfter(sessionId: string, keepUpToRowid: number): 
 
 export function clearSessionMessages(sessionId: string): void {
   const db = getDb();
-  db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);
-  db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run('', sessionId);
+  return withSessionMetadata(db, sessionId, () => {
+    db.prepare('DELETE FROM messages WHERE session_id = ?').run(sessionId);
+    db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run('', sessionId);
+  });
 }
 
 export function getMessageRowidsBySession(sessionId: string): Array<{ id: string; rowid: number; role: string }> {
@@ -323,11 +327,13 @@ export function getMessageRowidsBySession(sessionId: string): Array<{ id: string
 
 export function truncateMessagesAfter(sessionId: string, keepUpToRowid: number): number {
   const db = getDb();
-  const result = db.prepare(
-    'DELETE FROM messages WHERE session_id = ? AND rowid > ?'
-  ).run(sessionId, keepUpToRowid);
-  db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run('', sessionId);
-  return result.changes;
+  return withSessionMetadata(db, sessionId, () => {
+    const result = db.prepare(
+      'DELETE FROM messages WHERE session_id = ? AND rowid > ?'
+    ).run(sessionId, keepUpToRowid);
+    db.prepare('UPDATE chat_sessions SET sdk_session_id = ? WHERE id = ?').run('', sessionId);
+    return result.changes;
+  });
 }
 
 export function updateMessageSdkId(messageId: string, sdkMessageId: string): void {

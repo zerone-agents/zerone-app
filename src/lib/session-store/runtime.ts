@@ -10,6 +10,7 @@ import { createOperationJournal } from './journal';
 import { recordProducerStart, recordProducerEnd, sealGeneration, finalizeBackgroundGeneration } from './generation';
 import type { GenerationKey, SessionBinding } from './types';
 import { trackRuntimeCreation } from './lifecycle';
+import { withSessionMetadata } from '../sync/v2/metadata';
 
 type CloseableAgent = { close(): Promise<void> };
 export interface SessionRuntime {
@@ -76,14 +77,14 @@ export async function createAppOperationRuntime(appSessionId: string, options: S
 function appBinding(db: Database.Database, appSessionId: string): SessionBinding {
   if(db.prepare('SELECT 1 FROM sdk_deleted_scopes WHERE app_scope_id=?').get(appSessionId)) throw new Error('App scope is being deleted');
   assertSessionStoreReady(db);
-  const sessionId = db.transaction(() => {
+  const sessionId = withSessionMetadata(db, appSessionId, () => {
     const row = db.prepare('SELECT sdk_session_id FROM chat_sessions WHERE id=?').get(appSessionId) as { sdk_session_id: string } | undefined;
     if (!row) throw new Error('runtime App scope does not exist');
     if (row.sdk_session_id) return row.sdk_session_id;
     const id = randomUUID();
     db.prepare('UPDATE chat_sessions SET sdk_session_id=? WHERE id=?').run(id, appSessionId);
     return id;
-  }).immediate();
+  });
   return { appSessionId, sessionId, rootSessionId: sessionId };
 }
 
