@@ -48,6 +48,16 @@ ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.
 
 这次 RSS 写入后约 1,041 MiB、读取后约 1,057 MiB，读取阶段增量约 16 MiB；不同进程的写入后 RSS 波动明显，不能把两次总 RSS 直接当作内存优化比率。大批量 checkpoint、图片/多分支和升级备份的峰值内存仍需单独评估；当前结论仅是该合成历史的分页延迟改善。
 
+## 升级备份内存测量
+
+```sh
+ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.mjs --import ./src/__tests__/unit/setup.ts src/__tests__/fixtures/session-store-backup-performance.ts 64
+```
+
+参数为 1–256 MiB 合成旧库正文。测试保留未 checkpoint 的 WAL，验证备份原 `user_version`、正文数量及字节数，且原库版本不变；临时数据由 setup 清理。备份落盘校验使用 64 KiB 分块 SHA-256，避免重新分配另一份整库 Buffer。
+
+2026-10-30 本机 64 MiB 样本：优化前后约 378/391 ms，结束时外部 Buffer 约 132/68 MiB；进程峰值 RSS 约 269/241 MiB。256 MiB 样本约 1.33 s，峰值 RSS 约 620 MiB，备份后 RSS 约 385 MiB。峰值包括原生 SQLite 序列化过程，不能只以 JS heap 或结束时 Buffer 判断峰值。当前同步迁移仍需要整库序列化，内存成本随库大小增长；这不是对任意大小数据库或低内存设备的通过声明。
+
 ## 证据边界
 
 这些是实际 HTTP/WebSocket、SDK、SQLite 和进程重启的集成测试，模型是确定性 fixture，尚不代表真实云模型或页面交互通过。

@@ -1,10 +1,19 @@
 import Database from 'better-sqlite3';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, openSync, closeSync, fsyncSync, writeFileSync, readFileSync, lstatSync } from 'node:fs';
+import { mkdirSync, openSync, closeSync, fsyncSync, writeFileSync, readFileSync, readSync, lstatSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 
 function hash(bytes: Buffer): string {return createHash('sha256').update(bytes).digest('hex');}
+/** Verify durable bytes without allocating another whole database image. */
+function hashFile(path: string): string {
+  const fd=openSync(path,'r');
+  try {
+    const digest=createHash('sha256'),buffer=Buffer.allocUnsafe(64*1024);
+    for(;;){const length=readSync(fd,buffer,0,buffer.length,null);if(length===0)break;digest.update(buffer.subarray(0,length));}
+    return digest.digest('hex');
+  } finally {closeSync(fd);}
+}
 function writeDurable(path: string, bytes: Buffer | string): void {
   const fd=openSync(path,'wx',0o600);
   try {writeFileSync(fd,bytes);fsyncSync(fd);} finally {closeSync(fd);}
@@ -38,6 +47,7 @@ export function backupBeforeSessionSchema(db: Database.Database, targetVersion:n
     mkdirSync(directory,{recursive:true,mode:0o700});
     const databasePath=join(directory,'database.sqlite');
     const image=db.serialize();
+    const databaseSha256=hash(image);
     writeDurable(databasePath,image);
     const snapshot=new Database(databasePath,{readonly:true,fileMustExist:true});
     try {
@@ -47,20 +57,21 @@ export function backupBeforeSessionSchema(db: Database.Database, targetVersion:n
     const files:{sessionId:string;name:string;sha256:string|null}[]=[];
     for(const sessionId of ids) for(const name of ['transcript.json','todos.json']) {
       const bytes=optionalBytes(join(root,sessionId,name));
-      files.push({sessionId,name,sha256:bytes===null?null:hash(bytes)});
+      const sha256=bytes===null?null:hash(bytes);
+      files.push({sessionId,name,sha256});
       if(bytes===null)continue;
       const folder=join(directory,'legacy',sessionId);mkdirSync(folder,{recursive:true,mode:0o700});
       writeDurable(join(folder,name),bytes);
-      if(hash(readFileSync(join(folder,name)))!==hash(bytes))throw new Error('Pre-upgrade file verification failed');
+      if(hashFile(join(folder,name))!==sha256)throw new Error('Pre-upgrade file verification failed');
       syncDir(folder);
     }
     for(const file of files) {
       const bytes=optionalBytes(join(root,file.sessionId,file.name));
       if((bytes===null?null:hash(bytes))!==file.sha256)throw new Error('Legacy source changed during pre-upgrade backup');
     }
-    if(hash(readFileSync(databasePath))!==hash(image))throw new Error('Pre-upgrade database digest mismatch');
+    if(hashFile(databasePath)!==databaseSha256)throw new Error('Pre-upgrade database digest mismatch');
     if(files.some(file=>file.sha256!==null))syncDir(join(directory,'legacy'));
-    writeDurable(join(directory,'pre-schema-manifest.json'),JSON.stringify({version:1,sourcePath,schemaVersion:version,targetVersion,databaseSha256:hash(image),legacyRoot:root,references,files}));
+    writeDurable(join(directory,'pre-schema-manifest.json'),JSON.stringify({version:1,sourcePath,schemaVersion:version,targetVersion,databaseSha256,legacyRoot:root,references,files}));
     syncDir(directory);syncDir(parent);
     return directory;
   }).immediate();
