@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { backupBeforeSessionSchema } from '../session-store/pre-schema-backup';
 import { registerSessionStoreWriter } from '../session-store/write-barrier';
 import { createDiagnosticLogger } from '../diagnostic-log';
 import { extractCleanText } from './utils';
@@ -11,6 +12,7 @@ function initDb(db: Database.Database): void {
   if (getSchemaVersion(db) > CANONICAL_SCHEMA_VERSION) {
     throw new Error('Database uses a newer schema; refusing to downgrade');
   }
+  backupBeforeSessionSchema(db, CANONICAL_SCHEMA_VERSION);
   db.exec(`
     CREATE TABLE IF NOT EXISTS _migration_lock (
       id INTEGER PRIMARY KEY CHECK(id = 1),
