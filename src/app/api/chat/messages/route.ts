@@ -5,6 +5,7 @@ import { writeAnnotation, type MessageAnnotation } from '@/lib/session-store/ann
 import type { MessageIdentity } from '@/lib/session-store/types';
 import { assertSessionStoreReady } from '@/lib/session-store/cutover';
 import { recordSessionError } from '@/lib/session-store/events';
+import { withSyncChanges } from '@/lib/sync/v2/changes';
 
 export const runtime = 'nodejs';
 
@@ -52,7 +53,7 @@ export async function PATCH(request: NextRequest) {
     if (!getSession(session_id)) return NextResponse.json({error:'Session not found'},{status:404});
     const db=getDb();
     assertSessionStoreReady(db);
-    try { db.transaction(()=>{for(const identity of sources) writeAnnotation(db,session_id,identity,attributes as MessageAnnotation,block_id);}).immediate(); }
+    try { withSyncChanges(db,()=>{for(const identity of sources) writeAnnotation(db,session_id,identity,attributes as MessageAnnotation,block_id);}); }
     catch(error) { return NextResponse.json({error:error instanceof Error?error.message:String(error)},{status:400}); }
     return NextResponse.json({ok:true});
   } catch(error) { return failure(error); }

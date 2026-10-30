@@ -2,6 +2,20 @@ import type Database from 'better-sqlite3';
 
 export type SyncVersion = string;
 
+export interface SyncState {
+  sourceId: string;
+  version: SyncVersion;
+  origin: 'native' | 'imported' | 'pending';
+  deleted: boolean;
+}
+
+export function readSyncState(db: Database.Database, id: string): SyncState | undefined {
+  const row = db.prepare(`SELECT source_id AS sourceId, CAST(current_version AS TEXT) AS version,
+    origin, deleted FROM cloud_sync_sessions WHERE app_session_id=?`).get(id) as
+    (Omit<SyncState, 'deleted'> & { deleted: number }) | undefined;
+  return row && { ...row, deleted: row.deleted === 1 };
+}
+
 /** Claim's version zero is a remote state, never a local snapshot version. */
 export function parseVersion(value: unknown): bigint {
   if (typeof value !== 'string' || !/^[1-9][0-9]{0,18}$/.test(value)) {

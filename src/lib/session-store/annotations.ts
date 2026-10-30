@@ -1,5 +1,6 @@
 import type Database from 'better-sqlite3';
 import type { MessageIdentity } from './types';
+import { withSyncChanges } from '../sync/v2/changes';
 
 export interface MessageAnnotation {
   feedback?: 'positive' | 'negative' | null;
@@ -34,7 +35,7 @@ export function readAnnotation(db: Database.Database, appSessionId: string, iden
 
 export function writeAnnotation(db: Database.Database, appSessionId: string, identity: MessageIdentity, attributes: MessageAnnotation, blockId = ''): void {
   validate(attributes);
-  db.transaction(() => {
+  withSyncChanges(db, changes => {
     assertMessageIdentity(db,appSessionId,identity);
     if (blockId !== '') {
       const json = db.prepare('SELECT message_json FROM sdk_message_records WHERE record_id=?').pluck().get(identity.recordId) as string;
@@ -42,7 +43,12 @@ export function writeAnnotation(db: Database.Database, appSessionId: string, ide
       if (!/^(0|[1-9][0-9]*)$/.test(blockId) || !Array.isArray(content) || Number(blockId) >= content.length) throw new Error('invalid block identity');
     }
     const previous = readAnnotation(db,appSessionId,identity,blockId);
+    const next = { ...previous, ...attributes };
+    if (JSON.stringify(next) === JSON.stringify(previous ?? {})) return;
     db.prepare('INSERT INTO message_annotations VALUES (?,?,?,?,?,?) ON CONFLICT(session_id,branch_id,message_id,record_id,block_id) DO UPDATE SET attributes_json=excluded.attributes_json')
-      .run(identity.sessionId,identity.branchId,identity.messageId,identity.recordId,blockId,JSON.stringify({ ...previous, ...attributes }));
-  }).immediate();
+      .run(identity.sessionId,identity.branchId,identity.messageId,identity.recordId,blockId,JSON.stringify(next));
+    if (db.prepare('SELECT 1 FROM chat_sessions WHERE id=? AND sdk_session_id=?').get(appSessionId,identity.sessionId)) {
+      changes.touch(appSessionId);
+    }
+  });
 }
