@@ -83,7 +83,8 @@ export function freezeSnapshot(db: Database.Database, target: TargetKey, id: str
   if (db.inTransaction) throw new Error('Snapshot freezing requires its own transaction');
   return db.transaction(() => {
     const targetKey = db.prepare(`SELECT t.target_key FROM cloud_sync_targets t JOIN cloud_sync_bindings b USING(target_key)
-      WHERE t.server_identity=? AND t.origin=? AND t.tenant_id=? AND t.user_id=? AND t.enabled=1 AND b.app_session_id=?`)
+      JOIN cloud_sync_sessions s USING(app_session_id)
+      WHERE t.server_identity=? AND t.origin=? AND t.tenant_id=? AND t.user_id=? AND t.enabled=1 AND b.app_session_id=? AND (b.selected=1 OR s.deleted=1)`)
       .pluck().get(target.serverIdentity, target.origin, target.tenantId, target.userId, id) as string | undefined;
     const state = readSyncState(db, id);
     if (!targetKey || !state || state.origin === 'pending') return null;

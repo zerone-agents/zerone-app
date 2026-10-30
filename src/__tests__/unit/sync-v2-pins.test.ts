@@ -15,7 +15,7 @@ test('pending pins survive SDK deletion; final tombstone cancels body and collec
     await store.commit('sdk',prepareOperation('sdk',{kind:'append',expectedRevision:1,changeSet:{kind:'append',branchId:'b',contextAppend:true,newRecords:[{recordId:'shared',message:{id:'shared-m',role:'user',content:'shared'},actor:{kind:'main'}}]}}));
     await store.commit('other',prepareOperation('other',{kind:'fork',expectedRevision:null,changeSet:{kind:'fork',newSessionId:'other',source:{sessionId:'sdk',branchId:'b'},sourceRevision:2,records:['shared'],effective:['shared'],context:{segments:[{kind:'records',recordIds:['shared']}]},metadata:{},ownership:{rootSessionId:'other'}}}));
     db.exec(`INSERT INTO cloud_sync_targets(target_key,server_identity,origin,tenant_id,user_id) VALUES ('t','s','https://hub','tenant','user');
-      INSERT INTO cloud_sync_bindings VALUES ('t','app');
+      INSERT INTO cloud_sync_bindings(target_key,app_session_id) VALUES ('t','app');
       INSERT INTO cloud_sync_outbox(snapshot_id,target_key,app_session_id,version,kind,digest,projection_version,frozen_json,state)
       VALUES ('snapshot','t','app',1,'replace','${'a'.repeat(64)}',1,'{"title":"private"}','pending');
       INSERT INTO cloud_sync_outbox_records VALUES ('snapshot',0,'r');

@@ -22,7 +22,7 @@ function setup(db: Database.Database, origin: 'native' | 'pending' = 'native') {
   });
   db.prepare('INSERT INTO cloud_sync_targets(target_key,server_identity,origin,tenant_id,user_id,enabled) VALUES (?,?,?,?,?,1)')
     .run('target', target.serverIdentity, target.origin, target.tenantId, target.userId);
-  db.exec("INSERT INTO cloud_sync_bindings VALUES ('target','app')");
+  db.exec("INSERT INTO cloud_sync_bindings(target_key,app_session_id) VALUES ('target','app')");
 }
 
 test('frozen SDK history and annotations survive revision, GC and database reopen', async () => {

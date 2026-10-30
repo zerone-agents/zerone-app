@@ -99,6 +99,14 @@ export function installCloudSyncSchema(db: Database.Database): void {
       WHEN NOT EXISTS(SELECT 1 FROM cloud_sync_outbox WHERE snapshot_id=new.snapshot_id AND state IN ('pending','dispatched','blocked'))
       BEGIN SELECT RAISE(ABORT,'snapshot is inactive or cancelled'); END;
     `);
+    const targetColumns = db.prepare('PRAGMA table_info(cloud_sync_targets)').all() as { name: string }[];
+    if (!targetColumns.some(column => column.name === 'consent_epoch')) {
+      db.exec("ALTER TABLE cloud_sync_targets ADD COLUMN consent_epoch INTEGER NOT NULL DEFAULT 1 CHECK(typeof(consent_epoch)='integer' AND consent_epoch>0)");
+    }
+    const bindingColumns = db.prepare('PRAGMA table_info(cloud_sync_bindings)').all() as { name: string }[];
+    if (!bindingColumns.some(column => column.name === 'selected')) {
+      db.exec('ALTER TABLE cloud_sync_bindings ADD COLUMN selected INTEGER NOT NULL DEFAULT 1 CHECK(selected IN (0,1))');
+    }
     db.prepare('INSERT OR IGNORE INTO cloud_sync_identity(id,source_id) VALUES (1,?)').run(randomUUID());
   })();
 }

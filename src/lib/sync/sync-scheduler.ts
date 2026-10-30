@@ -3,10 +3,11 @@ import { createDiagnosticLogger } from '@/lib/diagnostic-log';
 
 const SYNC_INTERVAL = 5 * 60 * 1000;
 const diagnosticLog = createDiagnosticLogger({ source: 'server' });
+type SyncConfigSource = SyncConfig | (() => Promise<SyncConfig | null>);
 interface SyncSchedulerState {
   intervalId: ReturnType<typeof setInterval> | null;
   isRunning: boolean;
-  config: SyncConfig | null;
+  config: SyncConfigSource | null;
   generation: number;
   inFlight: Promise<void> | null;
 }
@@ -15,14 +16,17 @@ function getSchedulerState(): SyncSchedulerState {
   const globals = globalThis as unknown as Record<string, SyncSchedulerState>;
   return globals[globalKey] ??= { intervalId: null, isRunning: false, config: null, generation: 0, inFlight: null };
 }
-function capture(config: SyncConfig): SyncConfig {
-  return { target: { ...config.target }, credentials: { ...config.credentials } };
+function capture(config: SyncConfigSource): SyncConfigSource {
+  return typeof config === 'function' ? config : { target: { ...config.target }, credentials: { ...config.credentials } };
 }
-function runTick(config: SyncConfig, generation: number): Promise<void> {
+function runTick(source: SyncConfigSource, generation: number): Promise<void> {
   const state = getSchedulerState();
   if (state.inFlight) return state.inFlight;
   const run = (async () => {
-    const result = await syncOnce(capture(config));
+    const config = typeof source === 'function' ? await source() : source;
+    if (state.generation !== generation) return;
+    if (!config) { stopSyncScheduler(); return; }
+    const result = await syncOnce({ target: { ...config.target }, credentials: { ...config.credentials } });
     // A response from a previous configuration cannot stop its successor.
     if (result.stopped && state.generation === generation) stopSyncScheduler();
   })();
@@ -39,7 +43,7 @@ function scheduledTick(): void {
     diagnosticLog.error('sync-scheduler-tick-failed', { error: error instanceof Error ? error.message : String(error) });
   });
 }
-export function startSyncScheduler(config: SyncConfig): void {
+export function startSyncScheduler(config: SyncConfigSource): void {
   const state = getSchedulerState();
   if (state.intervalId) clearInterval(state.intervalId);
   state.config = capture(config); state.generation++; state.isRunning = true;

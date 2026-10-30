@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3';
 import { getSourceId, parseVersion, readSyncState } from './state';
 import { cancelSessionSnapshots } from './outbox';
+import { bindFutureNativeSession } from './bindings';
 
 export interface SyncChanges {
   touch(appSessionId: string): void;
@@ -66,6 +67,7 @@ export function withSyncChanges<T>(db: Database.Database, fn: (changes: SyncChan
           } else {
             db.prepare(`INSERT INTO cloud_sync_sessions(app_session_id,source_id,current_version,origin,deleted)
               VALUES (?,?,1,?,?)`).run(id, getSourceId(db),frame.origins.get(id)??'pending',frame.deleted.has(id)?1:0);
+            if (frame.origins.get(id) === 'native' && !frame.deleted.has(id)) bindFutureNativeSession(db,id);
           }
         }
       }

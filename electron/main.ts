@@ -30,6 +30,11 @@ import { ensureMcpConfigExample } from '../src/lib/mcp-config-example';
 import { ensureSkillExample } from '../src/lib/skill-configuration';
 import { ensureUserAgentsMd } from '../src/lib/personalization';
 import { getDeploymentConfig, initializeDeploymentConfig } from './deployment-config';
+import { captureSyncConfig } from './cloud-sync-context';
+import { resolveSyncConfig } from '../src/lib/sync/sync-engine';
+import { getDb as getSyncDb } from '../src/lib/db/connection';
+import { reconcileSyncAccount } from '../src/lib/sync/v2/bindings';
+import { stopSyncScheduler } from '../src/lib/sync/sync-scheduler';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
@@ -141,9 +146,19 @@ if (isDev) {
 const autoStartManager = new AutoStartManager();
 const isAutoStartMode = autoStartManager.isAutoStartLaunch();
 
+function currentCloudSyncConfig() {
+  return captureSyncConfig({ getState: getAuthState, getToken: getAccessToken, apiUrl: getDeploymentConfig().hubUrl, resolve: resolveSyncConfig });
+}
+
 async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
   if (!authStateSubscribed) {
     await subscribeToAuthState((nextState) => {
+      if (nextState.status === 'authenticated') {
+        reconcileSyncAccount(getSyncDb(), { origin: new URL(getDeploymentConfig().hubUrl).origin, tenantId: nextState.user.tenant_id, userId: nextState.user.id });
+      } else if (nextState.status === 'signed_out' || nextState.status === 'misconfigured') {
+        stopSyncScheduler();
+        reconcileSyncAccount(getSyncDb(), null);
+      }
       mainWindow?.webContents.send('auth:state-changed', nextState);
     });
     authStateSubscribed = true;
@@ -1421,19 +1436,10 @@ app.whenReady().then(async () => {
   // --- Sync IPC handlers ---
   ipcMain.handle('sync:start', async () => {
     try {
-      const { loadTokens } = await import('./auth');
-      const { getAgentsApiUrl } = await import('./config');
-      const tokens = await loadTokens();
-      if (!tokens) {
-        console.log('[main] sync:start skipped: no tokens');
-        return { ok: false, error: 'no_tokens' };
-      }
-      const apiUrl = getAgentsApiUrl();
       const { startSyncScheduler } = await import('../src/lib/sync/sync-scheduler');
-      const { resolveSyncConfig } = await import('../src/lib/sync/sync-engine');
-      const config = resolveSyncConfig(tokens.accessToken, apiUrl, getUserInfo());
+      const config = await currentCloudSyncConfig();
       if (!config) return { ok: false, error: 'sync_not_authorized' };
-      startSyncScheduler(config);
+      startSyncScheduler(currentCloudSyncConfig);
       return { ok: true };
     } catch (err) {
       console.error('[main] sync:start failed:', err);
@@ -1454,16 +1460,8 @@ app.whenReady().then(async () => {
 
   ipcMain.handle('sync:now', async () => {
     try {
-      const { loadTokens } = await import('./auth');
-      const { getAgentsApiUrl } = await import('./config');
-      const tokens = await loadTokens();
-      if (!tokens) {
-        return { ok: false, error: 'no_tokens' };
-      }
-      const apiUrl = getAgentsApiUrl();
       const { syncNow } = await import('../src/lib/sync/sync-scheduler');
-      const { resolveSyncConfig } = await import('../src/lib/sync/sync-engine');
-      const config = resolveSyncConfig(tokens.accessToken, apiUrl, getUserInfo());
+      const config = await currentCloudSyncConfig();
       if (!config) return { ok: false, error: 'sync_not_authorized' };
       await syncNow(config);
       return { ok: true };

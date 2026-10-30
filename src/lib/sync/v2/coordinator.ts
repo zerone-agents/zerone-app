@@ -6,6 +6,7 @@ import { freezeSnapshot, materializeSnapshot, type FrozenEnvelope } from './snap
 import { parseVersion, readSyncState } from './state';
 import { acquireSenderLease, releaseSenderLease, SenderLeaseLost, withSenderLease, type SenderLease } from './sender-lease';
 import { SyncHTTPError, type RemoteSyncState, type SyncCredentials, type SyncTransport } from './transport';
+import { revokeSyncConsent } from './bindings';
 
 type SessionStatus = 'acknowledged' | 'retry' | 'busy' | 'blocked' | 'conflict' | 'paused';
 export interface SyncRunResult {
@@ -27,8 +28,7 @@ function setTargetProblem(db: Database.Database, key: string, problem: 'unsuppor
 
 function pauseUnauthorized(db: Database.Database, key: string): void {
   setTargetProblem(db, key, 'unauthorized');
-  db.prepare('UPDATE cloud_sync_targets SET enabled=0 WHERE target_key=?').run(key);
-  db.prepare('UPDATE cloud_sync_sender_leases SET expires_at=0 WHERE target_key=?').run(key);
+  revokeSyncConsent(db, key);
 }
 
 function recordFailure(db: Database.Database, lease: SenderLease, now: number, problem: 'network' | 'conflict' | 'oversize' | 'invalid-snapshot'): void {
@@ -76,7 +76,14 @@ function acknowledgeKnown(db: Database.Database, lease: SenderLease, now: number
 function pickSnapshot(db: Database.Database, target: TargetKey, lease: SenderLease, now: number): FrozenEnvelope | null {
   const dispatched = db.prepare(`SELECT snapshot_id FROM cloud_sync_outbox WHERE target_key=? AND app_session_id=? AND state='dispatched' ORDER BY version LIMIT 1`)
     .pluck().get(lease.targetKey, lease.appSessionId) as string | undefined;
-  if (dispatched) return snapshotRow(db, dispatched)!;
+  if (dispatched) {
+    const old = snapshotRow(db, dispatched)!;
+    const problem = db.prepare('SELECT problem FROM cloud_sync_delivery WHERE target_key=? AND app_session_id=?').pluck().get(lease.targetKey, lease.appSessionId);
+    const current = readSyncState(db, lease.appSessionId)!;
+    if (problem !== 'oversize' || parseVersion(current.version) <= parseVersion(old.version)) return old;
+    // A newer full snapshot can supersede an unsendable unknown request. Keep
+    // that old request and its pins until the higher identity is acknowledged.
+  }
   const row = freezeSnapshot(db, target, lease.appSessionId);
   if (row) withSenderLease(db, lease, now, () => {
     // Only envelopes never dispatched can be coalesced. Their identity remains.
@@ -109,11 +116,15 @@ async function runSession(db: Database.Database, target: TargetKey, lease: Sende
   }
   const oversized = Buffer.byteLength(canonicalize(envelope)) > maxBytes;
   const blockOversize = () => {
-    withSenderLease(db, lease, now(), () => db.prepare("UPDATE cloud_sync_outbox SET state='blocked' WHERE snapshot_id=? AND state IN ('pending','dispatched')").run(row.snapshotId));
+    withSenderLease(db, lease, now(), () => db.prepare("UPDATE cloud_sync_outbox SET state='blocked' WHERE snapshot_id=? AND state='pending'").run(row.snapshotId));
     recordFailure(db, lease, now(), 'oversize');
     return 'blocked' as const;
   };
-  if (row.state === 'blocked' || oversized && row.state !== 'dispatched') return blockOversize();
+  if (oversized && row.state !== 'dispatched') return blockOversize();
+  if (row.state === 'blocked') {
+    withSenderLease(db, lease, now(), () => db.prepare("UPDATE cloud_sync_outbox SET state='pending' WHERE snapshot_id=? AND state='blocked'").run(row.snapshotId));
+    row.state = 'pending';
+  }
   const check = () => withSenderLease(db, lease, now(), () => assertDispatchable(db, row));
   check();
   let remote = await transport.getState(target, lease.appSessionId, credentials);
@@ -154,33 +165,39 @@ export async function syncTargetOnce(db: Database.Database, inputTarget: TargetK
   const now = options.now ?? Date.now;
   const result: SyncRunResult = { status: 'ok', sessions: [] };
   if (readCutoverState(db) !== 'active') return { ...result, status: 'not-ready' };
-  const key = db.prepare('SELECT target_key FROM cloud_sync_targets WHERE server_identity=? AND origin=? AND tenant_id=? AND user_id=? AND enabled=1')
-    .pluck().get(target.serverIdentity, target.origin, target.tenantId, target.userId) as string | undefined;
-  if (!key || !credentials.token) return { ...result, status: 'paused' };
+  const authorization = db.prepare('SELECT target_key AS key,CAST(consent_epoch AS TEXT) AS consentEpoch FROM cloud_sync_targets WHERE server_identity=? AND origin=? AND tenant_id=? AND user_id=? AND enabled=1')
+    .get(target.serverIdentity, target.origin, target.tenantId, target.userId) as { key: string; consentEpoch: string } | undefined;
+  if (!authorization || !credentials.token) return { ...result, status: 'paused' };
+  const { key, consentEpoch } = authorization;
+  const withAuthorization = (fn: () => void): boolean => db.transaction(() => {
+    if (readCutoverState(db) !== 'active' || !db.prepare('SELECT 1 FROM cloud_sync_targets WHERE target_key=? AND consent_epoch=? AND enabled=1').get(key, BigInt(consentEpoch))) return false;
+    fn(); return true;
+  }).immediate();
   let maxBytes: number;
   try {
     const caps = await transport.capabilities(target, credentials);
     if (!caps.protocolVersions.includes(2) || !caps.projectionVersions.includes(1) || caps.digestAlgorithm !== 'sha256-jcs-rfc8785' || !caps.tombstone || (caps.serverIdentity || target.origin) !== target.serverIdentity) {
-      setTargetProblem(db, key, 'unsupported'); return { ...result, status: 'unsupported' };
+      const valid = withAuthorization(() => setTargetProblem(db, key, 'unsupported'));
+      return { ...result, status: valid ? 'unsupported' : 'paused' };
     }
     maxBytes = Math.min(MAX_REQUEST_BYTES, caps.maxRequestBytes);
-    db.prepare('DELETE FROM cloud_sync_target_diagnostics WHERE target_key=?').run(key);
+    if (!withAuthorization(() => { db.prepare('DELETE FROM cloud_sync_target_diagnostics WHERE target_key=?').run(key); })) return { ...result, status: 'paused' };
   } catch (error) {
     if (error instanceof SyncHTTPError && error.status === 401) {
-      db.transaction(() => pauseUnauthorized(db, key)).immediate(); return { ...result, status: 'unauthorized' };
+      const valid = withAuthorization(() => pauseUnauthorized(db, key)); return { ...result, status: valid ? 'unauthorized' : 'paused' };
     }
     if (error instanceof SyncHTTPError && [404,405,501].includes(error.status)) {
-      setTargetProblem(db, key, 'unsupported'); return { ...result, status: 'unsupported' };
+      const valid = withAuthorization(() => setTargetProblem(db, key, 'unsupported')); return { ...result, status: valid ? 'unsupported' : 'paused' };
     }
-    setTargetProblem(db, key, 'network'); return { ...result, status: 'retry' };
+    const valid = withAuthorization(() => setTargetProblem(db, key, 'network')); return { ...result, status: valid ? 'retry' : 'paused' };
   }
   const ids = db.prepare(`SELECT b.app_session_id FROM cloud_sync_bindings b JOIN cloud_sync_sessions s USING(app_session_id)
     LEFT JOIN cloud_sync_ack a ON a.target_key=b.target_key AND a.app_session_id=b.app_session_id
-    WHERE b.target_key=? AND s.origin!='pending' AND (a.version IS NULL OR s.current_version>a.version
+    WHERE b.target_key=? AND s.origin!='pending' AND (b.selected=1 OR s.deleted=1) AND (a.version IS NULL OR s.current_version>a.version
       OR EXISTS(SELECT 1 FROM cloud_sync_outbox o WHERE o.target_key=b.target_key AND o.app_session_id=b.app_session_id AND o.state='dispatched'))
     ORDER BY b.app_session_id`).pluck().all(key) as string[];
   for (const id of ids) {
-    const lease = acquireSenderLease(db, key, id, now(), options.leaseMs ?? 120_000);
+    const lease = acquireSenderLease(db, key, id, now(), options.leaseMs ?? 120_000, consentEpoch);
     if (!lease) { result.sessions.push({ appSessionId: id, status: 'busy' }); continue; }
     let status: SessionStatus;
     try { status = await runSession(db, target, lease, transport, credentials, maxBytes, now); }
@@ -195,7 +212,6 @@ export async function syncTargetOnce(db: Database.Database, inputTarget: TargetK
           const problem = error instanceof SyncConflict || error instanceof SyncHTTPError && [400,403,409].includes(error.status) ? 'conflict'
             : error instanceof SyncHTTPError && error.status === 413 ? 'oversize' : 'network';
           recordFailure(db, lease, now(), problem);
-          if (problem === 'oversize') withSenderLease(db, lease, now(), () => db.prepare("UPDATE cloud_sync_outbox SET state='blocked' WHERE target_key=? AND app_session_id=? AND state='dispatched'").run(key, id));
           status = problem === 'conflict' ? 'conflict' : problem === 'oversize' ? 'blocked' : 'retry';
         }
       } catch (lost) { if (!(lost instanceof SenderLeaseLost)) throw lost; status = 'busy'; }

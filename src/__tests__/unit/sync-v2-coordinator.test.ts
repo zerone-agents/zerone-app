@@ -23,7 +23,7 @@ function setup(ids = ['app'], path = ':memory:') {
     .run('target', target.serverIdentity, target.origin, target.tenantId, target.userId);
   for (const id of ids) {
     withSyncChanges(db, changes => { db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(id); changes.create(id, 'native'); });
-    db.prepare("INSERT INTO cloud_sync_bindings VALUES ('target',?)").run(id);
+    db.prepare("INSERT INTO cloud_sync_bindings(target_key,app_session_id) VALUES ('target',?)").run(id);
   }
   return db;
 }
@@ -198,5 +198,25 @@ test('native source cannot bypass legacy claim restrictions through GET recovery
     const result = await syncTargetOnce(db, target, mockTransport({ getState: async () => ({ sourceId, version: '0', status: 'claimed-legacy' }),
       put: async (_target, envelope) => { puts++; return { status: 'applied', state: remote(envelope) }; } }), credentials);
     assert.equal(result.sessions[0].status, 'conflict'); assert.equal(puts, 0); assert.equal(ack(db), undefined);
+  } finally { db.close(); }
+});
+
+test('an oversized unknown dispatch retains its frozen body until a newer known snapshot is acknowledged', async () => {
+  const db = setup(); let now = 1000; let sourceId = '';
+  try {
+    await syncTargetOnce(db, target, mockTransport({ put: async (_target, envelope) => { sourceId = envelope.sourceId; throw new Error('unknown outcome'); } }), credentials, { now: () => now });
+    now += 10000;
+    const empty: RemoteSyncState = { sourceId, version: '0', status: 'claimed-empty' };
+    await syncTargetOnce(db, target, mockTransport({ capabilities: async () => ({ ...capabilities, maxRequestBytes: 1 }), getState: async () => empty }), credentials, { now: () => now });
+    assert.equal(db.prepare('SELECT state FROM cloud_sync_outbox WHERE version=1').pluck().get(), 'dispatched');
+    assert.ok(db.prepare('SELECT frozen_json FROM cloud_sync_outbox WHERE version=1').pluck().get());
+    withSyncChanges(db, changes => changes.touch('app'));
+    await syncTargetOnce(db, target, mockTransport({ getState: async () => empty, put: async (_target, envelope) => {
+      assert.equal(envelope.version, '2');
+      assert.ok(db.prepare('SELECT frozen_json FROM cloud_sync_outbox WHERE version=1').pluck().get());
+      return { status: 'applied', state: remote(envelope) };
+    } }), credentials, { now: () => now });
+    assert.equal(ack(db), '2');
+    assert.equal(db.prepare('SELECT frozen_json FROM cloud_sync_outbox WHERE version=1').pluck().get(), null);
   } finally { db.close(); }
 });

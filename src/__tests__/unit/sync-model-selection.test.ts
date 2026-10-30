@@ -29,7 +29,7 @@ afterEach(() => {
 function authorize(id: string) {
   getDb().prepare('INSERT INTO cloud_sync_targets(target_key,server_identity,origin,tenant_id,user_id,enabled) VALUES (?,?,?,?,?,1)')
     .run('target', origin, origin, user.tenant_id, user.id);
-  getDb().prepare("INSERT INTO cloud_sync_bindings VALUES ('target',?)").run(id);
+  getDb().prepare("INSERT INTO cloud_sync_bindings(target_key,app_session_id) VALUES ('target',?)").run(id);
   return resolveSyncConfig('token', origin, user)!;
 }
 
@@ -100,7 +100,7 @@ test('late unsupported result cannot stop a newer scheduler configuration', { ti
   const session = createSession('new account'); const config = authorize(session.id);
   getDb().prepare('INSERT INTO cloud_sync_targets(target_key,server_identity,origin,tenant_id,user_id,enabled) VALUES (?,?,?,?,?,1)')
     .run('second', origin, origin, user.tenant_id, 'second-user');
-  getDb().prepare("INSERT INTO cloud_sync_bindings VALUES ('second',?)").run(session.id);
+  getDb().prepare("INSERT INTO cloud_sync_bindings(target_key,app_session_id) VALUES ('second',?)").run(session.id);
   const next = resolveSyncConfig('new-token', origin, { ...user, id: 'second-user' })!;
   const snapshots = serveSnapshots(); const respond = globalThis.fetch;
   let release!: () => void; let entered!: () => void; let completed!: () => void;
