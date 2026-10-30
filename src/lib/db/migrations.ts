@@ -3,6 +3,7 @@ import { createDiagnosticLogger } from '../diagnostic-log';
 import { extractCleanText } from './utils';
 import { getSchemaVersion, setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './schema-version';
 import { installSessionStoreSchema } from '../session-store/schema';
+import { installCloudSyncSchema } from '../sync/v2/schema';
 
 function initDb(db: Database.Database): void {
   if (getSchemaVersion(db) > CANONICAL_SCHEMA_VERSION) {
@@ -25,6 +26,7 @@ function initDb(db: Database.Database): void {
     runMigrations(db);
     ensureFtsIntegrity(db);
     installSessionStoreSchema(db);
+    installCloudSyncSchema(db);
     setSchemaVersion(db, CANONICAL_SCHEMA_VERSION);
   } finally {
     db.prepare("UPDATE _migration_lock SET locked = 0 WHERE id = 1").run();
