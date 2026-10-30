@@ -64,6 +64,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
   },
   sync: {
+    configuration: () => ipcRenderer.invoke('sync:configuration'),
+    configure: (selection: import('../src/lib/sync/v2/configuration').SyncSelection) => ipcRenderer.invoke('sync:configure', selection),
+    pause: (target: import('../src/lib/sync/v2/protocol').TargetKey) => ipcRenderer.invoke('sync:pause', target),
     start: () => ipcRenderer.invoke('sync:start'),
     stop: () => ipcRenderer.invoke('sync:stop'),
     now: () => ipcRenderer.invoke('sync:now'),

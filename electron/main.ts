@@ -35,6 +35,9 @@ import { resolveSyncConfig } from '../src/lib/sync/sync-engine';
 import { getDb as getSyncDb } from '../src/lib/db/connection';
 import { reconcileSyncAccount } from '../src/lib/sync/v2/bindings';
 import { stopSyncScheduler } from '../src/lib/sync/sync-scheduler';
+import { createSyncConfigurationService, type SyncSelection } from '../src/lib/sync/v2/configuration';
+import { FetchSyncTransport } from '../src/lib/sync/v2/transport';
+import type { TargetKey } from '../src/lib/sync/v2/protocol';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
@@ -148,6 +151,18 @@ const isAutoStartMode = autoStartManager.isAutoStartLaunch();
 
 function currentCloudSyncConfig() {
   return captureSyncConfig({ getState: getAuthState, getToken: getAccessToken, apiUrl: getDeploymentConfig().hubUrl, resolve: resolveSyncConfig });
+}
+
+function cloudSyncConfiguration() {
+  return createSyncConfigurationService(getSyncDb(), {
+    account: () => {
+      const state = getAuthState();
+      return state.status === 'authenticated' ? { origin: new URL(getDeploymentConfig().hubUrl).origin, tenantId: state.user.tenant_id, userId: state.user.id } : null;
+    },
+    context: () => captureSyncConfig({ getState: getAuthState, getToken: getAccessToken, apiUrl: getDeploymentConfig().hubUrl,
+      resolve: (token, url, user) => { const origin = new URL(url).origin; return { target: { origin, serverIdentity: origin, tenantId: user.tenant_id, userId: user.id }, credentials: { token } }; } }),
+    transport: new FetchSyncTransport(),
+  });
 }
 
 async function initializeAuthenticationAfterServerReady(): Promise<AuthState> {
@@ -1434,6 +1449,22 @@ app.whenReady().then(async () => {
   });
 
   // --- Sync IPC handlers ---
+  ipcMain.handle('sync:configuration', () => cloudSyncConfiguration().read());
+  ipcMain.handle('sync:configure', async (_event, selection: SyncSelection) => {
+    try {
+      const configuration = await cloudSyncConfiguration().configure(selection);
+      const { startSyncScheduler } = await import('../src/lib/sync/sync-scheduler');
+      startSyncScheduler(currentCloudSyncConfig);
+      return { ok: true, configuration };
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'sync_unavailable' }; }
+  });
+  ipcMain.handle('sync:pause', (_event, target: TargetKey) => {
+    try {
+      cloudSyncConfiguration().pause(target);
+      stopSyncScheduler();
+      return { ok: true };
+    } catch (error) { return { ok: false, error: error instanceof Error ? error.message : 'sync_unavailable' }; }
+  });
   ipcMain.handle('sync:start', async () => {
     try {
       const { startSyncScheduler } = await import('../src/lib/sync/sync-scheduler');
