@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3';
+import { registerSessionStoreWriter } from '../session-store/write-barrier';
 import { createDiagnosticLogger } from '../diagnostic-log';
 import { extractCleanText } from './utils';
 import { getSchemaVersion, setSchemaVersion, CANONICAL_SCHEMA_VERSION } from './schema-version';
@@ -6,6 +7,7 @@ import { installSessionStoreSchema } from '../session-store/schema';
 import { installCloudSyncSchema } from '../sync/v2/schema';
 
 function initDb(db: Database.Database): void {
+  registerSessionStoreWriter(db);
   if (getSchemaVersion(db) > CANONICAL_SCHEMA_VERSION) {
     throw new Error('Database uses a newer schema; refusing to downgrade');
   }

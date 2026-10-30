@@ -1,3 +1,4 @@
+import { withSessionStoreMutation } from '../session-store/write-barrier';
 import { getDb } from './connection';
 import { StreamGenerationStore } from './stream-generations';
 
@@ -57,9 +58,9 @@ export function setSessionRuntimeStatus(
 ): void {
   const db = getDb();
   const now = new Date().toISOString().replace('T', ' ').split('.')[0];
-  db.prepare(
+  db.transaction(() => withSessionStoreMutation(db, () => db.prepare(
     'UPDATE chat_sessions SET runtime_status = ?, runtime_updated_at = ?, runtime_error = ? WHERE id = ?'
-  ).run(status, now, error || '', sessionId);
+  ).run(status, now, error || '', sessionId)))();
 }
 
 /**
@@ -70,12 +71,12 @@ export function resetStaleRuntimeState(): void {
   const db = getDb();
   const nowMs = Date.now();
   const now = new Date(nowMs).toISOString().replace('T', ' ').split('.')[0];
-  const statusResult = db.prepare(
+  const statusResult = db.transaction(() => withSessionStoreMutation(db, () => db.prepare(
     `UPDATE chat_sessions SET runtime_status = 'idle', runtime_updated_at = ?, runtime_error = ? WHERE runtime_status != 'idle'
       AND NOT EXISTS (SELECT 1 FROM session_runtime_locks l WHERE l.session_id=chat_sessions.id AND l.expires_at>?)
       AND NOT EXISTS (SELECT 1 FROM sdk_session_bindings b JOIN sdk_root_leases l ON l.root_session_id=b.root_session_id
         WHERE b.app_session_id=chat_sessions.id AND l.expires_at_ms>?)`
-  ).run(now, 'Server process restarted', now, nowMs);
+  ).run(now, 'Server process restarted', now, nowMs)))();
   const locksResult = db.prepare('DELETE FROM session_runtime_locks WHERE expires_at<=?').run(now);
   const interrupted = new StreamGenerationStore(db).interruptUncommittedGenerations(nowMs, true);
   if (statusResult.changes > 0 || locksResult.changes > 0 || interrupted > 0) {

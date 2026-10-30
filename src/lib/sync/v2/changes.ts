@@ -1,4 +1,5 @@
 import type Database from 'better-sqlite3';
+import { withSessionStoreMutation } from '../../session-store/write-barrier';
 import { getSourceId, parseVersion, readSyncState } from './state';
 import { cancelSessionSnapshots } from './outbox';
 import { bindFutureNativeSession } from './bindings';
@@ -45,7 +46,7 @@ export function withSyncChanges<T>(db: Database.Database, fn: (changes: SyncChan
     changes.touch(id);
     frame.origins.set(id,'imported');
   } };
-  return db.transaction(() => {
+  return db.transaction(() => withSessionStoreMutation(db, () => {
     active.set(db, frame);
     try {
       const result = fn(changes);
@@ -82,5 +83,5 @@ export function withSyncChanges<T>(db: Database.Database, fn: (changes: SyncChan
       live = false;
       if (parent) active.set(db, parent); else active.delete(db);
     }
-  }).immediate();
+  })).immediate();
 }
