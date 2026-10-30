@@ -9,8 +9,8 @@ import { appendAppMessage } from '../../lib/session-store/app-operations';
 import { finalizeGeneration } from '../../lib/session-store/generation';
 
 it('generation reconciliation reads exactly its committed messages and validates the token', async () => {
-  const session = createSession('generation read');
   getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
+  const session = createSession('generation read');
   const store = new StreamGenerationStore(getDb());
   store.registerStreamGeneration(session.id, 'a', 1);
   store.markGenerationTerminal(session.id, 'a', 5);

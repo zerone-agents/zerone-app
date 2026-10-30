@@ -116,6 +116,7 @@ test('StreamRegistry consumes a steering request with existing output only at a 
 });
 
 test('purgeArchivedSession removes SDK transcript and its owned workspace', async () => {
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
   const session = createSession('purge');
   updateSessionStatus(session.id, 'archived');
   getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
@@ -160,6 +161,7 @@ test('filesystem purge failure keeps cloud deletion unconfirmed until successful
 });
 
 test('purge keeps unknown pending payloads and refuses deletion until recovery',async()=>{
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
   const session=createSession('unknown purge');
   const db=getDb();db.exec("UPDATE sdk_store_control SET cutover_state='active'");
   await appendAppMessage(session.id,'user','keep original');
@@ -175,6 +177,7 @@ test('purge keeps unknown pending payloads and refuses deletion until recovery',
 });
 
 test('purge refuses an unsettled SDK writer and retains its workspace and journal',async()=>{
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
   const session=createSession('busy purge');
   getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
   const runtime=await createAppSessionRuntime(session.id,'running');

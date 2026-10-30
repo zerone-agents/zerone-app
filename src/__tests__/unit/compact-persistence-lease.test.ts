@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { NextRequest } from 'next/server';
@@ -17,6 +18,7 @@ it('renews compact ownership beyond ten minutes of failed persistence and releas
   const db = getDb(); const sessionId = crypto.randomUUID();
   const registry = getStreamRegistry();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(db);
   db.exec("UPDATE sdk_store_control SET cutover_state='active'");
   const store = new StreamGenerationStore(db);
   assert.equal(acquireSessionLock(sessionId, 'compact-a', 'test', 600), true);

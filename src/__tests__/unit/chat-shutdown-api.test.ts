@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -43,6 +44,7 @@ describe('chat shutdown API', () => {
       const { POST } = await import('@/app/api/chat/shutdown/route');
       const db = getDb(); const sessionId = crypto.randomUUID();
       db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+      registerNativeFixtureSessions(db);
       db.exec("UPDATE sdk_store_control SET cutover_state='active'");
       const store = new StreamGenerationStore(db);
       const { collectorStream, generation } = getStreamRegistry().register(sessionId, (_abort,generationId) => new ReadableStream<AgentRuntimeEvent>({

@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import fs from 'node:fs';
@@ -11,6 +12,7 @@ test('real child success, failure and cancellation keep transcripts under the pa
   const db = new Database(':memory:');
   db.pragma('foreign_keys=ON'); initDb(db);
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('parent')");
+  registerNativeFixtureSessions(db);
   const runtime = await createAppSessionRuntime('parent', 'generation', { db });
   const root = runtime.agentOptions.sessionId!;
   try {

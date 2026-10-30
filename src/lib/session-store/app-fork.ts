@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { WriteCoordinator } from '@zerone-agent/agent-sdk/store';
 import { getDb, getSession, createSession, updateSdkSessionId } from '../db';
 import { createSQLiteSessionStore, readBranchSnapshot } from './sqlite-store';
+import { prepareAppSessionAccess } from './first-access';
 import { assertSessionStoreReady } from './cutover';
 import { acquireRootLease, releaseRootLease } from './leases';
 import { prepareForkAt, bindForkAttempt } from './fork';
@@ -26,6 +27,7 @@ export async function forkAppSession(appSessionId: string, identity: MessageIden
 async function executeFork(appSessionId: string, identity: MessageIdentity) {
   const db = getDb();
   assertSessionStoreReady(db);
+  await prepareAppSessionAccess(db, appSessionId);
   const store = createSQLiteSessionStore(db, {now:Date.now,authorization:'required',receiptRetentionMs:Infinity});
   const setup = withSyncChanges(db, () => {
     const session = getSession(appSessionId);

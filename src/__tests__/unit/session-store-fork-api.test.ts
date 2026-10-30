@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NextRequest } from 'next/server';
@@ -12,6 +13,7 @@ const request = (body: unknown) => new NextRequest('http://localhost/api/chat/fo
 test('point fork API creates SDK history only through the selected identity', async () => {
   const db = getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('fork-api')");
+  registerNativeFixtureSessions(db);
   try {
     await appendAppMessage('fork-api','user','first');
     const selected = await appendAppMessage('fork-api','assistant','answer');

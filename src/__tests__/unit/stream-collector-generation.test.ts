@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import { afterEach, it } from 'node:test';
 import { NextRequest } from 'next/server';
@@ -51,6 +52,7 @@ async function historyMessages(sessionId:string){
 it('persists an error-only generation in its proved message history', async () => {
   const sessionId = crypto.randomUUID();
   getDb().prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(getDb());
   const store = new StreamGenerationStore(getDb());
   const { collectorStream, generation } = sdkGeneration(sessionId,store,undefined,'provider unavailable');
   await collectStreamResponse(collectorStream, sessionId, {}, undefined, generation);
@@ -65,6 +67,7 @@ it('collector commits generation messages and proof before its completion callba
   const db = getDb();
   const sessionId = crypto.randomUUID();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(db);
   const store = new StreamGenerationStore(db);
   const { collectorStream, generation } = sdkGeneration(sessionId,store,'generation answer');
   let callbackProof = false;
@@ -85,6 +88,7 @@ it(`collector retains ownership and history order across retries (${boundary ?? 
   const db = getDb();
   const sessionId = crypto.randomUUID();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(db);
   assert.equal(acquireSessionLock(sessionId, 'a', 'test'), true);
   setSessionRuntimeStatus(sessionId, 'running');
   db.exec("UPDATE sdk_store_control SET cutover_state='active'");
@@ -153,6 +157,7 @@ it('ends persistence waiting without resurrecting a deleted session', async t =>
   const db = getDb();
   const sessionId = crypto.randomUUID();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(db);
   const store = new StreamGenerationStore(db);
   const { collectorStream, generation } = sdkGeneration(sessionId,store,'unsaved');
   const prepare=db.prepare;
@@ -178,6 +183,7 @@ it('ends persistence waiting without resurrecting a deleted session', async t =>
 it('persists partial assistant content followed by the original structured runtime error', async () => {
   const sessionId = crypto.randomUUID();
   getDb().prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(getDb());
   const store = new StreamGenerationStore(getDb());
   const error = JSON.stringify({ errorCode: 'chat.error.streamInterrupted' });
   const { collectorStream, generation } = sdkGeneration(sessionId,store,'partial answer',error);

@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NextRequest } from 'next/server';
@@ -11,6 +12,7 @@ const request = (method:string, body:unknown) => new NextRequest('http://localho
 test('direct message routes use SDK append/revise and annotations, never App body mirrors', async t => {
   const db = getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('image-session')");
+  registerNativeFixtureSessions(db);
   let modelCalls = 0;
   t.mock.method(globalThis,'fetch',async()=>{ modelCalls++; throw new Error('no model needed'); });
   try {

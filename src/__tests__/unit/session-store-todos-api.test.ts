@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NextRequest } from 'next/server';
@@ -10,6 +11,7 @@ import { createAppOperationRuntime } from '../../lib/session-store/runtime';
 test('task API reads SDK todos without creating a task mirror', async () => {
   const db = getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('todo-api')");
+  registerNativeFixtureSessions(db);
   try {
     createTask('todo-api','manual task');
     const runtime = await createAppOperationRuntime('todo-api');

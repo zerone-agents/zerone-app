@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getDb, closeDb } from '../../lib/db/connection';
@@ -8,6 +9,7 @@ import { createAppOperationRuntime } from '../../lib/session-store/runtime';
 test('rollback removes the selected first turn from the current branch without deleting its records', async () => {
   const db = getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('rollback-first')");
+  registerNativeFixtureSessions(db);
   try {
     const first = await appendAppMessage('rollback-first', 'user', 'restore this prompt');
     await appendAppMessage('rollback-first', 'assistant', 'answer');
@@ -32,6 +34,7 @@ test('rollback removes the selected first turn from the current branch without d
 test('rollback preview leaves history intact and commit retains the preceding turn', async () => {
   const db = getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('rollback-later')");
+  registerNativeFixtureSessions(db);
   try {
     await appendAppMessage('rollback-later', 'user', 'first');
     await appendAppMessage('rollback-later', 'assistant', 'first answer');

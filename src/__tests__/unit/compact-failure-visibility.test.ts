@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import type { SDKCompactMessage } from '@zerone-agent/agent-sdk';
@@ -191,6 +192,7 @@ it('persists a failed compact block with its error and returns the session to id
   const sessionId = crypto.randomUUID();
   const registry = getStreamRegistry();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(db);
   const store = new StreamGenerationStore(db);
   assert.equal(acquireSessionLock(sessionId, 'compact-fail', 'test', 600), true);
   setSessionRuntimeStatus(sessionId, 'compacting');
@@ -235,6 +237,7 @@ it('persists a successful compact block with its summary through the same pipeli
   const sessionId = crypto.randomUUID();
   const registry = getStreamRegistry();
   db.prepare('INSERT INTO chat_sessions(id) VALUES (?)').run(sessionId);
+  registerNativeFixtureSessions(db);
   const store = new StreamGenerationStore(db);
   assert.equal(acquireSessionLock(sessionId, 'compact-ok', 'test', 600), true);
   setSessionRuntimeStatus(sessionId, 'compacting');

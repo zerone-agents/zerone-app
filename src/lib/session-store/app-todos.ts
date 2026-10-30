@@ -1,5 +1,6 @@
 import { getDb, getSession, getTasksBySession } from '../db';
 import { createSQLiteSessionStore } from './sqlite-store';
+import { prepareAppSessionAccess } from './first-access';
 import { assertSessionStoreReady } from './cutover';
 import type { TaskItem } from '@/types';
 
@@ -9,6 +10,7 @@ export async function readAppTasks(appSessionId: string): Promise<TaskItem[]> {
   assertSessionStoreReady(db);
   const session = getSession(appSessionId);
   if (!session) return [];
+  await prepareAppSessionAccess(db, appSessionId);
   const manual = getTasksBySession(appSessionId).filter(task=>task.source !== 'sdk');
   if (!session.sdk_session_id) return manual;
   const store = createSQLiteSessionStore(db,{now:Date.now,authorization:'required',receiptRetentionMs:Infinity});

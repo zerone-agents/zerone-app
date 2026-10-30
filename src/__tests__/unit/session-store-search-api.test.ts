@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NextRequest } from 'next/server';
@@ -8,6 +9,7 @@ import { appendAppMessage, reviseAppMessage } from '../../lib/session-store/app-
 test('session search reads SDK current messages and invalidates stale pages', async () => {
   const db=getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('search-api')");
+  registerNativeFixtureSessions(db);
   const search=(cursor='')=>GET(new NextRequest(`http://localhost/api/search/sessions/search-api?q=${encodeURIComponent('测试')}&limit=1&cursor=${encodeURIComponent(cursor)}`),{params:Promise.resolve({id:'search-api'})});
   try {
     const first=await appendAppMessage('search-api','user','开始测试甲');

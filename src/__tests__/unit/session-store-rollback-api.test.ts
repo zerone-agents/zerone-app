@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { NextRequest } from 'next/server';
@@ -11,6 +12,7 @@ const request = (body: unknown) => new NextRequest('http://localhost/api/chat/ro
 test('rollback API uses exact SDK identity and rejects legacy rowid targeting', async () => {
   const db = getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('rollback-api')");
+  registerNativeFixtureSessions(db);
   try {
     const message = await appendAppMessage('rollback-api','user','retry me');
     assert.equal((await POST(request({sessionId:'rollback-api',rowid:1}))).status,400);

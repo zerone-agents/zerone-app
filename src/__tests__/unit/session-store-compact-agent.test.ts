@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import os from 'node:os';
@@ -9,6 +10,7 @@ import { createAppSessionRuntime } from '../../lib/session-store/runtime';
 test('compact before first checkpoint and subsequent compact retain originals in SQLite history', async t => {
   const db = new Database(':memory:'); db.pragma('foreign_keys=ON'); initDb(db);
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('compact')");
+  registerNativeFixtureSessions(db);
   let requests = 0;
   t.mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as { stream?: boolean };

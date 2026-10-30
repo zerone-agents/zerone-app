@@ -3,6 +3,7 @@ import type { MessageRecord } from '@zerone-agent/agent-sdk/store';
 import type { Message } from '@/types';
 import { foldEffectiveHistory, projectHistory } from './history';
 import { createSQLiteSessionStore } from './sqlite-store';
+import { prepareAppSessionAccess } from './first-access';
 import { assertSessionStoreReady } from './cutover';
 import { readAnnotation, type MessageAnnotation } from './annotations';
 import { readSessionEvents } from './events';
@@ -36,6 +37,7 @@ export function projectRecordSnapshot(appId:string,sid:string,bid:string,records
 
 export async function readAppHistory(db:Database.Database,appId:string,options:{limit?:number;cursor?:string;around?:string}={}) {
   assertSessionStoreReady(db);
+  await prepareAppSessionAccess(db, appId);
   const sid=db.prepare('SELECT sdk_session_id FROM chat_sessions WHERE id=?').pluck().get(appId) as string|undefined;
   const store=createSQLiteSessionStore(db,{now:Date.now,authorization:'required',receiptRetentionMs:Infinity});
   const state=sid?await store.loadSession(sid):null;

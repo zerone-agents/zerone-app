@@ -44,6 +44,7 @@ afterEach(() => {
 });
 
 test('creates, patches, and forks a session model selection ID', async () => {
+  getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
   const sessionsRoute = await import('../../app/api/chat/sessions/route');
   const sessionRoute = await import('../../app/api/chat/sessions/[id]/route');
   const forkRoute = await import('../../app/api/chat/fork/route');

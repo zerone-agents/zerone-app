@@ -9,6 +9,7 @@ import { readAppHistory } from '../../lib/session-store/app-history';
 
 test('attachment preparation does not persist a second body and preserves the actual SDK prompt', async () => {
   try {
+    getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
     const session = createSession('attachments');
     const files = [{id:'note',name:'note.txt',type:'text/plain',size:5,data:Buffer.from('hello').toString('base64')}];
     const result = processFileAttachments('actual question','display label',files,session);

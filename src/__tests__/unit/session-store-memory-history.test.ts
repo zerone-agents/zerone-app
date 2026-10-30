@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getDb, closeDb } from '../../lib/db';
@@ -8,6 +9,7 @@ import { FileMemoryProvider } from '../../lib/memory/file-provider';
 test('memory history reads SDK messages in order with date and limit filters', async () => {
   const db = getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id,title) VALUES ('memory-history','History')");
+  registerNativeFixtureSessions(db);
   try {
     const first = await appendAppMessage('memory-history', 'user', 'SDK first');
     await appendAppMessage('memory-history', 'assistant', 'SDK second');
@@ -32,6 +34,7 @@ test('memory history reads SDK messages in order with date and limit filters', a
 test('memory search uses current SDK records with BM25 and literal fallback', async () => {
   const db = getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('memory-search')");
+  registerNativeFixtureSessions(db);
   try {
     const short = await appendAppMessage('memory-search', 'user', 'quartz');
     await appendAppMessage('memory-search', 'user', `quartz ${'ordinary '.repeat(80)}`);
@@ -56,6 +59,7 @@ test('memory search uses current SDK records with BM25 and literal fallback', as
 test('Dreaming reads recent visible SDK text without archived or hidden chats', async () => {
   const db = getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id,title) VALUES ('dream-a','A'),('dream-b','B'),('dream-hidden','Hidden'),('dream-archived','Archived')");
+  registerNativeFixtureSessions(db);
   try {
     await appendAppMessage('dream-a', 'user', 'first');
     await new Promise(resolve => setTimeout(resolve, 5));

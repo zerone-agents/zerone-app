@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getDb, closeDb } from '../../lib/db';
@@ -11,6 +12,7 @@ import { FileMemoryProvider } from '../../lib/memory/file-provider';
 test('chat search excludes background scope messages and hidden main records', async () => {
   const db=getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions(id) VALUES ('search-scope')");
+  registerNativeFixtureSessions(db);
   try {
     const main=await appendAppMessage('search-scope','user','needle main');
     const background=await createBackgroundSessionRuntime({kind:'chat',appSessionId:'search-scope'});

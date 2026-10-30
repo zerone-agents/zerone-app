@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getDb, closeDb } from '../../lib/db/connection';
@@ -8,6 +9,7 @@ import { createAppSessionRuntime } from '../../lib/session-store/runtime';
 test('startup preserves another runtime lease, generation and pending journal', async () => {
   const db = getDb();
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions (id,runtime_status) VALUES ('active','running'),('stale','running'),('legacy-live','running')");
+  registerNativeFixtureSessions(db);
   const streams = new StreamGenerationStore(db);
   for (const id of ['active', 'stale', 'legacy-live']) streams.registerStreamGeneration(id, 'g', 1);
   const runtime = await createAppSessionRuntime('active', 'g', { db });
@@ -31,6 +33,7 @@ test('startup preserves another runtime lease, generation and pending journal', 
 test('an expired legacy lease cannot be revived by renew', () => {
   const db = getDb();
   db.exec("INSERT INTO chat_sessions (id) VALUES ('expired')");
+  registerNativeFixtureSessions(db);
   acquireSessionLock('expired', 'old', 'owner');
   db.exec("UPDATE session_runtime_locks SET expires_at='2000-01-01 00:00:00' WHERE session_id='expired'");
   try { assert.equal(renewSessionLock('expired', 'old'), false); }

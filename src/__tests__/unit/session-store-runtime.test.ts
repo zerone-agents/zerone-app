@@ -1,3 +1,4 @@
+import { registerNativeFixtureSessions } from './native-session-fixture';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import Database from 'better-sqlite3';
@@ -37,6 +38,7 @@ function fixture() {
   db.pragma('foreign_keys=ON');
   initDb(db);
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO chat_sessions (id) VALUES ('app')");
+  registerNativeFixtureSessions(db);
   return db;
 }
 

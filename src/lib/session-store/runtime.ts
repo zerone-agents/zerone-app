@@ -10,6 +10,7 @@ import { createOperationJournal } from './journal';
 import { recordProducerStart, recordProducerEnd, sealGeneration, finalizeBackgroundGeneration } from './generation';
 import type { GenerationKey, SessionBinding } from './types';
 import { trackRuntimeCreation } from './lifecycle';
+import { prepareAppSessionAccess } from './first-access';
 import { withSessionMetadata } from '../sync/v2/metadata';
 
 type CloseableAgent = { close(): Promise<void> };
@@ -63,15 +64,19 @@ export async function createBackgroundSessionRuntime(scope: BackgroundScope, opt
 
 export async function createAppSessionRuntime(appSessionId: string, generationId: string, options: SessionRuntimeOptions = {}): Promise<SessionRuntime> {
   const db = options.db ?? getDb();
-  const binding = appBinding(db,appSessionId);
-  return createSessionRuntime(binding, { appSessionId, generationId }, { db });
+  return trackRuntimeCreation(async () => {
+    await prepareAppSessionAccess(db, appSessionId);
+    return createRuntime(appBinding(db,appSessionId), { appSessionId, generationId }, { db }, 'chat', false);
+  });
 }
 
 /** Explicit App operation: same main root, independently settled non-stream run. */
 export async function createAppOperationRuntime(appSessionId: string, options: SessionRuntimeOptions = {}): Promise<SessionRuntime> {
   const db = options.db ?? getDb();
-  const binding = appBinding(db,appSessionId);
-  return trackRuntimeCreation(() => createRuntime(binding, { appSessionId,generationId:randomUUID() }, { db }, 'chat', true));
+  return trackRuntimeCreation(async () => {
+    await prepareAppSessionAccess(db, appSessionId);
+    return createRuntime(appBinding(db,appSessionId), { appSessionId,generationId:randomUUID() }, { db }, 'chat', true);
+  });
 }
 
 function appBinding(db: Database.Database, appSessionId: string): SessionBinding {

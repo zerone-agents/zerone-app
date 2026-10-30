@@ -35,6 +35,7 @@ describe('CJK search fallback', () => {
   });
 
   it('finds a Chinese substring in session messages', async () => {
+    getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
     const session = createSession('CJK search');
     getDb().exec("UPDATE sdk_store_control SET cutover_state='active'");
     const message = await appendAppMessage(session.id, 'user', '课程题：福特T型车售价约为当时美国同类车型的1/3。');
