@@ -12,6 +12,12 @@ export function installSessionStoreSchema(db: Database.Database): void {
       backup_path TEXT
     );
     INSERT OR IGNORE INTO sdk_store_control (id) VALUES (1);
+    CREATE TABLE IF NOT EXISTS sdk_import_sources (
+      app_session_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, manifest_path TEXT NOT NULL, manifest_sha256 TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS sdk_activation_receipt (
+      id INTEGER PRIMARY KEY CHECK (id=1), manifest_path TEXT NOT NULL, manifest_sha256 TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS sdk_sessions (
       session_id TEXT PRIMARY KEY,
       app_scope_id TEXT NOT NULL,

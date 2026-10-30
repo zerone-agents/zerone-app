@@ -7,9 +7,7 @@ import { readCutoverState } from './cutover';
 import { installSessionStoreWriteBarrier } from './write-barrier';
 
 export interface SessionDatabaseBackup { version: 1; databasePath: string; sha256: string; schemaVersion: number; sourcePath: string }
-export function prepareSessionStoreCutover(db: Database.Database, now = Date.now()): void {
-  db.transaction(() => {
-    if (readCutoverState(db) === 'active') throw new Error('SessionStore is already active');
+export function assertCutoverQuiescent(db: Database.Database, now = Date.now()): void {
     if (db.prepare("SELECT 1 FROM stream_generations WHERE interrupted_at IS NULL AND commit_token IS NULL AND state IN ('running','terminal-awaiting-persist') LIMIT 1").get()
       || db.prepare('SELECT 1 FROM sdk_generation_producers WHERE ended=0 LIMIT 1').get()
       || db.prepare('SELECT 1 FROM sdk_root_leases WHERE expires_at_ms>? LIMIT 1').get(now)
@@ -17,6 +15,11 @@ export function prepareSessionStoreCutover(db: Database.Database, now = Date.now
       || db.prepare('SELECT 1 FROM session_runtime_locks WHERE expires_at>? LIMIT 1').get(new Date(now).toISOString().replace('T',' ').split('.')[0])) {
       throw new Error('SessionStore cutover requires settled writers');
     }
+}
+export function prepareSessionStoreCutover(db: Database.Database, now = Date.now()): void {
+  db.transaction(() => {
+    if (readCutoverState(db) === 'active') throw new Error('SessionStore is already active');
+    assertCutoverQuiescent(db, now);
     installSessionStoreWriteBarrier(db);
     db.exec("UPDATE sdk_store_control SET cutover_state='preparing' WHERE id=1");
   }).immediate();

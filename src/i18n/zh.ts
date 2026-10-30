@@ -1,13 +1,19 @@
 import type { TranslationKey } from './en';
 
 const zh: Record<TranslationKey, string> = {
+  'storageUpgrade.title': '会话存储升级',
+  'storageUpgrade.failed': '存储升级未能完成，现有会话数据未被替换。',
+  'storageUpgrade.help': '请关闭其他应用实例，检查磁盘空间和文件权限后重试。已有备份和待恢复操作会保留，聊天服务尚未启动。',
+  'storageUpgrade.quit': '退出',
+  'legacy.rebuild': '重建导入快照',
+  'legacy.rebuildFailed': '无法重建快照。请检查原文件；已有待恢复导入时，不能替换其输入，需先完成恢复。',
   'legacy.archive': '旧档案',
   'legacy.description': '无法映射到 SDK 历史的只读记录。这些内容不进入模型上下文，也不支持编辑。',
   'legacy.entry': '旧记录',
   'legacy.empty': '没有未映射的旧记录。',
   'legacy.notReady': '此会话成功导入后，即可查看旧档案。',
   'legacy.archiveFailed': '旧档案加载失败，请重试。',
-  'legacy.importRequired': '此会话未能完成导入。请检查原 SDK 会话文件是否存在且可读取，然后重试。现有数据未被替换。',
+  'legacy.importRequired': '此会话未能完成导入。请检查原 SDK 会话文件，再显式重建导入快照。已有待恢复操作仍使用原输入，现有数据未被替换。',
   'legacy.historyFailed': '会话历史加载失败，请重试后再继续。',
   'legacy.sessionMissing': '未找到此会话。',
   'legacy.retry': '重试',

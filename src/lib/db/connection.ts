@@ -10,6 +10,7 @@ import { ensureDeploymentBinding, resolveServerDeploymentBinding } from './deplo
 import { settleBeforeShutdown } from './shutdown';
 
 function getDbPath(): string {
+  // Desktop resolves relative overrides before launching the server, whose cwd differs.
   const dataDir = process.env.ZERONE_DATA_DIR || path.join(os.homedir(), '.zerone');
   return path.join(dataDir, 'zerone.db');
 }

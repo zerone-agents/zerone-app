@@ -26,7 +26,7 @@ const nftTraceSource = readFileSync(
 test('uses the Next.js default Turbopack production builder', () => {
   assert.equal(
     packageJson.scripts.build,
-    'cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/next/dist/bin/next build && node scripts/prepare-standalone-native-bindings.mjs && npm run check:nft-trace',
+    'cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/next/dist/bin/next build && node scripts/prune-instrumentation-trace.mjs && node scripts/prepare-standalone-native-bindings.mjs && npm run check:nft-trace',
   );
 });
 

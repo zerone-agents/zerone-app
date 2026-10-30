@@ -15,7 +15,7 @@
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/next/dist/bin/next dev",
-    "build": "cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/next/dist/bin/next build && node scripts/prepare-standalone-native-bindings.mjs && npm run check:nft-trace",
+    "build": "cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/next/dist/bin/next build && node scripts/prune-instrumentation-trace.mjs && node scripts/prepare-standalone-native-bindings.mjs && npm run check:nft-trace",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",

@@ -40,6 +40,11 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<TranslationKey | null>(null);
   const [reload, setReload] = useState(0);
+  const [repairing, setRepairing] = useState(false);
+  const [repairFailed, setRepairFailed] = useState(false);
+  const repairSession = useRef(id);
+  repairSession.current = id;
+  useEffect(() => { setRepairing(false); setRepairFailed(false); }, [id]);
   const [sessionModel, setSessionModel] = useState<string>('');
   const [sessionModelSelectionId, setSessionModelSelectionId] = useState<string>('');
   const [sessionModelDisplayName, setSessionModelDisplayName] = useState<string>('');
@@ -298,12 +303,24 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     return () => { cancelled = true; };
   }, [id, reload, setSessionId, setPanelSessionTitle, setPanelIsUserBound, applyMessages, applySessionDirectories, t]);
 
+  async function rebuildSnapshot() {
+    setRepairing(true); setRepairFailed(false);
+    try {
+      const response=await fetch(`/api/chat/sessions/${encodeURIComponent(id)}/import-snapshot`,{method:'POST'});
+      if(repairSession.current!==id) return;
+      if(!response.ok) {setRepairFailed(true);return;}
+      setError(null);setLoading(true);setReload(value=>value+1);
+    } catch {if(repairSession.current===id)setRepairFailed(true);} finally {if(repairSession.current===id)setRepairing(false);}
+  }
+
   if (error) {
     return (
       <div className="flex h-full items-center justify-center">
         <div className="text-center space-y-2">
           <p role="alert" className="text-destructive font-medium">{t(error)}</p>
-          <Button variant="outline" onClick={() => { setError(null); setLoading(true); setReload(value => value + 1); }}>{t('legacy.retry')}</Button>
+          <Button variant="outline" disabled={repairing} onClick={() => { setError(null); setLoading(true); setReload(value => value + 1); }}>{t('legacy.retry')}</Button>
+          {error==='legacy.importRequired' && <Button variant="outline" disabled={repairing} onClick={() => void rebuildSnapshot()}>{t('legacy.rebuild')}</Button>}
+          {repairFailed && <p role="alert" className="text-sm text-destructive">{t('legacy.rebuildFailed')}</p>}
           <LegacyArchivePanel sessionId={id} />
           <Link href="/chat" className="text-sm text-muted-foreground hover:underline">
             {t('legacy.newChat')}

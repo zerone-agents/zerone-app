@@ -38,12 +38,11 @@ test('history first access imports before runtime resume; missing input never st
   const { readAppHistory } = await import('../../lib/session-store/app-history');
   const { createAppOperationRuntime } = await import('../../lib/session-store/runtime');
   const { appendSessionMessage } = await import('../../lib/session-store/operations');
-  const db = new Database(':memory:'); initDb(db);
   const home = await mkdtemp(join(tmpdir(), 'first-access-runtime-'));
+  const db = new Database(join(home,'db.sqlite')); initDb(db);
   const originalHome = process.env.HOME;
   process.env.HOME = home;
   try {
-    db.exec("UPDATE sdk_store_control SET cutover_state='active'");
     withSyncChanges(db, changes => {
       db.exec("INSERT INTO chat_sessions(id,sdk_session_id) VALUES ('old','sdk'),('missing','lost')");
       changes.create('old','pending'); changes.create('missing','pending');
@@ -51,6 +50,8 @@ test('history first access imports before runtime resume; missing input never st
     const dir = join(home,'.agents','sessions','sdk');
     await mkdir(dir,{recursive:true});
     await writeFile(join(dir,'transcript.json'), JSON.stringify({metadata:{id:'sdk'},messages:[{id:'m',role:'user',content:'legacy original'}]}));
+    const {activateSessionStore}=await import('../../lib/session-store/activate');
+    await activateSessionStore(db,{backupParent:join(home,'backups'),legacyRoot:join(home,'.agents','sessions'),assertExclusiveStartup:()=>{}});
     assert.equal((await readAppHistory(db,'old'))?.messages[0].content,'legacy original');
     const runtime = await createAppOperationRuntime('old',{db});
     try {

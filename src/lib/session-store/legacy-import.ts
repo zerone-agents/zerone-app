@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type Database from 'better-sqlite3';
 import type { SessionData, TodoInfo } from '@zerone-agent/agent-sdk';
 import { importLegacySession, WriteCoordinator, canonicalJSON, type PreparedOperation, type ImportReport } from '@zerone-agent/agent-sdk/store';
+import { readImportSnapshot } from './import-snapshot';
 import { getDb } from '../db/connection';
 import { createSQLiteSessionStore } from './sqlite-store';
 import { acquireRootLease, releaseRootLease, assertRootAuthorization } from './leases';
@@ -17,7 +18,7 @@ async function readJSON(file:string):Promise<unknown|null> {
   try{return JSON.parse(await readFile(file,'utf8'));}
   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return null;throw error;}
 }
-function transcript(value:unknown,sid:string):SessionData|null {
+export function validateLegacyTranscript(value:unknown,sid:string):SessionData|null {
   if(value===null)return null;
   if(typeof value!=='object'||!('metadata' in value)||!value.metadata||typeof value.metadata!=='object'||!('id' in value.metadata)||value.metadata.id!==sid||!('messages' in value)||!Array.isArray(value.messages))throw new Error('Invalid legacy transcript');
   const seen=new Set<string>();
@@ -29,7 +30,7 @@ function transcript(value:unknown,sid:string):SessionData|null {
   }
   return value as SessionData;
 }
-function todos(value:unknown):TodoInfo[]|null {
+export function validateLegacyTodos(value:unknown):TodoInfo[]|null {
   if(value===null)return null;
   if(typeof value!=='object'||!('todos' in value)||!Array.isArray(value.todos))throw new Error('Invalid legacy todos');
   for(const todo of value.todos) if(!todo||typeof todo.content!=='string'||!['pending','in_progress','completed'].includes(todo.status)||!['low','medium','high'].includes(todo.priority))throw new Error('Invalid legacy todo');
@@ -87,7 +88,13 @@ export async function ensureSessionImported(binding:SessionBinding,options:Impor
       if(manifestDigest(JSON.parse(existing.manifest_json))!==existing.manifest_hash)throw new Error('Frozen import manifest changed');
     }
     const base=options.baseDir??join(process.env.HOME??process.env.USERPROFILE??'/tmp','.agents','sessions');
-    const result=await importLegacySession({store,coordinator,resume,legacyReader:async()=>transcript(await readJSON(join(base,sid,'transcript.json')),sid),legacyTodosReader:async()=>todos(await readJSON(join(base,sid,'todos.json')))},sid);
+    const readSource=async(name:'transcript.json'|'todos.json')=>{
+      const snapshot=await readImportSnapshot(db,binding.appSessionId,sid,name);
+      if(snapshot.configured) return snapshot.value;
+      if(!options.baseDir) throw new Error('Activation import snapshot is required');
+      return readJSON(join(base,sid,name));
+    };
+    const result=await importLegacySession({store,coordinator,resume,legacyReader:async()=>validateLegacyTranscript(await readSource('transcript.json'),sid),legacyTodosReader:async()=>validateLegacyTodos(await readSource('todos.json'))},sid);
     if(result.status==='imported'){
       const row=db.prepare('SELECT report_json FROM sdk_imports WHERE app_session_id=? AND state=\'imported\'').get(binding.appSessionId) as {report_json:string}|undefined;
       if(!row)throw new Error('Import receipt lacks atomic App activation');

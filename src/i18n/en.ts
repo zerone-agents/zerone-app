@@ -4,13 +4,19 @@
  * Other locale files must implement `Record<TranslationKey, string>`.
  */
 const en = {
+  'storageUpgrade.title': 'Conversation storage upgrade',
+  'storageUpgrade.failed': 'The storage upgrade could not finish. Your conversation data has not been replaced.',
+  'storageUpgrade.help': 'Close other app instances and check disk space and file permissions, then retry. Existing backups and pending operations are retained. The chat service has not started.',
+  'storageUpgrade.quit': 'Quit',
+  'legacy.rebuild': 'Rebuild import snapshot',
+  'legacy.rebuildFailed': 'Could not rebuild the snapshot. Check the original files. An existing pending import must be recovered before replacing its input.',
   'legacy.archive': 'Legacy archive',
   'legacy.description': 'Read-only entries that could not be mapped to SDK history. These are not used as model context and cannot be edited.',
   'legacy.entry': 'Legacy entry',
   'legacy.empty': 'No unmapped legacy entries.',
   'legacy.notReady': 'The archive is available after this conversation has been successfully imported.',
   'legacy.archiveFailed': 'Could not load the archive. Try again.',
-  'legacy.importRequired': 'This conversation could not be imported. Check that its original SDK session files are available and readable, then retry. Existing data has not been replaced.',
+  'legacy.importRequired': 'This conversation could not be imported. Check the original SDK session files, then explicitly rebuild the import snapshot. Pending operations keep their original input. Existing data has not been replaced.',
   'legacy.historyFailed': 'Could not load conversation history. Retry before continuing.',
   'legacy.sessionMissing': 'Conversation not found.',
   'legacy.retry': 'Retry',

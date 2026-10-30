@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import pkg from "./package.json";
+import { repositoryOnlyTraceExcludes } from "./scripts/repository-trace-policy.mjs";
 
 const contentSecurityPolicy = [
   "default-src 'self'",
@@ -15,19 +16,6 @@ const contentSecurityPolicy = [
   "frame-src 'self' https:",
   "frame-ancestors 'none'",
 ].join('; ');
-
-const repositoryOnlyTraceExcludes = [
-  './release/**/*',
-  './docs/**/*',
-  './src/**/*',
-  './electron/**/*',
-  './scripts/**/*',
-  './build/**/*',
-  './AGENTS.md',
-  './ARCHITECTURE.md',
-  './CONTEXT.md',
-  './next.config.ts',
-];
 
 const nextConfig: NextConfig = {
   output: 'standalone',

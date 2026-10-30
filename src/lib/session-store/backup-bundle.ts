@@ -25,7 +25,7 @@ function expectedFiles(sessions: SessionReference[]): Omit<FileEntry,'sha256'>[]
   return ids.flatMap(sessionId=>names.map(name=>({sessionId,name})));
 }
 function hash(bytes: Buffer): string { return createHash('sha256').update(bytes).digest('hex'); }
-async function bytesOrMissing(path: string): Promise<Buffer | null> {
+export async function readLegacyFileBytes(path: string): Promise<Buffer | null> {
   let stat;
   try {stat=await lstat(path);}
   catch(error) {
@@ -55,7 +55,7 @@ export async function backupSessionBundle(db: Database.Database, backupParent: s
   const root=resolve(legacyRoot);
   await mkdir(join(directory,'legacy'),{mode:0o700});
   for(const entry of expectedFiles(sessions)) {
-    const bytes=await bytesOrMissing(join(root,entry.sessionId,entry.name));
+    const bytes=await readLegacyFileBytes(join(root,entry.sessionId,entry.name));
     files.push({...entry,sha256:bytes===null?null:hash(bytes)});
     if(bytes===null) continue;
     const folder=join(directory,'legacy',entry.sessionId);
@@ -88,10 +88,10 @@ export async function verifySessionBackupBundle(manifestPath: string, current?: 
   for(let i=0;i<expected.length;i++) {
     const entry=bundle.files[i], wanted=expected[i];
     if(!entry || entry.sessionId!==wanted.sessionId || entry.name!==wanted.name || !(entry.sha256===null || typeof entry.sha256==='string'&&/^[a-f0-9]{64}$/.test(entry.sha256))) throw new Error('Invalid backup file identity');
-    const archived=await bytesOrMissing(join(directory,'legacy',entry.sessionId,entry.name));
+    const archived=await readLegacyFileBytes(join(directory,'legacy',entry.sessionId,entry.name));
     if((archived===null?null:hash(archived))!==entry.sha256) throw new Error('Backup file digest mismatch');
     if(current) {
-      const source=await bytesOrMissing(join(resolve(current.legacyRoot),entry.sessionId,entry.name));
+      const source=await readLegacyFileBytes(join(resolve(current.legacyRoot),entry.sessionId,entry.name));
       if((source===null?null:hash(source))!==entry.sha256) throw new Error('Legacy source changed since backup');
     }
   }

@@ -32,6 +32,9 @@ import { ensureUserAgentsMd } from '../src/lib/personalization';
 import { getDeploymentConfig, initializeDeploymentConfig } from './deployment-config';
 import { captureSyncConfig } from './cloud-sync-context';
 import { resolveSyncConfig } from '../src/lib/sync/sync-engine';
+import { activateSessionStore } from '../src/lib/session-store/activate';
+import { assertExclusiveDesktopStorageStartup } from './session-storage-startup';
+import { resolveDataDirectory } from '../src/lib/data-directory';
 import { getDb as getSyncDb } from '../src/lib/db/connection';
 import { reconcileSyncAccount } from '../src/lib/sync/v2/bindings';
 import { stopSyncScheduler } from '../src/lib/sync/sync-scheduler';
@@ -761,7 +764,7 @@ function startServer(port: number, wsPort: number): Electron.UtilityProcess {
     HOSTNAME: '127.0.0.1',
     ZERONE: '1',
     ZERONE_WS_PORT: String(wsPort),
-    ZERONE_DATA_DIR: path.join(home, '.zerone'),
+    ZERONE_DATA_DIR: resolveDataDirectory(),
     ZERONE_CRON_SHUTDOWN_TOKEN: cronShutdownToken,
     HOME: home,
     USERPROFILE: home,
@@ -1194,6 +1197,7 @@ app.on('open-url', (event, url) => {
 // ── App ready ──
 
 app.whenReady().then(async () => {
+  if (!gotTheLock) return;
   mainDiagnosticLog.info('app-ready', { appVersion: app.getVersion(), platform: process.platform });
   try {
     initializeDeploymentConfig();
@@ -1774,6 +1778,29 @@ app.whenReady().then(async () => {
         createWindow(`http://127.0.0.1:${port}`);
       }
     } else {
+      const assertExclusiveStartup = () => assertExclusiveDesktopStorageStartup({
+        packaged: app.isPackaged, ownsSingleInstanceLock: app.hasSingleInstanceLock(),
+        serverRunning: !!serverProcess, customUserDataProfile: app.commandLine.hasSwitch('user-data-dir'),
+      });
+      // Complete storage upgrade before the server, scheduler or agents can start.
+      while (true) {
+        try {
+          assertExclusiveStartup();
+          const directory = resolveDataDirectory();
+          await activateSessionStore(getSyncDb(), {
+            backupParent: path.join(directory, 'backups'),
+            legacyRoot: path.join(process.env.HOME ?? process.env.USERPROFILE ?? os.homedir(), '.agents', 'sessions'),
+            assertExclusiveStartup,
+          });
+          break;
+        } catch (error) {
+          mainDiagnosticLog.error('session-storage-upgrade-failed', error);
+          const result = await dialog.showMessageBox({ type: 'error', title: t('storageUpgrade.title'),
+            message: t('storageUpgrade.failed'), detail: t('storageUpgrade.help'),
+            buttons: [t('legacy.retry'), t('storageUpgrade.quit')], defaultId: 0, cancelId: 1 });
+          if (result.response !== 0) { app.quit(); return; }
+        }
+      }
       port = await getPort();
       const wsPort = await getWebSocketPort();
       console.log(`Starting server on port ${port}...`);
