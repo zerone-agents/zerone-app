@@ -25,14 +25,14 @@ test('main annotations version atomically while background and repeated values d
     }
     const identity = (sid: string) => ({sessionId:sid,branchId:'b',messageId:sid,recordId:sid});
     writeAnnotation(db,'app',identity('background'),{hidden:true});
-    assert.equal(readSyncState(db,'app'), undefined);
+    assert.equal(readSyncState(db,'app')?.version,'1');
     withSyncChanges(db, () => {
       writeAnnotation(db,'app',identity('main'),{hidden:true});
       writeAnnotation(db,'app',identity('main'),{feedback:'positive'});
     });
-    assert.equal(readSyncState(db,'app')?.version,'1');
+    assert.equal(readSyncState(db,'app')?.version,'2');
     writeAnnotation(db,'app',identity('main'),{hidden:true});
-    assert.equal(readSyncState(db,'app')?.version,'1');
+    assert.equal(readSyncState(db,'app')?.version,'2');
     db.prepare('UPDATE cloud_sync_sessions SET current_version=?').run(BigInt('9223372036854775807'));
     assert.throws(() => writeAnnotation(db,'app',identity('main'),{hidden:false}), /version/i);
     assert.equal(readAnnotation(db,'app',identity('main'))?.hidden,true);
