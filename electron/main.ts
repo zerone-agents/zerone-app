@@ -1430,7 +1430,10 @@ app.whenReady().then(async () => {
       }
       const apiUrl = getAgentsApiUrl();
       const { startSyncScheduler } = await import('../src/lib/sync/sync-scheduler');
-      startSyncScheduler(tokens.accessToken, apiUrl);
+      const { resolveSyncConfig } = await import('../src/lib/sync/sync-engine');
+      const config = resolveSyncConfig(tokens.accessToken, apiUrl, getUserInfo());
+      if (!config) return { ok: false, error: 'sync_not_authorized' };
+      startSyncScheduler(config);
       return { ok: true };
     } catch (err) {
       console.error('[main] sync:start failed:', err);
@@ -1459,7 +1462,10 @@ app.whenReady().then(async () => {
       }
       const apiUrl = getAgentsApiUrl();
       const { syncNow } = await import('../src/lib/sync/sync-scheduler');
-      await syncNow(tokens.accessToken, apiUrl);
+      const { resolveSyncConfig } = await import('../src/lib/sync/sync-engine');
+      const config = resolveSyncConfig(tokens.accessToken, apiUrl, getUserInfo());
+      if (!config) return { ok: false, error: 'sync_not_authorized' };
+      await syncNow(config);
       return { ok: true };
     } catch (err) {
       console.error('[main] sync:now failed:', err);

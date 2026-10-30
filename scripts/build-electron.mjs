@@ -38,16 +38,22 @@ async function buildElectron() {
     bundle: true,
     platform: 'node',
     target: 'node18',
-    external: ['electron', 'better-sqlite3'],
+    // SDK 4 exports optional conformance helpers from its root. esbuild resolves
+    // their test-only peer before tree shaking, even when no helper is used.
+    external: ['electron', 'better-sqlite3', 'vitest'],
     sourcemap: true,
     minify: false,
   };
 
-  await build({
+  const mainBundle = await build({
     ...shared,
     entryPoints: ['electron/main.ts'],
     outfile: 'dist-electron/main.js',
+    metafile: true,
   });
+  if (Object.values(mainBundle.metafile.outputs).some(output => output.imports.some(item => item.path === 'vitest'))) {
+    throw new Error('Electron production bundle retained an SDK test-only dependency');
+  }
 
   await build({
     ...shared,

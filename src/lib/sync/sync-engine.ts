@@ -1,123 +1,30 @@
-import type { ChatSession, Message } from '@/types';
-import type { SyncPushRequest, SyncPushResponse, SyncSessionPayload, SyncMessagePayload } from './types';
-import { getSessionsUpdatedAfter } from '@/lib/db/sessions';
-import { getMessagesBySessionForSync } from '@/lib/db/messages';
-import { getSetting, setSetting } from '@/lib/db/settings';
+import { getDb } from '@/lib/db/connection';
 import { createDiagnosticLogger } from '@/lib/diagnostic-log';
-import { toConsoleSyncContent } from './content-transformer';
+import { syncTargetOnce } from './v2/coordinator';
+import { FetchSyncTransport, type SyncCredentials } from './v2/transport';
+import type { TargetKey } from './v2/protocol';
 
-const SYNC_LAST_AT_KEY = 'sync_last_at';
-const BATCH_SIZE = 50;
 const diagnosticLog = createDiagnosticLogger({ source: 'server' });
+export interface SyncConfig { target: TargetKey; credentials: SyncCredentials }
+export interface SyncResult { success: boolean; stopped: boolean }
 
-function toSyncMessagePayload(msg: Message): SyncMessagePayload {
+/** Read existing consent only. Authentication never creates or enables bindings. */
+export function resolveSyncConfig(token: string, apiUrl: string, user: { id: string; tenant_id: string } | null): SyncConfig | null {
+  if (!token || !user?.id || !user.tenant_id) return null;
+  const origin = new URL(apiUrl).origin;
+  const targets = getDb().prepare(`SELECT server_identity AS serverIdentity,origin,tenant_id AS tenantId,user_id AS userId
+    FROM cloud_sync_targets WHERE origin=? AND tenant_id=? AND user_id=? AND enabled=1`)
+    .all(origin, user.tenant_id, user.id) as TargetKey[];
+  // Multiple server identities at one origin require explicit reconfiguration.
+  return targets.length === 1 ? { target: targets[0], credentials: { token } } : null;
+}
+
+export async function syncOnce(config: SyncConfig): Promise<SyncResult> {
+  const result = await syncTargetOnce(getDb(), config.target, new FetchSyncTransport(), config.credentials);
+  diagnosticLog.info('sync-completed', { status: result.status, sessions: result.sessions.length,
+    acknowledged: result.sessions.filter(session => session.status === 'acknowledged').length });
   return {
-    id: msg.id,
-    role: msg.role,
-    content: toConsoleSyncContent(msg.content),
-    created_at: msg.created_at,
-    hidden: msg.hidden === 1 ? true : msg.hidden === 0 ? false : null,
-    token_usage: msg.token_usage ? JSON.stringify(msg.token_usage) : null,
-    feedback: msg.feedback ?? null,
+    success: result.status === 'ok' && result.sessions.every(session => session.status === 'acknowledged'),
+    stopped: ['paused','not-ready','unsupported','unauthorized'].includes(result.status),
   };
-}
-
-function toSyncSessionPayload(session: ChatSession, messages: Message[]): SyncSessionPayload {
-  return {
-    id: session.id,
-    title: session.title,
-    created_at: session.created_at,
-    updated_at: session.updated_at,
-    model: session.model,
-    model_selection_id: session.model_selection_id,
-    system_prompt: session.system_prompt,
-    status: session.status,
-    mode: session.mode ?? 'code',
-    provider_id: session.provider_id,
-    agent_id: session.agent_id ?? '',
-    permission_profile: session.permission_profile ?? 'default',
-    hidden: session.hidden === 1,
-    is_user_bound: session.is_user_bound,
-    messages: messages.map(toSyncMessagePayload),
-  };
-}
-
-async function pushBatch(apiUrl: string, token: string, payload: SyncPushRequest): Promise<SyncPushResponse | null> {
-  try {
-    const response = await fetch(`${apiUrl}/api/v1/chat/push`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-
-    if (response.status === 401) {
-      console.error('[sync] 401 Unauthorized, stopping sync');
-      return { success: false, synced_sessions: 0, skipped_sessions: 0, synced_messages: 0, conflicts: [] };
-    }
-
-    if (!response.ok) {
-      console.error('[sync] HTTP error:', response.status, await response.text());
-      return null;
-    }
-
-    return (await response.json()) as SyncPushResponse;
-  } catch (err) {
-    console.error('[sync] Network error:', err);
-    return null;
-  }
-}
-
-export async function syncOnce(token: string, apiUrl: string): Promise<{ success: boolean; stopped: boolean }> {
-  if (!token || !apiUrl) {
-    return { success: true, stopped: true };
-  }
-
-  const lastSyncAt = getSetting(SYNC_LAST_AT_KEY) || '1970-01-01 00:00:00';
-  const sessions = getSessionsUpdatedAfter(lastSyncAt);
-
-  if (sessions.length === 0) {
-    return { success: true, stopped: false };
-  }
-
-  let totalSyncedSessions = 0;
-  let totalSyncedMessages = 0;
-  let stopped = false;
-
-  for (let i = 0; i < sessions.length; i += BATCH_SIZE) {
-    const batch = sessions.slice(i, i + BATCH_SIZE);
-    const payload: SyncPushRequest = { sessions: [] };
-
-    for (const session of batch) {
-      const messages = getMessagesBySessionForSync(session.id);
-      payload.sessions.push(toSyncSessionPayload(session, messages));
-    }
-
-    const result = await pushBatch(apiUrl, token, payload);
-
-    if (!result) {
-      return { success: false, stopped: false };
-    }
-
-    if (!result.success) {
-      stopped = true;
-      break;
-    }
-
-    totalSyncedSessions += result.synced_sessions;
-    totalSyncedMessages += result.synced_messages;
-  }
-
-  if (!stopped) {
-    const now = new Date().toISOString().replace('T', ' ').split('.')[0];
-    setSetting(SYNC_LAST_AT_KEY, now);
-    diagnosticLog.info('sync-completed', {
-      sessions: totalSyncedSessions,
-      messages: totalSyncedMessages,
-    });
-  }
-
-  return { success: !stopped, stopped };
 }
