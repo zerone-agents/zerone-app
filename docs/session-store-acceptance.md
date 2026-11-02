@@ -48,6 +48,8 @@ ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.
 
 这次 RSS 写入后约 1,041 MiB、读取后约 1,057 MiB，读取阶段增量约 16 MiB；不同进程的写入后 RSS 波动明显，不能把两次总 RSS 直接当作内存优化比率。大批量 checkpoint、图片/多分支和升级备份的峰值内存仍需单独评估；当前结论仅是该合成历史的分页延迟改善。
 
+同一分页 fixture 加 `--image-branches 1000` 可复测含图片的回滚场景。2026-11-02 样本有 1000 条消息，其中 50 条含同一张 197301 字节 PNG。单次 checkpoint 用时 378 ms，从第 501 条回滚并保留旧分支用时 54 ms。读取新分支末页 50 条消息，首次 8.2 ms，随后五次 6.9–7.4 ms。逐次核对末条消息及页内 PNG 的完整 base64。进程峰值 RSS 约 492 MiB，含构造输入、写入、回滚和读回操作。
+
 ## 升级备份内存测量
 
 ```sh
