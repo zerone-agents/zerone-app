@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import type Database from 'better-sqlite3';
-import {WriteCoordinator,prepareOperation} from '@zerone-agent/agent-sdk/store';
+import {WriteCoordinator,prepareOperation,type PreparedOperation} from '@zerone-agent/agent-sdk/store';
 import {acquireRootLease,releaseRootLease} from './leases';
 import {createSQLiteSessionStore} from './sqlite-store';
 import {createOperationJournal,handoffStandaloneOperation} from './journal';
@@ -8,12 +8,25 @@ import {lookupReceipt} from './receipts';
 
 /** Freeze this scope before yielding; unresolved dispatches are never discarded. */
 export async function purgeSDKScope(db:Database.Database,appSessionId:string):Promise<void>{
+  const resume = new Map<string, PreparedOperation>();
   const grants=db.transaction(()=>{
     if(db.prepare('SELECT 1 FROM sdk_generation_producers WHERE app_session_id=? AND ended=0').get(appSessionId)) throw new Error('SDK producer is still pending');
-    const pending=db.prepare(`SELECT operation_id,session_id,fingerprint FROM sdk_operation_journal WHERE
-      (app_session_id=? OR session_id IN (SELECT session_id FROM sdk_sessions WHERE app_scope_id=?)) AND state NOT IN ('handed-off','cancelled')`).all(appSessionId,appSessionId) as {operation_id:string;session_id:string;fingerprint:string}[];
+    const resuming = !!db.prepare('SELECT 1 FROM sdk_deleted_scopes WHERE app_scope_id=?').get(appSessionId);
+    const pending=db.prepare(`SELECT operation_id,session_id,fingerprint,prepared_json,generation_id FROM sdk_operation_journal WHERE
+      (app_session_id=? OR session_id IN (SELECT session_id FROM sdk_sessions WHERE app_scope_id=?) OR session_id IN (SELECT session_id FROM sdk_session_bindings WHERE app_session_id=?)) AND state NOT IN ('handed-off','cancelled')`).all(appSessionId,appSessionId,appSessionId) as {operation_id:string;session_id:string;fingerprint:string;prepared_json:string|null;generation_id:string|null}[];
     for(const operation of pending){
       const result=lookupReceipt(db,operation.session_id,operation.operation_id);
+      if (resuming && result.status === 'not-committed' && operation.generation_id === null && operation.prepared_json) {
+        const prepared: PreparedOperation = JSON.parse(operation.prepared_json);
+        const root = db.prepare('SELECT 1 FROM sdk_session_bindings WHERE app_session_id=? AND session_id=? AND root_session_id=?')
+          .get(appSessionId, operation.session_id, operation.session_id);
+        if (root && prepared.kind === 'delete' && prepared.payload.cascadeOwned === true &&
+            prepared.sessionId === operation.session_id && prepared.operationId === operation.operation_id &&
+            prepared.fingerprint === operation.fingerprint && !resume.has(prepared.sessionId)) {
+          resume.set(prepared.sessionId, prepared);
+          continue;
+        }
+      }
       if(result.status!=='committed'||result.receipt.fingerprint!==operation.fingerprint) throw new Error('Pending SDK operation requires recovery before purge');
     }
     const roots=db.prepare(`SELECT DISTINCT b.root_session_id FROM sdk_session_bindings b
@@ -27,7 +40,7 @@ export async function purgeSDKScope(db:Database.Database,appSessionId:string):Pr
     const store=createSQLiteSessionStore(db,{now:Date.now,authorization:'required',receiptRetentionMs:Infinity});
     for(const grant of grants){
       const coordinator=new WriteCoordinator({store,journal:createOperationJournal(db),fencing:{identity:grant.auth}});
-      const prepared=prepareOperation(grant.rootSessionId,{kind:'delete',cascadeOwned:true});
+      const prepared=resume.get(grant.rootSessionId) ?? prepareOperation(grant.rootSessionId,{kind:'delete',cascadeOwned:true});
       await coordinator.retry(grant.rootSessionId,prepared);
       handoffStandaloneOperation(db,prepared);
     }
