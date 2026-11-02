@@ -13,9 +13,10 @@ function active(db: Database.Database, targetKey: string, id: string, consentEpo
     .get(targetKey, id, BigInt(consentEpoch));
 }
 
-export function acquireSenderLease(db: Database.Database, targetKey: string, appSessionId: string, now: number, ttl: number, consentEpoch: string): SenderLease | null {
-  if (!Number.isSafeInteger(now) || now < 0 || !Number.isSafeInteger(ttl) || ttl <= 0 || !Number.isSafeInteger(now + ttl)) throw new Error('Invalid sync lease clock');
+export function acquireSenderLease(db: Database.Database, targetKey: string, appSessionId: string, clock: () => number, ttl: number, consentEpoch: string): SenderLease | null {
   return db.transaction(() => {
+    const now = clock();
+    if (!Number.isSafeInteger(now) || now < 0 || !Number.isSafeInteger(ttl) || ttl <= 0 || !Number.isSafeInteger(now + ttl)) throw new Error('Invalid sync lease clock');
     if (!active(db, targetKey, appSessionId, consentEpoch)) return null;
     const previous = db.prepare('SELECT CAST(epoch AS TEXT) AS epoch,expires_at FROM cloud_sync_sender_leases WHERE target_key=? AND app_session_id=?')
       .get(targetKey, appSessionId) as { epoch: string; expires_at: number } | undefined;
@@ -31,11 +32,11 @@ export function acquireSenderLease(db: Database.Database, targetKey: string, app
 }
 
 /** Validate fencing in the same SQLite transaction as dispatch/acknowledgement. */
-export function withSenderLease<T>(db: Database.Database, lease: SenderLease, now: number, fn: () => T): T {
+export function withSenderLease<T>(db: Database.Database, lease: SenderLease, now: () => number, fn: () => T): T {
   return db.transaction(() => {
     if (!active(db, lease.targetKey, lease.appSessionId, lease.consentEpoch) || !db.prepare(`SELECT 1 FROM cloud_sync_sender_leases
       WHERE target_key=? AND app_session_id=? AND owner=? AND epoch=? AND expires_at>?`)
-      .get(lease.targetKey, lease.appSessionId, lease.owner, BigInt(lease.epoch), now)) throw new SenderLeaseLost();
+      .get(lease.targetKey, lease.appSessionId, lease.owner, BigInt(lease.epoch), now())) throw new SenderLeaseLost();
     return fn();
   }).immediate();
 }

@@ -12,9 +12,9 @@ test('point fork rebuilds compressed prefix and requires two independent fixed g
   db.exec("UPDATE sdk_store_control SET cutover_state='active'; INSERT INTO sdk_session_bindings VALUES ('s','app','s'),('t','target','t')");
   const now=100,store=createSQLiteSessionStore(db,{now:()=>now,authorization:'required',receiptRetentionMs:Infinity});
   try{
-    const source=acquireRootLease(db,'s','source',1000,now);
-    const old=acquireRootLease(db,'t','old',1000,now);releaseRootLease(db,old);
-    const target=acquireRootLease(db,'t','target',1000,now);
+    const source=acquireRootLease(db,'s','source',1000,() => now);
+    const old=acquireRootLease(db,'t','old',1000,() => now);releaseRootLease(db,old);
+    const target=acquireRootLease(db,'t','target',1000,() => now);
     await store.commit('s',prepareOperation('s',{kind:'compact',expectedRevision:null,changeSet:{kind:'compact',branchId:'b',
       newRecords:[...['A','B','C'].map(id=>({recordId:id,message:{id,role:'user' as const,content:id},actor:{kind:'main' as const}})),{recordId:'summary',message:{id:'sum',role:'assistant',content:'A B C'},actor:{kind:'sdk'},kind:'summary'}],
       summary:{summaryRecordId:'summary',covers:{branchId:'b',recordIds:['A','B','C']}},
@@ -33,11 +33,11 @@ test('point fork rebuilds compressed prefix and requires two independent fixed g
     assert.deepEqual(await store.loadSession('s'),before);
     assert.notEqual(source.auth.epoch,target.auth.epoch);
     db.exec("INSERT INTO sdk_session_bindings VALUES ('t2','target2','t2')");
-    const target2=acquireRootLease(db,'t2','target2',1000,now);
+    const target2=acquireRootLease(db,'t2','target2',1000,() => now);
     const p2=await prepareForkAt(store,'s','b','B',{appSessionId:'target2',sessionId:'t2',rootSessionId:'t2'});
     const stale=bindForkAttempt(store,{attemptId:'old-source',operationId:p2.operationId,fingerprint:p2.fingerprint,sourceSessionId:'s',source,targetSessionId:'t2',target:target2});
     releaseRootLease(db,source);
-    const newSource=acquireRootLease(db,'s','new-source',1000,now);
+    const newSource=acquireRootLease(db,'s','new-source',1000,() => now);
     await assert.rejects(stale.commit('t2',p2,{auth:target2.auth}),/fencing/i);
     assert.equal(await store.loadSession('t2'),null);
     const fresh=bindForkAttempt(store,{attemptId:'new-source',operationId:p2.operationId,fingerprint:p2.fingerprint,sourceSessionId:'s',source:newSource,targetSessionId:'t2',target:target2});

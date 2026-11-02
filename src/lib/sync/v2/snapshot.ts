@@ -79,9 +79,10 @@ function capture(db: Database.Database, id: string, sourceId: string, deleted: b
 }
 
 /** One immediate transaction captures metadata, SDK versions, annotations and pins. */
-export function freezeSnapshot(db: Database.Database, target: TargetKey, id: string): FrozenEnvelope | null {
+export function freezeSnapshot(db: Database.Database, target: TargetKey, id: string, assertAuthorized?: () => void): FrozenEnvelope | null {
   if (db.inTransaction) throw new Error('Snapshot freezing requires its own transaction');
   return db.transaction(() => {
+    assertAuthorized?.();
     const targetKey = db.prepare(`SELECT t.target_key FROM cloud_sync_targets t JOIN cloud_sync_bindings b USING(target_key)
       JOIN cloud_sync_sessions s USING(app_session_id)
       WHERE t.server_identity=? AND t.origin=? AND t.tenant_id=? AND t.user_id=? AND t.enabled=1 AND b.app_session_id=? AND (b.selected=1 OR s.deleted=1)`)

@@ -31,12 +31,12 @@ function pauseUnauthorized(db: Database.Database, key: string): void {
   revokeSyncConsent(db, key);
 }
 
-function recordFailure(db: Database.Database, lease: SenderLease, now: number, problem: 'network' | 'conflict' | 'oversize' | 'invalid-snapshot'): void {
+function recordFailure(db: Database.Database, lease: SenderLease, now: () => number, problem: 'network' | 'conflict' | 'oversize' | 'invalid-snapshot'): void {
   withSenderLease(db, lease, now, () => {
     const previous = db.prepare('SELECT failure_count FROM cloud_sync_delivery WHERE target_key=? AND app_session_id=?').pluck()
       .get(lease.targetKey, lease.appSessionId) as number | undefined;
     const count = Math.min((previous ?? 0) + 1, 30);
-    const retry = problem === 'network' ? now + Math.min(300_000, 1000 * 2 ** Math.min(count - 1, 9)) : 0;
+    const retry = problem === 'network' ? now() + Math.min(300_000, 1000 * 2 ** Math.min(count - 1, 9)) : 0;
     db.prepare(`INSERT INTO cloud_sync_delivery VALUES (?,?,?,?,?) ON CONFLICT(target_key,app_session_id)
       DO UPDATE SET failure_count=excluded.failure_count,retry_after=excluded.retry_after,problem=excluded.problem`)
       .run(lease.targetKey, lease.appSessionId, count, retry, problem);
@@ -50,7 +50,7 @@ function assertDispatchable(db: Database.Database, row: FrozenEnvelope): void {
 }
 
 /** Unknown source/version/identity is never evidence for local acknowledgement. */
-function acknowledgeKnown(db: Database.Database, lease: SenderLease, now: number, sent: FrozenEnvelope, remote: RemoteSyncState): boolean {
+function acknowledgeKnown(db: Database.Database, lease: SenderLease, now: () => number, sent: FrozenEnvelope, remote: RemoteSyncState): boolean {
   return withSenderLease(db, lease, now, () => {
     const source = readSyncState(db, lease.appSessionId);
     if (!source || remote.sourceId !== source.sourceId) throw new SyncConflict('Remote source changed');
@@ -73,7 +73,7 @@ function acknowledgeKnown(db: Database.Database, lease: SenderLease, now: number
   });
 }
 
-function pickSnapshot(db: Database.Database, target: TargetKey, lease: SenderLease, now: number): FrozenEnvelope | null {
+function pickSnapshot(db: Database.Database, target: TargetKey, lease: SenderLease, now: () => number): FrozenEnvelope | null {
   const dispatched = db.prepare(`SELECT snapshot_id FROM cloud_sync_outbox WHERE target_key=? AND app_session_id=? AND state='dispatched' ORDER BY version LIMIT 1`)
     .pluck().get(lease.targetKey, lease.appSessionId) as string | undefined;
   if (dispatched) {
@@ -84,7 +84,7 @@ function pickSnapshot(db: Database.Database, target: TargetKey, lease: SenderLea
     // A newer full snapshot can supersede an unsendable unknown request. Keep
     // that old request and its pins until the higher identity is acknowledged.
   }
-  const row = freezeSnapshot(db, target, lease.appSessionId);
+  const row = freezeSnapshot(db, target, lease.appSessionId, () => withSenderLease(db, lease, now, () => {}));
   if (row) withSenderLease(db, lease, now, () => {
     // Only envelopes never dispatched can be coalesced. Their identity remains.
     db.prepare(`DELETE FROM cloud_sync_outbox_records WHERE snapshot_id IN (SELECT snapshot_id FROM cloud_sync_outbox
@@ -104,32 +104,32 @@ async function runSession(db: Database.Database, target: TargetKey, lease: Sende
   let row: FrozenEnvelope | null;
   let envelope;
   try {
-    row = pickSnapshot(db, target, lease, now());
+    row = pickSnapshot(db, target, lease, now);
     if (!row) return 'paused';
     if (row.state === 'acknowledged') return 'acknowledged';
     if (row.state === 'cancelled') return 'paused';
     envelope = materializeSnapshot(db, row.snapshotId);
   } catch (error) {
     if (error instanceof SenderLeaseLost) throw error;
-    recordFailure(db, lease, now(), 'invalid-snapshot');
+    recordFailure(db, lease, now, 'invalid-snapshot');
     return 'blocked';
   }
   const oversized = Buffer.byteLength(canonicalize(envelope)) > maxBytes;
   const blockOversize = () => {
-    withSenderLease(db, lease, now(), () => db.prepare("UPDATE cloud_sync_outbox SET state='blocked' WHERE snapshot_id=? AND state='pending'").run(row.snapshotId));
-    recordFailure(db, lease, now(), 'oversize');
+    withSenderLease(db, lease, now, () => db.prepare("UPDATE cloud_sync_outbox SET state='blocked' WHERE snapshot_id=? AND state='pending'").run(row.snapshotId));
+    recordFailure(db, lease, now, 'oversize');
     return 'blocked' as const;
   };
   if (oversized && row.state !== 'dispatched') return blockOversize();
   if (row.state === 'blocked') {
-    withSenderLease(db, lease, now(), () => db.prepare("UPDATE cloud_sync_outbox SET state='pending' WHERE snapshot_id=? AND state='blocked'").run(row.snapshotId));
+    withSenderLease(db, lease, now, () => db.prepare("UPDATE cloud_sync_outbox SET state='pending' WHERE snapshot_id=? AND state='blocked'").run(row.snapshotId));
     row.state = 'pending';
   }
-  const check = () => withSenderLease(db, lease, now(), () => assertDispatchable(db, row));
+  const check = () => withSenderLease(db, lease, now, () => assertDispatchable(db, row));
   check();
   let remote = await transport.getState(target, lease.appSessionId, credentials);
   check();
-  if (remote && acknowledgeKnown(db, lease, now(), row, remote)) return 'acknowledged';
+  if (remote && acknowledgeKnown(db, lease, now, row, remote)) return 'acknowledged';
   // A previously dispatched request may already be accepted under an earlier
   // size limit. Query its identity before refusing a now-oversized retransmit.
   if (oversized) return blockOversize();
@@ -145,16 +145,16 @@ async function runSession(db: Database.Database, target: TargetKey, lease: Sende
     }
     check();
   }
-  if (acknowledgeKnown(db, lease, now(), row, remote)) return 'acknowledged';
-  withSenderLease(db, lease, now(), () => {
+  if (acknowledgeKnown(db, lease, now, row, remote)) return 'acknowledged';
+  withSenderLease(db, lease, now, () => {
     assertDispatchable(db, row);
     db.prepare("UPDATE cloud_sync_outbox SET state='dispatched' WHERE snapshot_id=?").run(row.snapshotId);
   });
   const reply = await transport.put(target, envelope, credentials);
-  withSenderLease(db, lease, now(), () => {});
+  withSenderLease(db, lease, now, () => {});
   if (reply.status === 'conflict') throw new SyncConflict('Hub rejected snapshot identity');
   if ((reply.status === 'applied' || reply.status === 'duplicate') && (reply.state.snapshotId !== envelope.snapshotId || reply.state.version !== envelope.version || reply.state.digest !== envelope.digest || reply.state.kind !== envelope.kind)) throw new SyncConflict('Reply does not match dispatched snapshot');
-  if (!acknowledgeKnown(db, lease, now(), row, reply.state)) throw new SyncConflict('Reply did not confirm this or a known newer snapshot');
+  if (!acknowledgeKnown(db, lease, now, row, reply.state)) throw new SyncConflict('Reply did not confirm this or a known newer snapshot');
   return 'acknowledged';
 }
 
@@ -197,7 +197,7 @@ export async function syncTargetOnce(db: Database.Database, inputTarget: TargetK
       OR EXISTS(SELECT 1 FROM cloud_sync_outbox o WHERE o.target_key=b.target_key AND o.app_session_id=b.app_session_id AND o.state='dispatched'))
     ORDER BY b.app_session_id`).pluck().all(key) as string[];
   for (const id of ids) {
-    const lease = acquireSenderLease(db, key, id, now(), options.leaseMs ?? 120_000, consentEpoch);
+    const lease = acquireSenderLease(db, key, id, now, options.leaseMs ?? 120_000, consentEpoch);
     if (!lease) { result.sessions.push({ appSessionId: id, status: 'busy' }); continue; }
     let status: SessionStatus;
     try { status = await runSession(db, target, lease, transport, credentials, maxBytes, now); }
@@ -206,12 +206,12 @@ export async function syncTargetOnce(db: Database.Database, inputTarget: TargetK
         if (error instanceof SenderLeaseLost) status = 'busy';
         else if (error instanceof SnapshotPaused) status = 'paused';
         else if (error instanceof SyncHTTPError && error.status === 401) {
-          withSenderLease(db, lease, now(), () => pauseUnauthorized(db, key));
+          withSenderLease(db, lease, now, () => pauseUnauthorized(db, key));
           result.status = 'unauthorized'; status = 'paused';
         } else {
           const problem = error instanceof SyncConflict || error instanceof SyncHTTPError && [400,403,409].includes(error.status) ? 'conflict'
             : error instanceof SyncHTTPError && error.status === 413 ? 'oversize' : 'network';
-          recordFailure(db, lease, now(), problem);
+          recordFailure(db, lease, now, problem);
           status = problem === 'conflict' ? 'conflict' : problem === 'oversize' ? 'blocked' : 'retry';
         }
       } catch (lost) { if (!(lost instanceof SenderLeaseLost)) throw lost; status = 'busy'; }

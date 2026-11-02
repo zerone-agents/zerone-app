@@ -41,12 +41,12 @@ async function executeFork(appSessionId: string, identity: MessageIdentity) {
     }
     // Source acquisition precedes target creation. Both grants are acquired in
     // one SQLite transaction, and are never inferred from somebody else's lock.
-    const source = acquireRootLease(db,identity.sessionId,randomUUID(),300_000,Date.now());
+    const source = acquireRootLease(db,identity.sessionId,randomUUID(),300_000,Date.now);
     const targetSession = createSession(session.title,session.model,session.system_prompt,session.working_directory,session.mode,session.provider_id,session.permission_profile,session.agent_id,undefined,session.model_selection_id,session.effort);
     const targetId = randomUUID();
     updateSdkSessionId(targetSession.id,targetId);
     db.prepare('INSERT INTO sdk_session_bindings VALUES (?,?,?)').run(targetId,targetSession.id,targetId);
-    const target = acquireRootLease(db,targetId,randomUUID(),300_000,Date.now());
+    const target = acquireRootLease(db,targetId,randomUUID(),300_000,Date.now);
     return {source,target,targetSession,targetId};
   });
   try {

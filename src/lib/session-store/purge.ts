@@ -19,7 +19,7 @@ export async function purgeSDKScope(db:Database.Database,appSessionId:string):Pr
     const roots=db.prepare(`SELECT DISTINCT b.root_session_id FROM sdk_session_bindings b
       LEFT JOIN sdk_sessions s ON s.session_id=b.root_session_id
       WHERE b.app_session_id=? AND s.deleted_at IS NULL ORDER BY b.root_session_id`).pluck().all(appSessionId) as string[];
-    const held=roots.map(root=>acquireRootLease(db,root,randomUUID(),300000,Date.now()));
+    const held=roots.map(root=>acquireRootLease(db,root,randomUUID(),300000,Date.now));
     db.prepare('INSERT OR IGNORE INTO sdk_deleted_scopes VALUES (?,?)').run(appSessionId,Date.now());
     return held;
   }).immediate();

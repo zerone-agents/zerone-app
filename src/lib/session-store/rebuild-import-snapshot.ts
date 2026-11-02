@@ -37,7 +37,7 @@ async function rebuild(db:Database.Database,appId:string,legacyRoot:string):Prom
     db.prepare('INSERT OR IGNORE INTO sdk_session_bindings VALUES (?,?,?)').run(sid,appId,sid);
     const binding=db.prepare('SELECT app_session_id,root_session_id FROM sdk_session_bindings WHERE session_id=?').get(sid) as {app_session_id:string;root_session_id:string};
     if(binding.app_session_id!==appId || binding.root_session_id!==sid) throw new Error('Import binding conflict');
-    return acquireRootLease(db,sid,randomUUID(),300000,Date.now());
+    return acquireRootLease(db,sid,randomUUID(),300000,Date.now);
   }).immediate();
   try {
     const transcript=await readLegacyFileBytes(join(legacyRoot,sid,'transcript.json'));

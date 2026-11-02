@@ -18,9 +18,10 @@ export function assertRootAuthorization(db:Database.Database,root:string,auth:Au
 export function assertLeaseInTransaction(db:Database.Database,grant:LeaseGrant,now:number):void {
   assertRootAuthorization(db,grant.rootSessionId,grant.auth,now);
 }
-export function acquireRootLease(db:Database.Database,root:string,owner:string,ttl:number,now:number):LeaseGrant {
-  const expiresAtMs=expiry(ttl,now);
+export function acquireRootLease(db:Database.Database,root:string,owner:string,ttl:number,clock:()=>number):LeaseGrant {
   return db.transaction(()=>{
+    const now=clock();
+    const expiresAtMs=expiry(ttl,now);
     if(!root||!owner||!db.prepare('SELECT 1 FROM sdk_session_bindings WHERE session_id=? AND root_session_id=?').get(root,root)) throw new WriteNotAuthorizedError('fencing: root binding required');
     if(db.prepare('SELECT 1 FROM sdk_sessions WHERE session_id=? AND deleted_at IS NOT NULL').get(root)) throw new WriteNotAuthorizedError('fencing: deleted root');
     const previous=row(db,root);
@@ -33,9 +34,10 @@ export function acquireRootLease(db:Database.Database,root:string,owner:string,t
     return {rootSessionId:root,auth,expiresAtMs};
   }).immediate();
 }
-export function renewRootLease(db:Database.Database,grant:LeaseGrant,ttl:number,now:number):LeaseGrant {
-  const expiresAtMs=expiry(ttl,now);
+export function renewRootLease(db:Database.Database,grant:LeaseGrant,ttl:number,clock:()=>number):LeaseGrant {
   return db.transaction(()=>{
+    const now=clock();
+    const expiresAtMs=expiry(ttl,now);
     assertLeaseInTransaction(db,grant,now);
     db.prepare('UPDATE sdk_root_leases SET expires_at_ms=? WHERE root_session_id=?').run(expiresAtMs,grant.rootSessionId);
     return {...structuredClone(grant),expiresAtMs};

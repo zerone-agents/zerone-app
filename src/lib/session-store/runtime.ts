@@ -131,7 +131,7 @@ async function createRuntime(
     }
     db.prepare('INSERT OR IGNORE INTO sdk_session_bindings VALUES (?,?,?)')
       .run(binding.sessionId, binding.appSessionId, binding.rootSessionId);
-    const acquired = acquireRootLease(db, binding.rootSessionId, randomUUID(), 300_000, Date.now());
+    const acquired = acquireRootLease(db, binding.rootSessionId, randomUUID(), 300_000, Date.now);
     recordProducerStart(db, key, producerId);
     if (background) db.prepare('INSERT INTO sdk_background_generations (scope_id,generation_id) VALUES (?,?)').run(key.appSessionId,key.generationId);
     return acquired;
@@ -144,7 +144,7 @@ async function createRuntime(
   });
   let leaseFailure: unknown;
   const timer = setInterval(() => {
-    try { renewRootLease(db, lease, 300_000, Date.now()); }
+    try { renewRootLease(db, lease, 300_000, Date.now); }
     catch (error) { leaseFailure = error; clearInterval(timer); }
   }, 60_000);
   timer.unref();

@@ -220,3 +220,16 @@ test('an oversized unknown dispatch retains its frozen body until a newer known 
     assert.equal(db.prepare('SELECT frozen_json FROM cloud_sync_outbox WHERE version=1').pluck().get(), null);
   } finally { db.close(); }
 });
+
+test('a sender expiring before freeze cannot enqueue a snapshot or dispatch it', async () => {
+  const db = setup();
+  let puts = 0;
+  const transport = mockTransport({ put: async () => { puts++; throw new Error('unexpected PUT'); } });
+  try {
+    const now = () => db.prepare('SELECT 1 FROM cloud_sync_sender_leases').get() ? 200 : 100;
+    await syncTargetOnce(db, target, transport, credentials, { now, leaseMs: 10 });
+    assert.equal(db.prepare('SELECT count(*) FROM cloud_sync_outbox').pluck().get(), 0);
+    assert.equal(db.prepare('SELECT count(*) FROM cloud_sync_outbox_records').pluck().get(), 0);
+    assert.equal(puts, 0);
+  } finally { db.close(); }
+});

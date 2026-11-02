@@ -47,7 +47,7 @@ export async function ensureSessionImported(binding:SessionBinding,options:Impor
     db.prepare('INSERT OR IGNORE INTO sdk_session_bindings VALUES (?,?,?)').run(sid,binding.appSessionId,sid);
     const registered=db.prepare('SELECT app_session_id,root_session_id FROM sdk_session_bindings WHERE session_id=?').get(sid) as {app_session_id:string;root_session_id:string};
     if(registered.app_session_id!==binding.appSessionId||registered.root_session_id!==sid)throw new Error('Import binding conflict');
-    return acquireRootLease(db,sid,randomUUID(),300000,Date.now());
+    return acquireRootLease(db,sid,randomUUID(),300000,Date.now);
   }).immediate();
   try {
     const existing=db.prepare('SELECT * FROM sdk_imports WHERE app_session_id=?').get(binding.appSessionId) as ImportRow|undefined;
