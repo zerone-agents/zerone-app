@@ -48,7 +48,7 @@ export function useContextUsage(
       };
     }
 
-    const used = (usage.totalInputTokens || usage.inputTokens) + usage.outputTokens;
+    const used = (usage.totalInputTokens ?? usage.inputTokens) + usage.outputTokens;
     const ratio = effectiveContextWindow ? Math.min(used / effectiveContextWindow, 1) : 0;
 
     return {

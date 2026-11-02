@@ -2,11 +2,14 @@ import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'path';
 import os from 'os';
+import fs from 'fs';
 import { getAllBaseTools } from '@zerone-agent/agent-sdk';
 import {
   getRiskLevel,
   extractPathFromInput,
   isPathInWorkspace,
+  inspectRelaxedBashPaths,
+  createCanUseToolHandler,
   shouldAutoApproveTool,
   SessionApprovedRegistry,
   TOOL_RISK_LEVELS,
@@ -17,6 +20,47 @@ import {
 } from '../../lib/permission-registry';
 
 describe('permission-policy', () => {
+  describe('relaxed Bash path exceptions', () => {
+    const workspace = process.cwd();
+    it('accepts the requested directories and their descendants', () => {
+      for (const target of ['/tmp', '~/.zerone/test', '~/.agents/test']) {
+        assert.deepEqual(inspectRelaxedBashPaths(`ls ${target}`, workspace), { trusted: true, outsidePath: null });
+      }
+    });
+    it('checks every operand and directory boundaries', () => {
+      assert.equal(inspectRelaxedBashPaths('cp /tmp/a /etc/passwd', workspace)?.outsidePath, '/etc/passwd');
+      assert.equal(inspectRelaxedBashPaths('ls /tmp-other', workspace)?.trusted, false);
+      const homeIsInTmp = fs.realpathSync(os.homedir()).startsWith(fs.realpathSync('/tmp') + path.sep);
+      assert.equal(inspectRelaxedBashPaths('ls ~/.agents-other', workspace)?.trusted, homeIsInTmp);
+    });
+    it('does not grant exceptions to dynamic or complex shell syntax', () => {
+      for (const command of ['ls /tmp/$NAME', 'ls /tmp/a; rm /etc/x', 'cat /tmp/*', 'python /tmp/x.py', 'ls "/tmp/a b"']) {
+        assert.equal(inspectRelaxedBashPaths(command, workspace), null);
+      }
+    });
+    it('rejects symlinks to outside paths and dangling symlinks', () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'permission-symlink-'));
+      try {
+        fs.symlinkSync('/etc', path.join(dir, 'outside'));
+        fs.symlinkSync('/nonexistent-outside-permission-test', path.join(dir, 'dangling'));
+        assert.equal(inspectRelaxedBashPaths(`ls ${dir}/outside/passwd`, workspace)?.trusted, false);
+        assert.equal(inspectRelaxedBashPaths(`ls ${dir}/dangling/file`, workspace), null);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+    it('integrates with the handler for allowed and mixed paths', async () => {
+      let requests = 0;
+      const sessionId = 'relaxed-path-handler-test';
+      const handler = createCanUseToolHandler({ sessionId, workingDir: workspace, getPermissionProfile: () => 'relaxed', emitPermissionRequest: () => { requests++; } });
+      assert.equal((await handler({ name: 'Bash' }, { command: 'ls /tmp' })).behavior, 'allow');
+      assert.equal(requests, 0);
+      const pending = handler({ name: 'Bash' }, { command: 'cp /tmp/file /etc/file' });
+      assert.equal(requests, 1);
+      rejectPendingPermissionsForSession(sessionId);
+      assert.equal((await pending).behavior, 'deny');
+    });
+  });
   describe('pending permission registry', () => {
     it('rejects only pending permissions belonging to the purged session', async () => {
       assert.equal(typeof rejectPendingPermissionsForSession, 'function');

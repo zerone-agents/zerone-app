@@ -1,5 +1,6 @@
 import path from 'path';
 import os from 'os';
+import fs from 'fs';
 import { getAllBaseTools, type CanUseToolResult } from '@zerone-agent/agent-sdk';
 import { registerPendingPermission } from './permission-registry';
 import { createPermissionRequest } from './db';
@@ -85,6 +86,40 @@ export function isPathInWorkspace(pathStr: string, workingDir: string): boolean 
   return absolutePath.startsWith(absoluteWorkingDir + path.sep) || absolutePath === absoluteWorkingDir;
 }
 
+// Only inspect simple commands whose positional arguments are all filesystem
+// paths. Shell expansion, quoting, operators and unknown commands fail closed.
+export function inspectRelaxedBashPaths(command: string, workingDir: string): { trusted: boolean; outsidePath: string | null } | null {
+  if (!command || /[\s]*[\n\r'"`$*?\[\]{}\\;|&<>]/.test(command)) return null;
+  const tokens = command.trim().split(/\s+/);
+  if (!['ls', 'cat', 'mkdir', 'touch', 'cp', 'mv', 'rm', 'rmdir'].includes(tokens[0])) return null;
+  const operands = tokens.slice(1).filter(token => token !== '--' && !/^-[a-zA-Z]+$/.test(token));
+  if (!operands.length || operands.some(token => token.startsWith('-') || token.startsWith('~') && !token.startsWith('~/'))) return null;
+  const canonical = (value: string): string | null => {
+    let current = path.resolve(value);
+    const suffix: string[] = [];
+    while (!fs.existsSync(current)) {
+      try { if (fs.lstatSync(current).isSymbolicLink()) return null; } catch { /* missing path */ }
+      const parent = path.dirname(current);
+      if (parent === current) return null;
+      suffix.unshift(path.basename(current));
+      current = parent;
+    }
+    try { return path.resolve(fs.realpathSync(current), ...suffix); } catch { return null; }
+  };
+  const roots = [workingDir, path.join(os.homedir(), '.zerone'), path.join(os.homedir(), '.agents'), '/tmp'].map(canonical);
+  if (roots.some(root => !root)) return null;
+  let trusted = false;
+  for (const operand of operands) {
+    const expanded = operand.startsWith('~/') ? path.join(os.homedir(), operand.slice(2)) : operand;
+    const resolved = canonical(path.resolve(workingDir, expanded));
+    if (!resolved) return null;
+    const belongs = (root: string | null) => root !== null && (resolved === root || resolved.startsWith(root + path.sep));
+    if (!roots.some(belongs)) return { trusted: false, outsidePath: operand };
+    if (roots.slice(1).some(belongs)) trusted = true;
+  }
+  return { trusted, outsidePath: null };
+}
+
 export function shouldAutoApproveTool(
   profile: PermissionProfile,
   toolName: string,
@@ -161,8 +196,18 @@ export function createCanUseToolHandler(
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
     }
 
-    const pathStr = extractPathFromInput(toolName, input);
-    const pathOutsideWorkspace = Boolean(pathStr && !isPathInWorkspace(pathStr, options.workingDir));
+    const inp = input as Record<string, unknown>;
+    const bashInspection = profile === 'relaxed' && toolName === 'Bash' && typeof inp?.command === 'string' && (!inp.shell || inp.shell === 'bash' || inp.shell === 'sh')
+      ? inspectRelaxedBashPaths(inp.command, options.workingDir) : null;
+    const pathStr = bashInspection?.outsidePath ?? extractPathFromInput(toolName, input);
+    const uncertainException = profile === 'relaxed' && toolName === 'Bash' && !bashInspection && typeof inp?.command === 'string'
+      && (/[\n\r'"`$*?\[\]{}\\;|&<>]/.test(inp.command) || inp.command.includes('/tmp') || inp.command.includes('~/.zerone') || inp.command.includes('~/.agents')
+        || inp.command.includes(path.join(os.homedir(), '.zerone')) || inp.command.includes(path.join(os.homedir(), '.agents')));
+    const pathOutsideWorkspace = Boolean(uncertainException || bashInspection?.outsidePath || (pathStr && !isPathInWorkspace(pathStr, options.workingDir) && !bashInspection?.trusted));
+
+    if (bashInspection?.trusted && !bashInspection.outsidePath) {
+      return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
+    }
 
     if (shouldAutoApproveTool(profile, toolName, riskLevel, pathOutsideWorkspace)) {
       return { behavior: 'allow', updatedInput: input as Record<string, unknown> };
@@ -180,7 +225,7 @@ export function createCanUseToolHandler(
       toolInput: input as Record<string, unknown>,
       riskLevel,
       pathOutside: pathOutsideWorkspace
-        ? { path: pathStr!, workspace: options.workingDir }
+        ? { path: pathStr ?? String(inp.command ?? ''), workspace: options.workingDir }
         : undefined,
       suggestions: undefined,
       decisionReason: undefined,

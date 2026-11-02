@@ -79,6 +79,8 @@ describe('SDK Subagent configuration', () => {
     assert.deepEqual(definitions?.['main-agent']?.capabilities?.disallowedTools, [
       'Task',
       'MultiTask',
+      'AskUserQuestion',
+      'TodoWrite',
       'Memory',
       'MemorySearch',
       'SessionSearch',
@@ -122,6 +124,8 @@ describe('SDK Subagent configuration', () => {
       'Bash',
       'Task',
       'MultiTask',
+      'AskUserQuestion',
+      'TodoWrite',
       'Memory',
       'MemorySearch',
       'SessionSearch',

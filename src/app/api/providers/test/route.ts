@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPreset } from '@/lib/provider-catalog-sync';
+import { getProvider } from '@/lib/provider-service';
 import type { ErrorResponse } from '@/types';
 
 export async function POST(request: NextRequest) {
   try {
-    const body: { preset_key?: string; base_url?: string; api_key?: string; model?: string } = await request.json();
+    const body: { preset_key?: string; provider_id?: string; base_url?: string; api_key?: string; model?: string } = await request.json();
 
     if (!body.preset_key) {
       return NextResponse.json<ErrorResponse>(
@@ -31,7 +32,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const apiKey = body.api_key || preset.lockedApiKey || '';
+    const savedProvider = body.provider_id ? getProvider(body.provider_id) : undefined;
+    if (body.provider_id && (!savedProvider || savedProvider.preset_key !== body.preset_key)) {
+      return NextResponse.json<ErrorResponse>({ error: 'Provider not found or preset mismatch' }, { status: 400 });
+    }
+    const apiKey = body.api_key ?? savedProvider?.api_key ?? preset.lockedApiKey ?? '';
 
     const model = body.model || preset.defaultModels[0]?.modelId;
 
