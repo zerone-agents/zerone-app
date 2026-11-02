@@ -32,7 +32,7 @@ npx playwright test --config playwright.session-store.config.ts
 
 ## Bridge 核心执行验收
 
-`src/__tests__/unit/bridge-session-store-integration.test.ts` 在临时数据目录调用实际 `processMessage`，连接随机端口的本机模型服务，不 mock SDK、runtime 或存储。覆盖 App 已有历史进入 bridge 请求、附件和回复落入同一 SDK 会话、下一轮携带原历史、没有旧正文或 tasks 镜像，以及 journal/producer 结算。该测试不向真实渠道发送消息，不证明渠道投递或外部平台故障恢复。
+`src/__tests__/unit/bridge-session-store-integration.test.ts` 在临时数据目录调用实际 `processMessage`，连接随机端口的本机模型服务，不 mock SDK、runtime 或存储。覆盖 App 已有历史进入 bridge 请求、附件和回复落入同一 SDK 会话、下一轮携带原历史、没有旧正文或 tasks 镜像，以及 journal/producer 结算。测试还通过生产投递层和 Telegram 适配器发送 SDK 回复，在 HTTP 边界模拟首次 503、第二次成功。同一投递键重放后累计仍为两次请求，App 历史与投递前逐条一致。外部 Telegram 收件仍待指定测试机器人和目标会话。
 
 ## 大历史测量
 
@@ -82,4 +82,4 @@ ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.
 
 隔离生产服务的浏览器验收已覆盖：发送、刷新续聊、部分回答停止后刷新；文本附件卡片及用户正文在服务重启后保留；图片上传后的缩略图刷新后实际加载成功；TodoWrite 任务在刷新后悬停可见。附件展示仅隐藏与持久化元数据完全匹配的自动提示前缀，SDK 原始正文不变。模型仍为本机 fixture，不等同于真实云模型或打包桌面验收。
 
-仍需独立完成：导出范围确认、真实 bridge 渠道投递及故障恢复；性能记录；完整分支最终评审。文件历史恢复不在本次正文存储验收范围内，另由 issue #212 跟踪。
+待确认导出范围，并在获准的真实渠道验证收件。分支最终评审需注明覆盖范围。文件历史恢复不在本次正文存储验收范围内，另由 issue #212 跟踪。
