@@ -3,15 +3,17 @@ import test from 'node:test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { getDb, closeDb, createSession, createProvider, updateSessionProviderId, upsertProviderModel, getSession } from '../../lib/db';
+import { TelegramAdapter } from '../../lib/bridge/adapters/telegram-adapter';
+import { deliver } from '../../lib/bridge/delivery-layer';
+import { setSetting } from '../../lib/db/settings';
 import { processMessage } from '../../lib/bridge/conversation-engine';
 import { appendAppMessage } from '../../lib/session-store/app-operations';
 import { readAppHistory } from '../../lib/session-store/app-history';
 import { getStreamRegistry } from '../../lib/stream-registry';
 import type { ChannelBinding } from '../../lib/bridge/types';
 
-// Exercise the bridge entry and real SDK against a local model. No channel
-// adapter sends anything, and no provider/runtime/storage module is mocked.
-test('bridge executes against SDK history and leaves a settled shared transcript', {timeout:30000}, async () => {
+// The model and Telegram endpoint are isolated. Storage, adapter and delivery use production code.
+test('bridge executes against SDK history and leaves a settled shared transcript', {timeout:30000}, async (t) => {
   const requests: unknown[] = [];
   const server = createServer(async (req,res) => {
     const chunks: Buffer[] = [];
@@ -45,6 +47,26 @@ test('bridge executes against SDK history and leaves a settled shared transcript
     assert.ok(history.messages.some(message=>message.content.includes('Bridge persisted answer')));
     assert.match(JSON.stringify(requests[0]),/Prior App question/);
     assert.match(JSON.stringify(requests[0]),/Prior App answer/);
+    setSetting('telegram_bot_token', 'local-fixture');
+    const adapter = new TelegramAdapter();
+    const outbound = { address: { channelType: 'telegram' as const, chatId: 'synthetic' }, text: first.responseText };
+    const options = { sessionId: session.id, dedupKey: session.id + ':turn-1' };
+    let sends = 0;
+    const endpoint = t.mock.method(globalThis, 'fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
+      assert.equal(url, 'https://api.telegram.org/botlocal-fixture/sendMessage');
+      assert.equal(JSON.parse(String(init?.body)).text, first.responseText);
+      sends++;
+      return sends === 1
+        ? Response.json({ok:false,description:'Service unavailable'}, {status:503})
+        : Response.json({ok:true,result:{message_id:42}});
+    });
+    try {
+      const delivered = await deliver(adapter, outbound, options);
+      assert.equal(delivered.messageId, '42');
+      assert.ok((await deliver(adapter, outbound, options)).ok);
+      assert.equal(sends, 2);
+      assert.deepEqual(await readAppHistory(db,session.id),history);
+    } finally { endpoint.mock.restore(); }
     const second=await processMessage({binding,text:'Second bridge turn'});
     assert.equal(second.hasError,false,second.errorMessage);
     const resumed=requests.find(body=>JSON.stringify(body).includes('Second bridge turn'));
