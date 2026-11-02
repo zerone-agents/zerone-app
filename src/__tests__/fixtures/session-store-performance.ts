@@ -52,7 +52,9 @@ async function main() {
         assert.ok(history);assert.equal(history.messages.length,Math.min(50,visibleCount));assert.ok(history.messages.at(-1)?.content.startsWith(`${visibleCount-1}: `));
         if (png) {
           const images=history.messages.filter(message=>message.content.startsWith('['));
-          assert.ok(images.length);
+          const expectedIds = Array.from({length: Math.min(50, visibleCount)}, (_, offset) => visibleCount - Math.min(50, visibleCount) + offset)
+            .filter(index => index % 20 === 0).map(index => session.id + '-m' + index);
+          assert.deepEqual(images.map(message => message.sdk_message_id), expectedIds);
           for (const message of images) assert.equal(JSON.parse(message.content).find((block:{type:string})=>block.type==='image').source.data,png.toString('base64'));
         }
       }
