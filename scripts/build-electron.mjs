@@ -45,8 +45,17 @@ async function buildElectron() {
     minify: false,
   };
 
+  // Bundled SDK tools resolve their prompt files beside the main module.
+  const sdkTools = path.join('node_modules', '@zerone-agent', 'agent-sdk', 'dist', 'tools');
+  for (const filename of fs.readdirSync(sdkTools).filter(name => name.endsWith('.txt'))) {
+    fs.copyFileSync(path.join(sdkTools, filename), path.join('dist-electron', filename));
+  }
+
   const mainBundle = await build({
     ...shared,
+    // The main process is bundled as CommonJS. SDK modules resolve assets from their module URL.
+    define: { 'import.meta.url': 'electronMainModuleUrl' },
+    banner: { js: "const electronMainModuleUrl = require('node:url').pathToFileURL(__filename).href;" },
     entryPoints: ['electron/main.ts'],
     outfile: 'dist-electron/main.js',
     metafile: true,

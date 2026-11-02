@@ -115,6 +115,7 @@ function sanitizedProcessEnv(): Record<string, string> {
 }
 
 let mainWindow: BrowserWindow | null = null;
+let initialServerReady = false;
 let serverProcess: Electron.UtilityProcess | null = null;
 let serverPort: number | null = null;
 let wsServerPort: number | null = null;
@@ -601,6 +602,7 @@ function destroyTray(): void {
  * Show the existing hidden window or create a new one.
  */
 function showOrRestoreWindow(): void {
+  if (!initialServerReady) return;
   if (mainWindow) {
     restoreMainWindowSize(mainWindow);
     mainWindow.show();
@@ -1770,6 +1772,7 @@ app.whenReady().then(async () => {
       port = 3000;
       serverPort = port;
       await waitForServer(port);
+      initialServerReady = true;
       void initializeAuthenticationAfterServerReady().catch((error) => {
         console.error('[main] Authentication initialization failed:', error);
       });
@@ -1815,6 +1818,7 @@ app.whenReady().then(async () => {
 
       // Wait for server in background, then navigate to real URL
       await waitForServer(port);
+      initialServerReady = true;
       console.log('Server is ready');
       void initializeAuthenticationAfterServerReady().catch((error) => {
         console.error('[main] Authentication initialization failed:', error);
@@ -1890,6 +1894,8 @@ app.on('window-all-closed', () => {
 });
 
 app.on('activate', async () => {
+  // The initial startup owns storage activation and server launch, including retries.
+  if (!initialServerReady) return;
   if (mainWindow) {
     mainWindow.show();
     mainWindow.focus();
