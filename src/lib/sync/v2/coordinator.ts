@@ -199,11 +199,12 @@ export async function syncTargetOnce(db: Database.Database, inputTarget: TargetK
   for (const id of ids) {
     const lease = acquireSenderLease(db, key, id, now, options.leaseMs ?? 120_000, consentEpoch);
     if (!lease) { result.sessions.push({ appSessionId: id, status: 'busy' }); continue; }
+    const wasDeleted = readSyncState(db, id)?.deleted;
     let status: SessionStatus;
     try { status = await runSession(db, target, lease, transport, credentials, maxBytes, now); }
     catch (error) {
       try {
-        if (error instanceof SenderLeaseLost) status = 'busy';
+        if (error instanceof SenderLeaseLost) status = !wasDeleted && readSyncState(db, id)?.deleted ? 'paused' : 'busy';
         else if (error instanceof SnapshotPaused) status = 'paused';
         else if (error instanceof SyncHTTPError && error.status === 401) {
           withSenderLease(db, lease, now, () => pauseUnauthorized(db, key));

@@ -233,3 +233,21 @@ test('a sender expiring before freeze cannot enqueue a snapshot or dispatch it',
     assert.equal(puts, 0);
   } finally { db.close(); }
 });
+
+test('a late replace conflict cannot prevent sending the newer delete', async () => {
+  const db = setup();
+  const sent: string[] = [];
+  const transport = mockTransport({ put: async (_target, envelope) => {
+    sent.push(envelope.kind);
+    if (envelope.kind === 'replace') {
+      withSyncChanges(db, changes => changes.remove('app'));
+      return { status: 'conflict', state: remote(envelope) };
+    }
+    return { status: 'applied', state: remote(envelope) };
+  } });
+  try {
+    await syncTargetOnce(db, target, transport, credentials);
+    assert.equal((await syncTargetOnce(db, target, transport, credentials)).sessions[0].status, 'acknowledged');
+    assert.deepEqual(sent, ['replace', 'delete']);
+  } finally { db.close(); }
+});
