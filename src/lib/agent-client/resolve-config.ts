@@ -17,7 +17,7 @@ import { buildToolSubprocessEnv } from '../tool-subprocess-env';
 import { buildSkillConfigurationPromptBlock, ensureSkillExample } from '../skill-configuration';
 import { createSdkDiagnostics } from './diagnostics';
 
-const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'AskUserQuestion', 'Memory', 'MemorySearch', 'SessionSearch'];
+const SUBAGENT_DISALLOWED_TOOLS = ['Task', 'MultiTask', 'AskUserQuestion', 'TodoWrite', 'Memory', 'MemorySearch', 'SessionSearch'];
 export const MEMORY_AGENT_GUIDANCE = [
   'Memory records written by this app are limited to 500 weighted characters per record.',
   'ASCII characters count as 1; all other Unicode characters count as 2.',
