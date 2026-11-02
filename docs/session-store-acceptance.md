@@ -68,7 +68,9 @@ ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.
 
 2026-10-30 已核对 Hub PR #233 合并，并从 Hub main 同步 `internal/domain/chat/testdata/sync-v2-vectors.json` 的修正版。App 副本 Git blob 为 `7d1297081f44feed550a473629fb159398116c1d`，SHA-256 为 `046e3ad03bd1c11a86e2a632ffc9fde57db5783b98cc710a3938fc4484dd30f2`，与上游原文字节一致。Unicode 转义用例已作为正常接受向量运行，协议套件 38/38 通过，无 TODO 或本地修补向量。
 
-配置中的 `https://console.zerone.life/api/v2/chat/sync/capabilities` 无认证请求返回 401。该结果不能证明已部署协议能力或云端写入通过；认证测试身份、实际 claim/replace/delete/故障恢复联调仍未完成。
+配置中的 `https://console.zerone.life/api/v2/chat/sync/capabilities` 无认证请求返回 401。生产环境的认证写入仍待验证。
+
+2026-11-02 使用本地 Hub 提交 `1f94833`、独立 MySQL 与普通成员身份验证了同步。App 将 SDK 写入的两条中文消息冻结为版本 2，Hub 接受 PUT 后测试客户端丢弃响应。重开 SQLite 后，协调器通过 GET 确认原提交，累计只发送一次正文 PUT。成员从 Hub 历史接口读回两条消息，角色、顺序和正文与输入一致。App 随后提交删除，Hub 状态接口返回版本 3 的 tombstone。此路径从 App 同步协调器进入，桌面设置入口另行验收。
 
 ## 证据边界
 
@@ -76,4 +78,4 @@ ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.
 
 隔离生产服务的浏览器验收已覆盖：发送、刷新续聊、部分回答停止后刷新；文本附件卡片及用户正文在服务重启后保留；图片上传后的缩略图刷新后实际加载成功；TodoWrite 任务在刷新后悬停可见。附件展示仅隐藏与持久化元数据完全匹配的自动提示前缀，SDK 原始正文不变。模型仍为本机 fixture，不等同于真实云模型或打包桌面验收。
 
-仍需独立完成：导出范围确认、真实 bridge 渠道投递及故障恢复；性能记录；App→Hub 服务联调；完整分支最终评审。文件历史恢复不在本次正文存储验收范围内，另由 issue #212 跟踪。
+仍需独立完成：导出范围确认、真实 bridge 渠道投递及故障恢复；性能记录；桌面同步设置入口；完整分支最终评审。文件历史恢复不在本次正文存储验收范围内，另由 issue #212 跟踪。
