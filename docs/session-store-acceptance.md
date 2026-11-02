@@ -58,6 +58,12 @@ ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.
 
 2026-10-30 本机 64 MiB 样本：优化前后约 378/391 ms，结束时外部 Buffer 约 132/68 MiB；进程峰值 RSS 约 269/241 MiB。256 MiB 样本约 1.33 s，峰值 RSS 约 620 MiB，备份后 RSS 约 385 MiB。峰值包括原生 SQLite 序列化过程，不能只以 JS heap 或结束时 Buffer 判断峰值。当前同步迁移仍需要整库序列化，内存成本随库大小增长；这不是对任意大小数据库或低内存设备的通过声明。
 
+## macOS 桌面升级与失败恢复
+
+2026-11-02 在本地 arm64 测试包中验证了提交 `012adf5`。测试包使用独立应用标识、本机签名和临时数据目录。旧版本代码生成 schema 1000 数据库，包含一条测试聊天。在备份目录位置放置普通文件后，主进程记录 ENOTDIR，桌面显示 Retry / Quit，数据库仍为版本 1000。
+
+移走故障文件，在同一进程点击 Retry。数据库切换到 active，standalone 服务就绪。退出应用并重新启动同一测试包，通过新进程的聊天历史 API 读取 desktop-old，返回一条 user 消息，正文与旧档的 `Frozen desktop history` 相同。
+
 ## Hub 共享协议向量
 
 2026-10-30 已核对 Hub PR #233 合并，并从 Hub main 同步 `internal/domain/chat/testdata/sync-v2-vectors.json` 的修正版。App 副本 Git blob 为 `7d1297081f44feed550a473629fb159398116c1d`，SHA-256 为 `046e3ad03bd1c11a86e2a632ffc9fde57db5783b98cc710a3938fc4484dd30f2`，与上游原文字节一致。Unicode 转义用例已作为正常接受向量运行，协议套件 38/38 通过，无 TODO 或本地修补向量。
@@ -70,4 +76,4 @@ ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron ./node_modules/tsx/dist/cli.
 
 隔离生产服务的浏览器验收已覆盖：发送、刷新续聊、部分回答停止后刷新；文本附件卡片及用户正文在服务重启后保留；图片上传后的缩略图刷新后实际加载成功；TodoWrite 任务在刷新后悬停可见。附件展示仅隐藏与持久化元数据完全匹配的自动提示前缀，SDK 原始正文不变。模型仍为本机 fixture，不等同于真实云模型或打包桌面验收。
 
-仍需独立完成：导出范围确认、真实 bridge 渠道投递及故障恢复；真实打包桌面升级/失败重试；性能记录；App→Hub 服务联调；完整分支最终评审。文件历史恢复不在本次正文存储验收范围内，另由 issue #212 跟踪。
+仍需独立完成：导出范围确认、真实 bridge 渠道投递及故障恢复；性能记录；App→Hub 服务联调；完整分支最终评审。文件历史恢复不在本次正文存储验收范围内，另由 issue #212 跟踪。
