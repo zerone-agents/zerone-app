@@ -2,7 +2,7 @@ import { prepareOperation, rebuildRollback, type PreparedOperation, type Session
 import { bindSQLiteForkAttempt, readBranchSnapshot } from './sqlite-store';
 import type { ForkAttemptAuthorization, SessionBinding } from './types';
 
-export async function prepareForkAt(store:SessionStore,sourceSessionId:string,branchId:string,atMessageId:string,target:SessionBinding):Promise<PreparedOperation> {
+export function prepareForkAt(store:SessionStore,sourceSessionId:string,branchId:string,atMessageId:string,target:Pick<SessionBinding,"sessionId"|"rootSessionId"> & Partial<Pick<SessionBinding,"appSessionId">>):PreparedOperation {
   const {state,branch,records}=readBranchSnapshot(store,sourceSessionId,branchId);
   const plan=rebuildRollback(sourceSessionId,branch,records,atMessageId);
   return prepareOperation(target.sessionId,{kind:'fork',expectedRevision:null,changeSet:{

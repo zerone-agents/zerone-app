@@ -64,6 +64,7 @@ export function withSyncChanges<T>(db: Database.Database, fn: (changes: SyncChan
           if (previous) {
             const version = parseVersion(previous.version) + BigInt(1);
             parseVersion(version.toString());
+            db.prepare("DELETE FROM cloud_sync_delivery WHERE app_session_id=? AND problem='invalid-snapshot'").run(id);
             db.prepare('UPDATE cloud_sync_sessions SET current_version=?,deleted=?,origin=? WHERE app_session_id=?').run(version, frame.deleted.has(id)?1:0, frame.origins.get(id)??previous.origin, id);
           } else {
             db.prepare(`INSERT INTO cloud_sync_sessions(app_session_id,source_id,current_version,origin,deleted)

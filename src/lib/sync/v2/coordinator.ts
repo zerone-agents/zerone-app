@@ -31,8 +31,9 @@ function pauseUnauthorized(db: Database.Database, key: string): void {
   revokeSyncConsent(db, key);
 }
 
-function recordFailure(db: Database.Database, lease: SenderLease, now: () => number, problem: 'network' | 'conflict' | 'oversize' | 'invalid-snapshot'): void {
+function recordFailure(db: Database.Database, lease: SenderLease, now: () => number, problem: 'network' | 'conflict' | 'oversize' | 'invalid-snapshot', version?: string): void {
   withSenderLease(db, lease, now, () => {
+    if (version !== undefined && readSyncState(db, lease.appSessionId)?.version !== version) return;
     const previous = db.prepare('SELECT failure_count FROM cloud_sync_delivery WHERE target_key=? AND app_session_id=?').pluck()
       .get(lease.targetKey, lease.appSessionId) as number | undefined;
     const count = Math.min((previous ?? 0) + 1, 30);
@@ -103,6 +104,7 @@ async function runSession(db: Database.Database, target: TargetKey, lease: Sende
   if (delivery && delivery.retry_after > now()) return 'retry';
   let row: FrozenEnvelope | null;
   let envelope;
+  const version = readSyncState(db, lease.appSessionId)?.version;
   try {
     row = pickSnapshot(db, target, lease, now);
     if (!row) return 'paused';
@@ -111,7 +113,12 @@ async function runSession(db: Database.Database, target: TargetKey, lease: Sende
     envelope = materializeSnapshot(db, row.snapshotId);
   } catch (error) {
     if (error instanceof SenderLeaseLost) throw error;
-    recordFailure(db, lease, now, 'invalid-snapshot');
+    const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+    if (/^SQLITE_(BUSY|LOCKED|IOERR)(_|$)/.test(code)) {
+      recordFailure(db, lease, now, 'network');
+      return 'retry';
+    }
+    recordFailure(db, lease, now, 'invalid-snapshot', version);
     return 'blocked';
   }
   const oversized = Buffer.byteLength(canonicalize(envelope)) > maxBytes;

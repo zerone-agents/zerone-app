@@ -251,3 +251,43 @@ test('a late replace conflict cannot prevent sending the newer delete', async ()
     assert.deepEqual(sent, ['replace', 'delete']);
   } finally { db.close(); }
 });
+
+test('temporary SQLite contention during snapshot capture retries the same version', async t => {
+  const db = setup();
+  const original = db.prepare.bind(db);
+  let inject = true;
+  t.mock.method(db, 'prepare', (sql: string) => {
+    if (inject && sql.includes('SELECT id,title,created_at')) {
+      inject = false;
+      throw Object.assign(new Error('database is busy'), {code:'SQLITE_BUSY'});
+    }
+    return original(sql);
+  });
+  let clock = 1000;
+  const sync = () => syncTargetOnce(db,target,mockTransport(),credentials,{now:()=>clock});
+  try {
+    assert.equal((await sync()).sessions[0].status,'retry');
+    clock += 10000;
+    assert.equal((await sync()).sessions[0].status,'acknowledged');
+    assert.equal(ack(db),'1');
+  } finally { db.close(); }
+});
+
+test('an invalid snapshot blocks only its current source version', async t => {
+  const db = setup();
+  const original = db.prepare.bind(db);
+  let captures = 0;
+  t.mock.method(db, 'prepare', (sql: string) => {
+    if (sql.includes('SELECT id,title,created_at') && ++captures === 1) throw new Error('invalid projection');
+    return original(sql);
+  });
+  const sync = () => syncTargetOnce(db,target,mockTransport(),credentials);
+  try {
+    assert.equal((await sync()).sessions[0].status,'blocked');
+    assert.equal((await sync()).sessions[0].status,'blocked');
+    assert.equal(captures,1);
+    withSyncChanges(db, changes => { db.exec("UPDATE chat_sessions SET title='corrected' WHERE id='app'"); changes.touch('app'); });
+    assert.equal((await sync()).sessions[0].status,'acknowledged');
+    assert.equal(ack(db),'2');
+  } finally { db.close(); }
+});

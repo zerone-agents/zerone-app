@@ -42,17 +42,17 @@ async function executeFork(appSessionId: string, identity: MessageIdentity) {
     // Source acquisition precedes target creation. Both grants are acquired in
     // one SQLite transaction, and are never inferred from somebody else's lock.
     const source = acquireRootLease(db,identity.sessionId,randomUUID(),300_000,Date.now);
-    const targetSession = createSession(session.title,session.model,session.system_prompt,session.working_directory,session.mode,session.provider_id,session.permission_profile,session.agent_id,undefined,session.model_selection_id,session.effort);
     const targetId = randomUUID();
+    const prepared = prepareForkAt(store,identity.sessionId,identity.branchId,identity.messageId,{sessionId:targetId,rootSessionId:targetId});
+    const targetSession = createSession(session.title,session.model,session.system_prompt,session.working_directory,session.mode,session.provider_id,session.permission_profile,session.agent_id,undefined,session.model_selection_id,session.effort);
+    db.prepare("UPDATE chat_sessions SET hidden=1 WHERE id=?").run(targetSession.id);
     updateSdkSessionId(targetSession.id,targetId);
     db.prepare('INSERT INTO sdk_session_bindings VALUES (?,?,?)').run(targetId,targetSession.id,targetId);
     const target = acquireRootLease(db,targetId,randomUUID(),300_000,Date.now);
-    return {source,target,targetSession,targetId};
+    return {source,target,targetSession,targetId,prepared};
   });
   try {
-    const prepared = await prepareForkAt(store,identity.sessionId,identity.branchId,identity.messageId,{
-      appSessionId:setup.targetSession.id,sessionId:setup.targetId,rootSessionId:setup.targetId,
-    });
+    const { prepared } = setup;
     const bound = bindForkAttempt(store,{
       attemptId:randomUUID(),operationId:prepared.operationId,fingerprint:prepared.fingerprint,
       sourceSessionId:identity.sessionId,source:setup.source,targetSessionId:setup.targetId,target:setup.target,

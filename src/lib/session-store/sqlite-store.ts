@@ -145,6 +145,7 @@ function createStore(db:Database.Database,options:SQLiteStoreOptions,forkAttempt
         // The adapter also runs standalone conformance databases without App tables.
         // Only an explicit App main binding contributes to the visible sync stream.
         if(db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_sessions'").get()){
+          if (p.kind === 'fork' && forkAttempt) db.prepare("UPDATE chat_sessions SET hidden=0 WHERE sdk_session_id=?").run(sid);
           const apps=db.prepare('SELECT id FROM chat_sessions WHERE sdk_session_id=?').pluck().all(sid) as string[];
           for(const id of apps) changes.touch(id);
         }
