@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 function findTextRanges(
   content: string,
@@ -29,11 +29,11 @@ export function useFileSearch(content: string) {
     setOpen(false);
     setQuery('');
   };
-  const reset = () => {
+  const reset = useCallback(() => {
     setOpen(false);
     setQuery('');
     setIndex(0);
-  };
+  }, []);
 
   return {
     open, setOpen, query, setQuery, index: currentIndex, ranges, move, close, reset,

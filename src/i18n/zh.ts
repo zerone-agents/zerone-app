@@ -150,6 +150,7 @@ const zh: Record<TranslationKey, string> = {
   'search.matches': '{count} 个匹配',
   'search.noWorkspace': '无工作区',
   'search.find.placeholder': '查找...',
+  'search.find.readOnlySource': '只读源码',
   'search.position': '{current} / {total}',
   'search.previous': '上一个匹配',
   'search.next': '下一个匹配',

@@ -16,6 +16,7 @@ interface SearchFindBarProps {
   onNext: () => void;
   onClose: () => void;
   inline?: boolean;
+  sourceSearch?: boolean;
 }
 
 export function SearchFindBar({
@@ -27,6 +28,7 @@ export function SearchFindBar({
   onNext,
   onClose,
   inline = false,
+  sourceSearch = false,
 }: SearchFindBarProps) {
   const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -38,6 +40,7 @@ export function SearchFindBar({
         ? 'relative shrink-0 border-y px-2'
         : 'absolute right-3 top-3 rounded-lg border shadow-lg backdrop-blur',
     )}>
+      {sourceSearch && <span className="shrink-0 text-xs text-muted-foreground">{t('search.find.readOnlySource')}</span>}
       <Input
         ref={inputRef}
         value={query}

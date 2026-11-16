@@ -153,6 +153,7 @@ const en = {
   'search.matches': '{count} matches',
   'search.noWorkspace': 'No workspace',
   'search.find.placeholder': 'Find...',
+  'search.find.readOnlySource': 'Read-only source',
   'search.position': '{current} / {total}',
   'search.previous': 'Previous match',
   'search.next': 'Next match',

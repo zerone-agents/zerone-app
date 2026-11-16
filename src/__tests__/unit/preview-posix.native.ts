@@ -500,6 +500,26 @@ describe('POSIX scoped preview file descriptor', () => {
       } finally { fs.rmSync(root, { recursive: true, force: true }); }
     }
   });
+  it('documents the accepted in-place external write race after final comparison', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-in-place-race-'));
+    const file = path.join(root, 'file');
+    try {
+      fs.writeFileSync(file, 'original');
+      const stat = fs.statSync(root, { bigint: true });
+      const inode = fs.statSync(file).ino;
+      const version = (await readFileVersion(file)).version;
+      const result = await saveScopedVersionedFile({
+        native, root, relative: 'file', rootDevice: stat.dev, rootInode: stat.ino,
+        expectedVersion: version, content: Buffer.from('draft'), scopeStillValid: async () => true,
+        afterFinalComparison: async () => {
+          fs.writeFileSync(file, 'external change');
+          assert.equal(fs.statSync(file).ino, inode);
+        },
+      });
+      assert.equal(result.status, 'saved');
+      assert.equal(fs.readFileSync(file, 'utf8'), 'draft');
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
   it('rejects a staged file replaced by a symlink before commit', async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-scoped-swap-'));
     const file = path.join(root, 'file');

@@ -269,7 +269,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
   const isRenderableFile = TEST_UNIFIED_PREVIEW ? sourceState.editable : preview?.type === 'text' && isRenderable(filePath);
   const isMarkdown = isRenderableFile && /\.mdx?$/i.test(filePath);
-  const canSearchFile = !isDiff && !isWorkspaceMemory && (TEST_UNIFIED_PREVIEW ? sourceState.editable : !loading && preview?.type === 'text');
+  const canSearchFile = !isDiff && !isWorkspaceMemory && (TEST_UNIFIED_PREVIEW ? sourceState.editable && (editMode || sourceState.text !== undefined) : !loading && preview?.type === 'text');
 
   const handleRenderedViewModeChange = useCallback(async (mode: 'source' | 'preview') => {
     if (isWorkspaceMemory && mode === 'source') return;
@@ -302,8 +302,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
       return;
     }
     fileSearch.setOpen(true);
-    if (isRenderableFile && renderedViewMode === 'preview') handleRenderedViewModeChange('source');
-  }, [fileSearch, handleRenderedViewModeChange, isRenderableFile, renderedViewMode]);
+  }, [fileSearch]);
   useFileSearchShortcut(canSearchFile, openFileSearch, isWorkspaceMemory);
   return (
     <div
@@ -460,6 +459,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
         {fileSearch.open && (
           <SearchFindBar
             inline
+            sourceSearch={!editMode}
             query={fileSearch.query}
             onQueryChange={fileSearch.setQuery}
             current={fileSearch.index}
@@ -498,6 +498,8 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               searchRanges={fileSearch.open ? fileSearch.ranges : []}
               activeSearchIndex={fileSearch.index}
             />
+          ) : fileSearch.open && canSearchFile ? (
+            <EditView key={`${filePath}-search`} content={searchableText} language={TEST_UNIFIED_PREVIEW ? sourceState.language : preview?.language} isDark={isDark} onChange={() => {}} readOnly searchRanges={fileSearch.ranges} activeSearchIndex={fileSearch.index} />
           ) : TEST_UNIFIED_PREVIEW && !isDiff ? (
             <SecureFilePreview sessionId={sessionId} filePath={filePath} revision={sourceRevision} onOpenInDefault={handleOpenInDefault} onOpenInFileManager={handleOpenInFileManager} onEditableChange={sourceState.onEditableChange} onTextChange={sourceState.onTextChange} onLanguageChange={sourceState.onLanguageChange} onOpenFile={target => { setPreviewFile(target); }} />
           ) : editLoading ? (

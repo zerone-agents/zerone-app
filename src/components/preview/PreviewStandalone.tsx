@@ -27,6 +27,9 @@ import { openLocalPath, parentLocalPath } from '@/lib/open-local-path';
 import { previewCopyContent } from '@/lib/preview-copy-content';
 import { usePreviewSourceState } from '@/hooks/usePreviewSourceState';
 import { usePreviewOperationIdentity } from '@/hooks/usePreviewOperationIdentity';
+import { useFileSearch, useFileSearchShortcut } from '@/hooks/useFileSearch';
+import { SearchFindBar } from '@/components/search/SearchFindBar';
+import { FileSearchButton } from '@/components/search/FileSearchButton';
 
 const TEST_UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW === '1';
 
@@ -202,6 +205,20 @@ export function PreviewStandalone({
 
   const isMarkdown = TEST_UNIFIED_PREVIEW ? sourceState.editable : preview?.type === 'text' && isRenderable(filePath);
   const fileName = filePath.split(/[\\/]/).pop() || filePath;
+  const searchableText = editMode ? editContent : (TEST_UNIFIED_PREVIEW ? sourceState.text ?? '' : preview?.content ?? '');
+  const canSearchFile = !isDiff && (TEST_UNIFIED_PREVIEW ? sourceState.editable && (editMode || sourceState.text !== undefined) : !loading && preview?.type === 'text');
+  const fileSearch = useFileSearch(searchableText);
+  const resetFileSearch = fileSearch.reset;
+  const openFileSearch = useCallback(() => {
+    if (fileSearch.open) fileSearch.close();
+    else fileSearch.setOpen(true);
+  }, [fileSearch]);
+  useFileSearchShortcut(canSearchFile, openFileSearch);
+  useEffect(() => {
+    document.body.dataset.searchSurface = 'file';
+    return () => { delete document.body.dataset.searchSurface; };
+  }, []);
+  useEffect(() => { resetFileSearch(); }, [filePath, sessionId, resetFileSearch]);
 
   const handleMdViewModeChange = useCallback(async (mode: 'source' | 'preview') => {
     if (mode === mdViewMode) return;
@@ -261,6 +278,7 @@ export function PreviewStandalone({
             </Button>
           </div>
         )}
+        {canSearchFile && <FileSearchButton active={fileSearch.open} onClick={openFileSearch} />}
         {!isDiff && (
           <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={handleSaveWrapper} disabled={!dirty || editSaving}>
             <FloppyDisk size={14} />
@@ -326,6 +344,7 @@ export function PreviewStandalone({
       </div>
 
       <div className="shrink-0 border-b border-border/40" />
+      {fileSearch.open && <SearchFindBar inline sourceSearch={!editMode} query={fileSearch.query} onQueryChange={fileSearch.setQuery} current={fileSearch.index} total={fileSearch.ranges.length} onPrevious={() => fileSearch.move(-1)} onNext={() => fileSearch.move(1)} onClose={fileSearch.close} />}
       {TEST_UNIFIED_PREVIEW && editMode && conflictVersion !== undefined && (
         <FileEditConflict currentVersion={conflictVersion} busy={editLoading || editSaving} onReload={async () => { if (mayDiscard()) await handleConflictReload(); }} onOverwrite={handleConflictOverwrite} />
       )}
@@ -340,7 +359,11 @@ export function PreviewStandalone({
             isDark={isDark}
             onChange={handleContentChange}
             onSave={handleSaveWrapper}
+            searchRanges={fileSearch.open ? fileSearch.ranges : []}
+            activeSearchIndex={fileSearch.index}
           />
+        ) : fileSearch.open && canSearchFile ? (
+          <EditView key={`${filePath}-search`} content={searchableText} language={TEST_UNIFIED_PREVIEW ? sourceState.language : preview?.language} isDark={isDark} onChange={() => {}} readOnly searchRanges={fileSearch.ranges} activeSearchIndex={fileSearch.index} />
         ) : TEST_UNIFIED_PREVIEW && !isDiff ? (
           <SecureFilePreview sessionId={sessionId} filePath={filePath} revision={sourceRevision} onOpenInDefault={handleOpenInDefault} onOpenInFileManager={handleOpenInFileManager} onEditableChange={sourceState.onEditableChange} onTextChange={sourceState.onTextChange} onLanguageChange={sourceState.onLanguageChange} onOpenFile={target => { if (mayDiscard()) { setMode('file'); setFilePath(target); } }} />
         ) : editLoading ? (
