@@ -43,6 +43,32 @@ interface PackCommand {
   args: string[];
 }
 
+/** Default macOS packages to the host architecture used for the native binding. */
+export function defaultPreviewPackArchitecture(enabled: boolean, platform: NodeJS.Platform, arch: string, args: string[]): string[] {
+  if (!enabled || platform !== 'darwin' || !['x64', 'arm64'].includes(arch)) return args;
+  const hasArch = args.some(arg => ['--x64', '--arm64', '--ia32', '--armv7l', '--universal'].includes(arg));
+  return hasArch ? args : [...args, `--${arch}`];
+}
+
+/** The experimental native addon is built only for the current host. */
+export function assertPreviewPackTarget(enabled: boolean, platform: NodeJS.Platform, arch: string, args: string[]): void {
+  if (!enabled) return;
+  const targets = new Set<NodeJS.Platform>();
+  for (const arg of args) {
+    if (/^(?:--mac(?:=|$)|-m$)/.test(arg)) targets.add('darwin');
+    if (/^(?:--win(?:=|$)|--windows(?:=|$)|-w$)/.test(arg)) targets.add('win32');
+    if (/^(?:--linux(?:=|$)|-l$)/.test(arg)) targets.add('linux');
+  }
+  if ((platform !== 'darwin' && platform !== 'linux') || targets.size > 1 || (targets.size === 1 && !targets.has(platform))) {
+    throw new Error('Experimental preview is unavailable for the requested packaging platform');
+  }
+  const arches = args.filter(arg => ['--x64', '--arm64', '--ia32', '--armv7l', '--universal'].includes(arg));
+  // The base macOS builder configuration includes both architectures by default.
+  if ((platform === 'darwin' && arches.length !== 1) || arches.length > 1 || (arches.length === 1 && arches[0] !== `--${arch}`) || !['x64', 'arm64'].includes(arch)) {
+    throw new Error('Experimental preview requires a matching native packaging architecture');
+  }
+}
+
 export function resolveNodeExecutable({
   execPath,
   npmNodeExecPath,
@@ -128,7 +154,11 @@ export function createBuilderConfig({
 }
 
 export function main(args = process.argv.slice(2), projectDir = process.cwd()): void {
-  const { deploymentId, builderArgs } = parsePackArguments(args);
+  const { deploymentId, builderArgs: requestedBuilderArgs } = parsePackArguments(args);
+  const previewEnabled = process.env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW
+    ?? (process.platform === 'darwin' ? '1' : '0');
+  const builderArgs = defaultPreviewPackArchitecture(previewEnabled === '1', process.platform, process.arch, requestedBuilderArgs);
+  assertPreviewPackTarget(previewEnabled === '1', process.platform, process.arch, builderArgs);
   const selected = selectDeploymentConfig({ deploymentId, projectDir });
   const commands = resolvePackCommands({ projectDir });
   const temporaryDir = mkdtempSync(path.join(os.tmpdir(), 'zerone-electron-pack-'));

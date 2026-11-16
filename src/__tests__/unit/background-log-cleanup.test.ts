@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-const instrumentation = readFileSync('src/instrumentation.ts', 'utf8');
+const instrumentation = readFileSync('src/instrumentation-node.ts', 'utf8');
 const memorySummary = readFileSync('src/lib/memory/summary.ts', 'utf8');
 const dreamScheduler = readFileSync('src/lib/dreaming/dream-scheduler.ts', 'utf8');
 

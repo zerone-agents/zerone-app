@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 import { ArrowUp, Plus, X, Stop, Lightning, FolderOpen, Lock } from '@/components/ui/icon';
 import { Button } from '@/components/ui/button';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -17,6 +17,11 @@ import {
 } from '@/components/ai-elements/prompt-input';
 import type { ChatStatus } from 'ai';
 import { isSubmitEnabled } from '@/lib/message-input-logic';
+import { usePanel } from '@/hooks/usePanel';
+import { attachSecureFileOrMention, readSecureSessionAttachment } from '@/lib/secure-attachment-url';
+import { showToast } from '@/hooks/useToast';
+
+const TEST_UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW === '1';
 
 /**
  * Submit button that's aware of file attachments. Must be rendered inside PromptInput.
@@ -129,25 +134,49 @@ export function FolderButton({ onClick, highlight, disabled, disabledTooltip, sh
  */
 export function FileTreeAttachmentBridge() {
   const attachments = usePromptInputAttachments();
+  const { sessionId } = usePanel();
+  const sessionGeneration = useRef(0);
+  const sessionAbort = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    const generation = sessionGeneration;
+    generation.current++;
+    const controller = new AbortController();
+    sessionAbort.current = controller;
+    return () => { controller.abort(); generation.current++; };
+  }, [sessionId]);
 
   const handleAttach = useCallback(async (filePath: string, baseDir?: string) => {
+    const generation = sessionGeneration.current;
+    const isCurrent = () => sessionGeneration.current === generation;
     try {
+      if (TEST_UNIFIED_PREVIEW) {
+        await attachSecureFileOrMention(
+          () => readSecureSessionAttachment(sessionId, filePath, isCurrent, undefined, sessionAbort.current?.signal),
+          isCurrent,
+          file => attachments.add([file], filePath),
+          () => window.dispatchEvent(new CustomEvent('insert-file-mention', { detail: { path: filePath } })),
+        );
+        return;
+      }
       const params = new URLSearchParams({ path: filePath });
       if (baseDir) params.set('baseDir', baseDir);
       const res = await fetch(`/api/files/raw?${params}`);
+      if (!isCurrent()) return;
       if (!res.ok) {
         window.dispatchEvent(new CustomEvent('insert-file-mention', { detail: { path: filePath } }));
         return;
       }
       const blob = await res.blob();
-      const fileName = filePath.split('/').pop() || 'file';
+      if (!isCurrent()) return;
+      const fileName = filePath.split(/[\\/]/).pop() || 'file';
       const contentType = res.headers.get('content-type') || 'application/octet-stream';
       const file = new File([blob], fileName, { type: contentType });
       attachments.add([file], filePath);
     } catch {
+      if (!isCurrent()) return;
       window.dispatchEvent(new CustomEvent('insert-file-mention', { detail: { path: filePath } }));
     }
-  }, [attachments]);
+  }, [attachments, sessionId]);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -166,26 +195,52 @@ export function FileTreeAttachmentBridge() {
 
 export function RestoreFilesBridge() {
   const attachments = usePromptInputAttachments();
+  const { sessionId } = usePanel();
+  const { t } = useTranslation();
+  const sessionGeneration = useRef(0);
+  const sessionAbort = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    const generation = sessionGeneration;
+    generation.current++;
+    const controller = new AbortController();
+    sessionAbort.current = controller;
+    return () => { controller.abort(); generation.current++; };
+  }, [sessionId]);
 
   useEffect(() => {
     const handler = async (e: Event) => {
       const files = (e as CustomEvent<Array<{ id: string; name: string; type: string; size: number; filePath?: string }>>).detail;
       if (!files || files.length === 0) return;
+      const generation = sessionGeneration.current;
+      let unavailable = false;
       for (const f of files) {
-        if (!f.filePath) continue;
+        if (sessionGeneration.current !== generation) return;
+        if (!f.filePath) { unavailable = true; continue; }
         try {
+          if (TEST_UNIFIED_PREVIEW) {
+            const file = await readSecureSessionAttachment(sessionId, f.filePath, () => sessionGeneration.current === generation, undefined, sessionAbort.current?.signal);
+            if (sessionGeneration.current !== generation) return;
+            if (!file) { unavailable = true; continue; }
+            attachments.add([new File([file], f.name, { type: f.type || file.type })], f.filePath);
+            continue;
+          }
           const params = new URLSearchParams({ path: f.filePath });
           const res = await fetch(`/api/files/raw?${params}`);
+          if (sessionGeneration.current !== generation) return;
           if (!res.ok) continue;
           const blob = await res.blob();
+          if (sessionGeneration.current !== generation) return;
           const file = new File([blob], f.name, { type: f.type || 'application/octet-stream' });
           attachments.add([file], f.filePath);
-        } catch { }
+        } catch { unavailable = true; }
+      }
+      if (TEST_UNIFIED_PREVIEW && unavailable && sessionGeneration.current === generation) {
+        showToast({ type: 'warning', message: t('messageInput.restoreFilesUnavailable'), action: { label: t('messageInput.restoreFilesSelect'), onClick: () => { if (sessionGeneration.current === generation) attachments.openFileDialog(); } } });
       }
     };
     window.addEventListener('restore-files', handler);
     return () => window.removeEventListener('restore-files', handler);
-  }, [attachments]);
+  }, [attachments, sessionId, t]);
 
   return null;
 }

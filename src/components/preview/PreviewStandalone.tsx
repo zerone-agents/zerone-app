@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import path from 'path';
 import { useTheme } from '@/components/layout/ThemeProvider';
 import { EditView } from '@/components/layout/panels/EditView';
@@ -20,15 +20,26 @@ import { useFileEdit } from '@/hooks/useFileEdit';
 import { useFileWatcher } from '@/hooks/useFileWatcher';
 import { useTranslation } from '@/hooks/useTranslation';
 import type { FilePreview, GitFileDiffResponse } from '@/types';
+import { confirmPreviewDiscard } from '@/lib/preview-discard';
+import { SecureFilePreview } from '@/components/preview/SecureFilePreview';
+import { FileEditConflict } from '@/components/preview/FileEditConflict';
+import { openLocalPath, parentLocalPath } from '@/lib/open-local-path';
+import { previewCopyContent } from '@/lib/preview-copy-content';
+import { usePreviewSourceState } from '@/hooks/usePreviewSourceState';
+import { usePreviewOperationIdentity } from '@/hooks/usePreviewOperationIdentity';
+
+const TEST_UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW === '1';
 
 export function PreviewStandalone({
   filePath: initialFilePath,
   baseDir: initialBaseDir,
   mode: initialMode = 'file',
+  sessionId: initialSessionId,
 }: {
   filePath: string;
   baseDir?: string;
   mode?: 'file' | 'diff';
+  sessionId?: string;
 }) {
   const { resolvedTheme } = useTheme();
   const { t } = useTranslation();
@@ -36,23 +47,18 @@ export function PreviewStandalone({
   const [filePath, setFilePath] = useState(initialFilePath);
   const [baseDir, setBaseDir] = useState(initialBaseDir);
   const [mode, setMode] = useState<'file' | 'diff'>(initialMode);
+  const [sessionId, setSessionId] = useState(initialSessionId);
   const isDiff = mode === 'diff';
+  const capturePreviewOperation = usePreviewOperationIdentity(JSON.stringify([sessionId, filePath, baseDir, mode]));
+  const previewLoadSequence = useRef(0);
   const [preview, setPreview] = useState<FilePreview | null>(null);
   const [diffResponse, setDiffResponse] = useState<GitFileDiffResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [sourceRevision, setSourceRevision] = useState(0);
+  const sourceState = usePreviewSourceState(sessionId, filePath, sourceRevision);
   const [mdViewMode, setMdViewMode] = useState<'preview' | 'source'>('preview');
-
-  useEffect(() => {
-    if (!window.electronAPI?.preview?.onNavigate) return;
-    return window.electronAPI.preview.onNavigate((data) => {
-      setFilePath(data.filePath);
-      setBaseDir(data.baseDir);
-      setMode(data.mode || 'file');
-      document.title = data.filePath.split(/[\\/]/).pop() || data.filePath;
-    });
-  }, []);
 
   const {
     editMode,
@@ -60,17 +66,48 @@ export function PreviewStandalone({
     editLoading,
     editSaving,
     dirty,
+    conflictVersion,
     handleEnterEdit,
     handleSave,
+    handleConflictReload,
+    handleConflictOverwrite,
+    handleExternalChange,
     handleContentChange,
     resetEditState,
   } = useFileEdit({
     filePath: isDiff ? '' : filePath,
     workingDirectory: baseDir || '',
+    secureMode: TEST_UNIFIED_PREVIEW,
+    sessionId,
   });
+
+  const mayDiscard = useCallback(() => confirmPreviewDiscard(dirty, () => window.confirm(t('preview.discardChanges'))), [dirty, t]);
+
+  useEffect(() => {
+    if (!window.electronAPI?.preview?.onNavigate) return;
+    return window.electronAPI.preview.onNavigate((data) => {
+      if (!mayDiscard()) return;
+      setFilePath(data.filePath);
+      setBaseDir(data.baseDir);
+      setMode(data.mode || 'file');
+      setSessionId(data.sessionId);
+      document.title = data.filePath.split(/[\\/]/).pop() || data.filePath;
+    });
+  }, [mayDiscard]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
 
   const loadPreview = useCallback(async () => {
     if (!filePath) return;
+    if (TEST_UNIFIED_PREVIEW && mode !== 'diff') return;
+    const matchesIdentity = capturePreviewOperation();
+    const sequence = ++previewLoadSequence.current;
+    const isCurrent = () => matchesIdentity() && sequence === previewLoadSequence.current;
     setLoading(true);
     setError(null);
     setPreview(null);
@@ -82,115 +119,108 @@ export function PreviewStandalone({
         const resolvedPath = path.resolve(base, filePath);
         const relPath = path.relative(base, resolvedPath);
         const res = await fetch(`/api/git/diff?dir=${encodeURIComponent(base)}&path=${encodeURIComponent(relPath)}`);
+        if (!isCurrent()) { await res.body?.cancel().catch(() => {}); return; }
         if (!res.ok) {
           const data = await res.json();
           throw new Error(data.error || 'Failed to load diff');
         }
-        setDiffResponse(await res.json());
+        const data = await res.json();
+        if (isCurrent()) setDiffResponse(data);
       } else {
         const res = await fetch(
           `/api/files/preview?path=${encodeURIComponent(filePath)}&maxLines=500${baseDir ? `&baseDir=${encodeURIComponent(baseDir)}` : ''}`
         );
+        if (!isCurrent()) { await res.body?.cancel().catch(() => {}); return; }
         if (!res.ok) {
           const data = await res.json();
           throw new Error(data.error || 'Failed to load file');
         }
         const data = await res.json();
-        setPreview(data.preview);
+        if (isCurrent()) setPreview(data.preview);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load preview');
+      if (isCurrent()) setError(err instanceof Error ? err.message : 'Failed to load preview');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [filePath, baseDir, mode]);
+  }, [filePath, baseDir, mode, capturePreviewOperation]);
 
   useFileWatcher({
     filePath,
     baseDir,
-    onChange: loadPreview,
-    enabled: !!filePath && !editMode && mode === 'file',
+    onChange: () => {
+      if (TEST_UNIFIED_PREVIEW && editMode) { void handleExternalChange(); return; }
+      setSourceRevision(value => value + 1); void loadPreview();
+    },
+    enabled: !!filePath && (!editMode || TEST_UNIFIED_PREVIEW) && mode === 'file',
   });
 
   useEffect(() => {
-    if (!preview || editMode || loading) return;
+    if (TEST_UNIFIED_PREVIEW || !preview || editMode || loading) return;
     if (preview.path !== filePath) return;
     if (mode !== 'diff' && preview.type === 'text' && !isRenderable(filePath)) {
       handleEnterEdit().catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
         setError(err instanceof Error ? err.message : 'Failed to load file');
       });
     }
   }, [preview, editMode, loading, filePath, mode, handleEnterEdit]);
 
   useEffect(() => {
+    setError(null);
     if (!filePath) return;
     setMdViewMode('preview');
     resetEditState();
     loadPreview();
-  }, [filePath, baseDir, resetEditState, loadPreview]);
+  }, [filePath, baseDir, sessionId, resetEditState, loadPreview]);
 
   const handleSaveWrapper = async () => {
+    const isCurrent = capturePreviewOperation();
     try {
+      setError(null);
       await handleSave();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save file');
+      if (isCurrent()) setError(err instanceof Error ? err.message : 'Failed to save file');
     }
   };
 
   const handleCopyContent = async () => {
-    const text = editMode ? editContent : (preview?.content || filePath);
+    const text = previewCopyContent({ isDiff, diff: diffResponse?.diff, editMode, editContent, secureMode: TEST_UNIFIED_PREVIEW, secureText: sourceState.text, legacyText: preview?.content, filePath });
+    if (text === undefined) return;
     await navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleOpenInDefault = () => {
-    if (window.electronAPI?.shell?.openPath) {
-      window.electronAPI.shell.openPath(filePath);
-    } else {
-      fetch('/api/files/open', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: filePath }),
-      }).catch(() => {});
-    }
-  };
+  const handleOpenInDefault = () => openLocalPath(filePath);
 
   const handleCopyPath = async () => {
     await navigator.clipboard.writeText(filePath);
   };
 
-  const handleOpenInFileManager = () => {
-    const lastSep = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
-    const folderPath = lastSep >= 0 ? filePath.substring(0, lastSep) : filePath;
-    if (window.electronAPI?.shell?.openPath) {
-      window.electronAPI.shell.openPath(folderPath || filePath);
-    } else {
-      fetch('/api/files/open', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ path: folderPath || filePath }),
-      }).catch(() => {});
-    }
-  };
+  const handleOpenInFileManager = () => openLocalPath(parentLocalPath(filePath));
 
-  const isMarkdown = preview?.type === 'text' && isRenderable(filePath);
+  const isMarkdown = TEST_UNIFIED_PREVIEW ? sourceState.editable : preview?.type === 'text' && isRenderable(filePath);
   const fileName = filePath.split(/[\\/]/).pop() || filePath;
 
   const handleMdViewModeChange = useCallback(async (mode: 'source' | 'preview') => {
     if (mode === mdViewMode) return;
-    setMdViewMode(mode);
+    if (mode === 'preview' && !mayDiscard()) return;
     if (mode === 'source') {
       try {
+        setError(null);
         await handleEnterEdit();
+        setMdViewMode(mode);
       } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
         setError(err instanceof Error ? err.message : 'Failed to load file');
       }
     } else {
+      setMdViewMode(mode);
       resetEditState();
       loadPreview();
     }
-  }, [mdViewMode, handleEnterEdit, resetEditState, loadPreview]);
+  }, [mdViewMode, handleEnterEdit, resetEditState, loadPreview, mayDiscard]);
 
   return (
     <div className="flex h-screen flex-col bg-background">
@@ -259,6 +289,7 @@ export function PreviewStandalone({
                   variant="ghost"
                   className="w-full justify-between h-auto px-2 py-1.5 text-sm"
                   onClick={handleCopyContent}
+                  disabled={(isDiff && !diffResponse) || (TEST_UNIFIED_PREVIEW && !isDiff && !editMode && sourceState.text === undefined)}
                 >
                   <span>{copied ? t('cliTools.copy') : t('preview.copyContent')}</span>
                   {copied ? (
@@ -295,17 +326,23 @@ export function PreviewStandalone({
       </div>
 
       <div className="shrink-0 border-b border-border/40" />
+      {TEST_UNIFIED_PREVIEW && editMode && conflictVersion !== undefined && (
+        <FileEditConflict currentVersion={conflictVersion} busy={editLoading || editSaving} onReload={async () => { if (mayDiscard()) await handleConflictReload(); }} onOverwrite={handleConflictOverwrite} />
+      )}
+      {TEST_UNIFIED_PREVIEW && error && <p className="px-3 py-2 text-xs text-destructive">{[t('preview.editSaveNoSpace'), t('preview.editSaveBusy'), t('preview.editSaveTooLarge'), t('preview.secureSaveFailed')].includes(error) ? error : t('preview.secureSourceUnavailable')}</p>}
 
       <div className="flex-1 min-h-0 overflow-auto mb-1">
         {editMode ? (
           <EditView
             key={`${filePath}-edit`}
             content={editContent}
-            language={preview?.language}
+            language={TEST_UNIFIED_PREVIEW ? sourceState.language : preview?.language}
             isDark={isDark}
             onChange={handleContentChange}
             onSave={handleSaveWrapper}
           />
+        ) : TEST_UNIFIED_PREVIEW && !isDiff ? (
+          <SecureFilePreview sessionId={sessionId} filePath={filePath} revision={sourceRevision} onOpenInDefault={handleOpenInDefault} onEditableChange={sourceState.onEditableChange} onTextChange={sourceState.onTextChange} onLanguageChange={sourceState.onLanguageChange} onOpenFile={target => { if (mayDiscard()) { setMode('file'); setFilePath(target); } }} />
         ) : editLoading ? (
           <div className="flex items-center justify-center py-12">
             <SpinnerGap size={20} className="animate-spin text-muted-foreground" />

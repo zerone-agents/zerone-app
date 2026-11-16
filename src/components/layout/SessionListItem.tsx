@@ -31,7 +31,7 @@ interface SessionListItemProps {
   t: (key: TranslationKey, params?: Record<string, string | number>) => string;
   onArchive: (e: React.MouseEvent, sessionId: string) => void;
   onTogglePin: (sessionId: string, pinned: boolean) => void;
-  onNavigate?: (sessionId: string) => void;
+  onNavigate?: (sessionId: string) => boolean | void;
 }
 
 export function SessionListItem({
@@ -73,8 +73,9 @@ export function SessionListItem({
         <TooltipTrigger asChild>
           <Link
             href={`/chat/${session.id}`}
-            onClick={() => {
-              onNavigate?.(session.id);
+            onClick={(event) => {
+              if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              if (onNavigate?.(session.id) === false) event.preventDefault();
             }}
             className={cn(
               "relative flex items-center gap-1 rounded-md px-2 py-1.5 transition-all duration-150 min-w-0",

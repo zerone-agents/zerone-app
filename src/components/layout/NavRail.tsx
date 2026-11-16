@@ -28,6 +28,7 @@ import { SessionListSection } from "@/components/layout/SessionListSection";
 import { UpdateButton } from "@/components/layout/UpdateButton";
 import type { TranslationKey } from "@/i18n";
 import { useAppActivityKeepaliveBatteryWarning } from "@/hooks/useAppActivityKeepaliveBatteryWarning";
+import { usePanel } from '@/hooks/usePanel';
 
 const NAV_BTN = "flex w-full justify-start cursor-pointer items-center rounded-md py-2 transition-colors";
 const NAV_ICON_WRAP = "flex w-[20px] shrink-0 justify-center";
@@ -68,6 +69,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
+  const { confirmPreviewNavigation } = usePanel();
   const { userInfo, loading: userInfoLoading } = useUserInfo();
   const { taskIds: unreadCronTaskIds } = useCronUnread();
   const { hasUnread: hasUnreadMemoryFootprints } = useMemoryFootprintsUnread();
@@ -118,6 +120,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                   : NAV_BTN_DEFAULT,
               )}
               onClick={() => {
+                if (!isChatRoute && !confirmPreviewNavigation()) return;
                 setToolsExpanded(false);
                 navigateToNewChat(router);
                 window.dispatchEvent(new Event('sidebar-item-clicked'));
@@ -152,6 +155,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                   )}
                   onClick={() => {
                     if (item.href === "/agents") {
+                      if (!isAgentsRoute && !confirmPreviewNavigation()) return;
                       setToolsExpanded(false);
                       router.push("/agents");
                       window.dispatchEvent(new Event('sidebar-item-clicked'));
@@ -214,7 +218,13 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                                 ? NAV_BTN_ACTIVATED
                                 : NAV_BTN_DEFAULT,
                             )}
-                            onClick={() => window.dispatchEvent(new Event('sidebar-item-clicked'))}
+                            onClick={(event) => {
+                              if (!isSubActive && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && !confirmPreviewNavigation()) {
+                                event.preventDefault();
+                                return;
+                              }
+                              window.dispatchEvent(new Event('sidebar-item-clicked'));
+                            }}
                           >
                             <sub.icon
                               size={16}
@@ -278,6 +288,7 @@ export const NavRail = memo(function NavRail({ open, width = 240, onSessionSelec
                   : NAV_BTN_DEFAULT,
               )}
               onClick={() => {
+                if (!isSettingsActive && !confirmPreviewNavigation()) return;
                 setToolsExpanded(false);
                 router.push("/settings");
                 window.dispatchEvent(new Event('sidebar-item-clicked'));

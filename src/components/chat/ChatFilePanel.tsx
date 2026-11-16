@@ -16,7 +16,7 @@ const STORAGE_KEY = 'zerone:file-tree-width';
 
 
 export function ChatFilePanel({ open }: { open: boolean }) {
-  const { workingDirectory, workspaceDirectory, resolveBaseDir, previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth } = usePanel();
+  const { workingDirectory, workspaceDirectory, resolveBaseDir, previewFile, setPreviewFile, maxPreviewWidth } = usePanel();
   const { t } = useTranslation();
 
   const [panelWidth, setPanelWidth] = useState(() => {
@@ -58,12 +58,10 @@ export function ChatFilePanel({ open }: { open: boolean }) {
     }
     if (previewFile === path) {
       setPreviewFile(null);
-      setPreviewOpen(false);
     } else {
       setPreviewFile(path);
-      setPreviewOpen(true);
     }
-  }, [previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth, t]);
+  }, [previewFile, setPreviewFile, maxPreviewWidth, t]);
 
   const effectiveWidth = open ? panelWidth : 0;
 

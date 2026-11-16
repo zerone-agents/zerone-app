@@ -13,6 +13,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "release/**",
     "dist-electron/**",
+    // Generated verbatim from pdfjs-dist; validated by preview asset tests.
+    "public/vendor/pdfjs/**",
     "next-env.d.ts",
     // apps/site generated artifacts
     "apps/site/.next/**",

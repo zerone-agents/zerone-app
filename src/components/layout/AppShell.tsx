@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { NavRail } from "./NavRail";
@@ -21,6 +21,7 @@ import { GlobalSessionSearch } from "@/components/search/GlobalSessionSearch";
 import { navigateToNewChat } from "@/lib/new-chat-navigation";
 import { LAST_ACTIVE_SESSION_KEY } from '@/lib/navigation-state';
 import { persistNavigationSettings } from '@/lib/navigation-state-client';
+import { mayChangePreview } from '@/lib/preview-discard';
 
 
 const getPreviewOpenKey = (sid: string) => `zerone:preview-open:${sid}`;
@@ -30,6 +31,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation();
+  const previewDiscardGuard = useRef<(() => boolean) | null>(null);
+  const setPreviewDiscardGuard = useCallback((guard: (() => boolean) | null) => {
+    previewDiscardGuard.current = guard;
+  }, []);
+  const confirmPreviewNavigation = useCallback(() => previewDiscardGuard.current?.() ?? true, []);
 
   useEffect(() => {
     const match = pathname.match(/^\/chat\/([^/]+)$/);
@@ -110,7 +116,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       if (key === 'n' && pathname !== '/preview') {
         event.preventDefault();
-        navigateToNewChat(router);
+        if (confirmPreviewNavigation()) navigateToNewChat(router);
         return;
       }
 
@@ -124,7 +130,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
     window.addEventListener('keydown', handleShortcut, true);
     return () => window.removeEventListener('keydown', handleShortcut, true);
-  }, [chatListOpen, fileTreeOpen, isSpecificChatPage, pathname, router, setChatListOpen, setFileTreeOpen]);
+  }, [chatListOpen, fileTreeOpen, isSpecificChatPage, pathname, router, setChatListOpen, setFileTreeOpen, confirmPreviewNavigation]);
 
   useEffect(() => {
     if (chatListOpen) {
@@ -200,17 +206,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const setPreviewOpen = useCallback((open: boolean) => {
+    if (!open && previewOpen && previewDiscardGuard.current && !previewDiscardGuard.current()) return;
     setPreviewOpenRaw(open);
     if (sessionId) {
       localStorage.setItem(getPreviewOpenKey(sessionId), String(open));
     }
-  }, [sessionId]);
+  }, [sessionId, previewOpen]);
 
   const [previewFile, setPreviewFileRaw] = useState<string | null>(null);
   const [previewMode, setPreviewModeRaw] = useState<"file" | "diff">("file");
   const [previewRevision, setPreviewRevision] = useState<string | null>(null);
 
   const setPreviewFile = useCallback((path: string | null, mode: "file" | "diff" = "file", revision: string | null = null) => {
+    if (!mayChangePreview(
+      { path: previewFile, mode: previewMode, revision: previewRevision },
+      { path, mode, revision },
+      previewDiscardGuard.current,
+    )) return false;
     setPreviewModeRaw(mode);
     setPreviewRevision(revision);
     if (path && !revision && window.electronAPI?.preview?.isOpen?.()) {
@@ -225,22 +237,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           break;
         }
       }
-      window.electronAPI.preview.open(path, baseDir, mode);
-      return;
+      window.electronAPI.preview.open(path, baseDir, mode, sessionId || undefined);
+      return true;
     }
     setPreviewFileRaw(path);
     if (path) {
       if (sessionId) {
         localStorage.setItem(getPreviewFileKey(sessionId), path);
       }
-      setPreviewOpen(true);
+      setPreviewOpenRaw(true);
+      if (sessionId) localStorage.setItem(getPreviewOpenKey(sessionId), 'true');
     } else {
       if (sessionId) {
         localStorage.removeItem(getPreviewFileKey(sessionId));
       }
-      setPreviewOpen(false);
+      setPreviewOpenRaw(false);
+      if (sessionId) localStorage.setItem(getPreviewOpenKey(sessionId), 'false');
     }
-  }, [sessionId, setPreviewOpen, workingDirectory, workspaceDirectory]);
+    return true;
+  }, [sessionId, workingDirectory, workspaceDirectory, previewFile, previewMode, previewRevision]);
 
   const [prevSessionId, setPrevSessionId] = useState(sessionId);
   if (sessionId !== prevSessionId) {
@@ -307,6 +322,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       previewMode,
       previewRevision,
       setPreviewFile,
+      setPreviewDiscardGuard,
+      confirmPreviewNavigation,
       isUserBound,
       setIsUserBound,
       maxPreviewWidth,
@@ -317,7 +334,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       setFileTreeOverlayLocked,
       resolveBaseDir,
     }),
-    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, previewFile, previewMode, previewRevision, setPreviewFile, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
+    [chatListOpen, setChatListOpen, fileTreeOpen, setFileTreeOpen, previewOpen, setPreviewOpen, terminalOpen, workingDirectory, workspaceDirectory, sessionId, sessionTitle, effectiveStreamingSessionId, pendingApprovalSessionId, previewFile, previewMode, previewRevision, setPreviewFile, setPreviewDiscardGuard, confirmPreviewNavigation, isUserBound, maxPreviewWidth, fileTreeOverlayVisible, fileTreeOverlayLocked, resolveBaseDir]
   );
 
   const streamingContextValue = useMemo(
@@ -431,7 +448,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       size="icon-sm"
                       className="pointer-events-auto text-muted-foreground hover:text-foreground"
                       onClick={() => {
-                        navigateToNewChat(router);
+                        if (confirmPreviewNavigation()) navigateToNewChat(router);
                       }}
                       aria-label={t('chat.newConversation')}
                     >

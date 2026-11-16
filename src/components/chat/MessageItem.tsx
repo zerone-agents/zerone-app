@@ -109,7 +109,7 @@ export const MessageItem = memo(function MessageItem({ message, sessionId, onRol
         )}
 
         {isUser && userTextBlock && userTextBlock.files.length > 0 && (
-          <FileAttachmentDisplay files={userTextBlock.files} />
+          <FileAttachmentDisplay files={userTextBlock.files} sessionId={sessionId} />
         )}
 
         {isUser && userTextBlock && userTextBlock.text && (
