@@ -14,7 +14,7 @@ export function getOfflineOfficeOptions(pdfAssetBase: string): OfficePluginOptio
   return { pdf: getLocalPdfOptions(pdfAssetBase), docx: { renderAltChunks: false } };
 }
 
-export function createPreviewPlugins(fileName: string, pdfAssetBase: string, markdownScope?: { sessionId: string; filePath: string }): PreviewPlugin[] {
+export function createPreviewPlugins(fileName: string, pdfAssetBase: string, markdownScope?: { sessionId: string; filePath: string }, onFallback?: () => void): PreviewPlugin[] {
   const text = textPlugin();
   const pdfOptions = getLocalPdfOptions(pdfAssetBase);
   const textWithMdx: PreviewPlugin = {
@@ -80,7 +80,10 @@ export function createPreviewPlugins(fileName: string, pdfAssetBase: string, mar
     model3d: model3dPlugin,
     gis: gisPlugin,
     asset: assetPlugin,
-    fallback: fallbackPlugin,
+    fallback: () => {
+      const plugin = fallbackPlugin();
+      return onFallback ? { ...plugin, render: async () => { onFallback(); return { destroy() {} }; } } : plugin;
+    },
   };
   return getPreviewPluginOrder(fileName).map((name) => {
     const plugin = factories[name]();

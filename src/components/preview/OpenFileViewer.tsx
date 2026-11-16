@@ -22,14 +22,17 @@ interface OpenFileViewerProps {
   pdfAssetBase: string;
   onError: (error: Error) => void;
   onOpenFile?: (filePath: string) => void;
+  onFallback?: () => void;
 }
 
 /** Shared renderer only. Callers must enforce authorization and format-specific safety first. */
-export function OpenFileViewer({ file, fileName, sessionId, filePath, mimeType, locale, theme, pdfAssetBase, onError, onOpenFile }: OpenFileViewerProps) {
+export function OpenFileViewer({ file, fileName, sessionId, filePath, mimeType, locale, theme, pdfAssetBase, onError, onOpenFile, onFallback }: OpenFileViewerProps) {
   const container = useRef<HTMLDivElement>(null);
   const lifecycle = useRef(new PreviewViewerLifecycle());
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
+  const onFallbackRef = useRef(onFallback);
+  onFallbackRef.current = onFallback;
 
   useEffect(() => {
     const current = lifecycle.current;
@@ -55,7 +58,7 @@ export function OpenFileViewer({ file, fileName, sessionId, filePath, mimeType, 
         width: '100%',
         locale: locale === 'zh' ? 'zh-CN' : 'en-US',
         theme,
-        plugins: createPreviewPlugins(fileName, pdfAssetBase, { sessionId, filePath }),
+        plugins: createPreviewPlugins(fileName, pdfAssetBase, { sessionId, filePath }, () => { if (active && isCurrent()) onFallbackRef.current?.(); }),
         toolbar: false,
         onError: error => { if (active && isCurrent()) onErrorRef.current(error); },
       });

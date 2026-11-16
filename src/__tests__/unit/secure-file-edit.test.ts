@@ -122,7 +122,7 @@ describe('secure file editing', () => {
       requests.push(url);
       return url.includes('mode=edit')
         ? new Response('large text', { headers: { 'x-file-version': 'a'.repeat(64) } })
-        : new Response(null, { status: 413 });
+        : new Response(null, { status: 200, headers: { 'x-preview-status': 'too-large' } });
     }) as typeof fetch;
     let editor!: ReturnType<typeof useFileEdit>;
     let root!: ReactTestRenderer;

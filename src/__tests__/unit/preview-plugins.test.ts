@@ -104,4 +104,12 @@ describe('viewer plugin integration', () => {
       if (original) Object.defineProperty(globalThis, 'document', original); else Reflect.deleteProperty(globalThis, 'document');
     }
   });
+  it('delegates unsupported files to the application fallback', async () => {
+    let calls = 0;
+    const plugin = createPreviewPlugins('example.unknown', '/vendor/pdfjs/', undefined, () => { calls++; }).find(item => item.name === 'fallback');
+    assert.ok(plugin);
+    const instance = await plugin.render({} as PreviewContext);
+    assert.equal(calls, 1);
+    instance.destroy();
+  });
 });

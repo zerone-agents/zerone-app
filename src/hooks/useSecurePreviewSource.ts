@@ -43,7 +43,7 @@ export function useSecurePreviewSource(sessionId: string | undefined, filePath: 
           if (active) setState({ key, source: { status: 'unsupported' } });
           return;
         }
-        if (response.status === 413) {
+        if (response.status === 413 || (response.ok && response.headers.get('x-preview-status') === 'too-large')) {
           await response.body?.cancel().catch(() => {});
           if (active) setState({ key, source: { status: 'too-large', editable: response.headers.get('x-file-editable') === '1' } });
           return;

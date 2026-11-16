@@ -59,7 +59,7 @@ export function useFileEdit({ filePath, workingDirectory, secureMode = false, se
         await res.body?.cancel().catch(() => {});
         throw new DOMException('Preview changed', 'AbortError');
       }
-      if (res.status === 413 && !force) {
+      if ((res.status === 413 || (res.ok && res.headers.get('x-preview-status') === 'too-large')) && !force) {
         await res.body?.cancel().catch(() => {});
         if (!isCurrent() || filePathRef.current !== filePath || sessionIdRef.current !== sessionId) throw new DOMException('Preview changed', 'AbortError');
         if (allowPrompt && typeof window !== 'undefined' && window.confirm(t('preview.editForceConfirm'))) {

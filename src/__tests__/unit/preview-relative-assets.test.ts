@@ -3,6 +3,10 @@ import assert from 'node:assert/strict';
 import { fetchRelativePreviewAsset, rasterPreviewMime, resolveRelativePreviewAsset } from '../../lib/preview-relative-assets';
 
 describe('relative preview assets', () => {
+  it('ignores a successful too-large status without treating it as an image', async () => {
+    globalThis.fetch = (async () => new Response(null, { status: 200, headers: { 'x-preview-status': 'too-large' } })) as typeof fetch;
+    assert.equal(await fetchRelativePreviewAsset('session', '/work/readme.md', 'large.png'), undefined);
+  });
   const originalFetch = globalThis.fetch;
   after(() => { globalThis.fetch = originalFetch; });
   it('resolves local references without treating client paths as authorization', () => {

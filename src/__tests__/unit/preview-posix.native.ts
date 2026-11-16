@@ -84,10 +84,12 @@ describe('POSIX scoped preview file descriptor', () => {
       assert.equal((await getSecurePreview(new NextRequest(memoryEditUrl, { headers: { 'x-zerone-preview-credential': createPreviewRequestProof(token, 'GET', memoryEditUrl) } }))).status, 403);
       assert.equal((await getSecurePreview(makeRequest(path.join(root, 'bad.zip')))).status, 422);
       const largeText = await getSecurePreview(makeRequest(path.join(root, 'large.txt')));
-      assert.equal(largeText.status, 413);
+      assert.equal(largeText.status, 200);
+      assert.equal(largeText.headers.get('x-preview-status'), 'too-large');
       assert.equal(largeText.headers.get('x-file-editable'), '1');
       const largeVideo = await getSecurePreview(makeRequest(path.join(root, 'large.mp4')));
-      assert.equal(largeVideo.status, 413);
+      assert.equal(largeVideo.status, 200);
+      assert.equal(largeVideo.headers.get('x-preview-status'), 'too-large');
       assert.equal(largeVideo.headers.get('x-file-editable'), '0');
       const editUrl = `${makeRequest(path.join(root, 'large.txt')).url}&mode=edit`;
       const editProof = createPreviewRequestProof(token, 'GET', editUrl);

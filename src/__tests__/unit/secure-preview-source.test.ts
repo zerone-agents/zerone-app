@@ -59,7 +59,7 @@ describe('secure preview source', () => {
     await act(async () => { root.unmount(); });
   });
   it('distinguishes an authorized file exceeding the preview limit', async () => {
-    globalThis.fetch = (async () => new Response(null, { status: 413 })) as typeof fetch;
+    globalThis.fetch = (async () => new Response(null, { status: 200, headers: { 'x-preview-status': 'too-large' } })) as typeof fetch;
     let current!: SecurePreviewSource;
     let root!: ReactTestRenderer;
     function Harness() {

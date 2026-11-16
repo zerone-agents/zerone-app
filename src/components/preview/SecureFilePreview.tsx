@@ -14,6 +14,7 @@ interface SecureFilePreviewProps {
   filePath: string;
   revision?: number;
   onOpenInDefault: () => void;
+  onOpenInFileManager: () => void;
   onEditableChange?: (editable: boolean) => void;
   onTextChange?: (text: string | undefined) => void;
   onLanguageChange?: (language: string | undefined) => void;
@@ -26,7 +27,7 @@ export function SecureFilePreview(props: SecureFilePreviewProps) {
   return <SecureFilePreviewInner key={key} {...props} />;
 }
 
-function SecureFilePreviewInner({ sessionId, filePath, revision = 0, onOpenInDefault, onEditableChange, onTextChange, onLanguageChange, onOpenFile }: SecureFilePreviewProps) {
+function SecureFilePreviewInner({ sessionId, filePath, revision = 0, onOpenInDefault, onOpenInFileManager, onEditableChange, onTextChange, onLanguageChange, onOpenFile }: SecureFilePreviewProps) {
   const { locale, t } = useTranslation();
   const { resolvedTheme } = useTheme();
   const [retry, setRetry] = useState(0);
@@ -48,14 +49,15 @@ function SecureFilePreviewInner({ sessionId, filePath, revision = 0, onOpenInDef
     return () => { active = false; };
   }, [source, onTextChange]);
   const [renderFailed, setRenderFailed] = useState(false);
+  const [fallback, setFallback] = useState(false);
   const unavailable = !sessionId || source.status === 'error' || renderFailed;
   const tooLarge = source.status === 'too-large';
   const unsupported = source.status === 'unsupported';
   const changed = source.status === 'changed';
-  if (unavailable || tooLarge || offlineUnavailable || unsupported || changed) {
+  if (unavailable || tooLarge || offlineUnavailable || unsupported || changed || fallback) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-        <p className="text-sm text-muted-foreground">{t(tooLarge ? 'preview.secureSourceTooLarge' : changed ? 'preview.sourceChanged' : unsupported ? 'preview.unsafeFormatUnavailable' : offlineUnavailable ? 'preview.offlineFormatUnavailable' : 'preview.secureSourceUnavailable')}</p>
+        <p className="text-sm text-muted-foreground">{t(tooLarge ? 'preview.secureSourceTooLarge' : changed ? 'preview.sourceChanged' : unsupported ? 'preview.unsafeFormatUnavailable' : offlineUnavailable ? 'preview.offlineFormatUnavailable' : fallback ? 'preview.unsupported' : 'preview.secureSourceUnavailable')}</p>
         {(changed || (unavailable && !!sessionId)) && <Button variant="outline" size="sm" onClick={() => {
           onEditableChange?.(false);
           onTextChange?.(undefined);
@@ -64,6 +66,7 @@ function SecureFilePreviewInner({ sessionId, filePath, revision = 0, onOpenInDef
           setRetry(value => value + 1);
         }}>{t('error.retry')}</Button>}
         <Button variant="outline" size="sm" onClick={onOpenInDefault}>{t('preview.openInDefault')}</Button>
+        <Button variant="outline" size="sm" onClick={onOpenInFileManager}>{t('preview.openFolder')}</Button>
       </div>
     );
   }
@@ -81,6 +84,7 @@ function SecureFilePreviewInner({ sessionId, filePath, revision = 0, onOpenInDef
       pdfAssetBase="/vendor/pdfjs/"
       onOpenFile={onOpenFile}
       onError={() => setRenderFailed(true)}
+      onFallback={() => setFallback(true)}
     />
   );
 }

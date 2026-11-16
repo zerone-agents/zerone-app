@@ -71,7 +71,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     if (error instanceof PreviewFormatError) return new Response('Unsupported or unsafe preview format', { status: 422, headers: { 'Cache-Control': 'no-store' } });
     if (error instanceof PreviewSourceLimitError) {
       const filePath = request.nextUrl.searchParams.get('path');
-      return new Response('Preview exceeds the size limit', { status: 413, headers: { 'Cache-Control': 'no-store', 'X-File-Editable': !readOnlyProjection && filePath && isTextFile(filePath) ? '1' : '0' } });
+      return new Response(null, { status: 200, headers: { 'Cache-Control': 'no-store', 'X-Preview-Status': 'too-large', 'X-File-Editable': !readOnlyProjection && filePath && isTextFile(filePath) ? '1' : '0' } });
     }
     return new Response('Preview unavailable', { status: 403, headers: { 'Cache-Control': 'no-store' } });
   }

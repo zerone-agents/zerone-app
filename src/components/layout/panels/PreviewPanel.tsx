@@ -499,7 +499,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               activeSearchIndex={fileSearch.index}
             />
           ) : TEST_UNIFIED_PREVIEW && !isDiff ? (
-            <SecureFilePreview sessionId={sessionId} filePath={filePath} revision={sourceRevision} onOpenInDefault={handleOpenInDefault} onEditableChange={sourceState.onEditableChange} onTextChange={sourceState.onTextChange} onLanguageChange={sourceState.onLanguageChange} onOpenFile={target => { setPreviewFile(target); }} />
+            <SecureFilePreview sessionId={sessionId} filePath={filePath} revision={sourceRevision} onOpenInDefault={handleOpenInDefault} onOpenInFileManager={handleOpenInFileManager} onEditableChange={sourceState.onEditableChange} onTextChange={sourceState.onTextChange} onLanguageChange={sourceState.onLanguageChange} onOpenFile={target => { setPreviewFile(target); }} />
           ) : editLoading ? (
             <div className="flex items-center justify-center py-12">
               <SpinnerGap size={20} className="animate-spin text-muted-foreground" />

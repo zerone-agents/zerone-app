@@ -40,7 +40,10 @@ export async function fetchRelativePreviewAsset(sessionId: string, filePath: str
   if (!sessionId || !resolved) return undefined;
   const query = new URLSearchParams({ session: sessionId, path: resolved });
   const response = await fetch(`/api/files/secure-preview?${query}`, { cache: 'no-store', signal });
-  if (!response.ok) return undefined;
+  if (!response.ok || response.headers.get('x-preview-status') === 'too-large') {
+    await response.body?.cancel().catch(() => {});
+    return undefined;
+  }
   if (!response.body) return undefined;
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
