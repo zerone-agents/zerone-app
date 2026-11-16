@@ -30,6 +30,8 @@ import { ensureMcpConfigExample } from '../src/lib/mcp-config-example';
 import { ensureSkillExample } from '../src/lib/skill-configuration';
 import { ensureUserAgentsMd } from '../src/lib/personalization';
 import { getDeploymentConfig, initializeDeploymentConfig } from './deployment-config';
+import { consumeDesktopPreviewCredential } from '../src/lib/preview-window-auth';
+import { installPreviewRequestInterceptor } from './preview-request-interceptor';
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.zerone.app');
@@ -116,6 +118,7 @@ let tray: Tray | null = null;
 let forceQuit = false;
 let trayCloseHintShown = false;
 const cronShutdownToken = randomBytes(32).toString('hex');
+const previewRequestCredential = consumeDesktopPreviewCredential(process.env, app.isPackaged, () => randomBytes(32).toString('hex'));
 let mainWindowSizeSaveTimer: NodeJS.Timeout | null = null;
 let authInitializationPromise: Promise<AuthState> | null = null;
 let authStateSubscribed = false;
@@ -733,6 +736,7 @@ function startServer(port: number, wsPort: number): Electron.UtilityProcess {
     ZERONE_WS_PORT: String(wsPort),
     ZERONE_DATA_DIR: path.join(home, '.zerone'),
     ZERONE_CRON_SHUTDOWN_TOKEN: cronShutdownToken,
+    ZERONE_PREVIEW_REQUEST_CREDENTIAL: previewRequestCredential,
     HOME: home,
     USERPROFILE: home,
     PATH: constructedPath,
@@ -1041,18 +1045,18 @@ function createWindow(url?: string) {
 
 let previewWindow: BrowserWindow | null = null;
 
-function createPreviewWindow(filePath: string, baseDir?: string, mode: 'file' | 'diff' = 'file') {
+function createPreviewWindow(filePath: string, baseDir?: string, mode: 'file' | 'diff' = 'file', sessionId?: string) {
   const port = serverPort || (isDev ? 3000 : 3000);
   const params = new URLSearchParams({ path: filePath });
   if (baseDir) params.set('baseDir', baseDir);
   if (mode !== 'file') params.set('mode', mode);
+  if (sessionId) params.set('session', sessionId);
   const url = `http://127.0.0.1:${port}/preview?${params.toString()}`;
 
   const fileName = filePath.split(/[\\/]/).pop() || filePath;
 
   if (previewWindow && !previewWindow.isDestroyed()) {
-    previewWindow.webContents.send('preview:navigate', { filePath, baseDir: baseDir || null, mode });
-    previewWindow.setTitle(fileName);
+    previewWindow.webContents.send('preview:navigate', { filePath, baseDir: baseDir || undefined, mode, sessionId });
     if (previewWindow.isMinimized()) previewWindow.restore();
     return;
   }
@@ -1097,14 +1101,27 @@ function createPreviewWindow(filePath: string, baseDir?: string, mode: 'file' | 
   previewWindow = win;
   win.loadURL(url);
 
+  win.webContents.on('will-prevent-unload', (event) => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      title: t('preview.unsavedChanges'),
+      message: t('preview.discardChanges'),
+      buttons: [t('preview.keepEditing'), t('preview.discard')],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (choice === 1) event.preventDefault();
+  });
+
   win.on('close', () => {
     try {
       const bounds = win.getBounds();
       const cachePath = path.join(app.getPath('userData'), 'preview-window-bounds.json');
       fs.writeFileSync(cachePath, JSON.stringify(bounds), 'utf-8');
     } catch {}
-    previewWindow = null;
   });
+  win.on('closed', () => { if (previewWindow === win) previewWindow = null; });
 
   win.webContents.setWindowOpenHandler(({ url: u }) => {
     shell.openExternal(u);
@@ -1164,6 +1181,12 @@ app.on('open-url', (event, url) => {
 // ── App ready ──
 
 app.whenReady().then(async () => {
+  installPreviewRequestInterceptor(session.defaultSession.webRequest, {
+    port: () => serverPort,
+    authenticated: () => getAuthState().status === 'authenticated',
+    trustedWindowIds: () => [mainWindow, previewWindow].filter((window): window is BrowserWindow => !!window && !window.isDestroyed()).map(window => window.webContents.id),
+    credential: previewRequestCredential,
+  });
   mainDiagnosticLog.info('app-ready', { appVersion: app.getVersion(), platform: process.platform });
   try {
     initializeDeploymentConfig();
@@ -1267,9 +1290,9 @@ app.whenReady().then(async () => {
     wsServerPort,
   }));
 
-  ipcMain.handle('preview:open', (_event: Electron.IpcMainInvokeEvent, filePath: string, baseDir?: string, mode?: 'file' | 'diff') => {
+  ipcMain.handle('preview:open', (_event: Electron.IpcMainInvokeEvent, filePath: string, baseDir?: string, mode?: 'file' | 'diff', sessionId?: string) => {
     const safeMode = mode === 'diff' ? 'diff' : 'file';
-    createPreviewWindow(filePath, baseDir, safeMode);
+    createPreviewWindow(filePath, baseDir, safeMode, sessionId);
   });
 
   ipcMain.on('preview:is-open', (event) => {

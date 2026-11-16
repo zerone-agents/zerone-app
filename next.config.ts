@@ -9,7 +9,7 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https: wss: ws:",
+  "connect-src 'self' blob: https: wss: ws:",
   "media-src 'self' data: blob:",
   "worker-src 'self' blob:",
   "frame-src 'self' https:",
@@ -40,11 +40,17 @@ const nextConfig: NextConfig = {
     'sharp',
     'ws',
   ],
+  outputFileTracingIncludes: {
+    '/*': ['./node_modules/@zerone-agent/agent-sdk/dist/tools/*.txt'],
+  },
   outputFileTracingExcludes: {
     '/*': repositoryOnlyTraceExcludes,
   },
   env: {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
+    // Windows keeps the existing viewer until its scoped native access is implemented.
+    NEXT_PUBLIC_TEST_UNIFIED_PREVIEW: process.env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW
+      ?? (process.platform === 'darwin' ? '1' : '0'),
     AGENT_SDK_VERSION: pkg.dependencies['@zerone-agent/agent-sdk'],
   },
   allowedDevOrigins: ['127.0.0.1'],

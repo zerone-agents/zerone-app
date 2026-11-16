@@ -8,11 +8,30 @@ import {
   createBuilderConfig,
   parsePackArguments,
   resolvePackCommands,
+  assertPreviewPackTarget,
+  defaultPreviewPackArchitecture,
 } from '../../../scripts/pack-electron';
 
 const root = process.cwd();
 
 describe('deployment-aware Electron packaging', () => {
+  it('defaults macOS preview packages to the current native architecture', () => {
+    assert.deepEqual(defaultPreviewPackArchitecture(true, 'darwin', 'arm64', ['--mac']), ['--mac', '--arm64']);
+    assert.deepEqual(defaultPreviewPackArchitecture(true, 'darwin', 'x64', []), ['--x64']);
+    assert.deepEqual(defaultPreviewPackArchitecture(true, 'darwin', 'arm64', ['--mac', '--x64']), ['--mac', '--x64']);
+    assert.deepEqual(defaultPreviewPackArchitecture(false, 'darwin', 'arm64', ['--mac']), ['--mac']);
+    assert.deepEqual(defaultPreviewPackArchitecture(true, 'linux', 'x64', ['--linux']), ['--linux']);
+  });
+  it('rejects experimental preview packages without a matching native target', () => {
+    assert.doesNotThrow(() => assertPreviewPackTarget(false, 'darwin', 'arm64', ['--win']));
+    assert.doesNotThrow(() => assertPreviewPackTarget(true, 'darwin', 'arm64', ['--mac', '--arm64']));
+    assert.doesNotThrow(() => assertPreviewPackTarget(true, 'linux', 'x64', ['--linux', '--x64']));
+    assert.throws(() => assertPreviewPackTarget(true, 'darwin', 'arm64', ['--win']), /platform/i);
+    assert.throws(() => assertPreviewPackTarget(true, 'win32', 'x64', ['--win']), /platform/i);
+    assert.throws(() => assertPreviewPackTarget(true, 'darwin', 'arm64', ['--mac']), /arch/i);
+    assert.throws(() => assertPreviewPackTarget(true, 'darwin', 'arm64', ['--mac', '--x64']), /arch/i);
+    assert.throws(() => assertPreviewPackTarget(true, 'darwin', 'arm64', ['--mac', '--universal']), /arch/i);
+  });
   it('defaults to Zerone Cloud and forwards builder arguments', () => {
     assert.deepEqual(
       parsePackArguments(['--deployment', 'private-ayu', '--mac', '--arm64']),

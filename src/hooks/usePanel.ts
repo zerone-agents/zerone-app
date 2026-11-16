@@ -28,7 +28,9 @@ export interface PanelContextValue {
   previewFile: string | null;
   previewMode: "file" | "diff";
   previewRevision: string | null;
-  setPreviewFile: (path: string | null, mode?: "file" | "diff", revision?: string | null) => void;
+  setPreviewFile: (path: string | null, mode?: "file" | "diff", revision?: string | null) => boolean;
+  setPreviewDiscardGuard: (guard: (() => boolean) | null) => void;
+  confirmPreviewNavigation: () => boolean;
   isUserBound: boolean;
   setIsUserBound: (bound: boolean) => void;
   maxPreviewWidth: number;

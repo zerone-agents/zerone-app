@@ -34,6 +34,7 @@ interface EditViewProps {
   onSave?: () => void;
   searchRanges?: Array<{ from: number; to: number }>;
   activeSearchIndex?: number;
+  readOnly?: boolean;
 }
 
 const setSearchDecorations = StateEffect.define<Array<{ from: number; to: number; active: boolean }>>();
@@ -60,7 +61,7 @@ const searchDecorationField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-export function EditView({ content, language, isDark, onChange, onSave, searchRanges = [], activeSearchIndex = 0 }: EditViewProps) {
+export function EditView({ content, language, isDark, onChange, onSave, searchRanges = [], activeSearchIndex = 0, readOnly = false }: EditViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -77,6 +78,8 @@ export function EditView({ content, language, isDark, onChange, onSave, searchRa
   const getExtensions = useCallback(() => {
     const ext: Extension[] = [
       EditorView.lineWrapping,
+      EditorState.readOnly.of(readOnly),
+      EditorView.editable.of(!readOnly),
       keymap.of(defaultKeymap),
       keymap.of([
         {
@@ -124,7 +127,7 @@ export function EditView({ content, language, isDark, onChange, onSave, searchRa
     }
 
     return ext;
-  }, [isDark, language]);
+  }, [isDark, language, readOnly]);
 
   useEffect(() => {
     if (!containerRef.current) return;

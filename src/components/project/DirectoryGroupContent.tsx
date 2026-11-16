@@ -140,13 +140,13 @@ export function DirectoryGroupContent({ directory, searchQuery, onFileSelect, on
         const data = await res.json();
         if (controller.signal.aborted) return;
         const newTree: FileTreeNode[] = data.tree || [];
-        setTree(newTree);
-        await loadExpandedCascade(
+        const expandedTree = await loadExpandedCascade(
           newTree,
           expandedDirsRef.current,
           loadDirectory,
-          (t) => setTree(t),
+          () => {},
         );
+        if (!controller.signal.aborted) setTree(expandedTree);
       } else {
         const errData = await res.json().catch(() => ({ error: res.statusText }));
         setTree([]);

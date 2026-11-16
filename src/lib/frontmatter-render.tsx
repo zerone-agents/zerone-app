@@ -1,37 +1,8 @@
 'use client';
 
-const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
-
-export interface FrontmatterPair {
-  key: string;
-  value: string;
-}
-
-export function extractFrontmatter(content: string): { pairs: FrontmatterPair[]; body: string } | null {
-  const match = content.match(FRONTMATTER_RE);
-  if (!match) return null;
-
-  const yaml = match[1];
-  const pairs: FrontmatterPair[] = [];
-
-  for (const line of yaml.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-
-    const colonIndex = trimmed.indexOf(':');
-    if (colonIndex === -1) continue;
-
-    const key = trimmed.slice(0, colonIndex).trim();
-    const val = trimmed.slice(colonIndex + 1).trim();
-    if (!key) continue;
-
-    pairs.push({ key, value: val });
-  }
-
-  if (pairs.length === 0) return null;
-
-  return { pairs, body: content.slice(match[0].length) };
-}
+import type { FrontmatterPair } from './frontmatter';
+export { extractFrontmatter } from './frontmatter';
+export type { FrontmatterPair } from './frontmatter';
 
 export function FrontmatterTable({ pairs }: { pairs: FrontmatterPair[] }) {
   return (
