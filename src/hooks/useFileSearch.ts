@@ -18,7 +18,8 @@ export function useFileSearch(content: string) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [index, setIndex] = useState(0);
-  const ranges = useMemo(() => findTextRanges(content, query), [content, query]);
+  // CodeMirror normalizes all line separators before assigning document offsets.
+  const ranges = useMemo(() => findTextRanges(content.replace(/\r\n?|\n/g, '\n'), query), [content, query]);
 
   const currentIndex = ranges.length ? Math.min(index, ranges.length - 1) : 0;
 
