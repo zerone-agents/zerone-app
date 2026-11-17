@@ -3,7 +3,6 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
 import { copyPreviewNativeBinding } from '../../../scripts/copy-preview-native-binding.mjs';
 
@@ -33,14 +32,12 @@ describe('preview native packaging', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
-  it('does not skip an unsupported native build when preview is enabled', () => {
-    const script = path.resolve('scripts/build-preview-native.mjs');
-    const code = `Object.defineProperty(process, 'platform', { value: 'win32' }); process.argv.push('--skip-unsupported'); await import(${JSON.stringify(pathToFileURL(script).href)});`;
-    const run = (enabled: string) => spawnSync(process.execPath, ['--input-type=module', '-e', code], {
-      env: { ...process.env, NEXT_PUBLIC_TEST_UNIFIED_PREVIEW: enabled }, encoding: 'utf8',
-    });
-    assert.equal(run('0').status, 0);
-    assert.equal(run('1').status, 1);
+  it('resolves the native build plan per platform', async () => {
+    const { resolvePreviewBuildPlan } = await import('../../../scripts/build-preview-native.mjs');
+    assert.deepEqual(resolvePreviewBuildPlan('freebsd', { NEXT_PUBLIC_TEST_UNIFIED_PREVIEW: '1' }), { supported: false, enabled: true });
+    assert.deepEqual(resolvePreviewBuildPlan('win32', {}), { supported: true, enabled: false });
+    assert.deepEqual(resolvePreviewBuildPlan('darwin', {}), { supported: true, enabled: true });
+    assert.deepEqual(resolvePreviewBuildPlan('linux', {}), { supported: true, enabled: false });
   });
 
   it('includes public assets and static chunks in standalone output', async () => {
