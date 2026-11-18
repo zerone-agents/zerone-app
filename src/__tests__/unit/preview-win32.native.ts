@@ -15,6 +15,18 @@ function loadNative(): ScopedFileOpener & { openRootHandle?: (root: string) => n
   return require(modulePath);
 }
 
+/* Symlink privilege probe: creation is EPERM without admin or Developer Mode. */
+function canCreateSymlinks(): boolean {
+  if (canCreateSymlinks.cached === undefined) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-symlink-probe-'));
+    try { fs.symlinkSync(dir, path.join(dir, 'probe')); canCreateSymlinks.cached = true; }
+    catch { canCreateSymlinks.cached = false; console.error('[preview-win32] Symlink tests skipped: enable Windows Developer Mode (or run elevated) to exercise them.'); }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+  return canCreateSymlinks.cached;
+}
+Object.defineProperty(canCreateSymlinks, 'cached', { value: undefined, writable: true, configurable: true });
+
 describe('Windows scoped preview native binding', { skip: !isWindows }, () => {
   it('opens an authorized root and returns an fd whose identity matches fs.stat', async () => {
     const native = loadNative();
@@ -54,5 +66,153 @@ describe('Windows scoped preview native binding', { skip: !isWindows }, () => {
     assert.throws(() => native.openRootHandle!(String.raw`\\?\C:\Windows`), /Invalid scoped root request/);
     assert.throws(() => native.openRootHandle!('relative/path'), /Invalid scoped root request/);
     assert.throws(() => native.openRootHandle!(''), /Invalid scoped root request/);
+  });
+
+  it('opens a nested file through verified directory hops', () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      fs.mkdirSync(path.join(root, 'a', 'b'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'a', 'b', 'file.txt'), 'trusted');
+      const identity = fs.statSync(root, { bigint: true });
+      const fd = native.openScoped(root, path.join('a', 'b', 'file.txt'), identity.dev, identity.ino);
+      try {
+        const buffer = Buffer.alloc(7);
+        assert.equal(scopedIo.readSync(fd, buffer, 0, 7, 0), 7);
+        assert.equal(buffer.toString('utf8'), 'trusted');
+      } finally { scopedIo.closeSync(fd); }
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('accepts forward slashes as component separators', () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      fs.writeFileSync(path.join(root, 'file.txt'), 'x');
+      const identity = fs.statSync(root, { bigint: true });
+      const fd = native.openScoped(root, 'file.txt', identity.dev, identity.ino);
+      scopedIo.closeSync(fd);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('returns a writable handle for openScopedWrite', () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      fs.writeFileSync(path.join(root, 'file.txt'), 'old');
+      const identity = fs.statSync(root, { bigint: true });
+      const fd = native.openScopedWrite!(root, 'file.txt', identity.dev, identity.ino);
+      try {
+        scopedIo.writeSync(fd, Buffer.from('new'), 0, 3, 0);
+        assert.equal(fs.readFileSync(path.join(root, 'file.txt'), 'utf8'), 'new');
+      } finally { scopedIo.closeSync(fd); }
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('refuses traversal, empty and dot components', () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      /* Create the intermediate directory so the walk reaches '..' instead of
+       * failing earlier on a missing component. */
+      fs.mkdirSync(path.join(root, 'a'), { recursive: true });
+      const identity = fs.statSync(root, { bigint: true });
+      /* Component-level hazards → "Unsafe path component". */
+      for (const bad of ['..', 'a/../b', 'a//b', '.']) {
+        assert.throws(() => native.openScoped(root, bad, identity.dev, identity.ino), /component/i, bad);
+      }
+      /* Leading/trailing separators are a malformed request, matching the
+       * POSIX "Invalid scoped file request" branch (not a component error). */
+      for (const bad of ['/a', 'a/']) {
+        assert.throws(() => native.openScoped(root, bad, identity.dev, identity.ino), /Invalid scoped file request/i, bad);
+      }
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('refuses an intermediate junction escape to a file outside the root', () => {
+    const native = loadNative();
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      const root = path.join(parent, 'root');
+      const outside = path.join(parent, 'outside');
+      fs.mkdirSync(path.join(root, 'real'), { recursive: true });
+      fs.mkdirSync(outside);
+      fs.writeFileSync(path.join(outside, 'escaped.txt'), 'outside');
+      fs.symlinkSync(outside, path.join(root, 'escape'), 'junction');
+      const identity = fs.statSync(root, { bigint: true });
+      assert.throws(() => native.openScoped(root, path.join('escape', 'escaped.txt'), identity.dev, identity.ino), /Unable to open scoped file/);
+    } finally { fs.rmSync(parent, { recursive: true, force: true }); }
+  });
+
+  it('refuses a junction as the final component', () => {
+    const native = loadNative();
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      const root = path.join(parent, 'root');
+      const outside = path.join(parent, 'outside');
+      fs.mkdirSync(root, { recursive: true });
+      fs.mkdirSync(outside);
+      fs.writeFileSync(path.join(outside, 'file.txt'), 'outside');
+      fs.symlinkSync(outside, path.join(root, 'link'), 'junction');
+      const identity = fs.statSync(root, { bigint: true });
+      assert.throws(() => native.openScoped(root, 'link', identity.dev, identity.ino), /Unable to open scoped file/);
+    } finally { fs.rmSync(parent, { recursive: true, force: true }); }
+  });
+
+  it('refuses alternate data stream syntax, reserved device names, trailing dots and spaces', () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      fs.writeFileSync(path.join(root, 'file.txt'), 'x');
+      const identity = fs.statSync(root, { bigint: true });
+      for (const bad of ['file.txt::$DATA', 'NUL.txt', 'CON', 'file.txt.', 'file.txt ']) {
+        assert.throws(() => native.openScoped(root, bad, identity.dev, identity.ino), /Unable to open scoped file|Unsafe path component/, bad);
+      }
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('refuses a changed root identity and a missing file', () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      const identity = fs.statSync(root, { bigint: true });
+      assert.throws(() => native.openScoped(root, 'file.txt', identity.dev + 1n, identity.ino), /Authorized root changed/);
+      assert.throws(() => native.openScoped(root, 'missing.txt', identity.dev, identity.ino), /Unable to open scoped file/);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('keeps reading through the handle when an ancestor rename is blocked by the OS', () => {
+    const native = loadNative();
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      const root = path.join(parent, 'root');
+      fs.mkdirSync(path.join(root, 'dir'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'dir', 'file.txt'), 'trusted');
+      const identity = fs.statSync(root, { bigint: true });
+      const fd = native.openScoped(root, path.join('dir', 'file.txt'), identity.dev, identity.ino);
+      try {
+        /* On Windows, renaming an ANCESTOR directory of an open handle fails
+         * with EPERM regardless of FILE_SHARE_DELETE — the OS itself prevents
+         * the swap. The file handle must still read correctly afterwards. */
+        assert.throws(() => fs.renameSync(root, path.join(parent, 'moved')), /EPERM/);
+        const buffer = Buffer.alloc(7);
+        assert.equal(scopedIo.readSync(fd, buffer, 0, 7, 0), 7);
+        assert.equal(buffer.toString('utf8'), 'trusted');
+      } finally { scopedIo.closeSync(fd); }
+    } finally { fs.rmSync(parent, { recursive: true, force: true }); }
+  });
+
+  it('refuses a file symlink at the final component', { skip: !canCreateSymlinks() }, () => {
+    const native = loadNative();
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      const root = path.join(parent, 'root');
+      const outside = path.join(parent, 'outside');
+      fs.mkdirSync(root, { recursive: true });
+      fs.writeFileSync(outside, 'outside');
+      fs.symlinkSync(outside, path.join(root, 'link.txt'));
+      const identity = fs.statSync(root, { bigint: true });
+      assert.throws(() => native.openScoped(root, 'link.txt', identity.dev, identity.ino), /Unable to open scoped file/);
+    } finally { fs.rmSync(parent, { recursive: true, force: true }); }
   });
 });

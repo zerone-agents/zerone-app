@@ -326,6 +326,121 @@ static napi_value open_root_handle(napi_env env, napi_callback_info info) {
   return result;
 }
 
+/* ---- openScoped / openScopedWrite ---- */
+
+/* Walks `relative` beneath an already-verified root handle. Every component
+ * (including the final one) opens with FILE_OPEN_REPARSE_POINT and is rejected
+ * when it is a reparse point; intermediates must be directories. `relative` is
+ * mutated transiently (NUL-splitting) and must not be reused by the caller. */
+static int walk_relative(HANDLE root, wchar_t *relative, size_t units, int write_final,
+                         HANDLE *out_final, const char **error) {
+  HANDLE current = root;
+  int owns_current = 0;
+  size_t index = 0;
+  while (index < units) {
+    size_t end = index;
+    while (end < units && relative[end] != L'\\' && relative[end] != L'/') end++;
+    size_t length = end - index;
+    wchar_t saved = relative[end];
+    relative[end] = L'\0';
+    wchar_t *component = relative + index;
+    int bad = length == 0 || length > MAX_COMPONENT_UNITS ||
+              wcscmp(component, L".") == 0 || wcscmp(component, L"..") == 0 ||
+              !valid_component(component, length);
+    relative[end] = saved;
+    if (bad) { *error = "Unsafe path component"; goto fail; }
+    int has_more = end < units;
+    HANDLE child = open_child_by_name(current, component, length, has_more,
+                                      has_more ? 0 : (write_final ? (GENERIC_WRITE | DELETE) : 0),
+                                      FILE_OPEN_L, NULL);
+    if (!child) { *error = "Unable to open scoped file"; goto fail; }
+    if (reject_reparse(child) != 0) { CloseHandle(child); *error = "Unable to open scoped file"; goto fail; }
+    int is_directory = 0;
+    if (query_is_directory(child, &is_directory) != 0) { CloseHandle(child); *error = "Unable to open scoped file"; goto fail; }
+    if (has_more) {
+      if (!is_directory) { CloseHandle(child); *error = "Unable to open scoped file"; goto fail; }
+      if (owns_current) CloseHandle(current);
+      current = child;
+      owns_current = 1;
+#ifdef PREVIEW_TEST_HOOK
+      if (preview_test_pause("DIR\n") != 0) { *error = "Test synchronization failed"; goto fail; }
+#endif
+    } else {
+      if (is_directory) { CloseHandle(child); *error = "Not a regular file"; goto fail; }
+      *out_final = child;
+      /* Close the parent directory handle on success too, so only the final
+       * file handle remains open (mirrors the POSIX close(fd) descent). */
+      if (owns_current) CloseHandle(current);
+      return 0;
+    }
+    index = end + 1;
+  }
+  *error = "Unsafe path component";
+fail:
+  if (owns_current) CloseHandle(current);
+  return -1;
+}
+
+static napi_value open_scoped(napi_env env, napi_callback_info info) {
+  napi_value args[4], result;
+  void *mode = NULL;
+  size_t argc = 4, root_len = 0, path_len = 0, actual = 0;
+  uint64_t expected_dev = 0, expected_ino = 0, device = 0, inode = 0;
+  bool lossless = false;
+  char *root = NULL, *relative = NULL;
+  wchar_t *root_wide = NULL, *ntpath = NULL, *relative_wide = NULL;
+  size_t root_units = 0, nt_units = 0, relative_units = 0;
+  HANDLE handle = NULL;
+  const char *error = "Invalid scoped file request";
+  int is_directory = 0;
+  if (nt_init() != 0) { throw_error(env, "Unable to initialize scoped file access"); return NULL; }
+  if (napi_get_cb_info(env, info, &argc, args, NULL, &mode) != napi_ok || argc != 4 ||
+      napi_get_value_string_utf8(env, args[0], NULL, 0, &root_len) != napi_ok ||
+      napi_get_value_string_utf8(env, args[1], NULL, 0, &path_len) != napi_ok ||
+      !root_len || !path_len || root_len > MAX_PATH_BYTES || path_len > MAX_PATH_BYTES ||
+      napi_get_value_bigint_uint64(env, args[2], &expected_dev, &lossless) != napi_ok || !lossless ||
+      napi_get_value_bigint_uint64(env, args[3], &expected_ino, &lossless) != napi_ok || !lossless) {
+    throw_error(env, error); return NULL;
+  }
+  root = (char *)malloc(root_len + 1);
+  relative = (char *)malloc(path_len + 1);
+  if (!root || !relative ||
+      napi_get_value_string_utf8(env, args[0], root, root_len + 1, &actual) != napi_ok || actual != root_len ||
+      napi_get_value_string_utf8(env, args[1], relative, path_len + 1, &actual) != napi_ok || actual != path_len ||
+      utf8_to_utf16(root, root_len, &root_wide, &root_units) != 0 ||
+      utf8_to_utf16(relative, path_len, &relative_wide, &relative_units) != 0 ||
+      relative_wide[0] == L'\\' || relative_wide[0] == L'/' ||
+      relative_wide[relative_units - 1] == L'\\' || relative_wide[relative_units - 1] == L'/' ||
+      build_root_ntpath(root_wide, root_units, &ntpath, &nt_units) != 0) {
+    goto fail;
+  }
+  handle = open_by_ntpath(ntpath, nt_units, 1);
+  if (!handle || reject_reparse(handle) != 0 || query_is_directory(handle, &is_directory) != 0 || !is_directory ||
+      query_identity(handle, &device, &inode) != 0 || device != expected_dev || inode != expected_ino) {
+    error = "Authorized root changed";
+    goto fail;
+  }
+#ifdef PREVIEW_TEST_HOOK
+  if (preview_test_pause("ROOT\n") != 0) { error = "Test synchronization failed"; goto fail; }
+#endif
+  {
+    HANDLE final_handle = NULL;
+    if (walk_relative(handle, relative_wide, relative_units, mode == (void *)1, &final_handle, &error) != 0) goto fail;
+    CloseHandle(handle);
+    handle = NULL;
+    int fd = handle_to_fd(final_handle, mode == (void *)1);
+    if (fd < 0) { error = "Unable to return file handle"; goto fail; }
+    free(root); free(relative); free(root_wide); free(ntpath); free(relative_wide);
+    if (napi_create_int32(env, fd, &result) != napi_ok) { _close(fd); return NULL; }
+    return result;
+  }
+fail:
+  if (handle) CloseHandle(handle);
+  free(root); free(relative); free(root_wide); free(ntpath); free(relative_wide);
+  throw_error(env, error);
+  return NULL;
+}
+
 /* ---- Scoped I/O verbs ----
  * libuv >= 1.49 (Node 23+) keeps its own fd table on Windows and rejects CRT
  * fds with EBADF, so every stat/read/write/fsync/close on a scoped handle goes
@@ -517,8 +632,7 @@ static napi_value init(napi_env env, napi_value exports) {
     }
   }
   const char *const contract[] = {
-    "openScoped", "openScopedWrite", "copyMetadata", "openScopedDirectory",
-    "openChild", "replaceChild", "removeStagedChild",
+    "copyMetadata", "openScopedDirectory", "openChild", "replaceChild", "removeStagedChild",
   };
   for (size_t i = 0; i < sizeof(contract) / sizeof(contract[0]); i++) {
     if (napi_create_function(env, contract[i], NAPI_AUTO_LENGTH, not_implemented, NULL, &function) != napi_ok ||
@@ -526,6 +640,13 @@ static napi_value init(napi_env env, napi_value exports) {
       napi_throw_error(env, NULL, "Unable to initialize scoped file access");
       return NULL;
     }
+  }
+  if (napi_create_function(env, "openScoped", NAPI_AUTO_LENGTH, open_scoped, NULL, &function) != napi_ok ||
+      napi_set_named_property(env, exports, "openScoped", function) != napi_ok ||
+      napi_create_function(env, "openScopedWrite", NAPI_AUTO_LENGTH, open_scoped, (void *)1, &function) != napi_ok ||
+      napi_set_named_property(env, exports, "openScopedWrite", function) != napi_ok) {
+    napi_throw_error(env, NULL, "Unable to initialize scoped file access");
+    return NULL;
   }
   return exports;
 }
