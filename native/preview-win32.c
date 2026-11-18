@@ -12,8 +12,521 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* ---- NT plumbing (dynamic; no extra link dependencies) ---- */
+
+typedef LONG NTSTATUS;
+#define NT_SUCCESS(s) ((NTSTATUS)(s) >= 0)
+
+typedef struct _UNICODE_STRING_L {
+  USHORT Length;
+  USHORT MaximumLength;
+  PWSTR Buffer;
+} UNICODE_STRING_L;
+
+typedef struct _OBJECT_ATTRIBUTES_L {
+  ULONG Length;
+  HANDLE RootDirectory;
+  UNICODE_STRING_L *ObjectName;
+  ULONG Attributes;
+  PVOID SecurityDescriptor;
+  PVOID SecurityQualityOfService;
+} OBJECT_ATTRIBUTES_L;
+
+typedef struct _IO_STATUS_BLOCK_L {
+  union { NTSTATUS Status; PVOID Pointer; } Status;
+  ULONG_PTR Information;
+} IO_STATUS_BLOCK_L;
+
+typedef NTSTATUS (NTAPI *PNtCreateFile)(PHANDLE, ACCESS_MASK, OBJECT_ATTRIBUTES_L *, IO_STATUS_BLOCK_L *,
+                                        PLARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, PVOID, ULONG);
+typedef NTSTATUS (NTAPI *PNtSetInformationFile)(HANDLE, IO_STATUS_BLOCK_L *, PVOID, ULONG, ULONG);
+
+static PNtCreateFile nt_create_file;
+static PNtSetInformationFile nt_set_information_file;
+static int nt_loaded;
+
+static int nt_init(void) {
+  if (nt_loaded) return nt_create_file && nt_set_information_file ? 0 : -1;
+  nt_loaded = 1;
+  HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
+  if (!ntdll) return -1;
+  nt_create_file = (PNtCreateFile)(void *)GetProcAddress(ntdll, "NtCreateFile");
+  nt_set_information_file = (PNtSetInformationFile)(void *)GetProcAddress(ntdll, "NtSetInformationFile");
+  return nt_create_file && nt_set_information_file ? 0 : -1;
+}
+
+#define FILE_DIRECTORY_FILE_L          0x00000001
+#define FILE_SYNCHRONOUS_IO_NONALERT_L 0x00000020
+#define FILE_OPEN_REPARSE_POINT_L      0x00200000
+#define FILE_OPEN_L                    1
+#define FILE_CREATE_L                  2
+#define OBJ_CASE_INSENSITIVE_L         0x00000040L
+
+#define INIT_OBJECT_ATTRIBUTES(p, n, a, r, s) do { \
+  (p)->Length = sizeof(OBJECT_ATTRIBUTES_L);       \
+  (p)->RootDirectory = (r);                        \
+  (p)->ObjectName = (n);                           \
+  (p)->Attributes = (a);                           \
+  (p)->SecurityDescriptor = (s);                   \
+  (p)->SecurityQualityOfService = NULL;            \
+} while (0)
+
+typedef struct _FILE_RENAME_INFORMATION_L {
+  union { BOOLEAN ReplaceIfExists; ULONG Flags; } Flags;
+  HANDLE RootDirectory;
+  ULONG FileNameLength;
+  WCHAR FileName[1];
+} FILE_RENAME_INFORMATION_L;
+
+/* These information-class structures live in winternl.h in the SDK; declare
+ * local equivalents instead of pulling in winternl.h. */
+typedef struct _FILE_ATTRIBUTE_TAG_INFORMATION_L {
+  ULONG FileAttributes;
+  ULONG ReparseTag;
+} FILE_ATTRIBUTE_TAG_INFORMATION_L;
+
+typedef struct _FILE_STANDARD_INFORMATION_L {
+  LARGE_INTEGER AllocationSize;
+  LARGE_INTEGER EndOfFile;
+  ULONG NumberOfLinks;
+  BOOLEAN DeletePending;
+  BOOLEAN Directory;
+} FILE_STANDARD_INFORMATION_L;
+
+typedef struct _FILE_BASIC_INFORMATION_L {
+  LARGE_INTEGER CreationTime;
+  LARGE_INTEGER LastAccessTime;
+  LARGE_INTEGER LastWriteTime;
+  LARGE_INTEGER ChangeTime;
+  ULONG FileAttributes;
+} FILE_BASIC_INFORMATION_L;
+
+#define FileRenameInformationExClass      65
+#define FileDispositionInformationExClass 64
+#define FILE_RENAME_FLAG_REPLACE_IF_EXISTS_L         0x00000001
+#define FILE_RENAME_FLAG_POSIX_SEMANTICS_L           0x00000002
+#define FILE_RENAME_FLAG_IGNORE_READONLY_ATTRIBUTE_L 0x00000080
+#define FILE_DISPOSITION_FLAG_DELETE_L               0x00000001
+#define FILE_DISPOSITION_FLAG_POSIX_SEMANTICS_L      0x00000002
+
+#ifdef PREVIEW_TEST_HOOK
+static int preview_test_pause(const char *marker) {
+  if (!getenv("ZERONE_PREVIEW_TEST_PAUSE")) return 0;
+  size_t length = strlen(marker);
+  char response;
+  return _write(2, marker, (unsigned)length) == (int)length && _read(0, &response, 1) == 1 ? 0 : -1;
+}
+#endif
+
+/* ---- Shared helpers ---- */
+
+#define MAX_PATH_BYTES 65535   /* root and relative, UTF-8, mirroring preview-posix.c */
+#define MAX_COMPONENT_UNITS 255 /* NTFS per-component limit in UTF-16 units */
+
+static void throw_error(napi_env env, const char *message) {
+  napi_throw_error(env, NULL, message);
+}
+
+static int utf8_to_utf16(const char *input, size_t length, wchar_t **out, size_t *out_units) {
+  if (!input || !length || length > MAX_PATH_BYTES) return -1;
+  int units = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, input, (int)length, NULL, 0);
+  if (units <= 0 || (size_t)units > 32767) return -1;
+  wchar_t *buffer = (wchar_t *)malloc(sizeof(wchar_t) * (size_t)units);
+  if (!buffer) return -1;
+  if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, input, (int)length, buffer, units) != units) {
+    free(buffer);
+    return -1;
+  }
+  *out = buffer;
+  *out_units = (size_t)units;
+  return 0;
+}
+
+static int is_reserved_component(const wchar_t *name, size_t units) {
+  static const wchar_t *const names[] = {
+    L"CON", L"PRN", L"AUX", L"NUL",
+    L"COM0", L"COM1", L"COM2", L"COM3", L"COM4", L"COM5", L"COM6", L"COM7", L"COM8", L"COM9",
+    L"LPT0", L"LPT1", L"LPT2", L"LPT3", L"LPT4", L"LPT5", L"LPT6", L"LPT7", L"LPT8", L"LPT9",
+    L"COM\x00B9", L"COM\x00B2", L"COM\x00B3", L"LPT\x00B9", L"LPT\x00B2", L"LPT\x00B3",
+  };
+  if (units == 0 || units > 5) return 0;
+  for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+    const wchar_t *candidate = names[i];
+    size_t j = 0;
+    for (; j < units; j++) {
+      wchar_t upper = name[j];
+      if (upper >= L'a' && upper <= L'z') upper = upper - L'a' + L'A';
+      if (upper != candidate[j]) break;
+    }
+    if (j == units && candidate[j] == L'\0') return 1;
+  }
+  return 0;
+}
+
+/* Mirrors child_name() in preview-posix.c plus Windows-specific hazards. */
+static int valid_component(const wchar_t *name, size_t units) {
+  if (units == 0 || units > MAX_COMPONENT_UNITS) return 0;
+  if (wcscmp(name, L".") == 0 || wcscmp(name, L"..") == 0) return 0;
+  for (size_t i = 0; i < units; i++) {
+    wchar_t c = name[i];
+    if (c < 0x20 || c == L'"' || c == L'*' || c == L'<' || c == L'>' || c == L'?' || c == L'|' || c == L':') return 0;
+  }
+  if (name[units - 1] == L'.' || name[units - 1] == L' ') return 0;
+  if (is_reserved_component(name, units)) return 0;
+  return 1;
+}
+
+/* Builds an NT absolute path: C:\x -> \??\C:\x ; \\srv\share -> \??\UNC\srv\share . */
+static int build_root_ntpath(const wchar_t *root, size_t units, wchar_t **out, size_t *out_units) {
+  if (units == 0 || units > 32760) return -1;
+  if (root[0] == L'\\' && root[1] == L'\\' && root[2] == L'?' && root[3] == L'\\') return -1; /* non-canonical \\?\ form */
+  const wchar_t *suffix;
+  size_t prefix_units;
+  if (root[0] == L'\\' && root[1] == L'\\') {
+    if (units < 3) return -1;
+    suffix = root + 2;
+    prefix_units = 8; /* \??\UNC\ */
+  } else {
+    if (units < 3) return -1;
+    wchar_t drive = root[0];
+    if (!((drive >= L'A' && drive <= L'Z') || (drive >= L'a' && drive <= L'z')) || root[1] != L':') return -1;
+    if (root[2] != L'\\' && root[2] != L'/') return -1;
+    suffix = root;
+    prefix_units = 4; /* \??\ */
+  }
+  size_t total = prefix_units + units + 1;
+  wchar_t *buffer = (wchar_t *)malloc(sizeof(wchar_t) * total);
+  if (!buffer) return -1;
+  if (prefix_units == 8) {
+    memcpy(buffer, L"\\??\\UNC\\", sizeof(wchar_t) * 8);
+    memcpy(buffer + 8, suffix, sizeof(wchar_t) * (units - 2));
+    buffer[8 + units - 2] = L'\0';
+  } else {
+    memcpy(buffer, L"\\??\\", sizeof(wchar_t) * 4);
+    memcpy(buffer + 4, suffix, sizeof(wchar_t) * units);
+    buffer[4 + units] = L'\0';
+  }
+  for (size_t i = 0; buffer[i]; i++) if (buffer[i] == L'/') buffer[i] = L'\\';
+  *out = buffer;
+  *out_units = prefix_units == 8 ? 8 + units - 2 : 4 + units;
+  return 0;
+}
+
+/* dev/ino from the same source libuv uses for fs.stat({bigint:true}): FileIdInfo
+ * first (ReFS-safe, 128-bit id truncated to low 64), BY_HANDLE fallback (NTFS). */
+static int query_identity(HANDLE handle, uint64_t *device, uint64_t *inode) {
+  FILE_ID_INFO file_id;
+  if (GetFileInformationByHandleEx(handle, FileIdInfo, &file_id, sizeof(file_id))) {
+    /* VolumeSerialNumber is a ULONGLONG but only the low DWORD is written by
+     * the kernel; truncate like libuv does so dev matches fs.stat({bigint:true}).
+     * FileId is 128-bit; the low 64 bits are what libuv exposes as ino. */
+    *device = (uint64_t)(DWORD)file_id.VolumeSerialNumber;
+    memcpy(inode, file_id.FileId.Identifier, sizeof(uint64_t));
+    return 0;
+  }
+  BY_HANDLE_FILE_INFORMATION info;
+  if (!GetFileInformationByHandle(handle, &info)) return -1;
+  *device = (uint64_t)info.dwVolumeSerialNumber;
+  *inode = ((uint64_t)info.nFileIndexHigh << 32) | (uint64_t)info.nFileIndexLow;
+  return 0;
+}
+
+static int reject_reparse(HANDLE handle) {
+  FILE_ATTRIBUTE_TAG_INFORMATION_L tag;
+  if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tag, sizeof(tag))) return -1;
+  return (tag.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ? -1 : 0;
+}
+
+static int query_is_directory(HANDLE handle, int *is_directory) {
+  FILE_STANDARD_INFORMATION_L standard;
+  if (!GetFileInformationByHandleEx(handle, FileStandardInfo, &standard, sizeof(standard))) return -1;
+  *is_directory = standard.Directory ? 1 : 0;
+  return 0;
+}
+
+/* Bridge a kernel handle into a CRT fd so Node's fs.read/fstat/close work unchanged. */
+static int handle_to_fd(HANDLE handle, int writable) {
+  int fd = _open_osfhandle((intptr_t)handle, (writable ? _O_RDWR : _O_RDONLY) | _O_BINARY);
+  if (fd < 0) {
+    CloseHandle(handle);
+    return -1;
+  }
+  return fd;
+}
+
+static HANDLE open_by_ntpath(const wchar_t *ntpath, size_t units, int want_directory) {
+  UNICODE_STRING_L name;
+  name.Buffer = (PWSTR)ntpath;
+  name.Length = (USHORT)(units * sizeof(wchar_t));
+  name.MaximumLength = name.Length;
+  OBJECT_ATTRIBUTES_L attributes;
+  INIT_OBJECT_ATTRIBUTES(&attributes, &name, OBJ_CASE_INSENSITIVE_L, NULL, NULL);
+  IO_STATUS_BLOCK_L status_block;
+  HANDLE handle = NULL;
+  ACCESS_MASK access = GENERIC_READ | GENERIC_EXECUTE | SYNCHRONIZE;
+  NTSTATUS status = nt_create_file(&handle, access, &attributes, &status_block, NULL, 0,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN_L,
+                                   FILE_OPEN_REPARSE_POINT_L | FILE_SYNCHRONOUS_IO_NONALERT_L | (want_directory ? FILE_DIRECTORY_FILE_L : 0),
+                                   NULL, 0);
+  return NT_SUCCESS(status) ? handle : NULL;
+}
+
+static HANDLE open_child_by_name(HANDLE parent, const wchar_t *name, size_t units, int want_directory,
+                                 ACCESS_MASK extra_access, ULONG disposition, SECURITY_DESCRIPTOR *security_descriptor) {
+  UNICODE_STRING_L child;
+  child.Buffer = (PWSTR)name;
+  child.Length = (USHORT)(units * sizeof(wchar_t));
+  child.MaximumLength = child.Length;
+  OBJECT_ATTRIBUTES_L attributes;
+  INIT_OBJECT_ATTRIBUTES(&attributes, &child, OBJ_CASE_INSENSITIVE_L, parent, security_descriptor);
+  IO_STATUS_BLOCK_L status_block;
+  HANDLE handle = NULL;
+  ACCESS_MASK access = GENERIC_READ | SYNCHRONIZE | extra_access;
+  NTSTATUS status = nt_create_file(&handle, access, &attributes, &status_block, NULL, 0,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, disposition,
+                                   FILE_OPEN_REPARSE_POINT_L | FILE_SYNCHRONOUS_IO_NONALERT_L | (want_directory ? FILE_DIRECTORY_FILE_L : 0),
+                                   NULL, 0);
+  return NT_SUCCESS(status) ? handle : NULL;
+}
+
+/* ---- openRootHandle ---- */
+
+/* Anchoring helper: open a root directory with reparse rejection, no identity expectation. */
+static napi_value open_root_handle(napi_env env, napi_callback_info info) {
+  napi_value args[1], result;
+  size_t argc = 1, root_len = 0, actual = 0;
+  char *root = NULL;
+  wchar_t *wide = NULL, *ntpath = NULL;
+  size_t wide_units = 0, nt_units = 0;
+  HANDLE handle = NULL;
+  int is_directory = 0;
+  if (nt_init() != 0) { throw_error(env, "Unable to initialize scoped file access"); return NULL; }
+  if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 1 ||
+      napi_get_value_string_utf8(env, args[0], NULL, 0, &root_len) != napi_ok || !root_len || root_len > MAX_PATH_BYTES) {
+    throw_error(env, "Invalid scoped root request"); return NULL;
+  }
+  root = (char *)malloc(root_len + 1);
+  if (!root ||
+      napi_get_value_string_utf8(env, args[0], root, root_len + 1, &actual) != napi_ok || actual != root_len ||
+      utf8_to_utf16(root, root_len, &wide, &wide_units) != 0 ||
+      build_root_ntpath(wide, wide_units, &ntpath, &nt_units) != 0) {
+    free(root); free(wide); free(ntpath);
+    throw_error(env, "Invalid scoped root request"); return NULL;
+  }
+  handle = open_by_ntpath(ntpath, nt_units, 1);
+  if (!handle || reject_reparse(handle) != 0 || query_is_directory(handle, &is_directory) != 0 || !is_directory) {
+    if (handle) CloseHandle(handle);
+    free(root); free(wide); free(ntpath);
+    throw_error(env, "Unable to open authorized root"); return NULL;
+  }
+  int fd = handle_to_fd(handle, 0);
+  free(root); free(wide); free(ntpath);
+  if (fd < 0) { throw_error(env, "Unable to return file handle"); return NULL; }
+  if (napi_create_int32(env, fd, &result) != napi_ok) { _close(fd); return NULL; }
+  return result;
+}
+
+/* ---- Scoped I/O verbs ----
+ * libuv >= 1.49 (Node 23+) keeps its own fd table on Windows and rejects CRT
+ * fds with EBADF, so every stat/read/write/fsync/close on a scoped handle goes
+ * through these exports. The fd returned by the scoped-open exports is an
+ * internal token: never hand it to node:fs. */
+
+#define PREVIEW_EPOCH_100NS 116444736000000000ULL
+
+static int fd_to_handle(int32_t fd, HANDLE *out) {
+  intptr_t raw = _get_osfhandle(fd);
+  if (raw == -1 || raw == (intptr_t)INVALID_HANDLE_VALUE) return -1;
+  *out = (HANDLE)raw;
+  return 0;
+}
+
+typedef struct { const char *name; uint64_t number; } stat_number_entry;
+
+static napi_value stat_scoped(napi_env env, napi_callback_info info) {
+  napi_value args[1], result = NULL, value;
+  size_t argc = 1;
+  int32_t fd;
+  HANDLE handle = NULL;
+  uint64_t device = 0, inode = 0;
+  FILE_STANDARD_INFORMATION_L standard;
+  FILE_BASIC_INFORMATION_L basic;
+  stat_number_entry numbers[6];
+  if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 1 ||
+      napi_get_value_int32(env, args[0], &fd) != napi_ok || fd_to_handle(fd, &handle) != 0 ||
+      query_identity(handle, &device, &inode) != 0 ||
+      !GetFileInformationByHandleEx(handle, FileStandardInfo, &standard, sizeof(standard)) ||
+      !GetFileInformationByHandleEx(handle, FileBasicInfo, &basic, sizeof(basic))) {
+    throw_error(env, "Unable to stat scoped file");
+    return NULL;
+  }
+  if (napi_create_object(env, &result) != napi_ok) { throw_error(env, "Unable to stat scoped file"); return NULL; }
+  numbers[0].name = "dev"; numbers[0].number = device;
+  numbers[1].name = "ino"; numbers[1].number = inode;
+  numbers[2].name = "size"; numbers[2].number = (uint64_t)standard.EndOfFile.QuadPart;
+  numbers[3].name = "mtimeNs"; numbers[3].number = ((uint64_t)basic.LastWriteTime.QuadPart - PREVIEW_EPOCH_100NS) * 100ULL;
+  numbers[4].name = "ctimeNs"; numbers[4].number = ((uint64_t)basic.ChangeTime.QuadPart - PREVIEW_EPOCH_100NS) * 100ULL;
+  numbers[5].name = "nlink"; numbers[5].number = (uint64_t)standard.NumberOfLinks;
+  for (size_t i = 0; i < sizeof(numbers) / sizeof(numbers[0]); i++) {
+    if (napi_create_bigint_uint64(env, numbers[i].number, &value) != napi_ok ||
+        napi_set_named_property(env, result, numbers[i].name, value) != napi_ok) {
+      throw_error(env, "Unable to stat scoped file");
+      return NULL;
+    }
+  }
+  if (napi_get_boolean(env, standard.Directory ? 1 : 0, &value) != napi_ok ||
+      napi_set_named_property(env, result, "isDirectory", value) != napi_ok ||
+      napi_get_boolean(env, standard.Directory ? 0 : 1, &value) != napi_ok ||
+      napi_set_named_property(env, result, "isFile", value) != napi_ok) {
+    throw_error(env, "Unable to stat scoped file");
+    return NULL;
+  }
+  return result;
+}
+
+static napi_value read_scoped(napi_env env, napi_callback_info info) {
+  napi_value args[5], result;
+  size_t argc = 5;
+  int32_t fd;
+  napi_typedarray_type type;
+  size_t byte_length = 0;
+  void *data = NULL;
+  uint32_t buffer_offset = 0, length = 0;
+  int64_t position = -1;
+  HANDLE handle = NULL;
+  DWORD transferred = 0;
+  BOOL ok;
+  OVERLAPPED overlapped;
+  if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 5 ||
+      napi_get_value_int32(env, args[0], &fd) != napi_ok || fd_to_handle(fd, &handle) != 0 ||
+      napi_get_typedarray_info(env, args[1], &type, &byte_length, &data, NULL, NULL) != napi_ok || !data ||
+      type != napi_uint8_array ||
+      napi_get_value_uint32(env, args[2], &buffer_offset) != napi_ok ||
+      napi_get_value_uint32(env, args[3], &length) != napi_ok ||
+      napi_get_value_int64(env, args[4], &position) != napi_ok ||
+      (uint64_t)buffer_offset + (uint64_t)length > byte_length) {
+    throw_error(env, "Unable to read scoped file");
+    return NULL;
+  }
+  ZeroMemory(&overlapped, sizeof(overlapped));
+  if (position >= 0) {
+    overlapped.Offset = (DWORD)((uint64_t)position & 0xFFFFFFFFULL);
+    overlapped.OffsetHigh = (DWORD)((uint64_t)position >> 32);
+    ok = ReadFile(handle, (BYTE *)data + buffer_offset, length, &transferred, &overlapped);
+  } else {
+    ok = ReadFile(handle, (BYTE *)data + buffer_offset, length, &transferred, NULL);
+  }
+  if (!ok) { throw_error(env, "Unable to read scoped file"); return NULL; }
+  if (napi_create_uint32(env, transferred, &result) != napi_ok) { throw_error(env, "Unable to read scoped file"); return NULL; }
+  return result;
+}
+
+static napi_value write_scoped(napi_env env, napi_callback_info info) {
+  napi_value args[5], result;
+  size_t argc = 5;
+  int32_t fd;
+  napi_typedarray_type type;
+  size_t byte_length = 0;
+  void *data = NULL;
+  uint32_t buffer_offset = 0, length = 0;
+  int64_t position = -1;
+  HANDLE handle = NULL;
+  DWORD transferred = 0;
+  BOOL ok;
+  OVERLAPPED overlapped;
+  if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 5 ||
+      napi_get_value_int32(env, args[0], &fd) != napi_ok || fd_to_handle(fd, &handle) != 0 ||
+      napi_get_typedarray_info(env, args[1], &type, &byte_length, &data, NULL, NULL) != napi_ok || !data ||
+      type != napi_uint8_array ||
+      napi_get_value_uint32(env, args[2], &buffer_offset) != napi_ok ||
+      napi_get_value_uint32(env, args[3], &length) != napi_ok ||
+      napi_get_value_int64(env, args[4], &position) != napi_ok ||
+      (uint64_t)buffer_offset + (uint64_t)length > byte_length) {
+    throw_error(env, "Unable to write scoped file");
+    return NULL;
+  }
+  ZeroMemory(&overlapped, sizeof(overlapped));
+  if (position >= 0) {
+    overlapped.Offset = (DWORD)((uint64_t)position & 0xFFFFFFFFULL);
+    overlapped.OffsetHigh = (DWORD)((uint64_t)position >> 32);
+    ok = WriteFile(handle, (BYTE *)data + buffer_offset, length, &transferred, &overlapped);
+  } else {
+    ok = WriteFile(handle, (BYTE *)data + buffer_offset, length, &transferred, NULL);
+  }
+  if (!ok) { throw_error(env, "Unable to write scoped file"); return NULL; }
+  if (napi_create_uint32(env, transferred, &result) != napi_ok) { throw_error(env, "Unable to write scoped file"); return NULL; }
+  return result;
+}
+
+static napi_value fsync_scoped(napi_env env, napi_callback_info info) {
+  napi_value args[1], result;
+  size_t argc = 1;
+  int32_t fd;
+  HANDLE handle = NULL;
+  if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 1 ||
+      napi_get_value_int32(env, args[0], &fd) != napi_ok || fd_to_handle(fd, &handle) != 0 ||
+      !FlushFileBuffers(handle)) {
+    throw_error(env, "Unable to flush scoped file");
+    return NULL;
+  }
+  if (napi_get_undefined(env, &result) != napi_ok) return NULL;
+  return result;
+}
+
+static napi_value close_scoped(napi_env env, napi_callback_info info) {
+  napi_value args[1], result;
+  size_t argc = 1;
+  int32_t fd;
+  if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 1 ||
+      napi_get_value_int32(env, args[0], &fd) != napi_ok ||
+      _close(fd) != 0) {
+    throw_error(env, "Unable to close scoped file");
+    return NULL;
+  }
+  if (napi_get_undefined(env, &result) != napi_ok) return NULL;
+  return result;
+}
+
+/* Contract stubs: the loader requires all 7 POSIX exports to exist. Tasks 3-5
+ * replace each registration with its real implementation. */
+static napi_value not_implemented(napi_env env, napi_callback_info info) {
+  (void)info;
+  napi_throw_error(env, NULL, "Scoped operation is not implemented yet");
+  return NULL;
+}
+
 static napi_value init(napi_env env, napi_value exports) {
-  (void)env;
+  napi_value function;
+  if (napi_create_function(env, "openRootHandle", NAPI_AUTO_LENGTH, open_root_handle, NULL, &function) != napi_ok ||
+      napi_set_named_property(env, exports, "openRootHandle", function) != napi_ok) {
+    napi_throw_error(env, NULL, "Unable to initialize scoped file access");
+    return NULL;
+  }
+  const struct { const char *name; napi_callback callback; } verbs[] = {
+    { "statScoped", stat_scoped },
+    { "readScoped", read_scoped },
+    { "writeScoped", write_scoped },
+    { "fsyncScoped", fsync_scoped },
+    { "closeScoped", close_scoped },
+  };
+  for (size_t i = 0; i < sizeof(verbs) / sizeof(verbs[0]); i++) {
+    if (napi_create_function(env, verbs[i].name, NAPI_AUTO_LENGTH, verbs[i].callback, NULL, &function) != napi_ok ||
+        napi_set_named_property(env, exports, verbs[i].name, function) != napi_ok) {
+      napi_throw_error(env, NULL, "Unable to initialize scoped file access");
+      return NULL;
+    }
+  }
+  const char *const contract[] = {
+    "openScoped", "openScopedWrite", "copyMetadata", "openScopedDirectory",
+    "openChild", "replaceChild", "removeStagedChild",
+  };
+  for (size_t i = 0; i < sizeof(contract) / sizeof(contract[0]); i++) {
+    if (napi_create_function(env, contract[i], NAPI_AUTO_LENGTH, not_implemented, NULL, &function) != napi_ok ||
+        napi_set_named_property(env, exports, contract[i], function) != napi_ok) {
+      napi_throw_error(env, NULL, "Unable to initialize scoped file access");
+      return NULL;
+    }
+  }
   return exports;
 }
 

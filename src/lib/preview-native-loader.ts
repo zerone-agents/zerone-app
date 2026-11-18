@@ -7,7 +7,7 @@ export function loadPreviewNativeBinding(
   platform: NodeJS.Platform = process.platform,
   load?: (file: string) => unknown,
 ): ScopedFileOpener {
-  if (platform !== 'darwin' && platform !== 'linux') throw new Error('Scoped preview is unsupported on this platform');
+  if (platform !== 'darwin' && platform !== 'linux' && platform !== 'win32') throw new Error('Scoped preview is unsupported on this platform');
   const file = path.join(runtimeRoot, 'native', 'build', 'Release', 'preview_scoped.node');
   let binding: unknown;
   try {
