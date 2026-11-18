@@ -1,5 +1,4 @@
-import { closeSync, fstatSync, fsyncSync, readSync, writeSync } from 'node:fs';
-import { fstat, read } from 'node:fs/promises';
+import { closeSync, fstat, fstatSync, fsyncSync, read, readSync, writeSync } from 'node:fs';
 import { loadPreviewNativeBinding } from './preview-native-loader';
 import type { ScopedFileOpener } from './preview-posix-read';
 
@@ -46,10 +45,14 @@ function toScoped(stat: { dev: bigint; ino: bigint; size: bigint; mtimeNs: bigin
 }
 
 const posixIo: ScopedIo = {
-  fstat: async fd => toScoped(await fstat(fd, { bigint: true })),
+  /* node:fs/promises has no fstat/read; wrap the callback forms. */
+  fstat: fd => new Promise((resolve, reject) => {
+    fstat(fd, { bigint: true }, (error, stat) => { if (error) reject(error); else resolve(toScoped(stat)); });
+  }),
   fstatSync: fd => toScoped(fstatSync(fd, { bigint: true })),
-  readAt: async (fd, buffer, bufferOffset, length, position) =>
-    (await read(fd, buffer, bufferOffset, length, position)).bytesRead,
+  readAt: (fd, buffer, bufferOffset, length, position) => new Promise((resolve, reject) => {
+    read(fd, buffer, bufferOffset, length, position, (error, bytesRead) => { if (error) reject(error); else resolve(bytesRead); });
+  }),
   readSync: (fd, buffer, bufferOffset, length, position) => readSync(fd, buffer, bufferOffset, length, position ?? null),
   writeSync: (fd, buffer, bufferOffset, length, position) => writeSync(fd, buffer, bufferOffset, length, position ?? null),
   fsyncSync: fd => { fsyncSync(fd); },

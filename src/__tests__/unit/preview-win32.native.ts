@@ -203,7 +203,7 @@ describe('Windows scoped preview native binding', { skip: !isWindows }, () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
     try {
       const identity = fs.statSync(root, { bigint: true });
-      assert.throws(() => native.openScoped(root, 'file.txt', identity.dev + 1n, identity.ino), /Authorized root changed/);
+      assert.throws(() => native.openScoped(root, 'file.txt', identity.dev + BigInt(1), identity.ino), /Authorized root changed/);
       assert.throws(() => native.openScoped(root, 'missing.txt', identity.dev, identity.ino), /Unable to open scoped file/);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
