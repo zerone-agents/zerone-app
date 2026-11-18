@@ -5,8 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
 import type { ScopedFileOpener } from '../../lib/preview-posix-read';
 import { scopedIo } from '../../lib/preview-scoped-io';
+import { saveScopedVersionedFile } from '../../lib/scoped-version-save';
 
 const isWindows = process.platform === 'win32';
 const modulePath = process.env.PREVIEW_NATIVE_TEST_MODULE ?? path.resolve('native/build/Release/preview_scoped.node');
@@ -27,6 +29,26 @@ function canCreateSymlinks(): boolean {
   return canCreateSymlinks.cached;
 }
 Object.defineProperty(canCreateSymlinks, 'cached', { value: undefined, writable: true, configurable: true });
+
+/* Mirrors readHandle() in scoped-version-save.ts: dev:ino: then content bytes. */
+function versionOf(root: string, relative: string, native: ScopedFileOpener): string {
+  const identity = fs.statSync(root, { bigint: true });
+  const fd = native.openScoped(root, relative, identity.dev, identity.ino);
+  try {
+    const stat = scopedIo.fstatSync(fd);
+    const size = Number(stat.size);
+    const content = Buffer.allocUnsafe(size);
+    let offset = 0;
+    while (offset < size) {
+      const count = scopedIo.readSync(fd, content, offset, size - offset, offset);
+      if (count === 0) break;
+      offset += count;
+    }
+    return createHash('sha256').update(`${stat.dev}:${stat.ino}:`).update(content.subarray(0, offset)).digest('hex');
+  } finally { scopedIo.closeSync(fd); }
+}
+
+const stagingName = () => `.zerone-preview-${randomBytes(16).toString('hex')}`;
 
 describe('Windows scoped preview native binding', { skip: !isWindows }, () => {
   it('opens an authorized root and returns an fd whose identity matches fs.stat', async () => {
@@ -282,5 +304,133 @@ describe('Windows scoped preview native binding', { skip: !isWindows }, () => {
       spawnSync('attrib', ['-R', path.join(root, 'destination.txt')]);
       fs.rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it('opens the root itself for an empty relative path and nested directories for non-empty ones', () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      fs.mkdirSync(path.join(root, 'a'), { recursive: true });
+      const identity = fs.statSync(root, { bigint: true });
+      const root_fd = native.openScopedDirectory!(root, '', identity.dev, identity.ino);
+      try {
+        assert.equal(scopedIo.fstatSync(root_fd).isDirectory, true);
+      } finally { scopedIo.closeSync(root_fd); }
+      const nested_fd = native.openScopedDirectory!(root, 'a', identity.dev, identity.ino);
+      try {
+        assert.equal(scopedIo.fstatSync(nested_fd).isDirectory, true);
+      } finally { scopedIo.closeSync(nested_fd); }
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('creates owner-only staging files and refuses non-staging names', () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      const identity = fs.statSync(root, { bigint: true });
+      /* Grant an inheritable ACE on the parent: the protected owner-only DACL
+       * on the staged file must NOT inherit it. */
+      spawnSync('icacls', [root, '/grant', 'Everyone:(OI)(CI)(R)']);
+      const dir_fd = native.openScopedDirectory!(root, '', identity.dev, identity.ino);
+      try {
+        const staged = stagingName();
+        const fd = native.openChild!(dir_fd, staged, 1);
+        try { scopedIo.writeSync(fd, Buffer.from('staged'), 0, 6, 0); } finally { scopedIo.closeSync(fd); }
+        const run = spawnSync('icacls', [path.join(root, staged)], { encoding: 'utf8' });
+        assert.equal(run.status, 0, run.stderr);
+        assert.match(run.stdout, /\((F|FULL)\)/);
+        assert.equal(run.stdout.trim().split('\n').filter(line => line.includes(':')).length, 1, 'exactly one ACE (owner only, parent inheritance blocked)');
+        assert.throws(() => native.openChild!(dir_fd, 'plain.txt', 1), /Unable to open scoped child/);
+        assert.throws(() => native.openChild!(dir_fd, '..\\escape', 0), /Unable to open scoped child/);
+      } finally { scopedIo.closeSync(dir_fd); }
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('replaces through the opened directory handle even after its path is renamed', () => {
+    const native = loadNative();
+    const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      const root = path.join(parent, 'root');
+      fs.mkdirSync(root);
+      fs.writeFileSync(path.join(root, 'file.txt'), 'old');
+      const identity = fs.statSync(root, { bigint: true });
+      const dir_fd = native.openScopedDirectory!(root, '', identity.dev, identity.ino);
+      try {
+        fs.renameSync(root, path.join(parent, 'moved')); /* path swap; the directory handle stays valid */
+        const moved = path.join(parent, 'moved');
+        const staged = stagingName();
+        const stage_fd = native.openChild!(dir_fd, staged, 1);
+        const target_fd = native.openChild!(dir_fd, 'file.txt', 0);
+        try {
+          scopedIo.writeSync(stage_fd, Buffer.from('new'), 0, 3, 0);
+          native.copyMetadata!(target_fd, stage_fd);
+          native.replaceChild!(dir_fd, staged, 'file.txt', stage_fd, target_fd);
+          assert.equal(fs.readFileSync(path.join(moved, 'file.txt'), 'utf8'), 'new');
+        } finally {
+          scopedIo.closeSync(stage_fd);
+          scopedIo.closeSync(target_fd);
+        }
+      } finally { scopedIo.closeSync(dir_fd); }
+    } finally { fs.rmSync(parent, { recursive: true, force: true }); }
+  });
+
+  it('reports SCOPED_FILE_CHANGED when the target is swapped before replacement', () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      fs.writeFileSync(path.join(root, 'file.txt'), 'old');
+      const identity = fs.statSync(root, { bigint: true });
+      const dir_fd = native.openScopedDirectory!(root, '', identity.dev, identity.ino);
+      const staged = stagingName();
+      const stage_fd = native.openChild!(dir_fd, staged, 1);
+      const target_fd = native.openChild!(dir_fd, 'file.txt', 0);
+      try {
+        /* In-place rewrite keeps the same file index, so identity must be
+         * changed by replacing the directory entry: move the old file away
+         * (allowed with FILE_SHARE_DELETE) and create a new one. */
+        fs.renameSync(path.join(root, 'file.txt'), path.join(root, 'file-old.txt'));
+        fs.writeFileSync(path.join(root, 'file.txt'), 'externally rewritten');
+        assert.throws(() => native.replaceChild!(dir_fd, staged, 'file.txt', stage_fd, target_fd),
+          (error: NodeJS.ErrnoException) => error.code === 'SCOPED_FILE_CHANGED');
+        assert.equal(fs.readFileSync(path.join(root, 'file.txt'), 'utf8'), 'externally rewritten');
+        native.removeStagedChild!(dir_fd, staged);
+        assert.equal(fs.readdirSync(root).includes(staged), false);
+      } finally {
+        scopedIo.closeSync(stage_fd);
+        scopedIo.closeSync(target_fd);
+        scopedIo.closeSync(dir_fd);
+      }
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('round-trips a scoped staged save with metadata and conflict detection', async () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      fs.writeFileSync(path.join(root, 'file.txt'), 'v1');
+      const identity = fs.statSync(root, { bigint: true });
+      const saved = await saveScopedVersionedFile({
+        native, root, relative: 'file.txt', rootDevice: identity.dev, rootInode: identity.ino,
+        expectedVersion: versionOf(root, 'file.txt', native), content: Buffer.from('v2'),
+        scopeStillValid: async () => true,
+      });
+      assert.equal(saved.status, 'saved');
+      assert.equal(fs.readFileSync(path.join(root, 'file.txt'), 'utf8'), 'v2');
+      assert.equal(fs.readdirSync(root).some(name => name.startsWith('.zerone-preview-')), false);
+      /* Make the saved version stale with an external write, then save again. */
+      fs.writeFileSync(path.join(root, 'file.txt'), 'externally changed');
+      const stale = await saveScopedVersionedFile({
+        native, root, relative: 'file.txt', rootDevice: identity.dev, rootInode: identity.ino,
+        expectedVersion: saved.version, content: Buffer.from('v3'),
+        scopeStillValid: async () => true,
+      });
+      assert.equal(stale.status, 'conflict');
+      fs.linkSync(path.join(root, 'file.txt'), path.join(root, 'hard.txt'));
+      await assert.rejects(() => saveScopedVersionedFile({
+        native, root, relative: 'file.txt', rootDevice: identity.dev, rootInode: identity.ino,
+        expectedVersion: versionOf(root, 'file.txt', native), content: Buffer.from('v4'),
+        scopeStillValid: async () => true,
+      }), /multiple hard links/);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 });

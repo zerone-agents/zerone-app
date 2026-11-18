@@ -1,5 +1,5 @@
-import { close, fstat, read } from 'node:fs';
 import { PREVIEW_SOURCE_MAX_BYTES, validatePreviewSource } from './preview-limits';
+import { scopedIo } from './preview-scoped-io';
 import { computeFileVersion } from './file-version';
 
 export class PreviewReadChangedError extends Error {}
@@ -55,11 +55,7 @@ async function readVersionedScopedPreviewFileOnce(
   const fd = opener.openScoped(root, relative, device, inode);
   if (!Number.isInteger(fd) || fd < 0) throw new Error('Invalid scoped file descriptor');
   try {
-    const identity = await new Promise<{ dev: bigint; ino: bigint; size: bigint; mtimeNs: bigint; ctimeNs: bigint }>((resolve, reject) => {
-      fstat(fd, { bigint: true }, (error, stat) => {
-        if (error) reject(error); else resolve(stat);
-      });
-    });
+    const identity = await scopedIo.fstat(fd);
     if (identity.size < BigInt(0) || identity.size > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Invalid file size');
     if (options.afterStat) await options.afterStat();
     // Do not chase a file that is continuously growing while a force-edit read is in progress.
@@ -68,25 +64,24 @@ async function readVersionedScopedPreviewFileOnce(
     const chunks: Buffer[] = [];
     let length = 0;
     while (length < readLimit) {
-      const bytesRead = await new Promise<number>((resolve, reject) => {
-        read(fd, buffer, options.allowLarge ? 0 : length, options.allowLarge ? Math.min(buffer.length, readLimit - length) : buffer.length - length, null, (error, count) => {
-          if (error) reject(error); else resolve(count);
-        });
-      });
+      const bytesRead = await scopedIo.readAt(
+        fd, buffer,
+        options.allowLarge ? 0 : length,
+        options.allowLarge ? Math.min(buffer.length, readLimit - length) : buffer.length - length,
+        null,
+      );
       if (bytesRead === 0) break;
       if (options.allowLarge) chunks.push(Buffer.from(buffer.subarray(0, bytesRead)));
       length += bytesRead;
     }
     if (!options.allowLarge) validatePreviewSource(length);
-    const finalStat = await new Promise<{ size: bigint; mtimeNs: bigint; ctimeNs: bigint }>((resolve, reject) => {
-      fstat(fd, { bigint: true }, (error, stat) => { if (error) reject(error); else resolve(stat); });
-    });
+    const finalStat = await scopedIo.fstat(fd);
     if (finalStat.size !== identity.size || finalStat.mtimeNs !== identity.mtimeNs || finalStat.ctimeNs !== identity.ctimeNs) {
       throw new PreviewReadChangedError('File changed while reading');
     }
     const content = options.allowLarge ? Buffer.concat(chunks, length) : Buffer.from(buffer.subarray(0, length));
     return { content, version: computeFileVersion(identity.dev, identity.ino, content) };
   } finally {
-    await new Promise<void>((resolve, reject) => close(fd, error => { if (error) reject(error); else resolve(); }));
+    scopedIo.closeSync(fd);
   }
 }

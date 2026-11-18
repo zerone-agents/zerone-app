@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { closeSync, fstatSync, fsyncSync, readSync, writeSync } from 'node:fs';
+import { fstatSync, readSync } from 'node:fs'; /* upload-side descriptors only */
 import path from 'node:path';
+import { scopedIo } from './preview-scoped-io';
 import type { ScopedFileOpener } from './preview-posix-read';
 
 type SaveResult = { status: 'saved'; version: string } | { status: 'conflict'; currentVersion: string | null };
@@ -23,7 +24,7 @@ function writeStagedContent(stage: number, content: SaveContent): void {
     if (count <= 0) throw new Error('Staged upload changed');
     let written = 0;
     while (written < count) {
-      const amount = writeSync(stage, buffer, file ? written : offset + written, count - written, offset + written);
+      const amount = scopedIo.writeSync(stage, buffer, file ? written : offset + written, count - written, offset + written);
       if (amount <= 0) throw new Error('Unable to write staged content');
       written += amount;
     }
@@ -36,8 +37,8 @@ function writeStagedContent(stage: number, content: SaveContent): void {
 }
 
 function readHandle(fd: number, afterStat?: () => void): { version: string; links: bigint } {
-  const stat = fstatSync(fd, { bigint: true });
-  if (!stat.isFile()) throw new Error('Not a file');
+  const stat = scopedIo.fstatSync(fd);
+  if (!stat.isFile) throw new Error('Not a file');
   if (stat.size < BigInt(0) || stat.size > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Invalid file size');
   afterStat?.();
   const bytes = Buffer.allocUnsafe(64 * 1024);
@@ -45,12 +46,12 @@ function readHandle(fd: number, afterStat?: () => void): { version: string; link
   let offset = 0;
   const limit = Number(stat.size);
   while (offset < limit) {
-    const count = readSync(fd, bytes, 0, Math.min(bytes.length, limit - offset), offset);
+    const count = scopedIo.readSync(fd, bytes, 0, Math.min(bytes.length, limit - offset), offset);
     if (count === 0) break;
     hash.update(bytes.subarray(0, count));
     offset += count;
   }
-  const after = fstatSync(fd, { bigint: true });
+  const after = scopedIo.fstatSync(fd);
   if (offset !== limit || after.size !== stat.size || after.mtimeNs !== stat.mtimeNs || after.ctimeNs !== stat.ctimeNs) {
     throw new SaveReadChangedError('File changed while reading');
   }
@@ -106,7 +107,7 @@ export async function saveScopedVersionedFile(options: {
       staged = true;
       native.copyMetadata(source, stage);
       writeStagedContent(stage, content);
-      fsyncSync(stage);
+      scopedIo.fsyncSync(stage);
       if (!await scopeStillValid()) throw new Error('Preview session scope is no longer valid');
       let currentFd: number;
       try { currentFd = native.openChild(directory, name, 0); } catch { return { status: 'conflict', currentVersion: null }; }
@@ -125,19 +126,19 @@ export async function saveScopedVersionedFile(options: {
           let latest = -1;
           try { latest = native.openChild(directory, name, 0); return { status: 'conflict', currentVersion: readHandle(latest).version }; }
           catch { return { status: 'conflict', currentVersion: null }; }
-          finally { if (latest >= 0) closeSync(latest); }
+          finally { if (latest >= 0) scopedIo.closeSync(latest); }
         }
-      } finally { closeSync(currentFd); }
+      } finally { scopedIo.closeSync(currentFd); }
       staged = false;
       const saved = readHandle(stage);
       return { status: 'saved', version: saved.version };
     } finally {
-      if (source >= 0) closeSync(source);
-      if (stage >= 0) closeSync(stage);
+      if (source >= 0) scopedIo.closeSync(source);
+      if (stage >= 0) scopedIo.closeSync(stage);
       try {
         if (staged) native.removeStagedChild(directory, temporary);
       } finally {
-        closeSync(directory);
+        scopedIo.closeSync(directory);
       }
     }
   } finally {

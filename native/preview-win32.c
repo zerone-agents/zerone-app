@@ -664,12 +664,302 @@ static napi_value copy_metadata(napi_env env, napi_callback_info info) {
   return result;
 }
 
-/* Contract stubs: the loader requires all 7 POSIX exports to exist. Tasks 3-5
- * replace each registration with its real implementation. */
-static napi_value not_implemented(napi_env env, napi_callback_info info) {
-  (void)info;
-  napi_throw_error(env, NULL, "Scoped operation is not implemented yet");
+/* ---- staging ---- */
+
+static int staging_name(const char *name) {
+  const char *prefix = ".zerone-preview-";
+  if (strncmp(name, prefix, strlen(prefix))) return 0;
+  name += strlen(prefix);
+  if (strlen(name) != 32) return 0;
+  for (; *name; name++) if (!((*name >= '0' && *name <= '9') || (*name >= 'a' && *name <= 'f'))) return 0;
+  return 1;
+}
+
+static int child_name_valid(napi_env env, napi_value value, char *narrow, size_t capacity,
+                            wchar_t **wide_out, size_t *units_out) {
+  size_t length = 0;
+  if (napi_get_value_string_utf8(env, value, narrow, capacity, &length) != napi_ok ||
+      !length || length >= capacity - 1 || strlen(narrow) != length ||
+      strchr(narrow, '/') || strchr(narrow, '\\') ||
+      strcmp(narrow, ".") == 0 || strcmp(narrow, "..") == 0) return 0;
+  if (utf8_to_utf16(narrow, length, wide_out, units_out) != 0) return 0;
+  if (!valid_component(*wide_out, *units_out)) { free(*wide_out); *wide_out = NULL; return 0; }
+  return 1;
+}
+
+/* Owner-only DACL mirroring POSIX mode 0600: grant GENERIC_ALL to the directory
+ * owner and protect the DACL from inheritance. Lifetime: free after NtCreateFile. */
+struct private_sd { PSECURITY_DESCRIPTOR descriptor; PACL dacl; };
+
+static int build_private_sd(HANDLE directory_handle, struct private_sd *out) {
+  PSID owner = NULL;
+  PSECURITY_DESCRIPTOR owner_descriptor = NULL;
+  EXPLICIT_ACCESS_W entry;
+  PACL dacl = NULL;
+  PSECURITY_DESCRIPTOR descriptor = NULL;
+  ZeroMemory(&entry, sizeof(entry));
+  if (GetSecurityInfo(directory_handle, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
+                      &owner, NULL, NULL, NULL, &owner_descriptor) != ERROR_SUCCESS) return -1;
+  entry.grfAccessPermissions = GENERIC_ALL;
+  entry.grfAccessMode = GRANT_ACCESS;
+  entry.grfInheritance = NO_INHERITANCE;
+  entry.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+  entry.Trustee.TrusteeType = TRUSTEE_IS_USER;
+  entry.Trustee.ptstrName = (LPWSTR)owner;
+  if (SetEntriesInAclW(1, &entry, NULL, &dacl) != ERROR_SUCCESS) { LocalFree(owner_descriptor); return -1; }
+  descriptor = (PSECURITY_DESCRIPTOR)malloc(SECURITY_DESCRIPTOR_MIN_LENGTH);
+  if (!descriptor || !InitializeSecurityDescriptor(descriptor, SECURITY_DESCRIPTOR_REVISION) ||
+      !SetSecurityDescriptorDacl(descriptor, TRUE, dacl, FALSE)) {
+    free(descriptor); LocalFree(dacl); LocalFree(owner_descriptor); return -1;
+  }
+  SetSecurityDescriptorControl(descriptor, SE_DACL_PROTECTED, SE_DACL_PROTECTED);
+  LocalFree(owner_descriptor); /* the ACE copies the SID */
+  out->descriptor = descriptor;
+  out->dacl = dacl;
+  return 0;
+}
+
+static void free_private_sd(struct private_sd *sd) {
+  if (sd->dacl) LocalFree(sd->dacl);
+  free(sd->descriptor);
+}
+
+static int walk_directory_relative(HANDLE root, wchar_t *relative, size_t units, HANDLE *out_final, const char **error) {
+  HANDLE current = root;
+  int owns_current = 0;
+  size_t index = 0;
+  while (index < units) {
+    size_t end = index;
+    while (end < units && relative[end] != L'\\' && relative[end] != L'/') end++;
+    size_t length = end - index;
+    wchar_t saved = relative[end];
+    relative[end] = L'\0';
+    wchar_t *component = relative + index;
+    int bad = length == 0 || length > MAX_COMPONENT_UNITS ||
+              wcscmp(component, L".") == 0 || wcscmp(component, L"..") == 0 ||
+              !valid_component(component, length);
+    relative[end] = saved;
+    if (bad) { *error = "Unsafe path component"; goto fail; }
+    HANDLE child = open_child_by_name(current, component, length, 1, 0, FILE_OPEN_L, NULL);
+    if (!child) { *error = "Unable to open scoped directory"; goto fail; }
+    if (reject_reparse(child) != 0) { CloseHandle(child); *error = "Unable to open scoped directory"; goto fail; }
+    int is_directory = 0;
+    if (query_is_directory(child, &is_directory) != 0 || !is_directory) { CloseHandle(child); *error = "Unable to open scoped directory"; goto fail; }
+    if (owns_current) CloseHandle(current);
+    current = child;
+    owns_current = 1;
+#ifdef PREVIEW_TEST_HOOK
+    if (preview_test_pause("DIR\n") != 0) { *error = "Test synchronization failed"; goto fail; }
+#endif
+    index = end + 1;
+  }
+  *out_final = current;
+  return 0;
+fail:
+  if (owns_current) CloseHandle(current);
+  return -1;
+}
+
+static napi_value open_scoped_directory(napi_env env, napi_callback_info info) {
+  napi_value args[4], result;
+  size_t argc = 4, root_len = 0, path_len = 0, actual = 0;
+  uint64_t expected_dev = 0, expected_ino = 0, device = 0, inode = 0;
+  bool lossless = false;
+  char *root = NULL, *relative = NULL;
+  wchar_t *root_wide = NULL, *ntpath = NULL, *relative_wide = NULL;
+  size_t root_units = 0, nt_units = 0, relative_units = 0;
+  HANDLE handle = NULL;
+  const char *error = "Unable to open scoped directory";
+  int is_directory = 0;
+  if (nt_init() != 0) { throw_error(env, "Unable to initialize scoped file access"); return NULL; }
+  if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 4 ||
+      napi_get_value_string_utf8(env, args[0], NULL, 0, &root_len) != napi_ok ||
+      napi_get_value_string_utf8(env, args[1], NULL, 0, &path_len) != napi_ok ||
+      !root_len || root_len > MAX_PATH_BYTES || path_len > MAX_PATH_BYTES ||
+      napi_get_value_bigint_uint64(env, args[2], &expected_dev, &lossless) != napi_ok || !lossless ||
+      napi_get_value_bigint_uint64(env, args[3], &expected_ino, &lossless) != napi_ok || !lossless) {
+    throw_error(env, error); return NULL;
+  }
+  root = (char *)malloc(root_len + 1);
+  relative = (char *)malloc(path_len + 1);
+  if (!root || !relative ||
+      napi_get_value_string_utf8(env, args[0], root, root_len + 1, &actual) != napi_ok || actual != root_len ||
+      (path_len && napi_get_value_string_utf8(env, args[1], relative, path_len + 1, &actual) != napi_ok) ||
+      (path_len && actual != path_len) ||
+      utf8_to_utf16(root, root_len, &root_wide, &root_units) != 0 ||
+      (path_len && utf8_to_utf16(relative, path_len, &relative_wide, &relative_units) != 0) ||
+      (relative_units && (relative_wide[0] == L'\\' || relative_wide[0] == L'/' ||
+                          relative_wide[relative_units - 1] == L'\\' || relative_wide[relative_units - 1] == L'/')) ||
+      build_root_ntpath(root_wide, root_units, &ntpath, &nt_units) != 0) {
+    goto fail;
+  }
+  handle = open_by_ntpath(ntpath, nt_units, 1);
+  if (!handle || reject_reparse(handle) != 0 || query_is_directory(handle, &is_directory) != 0 || !is_directory ||
+      query_identity(handle, &device, &inode) != 0 || device != expected_dev || inode != expected_ino) {
+    goto fail;
+  }
+  if (!path_len) {
+    int fd = handle_to_fd(handle, 0);
+    handle = NULL;
+    if (fd < 0) goto fail;
+    free(root); free(relative); free(root_wide); free(ntpath); free(relative_wide);
+    if (napi_create_int32(env, fd, &result) != napi_ok) { _close(fd); return NULL; }
+    return result;
+  }
+#ifdef PREVIEW_TEST_HOOK
+  if (preview_test_pause("ROOT\n") != 0) { error = "Test synchronization failed"; goto fail; }
+#endif
+  {
+    HANDLE final_handle = NULL;
+    if (walk_directory_relative(handle, relative_wide, relative_units, &final_handle, &error) != 0) goto fail;
+    if (final_handle != handle) CloseHandle(handle);
+    handle = NULL;
+    int fd = handle_to_fd(final_handle, 0);
+    if (fd < 0) goto fail;
+    free(root); free(relative); free(root_wide); free(ntpath); free(relative_wide);
+    if (napi_create_int32(env, fd, &result) != napi_ok) { _close(fd); return NULL; }
+    return result;
+  }
+fail:
+  if (handle) CloseHandle(handle);
+  free(root); free(relative); free(root_wide); free(ntpath); free(relative_wide);
+  throw_error(env, error);
   return NULL;
+}
+
+/* mode 0 opens an existing file; mode 1 creates a private staging file. */
+static napi_value open_child(napi_env env, napi_callback_info info) {
+  napi_value args[3], result;
+  size_t argc = 3;
+  int32_t directory, mode;
+  char name[256];
+  wchar_t *name_wide = NULL;
+  size_t name_units = 0;
+  HANDLE child = NULL;
+  struct private_sd private = { NULL, NULL };
+  int is_directory = 0;
+  if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 3 ||
+      napi_get_value_int32(env, args[0], &directory) != napi_ok ||
+      !child_name_valid(env, args[1], name, sizeof(name), &name_wide, &name_units) ||
+      napi_get_value_int32(env, args[2], &mode) != napi_ok ||
+      (mode != 0 && mode != 1) || (mode == 1 && !staging_name(name))) {
+    free(name_wide);
+    throw_error(env, "Unable to open scoped child"); return NULL;
+  }
+  HANDLE parent;
+  if (fd_to_handle(directory, &parent) != 0) { free(name_wide); throw_error(env, "Unable to open scoped child"); return NULL; }
+  if (mode == 1 && build_private_sd(parent, &private) != 0) { free(name_wide); throw_error(env, "Unable to create private staging file"); return NULL; }
+  child = open_child_by_name(parent, name_wide, name_units, 0,
+                             mode ? (GENERIC_WRITE | DELETE | WRITE_DAC | WRITE_OWNER) : 0,
+                             mode ? FILE_CREATE_L : FILE_OPEN_L,
+                             mode ? private.descriptor : NULL);
+  free(name_wide);
+  if (mode == 1) free_private_sd(&private);
+  if (!child || reject_reparse(child) != 0 ||
+      query_is_directory(child, &is_directory) != 0 || is_directory) {
+    if (child) CloseHandle(child);
+    throw_error(env, "Unable to open scoped child"); return NULL;
+  }
+  int fd = handle_to_fd(child, mode);
+  if (fd < 0) { throw_error(env, "Unable to return file handle"); return NULL; }
+  if (napi_create_int32(env, fd, &result) != napi_ok) { _close(fd); return NULL; }
+  return result;
+}
+
+static napi_value replace_child(napi_env env, napi_callback_info info) {
+  napi_value args[5], result;
+  size_t argc = 5;
+  int32_t directory, staged_fd, target_fd;
+  char staged_narrow[256], target_narrow[256];
+  wchar_t *staged_wide = NULL, *target_wide = NULL;
+  size_t staged_units = 0, target_units = 0;
+  HANDLE staged_reopened = NULL, target_reopened = NULL;
+  uint64_t dev_a = 0, ino_a = 0, dev_b = 0, ino_b = 0;
+  IO_STATUS_BLOCK_L status_block;
+  void *rename_buffer = NULL;
+  int is_directory = 0;
+  if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 5 ||
+      napi_get_value_int32(env, args[0], &directory) != napi_ok ||
+      !child_name_valid(env, args[1], staged_narrow, sizeof(staged_narrow), &staged_wide, &staged_units) || !staging_name(staged_narrow) ||
+      !child_name_valid(env, args[2], target_narrow, sizeof(target_narrow), &target_wide, &target_units) ||
+      napi_get_value_int32(env, args[3], &staged_fd) != napi_ok ||
+      napi_get_value_int32(env, args[4], &target_fd) != napi_ok) {
+    free(staged_wide); free(target_wide);
+    napi_throw_error(env, "SCOPED_FILE_CHANGED", "Scoped file changed before replacement"); return NULL;
+  }
+  HANDLE parent, staged_handle, target_handle;
+  if (fd_to_handle(directory, &parent) != 0 || fd_to_handle(staged_fd, &staged_handle) != 0 ||
+      fd_to_handle(target_fd, &target_handle) != 0) {
+    free(staged_wide); free(target_wide);
+    napi_throw_error(env, "SCOPED_FILE_CHANGED", "Scoped file changed before replacement"); return NULL;
+  }
+  staged_reopened = open_child_by_name(parent, staged_wide, staged_units, 0, 0, FILE_OPEN_L, NULL);
+  target_reopened = open_child_by_name(parent, target_wide, target_units, 0, 0, FILE_OPEN_L, NULL);
+  if (!staged_reopened || !target_reopened ||
+      reject_reparse(staged_reopened) != 0 || reject_reparse(target_reopened) != 0 ||
+      query_is_directory(staged_reopened, &is_directory) != 0 || is_directory ||
+      query_is_directory(target_reopened, &is_directory) != 0 || is_directory ||
+      query_identity(staged_reopened, &dev_a, &ino_a) != 0 || query_identity(staged_handle, &dev_b, &ino_b) != 0 ||
+      dev_a != dev_b || ino_a != ino_b ||
+      query_identity(target_reopened, &dev_a, &ino_a) != 0 || query_identity(target_handle, &dev_b, &ino_b) != 0 ||
+      dev_a != dev_b || ino_a != ino_b) {
+    if (staged_reopened) CloseHandle(staged_reopened);
+    if (target_reopened) CloseHandle(target_reopened);
+    free(staged_wide); free(target_wide);
+    napi_throw_error(env, "SCOPED_FILE_CHANGED", "Scoped file changed before replacement"); return NULL;
+  }
+  CloseHandle(staged_reopened);
+  CloseHandle(target_reopened);
+  size_t rename_size = sizeof(FILE_RENAME_INFORMATION_L) + target_units * sizeof(wchar_t);
+  rename_buffer = malloc(rename_size);
+  FILE_RENAME_INFORMATION_L *rename = (FILE_RENAME_INFORMATION_L *)rename_buffer;
+  if (!rename) { free(staged_wide); free(target_wide); throw_error(env, "Unable to replace scoped file"); return NULL; }
+  ZeroMemory(rename, rename_size);
+  rename->Flags.Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS_L | FILE_RENAME_FLAG_POSIX_SEMANTICS_L | FILE_RENAME_FLAG_IGNORE_READONLY_ATTRIBUTE_L;
+  rename->RootDirectory = parent;
+  rename->FileNameLength = (ULONG)(target_units * sizeof(wchar_t));
+  memcpy(rename->FileName, target_wide, target_units * sizeof(wchar_t));
+  free(staged_wide);
+  free(target_wide);
+  NTSTATUS status = nt_set_information_file(staged_handle, &status_block, rename, (ULONG)rename_size, FileRenameInformationExClass);
+  free(rename_buffer);
+  if (!NT_SUCCESS(status)) { throw_error(env, "Unable to replace scoped file"); return NULL; }
+  if (napi_get_undefined(env, &result) != napi_ok) return NULL;
+  return result;
+}
+
+static napi_value remove_staged_child(napi_env env, napi_callback_info info) {
+  napi_value args[2], result;
+  size_t argc = 2;
+  int32_t directory;
+  char name[256];
+  wchar_t *name_wide = NULL;
+  size_t name_units = 0;
+  HANDLE child = NULL;
+  struct { ULONG Flags; } disposition;
+  IO_STATUS_BLOCK_L status_block;
+  int is_directory = 0;
+  if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 2 ||
+      napi_get_value_int32(env, args[0], &directory) != napi_ok ||
+      !child_name_valid(env, args[1], name, sizeof(name), &name_wide, &name_units) || !staging_name(name)) {
+    free(name_wide);
+    throw_error(env, "Unable to remove staged file"); return NULL;
+  }
+  HANDLE parent;
+  if (fd_to_handle(directory, &parent) != 0) { free(name_wide); throw_error(env, "Unable to remove staged file"); return NULL; }
+  child = open_child_by_name(parent, name_wide, name_units, 0, DELETE, FILE_OPEN_L, NULL);
+  free(name_wide);
+  if (!child || reject_reparse(child) != 0 ||
+      query_is_directory(child, &is_directory) != 0 || is_directory) {
+    if (child) CloseHandle(child);
+    throw_error(env, "Unable to remove staged file"); return NULL;
+  }
+  disposition.Flags = FILE_DISPOSITION_FLAG_DELETE_L | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS_L;
+  NTSTATUS status = nt_set_information_file(child, &status_block, &disposition, sizeof(disposition), FileDispositionInformationExClass);
+  CloseHandle(child);
+  if (!NT_SUCCESS(status)) { throw_error(env, "Unable to remove staged file"); return NULL; }
+  if (napi_get_undefined(env, &result) != napi_ok) return NULL;
+  return result;
 }
 
 static napi_value init(napi_env env, napi_value exports) {
@@ -693,12 +983,15 @@ static napi_value init(napi_env env, napi_value exports) {
       return NULL;
     }
   }
-  const char *const contract[] = {
-    "openScopedDirectory", "openChild", "replaceChild", "removeStagedChild",
+  const struct { const char *name; napi_callback callback; } contract[] = {
+    { "openScopedDirectory", open_scoped_directory },
+    { "openChild", open_child },
+    { "replaceChild", replace_child },
+    { "removeStagedChild", remove_staged_child },
   };
   for (size_t i = 0; i < sizeof(contract) / sizeof(contract[0]); i++) {
-    if (napi_create_function(env, contract[i], NAPI_AUTO_LENGTH, not_implemented, NULL, &function) != napi_ok ||
-        napi_set_named_property(env, exports, contract[i], function) != napi_ok) {
+    if (napi_create_function(env, contract[i].name, NAPI_AUTO_LENGTH, contract[i].callback, NULL, &function) != napi_ok ||
+        napi_set_named_property(env, exports, contract[i].name, function) != napi_ok) {
       napi_throw_error(env, NULL, "Unable to initialize scoped file access");
       return NULL;
     }
