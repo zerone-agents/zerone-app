@@ -32,7 +32,7 @@
     "prepare": "node -e \"try{require('husky')()}catch(e){}\"",
     "electron:compile": "node scripts/build-electron.mjs",
     "build:preview-native": "node scripts/build-preview-native.mjs",
-    "test:preview-native": "npm run build:preview-native && node --test-force-exit --import tsx --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/preview-posix.native.ts",
+    "test:preview-native": "npm run build:preview-native && node --test-force-exit --import tsx --test --import ./src/__tests__/unit/setup.ts \"src/__tests__/unit/preview-*.native.ts\"",
     "test:preview-native-race": "node scripts/test-preview-native-race.mjs",
     "test:preview-electron": "electron scripts/test-preview-electron.cjs",
     "test:preview-standalone": "cross-env ELECTRON_RUN_AS_NODE=1 ./node_modules/.bin/electron scripts/test-preview-standalone.mjs",
