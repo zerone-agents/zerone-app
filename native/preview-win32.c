@@ -350,8 +350,10 @@ static int walk_relative(HANDLE root, wchar_t *relative, size_t units, int write
     relative[end] = saved;
     if (bad) { *error = "Unsafe path component"; goto fail; }
     int has_more = end < units;
+    /* WRITE_DAC | WRITE_OWNER are required by SetSecurityInfo in copyMetadata;
+     * GENERIC_WRITE alone does not include them. */
     HANDLE child = open_child_by_name(current, component, length, has_more,
-                                      has_more ? 0 : (write_final ? (GENERIC_WRITE | DELETE) : 0),
+                                      has_more ? 0 : (write_final ? (GENERIC_WRITE | DELETE | WRITE_DAC | WRITE_OWNER) : 0),
                                       FILE_OPEN_L, NULL);
     if (!child) { *error = "Unable to open scoped file"; goto fail; }
     if (reject_reparse(child) != 0) { CloseHandle(child); *error = "Unable to open scoped file"; goto fail; }
@@ -602,6 +604,66 @@ static napi_value close_scoped(napi_env env, napi_callback_info info) {
   return result;
 }
 
+/* ---- copyMetadata ---- */
+
+#define FileBasicInformationClass 4
+
+static napi_value copy_metadata(napi_env env, napi_callback_info info) {
+  napi_value args[2], result;
+  size_t argc = 2;
+  int32_t source_fd, destination_fd;
+  PSID owner = NULL, group = NULL;
+  PACL dacl = NULL, sacl = NULL;
+  PSECURITY_DESCRIPTOR descriptor = NULL, sacl_descriptor = NULL;
+  FILETIME creation, access, write_time;
+  FILE_BASIC_INFORMATION_L basic;
+  IO_STATUS_BLOCK_L status_block;
+  int has_sacl = 0;
+  if (napi_get_cb_info(env, info, &argc, args, NULL, NULL) != napi_ok || argc != 2 ||
+      napi_get_value_int32(env, args[0], &source_fd) != napi_ok ||
+      napi_get_value_int32(env, args[1], &destination_fd) != napi_ok) {
+    throw_error(env, "Invalid metadata file handles"); return NULL;
+  }
+  HANDLE source, destination;
+  if (fd_to_handle(source_fd, &source) != 0 || fd_to_handle(destination_fd, &destination) != 0) {
+    throw_error(env, "Invalid metadata file handles"); return NULL;
+  }
+  if (GetSecurityInfo(source, SE_FILE_OBJECT,
+                      OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                      &owner, &group, &dacl, NULL, &descriptor) != ERROR_SUCCESS) {
+    throw_error(env, "Unable to read file metadata"); return NULL;
+  }
+  if (GetSecurityInfo(source, SE_FILE_OBJECT, SACL_SECURITY_INFORMATION,
+                      NULL, NULL, NULL, &sacl, &sacl_descriptor) == ERROR_SUCCESS && sacl) {
+    has_sacl = 1; /* Requires SE_SECURITY_NAME; silently skipped otherwise. */
+  }
+  SECURITY_INFORMATION to_set = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION |
+                                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION |
+                                (has_sacl ? SACL_SECURITY_INFORMATION : 0);
+  if (SetSecurityInfo(destination, SE_FILE_OBJECT, to_set, owner, group, dacl, has_sacl ? sacl : NULL) != ERROR_SUCCESS) {
+    LocalFree(descriptor); if (sacl_descriptor) LocalFree(sacl_descriptor);
+    char buf[128];
+    snprintf(buf, sizeof(buf), "Unable to preserve file metadata (error %lu)", GetLastError());
+    throw_error(env, buf); return NULL;
+  }
+  LocalFree(descriptor);
+  if (sacl_descriptor) LocalFree(sacl_descriptor);
+  if (!GetFileTime(source, &creation, &access, &write_time) ||
+      !SetFileTime(destination, &creation, &access, &write_time)) {
+    throw_error(env, "Unable to preserve file timestamps"); return NULL;
+  }
+  if (GetFileInformationByHandleEx(source, FileBasicInfo, &basic, sizeof(basic))) {
+    FILE_BASIC_INFORMATION_L patch;
+    ZeroMemory(&patch, sizeof(patch));
+    patch.FileAttributes = basic.FileAttributes; /* zero timestamps mean "leave unchanged" */
+    if (!NT_SUCCESS(nt_set_information_file(destination, &status_block, &patch, sizeof(patch), FileBasicInformationClass))) {
+      throw_error(env, "Unable to preserve file attributes"); return NULL;
+    }
+  }
+  if (napi_get_undefined(env, &result) != napi_ok) return NULL;
+  return result;
+}
+
 /* Contract stubs: the loader requires all 7 POSIX exports to exist. Tasks 3-5
  * replace each registration with its real implementation. */
 static napi_value not_implemented(napi_env env, napi_callback_info info) {
@@ -632,7 +694,7 @@ static napi_value init(napi_env env, napi_value exports) {
     }
   }
   const char *const contract[] = {
-    "copyMetadata", "openScopedDirectory", "openChild", "replaceChild", "removeStagedChild",
+    "openScopedDirectory", "openChild", "replaceChild", "removeStagedChild",
   };
   for (size_t i = 0; i < sizeof(contract) / sizeof(contract[0]); i++) {
     if (napi_create_function(env, contract[i], NAPI_AUTO_LENGTH, not_implemented, NULL, &function) != napi_ok ||
@@ -640,6 +702,11 @@ static napi_value init(napi_env env, napi_value exports) {
       napi_throw_error(env, NULL, "Unable to initialize scoped file access");
       return NULL;
     }
+  }
+  if (napi_create_function(env, "copyMetadata", NAPI_AUTO_LENGTH, copy_metadata, NULL, &function) != napi_ok ||
+      napi_set_named_property(env, exports, "copyMetadata", function) != napi_ok) {
+    napi_throw_error(env, NULL, "Unable to initialize metadata preservation");
+    return NULL;
   }
   if (napi_create_function(env, "openScoped", NAPI_AUTO_LENGTH, open_scoped, NULL, &function) != napi_ok ||
       napi_set_named_property(env, exports, "openScoped", function) != napi_ok ||

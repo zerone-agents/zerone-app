@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { spawnSync } from 'node:child_process';
 import type { ScopedFileOpener } from '../../lib/preview-posix-read';
 import { scopedIo } from '../../lib/preview-scoped-io';
 
@@ -214,5 +215,72 @@ describe('Windows scoped preview native binding', { skip: !isWindows }, () => {
       const identity = fs.statSync(root, { bigint: true });
       assert.throws(() => native.openScoped(root, 'link.txt', identity.dev, identity.ino), /Unable to open scoped file/);
     } finally { fs.rmSync(parent, { recursive: true, force: true }); }
+  });
+
+  it('preserves timestamps without touching destination content', () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      const source = path.join(root, 'source.txt');
+      const destination = path.join(root, 'destination.txt');
+      fs.writeFileSync(source, 'source');
+      fs.writeFileSync(destination, 'dest');
+      const when = new Date('2020-05-01T12:00:00Z');
+      fs.utimesSync(source, when, when);
+      const identity = fs.statSync(root, { bigint: true });
+      const source_fd = native.openScoped(root, 'source.txt', identity.dev, identity.ino);
+      const destination_fd = native.openScopedWrite!(root, 'destination.txt', identity.dev, identity.ino);
+      try {
+        native.copyMetadata!(source_fd, destination_fd);
+        assert.equal(fs.readFileSync(destination, 'utf8'), 'dest');
+        const destination_stat = fs.statSync(destination, { bigint: true });
+        assert.equal(destination_stat.mtimeMs, BigInt(when.getTime()));
+      } finally {
+        scopedIo.closeSync(source_fd);
+        scopedIo.closeSync(destination_fd);
+      }
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('preserves the read-only attribute and the DACL', () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      const source = path.join(root, 'source.txt');
+      const destination = path.join(root, 'destination.txt');
+      fs.writeFileSync(source, 'source');
+      fs.writeFileSync(destination, 'dest');
+      const icacls = (file: string) => {
+        const run = spawnSync('icacls', [file], { encoding: 'utf8' });
+        assert.equal(run.status, 0, run.stderr);
+        /* Normalize: strip the path prefix and the (I) provenance marker.
+         * Inherited ACEs copied by copyMetadata become explicit entries —
+         * protected DACL semantics mean the ACE set must match otherwise. */
+        return run.stdout.split('\n')
+          .map(line => line.replace(new RegExp(file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g'), ''))
+          .map(line => line.replace(/\(I\)/g, '').replace(/\s+/g, ' ').trim())
+          .filter(line => line.includes(':('))
+          .join('\n');
+      };
+      spawnSync('icacls', [source, '/grant', 'Everyone:(R)']);
+      spawnSync('attrib', ['+R', source]);
+      const identity = fs.statSync(root, { bigint: true });
+      const source_fd = native.openScoped(root, 'source.txt', identity.dev, identity.ino);
+      const destination_fd = native.openScopedWrite!(root, 'destination.txt', identity.dev, identity.ino);
+      try {
+        native.copyMetadata!(source_fd, destination_fd);
+      } finally {
+        scopedIo.closeSync(source_fd);
+        scopedIo.closeSync(destination_fd);
+      }
+      assert.equal(icacls(source), icacls(destination), 'DACL should be preserved');
+      const attrib = spawnSync('attrib', [destination], { encoding: 'utf8' });
+      /* attrib prints a flag column (A=archive, R=read-only, ...) before the path. */
+      assert.match(attrib.stdout, /^[A-Z\s]*R/, 'read-only attribute should be copied to destination');
+    } finally {
+      spawnSync('attrib', ['-R', path.join(root, 'source.txt')]);
+      spawnSync('attrib', ['-R', path.join(root, 'destination.txt')]);
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
