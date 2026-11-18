@@ -7,10 +7,12 @@ import { spawn } from 'node:child_process';
 
 const isPosix = process.platform === 'darwin' || process.platform === 'linux';
 const modulePath = process.env.PREVIEW_NATIVE_RACE_MODULE;
-if (isPosix && (!modulePath || !path.isAbsolute(modulePath))) throw new Error('PREVIEW_NATIVE_RACE_MODULE must be an absolute test-hook build');
-const raceModule = modulePath as string; // only dereferenced inside the posix-gated tests
+/* The glob runner imports this file without the dedicated race build; skip it
+ * there. `npm run test:preview-native-race` always provides the module. */
+const available = isPosix && !!modulePath && path.isAbsolute(modulePath);
+const raceModule = modulePath as string; // only dereferenced inside the available tests
 
-describe('POSIX scoped open races', { skip: !isPosix }, () => {
+describe('POSIX scoped open races', { skip: !available }, () => {
   for (const swapAt of ['ROOT', 'DIR'] as const) {
     it(`keeps its trusted directory handle when ${swapAt} is replaced`, { timeout: 5000 }, async () => {
       const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-native-race-'));
