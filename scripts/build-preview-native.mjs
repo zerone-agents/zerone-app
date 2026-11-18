@@ -5,7 +5,11 @@ import { pathToFileURL } from 'node:url';
 
 export const PREVIEW_SUPPORTED_PLATFORMS = new Set(['darwin', 'linux', 'win32']);
 
-/** Pure decision used by tests: is the platform supported, is preview enabled by default. */
+/**
+ * Pure decision used by tests: is the platform supported, is preview enabled by default.
+ * @param {string} [platform]
+ * @param {Record<string, string | undefined>} [env]
+ */
 export function resolvePreviewBuildPlan(platform = process.platform, env = process.env) {
   const enabled = env.NEXT_PUBLIC_UNIFIED_PREVIEW
     ?? (platform === 'darwin' || platform === 'win32' ? '1' : '0');

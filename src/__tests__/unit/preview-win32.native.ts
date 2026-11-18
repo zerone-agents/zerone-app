@@ -23,16 +23,16 @@ function loadNative(): ScopedFileOpener & { openRootHandle?: (root: string) => n
 }
 
 /* Symlink privilege probe: creation is EPERM without admin or Developer Mode. */
+let symlinkSupport: boolean | undefined;
 function canCreateSymlinks(): boolean {
-  if (canCreateSymlinks.cached === undefined) {
+  if (symlinkSupport === undefined) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-symlink-probe-'));
-    try { fs.symlinkSync(dir, path.join(dir, 'probe')); canCreateSymlinks.cached = true; }
-    catch { canCreateSymlinks.cached = false; console.error('[preview-win32] Symlink tests skipped: enable Windows Developer Mode (or run elevated) to exercise them.'); }
+    try { fs.symlinkSync(dir, path.join(dir, 'probe')); symlinkSupport = true; }
+    catch { symlinkSupport = false; console.error('[preview-win32] Symlink tests skipped: enable Windows Developer Mode (or run elevated) to exercise them.'); }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
   }
-  return canCreateSymlinks.cached;
+  return symlinkSupport;
 }
-Object.defineProperty(canCreateSymlinks, 'cached', { value: undefined, writable: true, configurable: true });
 
 /* Mirrors readHandle() in scoped-version-save.ts: dev:ino: then content bytes. */
 function versionOf(root: string, relative: string, native: ScopedFileOpener): string {
