@@ -31,7 +31,7 @@ import { useFileSearch, useFileSearchShortcut } from '@/hooks/useFileSearch';
 import { SearchFindBar } from '@/components/search/SearchFindBar';
 import { FileSearchButton } from '@/components/search/FileSearchButton';
 
-const TEST_UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW === '1';
+const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1';
 
 export function PreviewStandalone({
   filePath: initialFilePath,
@@ -80,7 +80,7 @@ export function PreviewStandalone({
   } = useFileEdit({
     filePath: isDiff ? '' : filePath,
     workingDirectory: baseDir || '',
-    secureMode: TEST_UNIFIED_PREVIEW,
+    secureMode: UNIFIED_PREVIEW,
     sessionId,
   });
 
@@ -107,7 +107,7 @@ export function PreviewStandalone({
 
   const loadPreview = useCallback(async () => {
     if (!filePath) return;
-    if (TEST_UNIFIED_PREVIEW && mode !== 'diff') return;
+    if (UNIFIED_PREVIEW && mode !== 'diff') return;
     const matchesIdentity = capturePreviewOperation();
     const sequence = ++previewLoadSequence.current;
     const isCurrent = () => matchesIdentity() && sequence === previewLoadSequence.current;
@@ -152,14 +152,14 @@ export function PreviewStandalone({
     filePath,
     baseDir,
     onChange: () => {
-      if (TEST_UNIFIED_PREVIEW && editMode) { void handleExternalChange(); return; }
+      if (UNIFIED_PREVIEW && editMode) { void handleExternalChange(); return; }
       setSourceRevision(value => value + 1); void loadPreview();
     },
-    enabled: !!filePath && (!editMode || TEST_UNIFIED_PREVIEW) && mode === 'file',
+    enabled: !!filePath && (!editMode || UNIFIED_PREVIEW) && mode === 'file',
   });
 
   useEffect(() => {
-    if (TEST_UNIFIED_PREVIEW || !preview || editMode || loading) return;
+    if (UNIFIED_PREVIEW || !preview || editMode || loading) return;
     if (preview.path !== filePath) return;
     if (mode !== 'diff' && preview.type === 'text' && !isRenderable(filePath)) {
       handleEnterEdit().catch((err) => {
@@ -188,7 +188,7 @@ export function PreviewStandalone({
   };
 
   const handleCopyContent = async () => {
-    const text = previewCopyContent({ isDiff, diff: diffResponse?.diff, editMode, editContent, secureMode: TEST_UNIFIED_PREVIEW, secureText: sourceState.text, legacyText: preview?.content, filePath });
+    const text = previewCopyContent({ isDiff, diff: diffResponse?.diff, editMode, editContent, secureMode: UNIFIED_PREVIEW, secureText: sourceState.text, legacyText: preview?.content, filePath });
     if (text === undefined) return;
     await navigator.clipboard.writeText(text);
     setCopied(true);
@@ -203,10 +203,10 @@ export function PreviewStandalone({
 
   const handleOpenInFileManager = () => openLocalPath(parentLocalPath(filePath));
 
-  const isMarkdown = TEST_UNIFIED_PREVIEW ? sourceState.editable : preview?.type === 'text' && isRenderable(filePath);
+  const isMarkdown = UNIFIED_PREVIEW ? sourceState.editable : preview?.type === 'text' && isRenderable(filePath);
   const fileName = filePath.split(/[\\/]/).pop() || filePath;
-  const searchableText = editMode ? editContent : (TEST_UNIFIED_PREVIEW ? sourceState.text ?? '' : preview?.content ?? '');
-  const canSearchFile = !isDiff && (TEST_UNIFIED_PREVIEW ? sourceState.editable && (editMode || sourceState.text !== undefined) : !loading && preview?.type === 'text');
+  const searchableText = editMode ? editContent : (UNIFIED_PREVIEW ? sourceState.text ?? '' : preview?.content ?? '');
+  const canSearchFile = !isDiff && (UNIFIED_PREVIEW ? sourceState.editable && (editMode || sourceState.text !== undefined) : !loading && preview?.type === 'text');
   const fileSearch = useFileSearch(searchableText);
   const resetFileSearch = fileSearch.reset;
   const openFileSearch = useCallback(() => {
@@ -307,7 +307,7 @@ export function PreviewStandalone({
                   variant="ghost"
                   className="w-full justify-between h-auto px-2 py-1.5 text-sm"
                   onClick={handleCopyContent}
-                  disabled={(isDiff && !diffResponse) || (TEST_UNIFIED_PREVIEW && !isDiff && !editMode && sourceState.text === undefined)}
+                  disabled={(isDiff && !diffResponse) || (UNIFIED_PREVIEW && !isDiff && !editMode && sourceState.text === undefined)}
                 >
                   <span>{copied ? t('cliTools.copy') : t('preview.copyContent')}</span>
                   {copied ? (
@@ -345,17 +345,17 @@ export function PreviewStandalone({
 
       <div className="shrink-0 border-b border-border/40" />
       {fileSearch.open && <SearchFindBar inline sourceSearch={!editMode} query={fileSearch.query} onQueryChange={fileSearch.setQuery} current={fileSearch.index} total={fileSearch.ranges.length} onPrevious={() => fileSearch.move(-1)} onNext={() => fileSearch.move(1)} onClose={fileSearch.close} />}
-      {TEST_UNIFIED_PREVIEW && editMode && conflictVersion !== undefined && (
+      {UNIFIED_PREVIEW && editMode && conflictVersion !== undefined && (
         <FileEditConflict currentVersion={conflictVersion} busy={editLoading || editSaving} onReload={async () => { if (mayDiscard()) await handleConflictReload(); }} onOverwrite={handleConflictOverwrite} />
       )}
-      {TEST_UNIFIED_PREVIEW && error && <p className="px-3 py-2 text-xs text-destructive">{[t('preview.editSaveNoSpace'), t('preview.editSaveBusy'), t('preview.editSaveTooLarge'), t('preview.secureSaveFailed')].includes(error) ? error : t('preview.secureSourceUnavailable')}</p>}
+      {UNIFIED_PREVIEW && error && <p className="px-3 py-2 text-xs text-destructive">{[t('preview.editSaveNoSpace'), t('preview.editSaveBusy'), t('preview.editSaveTooLarge'), t('preview.secureSaveFailed')].includes(error) ? error : t('preview.secureSourceUnavailable')}</p>}
 
       <div className="flex-1 min-h-0 overflow-auto mb-1">
         {editMode ? (
           <EditView
             key={`${filePath}-edit`}
             content={editContent}
-            language={TEST_UNIFIED_PREVIEW ? sourceState.language : preview?.language}
+            language={UNIFIED_PREVIEW ? sourceState.language : preview?.language}
             isDark={isDark}
             onChange={handleContentChange}
             onSave={handleSaveWrapper}
@@ -363,8 +363,8 @@ export function PreviewStandalone({
             activeSearchIndex={fileSearch.index}
           />
         ) : fileSearch.open && canSearchFile ? (
-          <EditView key={`${filePath}-search`} content={searchableText} language={TEST_UNIFIED_PREVIEW ? sourceState.language : preview?.language} isDark={isDark} onChange={() => {}} readOnly searchRanges={fileSearch.ranges} activeSearchIndex={fileSearch.index} />
-        ) : TEST_UNIFIED_PREVIEW && !isDiff ? (
+          <EditView key={`${filePath}-search`} content={searchableText} language={UNIFIED_PREVIEW ? sourceState.language : preview?.language} isDark={isDark} onChange={() => {}} readOnly searchRanges={fileSearch.ranges} activeSearchIndex={fileSearch.index} />
+        ) : UNIFIED_PREVIEW && !isDiff ? (
           <SecureFilePreview sessionId={sessionId} filePath={filePath} revision={sourceRevision} onOpenInDefault={handleOpenInDefault} onOpenInFileManager={handleOpenInFileManager} onEditableChange={sourceState.onEditableChange} onTextChange={sourceState.onTextChange} onLanguageChange={sourceState.onLanguageChange} onOpenFile={target => { if (mayDiscard()) { setMode('file'); setFilePath(target); } }} />
         ) : editLoading ? (
           <div className="flex items-center justify-center py-12">

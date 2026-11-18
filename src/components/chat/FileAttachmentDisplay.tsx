@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { readSecureSessionAttachment } from '@/lib/secure-attachment-url';
 import { attachmentImageGridClass, decodeEmbeddedAttachmentImage, partitionAttachmentImages, safeAttachmentImage } from '@/lib/preview-attachment-image';
 
-const TEST_UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW === '1';
+const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1';
 
 interface FileAttachmentDisplayProps {
   files: FileAttachment[];
@@ -28,11 +28,11 @@ function fileUrl(f: FileAttachment): string {
 }
 
 export function FileAttachmentDisplay({ files, sessionId }: FileAttachmentDisplayProps) {
-  const identity = TEST_UNIFIED_PREVIEW ? JSON.stringify([sessionId, files.map(file => [file.id, file.name, file.size, file.filePath, file.type, file.data])]) : '';
+  const identity = UNIFIED_PREVIEW ? JSON.stringify([sessionId, files.map(file => [file.id, file.name, file.size, file.filePath, file.type, file.data])]) : '';
   // Keep the asynchronous image effect stable across equivalent parent renders.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stableFiles = useMemo(() => files, [identity]);
-  if (TEST_UNIFIED_PREVIEW) return <SecureAttachmentDisplay key={identity} files={stableFiles} sessionId={sessionId} />;
+  if (UNIFIED_PREVIEW) return <SecureAttachmentDisplay key={identity} files={stableFiles} sessionId={sessionId} />;
   const imageFiles = files.filter((f) => isImageFile(f.type) && fileUrl(f));
   const otherFiles = files.filter((f) => !isImageFile(f.type) || !fileUrl(f));
 

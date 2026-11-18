@@ -21,7 +21,7 @@ import { usePanel } from '@/hooks/usePanel';
 import { attachSecureFileOrMention, readSecureSessionAttachment } from '@/lib/secure-attachment-url';
 import { showToast } from '@/hooks/useToast';
 
-const TEST_UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW === '1';
+const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1';
 
 /**
  * Submit button that's aware of file attachments. Must be rendered inside PromptInput.
@@ -149,7 +149,7 @@ export function FileTreeAttachmentBridge() {
     const generation = sessionGeneration.current;
     const isCurrent = () => sessionGeneration.current === generation;
     try {
-      if (TEST_UNIFIED_PREVIEW) {
+      if (UNIFIED_PREVIEW) {
         await attachSecureFileOrMention(
           () => readSecureSessionAttachment(sessionId, filePath, isCurrent, undefined, sessionAbort.current?.signal),
           isCurrent,
@@ -217,7 +217,7 @@ export function RestoreFilesBridge() {
         if (sessionGeneration.current !== generation) return;
         if (!f.filePath) { unavailable = true; continue; }
         try {
-          if (TEST_UNIFIED_PREVIEW) {
+          if (UNIFIED_PREVIEW) {
             const file = await readSecureSessionAttachment(sessionId, f.filePath, () => sessionGeneration.current === generation, undefined, sessionAbort.current?.signal);
             if (sessionGeneration.current !== generation) return;
             if (!file) { unavailable = true; continue; }
@@ -234,7 +234,7 @@ export function RestoreFilesBridge() {
           attachments.add([file], f.filePath);
         } catch { unavailable = true; }
       }
-      if (TEST_UNIFIED_PREVIEW && unavailable && sessionGeneration.current === generation) {
+      if (UNIFIED_PREVIEW && unavailable && sessionGeneration.current === generation) {
         showToast({ type: 'warning', message: t('messageInput.restoreFilesUnavailable'), action: { label: t('messageInput.restoreFilesSelect'), onClick: () => { if (sessionGeneration.current === generation) attachments.openFileDialog(); } } });
       }
     };

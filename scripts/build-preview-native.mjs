@@ -6,8 +6,8 @@ export const PREVIEW_SUPPORTED_PLATFORMS = new Set(['darwin', 'linux', 'win32'])
 
 /** Pure decision used by tests: is the platform supported, is preview enabled by default. */
 export function resolvePreviewBuildPlan(platform = process.platform, env = process.env) {
-  const enabled = env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW
-    ?? (platform === 'darwin' ? '1' : '0');
+  const enabled = env.NEXT_PUBLIC_UNIFIED_PREVIEW
+    ?? (platform === 'darwin' || platform === 'win32' ? '1' : '0');
   return { supported: PREVIEW_SUPPORTED_PLATFORMS.has(platform), enabled: enabled === '1' };
 }
 
