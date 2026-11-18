@@ -235,6 +235,24 @@ static int query_identity(HANDLE handle, uint64_t *device, uint64_t *inode) {
   return 0;
 }
 
+/* Full 128-bit identity (volume serial + FileId) for binding opened streams to
+ * their trusted file object; empirically stream handles report the parent file's
+ * FileIdInfo on NTFS. Anything else (ReFS stream ids, query failure) is treated
+ * as unbindable and fails closed. */
+typedef struct { uint64_t volume; BYTE id[16]; } file_id_key;
+
+static int query_full_id(HANDLE handle, file_id_key *out) {
+  FILE_ID_INFO info;
+  if (!GetFileInformationByHandleEx(handle, FileIdInfo, &info, sizeof(info))) return -1;
+  out->volume = (uint64_t)info.VolumeSerialNumber;
+  memcpy(out->id, info.FileId.Identifier, sizeof(out->id));
+  return 0;
+}
+
+static int full_id_matches(const file_id_key *left, const file_id_key *right) {
+  return left->volume == right->volume && memcmp(left->id, right->id, sizeof(left->id)) == 0;
+}
+
 static int reject_reparse(HANDLE handle) {
   FILE_ATTRIBUTE_TAG_INFORMATION_L tag;
   if (!GetFileInformationByHandleEx(handle, FileAttributeTagInfo, &tag, sizeof(tag))) return -1;
@@ -669,9 +687,10 @@ static HANDLE open_stream_path(const wchar_t *ntpath, size_t units, ACCESS_MASK 
 /*
  * Preserve named data streams (e.g., Zone.Identifier). POSIX transfers these via
  * xattrs; on NTFS each stream must be copied explicitly. Stream names come from
- * a trusted handle enumeration, but a stream can only be opened by path, so the
- * caller re-verifies both file identities afterwards: any path swap during the
- * copy surfaces as an identity drift and fails the save (fail-closed).
+ * a trusted handle enumeration, but a stream can only be opened by path: every
+ * opened stream handle is therefore bound by comparing its full FileIdInfo to
+ * the trusted file's, before any read occurs and before the destination stream
+ * is created. The caller double-checks the file identities afterwards.
  */
 static int copy_named_streams(HANDLE source, HANDLE destination, const char **error) {
   int result = -1;
@@ -682,13 +701,20 @@ static int copy_named_streams(HANDLE source, HANDLE destination, const char **er
   wchar_t *source_stream_path = NULL, *destination_stream_path = NULL;
   size_t source_units = 0, destination_units = 0;
   IO_STATUS_BLOCK_L status_block;
+  file_id_key source_id, destination_id;
   size_t copied = 0;
+#ifdef PREVIEW_TEST_HOOK
+  int hook_pending = 1;
+#endif
   if (!list || !data) { *error = "Out of memory for stream copy"; goto done; }
   NTSTATUS status = nt_query_information_file(source, &status_block, list, list_size, FileStreamInformationClass);
   if (!NT_SUCCESS(status)) { *error = "Unable to list file streams"; goto done; }
   if (query_nt_path(source, &source_path, &source_units) != 0 ||
       query_nt_path(destination, &destination_path, &destination_units) != 0) {
     *error = "Unable to locate file for stream copy"; goto done;
+  }
+  if (query_full_id(source, &source_id) != 0 || query_full_id(destination, &destination_id) != 0) {
+    *error = "Unable to bind file streams"; goto done;
   }
   for (ULONG offset = 0; ; ) {
     FILE_STREAM_INFORMATION_L *entry = (FILE_STREAM_INFORMATION_L *)(list + offset);
@@ -725,15 +751,32 @@ static int copy_named_streams(HANDLE source, HANDLE destination, const char **er
       memcpy(destination_stream_path, destination_path, destination_units * sizeof(wchar_t));
       memcpy(destination_stream_path + destination_units, entry->StreamName, name_units * sizeof(wchar_t));
       destination_stream_path[destination_units + name_units] = L'\0';
+            /* Bind each opened stream to the trusted file object: names come from a
+       * trusted enumeration, but streams can only be opened by path, so verify
+       * the opened handle's full FileIdInfo against the trusted file captured
+       * before this loop. A swap between path resolution and open is caught
+       * before any read, and before the destination stream is created. */
+#ifdef PREVIEW_TEST_HOOK
+      if (hook_pending) {
+        if (preview_test_pause("STREAM\n") != 0) { *error = "Test synchronization failed"; goto done; }
+        hook_pending = 0;
+      }
+#endif
       HANDLE source_stream = open_stream_path(source_stream_path, source_units + name_units, GENERIC_READ, FILE_OPEN_L);
-      HANDLE destination_stream = source_stream
-        ? open_stream_path(destination_stream_path, destination_units + name_units, GENERIC_WRITE, FILE_OPEN_IF_L)
-        : NULL;
+      HANDLE destination_stream = NULL;
+      file_id_key opened_id;
       int copy_failed = 0;
-      if (!source_stream || !destination_stream) {
-        *error = "Unable to open named stream";
-        copy_failed = 1;
+      if (!source_stream) { *error = "Unable to open named stream"; copy_failed = 1; }
+      else if (query_full_id(source_stream, &opened_id) != 0 || !full_id_matches(&opened_id, &source_id)) {
+        *error = "Named stream does not belong to the trusted file"; copy_failed = 1;
       } else {
+        destination_stream = open_stream_path(destination_stream_path, destination_units + name_units, GENERIC_WRITE, FILE_OPEN_IF_L);
+        if (!destination_stream) { *error = "Unable to open named stream"; copy_failed = 1; }
+        else if (query_full_id(destination_stream, &opened_id) != 0 || !full_id_matches(&opened_id, &destination_id)) {
+          *error = "Named stream does not belong to the trusted file"; copy_failed = 1;
+        }
+      }
+      if (!copy_failed) {
         DWORD total = (DWORD)entry->StreamSize.QuadPart;
         if (total > 0) {
           DWORD got = 0, put = 0;
