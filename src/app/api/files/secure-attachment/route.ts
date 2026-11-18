@@ -24,7 +24,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     if (sessions.length !== 1 || paths.length !== 1 || !sessions[0] || !paths[0]) throw new Error('Invalid request');
     const [session, filePath] = [sessions[0], paths[0]];
     const registry = new FileAccessGrantRegistry();
-    const grants = new SessionPreviewGrantService(registry, getSession);
+    const grants = new SessionPreviewGrantService(registry, getSession, loadPreviewNativeBinding());
     const token = await grants.issue(session, filePath);
     try {
       const grant = await grants.resolve(token, session);

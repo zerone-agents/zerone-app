@@ -62,7 +62,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         return Response.json({ error: 'Invalid request' }, { status: 400 });
       }
       const registry = new FileAccessGrantRegistry();
-      const grants = new SessionPreviewGrantService(registry, getSession);
+      const grants = new SessionPreviewGrantService(registry, getSession, loadPreviewNativeBinding());
       const token = await grants.issue(sessions[0], paths[0], true);
       try {
         const grant = await grants.resolve(token, sessions[0]);
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       return Response.json({ error: 'Invalid request' }, { status: 400 });
     }
     const registry = new FileAccessGrantRegistry();
-    const grants = new SessionPreviewGrantService(registry, getSession);
+    const grants = new SessionPreviewGrantService(registry, getSession, loadPreviewNativeBinding());
     const token = await grants.issue(session, filePath, true);
     try {
       const grant = await grants.resolve(token, session);

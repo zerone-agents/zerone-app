@@ -18,7 +18,7 @@ export class SessionPreviewReader {
     lookupAuthorizedSession: (id: string) => StoredSession | undefined,
     private readonly opener: ScopedFileOpener,
   ) {
-    this.grants = new SessionPreviewGrantService(this.registry, lookupAuthorizedSession);
+    this.grants = new SessionPreviewGrantService(this.registry, lookupAuthorizedSession, opener);
   }
 
   async read(proof: string, requestUrl: string): Promise<Buffer> {

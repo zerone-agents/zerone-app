@@ -2,6 +2,8 @@ import { constants } from 'node:fs';
 import { open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { FileAccessGrantRegistry, type RootIdentity } from './file-access-grants';
+import { scopedIo } from './preview-scoped-io';
+import type { ScopedFileOpener } from './preview-posix-read';
 
 export interface StoredSession {
   id: string;
@@ -27,6 +29,7 @@ export class SessionPreviewGrantService {
   constructor(
     private readonly registry: FileAccessGrantRegistry,
     private readonly lookup: (id: string) => StoredSession | undefined,
+    private readonly opener?: ScopedFileOpener & { openRootHandle?: (root: string) => number },
   ) {}
 
   async issue(sessionId: string, filePath: string, allowMissing = false): Promise<string> {
@@ -63,6 +66,21 @@ export class SessionPreviewGrantService {
   }
 
   private async rootIdentity(root: string): Promise<RootIdentity> {
+    if (process.platform === 'win32') {
+      /* Windows anchors through the native binding: libuv >= 1.49 keeps its own
+       * fd table, so the handle's identity must be queried by the module. */
+      if (!this.opener || typeof this.opener.openRootHandle !== 'function') {
+        throw new Error('Scoped preview binding is required to anchor session roots on Windows');
+      }
+      const fd = this.opener.openRootHandle(root);
+      try {
+        const info = scopedIo.fstatSync(fd);
+        if (!info.isDirectory) throw new Error('Invalid session root');
+        return { device: info.dev, inode: info.ino };
+      } finally {
+        scopedIo.closeSync(fd);
+      }
+    }
     if (typeof constants.O_DIRECTORY !== 'number' || typeof constants.O_NOFOLLOW !== 'number') {
       throw new Error('Safe directory handles are not supported on this platform');
     }
