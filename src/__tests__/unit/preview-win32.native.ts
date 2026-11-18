@@ -6,9 +6,13 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import type { ScopedFileOpener } from '../../lib/preview-posix-read';
+import { readVersionedScopedPreviewFile, type ScopedFileOpener } from '../../lib/preview-posix-read';
 import { scopedIo } from '../../lib/preview-scoped-io';
 import { saveScopedVersionedFile } from '../../lib/scoped-version-save';
+import { SessionPreviewReader } from '../../lib/session-preview-reader';
+import { SessionPreviewGrantService, type StoredSession } from '../../lib/session-preview-grants';
+import { FileAccessGrantRegistry } from '../../lib/file-access-grants';
+import { PREVIEW_SOURCE_MAX_BYTES, PreviewSourceLimitError } from '../../lib/preview-limits';
 
 const isWindows = process.platform === 'win32';
 const modulePath = process.env.PREVIEW_NATIVE_TEST_MODULE ?? path.resolve('native/build/Release/preview_scoped.node');
@@ -431,6 +435,66 @@ describe('Windows scoped preview native binding', { skip: !isWindows }, () => {
         expectedVersion: versionOf(root, 'file.txt', native), content: Buffer.from('v4'),
         scopeStillValid: async () => true,
       }), /multiple hard links/);
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+});
+
+describe('Windows scoped preview reader', { skip: !isWindows }, () => {
+  const sessionFor = (root: string): StoredSession => ({ id: 'win-reader-session', working_directory: root, workspace_directory: '' });
+  const requestUrl = (absPath: string) =>
+    `http://local/api/files/secure-preview?session=win-reader-session&path=${encodeURIComponent(absPath)}`;
+  const readerFor = (session: StoredSession) =>
+    new SessionPreviewReader(() => true, id => id === session.id ? session : undefined, loadNative());
+
+  it('serves an authorized file and rejects paths outside the session root', async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-reader-')));
+    const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-reader-outside-')));
+    try {
+      fs.mkdirSync(path.join(root, 'dir'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'dir', 'file.txt'), 'scoped');
+      fs.writeFileSync(path.join(outside, 'secret.txt'), 'secret');
+      const session = sessionFor(root);
+      const served = await readerFor(session).readVersioned('proof', requestUrl(path.join(root, 'dir', 'file.txt')));
+      assert.equal(served.content.toString('utf8'), 'scoped');
+      await assert.rejects(
+        () => readerFor(session).readVersioned('proof', requestUrl(path.join(outside, 'secret.txt'))),
+        /outside the session scope/i,
+      );
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects sources above the preview cap', async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-reader-')));
+    try {
+      fs.writeFileSync(path.join(root, 'big.bin'), Buffer.alloc(PREVIEW_SOURCE_MAX_BYTES + 1));
+      await assert.rejects(
+        () => readerFor(sessionFor(root)).readVersioned('proof', requestUrl(path.join(root, 'big.bin'))),
+        error => error instanceof PreviewSourceLimitError,
+      );
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('retries once when metadata changes during the first read', async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-reader-')));
+    try {
+      fs.writeFileSync(path.join(root, 'file.txt'), 'stable');
+      const identity = fs.statSync(root, { bigint: true });
+      let mutated = false;
+      const result = await readVersionedScopedPreviewFile(loadNative(), root, 'file.txt', identity.dev, identity.ino, {
+        afterStat: async () => {
+          if (mutated) return;
+          mutated = true;
+          /* Bump mtime without touching content: the first pass detects the
+           * mismatch, and the single retry must succeed. */
+          const when = new Date(Date.now() + 2_000);
+          fs.utimesSync(path.join(root, 'file.txt'), when, when);
+        },
+      });
+      assert.equal(mutated, true);
+      assert.equal(result.content.toString('utf8'), 'stable');
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 });
