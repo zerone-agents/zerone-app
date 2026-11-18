@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 /* ---- NT plumbing (dynamic; no extra link dependencies) ---- */
 
@@ -40,19 +41,22 @@ typedef struct _IO_STATUS_BLOCK_L {
 typedef NTSTATUS (NTAPI *PNtCreateFile)(PHANDLE, ACCESS_MASK, OBJECT_ATTRIBUTES_L *, IO_STATUS_BLOCK_L *,
                                         PLARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, PVOID, ULONG);
 typedef NTSTATUS (NTAPI *PNtSetInformationFile)(HANDLE, IO_STATUS_BLOCK_L *, PVOID, ULONG, ULONG);
+typedef NTSTATUS (NTAPI *PNtQueryInformationFile)(HANDLE, IO_STATUS_BLOCK_L *, PVOID, ULONG, ULONG);
 
 static PNtCreateFile nt_create_file;
 static PNtSetInformationFile nt_set_information_file;
+static PNtQueryInformationFile nt_query_information_file;
 static int nt_loaded;
 
 static int nt_init(void) {
-  if (nt_loaded) return nt_create_file && nt_set_information_file ? 0 : -1;
+  if (nt_loaded) return nt_create_file && nt_set_information_file && nt_query_information_file ? 0 : -1;
   nt_loaded = 1;
   HMODULE ntdll = GetModuleHandleW(L"ntdll.dll");
   if (!ntdll) return -1;
   nt_create_file = (PNtCreateFile)(void *)GetProcAddress(ntdll, "NtCreateFile");
   nt_set_information_file = (PNtSetInformationFile)(void *)GetProcAddress(ntdll, "NtSetInformationFile");
-  return nt_create_file && nt_set_information_file ? 0 : -1;
+  nt_query_information_file = (PNtQueryInformationFile)(void *)GetProcAddress(ntdll, "NtQueryInformationFile");
+  return nt_create_file && nt_set_information_file && nt_query_information_file ? 0 : -1;
 }
 
 #define FILE_DIRECTORY_FILE_L          0x00000001
@@ -607,6 +611,164 @@ static napi_value close_scoped(napi_env env, napi_callback_info info) {
 /* ---- copyMetadata ---- */
 
 #define FileBasicInformationClass 4
+#define FileNameInformationClass 9
+#define FileStreamInformationClass 22
+#define FILE_OPEN_IF_L 3
+#define FILE_NON_DIRECTORY_FILE_L 0x00000040
+#define STREAM_MAX_COUNT 64
+#define STREAM_MAX_BYTES (4 * 1024 * 1024)
+
+typedef struct _FILE_NAME_INFORMATION_L {
+  ULONG FileNameLength;
+  WCHAR FileName[1];
+} FILE_NAME_INFORMATION_L;
+
+typedef struct _FILE_STREAM_INFORMATION_L {
+  ULONG NextEntryOffset;
+  ULONG StreamNameLength;
+  LARGE_INTEGER StreamSize;
+  LARGE_INTEGER StreamAllocationSize;
+  WCHAR StreamName[1];
+} FILE_STREAM_INFORMATION_L;
+
+/* Absolute NT path (e.g. \??\C:\...) for an open handle. FileNameInformation
+ * returns a device-relative path for handles opened through a parent directory,
+ * so resolve the final path through Win32 instead and re-prefix it. */
+static int query_nt_path(HANDLE handle, wchar_t **out, size_t *out_units) {
+  wchar_t buffer[32768];
+  DWORD length = GetFinalPathNameByHandleW(handle, buffer, 32768, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+  if (length == 0 || length >= 32768) return -1;
+  const wchar_t *path = buffer;
+  if (wcsncmp(path, L"\\\\?\\", 4) == 0) path += 4;
+  else if (wcsncmp(path, L"\\??\\", 4) == 0) path += 4;
+  size_t units = wcslen(path);
+  wchar_t *copy = (wchar_t *)malloc(sizeof(wchar_t) * (units + 5));
+  if (!copy) return -1;
+  memcpy(copy, L"\\??\\", 4 * sizeof(wchar_t));
+  memcpy(copy + 4, path, (units + 1) * sizeof(wchar_t));
+  *out = copy;
+  *out_units = units + 4;
+  return 0;
+}
+
+static HANDLE open_stream_path(const wchar_t *ntpath, size_t units, ACCESS_MASK access, ULONG disposition) {
+  UNICODE_STRING_L name;
+  name.Buffer = (PWSTR)ntpath;
+  name.Length = (USHORT)(units * sizeof(wchar_t));
+  name.MaximumLength = name.Length;
+  OBJECT_ATTRIBUTES_L attributes;
+  INIT_OBJECT_ATTRIBUTES(&attributes, &name, OBJ_CASE_INSENSITIVE_L, NULL, NULL);
+  IO_STATUS_BLOCK_L status_block;
+  HANDLE handle = NULL;
+  NTSTATUS status = nt_create_file(&handle, access | SYNCHRONIZE, &attributes, &status_block, NULL, FILE_ATTRIBUTE_NORMAL,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, disposition,
+                                   FILE_SYNCHRONOUS_IO_NONALERT_L | FILE_NON_DIRECTORY_FILE_L, NULL, 0);
+  return NT_SUCCESS(status) ? handle : NULL;
+}
+
+/*
+ * Preserve named data streams (e.g., Zone.Identifier). POSIX transfers these via
+ * xattrs; on NTFS each stream must be copied explicitly. Stream names come from
+ * a trusted handle enumeration, but a stream can only be opened by path, so the
+ * caller re-verifies both file identities afterwards: any path swap during the
+ * copy surfaces as an identity drift and fails the save (fail-closed).
+ */
+static int copy_named_streams(HANDLE source, HANDLE destination, const char **error) {
+  int result = -1;
+  const ULONG list_size = 65536;
+  BYTE *list = (BYTE *)malloc(list_size);
+  BYTE *data = (BYTE *)malloc(STREAM_MAX_BYTES);
+  wchar_t *source_path = NULL, *destination_path = NULL;
+  wchar_t *source_stream_path = NULL, *destination_stream_path = NULL;
+  size_t source_units = 0, destination_units = 0;
+  IO_STATUS_BLOCK_L status_block;
+  size_t copied = 0;
+  if (!list || !data) { *error = "Out of memory for stream copy"; goto done; }
+  NTSTATUS status = nt_query_information_file(source, &status_block, list, list_size, FileStreamInformationClass);
+  if (!NT_SUCCESS(status)) { *error = "Unable to list file streams"; goto done; }
+  if (query_nt_path(source, &source_path, &source_units) != 0 ||
+      query_nt_path(destination, &destination_path, &destination_units) != 0) {
+    *error = "Unable to locate file for stream copy"; goto done;
+  }
+  for (ULONG offset = 0; ; ) {
+    FILE_STREAM_INFORMATION_L *entry = (FILE_STREAM_INFORMATION_L *)(list + offset);
+    size_t name_capacity = (size_t)entry->StreamNameLength / sizeof(wchar_t);
+    size_t name_units = 0;
+    /* StreamNameLength may include the terminating NUL; trim it. */
+    while (name_units < name_capacity && entry->StreamName[name_units] != L'\0') name_units++;
+    /* Skip the unnamed default stream; it carries the main content. */
+    int is_default = name_units == 7 && entry->StreamName[0] == L':' && entry->StreamName[1] == L':' &&
+                     entry->StreamName[2] == L'$' && entry->StreamName[3] == L'D' &&
+                     entry->StreamName[4] == L'A' && entry->StreamName[5] == L'T' &&
+                     entry->StreamName[6] == L'A';
+    if (!is_default) {
+      /* Only copy $DATA-type streams; skip exotic types ($OBJECTID, etc.). */
+      int is_data_type = name_units >= 6 && entry->StreamName[name_units - 6] == L':' && entry->StreamName[name_units - 5] == L'$' &&
+                         entry->StreamName[name_units - 4] == L'D' && entry->StreamName[name_units - 3] == L'A' &&
+                         entry->StreamName[name_units - 2] == L'T' && entry->StreamName[name_units - 1] == L'A';
+      if (is_data_type) {
+      if (++copied > STREAM_MAX_COUNT) { *error = "Too many named streams"; goto done; }
+      if (entry->StreamSize.QuadPart < 0 || entry->StreamSize.QuadPart > STREAM_MAX_BYTES) {
+        *error = "Named stream too large"; goto done;
+      }
+      if (name_units == 0 || name_units > MAX_COMPONENT_UNITS) { *error = "Unsafe stream name"; goto done; }
+      for (size_t i = 0; i < name_units; i++) {
+        if (entry->StreamName[i] == L'\\' || entry->StreamName[i] < 0x20) { *error = "Unsafe stream name"; goto done; }
+      }
+      /* The enumerated name already carries the full :stream:$DATA form. */
+      source_stream_path = (wchar_t *)malloc(sizeof(wchar_t) * (source_units + name_units + 1));
+      destination_stream_path = (wchar_t *)malloc(sizeof(wchar_t) * (destination_units + name_units + 1));
+      if (!source_stream_path || !destination_stream_path) { *error = "Out of memory for stream copy"; goto done; }
+      memcpy(source_stream_path, source_path, source_units * sizeof(wchar_t));
+      memcpy(source_stream_path + source_units, entry->StreamName, name_units * sizeof(wchar_t));
+      source_stream_path[source_units + name_units] = L'\0';
+      memcpy(destination_stream_path, destination_path, destination_units * sizeof(wchar_t));
+      memcpy(destination_stream_path + destination_units, entry->StreamName, name_units * sizeof(wchar_t));
+      destination_stream_path[destination_units + name_units] = L'\0';
+      HANDLE source_stream = open_stream_path(source_stream_path, source_units + name_units, GENERIC_READ, FILE_OPEN_L);
+      HANDLE destination_stream = source_stream
+        ? open_stream_path(destination_stream_path, destination_units + name_units, GENERIC_WRITE, FILE_OPEN_IF_L)
+        : NULL;
+      int copy_failed = 0;
+      if (!source_stream || !destination_stream) {
+        *error = "Unable to open named stream";
+        copy_failed = 1;
+      } else {
+        DWORD total = (DWORD)entry->StreamSize.QuadPart;
+        if (total > 0) {
+          DWORD got = 0, put = 0;
+          OVERLAPPED overlapped;
+          ZeroMemory(&overlapped, sizeof(overlapped));
+          if (!ReadFile(source_stream, data, total, &got, &overlapped) || got != total) {
+            *error = "Unable to read named stream"; copy_failed = 1;
+          } else {
+            ZeroMemory(&overlapped, sizeof(overlapped));
+            if (!WriteFile(destination_stream, data, got, &put, &overlapped) || put != got) {
+              *error = "Unable to write named stream"; copy_failed = 1;
+            }
+          }
+        }
+      }
+      if (source_stream) CloseHandle(source_stream);
+      if (destination_stream) CloseHandle(destination_stream);
+      free(source_stream_path); source_stream_path = NULL;
+      free(destination_stream_path); destination_stream_path = NULL;
+      if (copy_failed) goto done;
+      }
+    }
+    if (entry->NextEntryOffset == 0) break;
+    offset += entry->NextEntryOffset;
+  }
+  result = 0;
+done:
+  free(list);
+  free(data);
+  free(source_path);
+  free(destination_path);
+  free(source_stream_path);
+  free(destination_stream_path);
+  return result;
+}
 
 static napi_value copy_metadata(napi_env env, napi_callback_info info) {
   napi_value args[2], result;
@@ -624,6 +786,7 @@ static napi_value copy_metadata(napi_env env, napi_callback_info info) {
       napi_get_value_int32(env, args[1], &destination_fd) != napi_ok) {
     throw_error(env, "Invalid metadata file handles"); return NULL;
   }
+  if (nt_init() != 0) { throw_error(env, "Unable to initialize scoped file access"); return NULL; }
   HANDLE source, destination;
   if (fd_to_handle(source_fd, &source) != 0 || fd_to_handle(destination_fd, &destination) != 0) {
     throw_error(env, "Invalid metadata file handles"); return NULL;
@@ -658,6 +821,26 @@ static napi_value copy_metadata(napi_env env, napi_callback_info info) {
     patch.FileAttributes = basic.FileAttributes; /* zero timestamps mean "leave unchanged" */
     if (!NT_SUCCESS(nt_set_information_file(destination, &status_block, &patch, sizeof(patch), FileBasicInformationClass))) {
       throw_error(env, "Unable to preserve file attributes"); return NULL;
+    }
+  }
+  {
+    /* Named streams (Zone.Identifier, app metadata) are part of the file's
+     * state; POSIX preserves the equivalents as xattrs. enumerate from the
+     * trusted handle, copy by path, then re-verify identities so a path swap
+     * during the copy aborts the save instead of leaking foreign stream data. */
+    uint64_t source_dev = 0, source_ino = 0, destination_dev = 0, destination_ino = 0;
+    const char *stream_error = "Unable to preserve file streams";
+    if (query_identity(source, &source_dev, &source_ino) != 0 ||
+        query_identity(destination, &destination_dev, &destination_ino) != 0 ||
+        copy_named_streams(source, destination, &stream_error) != 0) {
+      throw_error(env, stream_error); return NULL;
+    }
+    uint64_t after_dev = 0, after_ino = 0;
+    if (query_identity(source, &after_dev, &after_ino) != 0 ||
+        after_dev != source_dev || after_ino != source_ino ||
+        query_identity(destination, &after_dev, &after_ino) != 0 ||
+        after_dev != destination_dev || after_ino != destination_ino) {
+      throw_error(env, "File identity changed during metadata copy"); return NULL;
     }
   }
   if (napi_get_undefined(env, &result) != napi_ok) return NULL;
