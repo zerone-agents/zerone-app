@@ -781,7 +781,11 @@ static int copy_named_streams(HANDLE source, HANDLE destination, const char **er
           struct { ULONG Flags; } disposition;
           IO_STATUS_BLOCK_L delete_block;
           disposition.Flags = FILE_DISPOSITION_FLAG_DELETE_L | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS_L;
-          nt_set_information_file(destination_stream, &delete_block, &disposition, sizeof(disposition), FileDispositionInformationExClass);
+          /* Undo the empty stream I just created through the open handle. The
+           * status is checked: if the undo itself fails, surface that the
+           * foreign file could not be left untouched rather than hide it. */
+          NTSTATUS undo_status = nt_set_information_file(destination_stream, &delete_block, &disposition, sizeof(disposition), FileDispositionInformationExClass);
+          if (!NT_SUCCESS(undo_status)) *error = "Named stream binding failed and its creation could not be undone";
           copy_failed = 1;
         }
       }
