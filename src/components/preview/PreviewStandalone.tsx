@@ -348,7 +348,7 @@ export function PreviewStandalone({
       {UNIFIED_PREVIEW && editMode && conflictVersion !== undefined && (
         <FileEditConflict currentVersion={conflictVersion} busy={editLoading || editSaving} onReload={async () => { if (mayDiscard()) await handleConflictReload(); }} onOverwrite={handleConflictOverwrite} />
       )}
-      {UNIFIED_PREVIEW && error && <p className="px-3 py-2 text-xs text-destructive">{[t('preview.editSaveNoSpace'), t('preview.editSaveBusy'), t('preview.editSaveTooLarge'), t('preview.secureSaveFailed')].includes(error) ? error : t('preview.secureSourceUnavailable')}</p>}
+      {UNIFIED_PREVIEW && error && <p className="px-3 py-2 text-xs text-destructive">{[t('preview.editSaveNoSpace'), t('preview.editSaveBusy'), t('preview.editSaveTooLarge'), t('preview.editSaveStreams'), t('preview.secureSaveFailed')].includes(error) ? error : t('preview.secureSourceUnavailable')}</p>}
 
       <div className="flex-1 min-h-0 overflow-auto mb-1">
         {editMode ? (

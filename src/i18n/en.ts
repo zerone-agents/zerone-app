@@ -445,6 +445,7 @@ const en = {
   'preview.editSaveTooLarge': 'The file is too large to save in the app. Your draft has been kept.',
   'preview.editSaveNoSpace': 'Not enough disk space to save the file. Your draft has been kept.',
   'preview.editSaveBusy': 'Too many files are being saved. Try again; your draft has been kept.',
+  'preview.editSaveStreams': 'This file has extra data streams the app cannot preserve safely, so the save was refused. Your draft has been kept.',
   'preview.secureSaveFailed': 'Could not save the file. Your draft has been kept.',
   'preview.unsafeFormatUnavailable': 'This file cannot be previewed safely or its format is not supported.',
   'preview.sourceChanged': 'The file changed while loading. Try opening it again.',

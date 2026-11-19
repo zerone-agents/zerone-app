@@ -12,6 +12,8 @@ export interface ScopedFileOpener {
   openChild?(directory: number, name: string, mode: 0 | 1): number;
   replaceChild?(directory: number, staged: string, target: string, stagedFd: number, targetFd: number): void;
   removeStagedChild?(directory: number, staged: string): void;
+  /** Win32 only: classify named streams of an authorized fd (0 none, 1 present). */
+  hasNamedStreams?(fd: number): number;
 }
 
 /** Reads at most the preview cap plus one byte from an already scoped native fd. */

@@ -10,8 +10,7 @@ import { readVersionedScopedPreviewFile, type ScopedFileOpener } from '../../lib
 import { scopedIo } from '../../lib/preview-scoped-io';
 import { saveScopedVersionedFile } from '../../lib/scoped-version-save';
 import { SessionPreviewReader } from '../../lib/session-preview-reader';
-import { SessionPreviewGrantService, type StoredSession } from '../../lib/session-preview-grants';
-import { FileAccessGrantRegistry } from '../../lib/file-access-grants';
+import type { StoredSession } from '../../lib/session-preview-grants';
 import { PREVIEW_SOURCE_MAX_BYTES, PreviewSourceLimitError } from '../../lib/preview-limits';
 
 const isWindows = process.platform === 'win32';
@@ -310,29 +309,46 @@ describe('Windows scoped preview native binding', { skip: !isWindows }, () => {
     }
   });
 
-  it('preserves named data streams such as Zone.Identifier', () => {
+  it('classifies named streams from the trusted handle before any staging', () => {
     const native = loadNative();
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
     try {
-      const source = path.join(root, 'source.txt');
-      const destination = path.join(root, 'destination.txt');
-      fs.writeFileSync(source, 'source');
-      fs.writeFileSync(destination, 'dest');
-      const zone = '[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/file.txt\r\n';
-      fs.writeFileSync(source + ':Zone.Identifier', zone);
-      fs.writeFileSync(source + ':Custom.Stream', 'blob');
       const identity = fs.statSync(root, { bigint: true });
-      const source_fd = native.openScoped(root, 'source.txt', identity.dev, identity.ino);
-      const destination_fd = native.openScopedWrite!(root, 'destination.txt', identity.dev, identity.ino);
+      fs.writeFileSync(path.join(root, 'plain.txt'), 'x');
+      fs.writeFileSync(path.join(root, 'marked.txt'), 'y');
+      fs.writeFileSync(path.join(root, 'marked.txt') + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\n');
+      const plainFd = native.openScoped(root, 'plain.txt', identity.dev, identity.ino);
+      const markedFd = native.openScoped(root, 'marked.txt', identity.dev, identity.ino);
       try {
-        native.copyMetadata!(source_fd, destination_fd);
+        assert.equal(native.hasNamedStreams!(plainFd), 0, 'plain file exposes only the default stream');
+        assert.equal(native.hasNamedStreams!(markedFd), 1, 'Zone.Identifier counts as a named stream');
       } finally {
-        scopedIo.closeSync(source_fd);
-        scopedIo.closeSync(destination_fd);
+        scopedIo.closeSync(plainFd);
+        scopedIo.closeSync(markedFd);
       }
-      assert.equal(fs.readFileSync(destination + ':Zone.Identifier', 'utf8'), zone, 'Zone.Identifier must be preserved');
-      assert.equal(fs.readFileSync(destination + ':Custom.Stream', 'utf8'), 'blob', 'custom streams must be preserved');
-      assert.equal(fs.readFileSync(destination, 'utf8'), 'dest', 'main content must stay untouched');
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it('refuses staged saves of files carrying named streams and leaves them untouched', async () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      const target = path.join(root, 'file.txt');
+      fs.writeFileSync(target, 'v1');
+      const zone = '[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/file.txt\r\n';
+      fs.writeFileSync(target + ':Zone.Identifier', zone);
+      const identity = fs.statSync(root, { bigint: true });
+      await assert.rejects(
+        () => saveScopedVersionedFile({
+          native, root, relative: 'file.txt', rootDevice: identity.dev, rootInode: identity.ino,
+          expectedVersion: versionOf(root, 'file.txt', native), content: Buffer.from('v2'),
+          scopeStillValid: async () => true,
+        }),
+        /named data streams/i,
+      );
+      assert.equal(fs.readFileSync(target, 'utf8'), 'v1');
+      assert.equal(fs.readFileSync(target + ':Zone.Identifier', 'utf8'), zone);
+      assert.equal(fs.readdirSync(root).some(name => name.startsWith('.zerone-preview-')), false, 'refusal must leave no staged residue');
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 
@@ -438,8 +454,6 @@ describe('Windows scoped preview native binding', { skip: !isWindows }, () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
     try {
       fs.writeFileSync(path.join(root, 'file.txt'), 'v1');
-      const zone = '[ZoneTransfer]\r\nZoneId=3\r\n';
-      fs.writeFileSync(path.join(root, 'file.txt') + ':Zone.Identifier', zone);
       const identity = fs.statSync(root, { bigint: true });
       const saved = await saveScopedVersionedFile({
         native, root, relative: 'file.txt', rootDevice: identity.dev, rootInode: identity.ino,
@@ -448,7 +462,6 @@ describe('Windows scoped preview native binding', { skip: !isWindows }, () => {
       });
       assert.equal(saved.status, 'saved');
       assert.equal(fs.readFileSync(path.join(root, 'file.txt'), 'utf8'), 'v2');
-      assert.equal(fs.readFileSync(path.join(root, 'file.txt') + ':Zone.Identifier', 'utf8'), zone, 'staged saves must preserve named streams');
       assert.equal(fs.readdirSync(root).some(name => name.startsWith('.zerone-preview-')), false);
       /* Make the saved version stale with an external write, then save again. */
       fs.writeFileSync(path.join(root, 'file.txt'), 'externally changed');

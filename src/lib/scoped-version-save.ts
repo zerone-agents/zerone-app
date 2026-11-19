@@ -7,6 +7,9 @@ import type { ScopedFileOpener } from './preview-posix-read';
 type SaveResult = { status: 'saved'; version: string } | { status: 'conflict'; currentVersion: string | null };
 const pending = new Map<string, Promise<void>>();
 class SaveReadChangedError extends Error {}
+/** Raised when a file carries named data streams that this platform cannot
+ * preserve safely: the save is refused before any staging is created. */
+export class PreviewStreamPreservationError extends Error {}
 
 type SaveContent = Buffer | { fd: number; size: number };
 
@@ -103,6 +106,16 @@ export async function saveScopedVersionedFile(options: {
       catch (error) { if (error instanceof SaveReadChangedError) return { status: 'conflict', currentVersion: null }; throw error; }
       if (initial.version !== expectedVersion) return { status: 'conflict', currentVersion: initial.version };
       if (initial.links !== BigInt(1)) throw new Error('Cannot safely replace a file with multiple hard links');
+      /* Bind stream policy to the verified source before any staging exists:
+       * Win32 cannot create a named stream bound to a file identity, so files
+       * carrying named streams (or that fail enumeration) are refused instead
+       * of silently losing them or touching an unverified object. */
+      if (native.hasNamedStreams) {
+        let streams: number;
+        try { streams = native.hasNamedStreams(source); }
+        catch { throw new PreviewStreamPreservationError('Unable to confirm named data streams for this file'); }
+        if (streams !== 0) throw new PreviewStreamPreservationError('Named data streams cannot be preserved safely on this platform');
+      }
       stage = native.openChild(directory, temporary, 1);
       staged = true;
       native.copyMetadata(source, stage);
