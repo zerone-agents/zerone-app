@@ -770,10 +770,19 @@ static int copy_named_streams(HANDLE source, HANDLE destination, const char **er
       else if (query_full_id(source_stream, &opened_id) != 0 || !full_id_matches(&opened_id, &source_id)) {
         *error = "Named stream does not belong to the trusted file"; copy_failed = 1;
       } else {
-        destination_stream = open_stream_path(destination_stream_path, destination_units + name_units, GENERIC_WRITE, FILE_OPEN_IF_L);
+        /* FILE_CREATE fails if the stream already exists, so a foreign file
+         * carrying its own stream is never touched. If a race still lets us
+         * create an empty stream on the wrong file, undo it through the open
+         * handle (identity-bound deletion) before refusing the save. */
+        destination_stream = open_stream_path(destination_stream_path, destination_units + name_units, GENERIC_WRITE | DELETE, FILE_CREATE_L);
         if (!destination_stream) { *error = "Unable to open named stream"; copy_failed = 1; }
         else if (query_full_id(destination_stream, &opened_id) != 0 || !full_id_matches(&opened_id, &destination_id)) {
-          *error = "Named stream does not belong to the trusted file"; copy_failed = 1;
+          *error = "Named stream does not belong to the trusted file";
+          struct { ULONG Flags; } disposition;
+          IO_STATUS_BLOCK_L delete_block;
+          disposition.Flags = FILE_DISPOSITION_FLAG_DELETE_L | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS_L;
+          nt_set_information_file(destination_stream, &delete_block, &disposition, sizeof(disposition), FileDispositionInformationExClass);
+          copy_failed = 1;
         }
       }
       if (!copy_failed) {
