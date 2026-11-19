@@ -131,18 +131,20 @@ export async function saveScopedVersionedFile(options: {
         if (current.version !== expectedVersion) return { status: 'conflict', currentVersion: current.version };
         if (current.links !== BigInt(1)) throw new Error('Cannot safely replace a file with multiple hard links');
         if (options.afterFinalComparison) await options.afterFinalComparison();
-        /* Pre-commit re-check on the freshly opened target handle: staging writes and
-         * fsync can be slow, and a body-only version match does not cover named streams
-         * added to the original during that window. Enumerating the open handle cannot
-         * touch foreign objects. A residual race to replaceChild itself remains —
-         * NTFS offers no check-then-replace atomicity for stream policy. */
+        if (!await scopeStillValid()) throw new Error('Preview session scope is no longer valid');
+        /* Final named-stream re-check on the freshly opened target handle, placed after the last
+         * asynchronous authorization check so nothing else awaits between this enumeration and
+         * replaceChild: staging writes and fsync can be slow, and a body-only version match does
+         * not cover named streams added to the original during that window. Enumerating the open
+         * handle cannot touch foreign objects. The enumeration and the replacement are still two
+         * separate filesystem operations — a minimal residual race remains, as NTFS offers no
+         * check-then-replace atomicity for stream policy. */
         if (native.hasNamedStreams) {
           let streams: number;
           try { streams = native.hasNamedStreams(currentFd); }
           catch { throw new PreviewStreamPreservationError('Unable to confirm named data streams for this file'); }
           if (streams !== 0) throw new PreviewStreamPreservationError('Named data streams cannot be preserved safely on this platform');
         }
-        if (!await scopeStillValid()) throw new Error('Preview session scope is no longer valid');
         try {
           native.replaceChild(directory, temporary, name, stage, currentFd);
         } catch (error) {

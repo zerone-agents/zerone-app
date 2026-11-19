@@ -377,6 +377,36 @@ describe('Windows scoped preview native binding', { skip: !isWindows }, () => {
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 
+  it('re-confirms named streams after the final authorization check', async () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      const target = path.join(root, 'file.txt');
+      fs.writeFileSync(target, 'v1');
+      const identity = fs.statSync(root, { bigint: true });
+      const zone = '[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/file.txt\r\n';
+      let checks = 0;
+      await assert.rejects(
+        () => saveScopedVersionedFile({
+          native, root, relative: 'file.txt', rootDevice: identity.dev, rootInode: identity.ino,
+          expectedVersion: versionOf(root, 'file.txt', native), content: Buffer.from('v2'),
+          /* An external writer adds the stream during the last async
+           * authorization check: the stream re-check must come after it. */
+          scopeStillValid: async () => {
+            checks += 1;
+            if (checks === 3) fs.writeFileSync(target + ':Zone.Identifier', zone);
+            return true;
+          },
+        }),
+        /named data streams/i,
+      );
+      assert.equal(checks, 3, 'the stream must have appeared during the final authorization check');
+      assert.equal(fs.readFileSync(target, 'utf8'), 'v1');
+      assert.equal(fs.readFileSync(target + ':Zone.Identifier', 'utf8'), zone);
+      assert.equal(fs.readdirSync(root).some(name => name.startsWith('.zerone-preview-')), false, 'refusal must leave no staged residue');
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
   it('opens the root itself for an empty relative path and nested directories for non-empty ones', () => {
     const native = loadNative();
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
