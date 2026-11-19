@@ -352,6 +352,31 @@ describe('Windows scoped preview native binding', { skip: !isWindows }, () => {
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
   });
 
+  it('refuses the commit when a named stream appears during the staging window', async () => {
+    const native = loadNative();
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
+    try {
+      const target = path.join(root, 'file.txt');
+      fs.writeFileSync(target, 'v1');
+      const identity = fs.statSync(root, { bigint: true });
+      const zone = '[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/file.txt\r\n';
+      await assert.rejects(
+        () => saveScopedVersionedFile({
+          native, root, relative: 'file.txt', rootDevice: identity.dev, rootInode: identity.ino,
+          expectedVersion: versionOf(root, 'file.txt', native), content: Buffer.from('v2'),
+          scopeStillValid: async () => true,
+          /* Simulate an external writer adding a stream after the final version
+           * comparison but before the replacement commit. */
+          afterFinalComparison: async () => { fs.writeFileSync(target + ':Zone.Identifier', zone); },
+        }),
+        /named data streams/i,
+      );
+      assert.equal(fs.readFileSync(target, 'utf8'), 'v1');
+      assert.equal(fs.readFileSync(target + ':Zone.Identifier', 'utf8'), zone);
+      assert.equal(fs.readdirSync(root).some(name => name.startsWith('.zerone-preview-')), false, 'refusal must leave no staged residue');
+    } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+
   it('opens the root itself for an empty relative path and nested directories for non-empty ones', () => {
     const native = loadNative();
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-win-preview-'));
