@@ -347,12 +347,29 @@ describe('DreamScheduler (single-instance global)', () => {
     const capturedUserPrompt = capturedUserPrompts.join('\n');
     assert.match(capturedUserPrompt, /工作区记忆 \/projects\/a：80% 已用（8000\/10000 加权字符）/);
     assert.match(capturedUserPrompt, /工作区记忆 \/projects\/b：2% 已用（200\/10000 加权字符）/);
-    assert.match(capturedUserPrompts[1]!, /### \/projects\/a/);
-    assert.doesNotMatch(capturedUserPrompts[1]!, /### \/projects\/b/);
-    assert.match(capturedUserPrompts[2]!, /### \/projects\/b/);
-    assert.doesNotMatch(capturedUserPrompts[2]!, /### \/projects\/a/);
+    assert.match(capturedUserPrompts[0]!, /### \/projects\/a/);
+    assert.doesNotMatch(capturedUserPrompts[0]!, /### \/projects\/b/);
+    assert.match(capturedUserPrompts[1]!, /### \/projects\/b/);
+    assert.doesNotMatch(capturedUserPrompts[1]!, /### \/projects\/a/);
+    assert.doesNotMatch(capturedUserPrompts[2]!, /### \/projects\/[ab]/);
     assert.match(capturedUserPrompt, /\[Updated: 2026-08-01\]/);
     assert.match(capturedUserPrompt, /\[Updated: 2026-09-02\]/);
     scheduler.stop();
+  });
+
+  it('does not mark a failed SDK result with partial text as completed', async () => {
+    deleteSetting('dream_last_run_at');
+    const onError = mock.fn(() => {});
+    const onComplete = mock.fn(() => {});
+    const scheduler = new DreamScheduler({
+      schedule: '0 3 * * *', memoriesDir, memoryProvider: createMockProvider() as never,
+      systemPrompt: '', getRecentMessages: async () => [],
+      callAgent: async () => ({ ...emptyQueryResult(), text: 'Partial', is_error: true, errors: ['Provider failed'] }),
+      onError, onComplete,
+    });
+    await scheduler.runAll();
+    assert.equal(onError.mock.callCount(), 1);
+    assert.equal(onComplete.mock.callCount(), 0);
+    assert.equal(getSetting('dream_last_run_at'), undefined);
   });
 });

@@ -68,6 +68,36 @@ function toDbTime(iso: string): string {
 }
 
 describe('MemorySummary', () => {
+  it('retries the same pending messages after configuration is fixed and checkpoints a successful no-op', async () => {
+    const cursors: string[] = [];
+    let invalid = true;
+    let queries = 0;
+    const summary = new MemorySummary(makeConfig({
+      getSessions: () => [makeSession()],
+      getLatestMessage: () => ({ createdAt: '2020-01-01T00:00:00Z' }),
+      getRecentMessages: async (_id, cursor) => {
+        cursors.push(cursor);
+        return cursor === new Date(0).toISOString() ? [{ role: 'user', content: 'Pending fact' }] : [];
+      },
+      prepareRun: () => {
+        if (invalid) throw new Error('Selected memory model unavailable');
+        return { taskPrompt: 'Prefer stable build conventions.' };
+      },
+      callAgent: async (system) => {
+        queries++;
+        assert.match(system, /Prefer stable build conventions/);
+        return { text: 'No updates.', messages: [], usage: { input_tokens: 0, output_tokens: 0 }, num_turns: 1, duration_ms: 0 };
+      },
+    }));
+    await summary.reconcileAfterStartup();
+    assert.equal(queries, 0);
+    invalid = false;
+    await summary.reconcileAfterStartup();
+    await summary.reconcileAfterStartup();
+    assert.equal(queries, 1);
+    assert.equal(cursors[0], new Date(0).toISOString());
+    assert.notEqual(cursors.at(-1), cursors[0]);
+  });
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zerone-summary-test-'));
     process.env.ZERONE_DATA_DIR = tmpDir;
