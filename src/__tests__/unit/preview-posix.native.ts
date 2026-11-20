@@ -24,13 +24,18 @@ import { saveScopedVersionedFile } from '../../lib/scoped-version-save';
 import { defaultMemoryWorkspaceResolver } from '@zerone-agent/agent-sdk';
 import { workspaceProjectionPath } from '../../lib/memory/projection';
 
+const isPosix = process.platform === 'darwin' || process.platform === 'linux';
 const modulePath = process.env.PREVIEW_NATIVE_TEST_MODULE ?? path.resolve('native/build/Release/preview_scoped.node');
-if (!path.isAbsolute(modulePath)) throw new Error('PREVIEW_NATIVE_TEST_MODULE must be an absolute path');
-const native = process.env.PREVIEW_NATIVE_TEST_MODULE
-  ? createRequire(import.meta.url)(modulePath) as ReturnType<typeof loadPreviewNativeBinding>
-  : loadPreviewNativeBinding();
+if (isPosix && !path.isAbsolute(modulePath)) throw new Error('PREVIEW_NATIVE_TEST_MODULE must be an absolute path');
+/* Loaded lazily behind the platform guard: on win32 the whole suite skips and
+ * the (win32-flavored) binding is never dereferenced. */
+const native = (isPosix
+  ? process.env.PREVIEW_NATIVE_TEST_MODULE
+    ? createRequire(import.meta.url)(modulePath)
+    : loadPreviewNativeBinding()
+  : null) as ReturnType<typeof loadPreviewNativeBinding>;
 
-describe('POSIX scoped preview file descriptor', () => {
+describe('POSIX scoped preview file descriptor', { skip: !isPosix }, () => {
   it('serves an authenticated session file and rejects replay and paths outside its root', async () => {
     const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'preview-route-'));
     const originalDataDir = process.env.ZERONE_DATA_DIR;

@@ -3,7 +3,6 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
 import { describe, it } from 'node:test';
 import { copyPreviewNativeBinding } from '../../../scripts/copy-preview-native-binding.mjs';
 
@@ -28,19 +27,19 @@ describe('preview native packaging', () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'preview-package-'));
     try {
       assert.throws(() => copyPreviewNativeBinding(root, path.join(root, 'standalone'), 'linux'), /binding/i);
-      assert.equal(copyPreviewNativeBinding(root, path.join(root, 'standalone'), 'win32'), false);
+      assert.throws(() => copyPreviewNativeBinding(root, path.join(root, 'standalone'), 'win32'), /binding/i);
+      assert.equal(copyPreviewNativeBinding(root, path.join(root, 'standalone'), 'freebsd'), false);
     } finally {
       await rm(root, { recursive: true, force: true });
     }
   });
-  it('does not skip an unsupported native build when preview is enabled', () => {
-    const script = path.resolve('scripts/build-preview-native.mjs');
-    const code = `Object.defineProperty(process, 'platform', { value: 'win32' }); process.argv.push('--skip-unsupported'); await import(${JSON.stringify(pathToFileURL(script).href)});`;
-    const run = (enabled: string) => spawnSync(process.execPath, ['--input-type=module', '-e', code], {
-      env: { ...process.env, NEXT_PUBLIC_TEST_UNIFIED_PREVIEW: enabled }, encoding: 'utf8',
-    });
-    assert.equal(run('0').status, 0);
-    assert.equal(run('1').status, 1);
+  it('resolves the native build plan per platform', async () => {
+    const { resolvePreviewBuildPlan } = await import('../../../scripts/build-preview-native.mjs');
+    assert.deepEqual(resolvePreviewBuildPlan('freebsd', { NEXT_PUBLIC_UNIFIED_PREVIEW: '1' }), { supported: false, enabled: true });
+    assert.deepEqual(resolvePreviewBuildPlan('win32', {}), { supported: true, enabled: true });
+    assert.deepEqual(resolvePreviewBuildPlan('win32', { NEXT_PUBLIC_UNIFIED_PREVIEW: '0' }), { supported: true, enabled: false });
+    assert.deepEqual(resolvePreviewBuildPlan('darwin', {}), { supported: true, enabled: true });
+    assert.deepEqual(resolvePreviewBuildPlan('linux', {}), { supported: true, enabled: false });
   });
 
   it('includes public assets and static chunks in standalone output', async () => {
@@ -53,7 +52,7 @@ describe('preview native packaging', () => {
       await writeFile(path.join(root, '.next/static/chunks/app.js'), 'chunk');
       await writeFile(path.join(root, 'native/build/Release/preview_scoped.node'), 'binding');
       const result = spawnSync(process.execPath, [path.resolve('scripts/prepare-preview-standalone.mjs')], {
-        cwd: root, env: { ...process.env, NEXT_PUBLIC_TEST_UNIFIED_PREVIEW: '1' }, encoding: 'utf8',
+        cwd: root, env: { ...process.env, NEXT_PUBLIC_UNIFIED_PREVIEW: '1' }, encoding: 'utf8',
       });
       assert.equal(result.status, 0, result.stderr);
       assert.equal(await readFile(path.join(root, '.next/standalone/public/vendor/pdfjs/pdf.worker.min.mjs'), 'utf8'), 'worker');

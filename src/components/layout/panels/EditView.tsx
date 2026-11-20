@@ -66,6 +66,10 @@ export function EditView({ content, language, isDark, onChange, onSave, searchRa
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
+  /* Programmatic prop→document syncs are not user edits: CodeMirror normalizes
+   * CRLF to LF, so without this guard merely opening a CRLF file would emit an
+   * onChange and mark the clean file dirty. */
+  const syncingContentRef = useRef(false);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -111,7 +115,7 @@ export function EditView({ content, language, isDark, onChange, onSave, searchRa
         },
       }),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
+        if (update.docChanged && !syncingContentRef.current) {
           onChangeRef.current(update.state.doc.toString());
         }
       }),
@@ -157,9 +161,14 @@ export function EditView({ content, language, isDark, onChange, onSave, searchRa
     if (!view) return;
     const currentDoc = view.state.doc.toString();
     if (currentDoc !== content) {
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: content },
-      });
+      syncingContentRef.current = true;
+      try {
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: content },
+        });
+      } finally {
+        syncingContentRef.current = false;
+      }
     }
   }, [content]);
 

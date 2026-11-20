@@ -40,6 +40,8 @@ Zerone
 | Node.js | 18+ |
 | npm | 9+（Node 18 自带） |
 
+> **Windows 原生构建说明：** `npm run electron:dev` / `electron:build` 会通过 node-gyp 编译受限文件预览原生模块（`native/preview-win32.c`），需要 Visual Studio 2022（Community 即可）或独立的 Build Tools，并勾选 **“使用 C++ 的桌面开发”** 工作负载（MSVC v143 + Windows SDK）。缺少该工作负载时构建会快速失败并给出此提示。
+
 ```bash
 git clone https://github.com/zerone-agent/zerone-app.git
 cd Zerone

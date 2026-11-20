@@ -5,7 +5,7 @@ import { getSession } from '@/lib/db/sessions';
 import { FileAccessGrantRegistry } from '@/lib/file-access-grants';
 import { consumePreviewRequestProof } from '@/lib/preview-credential-vault';
 import { loadPreviewNativeBinding } from '@/lib/preview-native-loader';
-import { saveScopedVersionedFile } from '@/lib/scoped-version-save';
+import { PreviewStreamPreservationError, saveScopedVersionedFile } from '@/lib/scoped-version-save';
 import { resolvePreviewTarget, SessionPreviewGrantService } from '@/lib/session-preview-grants';
 import { PREVIEW_AUTH_HEADER, PREVIEW_BODY_DIGEST_HEADER } from '@/lib/preview-window-auth';
 import { PreviewSaveBusyError, PreviewSaveSpaceError, withPreviewSaveStream } from '@/lib/preview-save-stream';
@@ -62,7 +62,7 @@ export async function POST(request: NextRequest): Promise<Response> {
         return Response.json({ error: 'Invalid request' }, { status: 400 });
       }
       const registry = new FileAccessGrantRegistry();
-      const grants = new SessionPreviewGrantService(registry, getSession);
+      const grants = new SessionPreviewGrantService(registry, getSession, loadPreviewNativeBinding());
       const token = await grants.issue(sessions[0], paths[0], true);
       try {
         const grant = await grants.resolve(token, sessions[0]);
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       return Response.json({ error: 'Invalid request' }, { status: 400 });
     }
     const registry = new FileAccessGrantRegistry();
-    const grants = new SessionPreviewGrantService(registry, getSession);
+    const grants = new SessionPreviewGrantService(registry, getSession, loadPreviewNativeBinding());
     const token = await grants.issue(session, filePath, true);
     try {
       const grant = await grants.resolve(token, session);
@@ -120,6 +120,9 @@ export async function POST(request: NextRequest): Promise<Response> {
     }
     if (error instanceof SaveRequestLimitError) {
       return Response.json({ error: 'Save request too large' }, { status: 413, headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (error instanceof PreviewStreamPreservationError) {
+      return Response.json({ error: 'streams-not-preserved' }, { status: 422, headers: { 'Cache-Control': 'no-store' } });
     }
     return Response.json({ error: 'Preview unavailable' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
   }

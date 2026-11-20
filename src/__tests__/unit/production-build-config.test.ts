@@ -27,10 +27,10 @@ const nftTraceSource = readFileSync(
 
 test('enables the unified preview by default only on supported build platforms', () => {
   const configUrl = pathToFileURL(join(process.cwd(), 'next.config.ts')).href;
-  for (const [platform, expected] of [['darwin', '1'], ['linux', '0'], ['win32', '0']] as const) {
+  for (const [platform, expected] of [['darwin', '1'], ['linux', '0'], ['win32', '1']] as const) {
     const env = { ...process.env };
-    delete env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW;
-    const source = `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} }); const c = await import(${JSON.stringify(configUrl)}); console.log((c.default.default ?? c.default).env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW);`;
+    delete env.NEXT_PUBLIC_UNIFIED_PREVIEW;
+    const source = `Object.defineProperty(process, 'platform', { value: ${JSON.stringify(platform)} }); const c = await import(${JSON.stringify(configUrl)}); console.log((c.default.default ?? c.default).env.NEXT_PUBLIC_UNIFIED_PREVIEW);`;
     const result = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', source], { env, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     assert.equal(result.stdout.trim(), expected);

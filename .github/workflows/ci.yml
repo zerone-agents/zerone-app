@@ -53,7 +53,7 @@ jobs:
       - run: npm run test:preview-electron
       - run: npm run electron:build
         env:
-          NEXT_PUBLIC_TEST_UNIFIED_PREVIEW: '1'
+          NEXT_PUBLIC_UNIFIED_PREVIEW: '1'
       - run: npm run test:preview-electron-standalone
 
   build:

@@ -442,6 +442,7 @@ const zh: Record<TranslationKey, string> = {
   'preview.editSaveTooLarge': '文件过大，无法在应用内保存。草稿已保留。',
   'preview.editSaveNoSpace': '磁盘空间不足，无法保存文件。草稿已保留。',
   'preview.editSaveBusy': '同时保存的文件过多，请稍后重试；草稿已保留。',
+  'preview.editSaveStreams': '该文件包含应用无法安全保留的备用数据流，已拒绝保存；草稿已保留。',
   'preview.secureSaveFailed': '无法保存文件，草稿已保留。',
   'preview.unsafeFormatUnavailable': '此文件格式不受支持，或无法安全预览。',
   'preview.sourceChanged': '文件在加载时发生变化，请重新打开。',

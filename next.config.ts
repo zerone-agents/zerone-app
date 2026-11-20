@@ -48,9 +48,8 @@ const nextConfig: NextConfig = {
   },
   env: {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
-    // Windows keeps the existing viewer until its scoped native access is implemented.
-    NEXT_PUBLIC_TEST_UNIFIED_PREVIEW: process.env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW
-      ?? (process.platform === 'darwin' ? '1' : '0'),
+    NEXT_PUBLIC_UNIFIED_PREVIEW: process.env.NEXT_PUBLIC_UNIFIED_PREVIEW
+      ?? (process.platform === 'darwin' || process.platform === 'win32' ? '1' : '0'),
     AGENT_SDK_VERSION: pkg.dependencies['@zerone-agent/agent-sdk'],
   },
   allowedDevOrigins: ['127.0.0.1'],

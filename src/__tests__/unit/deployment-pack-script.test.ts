@@ -21,13 +21,18 @@ describe('deployment-aware Electron packaging', () => {
     assert.deepEqual(defaultPreviewPackArchitecture(true, 'darwin', 'arm64', ['--mac', '--x64']), ['--mac', '--x64']);
     assert.deepEqual(defaultPreviewPackArchitecture(false, 'darwin', 'arm64', ['--mac']), ['--mac']);
     assert.deepEqual(defaultPreviewPackArchitecture(true, 'linux', 'x64', ['--linux']), ['--linux']);
+    assert.deepEqual(defaultPreviewPackArchitecture(true, 'win32', 'x64', []), ['--x64']);
+    assert.deepEqual(defaultPreviewPackArchitecture(true, 'win32', 'x64', ['--win', '--x64']), ['--win', '--x64']);
+    assert.deepEqual(defaultPreviewPackArchitecture(false, 'win32', 'x64', []), []);
   });
   it('rejects experimental preview packages without a matching native target', () => {
     assert.doesNotThrow(() => assertPreviewPackTarget(false, 'darwin', 'arm64', ['--win']));
     assert.doesNotThrow(() => assertPreviewPackTarget(true, 'darwin', 'arm64', ['--mac', '--arm64']));
     assert.doesNotThrow(() => assertPreviewPackTarget(true, 'linux', 'x64', ['--linux', '--x64']));
     assert.throws(() => assertPreviewPackTarget(true, 'darwin', 'arm64', ['--win']), /platform/i);
-    assert.throws(() => assertPreviewPackTarget(true, 'win32', 'x64', ['--win']), /platform/i);
+    assert.doesNotThrow(() => assertPreviewPackTarget(true, 'win32', 'x64', ['--win']));           /* ok: x64 host, no arch flags */
+    assert.doesNotThrow(() => assertPreviewPackTarget(true, 'win32', 'x64', ['--win', '--x64']));  /* ok: explicit x64 */
+    assert.throws(() => assertPreviewPackTarget(true, 'win32', 'arm64', ['--win']), /x64/);
     assert.throws(() => assertPreviewPackTarget(true, 'darwin', 'arm64', ['--mac']), /arch/i);
     assert.throws(() => assertPreviewPackTarget(true, 'darwin', 'arm64', ['--mac', '--x64']), /arch/i);
     assert.throws(() => assertPreviewPackTarget(true, 'darwin', 'arm64', ['--mac', '--universal']), /arch/i);

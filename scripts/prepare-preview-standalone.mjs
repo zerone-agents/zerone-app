@@ -18,8 +18,8 @@ if (copyPreviewNativeBinding(process.cwd(), '.next/standalone')) {
   console.log('Copied scoped preview binding into standalone output');
 } else {
   const message = 'Scoped preview binding is unavailable on this platform';
-  const enabled = process.env.NEXT_PUBLIC_TEST_UNIFIED_PREVIEW
-    ?? (process.platform === 'darwin' ? '1' : '0');
+  const enabled = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW
+    ?? (process.platform === 'darwin' || process.platform === 'win32' ? '1' : '0');
   if (enabled === '1') throw new Error(message);
   console.warn(message);
 }

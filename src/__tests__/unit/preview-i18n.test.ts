@@ -7,7 +7,7 @@ test('preview recovery and attachment recovery messages are translated in both l
   const keys = [
     'preview.openInDefault', 'preview.closePreview', 'preview.noFileSpecified', 'preview.secureSourceTooLarge', 'preview.unsafeFormatUnavailable',
     'preview.offlineFormatUnavailable', 'preview.secureSourceUnavailable', 'preview.sourceChanged', 'preview.editForceConfirm',
-    'preview.editSaveTooLarge', 'preview.editSaveNoSpace', 'preview.editSaveBusy', 'preview.secureSaveFailed', 'preview.conflictDeleted', 'preview.conflictChanged', 'messageInput.restoreFilesUnavailable', 'messageInput.restoreFilesSelect', 'error.retry',
+    'preview.editSaveTooLarge', 'preview.editSaveNoSpace', 'preview.editSaveBusy', 'preview.editSaveStreams', 'preview.secureSaveFailed', 'preview.conflictDeleted', 'preview.conflictChanged', 'messageInput.restoreFilesUnavailable', 'messageInput.restoreFilesSelect', 'error.retry',
   ] as const;
   for (const key of keys) {
     assert.ok(en[key], `missing English: ${key}`);

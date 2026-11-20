@@ -162,6 +162,7 @@ export function useFileEdit({ filePath, workingDirectory, secureMode = false, se
       }
       if (secureMode && res.status === 413) throw new Error(t('preview.editSaveTooLarge'));
       if (secureMode && res.status === 429) throw new Error(t('preview.editSaveBusy'));
+      if (secureMode && res.status === 422) throw new Error(t('preview.editSaveStreams'));
       if (secureMode && res.status === 507) throw new Error(t('preview.editSaveNoSpace'));
       if (!res.ok) {
         if (secureMode) throw new Error(t('preview.secureSaveFailed'));
