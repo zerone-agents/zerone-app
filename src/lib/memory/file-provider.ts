@@ -150,9 +150,10 @@ export class FileMemoryProvider {
     return { used, limit: WORKSPACE_MEMORY_LIMIT, percentage: Math.min(100, Math.round((used / WORKSPACE_MEMORY_LIMIT) * 100)) };
   }
 
-  getAgentWorkspaceEntries(): Array<{ workDir: string; entries: MemoryEntry[] }> {
+  getAgentWorkspaceEntries(): Array<{ workspaceId: string; workDir: string; entries: MemoryEntry[] }> {
     const rows = getDb().prepare('SELECT id, canonical_path FROM memory_workspaces').all() as Array<{ id: string; canonical_path: string }>;
     return rows.map(({ id, canonical_path }) => ({
+      workspaceId: id,
       workDir: canonical_path,
       entries: this.store.list('workspace', id).map((record) => ({
         id: record.id,

@@ -9,12 +9,43 @@ import {
 import { EventEmitter } from 'node:events';
 import { MEMORY_AUDIT_EVENT_LIMIT, MEMORY_LIMIT, USER_LIMIT, WORKSPACE_MEMORY_LIMIT } from './format';
 import { scheduleMemoryProjection } from './projection';
-import { SqliteMemoryStorage } from './sqlite-storage';
+import { SqliteMemoryStorage, type PromotionSource, type PromotionOutcome } from './sqlite-storage';
 import { weightedMemoryLength } from './length';
 
 let service: MemoryService | null = null;
 let startPromise: Promise<MemoryService> | null = null;
 export const memoryEvents = new EventEmitter();
+
+export async function resumeWorkspacePromotions() {
+  const storage = new SqliteMemoryStorage();
+  await storage.open();
+  try {
+    const outcomes = storage.resumePromotions();
+    if (outcomes.some(({ status }) => status === 'completed')) scheduleMemoryProjection();
+    return outcomes;
+  } finally {
+    await storage.close();
+  }
+}
+
+export async function promoteWorkspaceMemory(
+  source: PromotionSource,
+  content: string,
+): Promise<PromotionOutcome> {
+  const storage = new SqliteMemoryStorage();
+  await storage.open();
+  try {
+    const result = storage.commitPromotion(source, content);
+    if (result.status === 'rejected') return result;
+    try {
+      return storage.cleanupPromotion(source);
+    } finally {
+      scheduleMemoryProjection();
+    }
+  } finally {
+    await storage.close();
+  }
+}
 
 export function getMemoryService(): Promise<MemoryService> {
   if (service) return Promise.resolve(service);

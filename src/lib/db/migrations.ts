@@ -474,6 +474,15 @@ function runMigrations(db: Database.Database): void {
       FOREIGN KEY (workspace_id) REFERENCES memory_workspaces(id)
     );
 
+    CREATE TABLE IF NOT EXISTS memory_promotion_receipts (
+      workspace_id TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      source_revision INTEGER NOT NULL,
+      target_id TEXT NOT NULL,
+      target_revision INTEGER NOT NULL,
+      PRIMARY KEY (workspace_id, source_id, source_revision)
+    );
+
     CREATE TABLE IF NOT EXISTS memory_audit_events (
       id TEXT PRIMARY KEY,
       record_id TEXT,

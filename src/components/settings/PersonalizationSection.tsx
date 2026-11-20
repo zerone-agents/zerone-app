@@ -9,6 +9,7 @@ import { StatusBanner } from "@/components/patterns/StatusBanner";
 import { EditView } from "@/components/layout/panels/EditView";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { useTranslation } from "@/hooks/useTranslation";
+import { MemorySystemSection } from "./MemorySystemSection";
 
 interface PersonalizationResponse {
   content?: string;
@@ -137,6 +138,7 @@ export function PersonalizationSection() {
           )
         )}
       </SettingsCard>
+      <MemorySystemSection />
     </div>
   );
 }
