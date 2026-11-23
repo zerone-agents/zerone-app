@@ -96,7 +96,7 @@ function RecordList({ scope, workingDirectory }: { scope: MemoryScope; workingDi
 
   return <div className="h-full min-h-0 space-y-3 overflow-auto pr-1">
     <div className="rounded-md border p-3 space-y-2">
-      <Textarea value={newContent} onChange={(event) => setNewContent(event.target.value)} placeholder={t('memory.newPlaceholder')} />
+      <Textarea className="h-[20rem] min-h-[20rem] field-sizing-fixed resize-y overflow-auto" value={newContent} onChange={(event) => setNewContent(event.target.value)} placeholder={t('memory.newPlaceholder')} />
       <div className="flex gap-2 items-center">
         <ImportanceSelect value={newImportance} onChange={setNewImportance} />
         <ImportanceHelp />
@@ -107,7 +107,7 @@ function RecordList({ scope, workingDirectory }: { scope: MemoryScope; workingDi
     {!loading && records.length === 0 && <p className="text-sm text-muted-foreground italic py-8">{t('memory.empty')}</p>}
     {records.map((record) => <div key={record.id} className="rounded-md border p-3">
       {editing?.id === record.id && record.status !== 'deleted' ? <div className="space-y-2">
-        <Textarea value={editing.content} onChange={(event) => setEditing({ ...editing, content: event.target.value })} />
+        <Textarea className="h-[20rem] min-h-[20rem] field-sizing-fixed resize-y overflow-auto" value={editing.content} onChange={(event) => setEditing({ ...editing, content: event.target.value })} />
         <div className="flex items-center gap-2">
           <ImportanceSelect value={editing.importance} onChange={(importance) => setEditing({ ...editing, importance })} />
           <ImportanceHelp />
