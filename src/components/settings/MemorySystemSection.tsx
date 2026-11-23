@@ -90,7 +90,7 @@ export function MemorySystemSection() {
                 <label htmlFor={name} className="text-sm">{t(label)}</label>
                 <Button size="sm" variant="ghost" onClick={() => setDraft({ ...draft, [name]: "" })}>{t("settings.memoryReset")}</Button>
               </div>
-              <Textarea id={name} rows={4}
+              <Textarea id={name} className="h-[10rem] min-h-[10rem] field-sizing-fixed resize-y overflow-auto"
                 placeholder={fallback} value={draft[name]} onChange={(event) => setDraft({ ...draft, [name]: event.target.value })} />
             </div>
           ))}
