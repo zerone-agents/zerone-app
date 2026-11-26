@@ -19,21 +19,27 @@ import { SearchFindBar } from "@/components/search/SearchFindBar";
 import { FileSearchButton } from "@/components/search/FileSearchButton";
 import { useFileSearch, useFileSearchShortcut } from "@/hooks/useFileSearch";
 import { RenderedView, ImageView, PdfView, DocxView, UnsupportedView, isRenderable } from "./PreviewViews";
-
-const PREVIEW_MIN_WIDTH = 280;
+import { confirmPreviewDiscard } from '@/lib/preview-discard';
+import { SecureFilePreview } from '@/components/preview/SecureFilePreview';
+import { FileEditConflict } from '@/components/preview/FileEditConflict';
+import { openLocalPath, parentLocalPath, relativeLocalPath } from '@/lib/open-local-path';
+import { previewCopyContent } from '@/lib/preview-copy-content';
+import { usePreviewSourceState } from '@/hooks/usePreviewSourceState';
+import { usePreviewOperationIdentity } from '@/hooks/usePreviewOperationIdentity';
+const UNIFIED_PREVIEW = process.env.NEXT_PUBLIC_UNIFIED_PREVIEW === '1'; const PREVIEW_MIN_WIDTH = 280;
 const PREVIEW_WIDTH_KEY = "zerone:preview-width";
 const PREVIEW_DEFAULT_WIDTH = 480;
 const MD_RENDER_LINE_LIMIT = 2000;
 export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: number }) {
   const { resolvedTheme } = useTheme();
-  const { workingDirectory, resolveBaseDir, previewFile, previewMode, previewRevision, setPreviewFile, setPreviewOpen } = usePanel();
+  const { workingDirectory, sessionId, resolveBaseDir, previewFile, previewMode, previewRevision, setPreviewFile, setPreviewDiscardGuard } = usePanel();
   const { t } = useTranslation();
   const isDark = resolvedTheme === "dark"; const isDiff = previewMode === "diff";
   const [preview, setPreview] = useState<FilePreviewType | null>(null);
   const [diffResponse, setDiffResponse] = useState<GitFileDiffResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState(false); const [sourceRevision, setSourceRevision] = useState(0);
   const [width, setWidthRaw] = useState(() => {
     if (typeof window === "undefined") return PREVIEW_DEFAULT_WIDTH;
     try {
@@ -47,23 +53,32 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   const [mdAutoSource, setMdAutoSource] = useState(false); // banner visible?
   const [isWorkspaceMemoryEditing, setIsWorkspaceMemoryEditing] = useState(false);
   const filePath = previewFile || "";
+  const sourceState = usePreviewSourceState(sessionId, filePath, sourceRevision);
   const isWorkspaceMemory = /[\\/]\.zerone[\\/]memories[\\/]\.workspaces[\\/]/.test(filePath) && filePath.endsWith('.md');
   const baseDir = resolveBaseDir(filePath);
+  const capturePreviewOperation = usePreviewOperationIdentity(JSON.stringify([sessionId, filePath, baseDir, previewMode, previewRevision]));
+  const previewLoadSequence = useRef(0);
   const {
     editMode,
     editContent,
     editLoading,
     editSaving,
     dirty,
+    conflictVersion,
     handleEnterEdit,
     handleSave,
+    handleConflictReload,
+    handleConflictOverwrite,
+    handleExternalChange,
     handleContentChange,
     resetEditState,
   } = useFileEdit({
     filePath,
     workingDirectory: baseDir,
+    secureMode: UNIFIED_PREVIEW && !isWorkspaceMemory,
+    sessionId,
   });
-  const searchableText = editMode ? editContent : (preview?.type === 'text' ? preview.content ?? '' : '');
+  const searchableText = editMode ? editContent : (UNIFIED_PREVIEW ? (sourceState.text ?? '') : (preview?.type === 'text' ? preview.content ?? '' : ''));
   const fileSearch = useFileSearch(searchableText);
 
   const hasMounted = useRef(false);
@@ -118,6 +133,10 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
 
   const loadPreview = useCallback(async () => {
     if (!filePath) return;
+    if (UNIFIED_PREVIEW && !isDiff) return;
+    const matchesIdentity = capturePreviewOperation();
+    const sequence = ++previewLoadSequence.current;
+    const isCurrent = () => matchesIdentity() && sequence === previewLoadSequence.current;
     setLoading(true);
     setError(null);
     setPreview(null);
@@ -130,49 +149,48 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
         const searchParams = new URLSearchParams({ dir: base, path: relPath });
         if (previewRevision) searchParams.set('commit', previewRevision);
         const res = await fetch(`/api/git/diff?${searchParams.toString()}`);
+        if (!isCurrent()) { await res.body?.cancel().catch(() => {}); return; }
         if (!res.ok) {
           const data = await res.json();
           throw new Error(data.error || "Failed to load diff");
         }
-        setDiffResponse(await res.json());
+        const data = await res.json();
+        if (isCurrent()) setDiffResponse(data);
       } else {
         const res = await fetch(
           `/api/files/preview?path=${encodeURIComponent(filePath)}${baseDir ? `&baseDir=${encodeURIComponent(baseDir)}` : ''}`
         );
+        if (!isCurrent()) { await res.body?.cancel().catch(() => {}); return; }
         if (!res.ok) {
           const data = await res.json();
           throw new Error(data.error || "Failed to load file");
         }
         const data = await res.json();
-        setPreview(data.preview);
+        if (isCurrent()) setPreview(data.preview);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load file");
+      if (isCurrent()) setError(err instanceof Error ? err.message : "Failed to load file");
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [filePath, baseDir, isDiff, previewRevision]);
-
-  const handleExternalChange = useCallback(() => {
-    if (editMode) {
-      handleEnterEdit().catch(() => {});
-    } else {
-      loadPreview();
-    }
-  }, [editMode, handleEnterEdit, loadPreview]);
+  }, [filePath, baseDir, isDiff, previewRevision, capturePreviewOperation]);
 
   useFileWatcher({
     filePath,
     baseDir,
-    onChange: handleExternalChange,
-    enabled: !!filePath && !isDiff,
+    onChange: () => {
+      if (UNIFIED_PREVIEW && editMode) { void handleExternalChange(); return; }
+      setSourceRevision(value => value + 1); void loadPreview();
+    },
+    enabled: !!filePath && !isDiff && (!editMode || UNIFIED_PREVIEW),
   });
 
   useEffect(() => {
-    if (isDiff || isWorkspaceMemory || !preview || editMode || loading) return;
+    if (UNIFIED_PREVIEW || isDiff || isWorkspaceMemory || !preview || editMode || loading) return;
     if (preview.path !== filePath) return;
     if (preview.type === 'text' && !isRenderable(filePath)) {
       handleEnterEdit().catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
         setError(err instanceof Error ? err.message : 'Failed to load file');
       });
     }
@@ -186,16 +204,17 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
   }, [filePath]);
 
   useEffect(() => {
+    setError(null);
     if (!filePath) return;
     setRenderedViewMode('preview');
     setMdAutoSource(false);
     resetEditState();
     loadPreview();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filePath, baseDir, previewMode, previewRevision]);
+  }, [filePath, baseDir, previewMode, previewRevision, sessionId]);
 
   useEffect(() => {
-    if (isWorkspaceMemory || !preview || preview.type !== 'text') return;
+    if (UNIFIED_PREVIEW || isWorkspaceMemory || !preview || preview.type !== 'text') return;
     if (!isRenderable(filePath)) return;
     if (!(filePath.endsWith('.md') || filePath.endsWith('.mdx'))) return;
     const lineCount = preview.line_count ?? 0;
@@ -205,89 +224,73 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
     }
   }, [preview, filePath, isWorkspaceMemory]);
   const handleCopyContent = async () => {
-    const text = isDiff
-      ? (diffResponse?.diff || '')
-      : (editMode ? editContent : (preview?.content || filePath));
+    const text = previewCopyContent({ isDiff, diff: diffResponse?.diff, editMode, editContent, secureMode: UNIFIED_PREVIEW && !isWorkspaceMemory, secureText: sourceState.text, legacyText: preview?.content, filePath });
+    if (text === undefined) return;
     await navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleClose = () => {
-    setPreviewFile(null);
-    setPreviewOpen(false);
-  };
+  const mayDiscard = useCallback(() => confirmPreviewDiscard(dirty, () => window.confirm(t('preview.discardChanges'))), [dirty, t]);
+
+  useEffect(() => {
+    setPreviewDiscardGuard(mayDiscard);
+    return () => setPreviewDiscardGuard(null);
+  }, [mayDiscard, setPreviewDiscardGuard]);
 
   const handleSaveWrapper = async () => {
+    const isCurrent = capturePreviewOperation();
     try {
+      setError(null);
       await handleSave();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save file');
+      if (isCurrent()) setError(err instanceof Error ? err.message : 'Failed to save file');
     }
   };
 
-  const handleOpenInDefault = () => {
-    if (window.electronAPI?.shell?.openPath) {
-      window.electronAPI.shell.openPath(filePath);
-    } else {
-      fetch("/api/files/open", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: filePath }),
-      }).catch(() => { });
-    }
-  };
+  const handleOpenInDefault = () => openLocalPath(filePath);
 
   const handleCopyPath = async () => {
     await navigator.clipboard.writeText(filePath);
   };
 
   const handleCopyRelativePath = async () => {
-    const relative = workingDirectory && filePath.startsWith(workingDirectory)
-      ? filePath.slice(workingDirectory.length + 1)
-      : filePath;
+    const relative = relativeLocalPath(filePath, workingDirectory);
     await navigator.clipboard.writeText(relative);
   };
 
-  const handleOpenInFileManager = () => {
-    const lastSep = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
-    const folderPath = lastSep >= 0 ? filePath.substring(0, lastSep) : filePath;
-    if (window.electronAPI?.shell?.openPath) {
-      window.electronAPI.shell.openPath(folderPath || filePath);
-    } else {
-      fetch("/api/files/open", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: folderPath || filePath }),
-      }).catch(() => { });
-    }
-  };
+  const handleOpenInFileManager = () => openLocalPath(parentLocalPath(filePath));
   const handleOpenInNewWindow = () => {
     if (window.electronAPI?.preview?.open) {
-      window.electronAPI.preview.open(filePath, baseDir, previewMode);
-      handleClose();
+      if (!setPreviewFile(null)) return;
+      window.electronAPI.preview.open(filePath, baseDir, previewMode, sessionId || undefined);
     }
   };
 
-  const isRenderableFile = preview?.type === 'text' && isRenderable(filePath);
-  const isMarkdown = isRenderableFile && (filePath.endsWith('.md') || filePath.endsWith('.mdx'));
+  const isRenderableFile = UNIFIED_PREVIEW ? sourceState.editable : preview?.type === 'text' && isRenderable(filePath);
+  const isMarkdown = isRenderableFile && /\.mdx?$/i.test(filePath);
+  const canSearchFile = !isDiff && !isWorkspaceMemory && (UNIFIED_PREVIEW ? sourceState.editable && (editMode || sourceState.text !== undefined) : !loading && preview?.type === 'text');
 
   const handleRenderedViewModeChange = useCallback(async (mode: 'source' | 'preview') => {
     if (isWorkspaceMemory && mode === 'source') return;
     if (mode === renderedViewMode) return;
-    setRenderedViewMode(mode);
+    if (mode === 'preview' && !mayDiscard()) return;
     setMdAutoSource(false); // user override — dismiss the auto-switch banner
     if (mode === 'source') {
       try {
+        setError(null);
         await handleEnterEdit();
+        setRenderedViewMode(mode);
       } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
         setError(err instanceof Error ? err.message : 'Failed to load file');
       }
     } else {
+      setRenderedViewMode(mode);
       resetEditState();
       loadPreview();
     }
-  }, [isWorkspaceMemory, renderedViewMode, handleEnterEdit, resetEditState, loadPreview]);
+  }, [isWorkspaceMemory, renderedViewMode, handleEnterEdit, resetEditState, loadPreview, mayDiscard]);
 
   const fileName = isWorkspaceMemory
     ? t('fileTree.workspaceMemory')
@@ -299,11 +302,8 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
       return;
     }
     fileSearch.setOpen(true);
-    if (isRenderableFile && renderedViewMode === 'preview') handleRenderedViewModeChange('source');
-  }, [fileSearch, handleRenderedViewModeChange, isRenderableFile, renderedViewMode]);
-  useFileSearchShortcut(!isDiff && !isWorkspaceMemory && preview?.type === 'text', openFileSearch, isWorkspaceMemory);
-
-
+  }, [fileSearch]);
+  useFileSearchShortcut(canSearchFile, openFileSearch, isWorkspaceMemory);
   return (
     <div
       className={`flex h-full shrink-0 overflow-hidden ${resizing ? '' : 'transition-[width] duration-200'}`}
@@ -363,7 +363,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
               {isWorkspaceMemoryEditing ? t('memory.viewProjection') : t('memory.editMemory')}
             </Button>
           )}
-          {!loading && !isDiff && !isWorkspaceMemory && preview?.type === 'text' && (
+          {canSearchFile && (
             <FileSearchButton active={fileSearch.open} onClick={openFileSearch} />
           )}
           {!isDiff && !isWorkspaceMemory && (
@@ -404,6 +404,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
                   variant="ghost"
                   className="w-full justify-between h-auto px-2 py-1.5 text-sm"
                   onClick={handleCopyContent}
+                  disabled={(isDiff && !diffResponse) || (UNIFIED_PREVIEW && !isDiff && !isWorkspaceMemory && !editMode && sourceState.text === undefined)}
                 >
                   <span>{copied ? t('cliTools.copy') : t('preview.copyContent')}</span>
                   {copied ? (
@@ -447,9 +448,9 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             </PopoverContent>
           </Popover>}
 
-          <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={handleClose}>
+          <Button variant="ghost" size="icon-sm" className="h-7 w-7" onClick={() => { setPreviewFile(null); }}>
             <X size={14} />
-            <span className="sr-only">Close preview</span>
+            <span className="sr-only">{t('preview.closePreview')}</span>
           </Button>
         </div>
 
@@ -458,6 +459,7 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
         {fileSearch.open && (
           <SearchFindBar
             inline
+            sourceSearch={!editMode}
             query={fileSearch.query}
             onQueryChange={fileSearch.setQuery}
             current={fileSearch.index}
@@ -477,6 +479,10 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
           </div>
         )}
 
+        {UNIFIED_PREVIEW && editMode && conflictVersion !== undefined && (
+          <FileEditConflict currentVersion={conflictVersion} busy={editLoading || editSaving} onReload={async () => { if (mayDiscard()) await handleConflictReload(); }} onOverwrite={handleConflictOverwrite} />
+        )}
+        {UNIFIED_PREVIEW && error && <p className="px-3 py-2 text-xs text-destructive">{[t('preview.editSaveNoSpace'), t('preview.editSaveBusy'), t('preview.editSaveTooLarge'), t('preview.editSaveStreams'), t('preview.secureSaveFailed')].includes(error) ? error : t('preview.secureSourceUnavailable')}</p>}
         {/* Content */}
         <div className="flex-1 min-h-0 overflow-auto">
           {isWorkspaceMemory && isWorkspaceMemoryEditing ? (
@@ -485,13 +491,17 @@ export function PreviewPanel({ open, maxWidth }: { open: boolean; maxWidth?: num
             <EditView
               key={`${filePath}-edit`}
               content={editContent}
-              language={preview?.language}
+              language={UNIFIED_PREVIEW && !isWorkspaceMemory ? sourceState.language : preview?.language}
               isDark={isDark}
               onChange={handleContentChange}
               onSave={handleSaveWrapper}
               searchRanges={fileSearch.open ? fileSearch.ranges : []}
               activeSearchIndex={fileSearch.index}
             />
+          ) : fileSearch.open && canSearchFile ? (
+            <EditView key={`${filePath}-search`} content={searchableText} language={UNIFIED_PREVIEW ? sourceState.language : preview?.language} isDark={isDark} onChange={() => {}} readOnly searchRanges={fileSearch.ranges} activeSearchIndex={fileSearch.index} />
+          ) : UNIFIED_PREVIEW && !isDiff ? (
+            <SecureFilePreview sessionId={sessionId} filePath={filePath} revision={sourceRevision} onOpenInDefault={handleOpenInDefault} onOpenInFileManager={handleOpenInFileManager} onEditableChange={sourceState.onEditableChange} onTextChange={sourceState.onTextChange} onLanguageChange={sourceState.onLanguageChange} onOpenFile={target => { setPreviewFile(target); }} />
           ) : editLoading ? (
             <div className="flex items-center justify-center py-12">
               <SpinnerGap size={20} className="animate-spin text-muted-foreground" />

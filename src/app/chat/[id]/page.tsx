@@ -139,7 +139,6 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
 
   useEffect(() => {
     if (maxPreviewWidth < PREVIEW_MIN_WIDTH && previewOpen) {
-      setPreviewOpen(false);
       setPreviewFile(null);
     }
   }, [maxPreviewWidth, previewOpen, setPreviewOpen, setPreviewFile]);
@@ -151,13 +150,11 @@ export default function ChatSessionPage({ params }: ChatSessionPageProps) {
     }
     if (previewFile === path) {
       setPreviewFile(null);
-      setPreviewOpen(false);
     } else {
       setPreviewFile(path);
-      setPreviewOpen(true);
     }
     setFileTreeOverlayVisible(false);
-  }, [previewFile, setPreviewFile, setPreviewOpen, maxPreviewWidth, t, setFileTreeOverlayVisible]);
+  }, [previewFile, setPreviewFile, maxPreviewWidth, t, setFileTreeOverlayVisible]);
 
   const handleOverlayFileAdd = useCallback((path: string) => {
     window.dispatchEvent(new CustomEvent('attach-file-to-chat', { detail: { path, baseDir: resolveBaseDir(path) } }));

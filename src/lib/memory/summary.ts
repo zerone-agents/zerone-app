@@ -5,19 +5,22 @@ import { getDb } from '@/lib/db';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import type { ResolvedProvider } from '../provider-resolver';
+import { SUMMARY_TASK_DEFAULT } from './task-defaults';
 
 export interface SummaryConfig {
   intervalMs: number;
   inactivityThresholdMs: number;
   memoryProvider: FileMemoryProvider;
   tools: ToolDefinition[];
+  prepareRun?: () => { taskPrompt: string; model?: ResolvedProvider };
   getSessions: () => ChatSession[];
   getLatestMessage: (sessionId: string) => { createdAt: string } | undefined | Promise<{ createdAt: string } | undefined>;
   getRecentMessages: (sessionId: string, afterTime: string) => Promise<Array<{ role: string; content: string }>>;
   callAgent: (
     systemPrompt: string,
     userPrompt: string,
-    context: { tools: ToolDefinition[]; allowedTools: string[]; workspace: string; sessionId: string },
+    context: { tools: ToolDefinition[]; allowedTools: string[]; workspace: string; sessionId: string; model?: ResolvedProvider },
     options?: { abortSignal?: AbortSignal },
   ) => Promise<QueryResult | null>;
 }
@@ -39,46 +42,31 @@ interface SummaryAuditRecord {
   error?: string;
 }
 
-export function buildSummarySystemPrompt(workspaceSnapshot: string): string {
-  return `你是工作区记忆整理助手。你的任务是在会话沉寂后，回顾该会话自上次总结以来的新消息，并决定是否需要更新该会话关联工作区目录下的 workspace 记忆。
+const SUMMARY_RECORD_RULE = 'Write one independently retrievable fact per record, in 1–3 sentences and no more than 500 weighted characters (ASCII 1, other Unicode 2). Do not write a report or merge unrelated topics.';
 
-## 当前工作区记忆
+export function buildSummarySystemPrompt(workspaceSnapshot: string, taskPrompt = ''): string {
+  return `Evaluate new messages since the last summary for this workspace. The following fixed rules override task instructions:
+
+- Write only to the bound workspace. Do not modify global memory or user preferences.
+- Read the current records and new messages first. Only store confirmed, durable, workspace-specific facts that will change future work. Skip temporary details, speculation, generic knowledge and paraphrases.
+- ${SUMMARY_RECORD_RULE} Omit PRs, commits, tags, or dates unless needed as stable identifiers.
+- Use MemorySearch for the record ID and revision before replacing or removing a record. Use Memory for writes. Use SessionSearch only if needed to verify a fact.
+- Update existing records rather than adding duplicates. If no change is worthwhile, do not call write tools. Return a brief result.
+
+Task instructions:
+${taskPrompt.trim() || SUMMARY_TASK_DEFAULT}
 
 # Workspace Memory
-
-${workspaceSnapshot || '(empty)'}
-
-## 工作原则
-
-1. 只能操作 target=workspace；禁止修改 memory（全局长期记忆）和 user（用户画像）。
-2. 先读取上方工作区记忆，再读取用户提示中的新消息。
-3. 判断新消息中是否包含对该工作区有长期价值的信息（本地配置、目录约定、构建/测试/运行命令、项目特有决策、未沉淀为通用规则的经验）。
-4. 不要记录：一次性操作、闲聊、已解决且无需回顾的细节、不确定的猜测、跨项目通用事实、用户个人偏好。
-5. 如果新消息没有带来值得记录的内容，直接结束，不要调用任何工具。
-6. 发现既有条目过时、错误、重复或与新消息矛盾时，优先更新（replace）或删除（remove）；不要为了回避旧条目而总是新增（add）。
-7. 所有 workspace 记忆的更新必须使用 Memory 工具完成，并严格遵循该工具描述中的操作说明。
-8. 每条记忆只表达一个可独立检索、可长期复用的事实、决策或规则；不要把多个主题、时间线或完整任务复盘拼成一条。
-9. 新增或改写后的单条记忆不得超过 500 个加权字符（ASCII 计 1，其他 Unicode 字符计 2），并控制在 1–3 句。只保留最终状态、仍适用的约束和必要原因；删除操作过程、PR/commit/tag/日期、发布流水账、完整验证记录和重复证据，除非它们本身是后续工作必须使用的稳定标识。
-10. 不要在记忆中使用多级标题、长清单或报告体裁。若内容确实包含多个互不依赖的长期事实，分别写成多条原子记忆；不要用一条超长记忆承载。
-
-## 可选工具
-
-- 如需跨会话或更早历史来确认事实，可使用 SessionSearch 工具。
-- 更新或删除工作区记忆前，使用 MemorySearch 获取 record_id 与 revision，再通过 Memory 更新或删除。
-
-## 输出
-
-- 调用 Memory 工具完成更新后，返回一句简短总结（中文），说明本次更新/无更新。
-- 如果无需更新，直接回复“无需更新”并结束。`;
+${workspaceSnapshot || '(empty)'}`;
 }
 
 export function buildSummaryUserPrompt(workingDir: string, transcript: string): string {
-  return `工作区目录：${workingDir}
+  return `Workspace directory: ${workingDir}
 
-自上次总结以来的新消息：
+New messages since the last summary:
 ${transcript}
 
-请基于系统提示词中的工作区记忆和上述新消息，评估是否需要更新工作区记忆。发现过时、错误、重复、矛盾或过长的既有记忆时，优先 replace 或 remove，不要总是 add。写入内容必须是单主题、1–3 句、不超过 500 个加权字符（ASCII 计 1，其他 Unicode 字符计 2）的原子记忆，而不是任务报告。仅使用 target=workspace 的 Memory 工具写入；如需参考历史，可使用 SessionSearch；更新或删除前，使用 MemorySearch 获取记录标识与版本。`;
+${SUMMARY_RECORD_RULE}`;
 }
 
 export class MemorySummary {
@@ -185,6 +173,7 @@ export class MemorySummary {
       if (recentMessages.length === 0) {
         return true;
       }
+      const settings = this.config.prepareRun?.();
 
       const transcript = recentMessages
         .map((m) => {
@@ -208,10 +197,10 @@ export class MemorySummary {
       this.config.memoryProvider.setWorkspaceDir(workDir);
       try {
         const workspaceSnapshot = this.config.memoryProvider.renderWorkspaceSnapshot();
-        const systemPrompt = buildSummarySystemPrompt(workspaceSnapshot);
+        const systemPrompt = buildSummarySystemPrompt(workspaceSnapshot, settings?.taskPrompt);
         const userPrompt = buildSummaryUserPrompt(workDir, transcript);
 
-        const result = await this.callAgentWithRetry(systemPrompt, userPrompt, workDir, abortSignal, session.id);
+        const result = await this.callAgentWithRetry(systemPrompt, userPrompt, workDir, abortSignal, session.id, settings?.model);
         if (!result) {
           await this.auditLogger.save({
             timestamp: new Date().toISOString(),
@@ -284,7 +273,7 @@ export class MemorySummary {
       .run(sessionId, summarizedThrough);
   }
 
-  private async callAgentWithRetry(systemPrompt: string, userPrompt: string, workspace: string, abortSignal: AbortSignal, sessionId: string): Promise<QueryResult | null> {
+  private async callAgentWithRetry(systemPrompt: string, userPrompt: string, workspace: string, abortSignal: AbortSignal, sessionId: string, model?: ResolvedProvider): Promise<QueryResult | null> {
     const toolNames = ['Memory', 'MemorySearch', ...this.config.tools.map((t) => t.name)];
     if (!toolNames.includes('Memory') || !toolNames.includes('MemorySearch') || !toolNames.includes('SessionSearch')) {
       console.error(TAG, 'Missing required tools: Memory, MemorySearch, and SessionSearch. Refusing to summarize.');
@@ -299,8 +288,10 @@ export class MemorySummary {
           allowedTools: toolNames,
           workspace,
           sessionId,
+          model,
         }, { abortSignal });
         if (result) {
+          if (result.is_error) throw new Error(result.errors?.join('; ') || 'Memory summary model failed');
           const hasAnalysis = result.text.trim().length > 0;
           const hasToolCalls = extractToolCalls(result).length > 0;
           if (hasAnalysis || hasToolCalls) return result;

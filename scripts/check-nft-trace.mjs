@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
+import { missingSdkRuntimeAssets } from './check-sdk-runtime-assets.mjs';
 
 const projectRoot = fs.realpathSync(process.cwd());
 const serverOutput = path.join(projectRoot, '.next', 'server');
@@ -47,6 +48,7 @@ const violations = [];
 const missingRuntimeFiles = requiredStandaloneFiles.filter(
   (file) => !fs.existsSync(path.join(standaloneOutput, file)),
 );
+missingRuntimeFiles.push(...missingSdkRuntimeAssets(projectRoot, standaloneOutput));
 
 const standaloneSqlitePackages = [
   path.join(standaloneOutput, 'node_modules'),

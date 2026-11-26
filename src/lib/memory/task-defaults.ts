@@ -1,0 +1,2 @@
+export const DREAMING_TASK_DEFAULT = 'Keep confirmed, durable facts and preferences that will change future behavior. Skip generic knowledge, transient debugging details, guesses, and paraphrases. Update existing records when a durable fact changes.';
+export const SUMMARY_TASK_DEFAULT = 'Retain durable facts unique to this workspace, such as project conventions, stable configuration, or decisions. Skip one-off work and facts already captured.';

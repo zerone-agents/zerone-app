@@ -34,6 +34,7 @@ interface EditViewProps {
   onSave?: () => void;
   searchRanges?: Array<{ from: number; to: number }>;
   activeSearchIndex?: number;
+  readOnly?: boolean;
 }
 
 const setSearchDecorations = StateEffect.define<Array<{ from: number; to: number; active: boolean }>>();
@@ -60,11 +61,15 @@ const searchDecorationField = StateField.define<DecorationSet>({
   provide: (field) => EditorView.decorations.from(field),
 });
 
-export function EditView({ content, language, isDark, onChange, onSave, searchRanges = [], activeSearchIndex = 0 }: EditViewProps) {
+export function EditView({ content, language, isDark, onChange, onSave, searchRanges = [], activeSearchIndex = 0, readOnly = false }: EditViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
+  /* Programmatic prop→document syncs are not user edits: CodeMirror normalizes
+   * CRLF to LF, so without this guard merely opening a CRLF file would emit an
+   * onChange and mark the clean file dirty. */
+  const syncingContentRef = useRef(false);
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -77,6 +82,8 @@ export function EditView({ content, language, isDark, onChange, onSave, searchRa
   const getExtensions = useCallback(() => {
     const ext: Extension[] = [
       EditorView.lineWrapping,
+      EditorState.readOnly.of(readOnly),
+      EditorView.editable.of(!readOnly),
       keymap.of(defaultKeymap),
       keymap.of([
         {
@@ -108,7 +115,7 @@ export function EditView({ content, language, isDark, onChange, onSave, searchRa
         },
       }),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) {
+        if (update.docChanged && !syncingContentRef.current) {
           onChangeRef.current(update.state.doc.toString());
         }
       }),
@@ -124,7 +131,7 @@ export function EditView({ content, language, isDark, onChange, onSave, searchRa
     }
 
     return ext;
-  }, [isDark, language]);
+  }, [isDark, language, readOnly]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -154,9 +161,14 @@ export function EditView({ content, language, isDark, onChange, onSave, searchRa
     if (!view) return;
     const currentDoc = view.state.doc.toString();
     if (currentDoc !== content) {
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: content },
-      });
+      syncingContentRef.current = true;
+      try {
+        view.dispatch({
+          changes: { from: 0, to: view.state.doc.length, insert: content },
+        });
+      } finally {
+        syncingContentRef.current = false;
+      }
     }
   }, [content]);
 

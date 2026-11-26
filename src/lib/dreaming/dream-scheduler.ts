@@ -87,6 +87,9 @@ export class DreamScheduler {
     try {
       const engine = new DreamEngine({
         systemPrompt: this.config.systemPrompt,
+        prepareRun: this.config.prepareRun,
+        promote: this.config.promote,
+        resumePromotions: this.config.resumePromotions,
         memoryProvider: this.config.memoryProvider,
         callAgent: this.config.callAgent,
         getRecentMessages: this.config.getRecentMessages,
@@ -96,11 +99,11 @@ export class DreamScheduler {
       const run = engine.run({ abortSignal: controller.signal });
       this.activeRun = run.then(() => undefined, () => undefined);
       const result = await run;
-      if (result) {
+      if (result?.status === 'succeeded') {
         this.config.onComplete?.(result);
         this.saveLastRun();
       } else {
-        const error = new Error('Dreaming Agent 调用失败，未生成结果。');
+        const error = new Error(result?.error ?? 'Dreaming Agent 调用失败，未生成结果。');
         console.warn(TAG, '全局 Dreaming 未完成，不更新 last-run');
         this.config.onError?.(error);
       }

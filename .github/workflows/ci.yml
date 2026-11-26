@@ -36,11 +36,29 @@ jobs:
       # avoid Electron's tsx worker process, which does not exit reliably in CI.
       - run: npm ci --ignore-scripts
       - run: npm rebuild better-sqlite3
+      - run: npm run test:preview-native
+      - run: npm run test:preview-native-race
       - run: node --test-force-exit --import tsx --test --import ./src/__tests__/unit/setup.ts src/__tests__/unit/*.test.ts
+
+  electron-preview:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:preview-electron
+      - run: npm run electron:build
+        env:
+          NEXT_PUBLIC_UNIFIED_PREVIEW: '1'
+      - run: npm run test:preview-electron-standalone
 
   build:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [check, unit]
+    needs: [check, unit, electron-preview]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,3 +68,4 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run electron:build
+      - run: npm run test:preview-standalone

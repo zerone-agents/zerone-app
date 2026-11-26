@@ -1,0 +1,12 @@
+.viewer:global(.ofv-root) {
+  --ofv-bg: var(--background);
+  --ofv-surface: var(--card);
+  --ofv-surface-muted: var(--muted);
+  --ofv-text: var(--foreground);
+  --ofv-text-muted: var(--muted-foreground);
+  --ofv-border: var(--border);
+  --ofv-button-hover: var(--muted);
+  --ofv-accent: var(--primary);
+  --ofv-accent-soft: var(--accent);
+  border: 0;
+}

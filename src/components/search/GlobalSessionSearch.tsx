@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { MagnifyingGlass, SpinnerGap } from '@/components/ui/icon';
 import { useTranslation } from '@/hooks/useTranslation';
 import { cn } from '@/lib/utils';
+import { usePanel } from '@/hooks/usePanel';
 
 interface SearchResult {
   sessionId: string;
@@ -43,6 +44,7 @@ function HighlightedText({ text, query }: { text: string; query: string }) {
 export function GlobalSessionSearch() {
   const router = useRouter();
   const { t } = useTranslation();
+  const { sessionId, confirmPreviewNavigation } = usePanel();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchResult[]>([]);
@@ -99,10 +101,11 @@ export function GlobalSessionSearch() {
   }, [open, query]);
 
   const navigate = useCallback((result: SearchResult) => {
+    if (result.sessionId !== sessionId && !confirmPreviewNavigation()) return;
     const target = result.messageId ? `?message=${encodeURIComponent(result.messageId)}` : '';
     close();
     router.push(`/chat/${result.sessionId}${target}`);
-  }, [close, router]);
+  }, [close, router, sessionId, confirmPreviewNavigation]);
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>

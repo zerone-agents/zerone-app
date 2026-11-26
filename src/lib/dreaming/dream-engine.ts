@@ -1,13 +1,12 @@
 import type {
   DreamingConfig,
   DreamingResult,
+  DreamAgentResult,
   ToolCallRecord,
 } from './dream-types';
 import { buildDreamingSystemPrompt, buildDreamingUserPrompt } from './dream-prompt';
 import { formatMemoryRecordProjection } from '@/lib/memory/record-format';
 import type { FileMemoryProvider } from '../memory/file-provider';
-import type { QueryResult } from '@zerone-agent/agent-sdk';
-import type { MemoryEntry } from '../memory/types';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -69,17 +68,13 @@ export class DreamEngine {
   }
 
   private async executeDreaming(options: { abortSignal?: AbortSignal }): Promise<Omit<DreamingResult, 'durationMs'> | null> {
+    const settings = this.config.prepareRun?.();
+    if (options.abortSignal?.aborted) return null;
+    const resumed = await this.config.resumePromotions?.() ?? [];
     const provider = this.config.memoryProvider as FileMemoryProvider;
-    const memoryEntries = await provider.getAll('memory');
-    const userEntries = await provider.getAll('user');
-    const recentMessages = await this.config.getRecentMessages(20);
-
-    const memoryStats = await provider.getStats('memory');
-    const userStats = await provider.getStats('user');
-
     const workspaceGroups = provider.getAgentWorkspaceEntries();
     const workspaceEntries = (Array.isArray(workspaceGroups) ? workspaceGroups : []).flatMap((g) =>
-      (g.entries ?? []).map((e) => ({ workDir: g.workDir, id: e.id, revision: e.revision, content: e.content })),
+      (g.entries ?? []).map((e) => ({ workspaceId: g.workspaceId, workDir: g.workDir, id: e.id, revision: e.revision, content: e.content })),
     );
     const workspaceStats = workspaceGroups.map((group) => {
       const used = totalWeightedMemoryLength(group.entries.map((entry) => entry.content));
@@ -91,80 +86,111 @@ export class DreamEngine {
       };
     });
 
-    const memorySnapshot = memoryEntries.map((entry) => formatMemoryRecordProjection(entry.content, entry.importance ?? 50, entry.updatedAt)).join('\n\n---\n\n');
-    const userSnapshot = userEntries.map((entry) => formatMemoryRecordProjection(entry.content, entry.importance ?? 50, entry.updatedAt)).join('\n\n---\n\n');
-    const recentMessagesText = recentMessages
-      .map((m) => `[${m.role}]: ${m.content}`)
-      .join('\n');
-
     const groupsToProcess = workspaceGroups.filter((group) => group.entries.length > 0);
-    const passes: Array<typeof groupsToProcess[number] | undefined> = [undefined, ...groupsToProcess];
-    const passResults: QueryResult[] = [];
+    const passes: Array<typeof groupsToProcess[number] | undefined> = [...groupsToProcess, undefined];
+    const passResults: Array<{ result: DreamAgentResult; workspace?: string }> = [];
+    const candidates: typeof workspaceEntries = [];
+    const promotions: ToolCallRecord[] = [];
+    const cleanups = new Map<string, number>();
+    for (const outcome of resumed) {
+      if (outcome.status === 'completed') cleanups.set(outcome.workDir, (cleanups.get(outcome.workDir) ?? 0) + 1);
+      promotions.push({
+        pass: 'global', workspace: outcome.workDir, action: 'resume-promotion', target: 'memory',
+        outcome: outcome.status === 'completed' ? 'succeeded' : 'rejected', ok: outcome.status === 'completed',
+        message: outcome.status === 'rejected' ? outcome.reason : outcome.status,
+      });
+    }
+    let totalEntries = workspaceEntries.length;
+    let passError: string | undefined;
 
-    for (const group of passes) {
-      if (options.abortSignal?.aborted) return null;
-      const passWorkspaceSnapshot = group
-        ? [`### ${group.workDir}`, group.entries.map((entry) => formatMemoryRecordProjection(entry.content, entry.importance ?? 50, entry.updatedAt)).join('\n\n---\n\n')].join('\n')
-        : undefined;
-      const promptInput = {
-        systemPrompt: this.config.systemPrompt,
-        memorySnapshot,
-        userSnapshot,
-        workspaceSnapshot: passWorkspaceSnapshot,
-        recentMessages: recentMessagesText,
-        stats: { memory: memoryStats, user: userStats, workspaces: group ? [workspaceStats.find((stat) => stat.workDir === group.workDir)!] : [] },
-      };
-      const result = await this.config.callAgent(
-        buildDreamingSystemPrompt(promptInput),
-        buildDreamingUserPrompt(promptInput),
-        { ...options, ...(group ? { workspace: group.workDir } : {}) },
-      );
-      if (result) passResults.push(result);
+    try {
+      for (const group of passes) {
+        if (options.abortSignal?.aborted) throw options.abortSignal.reason;
+        const memoryEntries = group ? [] : await provider.getAll('memory');
+        const userEntries = group ? [] : await provider.getAll('user');
+        const recentMessages = group ? [] : await this.config.getRecentMessages(20);
+        if (!group) totalEntries += memoryEntries.length + userEntries.length;
+        const render = (entries: typeof memoryEntries) => entries
+          .map((entry) => formatMemoryRecordProjection(entry.content, entry.importance ?? 50, entry.updatedAt)).join('\n\n---\n\n');
+        const emptyStats = { used: 0, limit: 0, percentage: 0 };
+        const passWorkspaceSnapshot = group
+          ? [`### ${group.workDir}`, group.entries.map((entry) => formatMemoryRecordProjection(entry.content, entry.importance ?? 50, entry.updatedAt)).join('\n\n---\n\n')].join('\n')
+          : undefined;
+        const promptInput = {
+          systemPrompt: settings?.taskPrompt || this.config.systemPrompt,
+          memorySnapshot: render(memoryEntries),
+          userSnapshot: render(userEntries),
+          workspaceSnapshot: passWorkspaceSnapshot,
+          recentMessages: recentMessages.map((m) => `[${m.role}]: ${m.content}`).join('\n'),
+          stats: { memory: group ? emptyStats : await provider.getStats('memory'),
+            user: group ? emptyStats : await provider.getStats('user'),
+            workspaces: group ? [workspaceStats.find((stat) => stat.workDir === group.workDir)!] : [] },
+        };
+        const result = await this.config.callAgent(
+          buildDreamingSystemPrompt(promptInput) + (group
+            ? '\nOptionally nominate existing records with cross-workspace value. Keep nominees intact. End with a JSON line {"nominate":["record-id"]}; use an empty array for none.'
+            : '\nApprove only candidates with distinct durable value. Do not add those facts through Memory. End with a JSON line {"approve":[1]}; use an empty array for none.'),
+          buildDreamingUserPrompt(promptInput) + '\n\n' + (group
+            ? 'Workspace nomination choices: ' + JSON.stringify(group.entries.map(({ id, revision, content }) => ({ id, revision, content })))
+            : 'Promotion candidates: ' + JSON.stringify(candidates.map(({ content }, index) => ({ number: index + 1, content })))),
+          { ...options, model: settings?.model, ...(group ? { workspace: group.workDir } : {}) },
+        );
+        if (!result) throw new Error('Dreaming Agent 未生成结果');
+        passResults.push({ result, workspace: group?.workDir });
+        if (result.is_error) throw new Error(result.errors?.join('; ') || 'Dreaming model failed');
+        if (options.abortSignal?.aborted) throw options.abortSignal.reason;
+        if (group) {
+          const nominated = new Set(readDecision(result.text, 'nominate'));
+          candidates.push(...workspaceEntries.filter((entry) => entry.workDir === group.workDir && nominated.has(entry.id)));
+        } else if (this.config.promote) {
+          for (const approval of new Set(readDecision(result.text, 'approve'))) {
+            if (options.abortSignal?.aborted) break;
+            if (typeof approval !== 'number' || !Number.isInteger(approval)) continue;
+            const candidate = candidates[approval - 1];
+            if (!candidate) continue;
+            const outcome = await this.config.promote({
+              workspaceId: candidate.workspaceId, recordId: candidate.id, revision: candidate.revision,
+            }, candidate.content);
+            if (outcome.status === 'completed') cleanups.set(candidate.workDir, (cleanups.get(candidate.workDir) ?? 0) + 1);
+            promotions.push({
+              pass: 'global', workspace: candidate.workDir, action: 'promote', target: 'memory',
+              outcome: outcome.status === 'completed' ? 'succeeded' : 'rejected', ok: outcome.status === 'completed',
+              message: outcome.status === 'rejected' ? outcome.reason : outcome.status,
+            });
+          }
+        }
+      }
+    } catch (error) {
+      passError = error instanceof Error ? error.message : String(error);
     }
 
-    if (passResults.length === 0) return null;
-
-    const rawToolCalls = passResults.flatMap(extractToolCallResults);
-    const analysisText = passResults.map((result) => result.text?.trim() ?? '').filter(Boolean).join('\n\n');
-    if (!analysisText && rawToolCalls.length === 0) {
+    const rawToolCalls = passResults.flatMap(({ result, workspace }) => extractToolCallResults(result, workspace));
+    const analysisText = passResults.map(({ result }) => result.text?.trim() ?? '').filter(Boolean).join('\n\n');
+    if (!analysisText && rawToolCalls.length === 0 && promotions.length === 0 && !passError) {
       console.warn(TAG, `${GLOBAL_AGENT_ID} Agent 返回空结果，不记录为成功`);
       return null;
     }
 
-    const addedContents = new Set(
-      rawToolCalls
-        .filter((c) => c.action === 'add' && c.target === 'memory' && typeof c.content === 'string')
-        .map((c) => c.content as string),
-    );
-
-    const promotedCleanups = await this.cleanupPromotedFromWorkspaces(addedContents, workspaceGroups);
-
-    const toolCalls: ToolCallRecord[] = rawToolCalls.map((c) => ({
-      ...c,
-      promotedFromWorkspace: typeof c.content === 'string' && addedContents.has(c.content) && isFromWorkspace(workspaceEntries, c.content),
-    }));
-
-    const totalEntries = memoryEntries.length + userEntries.length + workspaceEntries.length;
+    const toolCalls = [...rawToolCalls, ...promotions];
 
     return {
       timestamp: new Date().toISOString(),
       agentId: GLOBAL_AGENT_ID,
-      status: 'succeeded',
+      status: passError ? failureStatus(passError) : 'succeeded',
+      error: passError,
       summary: {
         totalEntries,
         toolCallCount: toolCalls.length,
       },
       analysisText,
       toolCalls,
-      promotedCleanups,
+      promotedCleanups: [...cleanups].map(([workDir, removedCount]) => ({ workDir, removedCount })),
     };
   }
 
   private async saveFailure(startTime: number, error: unknown): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
-    const status = /system is sleeping|sleep-interrupted/i.test(message)
-      ? 'sleep-interrupted'
-      : /abort|timeout|timed out/i.test(message) ? 'timeout' : 'failed';
+    const status = failureStatus(message);
     diagnosticLog.error('dreaming.run-failed', error, {
       agentId: GLOBAL_AGENT_ID,
       status,
@@ -187,43 +213,23 @@ export class DreamEngine {
     }
   }
 
-  private async cleanupPromotedFromWorkspaces(
-    addedContents: Set<string>,
-    workspaceGroups: Array<{ workDir: string; entries: MemoryEntry[] }>,
-  ): Promise<Array<{ workDir: string; removedCount: number }>> {
-    if (addedContents.size === 0 || workspaceGroups.length === 0) return [];
-
-    const memoryProvider = this.config.memoryProvider as FileMemoryProvider;
-    const cleanups: Array<{ workDir: string; removedCount: number }> = [];
-
-    for (const group of workspaceGroups) {
-      const matched = (group.entries ?? [])
-        .filter((e) => addedContents.has(e.content))
-        .map((e) => e.content);
-      if (matched.length === 0) continue;
-      try {
-        const removed = await memoryProvider.removeWorkspaceContents(group.workDir, matched);
-        if (removed > 0) {
-          cleanups.push({ workDir: group.workDir, removedCount: removed });
-          console.log(TAG, `工作区 ${group.workDir} 晋升后清理 ${removed} 条`);
-        }
-      } catch (err) {
-        console.warn(TAG, `工作区 ${group.workDir} 清理失败`, err);
-      }
-    }
-
-    return cleanups;
+}
+function failureStatus(message: string): DreamingResult['status'] {
+  return /system is sleeping|sleep-interrupted/i.test(message)
+    ? 'sleep-interrupted'
+    : /abort|timeout|timed out/i.test(message) ? 'timeout' : 'failed';
+}
+function readDecision(text: string, key: 'nominate' | 'approve'): unknown[] {
+  try {
+    const value: unknown = JSON.parse(text.trim().split('\n').at(-1) ?? '');
+    if (!value || typeof value !== 'object' || !(key in value)) return [];
+    const decision = (value as Record<string, unknown>)[key];
+    return Array.isArray(decision) ? decision : [];
+  } catch {
+    return [];
   }
 }
-
-function isFromWorkspace(
-  workspaceEntries: Array<{ content: string }>,
-  content: string,
-): boolean {
-  return workspaceEntries.some((e) => e.content === content);
-}
-
-function extractToolCallResults(result: QueryResult): ToolCallRecord[] {
+function extractToolCallResults(result: DreamAgentResult, workspace?: string): ToolCallRecord[] {
   const records: ToolCallRecord[] = [];
   const toolResults = new Map<string, { name: string; input: Record<string, unknown> }>();
   const toolOutputs = new Map<string, { output: string; isError: boolean }>();
@@ -253,12 +259,19 @@ function extractToolCallResults(result: QueryResult): ToolCallRecord[] {
     }
   }
 
+  for (const output of result.toolResults ?? []) {
+    toolOutputs.set(output.tool_use_id, { output: output.output, isError: !!output.is_error });
+  }
+
   for (const [id, { input }] of toolResults) {
     const output = toolOutputs.get(id);
     const action = String(input.action ?? '');
     const target = String(input.target ?? '');
     const contentValue = input.content;
     records.push({
+      pass: workspace ? 'workspace' : 'global',
+      workspace,
+      outcome: !output ? 'missing' : output.isError ? 'rejected' : 'succeeded',
       action,
       target,
       ok: output ? !output.isError : false,

@@ -35,6 +35,8 @@ A self-contained, local-first desktop AI agent platform. Zerone runs its Agent L
 |---|---|
 | Node.js | 18+ |
 
+> **Windows native builds:** `npm run electron:dev` / `electron:build` compile the scoped file preview module (`native/preview-win32.c`) via node-gyp. This requires Visual Studio 2022 (Community is fine) or the standalone Build Tools with the **Desktop development with C++** workload (MSVC v143 + Windows SDK). The build fails fast with this guidance when the workload is missing.
+
 ```bash
 git clone https://github.com/zerone-agent/zerone-app.git
 cd Zerone

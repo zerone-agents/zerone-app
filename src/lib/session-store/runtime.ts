@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
-import { createAgent, type AgentOptions, type Agent } from '@zerone-agent/agent-sdk';
+import { createAgent, type AgentOptions, type Agent, type SDKToolResultMessage, type SDKResultMessage } from '@zerone-agent/agent-sdk';
 import { SessionCloseTimeoutError, WriteCoordinator, type SessionStore } from '@zerone-agent/agent-sdk/store';
 import { getDb } from '../db/connection';
 import { assertSessionStoreReady } from './cutover';
@@ -37,12 +37,35 @@ export async function runBackgroundAgent(
   prompt: string,
   queryOptions: Parameters<Agent['prompt']>[1],
   options: SessionRuntimeOptions = {},
-): Promise<Awaited<ReturnType<Agent['prompt']>>> {
+): Promise<Awaited<ReturnType<Agent['prompt']>> & { toolResults: SDKToolResultMessage['result'][] }> {
   const runtime = await createBackgroundSessionRuntime(scope, options);
   try {
     const agent = createAgent({ ...agentOptions, ...runtime.agentOptions });
     runtime.attach(agent);
-    return await runtime.run(() => agent.prompt(prompt, queryOptions));
+    return await runtime.run(async () => {
+      const toolResults: SDKToolResultMessage['result'][] = [];
+      let final: SDKResultMessage | undefined;
+      let text = '';
+      const startedAt = performance.now();
+      for await (const event of agent.query(prompt, queryOptions)) {
+        if (event.type === 'assistant') {
+          const fragments = event.message.content.filter(block => block.type === 'text').map(block => block.text);
+          if (fragments.length) text = fragments.join('');
+        }
+        if (event.type === 'tool_result') toolResults.push(event.result);
+        if (event.type === 'result') final = event;
+      }
+      return {
+        text: final?.result ?? text,
+        usage: final?.usage ?? { input_tokens: 0, output_tokens: 0 },
+        num_turns: final?.num_turns ?? 0,
+        duration_ms: final?.duration_ms ?? Math.round(performance.now() - startedAt),
+        messages: agent.getMessageLog(),
+        toolResults,
+        is_error: !final || final.is_error === true || final.subtype !== 'success' || final.truncated === true,
+        errors: final?.errors,
+      };
+    });
   } finally {
     await runtime.close();
   }

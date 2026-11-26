@@ -35,7 +35,7 @@ interface SessionListSectionProps {
 export function SessionListSection({ onSessionSelected }: SessionListSectionProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { streamingSessionId, pendingApprovalSessionId } = usePanel();
+  const { streamingSessionId, pendingApprovalSessionId, confirmPreviewNavigation } = usePanel();
   const { activeStreamingSessions, pendingApprovalSessionIds, completedSessions, markSessionRead } = useStreaming();
   const { t } = useTranslation();
   const {
@@ -109,6 +109,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   }, []);
 
   const createSessionInProject = useCallback(async (path: string) => {
+    if (!confirmPreviewNavigation()) return;
     try {
       const recentConfig = lastConfig ?? (
         lastConfigLoaded ? undefined : await loadLastConversationConfig()
@@ -151,7 +152,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
       }
     } catch {
     }
-  }, [lastConfig, lastConfigLoaded, router, updateLastConfig]);
+  }, [lastConfig, lastConfigLoaded, router, updateLastConfig, confirmPreviewNavigation]);
 
   const handleFolderSelect = useCallback(async (path: string) => {
     await createSessionInProject(path);
@@ -263,6 +264,7 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
   const handleArchiveSession = async (e: React.MouseEvent, sessionId: string) => {
     e.preventDefault();
     e.stopPropagation();
+    if (pathname === `/chat/${sessionId}` && !confirmPreviewNavigation()) return;
     setArchivingSession(sessionId);
     try {
       const res = await fetch(`/api/chat/sessions/${sessionId}`, {
@@ -363,8 +365,10 @@ export function SessionListSection({ onSessionSelected }: SessionListSectionProp
         onArchive={handleArchiveSession}
         onTogglePin={handleTogglePin}
         onNavigate={() => {
+          if (!isActive && !confirmPreviewNavigation()) return false;
           markSessionRead(session.id);
           handleSessionNavigate();
+          return true;
         }}
       />
     );

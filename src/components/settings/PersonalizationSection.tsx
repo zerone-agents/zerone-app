@@ -9,6 +9,7 @@ import { StatusBanner } from "@/components/patterns/StatusBanner";
 import { EditView } from "@/components/layout/panels/EditView";
 import { useTheme } from "@/components/layout/ThemeProvider";
 import { useTranslation } from "@/hooks/useTranslation";
+import { MemorySystemSection } from "./MemorySystemSection";
 
 interface PersonalizationResponse {
   content?: string;
@@ -111,12 +112,12 @@ export function PersonalizationSection() {
         {error && <StatusBanner variant="error">{error}</StatusBanner>}
 
         {loading ? (
-          <div className="flex min-h-96 items-center justify-center">
+          <div className="flex h-[20rem] items-center justify-center">
             <SpinnerGap size={20} className="animate-spin text-muted-foreground" />
           </div>
         ) : (
-          mode === "edit" ? (
-            <div className="h-[30rem] overflow-hidden rounded-md border border-border/50">
+          <div className="h-[20rem] min-h-[20rem] resize-y overflow-hidden rounded-md border border-border/50 pb-4">
+            {mode === "edit" ? (
               <EditView
                 key={resolvedTheme}
                 content={content}
@@ -125,18 +126,19 @@ export function PersonalizationSection() {
                 onChange={setContent}
                 onSave={saveContent}
               />
-            </div>
-          ) : (
-            <div className="min-h-[30rem] rounded-md border border-border/50 p-4">
+            ) : (
+            <div className="h-full overflow-auto p-4">
               {content.trim() ? (
                 <MarkdownContent variant="full" animated={false}>{content}</MarkdownContent>
               ) : (
                 <p className="text-sm text-muted-foreground">{t("settings.personalizationEmpty")}</p>
               )}
             </div>
-          )
+            )}
+          </div>
         )}
       </SettingsCard>
+      <MemorySystemSection />
     </div>
   );
 }

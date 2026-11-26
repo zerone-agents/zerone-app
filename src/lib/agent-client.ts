@@ -5,7 +5,8 @@ import type { Agent } from '@zerone-agent/agent-sdk';
 import { FileMemoryProvider, type MemoryChangedEvent } from './memory/file-provider';
 import { createSessionSearchTool } from './memory/session-search-tool';
 import { MemorySummary } from './memory/summary';
-import { getMemoryService, memoryEvents, restrictMemoryService } from './memory/service';
+import { readMemorySettings, resolveMemoryModel } from './memory/settings';
+import { getMemoryService, memoryEvents, restrictMemoryService, promoteWorkspaceMemory, resumeWorkspacePromotions } from './memory/service';
 import type { AgentRuntimeEvent, AgentStreamOptions } from '@/types';
 import { isImageFile } from '@/types';
 import { getSdkCronService } from './cron/cron-service';
@@ -59,8 +60,12 @@ export function initMemorySummaryScheduler(): void {
     inactivityThresholdMs: MEMORY_SUMMARY_INACTIVITY_MS,
     memoryProvider: summaryMemoryProvider,
     tools: [summarySessionSearchTool],
+    prepareRun: () => {
+      const settings = readMemorySettings();
+      return { taskPrompt: settings.summaryPrompt, model: resolveMemoryModel(settings) };
+    },
     callAgent: async (systemPrompt, userPrompt, context, options) => {
-      const resolved = resolveForAgentRuntime();
+      const resolved = context.model ?? resolveForAgentRuntime();
       const memoryService = restrictMemoryService(
         await getMemoryService(), { writableScopes: ['workspace'] }, 'summary', context.workspace, 500,
       );
@@ -109,11 +114,18 @@ export function initDreamScheduler(): void {
   dreamScheduler = new DreamScheduler({
     schedule: '0 3 * * *',
     systemPrompt: DEFAULT_GLOBAL_DREAM_PROMPT,
+    promote: promoteWorkspaceMemory,
+    resumePromotions: resumeWorkspacePromotions,
+    prepareRun: () => {
+      const settings = readMemorySettings();
+      return { taskPrompt: settings.dreamingPrompt, model: resolveMemoryModel(settings) };
+    },
     memoryProvider: dreamingMemoryProvider,
     callAgent: async (systemPrompt, userPrompt, options) => {
-      const resolved = resolveForAgentRuntime();
+      const resolved = options?.model ?? resolveForAgentRuntime();
       const memoryService = restrictMemoryService(
-        await getMemoryService(), {}, 'dreaming', options?.workspace ?? null, 500,
+        await getMemoryService(), { writableScopes: options?.workspace ? ['workspace'] : ['global', 'user'] },
+        'dreaming', options?.workspace ?? null, 500,
       );
       return runBackgroundAgent({ kind: 'system', name: 'dreaming' }, {
         logger: createSdkDiagnostics(),

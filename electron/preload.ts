@@ -17,11 +17,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ipcRenderer.invoke('dialog:open-folder', options),
   },
   preview: {
-    open: (filePath: string, baseDir?: string, mode?: 'file' | 'diff') =>
-      ipcRenderer.invoke('preview:open', filePath, baseDir, mode),
+    open: (filePath: string, baseDir?: string, mode?: 'file' | 'diff', sessionId?: string) =>
+      ipcRenderer.invoke('preview:open', filePath, baseDir, mode, sessionId),
     isOpen: () => ipcRenderer.sendSync('preview:is-open'),
-    onNavigate: (callback: (data: { filePath: string; baseDir?: string; mode?: 'file' | 'diff' }) => void) => {
-      const listener = (_event: unknown, data: { filePath: string; baseDir?: string; mode?: 'file' | 'diff' }) => callback(data);
+    onNavigate: (callback: (data: { filePath: string; baseDir?: string; mode?: 'file' | 'diff'; sessionId?: string }) => void) => {
+      const listener = (_event: unknown, data: { filePath: string; baseDir?: string; mode?: 'file' | 'diff'; sessionId?: string }) => callback(data);
       ipcRenderer.on('preview:navigate', listener);
       return () => { ipcRenderer.removeListener('preview:navigate', listener); };
     },
